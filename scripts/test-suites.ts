@@ -113,6 +113,18 @@ export function ensureHeavyBunfig(root: string = process.cwd()): string {
     return configPath;
 }
 
+/**
+ * Per-test budget for the fast tier.
+ *
+ * WHY 60s and not 20s: the tier runs 376 files with `--parallel=8`, and several suites spawn the CLI
+ * dozens of times. Their runtime is dominated by process startup, so a case that takes ~6s alone can
+ * cross a 20s bound under that load (`fanout interior concurrency` R1/AC1 exceeded it twice on
+ * 2026-11-28, and the same file is red on a bare `bun test` run with bun's 5s default). A case that
+ * wants a tighter bound declares its own; this only moves a default spawn-heavy suites should not
+ * inherit. Mirrors `CHANGED_SCOPE_TIMEOUT_MS` in `scripts/test-changed.ts`.
+ */
+export const FAST_TIER_TIMEOUT_MS = 60_000;
+
 /** Build the `bun test` argv for the selected tier. */
 export function buildTestArgv(
     mode: TestSuiteMode,
@@ -131,7 +143,7 @@ export function buildTestArgv(
             '--coverage-reporter=lcov',
             '--coverage-reporter=text',
             '--timeout',
-            '20000',
+            String(FAST_TIER_TIMEOUT_MS),
             ...extraArgs,
             ...files,
         ];
