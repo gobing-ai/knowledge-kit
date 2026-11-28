@@ -6,40 +6,79 @@ status: backlog
 priority: P2
 tags: []
 created_at: "2026-10-17T07:34:19.974Z"
-updated_at: "2026-10-17T07:36:05.066Z"
+updated_at: "2026-11-28T07:34:23.056Z"
 ---
 
 # G211: Profile-aware publish dispatch: same-plugin multi-profile fan-out and per-locale surfdash
 
 ## Goal
 
+Enable profile-aware multi-target publish dispatch in knowledge-kit so a single publish plan or preset can target the same publish plugin multiple times under distinct profiles (for example `surfdash-pub` across `article-zh`, `article-ja`, and `article-en`) without colliding on payload files, receipts, or fan-out aggregates, while keeping single-profile target keys and `publish-core.ts` / `0409` digest behavior backward-compatible.
+
 ## Scope
 
-Dogfood of `plugins/kk/workflows/kk-itc.yaml` (2026-10-16/17, run kk-itc-20261016T224508-18167) proved the publish dispatch layer cannot carry the same plugin more than once:
-
-- `apps/cli/src/itc-publish.ts` keys per-target payloads (`content.<plugin>.json`), receipts (`receipts/<plugin>.json`) and fan-out aggregates (`fanout-result.<plugin>.json`) by **plugin name only** — a second profile of the same plugin overwrites/reuses the first target's artifacts (the `exists` guard then silently reuses the first result).
-- `kk executor fan-out --target <plugin>` never passes the profile to the plugin invoke (`apps/cli/src/fanout.ts`); profile choice exists only as metadata switches baked into the payload.
-- Consequence: per-locale surfdash (`article-zh`/`article-ja`/`article-en` profiles, locale fixed per profile) is not dispatchable; `surfdash-pub` `publish` reads locale only from `SURFDASH_LOCALE` (`plugins/publishings/surfdash-pub/src/index.ts`), so N targets would all write the same locale.
-
-Scope: key payloads/receipts/aggregates by plugin+profile; thread the profile through fan-out to the plugin invoke; let surfdash-pub resolve locale from content metadata (fallback env). Unblocks the itc-main preset carrying surfdash zh/ja/en in one run; until then the zh-only + `scaffold-locale` follow-up is the supported path.
+- **In:**
+  - **Profile-aware ITC planning (`apps/cli/src/itc-plan.ts`):** allow multiple targets sharing the same `plugin` when their `profile` values differ (still collapsing exact `(plugin, profile)` duplicates); assign deterministic unique target keys (`<plugin>` when a plugin appears once, `<plugin>.<profile>` when a plugin appears with multiple profiles, matching `publish-matrix.ts`'s `targetId` convention).
+  - **Profile-keyed payloads, receipts, and reconciliation (`apps/cli/src/itc-publish.ts`):** key isolated payload files (`4-publish/content.<key>.json`), `SendRow.key` passed to `publish-core.ts` (`sendRows`), receipts (`receipts/<key>.json`), fan-out aggregates (`fanout-result.<key>.json`), and receipt reconciliation by the unique target key rather than bare `target.plugin`.
+  - **Profile-aware fan-out dispatch (`apps/cli/src/fanout.ts`, `apps/cli/src/publish-core.ts`):** pass the resolved profile (e.g. via isolated payload metadata / `--profile` or `plugin:profile` target selector) through `executor fan-out` without breaking existing single-plugin `--target <plugin>` callers.
+  - **Per-locale Surfdash profiles (`plugins/publishings/surfdash-pub/plugin.json`, `plugins/publishings/surfdash-pub/src/index.ts`):** declare `article-zh`, `article-ja`, and `article-en` profiles alongside the existing default `article` profile, and resolve locale in `surfdash-pub` from `content.metadata.locale` (validated against `zh | en | ja`) with `process.env.SURFDASH_LOCALE ?? 'zh'` as fallback — preserving the `0409` multi-locale digest (`metadata.surfdash.locales`) path.
+  - **Preset & docs sync:** verify `itc-main` or a multi-locale preset example can carry `surfdash-pub` `article-zh`/`article-ja`/`article-en` in one run, and update `docs/04_DESIGN.md` for any CLI/profile surface change.
+- **Out:**
+  - Changing the `0409` single-run digest multi-locale minting contract (`metadata.surfdash.locales.{en,ja}`) used by `kk-news-generate` / `daily-ai-voice`.
+  - Changing single-profile artifact filenames (`content.<plugin>.json`, `receipts/<plugin>.json`) for existing presets where each plugin appears once (G15 R7 compatibility).
+  - Adding new publish plugins or modifying unrelated browser-session channels.
 
 ## Acceptance Criteria
 
 ```gherkin
-# Keep the Feature: line (feature check L3.ac-bdd-error without it). Each Scenario: title is the
-# identity key tasks reference verbatim ("- [ ] AC1 — <title>"); number R1, R2, …; never rename after tasks link.
 Feature: Profile-aware publish dispatch: same-plugin multi-profile fan-out and per-locale surfdash
 
-  Scenario: Basic acceptance
-    Given a precondition
-    When an action
-    Then an expected outcome
+  @core
+  Scenario: R1 — Plan accepts multiple distinct profiles for the same plugin
+    Given an ITC publish plan request containing surfdash-pub with profiles "article-zh", "article-ja", and "article-en"
+    When buildItcPublishPlan runs
+    Then it succeeds without throwing a conflicting-profile error
+    And it emits three target details with distinct keys ("surfdash-pub.article-zh", "surfdash-pub.article-ja", "surfdash-pub.article-en") mapped to their respective locale variants
+    And exact duplicate (plugin, profile) pairs are still collapsed to one entry
+
+  @core
+  Scenario: R2 — Single-profile plans preserve backward-compatible plugin keys
+    Given an ITC publish plan where every plugin appears at most once
+    When buildItcPublishPlan and prepareTargetPayloads run
+    Then each target key remains the bare plugin name
+    And payloads, receipts, and fan-out aggregates keep the existing content.<plugin>.json and receipts/<plugin>.json paths
+
+  @core
+  Scenario: R3 — Isolated payloads, receipts, and aggregates never collide across profiles
+    Given a multi-profile plan for surfdash-pub (article-zh, article-ja, article-en)
+    When prepareTargetPayloads and itcSendTargets run
+    Then each profile writes its own isolated payload file (4-publish/content.<key>.json) with its own variant content and mode/locale metadata
+    And sendRows writes distinct receipt files (4-publish/receipts/<key>.json) and fan-out aggregates (fanout-result.<key>.json) without one profile reusing or overwriting another's receipt
+
+  @core
+  Scenario: R4 — surfdash-pub resolves locale from content metadata with env fallback
+    Given surfdash-pub invoked with content.metadata.locale set to "ja" while SURFDASH_LOCALE is unset or "zh"
+    When surfdash-pub prepares or publishes the article
+    Then it writes to content/posts/articles/ja/<slug>/index.md and returns the /ja/posts/<slug> URL
+    And when content.metadata.locale is absent it falls back to SURFDASH_LOCALE or "zh"
+    And an unsupported metadata.locale value fails with an actionable validation error before writing files
+
+  @core
+  Scenario: R5 — Multi-profile fan-out dispatches each profile independently and reconciles all receipts
+    Given a multi-profile publish plan containing surfdash-pub across zh, ja, and en in one run
+    When itc-send-targets and itc-reconcile-receipts run with a fake transport
+    Then all three profile targets are dispatched with their distinct locale payloads and recorded independently
+    And retrying a failed single profile only re-dispatches that profile without re-sending already-published sibling profiles
 ```
 
 ## Tasks
 
 <!-- AUTO-GENERATED by spur feature refresh -->
-_No linked tasks._
+| WBS | Task | Status |
+| --- | ---- | ------ |
+| 0461 | Add per-locale profiles and metadata locale resolution to surfdash-pub | todo |
+| 0460 | Allow multi-profile same-plugin targets in ITC plan and key payloads/receipts by target key | todo |
+| 0462 | Thread profile context through fan-out dispatch, add multi-profile E2E, and sync docs | todo |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
