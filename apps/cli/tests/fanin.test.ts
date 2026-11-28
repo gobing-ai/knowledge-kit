@@ -642,9 +642,11 @@ describe('runFanin source-runner mode (--source)', () => {
         await withTempDir(async (root) => {
             const pluginsRoot = join(root, 'plugins');
             writeFixtureIngestionPlugin(pluginsRoot, 'fanin-fast', { docId: 'fast1' });
-            writeFixtureIngestionPlugin(pluginsRoot, 'fanin-stuck', { sleepMs: 10_000 });
-            // Leash 3000ms: a bun child cold-starts in ~250-350ms idle, but a 1000ms leash still cut the
-            // fast sibling under full-gate load (2026-10-13); 3000ms stays far below the 10s stuck source.
+            writeFixtureIngestionPlugin(pluginsRoot, 'fanin-stuck', { sleepMs: 20_000 });
+            // Leash 8000ms: a bun child cold-starts in ~250-350ms idle, but a 1000ms leash cut the fast
+            // sibling under full-gate load (2026-10-13) and 3000ms did it again under the parallel fast
+            // tier (2026-11-28, measured 3052ms). 8000ms stays far below the 20s stuck source while
+            // leaving real headroom for a loaded machine; the assertions below scale with it.
             const outFile = join(root, 'merged.json');
             const inFast = join(root, 'fast-in.json');
             const inStuck = join(root, 'stuck-in.json');
@@ -659,7 +661,7 @@ describe('runFanin source-runner mode (--source)', () => {
                     '--source',
                     `fanin-stuck:${inStuck}`,
                     '--source-timeout',
-                    '3000',
+                    '8000',
                     '--out',
                     outFile,
                 ]),
@@ -667,17 +669,17 @@ describe('runFanin source-runner mode (--source)', () => {
             const elapsed = Date.now() - started;
 
             expect(code).toBe(0);
-            // The 10s source was cut at ~3000ms; the run did not wait for it.
-            expect(elapsed).toBeLessThan(8000);
+            // The 20s source was cut at ~8000ms; the run did not wait for it.
+            expect(elapsed).toBeLessThan(16_000);
             const outData = JSON.parse(await Bun.file(outFile).text());
             expect(outData.map((d: { id: string }) => d.id)).toEqual(['fast1']);
             const errors = outData[0].metadata.sourceErrors;
             expect(errors).toHaveLength(1);
             expect(errors[0].plugin).toBe('fanin-stuck');
-            expect(errors[0].error).toContain('timed out after 3000ms');
-            expect(errors[0].durationMs).toBeLessThan(8000);
+            expect(errors[0].error).toContain('timed out after 8000ms');
+            expect(errors[0].durationMs).toBeLessThan(16_000);
         });
-    }, 20_000);
+    }, 45_000);
 
     it('R2 — override reaches only its source; siblings keep the global leash and one timeout degrades alone (policy)', async () => {
         await withTempDir(async (root) => {
