@@ -9,6 +9,7 @@ import {
     budgetWindowMs,
     buildLockAcquireArgv,
     buildLockReleaseArgv,
+    createKkBudgetLock,
     LOCK_OP_ALLOWANCE_MS,
     parseLockAcquire,
     SETTLEMENT_ALLOWANCE_MS,
@@ -420,4 +421,54 @@ describe('budget claim (R2)', () => {
         expect(result.error).toContain('could not be released');
         expect(result.error).toContain('db locked');
     });
+
+    it('drives the real kk lock client: acquire/release over argv, with refusals for failures', async () => {
+        const calls: string[][] = [];
+        const reply = (stdout: string, code = 0) => async (argv: string[]) => {
+            calls.push(argv);
+            return { code, stdout: code === 0 ? stdout : '', stderr: code === 0 ? '' : 'kk: boom' };
+        };
+
+        const granted = createKkBudgetLock({ runProcess: reply('{"acquired":true}\n'), dbPath: '/w/kk.db', kkBin: 'kk' });
+        expect(await granted.acquire({ name: BUDGET_LOCK_NAME, owner: 'run-1', ttlMs: 60_000 })).toEqual({
+            acquired: true,
+        });
+        expect(calls.at(-1)).toEqual(
+            buildLockAcquireArgv({ kkBin: 'kk', dbPath: '/w/kk.db', name: BUDGET_LOCK_NAME, owner: 'run-1', ttlMs: 60_000 }),
+        );
+
+        // A busy claim is a normal answer, not an error: the holder comes back for the refusal message.
+        const busy = createKkBudgetLock({
+            runProcess: reply('{"skipped":"locked","holder":"run-9"}'),
+            dbPath: '/w/kk.db',
+        });
+        expect(await busy.acquire({ name: BUDGET_LOCK_NAME, owner: 'run-1', ttlMs: 1 })).toEqual({
+            acquired: false,
+            holder: 'run-9',
+        });
+
+        // Admitting a job on a broken guard would spend budget nobody can account for.
+        const failed = createKkBudgetLock({ runProcess: reply('', 1), dbPath: '/w/kk.db' });
+        await expect(failed.acquire({ name: BUDGET_LOCK_NAME, owner: 'r', ttlMs: 1 })).rejects.toThrow(
+            /colab budget claim failed .*exit 1.*boom/,
+        );
+        const garbled = createKkBudgetLock({ runProcess: reply('warning: legacy db\n'), dbPath: '/w/kk.db' });
+        await expect(garbled.acquire({ name: BUDGET_LOCK_NAME, owner: 'r', ttlMs: 1 })).rejects.toThrow(
+            /printed no claim result/,
+        );
+
+        const released = createKkBudgetLock({ runProcess: reply('{"released":true}'), dbPath: '/w/kk.db' });
+        expect(await released.release({ name: BUDGET_LOCK_NAME, owner: 'run-1' })).toBe(true);
+        expect(calls.at(-1)).toEqual(
+            buildLockReleaseArgv({ kkBin: 'kk', dbPath: '/w/kk.db', name: BUDGET_LOCK_NAME, owner: 'run-1' }),
+        );
+        // A stolen lease releases nothing (`released: false`), which is not an error.
+        const stolen = createKkBudgetLock({ runProcess: reply('{"released":false}'), dbPath: '/w/kk.db' });
+        expect(await stolen.release({ name: BUDGET_LOCK_NAME, owner: 'run-1' })).toBe(false);
+        const releaseFailure = createKkBudgetLock({ runProcess: reply('', 2), dbPath: '/w/kk.db' });
+        await expect(releaseFailure.release({ name: BUDGET_LOCK_NAME, owner: 'r' })).rejects.toThrow(
+            /release failed .*exit 2/,
+        );
+    });
 });
+
