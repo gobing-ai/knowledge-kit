@@ -764,3 +764,20 @@ the same text with one hedge adverb restored in the WeChat row → `{"ok":false,
   ends `failed-check`. Workaround until spur lands the fix: write the findings file yourself before
   re-entering. Tracked as spur task **1473** (writer consistency + `file.read.into-var missing:'empty'`
   + review-lane anchors).
+
+## 2026-11-28 — D91 batch (0454–0459)
+
+- **One adapter seam beats two code paths.** 0454's `resolveRenderInput` made the daily/standalone
+  split invisible to nine downstream steps; everything after the adapter is shared, and the legacy
+  contract is pinned by the *existing* daily tests rather than by new assertions.
+- **A brief is data, a preset is portable data, runtime is operator data.** 0455's three-layer split
+  (brief → style → format, `runtime_file` → `video:` config → defaults) is what keeps a provider/GPU
+  choice out of a shared preset file; record the winning layer per field instead of documenting it.
+- **Read-then-append budgets need a claim, not a bigger ledger.** 0456's `colab-video-budget` claim in
+  the works-root `kk.db` (held across read → projection → lifecycle → teardown → append) is the whole
+  fix; sizing the lease from the same bounded window as the projection keeps them honest.
+- **"Exit 0" is not evidence.** 0457's `video-verify` is the pattern to reuse: prove the artifact is
+  *this run's* fresh file (Content path + mtime) before probing its geometry, and write the receipt last.
+- **Worktree batches collide with concurrent main-tree commits.** `main` gained two commits while this
+  batch ran, so the branch stopped being a fast-forward; retention (WT-5) is the right terminal state
+  for a batch that is not clean, and the landing becomes a rebase the operator reviews.

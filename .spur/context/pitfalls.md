@@ -406,3 +406,15 @@
 - **A fresh worktree reddens any test that writes into `<repo>/.works`** (`daily.test.ts`'s
   pollution guard). `plugins/kk/tests/smart-seo-*.test.ts` did exactly that via a cwd-relative
   auto work-dir; pin a temp cwd or an explicit `--work-dir`.
+
+## 2026-11-28 — test-process scoping and prompt-shape traps (D91 batch)
+
+- **Never mutate `process.cwd()` in a test that shares a bun process.** The video-gen cold-start test
+  chdir'd into a cacheless temp dir; a concurrent real render then resolved Remotion's browser cache
+  from it and failed. Assert the refusal callback (`refuseBrowserDownload`) instead, or spawn.
+- **Bun's 5 s default budget is too small for spawn-heavy suites run together.** `scripts/test-changed.ts`
+  now passes `--timeout 60000`; without it the light gate failed a *different* case on every run.
+- **A `SystemExit(1)` carries only the code.** Assert the message via `contextlib.redirect_stderr`,
+  not `exception.code`.
+- **The light gate's `test:apps/cli` check keeps surfacing pre-existing latency.** Verify a suspicion on
+  the base tree (`main`) before "fixing" it inside a task's diff.
