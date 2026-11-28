@@ -4,7 +4,7 @@ name: Add MuseTalk and EchoMimicV2 avatar and hybrid-pip modes to video-gen
 status: done
 template: feature-impl
 created_at: 2026-11-26T19:50:42.669Z
-updated_at: "2026-11-28T02:45:28.878Z"
+updated_at: "2026-11-28T20:23:06.678Z"
 feature_id: D9
 priority: P2
 tags:
@@ -147,21 +147,19 @@ unit or touched YouTube.
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | PARTIAL | .spur/run/0449-0451-0452-worker-contracts.log exercises media and output contracts against local CLI fixtures. Live prepared model checkouts are unverified. MuseTalk: https://github.com/TMElyralab/MuseTalk/blob/main/inference.sh. EchoMimicV2: https://github.com/antgroup/echomimic_v2/blob/main/infer_acc.py. |
-| R2 | PARTIAL | plugins/generations/video-gen/tests/avatar-provider.test.ts:199 verifies GPU and timeout defaults and plugins/generations/video-gen/tests/colab-runner.test.ts:113 verifies runner ownership. Live presenter synthesis is unverified. |
-| R3 | MET | plugins/generations/video-gen/tests/render-avatar-e2e.test.ts:44 renders both compositions and probes 1080x1920 H.264/AAC. plugins/generations/video-gen/tests/remotion-props.test.ts:61 checks layout. |
-| R4 | MET | plugins/generations/video-gen/tests/avatar-provider.test.ts:90 and :169 prove pre-launch refusal and no MP4 on failure. |
-| R5 | MET | plugins/generations/video-gen/tests/avatar-provider.test.ts:97 and :199 prove mode constraints and provider defaults. |
-| R6 | MET | plugins/generations/video-gen/tests/avatar-provider.test.ts:135 verifies synthetic presenter metadata. plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:135 covers the insert payload. API reference: https://developers.google.com/youtube/data/reference/rest/v3/videos/insert. |
+| R1 | PARTIAL | `plugins/generations/video-gen/python/colab_musetalk.py:27`, `plugins/generations/video-gen/python/colab_echomimic_v2.py:31` follow the cache convention. Live model checkouts unverified; residual owned by 0453 R4. |
+| R2 | PARTIAL | `plugins/generations/video-gen/tests/avatar-provider.test.ts:280` T4/600s and A100/900s defaults; `plugins/generations/video-gen/tests/avatar-provider.test.ts:116` T4 echomimic refused (141 pass / 0 fail, 2026-11-28). Live presenter synthesis unverified (0453 R4). |
+| R3 | MET | `plugins/generations/video-gen/tests/render-avatar-e2e.test.ts:44` renders AvatarReel and HybridPipReel at 1080x1920 h264+aac; `plugins/generations/video-gen/tests/remotion-props.test.ts:61` pipBox clear of the margins |
+| R4 | MET | `plugins/generations/video-gen/tests/avatar-provider.test.ts:97`, `plugins/generations/video-gen/tests/avatar-provider.test.ts:116` pre-spawn refusals; `plugins/generations/video-gen/tests/avatar-provider.test.ts:197`, `plugins/generations/video-gen/tests/avatar-provider.test.ts:214` no MP4 on failure |
+| R5 | MET | `plugins/generations/video-gen/tests/avatar-provider.test.ts:104` hybrid-pip + echomimic-v2 rejected; `plugins/generations/video-gen/tests/avatar-provider.test.ts:280` defaults |
+| R6 | MET | `plugins/generations/video-gen/tests/avatar-provider.test.ts:149` syntheticPresenter; `plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:135` containsSyntheticMedia. API: https://developers.google.com/youtube/v3/docs/videos#status.containsSyntheticMedia |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| R8 — Avatar mode renders MuseTalk or EchoMimicV2 presenter video on Colab and composites in Remotion | PARTIAL | test | plugins/generations/video-gen/tests/render-avatar-e2e.test.ts:44 validates local composition with a fixture. Live presenter synthesis is pending. |
-| R9 — Hybrid-PiP mode overlays a MuseTalk host bubble onto the editorial Remotion canvas | PARTIAL | test | plugins/generations/video-gen/tests/render-avatar-e2e.test.ts:44 and plugins/generations/video-gen/tests/remotion-props.test.ts:61 verify composition and safe zones. Live MuseTalk synthesis is pending. |
-| R12 — Invalid video inputs or missing credentials fail closed before expensive execution | MET | test | plugins/generations/video-gen/tests/avatar-provider.test.ts:90 and plugins/publishings/youtube-pub/tests/youtube-pub.test.ts cover invalid inputs and missing auth. |
+| R8 — Avatar mode renders MuseTalk or EchoMimicV2 presenter video on Colab and composites in Remotion | PARTIAL | test | `plugins/generations/video-gen/tests/render-avatar-e2e.test.ts:44`; live Colab presenter run pending (0453 R4) |
+| R9 — Hybrid-PiP mode overlays a MuseTalk host bubble onto the editorial Remotion canvas | MET | test | `plugins/generations/video-gen/tests/remotion-props.test.ts:61`, `plugins/generations/video-gen/tests/avatar-provider.test.ts:177` |
+| R12 — Invalid video inputs or missing credentials fail closed before expensive execution | MET | test | `plugins/generations/video-gen/tests/avatar-provider.test.ts:97` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
-
-**Closing pass (2026-11-27):** The operator decided to skip the live MuseTalk/EchoMimicV2 runs (no consented portrait supplied), so R1/R2 stay PARTIAL as documented live limits. This task inherits 0451's runner fix (`plugins/generations/video-gen/src/colab-runner.ts:182`: a 600s allocation cap; a live A100 allocation took 2m44s) and its open live findings (headless `drivemount` needs per-VM consent; `colab exec` exits 0 on worker failure). The fast avatar suites re-ran green this pass (`tests/avatar-provider.test.ts`, `tests/remotion-props.test.ts`: part of 60 pass / 0 fail); `bun run gate` exit 0 (6262/0); `bun run test:heavy` exit 0 (575/0, including `render-avatar-e2e`).
 
 ### Review
 
@@ -171,7 +169,7 @@ unit or touched YouTube.
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P4 | secua-review | — | Local media validation, fail-closed handling, Remotion composition and disclosure pass. The real GPU acceptance path is pending. |
+| P4 | — | — | No findings (verify verdict PARTIAL) |
 
 ### References
 

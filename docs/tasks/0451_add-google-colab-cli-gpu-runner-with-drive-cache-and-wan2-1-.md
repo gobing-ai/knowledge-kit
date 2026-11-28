@@ -4,7 +4,7 @@ name: Add google-colab-cli GPU runner with Drive cache and Wan2.1 I2V provider
 status: done
 template: feature-impl
 created_at: 2026-11-26T19:50:42.669Z
-updated_at: "2026-11-28T02:45:27.755Z"
+updated_at: "2026-11-28T20:23:05.385Z"
 feature_id: D9
 priority: P2
 tags:
@@ -149,18 +149,18 @@ authenticated `colab` CLI; nothing in this task has spent a compute unit.
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `plugins/generations/video-gen/src/colab-runner.ts:182` — closing pass: `colab new` now gets `COLAB_ALLOCATE_TIMEOUT_MS` (600s) instead of the 120s stage cap. A live A100 allocation took 2m44s on 2026-11-27, so every real run fell back at `colab new`. Regression: `plugins/generations/video-gen/tests/colab-runner.test.ts:150` (red before the fix). Live run 2 (session kk-video-20261020-wan21-i2v-a0f50822…): new → drivemount → 3 uploads → exec → stop all ran; `colab sessions` empty afterwards (teardown proven live). |
-| R2 | PARTIAL | `plugins/generations/video-gen/tests/colab-runner.test.ts:135` covers the cache env contract. Live: `colab drivemount` needs a **per-VM browser OAuth consent** (ephemeral `dfs_ephemeral` scope). It succeeded only after interactive consent on a T4 probe. On the headless A100 run it waited the full 120s and gave up, so the worker ran on the VM-local cache. Headless Drive caching is not achievable with colab-cli 0.8.0; the worker's `cache: local` report never surfaced because inference did not finish. |
-| R3 | MET | `plugins/generations/video-gen/tests/colab-runner.test.ts:224` zero-spawn budget refusal; live ledger `.works/tmp/test-wan21/colab-ccu-ledger.jsonl` lines 1–2 (A100 120.6s → 0.2345 CCU; A100 2761.45s → 5.3695 CCU, vs the account's measured 6.1 CU drop) |
-| R4 | PARTIAL | `plugins/generations/video-gen/tests/render-wan-e2e.test.ts:30` fixture clip render passes (heavy tier 575/0). Live: a 3-still Wan2.1-14B-480P job on an A100 (cold weight download + CPU-offloaded 40-step inference) did not finish within a 45-min deadline. Real Wan inference is unproven, and the daily 10-min default cannot complete as designed. |
-| R5 | MET | `plugins/generations/video-gen/tests/colab-fallback.test.ts:72` + live: both real runs exited 0 with a 1080×1920 h264+aac MP4, `renderProvider: local-ken-burns`, `fallbackUsed: true` and a named warning (`.works/tmp/test-wan21/20261020/32-video/20261020_video_content.json`) |
-| R6 | MET | `plugins/kk/tests/daily-video-variants-0449.test.ts:200` editorial-wan dispatch |
+| R1 | MET | `plugins/generations/video-gen/src/colab-runner.ts:287` allocation under `COLAB_ALLOCATE_TIMEOUT_MS`; teardown in finally `plugins/generations/video-gen/src/colab-runner.ts:339`; local kill at timeout + grace `plugins/generations/video-gen/src/colab-runner.ts:266`; tests `plugins/generations/video-gen/tests/colab-runner.test.ts:86`, `plugins/generations/video-gen/tests/colab-runner.test.ts:189`, `plugins/generations/video-gen/tests/colab-runner.test.ts:228` (141 pass / 0 fail, 2026-11-28). Live teardown proven 2026-11-27 (prior Testing). |
+| R2 | PARTIAL | Code + contract MET: `plugins/generations/video-gen/python/colab_wan21_i2v.py:32` HF_HOME on writable Drive else local, reports cache; `plugins/generations/video-gen/tests/colab-runner.test.ts:86` cache env, `plugins/generations/video-gen/tests/colab-runner.test.ts:116` cache parse. Live headless Drive cache unproven: colab drivemount needs per-VM browser consent (2026-11-27). Residual owned by 0453 R2. |
+| R3 | MET | `plugins/generations/video-gen/tests/ccu-ledger.test.ts:31` burn rates; `plugins/generations/video-gen/tests/ccu-ledger.test.ts:73` cap refusal; `plugins/generations/video-gen/tests/colab-runner.test.ts:242` refuses before launch at cap |
+| R4 | PARTIAL | `plugins/generations/video-gen/tests/render-wan-e2e.test.ts:27` fixture clips composite into 1080x1920 h264+aac; `plugins/generations/video-gen/tests/colab-fallback.test.ts:127` refuses T4. Live Wan2.1 inference did not finish in 45 min on A100 (2026-11-27). Residual owned by 0453 R1. |
+| R5 | MET | `plugins/generations/video-gen/tests/colab-fallback.test.ts:72`, `plugins/generations/video-gen/tests/colab-fallback.test.ts:95`, `plugins/generations/video-gen/tests/colab-fallback.test.ts:145` (zero invocations on budget), `plugins/generations/video-gen/tests/colab-fallback.test.ts:276` |
+| R6 | MET | `plugins/kk/tests/daily-video-variants-0449.test.ts:192` editorial-wan maps to wan21-i2v |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| R5 — Editorial mode falls back to local Ken-Burns when Colab Wan2.1 I2V fails or exceeds budget | MET | test | `plugins/generations/video-gen/tests/colab-fallback.test.ts:72`, `:121`; live fallback twice (allocation timeout, exec deadline) with exit 0 |
-| R6 — Colab GPU runner executes headless jobs with Google Drive weight caching and teardown guards | PARTIAL | command | Teardown and ledger proven live; headless Drive caching is impossible without per-VM consent (see R2) |
-| R7 — Editorial mode composites Colab Wan2.1 I2V motion loops inside the shared Remotion shell | PARTIAL | test | `plugins/generations/video-gen/tests/render-wan-e2e.test.ts:30` (fixture); live Wan inference timed out at 45 min |
+| R5 — Editorial mode falls back to local Ken-Burns when Colab Wan2.1 I2V fails or exceeds budget | MET | test | `plugins/generations/video-gen/tests/colab-fallback.test.ts:145` |
+| R6 — Colab GPU runner executes headless jobs with Google Drive weight caching and teardown guards | PARTIAL | test | `plugins/generations/video-gen/tests/colab-runner.test.ts:150`; headless Drive caching unproven live (0453 R2) |
+| R7 — Editorial mode composites Colab Wan2.1 I2V motion loops inside the shared Remotion shell | PARTIAL | test | `plugins/generations/video-gen/tests/render-wan-e2e.test.ts:27`; real Colab Wan run unproven (0453 R1) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

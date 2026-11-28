@@ -4,7 +4,7 @@ name: Wire video-gen Content publishing into shipinhao-pub and xhs-pub
 status: done
 template: feature-impl
 created_at: 2026-11-26T19:50:42.662Z
-updated_at: "2026-11-28T02:03:55.294Z"
+updated_at: "2026-11-28T20:23:03.008Z"
 feature_id: D9
 priority: P1
 tags:
@@ -156,15 +156,15 @@ the variants against a real render — see `## Testing`.
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `plugins/publishings/shipinhao-pub/tests/shipinhao-pub.test.ts:1202` — a videoGenContentSchema payload defaults to a draft with no flow change (273 pass / 0 fail this run) |
-| R2 | MET | `plugins/publishings/xhs-pub/tests/xhs-pub.test.ts:881` profile binding; `plugins/publishings/xhs-pub/tests/xhs-pub.test.ts:2835` 上传视频 draft ladder |
-| R3 | MET | `plugins/kk/workflows/kk-news-generate.yaml:536` — variants now depends on video (closing-pass fix); `plugins/kk/tests/daily-video-variants-0449.test.ts:268` asserts the edge; `spur workflow validate` → valid |
-| R4 | MET | `plugins/kk/tests/daily-video-variants-0449.test.ts:92` variants + keys; `plugins/kk/tests/daily-video-variants-0449.test.ts:131` skip path |
-| R5 | MET | `plugins/kk/tests/daily-video-variants-0449.test.ts:219` both preset rows off + optional |
+| R1 | MET | `plugins/publishings/shipinhao-pub/tests/shipinhao-pub.test.ts:1202` videoGenContentSchema payload defaults to draft (361 pass / 0 fail, 2026-11-28) |
+| R2 | MET | `plugins/publishings/xhs-pub/tests/xhs-pub.test.ts:867` video profile; `plugins/publishings/xhs-pub/tests/xhs-pub.test.ts:2835` 上传视频 saves the note |
+| R3 | MET | `plugins/kk/workflows/kk-news-generate.yaml:510` video node, `plugins/kk/workflows/kk-news-generate.yaml:48` var default off; `plugins/kk/tests/daily-video-variants-0449.test.ts:255` node placement/gating; `spur workflow validate plugins/kk/workflows/kk-news-generate.yaml` → valid |
+| R4 | MET | `plugins/kk/tests/daily-video-variants-0449.test.ts:92` variants and keys; `plugins/kk/tests/daily-video-variants-0449.test.ts:131` skip path; `plugins/kk/tests/daily-video-variants-0449.test.ts:163` short-form gate (9 pass / 0 fail) |
+| R5 | MET | `plugins/kk/tests/daily-video-variants-0449.test.ts:220` both preset rows off and non-required; preset still validates |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| R10 — Shipinhao and Xiaohongshu publishers accept video-gen Content and save drafts by default | MET | test | `plugins/publishings/shipinhao-pub/tests/shipinhao-pub.test.ts:1202`, `plugins/publishings/xhs-pub/tests/xhs-pub.test.ts:2835`, `plugins/kk/tests/daily-video-variants-0449.test.ts:219`; `bun run gate` exit 0 (6262 pass / 0 fail) |
+| R10 — Shipinhao and Xiaohongshu publishers accept video-gen Content and save drafts by default | MET | test | `plugins/publishings/shipinhao-pub/tests/shipinhao-pub.test.ts:1202`, `plugins/publishings/xhs-pub/tests/xhs-pub.test.ts:2835`, `plugins/kk/tests/daily-video-variants-0449.test.ts:220` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

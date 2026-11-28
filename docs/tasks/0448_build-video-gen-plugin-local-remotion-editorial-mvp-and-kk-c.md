@@ -4,7 +4,7 @@ name: Build video-gen plugin local Remotion editorial MVP and kk-core video cont
 status: done
 template: feature-impl
 created_at: 2026-11-26T19:50:42.658Z
-updated_at: "2026-11-27T19:25:57.302Z"
+updated_at: "2026-11-28T20:22:57.661Z"
 feature_id: D9
 priority: P1
 tags:
@@ -158,20 +158,20 @@ Fills R1/R2/R3/R4 plus this task's R5–R6 legs: the typed video contract in `@g
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | Typed schema accepted the fixture and rejected missing videoPath and zero duration in packages/kk-core/tests/schemas.test.ts:87. |
-| R2 | MET | CLI executor exited 0 with 186 word timestamps and 1,800 H.264 frames at 1080×1920/30 fps with AAC. A real caption rerun also emitted 48 PCM-derived waveform levels and preserved English separators (.spur/run/d9-editorial-caption-waveform.json). Probe: .spur/run/d9-editorial-ffprobe.json. Reproduction: .spur/run/d9-editorial-smoke.sh |
-| R3 | MET | CLI executor exited 0 with 186 word timestamps and 1,800 H.264 frames at 1080×1920/30 fps with AAC. A real caption rerun also emitted 48 PCM-derived waveform levels and preserved English separators (.spur/run/d9-editorial-caption-waveform.json). Probe: .spur/run/d9-editorial-ffprobe.json. Reproduction: .spur/run/d9-editorial-smoke.sh |
-| R4 | MET | CLI executor exited 0 with 186 word timestamps and 1,800 H.264 frames at 1080×1920/30 fps with AAC. A real caption rerun also emitted 48 PCM-derived waveform levels and preserved English separators (.spur/run/d9-editorial-caption-waveform.json). Probe: .spur/run/d9-editorial-ffprobe.json. Reproduction: .spur/run/d9-editorial-smoke.sh Layout checks: plugins/generations/video-gen/tests/remotion-props.test.ts:42. |
-| R5 | MET | The production CLI completed the real 60-second Ken-Burns smoke using provisioned artifacts. uv --offline and HF_HUB_OFFLINE=1 forbid worker downloads, Remotion rejects a cold Chrome cache, and ffprobe rejects a playlist HTTP URL when restricted to file,pipe. |
-| R6 | MET | Request and file rejection cases passed in plugins/generations/video-gen/tests/video-gen.test.ts:124 and plugins/generations/video-gen/tests/request-inputs.test.ts:82. The plugin reads one byte before ffprobe, and rejects a mode-000 file. |
+| R1 | MET | `packages/kk-core/tests/schemas.test.ts:116` rejects missing videoPath; `packages/kk-core/tests/schemas.test.ts:126` rejects durationSec 0 (bun test, 361 pass / 0 fail with publisher suites, 2026-11-28) |
+| R2 | MET | `plugins/generations/video-gen/tests/render-e2e.test.ts:30` drives the plugin end to end; `plugins/generations/video-gen/tests/video-gen.test.ts:79` exercises the executor entry (video-gen suite 141 pass / 0 fail across 15 files, 2026-11-28) |
+| R3 | MET | `plugins/generations/video-gen/tests/render-e2e.test.ts:30` real Remotion render, ffprobe asserts 1080x1920 h264 + aac; `plugins/generations/video-gen/tests/video-gen.test.ts:79` valid Content with renderProvider local-ken-burns |
+| R4 | MET | `plugins/generations/video-gen/tests/hook-slicer.test.ts:60` ffmpeg slice argv; `plugins/generations/video-gen/tests/remotion-props.test.ts:119` 45–60s clamp; `plugins/generations/video-gen/tests/remotion-props.test.ts:148` caption bursts; `plugins/generations/video-gen/tests/remotion-props.test.ts:169` waveform; `plugins/generations/video-gen/tests/remotion-props.test.ts:43` bottom-480/right-162 safe zones |
+| R5 | MET | `plugins/generations/video-gen/tests/video-gen.test.ts:79` recorded argv carries no colab spawn; `plugins/generations/video-gen/tests/colab-fallback.test.ts:325` plain editorial resolves the local provider |
+| R6 | MET | `plugins/generations/video-gen/tests/video-gen.test.ts:187`, `plugins/generations/video-gen/tests/video-gen.test.ts:193`, `plugins/generations/video-gen/tests/video-gen.test.ts:202` each refusal exits nonzero with zero spawns. The "not yet shipped" avatar/hybrid-pip guard was intentionally retired by 0452 R4. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| R1 — Typed video Content contract validates video-gen outputs in kk-core | MET | test | Typed schema accepted the fixture and rejected missing videoPath and zero duration in packages/kk-core/tests/schemas.test.ts:87. |
-| R2 — video-gen renders a 9:16 H.264/AAC MP4 locally via Remotion from a daily AI news run | MET | command | CLI executor exited 0 with 186 word timestamps and 1,800 H.264 frames at 1080×1920/30 fps with AAC. A real caption rerun also emitted 48 PCM-derived waveform levels and preserved English separators (.spur/run/d9-editorial-caption-waveform.json). Probe: .spur/run/d9-editorial-ffprobe.json. Reproduction: .spur/run/d9-editorial-smoke.sh |
-| R3 — Shared local composition pipeline builds teaser hook, word timestamps, captions, waveform, safe-zones, and CTA | MET | test | CLI executor exited 0 with 186 word timestamps and 1,800 H.264 frames at 1080×1920/30 fps with AAC. A real caption rerun also emitted 48 PCM-derived waveform levels and preserved English separators (.spur/run/d9-editorial-caption-waveform.json). Probe: .spur/run/d9-editorial-ffprobe.json. Reproduction: .spur/run/d9-editorial-smoke.sh Layout checks: plugins/generations/video-gen/tests/remotion-props.test.ts:42. |
-| R4 — Editorial mode runs 100 percent locally with Ken-Burns motion by default | MET | command | The production CLI completed the real 60-second Ken-Burns smoke using provisioned artifacts. uv --offline and HF_HUB_OFFLINE=1 forbid worker downloads, Remotion rejects a cold Chrome cache, and ffprobe rejects a playlist HTTP URL when restricted to file,pipe. |
-| R12 — Invalid video inputs or missing credentials fail closed before expensive execution | MET | test | Request and file rejection cases passed in plugins/generations/video-gen/tests/video-gen.test.ts:124 and plugins/generations/video-gen/tests/request-inputs.test.ts:82. |
+| R1 — Typed video Content contract validates video-gen outputs in kk-core | MET | test | `packages/kk-core/tests/schemas.test.ts:105` |
+| R2 — video-gen renders a 9:16 H.264/AAC MP4 locally via Remotion from a daily AI news run | MET | test | `plugins/generations/video-gen/tests/render-e2e.test.ts:30` |
+| R3 — Shared local composition pipeline builds teaser hook, word timestamps, captions, waveform, safe-zones, and CTA | MET | test | `plugins/generations/video-gen/tests/remotion-props.test.ts:43`, `plugins/generations/video-gen/tests/hook-slicer.test.ts:60` |
+| R4 — Editorial mode runs 100 percent locally with Ken-Burns motion by default | MET | test | `plugins/generations/video-gen/tests/video-gen.test.ts:79` |
+| R12 — Invalid video inputs or missing credentials fail closed before expensive execution | MET | test | `plugins/generations/video-gen/tests/video-gen.test.ts:202` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
@@ -182,7 +182,7 @@ Fills R1/R2/R3/R4 plus this task's R5–R6 legs: the typed video contract in `@g
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P4 | coverage | — | Coverage: focused verification exercised the affected paths. See the current gitignored verifier logs for command results. |
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 

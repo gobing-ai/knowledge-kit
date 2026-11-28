@@ -4,7 +4,7 @@ name: Add youtube-pub plugin for YouTube Shorts via YouTube Data API v3
 status: done
 template: feature-impl
 created_at: 2026-11-26T19:50:42.664Z
-updated_at: "2026-11-27T19:25:58.632Z"
+updated_at: "2026-11-28T20:23:04.224Z"
 feature_id: D9
 priority: P1
 tags:
@@ -150,17 +150,17 @@ real `~/.config/kk/youtube-oauth.json`; nothing in this task has touched YouTube
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:337 exercises the plugin input/output entry point. |
-| R2 | MET | Private resumable token → init → PUT sequence and Result validated via fake fetch in plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:104. |
-| R3 | MET | Schema, media, credentials and an existing file that cannot be read all refuse before fetch in plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:219. |
-| R4 | MET | Private resumable token → init → PUT sequence and Result validated via fake fetch in plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:104. |
-| R5 | MET | plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:177 exercises failure confidentiality and :316 checks the per-upload deadline helper. Server payloads are kept out of error messages. |
-| R6 | MET | plugins/kk/tests/daily-video-variants-0449.test.ts:111 verifies the YouTube variant and the preset tests verify opt-in. |
+| R1 | MET | `plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:337` main() writes the Result and exits 0; `plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:351` refusal exits nonzero (361 pass / 0 fail, 2026-11-28) |
+| R2 | MET | `plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:104` token refresh → resumable init → PUT; `plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:274` env over file credentials. API: https://developers.google.com/youtube/v3/guides/using_resumable_upload_protocol |
+| R3 | MET | `plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:234` non-video/landscape/over-long/non-MP4; `plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:248` unreadable path; `plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:260` missing credentials, zero fetch; `plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:285` wider-than-0600 file refused |
+| R4 | MET | `plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:104` private default and Shorts URL; `plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:148` unlisted/public override; `plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:312` #Shorts; `plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:323` title, tags, kids declaration |
+| R5 | MET | `plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:177` and `plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:207` no secret in Result or thrown message; `plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:318` upload deadline ≥ 10 min |
+| R6 | MET | `plugins/kk/tests/daily-video-variants-0449.test.ts:92` writes video@youtube-pub; `plugins/kk/tests/daily-video-variants-0449.test.ts:220` preset rows off and non-required |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| R11 — YouTube Shorts publisher uploads via YouTube Data API v3 with private-first safety | MET | test | Private resumable token → init → PUT sequence and Result validated via fake fetch in plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:104. |
-| R12 — Invalid video inputs or missing credentials fail closed before expensive execution | MET | test | Schema, media, credentials and an existing file that cannot be read all refuse before fetch in plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:219. |
+| R11 — YouTube Shorts publisher uploads via YouTube Data API v3 with private-first safety | MET | test | `plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:104` |
+| R12 — Invalid video inputs or missing credentials fail closed before expensive execution | MET | test | `plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:234`, `plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:260` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
@@ -171,7 +171,7 @@ real `~/.config/kk/youtube-oauth.json`; nothing in this task has touched YouTube
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P4 | coverage | — | Coverage: focused verification exercised the affected paths. See the current gitignored verifier logs for command results. |
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
