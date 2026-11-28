@@ -1779,3 +1779,60 @@ describe('publish-matrix-send × dispatch ledger (0388 wiring)', () => {
         }, fixture);
     });
 });
+
+describe('itc-surfdash-locales opt-in example (0462 R3)', () => {
+    const EXAMPLE = join(import.meta.dir, '../../..', 'plugins/kk/publish-presets/itc-surfdash-locales.json');
+
+    it('plans three distinct surfdash rows keeping their ids, profiles and locale bindings', async () => {
+        // The shipped example is what an operator copies into a project; here it IS the project preset.
+        const example = JSON.parse(readFileSync(EXAMPLE, 'utf-8')) as {
+            targets: Array<Record<string, unknown>>;
+        };
+        expect(example.targets).toHaveLength(3);
+        const variants: Record<string, string> = {
+            'zh-article': contentJson('中文正文'),
+            'ja-article': contentJson('日本語の本文'),
+            'en-article': contentJson('English body'),
+        };
+        const fixture = makeFixture(example.targets, variants, 'itc-surfdash-locales');
+        await withCleanup(async (fx) => {
+            const out = captureOutput();
+            try {
+                expect(
+                    await planPublishMatrix(
+                        [...planArgs(fx).map((arg) => (arg === 'daily-ai-voice' ? 'itc-surfdash-locales' : arg))],
+                        { projectRoot: fx.root },
+                    ),
+                ).toBe(0);
+            } finally {
+                out.restore();
+            }
+
+            const plan = JSON.parse(readFileSync(join(fx.workDir, '4-publish/plan.after-generate.json'), 'utf-8')) as {
+                rows: Array<{
+                    id: string;
+                    plugin: string;
+                    profile?: string;
+                    variant?: string;
+                    metadata?: Record<string, unknown>;
+                    payloadPath: string;
+                }>;
+            };
+            expect(plan.rows.map((row) => row.id)).toEqual([
+                'surfdash-pub.article-zh',
+                'surfdash-pub.article-ja',
+                'surfdash-pub.article-en',
+            ]);
+            expect(plan.rows.map((row) => row.profile)).toEqual(['article-zh', 'article-ja', 'article-en']);
+            expect(plan.rows.map((row) => row.variant)).toEqual(['zh-article', 'ja-article', 'en-article']);
+            expect(plan.rows.map((row) => row.metadata?.locale)).toEqual(['zh', 'ja', 'en']);
+            // One isolated payload per row, keyed by its own id — never one file shared by three rows.
+            expect(plan.rows.map((row) => row.payloadPath)).toEqual([
+                '4-publish/payloads/content.surfdash-pub.article-zh.json',
+                '4-publish/payloads/content.surfdash-pub.article-ja.json',
+                '4-publish/payloads/content.surfdash-pub.article-en.json',
+            ]);
+            expect(new Set(plan.rows.map((row) => row.payloadPath)).size).toBe(3);
+        }, fixture);
+    });
+});

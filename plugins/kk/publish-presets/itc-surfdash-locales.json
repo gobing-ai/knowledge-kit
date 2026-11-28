@@ -1,0 +1,42 @@
+{
+    "schemaVersion": 1,
+    "name": "itc-surfdash-locales",
+    "targets": [
+        {
+            "plugin": "surfdash-pub",
+            "profile": "article-zh",
+            "id": "surfdash-pub.article-zh",
+            "variant": "zh-article",
+            "tier": 0,
+            "mode": "draft",
+            "required": false,
+            "metadata": {
+                "locale": "zh"
+            }
+        },
+        {
+            "plugin": "surfdash-pub",
+            "profile": "article-ja",
+            "id": "surfdash-pub.article-ja",
+            "variant": "ja-article",
+            "tier": 0,
+            "mode": "draft",
+            "required": false,
+            "metadata": {
+                "locale": "ja"
+            }
+        },
+        {
+            "plugin": "surfdash-pub",
+            "profile": "article-en",
+            "id": "surfdash-pub.article-en",
+            "variant": "en-article",
+            "tier": 0,
+            "mode": "draft",
+            "required": false,
+            "metadata": {
+                "locale": "en"
+            }
+        }
+    ]
+}
