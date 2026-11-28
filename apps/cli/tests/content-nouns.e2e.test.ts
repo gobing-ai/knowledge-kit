@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { main } from '../src/main';
 import { captureOutput } from './capture';
+
+/** Repo root: repeatable evidence is anchored here, never at the workspace cwd. */
+const REPO = resolve(import.meta.dir, '../../..');
 
 async function run(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
     const capture = captureOutput();
@@ -70,8 +73,12 @@ describe('content nouns (0363)', () => {
             expect(JSON.parse(status.stdout)).toMatchObject({ workDir, type: 'itc', generate: null, bundle: null });
             const missingNews = await run(['news', 'status', '--run-date', '20260101']);
             expect(missingNews.code).toBe(1);
-            const summaryPath = join(process.cwd(), '.works', 'tmp', 'test-content-nouns', 'summary.json');
-            mkdirSync(join(process.cwd(), '.works', 'tmp', 'test-content-nouns'), { recursive: true });
+            // Repeatable evidence belongs under the REPO root's `.works/` (gitignored), never the
+            // workspace cwd: the tier runs with cwd = apps/cli, so a cwd-relative write here created
+            // `apps/cli/.works/` and got committed by accident (2026-11-28).
+            const evidenceDir = join(REPO, '.works', 'tmp', 'test-content-nouns');
+            const summaryPath = join(evidenceDir, 'summary.json');
+            mkdirSync(evidenceDir, { recursive: true });
             writeFileSync(
                 summaryPath,
                 `${JSON.stringify(

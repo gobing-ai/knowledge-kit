@@ -4,7 +4,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const runner = join(import.meta.dir, '../../../plugins/kk/scripts/kk-workflow-stages.ts');
+const REPO = join(import.meta.dir, '../../..');
+const runner = join(REPO, 'plugins/kk/scripts/kk-workflow-stages.ts');
 const stamp = '20261102';
 
 function runStage(args: string[], env: Record<string, string>) {
@@ -96,7 +97,8 @@ describe('daily planning cache recovery', () => {
                 .map((line) => JSON.parse(line));
             expect(calls).toHaveLength(4);
 
-            const summaryDir = join(process.cwd(), '.works/tmp/test-daily-recovery/cache');
+            // Repo-root anchor, not the workspace cwd (which is apps/cli during the test tier).
+            const summaryDir = join(REPO, '.works/tmp/test-daily-recovery/cache');
             mkdirSync(summaryDir, { recursive: true });
             writeFileSync(
                 join(summaryDir, 'summary.json'),

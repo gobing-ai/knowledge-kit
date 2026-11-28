@@ -180,6 +180,11 @@ plugins/*/*/.spur/
 /data/backends/cuda
 
 /.works
+# A workspace-local `.works/` is the same disposable scratch, created because ADR-042's compiled
+# default is `<cwd>/.works` and the test tier runs with `cwd` = the workspace (`cd apps/cli && bun
+# test`). It must never be committed: the sanctioned repeatable-evidence location is the repo-root
+# `.works/test-artifacts/<wbs>/`. Committed by accident once (`b8c7c4e8`); untracked 2026-11-28.
+/apps/cli/.works/
 # Agent-tool session state (oh-my-openagent run continuation); never tracked or linted.
 /.omo
 plugins/generations/image-gen/.spur/
