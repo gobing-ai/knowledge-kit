@@ -2,11 +2,11 @@
 schema_version: 1
 id: "D91"
 name: "Reusable video-gen briefs, workflow, and ComfyUI H3 provider"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-11-28T06:49:01.066Z"
-updated_at: "2026-11-28T06:49:19.242Z"
+updated_at: "2026-11-28T07:30:02.609Z"
 ---
 
 # D91: Reusable video-gen briefs, workflow, and ComfyUI H3 provider
@@ -102,9 +102,12 @@ Feature: Reusable video-gen briefs, workflow, and ComfyUI H3 provider
 | 0456 | Share the Colab compute budget across video workflows | todo |
 | 0455 | Resolve video YAML briefs and portable format and style presets | todo |
 | 0457 | Ship the standalone Spur video workflow and output verification | todo |
-| 0454 | Normalize video inputs and preserve Daily AI compatibility | todo |
+| 0454 | Normalize video inputs and preserve Daily AI compatibility | testing |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
 
 ## History
+
+- 2026-11-28T07:30:02.609Z backlog → active (system)
+

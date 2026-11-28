@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Add the opt-in ComfyUI MiniMax H3 editorial provider
-status: todo
+status: wip
 template: feature-impl
 created_at: 2026-11-28T06:50:25.387Z
-updated_at: "2026-11-28T06:56:44.769Z"
+updated_at: "2026-11-28T17:29:12.863Z"
 feature_id: D91
 priority: P2
 estimate_hours: 5
@@ -62,7 +62,38 @@ Consume 0458's manifest and restore operation. Pass the worker and pinned assets
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**Provider registration.** `packages/kk-core/src/schemas.ts:97` adds `comfyui-minimax-h3` to
+`VideoRenderProviderSchema` (additive); `src/request.ts` ships it as an editorial provider and
+`src/brief.ts` treats it as a GPU provider, so a brief must name it in the runtime layer **and** carry
+`colab.gpu` — the resolver refuses otherwise before anything is allocated.
+
+**Provider seam.** `src/visual-provider.ts` gains `createComfyuiH3Provider` (A100 default, `T4`
+refused, 1800 s budget) returning the same `clips` layer Wan2.1 returns, plus an H3 branch in
+`prepareVisualLayer` with the identical fallback rule: the daily path falls back to local Ken-Burns,
+a standalone brief propagates unless it asked for the fallback. `src/index.ts` routes both GPU
+editorial providers through one seam and only the worker script differs.
+
+**Runner artifact routing (the refine correction).** `src/colab-runner.ts:99` replaces the
+`wan21 ? clip : presenter` ternary with an explicit `remoteArtifactName(jobType, index)` table
+(H3 and Wan → `clip-N.mp4`, presenters → `presenter.mp4`) and `assertTransferableArtifact`
+(`:107`) refuses anything that is not a single plain basename; the download loop also rejects a
+worker that declares the same remote artifact twice. `ColabJobType` gained `comfyui-minimax-h3` and
+`buildColabArgv` now emits its own argv (`--first-frame … --out-dir … --frames 73`, no audio path —
+the narration stays the shell's).
+
+**Worker and pin.** `python/comfyui-h3-i2v-api.json` records the ComfyUI commit, the eight required
+nodes, the fixed motion prompt, the 736×416/24 fps geometry and 73 frames, plus the four 0458 weight
+names. `python/colab_comfyui_h3.py` restores the verified cache (0458), starts ComfyUI on loopback,
+preflights `/object_info` against the pinned node list, submits `/prompt`, polls `/history/<id>` under
+one deadline, and copies exactly one expected artifact — rejecting failed, missing, unexpected or
+out-of-directory results.
+
+Tests: `tests/h3-provider.test.ts` (provider registration and refusals, worker argv, the artifact-name
+table, an end-to-end run through `main()` that keeps the narration and reports the H3 provider, plus
+both fallback directions) and `python/tests/test_colab_comfyui_h3.py` (graph pin vs the 0458 manifest,
+prompt shape, node preflight, artifact selection, CLI refusals), both run by the heavy
+`tests/comfyui-cache.test.ts` wrapper. `README.md` §5b documents the provider, the pin and the
+deployment rehearsal.
 
 ### Testing
 
@@ -77,3 +108,6 @@ Consume 0458's manifest and restore operation. Pass the worker and pinned assets
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-11-28T17:29:12.863Z todo → wip (system)
+
