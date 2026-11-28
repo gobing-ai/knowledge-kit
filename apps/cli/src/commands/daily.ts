@@ -1,5 +1,4 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import type { WorkflowName } from '@gobing-ai/kk-board/contracts';
 import { openStore, resolveStorePath } from '@gobing-ai/kk-store';
@@ -17,9 +16,8 @@ import {
 } from '../topic-attempts';
 
 /** JSON parse bound locally: `cli-no-parse-at-module-scope` cannot tell a JSON parse from commander's
- * program parse (same rationale as `store.ts`); `parseJson`/`parseYaml` keep the contract readable. */
+ * program parse (same rationale as `store.ts`); `parseJson` keeps the contract readable. */
 const parseJson: (raw: string) => unknown = JSON.parse;
-const parseYaml: (raw: string) => unknown = Bun.YAML.parse;
 
 /**
  * The `daily` command group — the deterministic body of the daily AI-voice pipeline, owned by the
@@ -100,36 +98,11 @@ function failLoud(code: string, error: unknown): never {
     throw new CommanderError(1, code, message);
 }
 
-/** Expand the `~/` and `$HOME/` prefixes the kk config examples use. */
-function expandHome(path: string): string {
-    if (path.startsWith('~/')) return join(homedir(), path.slice(2));
-    if (path.startsWith('$HOME/')) return join(homedir(), path.slice('$HOME/'.length));
-    return path;
-}
+// The works-root resolver lives in `src/works-dir.ts` (shared with the plugin invocation boundary);
+// re-exported so existing `daily` callers keep their import.
+import { resolveWorksDir } from '../works-dir';
 
-/**
- * works_dir for composed workspaces — `KK_WORKS_DIR` env > config `works_dir` > the compiled
- * default `<cwd>/.works` (ADR: config root holds no disposable data; matches collect-prepare's
- * cwd-relative `.works`). An unreadable config falls through to the default; composition
- * never fails a run. Shared with the ITC Board capture, whose external workspace must be a
- * canonical child of this configured root (§9). Headless/cron callers must run from a stable
- * cwd or pin `works_dir`, since the default follows the caller's cwd.
- */
-export function resolveWorksDir(): string {
-    const fromEnv = process.env.KK_WORKS_DIR;
-    if (fromEnv) return fromEnv;
-    const configPath = process.env.KK_CONFIG ?? resolveKkConfigPath();
-    if (configPath !== '' && existsSync(configPath)) {
-        try {
-            const parsed = parseYaml(readFileSync(configPath, 'utf-8')) as Record<string, unknown> | null;
-            const worksDir = parsed !== null && typeof parsed === 'object' ? parsed.works_dir : undefined;
-            if (typeof worksDir === 'string' && worksDir !== '') return expandHome(worksDir);
-        } catch {
-            // fall through to the compiled default
-        }
-    }
-    return resolve(process.cwd(), '.works');
-}
+export { resolveWorksDir };
 
 /** `date +%Y%m%d` — the digits-only run-date stamp the artifact names carry. */
 function formatRunDate(now: Date = new Date()): string {

@@ -11,6 +11,7 @@ import {
 } from '@gobing-ai/kk-core';
 import { echoError } from '@gobing-ai/ts-utils';
 import { formatIssues } from './plugin-output';
+import { resolveAbsoluteWorksDir } from './works-dir';
 
 /** Options for running a plugin invocation. */
 export interface InvokeOptions {
@@ -160,6 +161,10 @@ export function pluginProcessEnv(
         // live lease object, so its env view is authoritative for the child.
         ...(extraEnv ?? {}),
         KNOWLEDGE_KIT_PROJECT_ROOT: process.env.KNOWLEDGE_KIT_PROJECT_ROOT ?? process.cwd(),
+        // The managed works root, canonicalized here: the child runs with cwd = its package dir, so
+        // the shared Colab ledger and its GPU budget claim must be anchored to the operator's root,
+        // not to a path resolved inside the plugin (D91 R8, ADR-042).
+        KK_WORKS_DIR: resolveAbsoluteWorksDir(),
     };
 }
 

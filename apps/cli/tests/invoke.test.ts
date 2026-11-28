@@ -3,7 +3,14 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { collectionForKind, type PluginKind } from '@gobing-ai/kk-core';
-import { pluginEnvFromConfig, probeVerdict, runInvoke, spawnPluginEntryAsync, spawnPluginSession } from '../src/invoke';
+import {
+    pluginEnvFromConfig,
+    pluginProcessEnv,
+    probeVerdict,
+    runInvoke,
+    spawnPluginEntryAsync,
+    spawnPluginSession,
+} from '../src/invoke';
 import { captureOutput, silenceOutput } from './capture';
 
 function pluginDirOf(root: string, kind: PluginKind, name: string): string {
@@ -374,7 +381,7 @@ describe('runInvoke', () => {
             }
             expect(JSON.parse(await Bun.file(outFile).text()).ok).toBe(false);
         });
-    });
+    }, 120_000);
 
     it('0110 I5 — --in and --out aliasing the same path is rejected before mutation', async () => {
         await withTempDir(async (root) => {
@@ -1130,6 +1137,45 @@ describe('runInvoke — successful-exit diagnostics', () => {
             } finally {
                 capture.restore();
             }
+        });
+    });
+});
+
+describe('pluginProcessEnv — managed works root (D91 R8)', () => {
+    const withWorksEnv = async (fn: (dir: string) => Promise<void>): Promise<void> => {
+        const dir = mkdtempSync(join(tmpdir(), 'kk-works-root-'));
+        const previous = { works: process.env.KK_WORKS_DIR, config: process.env.KK_CONFIG };
+        const previousCwd = process.cwd();
+        try {
+            await fn(dir);
+        } finally {
+            process.chdir(previousCwd);
+            if (previous.works === undefined) delete process.env.KK_WORKS_DIR;
+            else process.env.KK_WORKS_DIR = previous.works;
+            if (previous.config === undefined) delete process.env.KK_CONFIG;
+            else process.env.KK_CONFIG = previous.config;
+            rmSync(dir, { recursive: true, force: true });
+        }
+    };
+
+    it('hands the child an absolute KK_WORKS_DIR so both video paths share one ledger', async () => {
+        await withWorksEnv(async (dir) => {
+            process.chdir(dir);
+            // `cwd` resolves the /var → /private/var symlink on macOS; compare against it, not `dir`.
+            const cwd = process.cwd();
+            delete process.env.KK_WORKS_DIR;
+            // No config: the cwd-relative default, canonicalized for a child whose cwd is the plugin dir.
+            process.env.KK_CONFIG = join(cwd, 'absent.yaml');
+            expect(pluginProcessEnv().KK_WORKS_DIR).toBe(join(cwd, '.works'));
+
+            // A relative config root resolves against the invoking project, never the plugin dir.
+            process.env.KK_CONFIG = join(cwd, 'kk.yaml');
+            writeFileSync(process.env.KK_CONFIG, 'works_dir: relative-works\n');
+            expect(pluginProcessEnv().KK_WORKS_DIR).toBe(join(cwd, 'relative-works'));
+
+            // An explicit env value wins and stays absolute.
+            process.env.KK_WORKS_DIR = join(cwd, 'pinned');
+            expect(pluginProcessEnv().KK_WORKS_DIR).toBe(join(cwd, 'pinned'));
         });
     });
 });

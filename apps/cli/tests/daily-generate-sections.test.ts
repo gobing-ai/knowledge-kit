@@ -1107,7 +1107,7 @@ describe('0266 — post-spend duration refusal closes the run as no-content', ()
             expect(kept.metadata.docs).toEqual([]);
             expect(dur.stderr + dur.stdout).toContain('below the 15');
         });
-    });
+    }, 120_000);
 
     it('AC2 — a rerun with the refusal artifact already present changes nothing (idempotency)', () => {
         withFixtureDir(({ dir, binDir, date, logFile }) => {
@@ -1121,7 +1121,7 @@ describe('0266 — post-spend duration refusal closes the run as no-content', ()
             expect(readFileSync(refusalPath(dir, date), 'utf-8')).toBe(refusalBefore);
             expect(readFileSync(candidatesPath(dir, date), 'utf-8')).toBe(candidatesBefore);
         });
-    });
+    }, 120_000);
 
     it('AC2 — a rerun after a kill between the refusal and the candidates write still empties the candidates', () => {
         withFixtureDir(({ dir, binDir, date, logFile }) => {

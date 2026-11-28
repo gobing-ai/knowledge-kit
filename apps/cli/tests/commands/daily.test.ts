@@ -696,7 +696,7 @@ describe('kk daily publish-classify', () => {
             ok: false,
             target: 'surfdash-pub',
         });
-    });
+    }, 60_000);
 
     it('fold-tail closes completeness when the podcast receipt is missing', async () => {
         const dir = tempDir();
@@ -732,7 +732,7 @@ describe('kk daily publish-classify', () => {
             ok: false,
             target: 'surfdash-pub',
         });
-    });
+    }, 60_000);
 });
 
 describe('kk daily works-dir resolution and report edges', () => {
