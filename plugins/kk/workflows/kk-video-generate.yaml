@@ -1,0 +1,113 @@
+---
+# Standalone video generation (D91 R4–R5, task 0457):
+#   prepare -> render -> verify -> done | failed.
+#
+# WHY a second video workflow instead of extending kk-news-generate: a daily episode composes its own
+# artifacts, while a standalone short starts from an authored brief. They share the generator and
+# nothing else, so this workflow owns only the brief → render → proof path.
+#
+# Contract:
+#   - `brief_file` is the authored YAML (see the video-gen README §1a); paths inside it resolve
+#     against its own directory.
+#   - `run_dir` is the parent of the run's directory; the engine's `__runId` names the child, so every
+#     run writes `request.json`, `content.json`, `video.mp4` and `verification.json` under
+#     `<run_dir>/<__runId>/` and a stale render can never be read as this run's output.
+#   - `runtime_file` is optional: it overrides the operator's `video:` config for this run (provider,
+#     `allowEditorialFallback`, `colab.gpu`, …). Absent, the operator config applies; absent that,
+#     local editorial.
+#   - Paths reach the stages as argv (quoted var expansion), never as interpolated command text.
+#
+# Default is LOCAL editorial: no GPU is selectable implicitly. A GPU provider needs the runtime file
+# (or config) to name it AND a `colab.gpu` class — the brief resolver refuses otherwise, before any
+# allocation. Success edges use `guard: { kind: always }` (repo convention) so `--dry-run` walks to
+# `done`; a real action failure short-circuits at its state under the default `onError: fail`.
+"$schema": "@gobing-ai/spur/schemas/state-machine-workflow.schema.json"
+name: kk-video-generate
+kind: state-machine
+description: >-
+  Standalone 9:16 video short from an authored brief — resolve the brief into the generator's
+  request, render through kk executor run video-gen, then prove the MP4 against the emitted Content
+version: "1"
+initialState: prepare
+terminalStates:
+  - done
+  - failed
+failureStates:
+  - failed
+vars:
+  brief_file: "" # authored brief.yaml (absolute, or relative to the invoking cwd)
+  run_dir: "" # parent of the run's own `<__runId>` directory
+  runtime_file: "" # optional runtime YAML: provider / allowEditorialFallback / colab
+  # Runtime-written by the engine: the run id names this run's directory. Declared (empty) so the
+  # static var-reference validator sees the template source.
+  __runId: ""
+states:
+  - id: prepare
+    description: >-
+      `kk stage run video-prepare` — resolve the brief (format, style, presentation, runtime) into
+      the executor's request under `<run_dir>/<__runId>/request.json`; refuse a run directory that
+      already holds outputs, so a retry needs a fresh run id
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            kk stage run video-prepare
+            "${vars.brief_file}" "${vars.run_dir}" "${vars.__runId}" "${vars.runtime_file}"
+
+  - id: render
+    description: >-
+      `kk executor run video-gen` — the same generator the daily workflow uses, one bounded command,
+      request in / Content out under this run's directory
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            kk executor run video-gen
+            --in "${vars.run_dir}/${vars.__runId}/request.json"
+            --out "${vars.run_dir}/${vars.__runId}/content.json"
+
+  - id: verify
+    description: >-
+      `kk stage run video-verify` — prove the MP4 is this run's fresh file (Content videoPath
+      resolves to it, media is not older than the request), probe it with local protocols, and
+      require H.264 1080x1920 @30fps + AAC + duration within 0.25s of the Content metadata before
+      writing `verification.json`
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            kk stage run video-verify "${vars.run_dir}" "${vars.__runId}"
+
+  - id: done
+    description: Terminal — the run's MP4, Content and verification receipt agree; publishing is a separate workflow
+  - id: failed
+    description: Terminal — a stage refused (invalid brief, stale or mismatched media, probe failure); reported, not advanced
+
+transitions:
+  - from: prepare
+    to: render
+    description: Brief resolved into this run's request
+    guard:
+      kind: always
+  - from: prepare
+    to: failed
+    description: Brief refused (unknown preset/key, unreadable media, provider/GPU mismatch, existing run outputs)
+    terminalReason: failed-check
+  - from: render
+    to: verify
+    description: Executor wrote this run's Content
+    guard:
+      kind: always
+  - from: render
+    to: failed
+    description: The generator exited nonzero (no Content, or a render failure)
+    terminalReason: failed-check
+  - from: verify
+    to: done
+    description: MP4 and Content agree; verification.json written
+    guard:
+      kind: always
+  - from: verify
+    to: failed
+    description: Missing, stale, mismatched or non-conforming media — the receipt is not written
+    terminalReason: failed-check

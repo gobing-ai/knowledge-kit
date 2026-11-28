@@ -23,7 +23,7 @@ import {
     type WordTimestamp,
 } from '../src/layout';
 import { buildAvatarProps, buildEditorialProps, buildHybridPipProps, PODCAST_CTA } from '../src/props';
-import { describeRenderFailure, renderReel, stageAssets } from '../src/render';
+import { describeRenderFailure, refuseBrowserDownload, renderReel, stageAssets } from '../src/render';
 
 /**
  * AC3 (R4) — teaser clamping, caption chunking and the platform safe zone, plus AC2's render
@@ -204,6 +204,21 @@ describe('editorial props', () => {
         expect(props.durationSec).toBe(52);
     });
 
+    it('applies a brief presentation: caption style, brand label and CTA override', () => {
+        const props = buildEditorialProps({
+            ...base,
+            presentation: { captionStyle: 'off', brandLabel: 'KK 技术号', cta: '订阅 · 下期见' },
+        });
+        expect(props.captionStyle).toBe('off');
+        expect(props.brandLabel).toBe('KK 技术号');
+        expect(props.cta).toBe('订阅 · 下期见');
+        // The caption track still ships: only the shell's display is off.
+        expect(props.captions.length).toBeGreaterThan(0);
+        // Daily runs (no presentation) keep the shipped kinetic captions and the podcast CTA.
+        expect(buildEditorialProps(base).captionStyle).toBe('kinetic');
+        expect(buildEditorialProps(base).brandLabel).toBeUndefined();
+    });
+
     it('accepts a clip layer (Wan2.1, 0451) and rejects an empty reel or caption track', () => {
         const clipProps = buildEditorialProps({ ...base, layer: { kind: 'clips', clips: ['clip-0.mp4'] } });
         expect(clipProps.clips).toEqual(['clip-0.mp4']);
@@ -217,6 +232,19 @@ describe('editorial props', () => {
 });
 
 describe('render failure mapping', () => {
+    it('refuses a render-time Chromium download and names the provisioning command', () => {
+        // engine.ts wires this straight into Remotion's `onBrowserDownload`: a scheduled run must
+        // never spend minutes downloading a browser, and the mapped message names the exact command.
+        expect(() => refuseBrowserDownload()).toThrow(/Chromium cache is missing/);
+        let mapped = '';
+        try {
+            refuseBrowserDownload();
+        } catch (error: unknown) {
+            mapped = describeRenderFailure(error);
+        }
+        expect(mapped).toContain('await ensureBrowser()');
+    });
+
     it('names the one-time browser install for a cold-start renderer failure', () => {
         expect(describeRenderFailure(new Error('Could not find Chrome (ver. 158)'))).toContain('await ensureBrowser()');
         expect(describeRenderFailure(new Error('Unable to download the Chrome Headless Shell'))).toContain(

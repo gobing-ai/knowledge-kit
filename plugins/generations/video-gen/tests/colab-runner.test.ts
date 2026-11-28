@@ -4,6 +4,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import {
+    BUDGET_LOCK_NAME,
+    budgetLeaseTtlMs,
+    budgetWindowMs,
+    buildLockAcquireArgv,
+    buildLockReleaseArgv,
+    LOCK_OP_ALLOWANCE_MS,
+    parseLockAcquire,
+    SETTLEMENT_ALLOWANCE_MS,
+    TEARDOWN_CAP_MS,
+} from '../src/ccu-ledger';
+import {
     buildColabArgv,
     buildDownloadArgv,
     buildStopArgv,
@@ -17,6 +28,7 @@ import {
     WORKER_RESULT_MARKER,
 } from '../src/colab-runner';
 import type { RunProcess } from '../src/process';
+import { fakeBudgetLock } from './fixtures';
 
 /**
  * AC2 (R1/R2/R3) — the Colab runner against a recording fake `colab`: the frozen argv, the cache
@@ -66,6 +78,7 @@ const deps = (harness: ReturnType<typeof scratch>, now?: () => number) => ({
     ledgerPath: join(harness.outputs(), 'works', 'colab-ccu-ledger.jsonl'),
     outputDir: harness.outputs(),
     now: now ?? (() => Date.parse('2026-11-27T12:00:00.000Z')),
+    budgetLock: fakeBudgetLock().lock,
 });
 
 describe('frozen argv (step-0 spike)', () => {
@@ -270,5 +283,141 @@ describe('runColabJob', () => {
         const failedDownload = await runColabJob(job(), { ...deps(broken), runProcess: brokenRun });
         expect(failedDownload.ok).toBe(false);
         expect(failedDownload.error).toContain('download of clip-0.mp4 failed');
+    });
+});
+
+// ── shared admission across video workflows (D91 R8, 0456) ───────────────────
+
+const ledgerLines = async (path: string): Promise<Record<string, unknown>[]> => {
+    if (!(await Bun.file(path).exists())) return [];
+    return (await Bun.file(path).text())
+        .split('\n')
+        .filter((line) => line.trim() !== '')
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+};
+
+describe('budget claim (R2)', () => {
+    it('argues the claim through argv and parses both of its exits', () => {
+        expect(
+            buildLockAcquireArgv({
+                kkBin: 'kk',
+                dbPath: '/works/kk.db',
+                name: BUDGET_LOCK_NAME,
+                owner: 'session-1',
+                ttlMs: 60_000,
+            }),
+        ).toEqual([
+            'kk',
+            'lock',
+            'acquire',
+            '--db',
+            '/works/kk.db',
+            '--name',
+            'colab-video-budget',
+            '--run',
+            'session-1',
+            '--ttl',
+            '60000',
+        ]);
+        expect(
+            buildLockReleaseArgv({ kkBin: 'kk', dbPath: '/works/kk.db', name: BUDGET_LOCK_NAME, owner: 'session-1' }),
+        ).toEqual([
+            'kk',
+            'lock',
+            'release',
+            '--db',
+            '/works/kk.db',
+            '--name',
+            'colab-video-budget',
+            '--run',
+            'session-1',
+        ]);
+        // Both outcomes exit 0, so the payload — not the exit code — is the result.
+        expect(parseLockAcquire('{"acquired":true}\n')).toEqual({ acquired: true });
+        expect(parseLockAcquire('{"skipped":"locked","holder":"run-7"}')).toEqual({ acquired: false, holder: 'run-7' });
+        expect(parseLockAcquire('{"skipped":"locked"}')).toEqual({ acquired: false, holder: null });
+        expect(parseLockAcquire('warning: legacy db\n')).toBeNull();
+    });
+
+    it('sizes the lease and the projection from the same bounded window', () => {
+        const window = budgetWindowMs(600_000, LOCAL_KILL_GRACE_MS);
+        expect(window).toBe(600_000 + LOCAL_KILL_GRACE_MS + TEARDOWN_CAP_MS + SETTLEMENT_ALLOWANCE_MS);
+        expect(budgetLeaseTtlMs(600_000, LOCAL_KILL_GRACE_MS)).toBe(window + 2 * LOCK_OP_ALLOWANCE_MS);
+        // The lease must outlive the window it guards, otherwise a slow teardown frees the claim early.
+        expect(budgetLeaseTtlMs(600_000, LOCAL_KILL_GRACE_MS)).toBeGreaterThan(window);
+    });
+
+    it('refuses before allocation when another run holds the claim', async () => {
+        const harness = scratch();
+        const store = new Map([[BUDGET_LOCK_NAME, 'another-run']]);
+        const result = await runColabJob(job(), { ...deps(harness), budgetLock: fakeBudgetLock(store).lock });
+
+        expect(result.ok).toBe(false);
+        expect(result.error).toContain('another-run');
+        // Nothing launched and nothing was billed.
+        expect(harness.calls.some((call) => call.argv[1] === 'new')).toBe(false);
+        expect(await ledgerLines(join(harness.outputs(), 'works', 'colab-ccu-ledger.jsonl'))).toEqual([]);
+    });
+
+    it('lets exactly one of two concurrent runs allocate, and records one attempt each', async () => {
+        const harness = scratch();
+        const shared = fakeBudgetLock().lock;
+        const first = runColabJob(job(), { ...deps(harness), budgetLock: shared });
+        const second = runColabJob(job(), { ...deps(harness), budgetLock: shared });
+        const results = await Promise.all([first, second]);
+
+        expect(results.filter((result) => result.ok)).toHaveLength(1);
+        expect(results.filter((result) => !result.ok && /budget claim/.test(result.error ?? ''))).toHaveLength(1);
+        expect(harness.calls.filter((call) => call.argv[1] === 'new')).toHaveLength(1);
+        // One allocation, one ledger line: the refused attempt is not a job.
+        expect(await ledgerLines(join(harness.outputs(), 'works', 'colab-ccu-ledger.jsonl'))).toHaveLength(1);
+        // The successful run released the claim.
+        expect(shared.release({ name: BUDGET_LOCK_NAME, owner: 'nobody' })).resolves.toBe(false);
+    });
+
+    it('records one line for success, failure and timeout, and always releases', async () => {
+        const cases = [
+            {
+                label: 'ok',
+                exec: { code: 0, stdout: `${WORKER_RESULT_MARKER}{"cache":"drive"}`, stderr: '' },
+                ok: true,
+            },
+            { label: 'failed', exec: { code: 1, stdout: '', stderr: 'muse failed' }, ok: false },
+            { label: 'timeout', exec: { code: 0, stdout: '', stderr: 'colab job timed out after 600s' }, ok: false },
+        ] as const;
+        for (const entry of cases) {
+            const harness = scratch();
+            const lock = fakeBudgetLock();
+            const runProcess: RunProcess = async (argv) => {
+                if (argv[1] === 'exec') return { ...entry.exec };
+                if (argv[1] === 'download') {
+                    writeFileSync(argv[3] as string, 'mp4');
+                }
+                return { code: 0, stdout: '', stderr: '' };
+            };
+            const result = await runColabJob(job(), { ...deps(harness), runProcess, budgetLock: lock.lock });
+            expect(`${entry.label}:${result.ok}`).toBe(`${entry.label}:${entry.ok}`);
+            const lines = await ledgerLines(join(harness.outputs(), 'works', 'colab-ccu-ledger.jsonl'));
+            expect(lines).toHaveLength(1);
+            expect(await ledgerLines(join(harness.outputs(), 'works', 'colab-ccu-ledger.jsonl'))).toHaveLength(1);
+            // The claim is free again whatever the outcome was.
+            expect(lock.store.has(BUDGET_LOCK_NAME)).toBe(false);
+        }
+    });
+
+    it('reports a failed release instead of silently stranding the claim', async () => {
+        const harness = scratch();
+        const result = await runColabJob(job(), {
+            ...deps(harness),
+            budgetLock: {
+                acquire: async () => ({ acquired: true }),
+                release: async () => {
+                    throw new Error('kk lock release failed (exit 1): db locked');
+                },
+            },
+        });
+        expect(result.ok).toBe(false);
+        expect(result.error).toContain('could not be released');
+        expect(result.error).toContain('db locked');
     });
 });

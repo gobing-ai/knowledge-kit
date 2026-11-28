@@ -5,27 +5,27 @@ import { videoGenContentSchema } from '@gobing-ai/kk-core';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { echoError } from '@gobing-ai/ts-utils';
 import { transcribeWords } from './captions';
-import { resolveLedgerPath } from './ccu-ledger';
+import { type BudgetLock, resolveLedgerPath } from './ccu-ledger';
 import { type ColabJob, runColabJob } from './colab-runner';
 import { nodeFileSystem } from './fs';
 import { probeAudioDuration, sliceHookAudio } from './hook-slicer';
-import { resolveVideoInputs, type VideoInputs } from './inputs';
+import { OUTPUT_DIR_NAME, type RenderInput, resolveRenderInput } from './inputs';
 import {
     AVATAR_COMPOSITION_ID,
     COMPOSITION_ID,
     chunkCaptions,
     HYBRID_PIP_COMPOSITION_ID,
     resolveHookWindow,
+    resolveStandaloneWindow,
     VIDEO,
 } from './layout';
 import { type RunProcess, runtimeRunProcess } from './process';
 import { buildAvatarProps, buildEditorialProps, buildHybridPipProps } from './props';
-import { type RenderVideo, renderReel, stageAssets } from './render';
-import { parseVideoGenRequestInput, type VideoGenRequest } from './request';
-import { localKenBurns, prepareVisualLayer, resolveAvatarProvider } from './visual-provider';
+import { type RenderVideo, renderReel, stageAssets, stageAudio } from './render';
+import { parseVideoGenRequestInput } from './request';
+import { prepareVisualLayer, resolveAvatarProvider } from './visual-provider';
 
-/** Directory the plugin writes every artifact into, relative to the daily run's work dir. */
-export const OUTPUT_DIR_NAME = '32-video';
+export { OUTPUT_DIR_NAME };
 
 /** Injected dependencies: the process seam, the filesystem seam and the Remotion renderer. */
 export interface VideoGenDeps {
@@ -34,6 +34,8 @@ export interface VideoGenDeps {
     fs: FileSystem;
     /** Clock for the CCU ledger's rolling window and job durations (tests pin it). */
     now: () => number;
+    /** Admission claim seam; production uses `kk lock` against the works-root store. */
+    budgetLock?: BudgetLock;
 }
 
 const DEFAULT_PLUGIN_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -45,40 +47,37 @@ function resolveOutputOutPath(values: { out?: string | undefined }): string {
     return values.out;
 }
 
-/** Write the video Content (shared by the editorial and avatar paths). */
+/** Write the video Content (shared by the daily and standalone paths). */
 async function emitContent(args: {
     fs: FileSystem;
     outPath: string;
-    videoPath: string;
-    inputs: VideoInputs;
-    request: VideoGenRequest;
+    input: RenderInput;
     durationSec: number;
-    wordsPath: string;
-    headline: string;
     providerId: string;
     fallbackUsed?: boolean;
     warnings?: string[];
     syntheticPresenter?: boolean;
 }): Promise<number> {
     const content = videoGenContentSchema.parse({
-        title: args.headline,
-        body: args.inputs.plan.items.map((item) => item.lead).join('\n\n'),
+        title: args.input.title,
+        body: args.input.body,
         format: 'video',
         metadata: {
             generator: 'kk:video-gen',
-            videoPath: args.videoPath,
-            coverPath: args.inputs.coverPath,
+            videoPath: args.input.artifacts.videoPath,
+            ...(args.input.coverPath === undefined ? {} : { coverPath: args.input.coverPath }),
             width: VIDEO.width,
             height: VIDEO.height,
             fps: VIDEO.fps,
             durationSec: args.durationSec,
-            visualMode: args.request.visualMode,
+            visualMode: args.input.visualMode,
             renderProvider: args.providerId,
             ...(args.fallbackUsed === true ? { fallbackUsed: true } : {}),
             ...(args.warnings === undefined || args.warnings.length === 0 ? {} : { warnings: args.warnings }),
-            captionsPath: args.wordsPath,
+            // Captions ship under every layout, including `captionStyle: off`.
+            captionsPath: args.input.artifacts.wordsPath,
             ...(args.syntheticPresenter === true ? { syntheticPresenter: true } : {}),
-            ...(args.inputs.plan.tags.length > 0 ? { tags: args.inputs.plan.tags } : {}),
+            ...(args.input.tags.length > 0 ? { tags: args.input.tags } : {}),
         },
     });
     await args.fs.ensureDir(dirname(args.outPath));
@@ -87,12 +86,30 @@ async function emitContent(args: {
 }
 
 /**
- * `kk executor run video-gen --in <request.json> --out <content.json>`: render a 9:16 editorial
- * teaser from a completed daily AI news run and emit `videoGenContentSchema` Content.
+ * The teaser window for this run: a standalone brief obeys its own duration target and source
+ * bounds, while the daily path keeps the 45–60s cadence in `resolveHookWindow` (D91 R2).
+ */
+function resolveWindow(input: RenderInput, sourceDurationSec: number) {
+    if (input.inputKind === 'daily') return resolveHookWindow(input.hook, sourceDurationSec);
+    const durationTargetSec = input.durationTargetSec;
+    if (durationTargetSec === undefined) {
+        throw new Error('video-gen: standalone brief is missing durationTargetSec');
+    }
+    return resolveStandaloneWindow({
+        hook: input.hook,
+        durationTargetSec,
+        sourceDurationSec,
+    });
+}
+
+/**
+ * `kk executor run video-gen --in <request.json> --out <content.json>`: render a 9:16 short from
+ * either a completed daily AI news run or a standalone brief, and emit `videoGenContentSchema`
+ * Content.
  *
- * Order is the fail-closed contract: request → inputs → teaser window → artifact dir. Nothing is
- * spawned (no ffprobe/ffmpeg/uv/Chromium) until every input that can be checked without a render has
- * been checked.
+ * Order is the fail-closed contract: request → normalized inputs → teaser window → artifact dir.
+ * Nothing is spawned (no ffprobe/ffmpeg/uv/Chromium) until every input that can be checked without
+ * a render has been checked.
  */
 export async function main(argv: string[] = process.argv.slice(2), deps?: Partial<VideoGenDeps>): Promise<number> {
     const { values } = parseArgs({ args: argv, options: { in: { type: 'string' }, out: { type: 'string' } } });
@@ -105,102 +122,106 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
             throw new Error('video-gen: missing --in <request.json>');
         }
         const outPath = resolveOutputOutPath(values);
-        const request = parseVideoGenRequestInput(JSON.parse(await fs.readFile(values.in)) as unknown);
-        const portraitPath = request.visualMode === 'editorial' ? undefined : request.hostPortraitPath;
-        if (portraitPath !== undefined) {
-            try {
-                const portrait = await fs.stat(portraitPath);
-                if (
-                    portrait === null ||
-                    !portrait.isFile() ||
-                    (await Bun.file(portraitPath).slice(0, 1).arrayBuffer()).byteLength === 0
-                ) {
-                    throw new Error('no readable portrait bytes');
-                }
-            } catch {
-                throw new Error(`video-gen: host portrait ${portraitPath} is missing or unreadable`);
-            }
-        }
-        const inputs = await resolveVideoInputs(request.workDir, request.runDate, fs);
+        // A standalone brief's relative paths resolve from the request file's own directory.
+        const requestInput = parseVideoGenRequestInput(
+            JSON.parse(await fs.readFile(values.in)) as unknown,
+            dirname(values.in),
+        );
+        const input = await resolveRenderInput(requestInput, fs);
+        const portraitPath = input.visualMode === 'editorial' ? undefined : input.hostPortraitPath;
 
-        const audioDurationSec = await probeAudioDuration(inputs.audioPath, runProcess);
-        const window = resolveHookWindow(request.hook, audioDurationSec);
+        const audioDurationSec = await probeAudioDuration(input.audioPath, runProcess);
+        const window = resolveWindow(input, audioDurationSec);
 
-        const outputDir = join(request.workDir, OUTPUT_DIR_NAME);
-        const publicDir = join(outputDir, 'public');
-        await fs.ensureDir(publicDir);
-        const hookPath = join(outputDir, `${request.runDate}_hook.wav`);
-        const wordsPath = join(outputDir, `${request.runDate}_words.json`);
-        const videoPath = join(outputDir, `${request.runDate}_video.mp4`);
-
-        await sliceHookAudio({ audioPath: inputs.audioPath, outputPath: hookPath, window, runProcess });
+        const { artifacts } = input;
+        await fs.ensureDir(artifacts.publicDir);
+        await sliceHookAudio({
+            audioPath: input.audioPath,
+            outputPath: artifacts.hookPath,
+            window,
+            runProcess,
+        });
         const { words, waveform } = await transcribeWords({
             pluginRoot,
-            audioPath: hookPath,
-            outputPath: wordsPath,
+            audioPath: artifacts.hookPath,
+            outputPath: artifacts.wordsPath,
             runProcess,
         });
         const captions = chunkCaptions(words);
 
         // Loaded after the fail-closed checks: a rejected request never pays the Remotion import.
         const render = deps?.render ?? (await import('./remotion/engine')).remotionRender;
-        const headline = inputs.plan.headline ?? inputs.plan.items[0]?.lead ?? request.runDate;
         const colabDeps = {
             runProcess,
             fs,
-            ledgerPath: resolveLedgerPath(request.workDir),
-            outputDir,
-            maxMonthlyCcu: request.colab?.maxMonthlyCcu,
+            // `KK_WORKS_DIR` is planted by the kk invocation boundary as an absolute path, so the
+            // daily and standalone paths share one ledger; a direct caller keeps the legacy
+            // `<workDir>/..` fallback (D91 R8).
+            ledgerPath: resolveLedgerPath(input.ledgerWorkDir, process.env),
+            outputDir: input.outputDir,
+            maxMonthlyCcu: input.colab?.maxMonthlyCcu,
             now: deps?.now,
-            ...(request.colab?.cacheDir === undefined ? {} : { cacheDir: request.colab.cacheDir }),
+            ...(deps?.budgetLock === undefined ? {} : { budgetLock: deps.budgetLock }),
+            ...(input.colab?.cacheDir === undefined ? {} : { cacheDir: input.colab.cacheDir }),
         };
         const runJob = (job: ColabJob) => runColabJob(job, colabDeps);
 
         if (portraitPath !== undefined) {
             // 0452: avatar modes have NO fallback — a missing presenter is a broken video, so a
             // failure exits nonzero (the daily node's `onError: continue` keeps the episode alive).
-            const avatar = resolveAvatarProvider(request.provider ?? 'musetalk', {
+            const avatar = resolveAvatarProvider(input.provider ?? 'musetalk', {
                 runJob,
-                outputDir,
-                runDate: request.runDate,
+                outputDir: input.outputDir,
+                runDate: input.providerNameBase,
                 script: join(
                     pluginRoot,
                     'python',
-                    request.provider === 'echomimic-v2' ? 'colab_echomimic_v2.py' : 'colab_musetalk.py',
+                    input.provider === 'echomimic-v2' ? 'colab_echomimic_v2.py' : 'colab_musetalk.py',
                 ),
                 remoteDir: '/content/kk-video',
                 portraitPath,
-                audioPath: hookPath,
+                audioPath: artifacts.hookPath,
                 exists: async (path: string) => (await fs.exists(path)) === true,
-                ...(request.colab?.gpu === undefined ? {} : { gpu: request.colab.gpu }),
-                ...(request.colab?.timeoutMs === undefined ? {} : { timeoutMs: request.colab.timeoutMs }),
-                env: { KK_COLAB_CACHE_DIR: request.colab?.cacheDir ?? '/content/drive/MyDrive/kk-video-cache' },
+                ...(input.colab?.gpu === undefined ? {} : { gpu: input.colab.gpu }),
+                ...(input.colab?.timeoutMs === undefined ? {} : { timeoutMs: input.colab.timeoutMs }),
+                env: { KK_COLAB_CACHE_DIR: input.colab?.cacheDir ?? '/content/drive/MyDrive/kk-video-cache' },
             });
             const presenterLayer = await avatar.prepare({ images: [] });
             const stagedPresenter = await stageAssets({
                 images: presenterLayer.kind === 'clips' ? presenterLayer.clips : [],
-                audioPath: hookPath,
-                publicDir,
+                audioPath: artifacts.hookPath,
+                publicDir: artifacts.publicDir,
                 fs,
             });
-            const editorialLayer = await localKenBurns.prepare({ images: [inputs.coverPath, ...inputs.cardPaths] });
-            const stagedEditorial = await stageAssets({
-                images: editorialLayer.kind === 'stills' ? editorialLayer.images : [],
-                audioPath: hookPath,
-                publicDir,
-                fs,
-            });
+            // An avatar brief may carry no stills at all; the presenter clip is the whole frame.
+            const stagedEditorial =
+                input.imagePaths.length === 0
+                    ? {
+                          imageNames: [] as string[],
+                          audioName: await stageAudio({
+                              audioPath: artifacts.hookPath,
+                              publicDir: artifacts.publicDir,
+                              fs,
+                          }),
+                      }
+                    : await stageAssets({
+                          images: input.imagePaths,
+                          audioPath: artifacts.hookPath,
+                          publicDir: artifacts.publicDir,
+                          fs,
+                      });
             const shared = {
                 captions,
                 waveform,
-                headline,
+                headline: input.title,
                 audioName: stagedEditorial.audioName,
                 durationSec: window.durationSec,
                 width: VIDEO.width,
                 height: VIDEO.height,
                 fps: VIDEO.fps,
+                presentation: input.presentation,
             };
-            const isAvatar = request.visualMode === 'avatar';
+            const isAvatar = input.visualMode === 'avatar';
             const props = isAvatar
                 ? buildAvatarProps({
                       layer: { kind: 'clips', clips: stagedPresenter.imageNames },
@@ -214,8 +235,8 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
             await renderReel({
                 compositionId: isAvatar ? AVATAR_COMPOSITION_ID : HYBRID_PIP_COMPOSITION_ID,
                 props,
-                publicDir,
-                outputPath: videoPath,
+                publicDir: artifacts.publicDir,
+                outputPath: artifacts.videoPath,
                 entryPoint: join(pluginRoot, 'src', 'remotion', 'index.tsx'),
                 render,
                 fs,
@@ -223,45 +244,51 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
             return await emitContent({
                 fs,
                 outPath,
-                videoPath,
-                inputs,
-                request,
+                input,
                 durationSec: window.durationSec,
-                wordsPath,
-                headline,
-                providerId: request.provider ?? 'musetalk',
+                providerId: input.provider ?? 'musetalk',
                 syntheticPresenter: true,
             });
         }
 
-        const wantedProvider = request.provider ?? 'local-ken-burns';
+        const wantedProvider = input.provider ?? 'local-ken-burns';
+        // Both GPU editorial providers take the same seam: a worker script, its output dir and the
+        // job runner. Only the script differs (D91 R7).
+        const gpuEditorial = wantedProvider === 'wan21-i2v' || wantedProvider === 'comfyui-minimax-h3';
         const prepared = await prepareVisualLayer({
-            mode: request.visualMode,
+            mode: input.visualMode,
             providerId: wantedProvider,
-            images: [inputs.coverPath, ...inputs.cardPaths],
-            ...(wantedProvider === 'wan21-i2v'
+            images: input.imagePaths,
+            allowFallback: input.allowEditorialFallback,
+            ...(gpuEditorial
                 ? {
                       wan21: {
                           runJob,
-                          outputDir,
-                          runDate: request.runDate,
-                          script: join(pluginRoot, 'python', 'colab_wan21_i2v.py'),
+                          outputDir: input.outputDir,
+                          runDate: input.providerNameBase,
+                          script: join(
+                              pluginRoot,
+                              'python',
+                              wantedProvider === 'comfyui-minimax-h3' ? 'colab_comfyui_h3.py' : 'colab_wan21_i2v.py',
+                          ),
                           remoteDir: '/content/kk-video',
                           exists: async (path: string) => (await fs.exists(path)) === true,
-                          ...(request.colab?.gpu === undefined ? {} : { gpu: request.colab.gpu }),
-                          ...(request.colab?.timeoutMs === undefined ? {} : { timeoutMs: request.colab.timeoutMs }),
+                          ...(input.colab?.gpu === undefined ? {} : { gpu: input.colab.gpu }),
+                          ...(input.colab?.timeoutMs === undefined ? {} : { timeoutMs: input.colab.timeoutMs }),
                           env: {
-                              KK_COLAB_CACHE_DIR: request.colab?.cacheDir ?? '/content/drive/MyDrive/kk-video-cache',
+                              KK_COLAB_CACHE_DIR: input.colab?.cacheDir ?? '/content/drive/MyDrive/kk-video-cache',
                           },
                       },
                   }
                 : {}),
         });
         const layer = prepared.layer;
-        const staged =
-            layer.kind === 'stills'
-                ? await stageAssets({ images: layer.images, audioPath: hookPath, publicDir, fs })
-                : await stageAssets({ images: layer.clips, audioPath: hookPath, publicDir, fs });
+        const staged = await stageAssets({
+            images: layer.kind === 'stills' ? layer.images : layer.clips,
+            audioPath: artifacts.hookPath,
+            publicDir: artifacts.publicDir,
+            fs,
+        });
 
         const props = buildEditorialProps({
             // The shell renders the staged names, not the source paths the provider resolved.
@@ -271,19 +298,20 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
                     : { kind: 'clips', clips: staged.imageNames },
             captions,
             waveform,
-            headline: inputs.plan.headline ?? inputs.plan.items[0]?.lead ?? request.runDate,
+            headline: input.title,
             audioName: staged.audioName,
             durationSec: window.durationSec,
             width: VIDEO.width,
             height: VIDEO.height,
             fps: VIDEO.fps,
+            presentation: input.presentation,
         });
 
         await renderReel({
             compositionId: COMPOSITION_ID,
             props,
-            publicDir,
-            outputPath: videoPath,
+            publicDir: artifacts.publicDir,
+            outputPath: artifacts.videoPath,
             entryPoint: join(pluginRoot, 'src', 'remotion', 'index.tsx'),
             render,
             fs,
@@ -292,12 +320,8 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
         return await emitContent({
             fs,
             outPath,
-            videoPath,
-            inputs,
-            request,
+            input,
             durationSec: window.durationSec,
-            wordsPath,
-            headline,
             providerId: prepared.providerId,
             fallbackUsed: prepared.fallbackUsed,
             warnings: prepared.warnings,

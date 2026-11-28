@@ -18,9 +18,31 @@ import { join, resolve } from 'node:path';
 /** Where a changed-scope run deposits its coverage, never the repo-wide `.coverage/`. */
 export const SCOPED_COVERAGE_DIR = join('.works', 'tmp', 'coverage-changed');
 
+/**
+ * Default per-test budget for a changed-scope run.
+ *
+ * WHY: the light gate runs a workspace's related tests in ONE `bun test` process, and several of
+ * those cases spawn the CLI a dozen times. Their runtime is dominated by process startup, which is
+ * several times slower when eight spawn-heavy files share a machine — so bun's 5s default failed
+ * cases that pass alone in under a second (2026-11-27, task 0457: `invoke 0101`, `daily
+ * publish-classify` fold-tail, `daily-voice` 0237 and `runInvoke` missing-entry timed out on
+ * successive runs, and the same combination is red on the base tree). A case that wants a tighter
+ * bound declares its own; this only moves a default a spawn-heavy suite should never have inherited.
+ */
+export const CHANGED_SCOPE_TIMEOUT_MS = 60_000;
+
 /** The argv one changed-scope test run uses. Exported so the test can assert the isolation. */
 export function testArgv(paths: readonly string[], coverageDir: string): string[] {
-    return ['bun', 'test', '--coverage', `--coverage-dir=${coverageDir}`, '--coverage-reporter=text', ...paths];
+    return [
+        'bun',
+        'test',
+        '--coverage',
+        `--coverage-dir=${coverageDir}`,
+        '--coverage-reporter=text',
+        '--timeout',
+        String(CHANGED_SCOPE_TIMEOUT_MS),
+        ...paths,
+    ];
 }
 
 /** Run the changed scope from one workspace; the scratch dir is cleared first so numbers never mix. */

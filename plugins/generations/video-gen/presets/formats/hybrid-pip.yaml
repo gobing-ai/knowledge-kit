@@ -1,0 +1,5 @@
+# Hybrid PiP format: the editorial canvas with a MuseTalk host bubble. Needs both stills and a portrait.
+visualMode: hybrid-pip
+durationTargetSec: 60
+presentation:
+  captionStyle: kinetic

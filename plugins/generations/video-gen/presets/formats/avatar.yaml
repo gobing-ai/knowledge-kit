@@ -1,0 +1,5 @@
+# Avatar format: a synthesized presenter fills the frame. Needs a portrait and a presenter provider.
+visualMode: avatar
+durationTargetSec: 60
+presentation:
+  captionStyle: kinetic

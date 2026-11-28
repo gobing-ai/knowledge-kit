@@ -180,6 +180,10 @@ rules:
             # bodies (task 0211 R7) — every caller is a synchronous commander action helper, so
             # the seam would force an async API change for no gain (same class as stage.ts).
             - "apps/cli/src/commands/daily.ts"
+            # works-dir.ts: the works-root resolver moved out of daily.ts (D91 0456) and is called
+            # from the synchronous plugin invocation boundary, so it carries daily.ts's sync-fs
+            # class with it — not a new exemption class.
+            - "apps/cli/src/works-dir.ts"
             # voicebox-server: openSync log fd is handed to the detached spawn's stdio
             # — the seam is text-only and cannot produce an fd (same fd-transport class
             # as podcast-pub binary bytes).

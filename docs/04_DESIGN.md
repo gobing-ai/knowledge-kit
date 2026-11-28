@@ -796,6 +796,31 @@ gitignored artifact) is never loaded and editing the runner takes effect without
 source fallback applies only to a genuine checkout whose package copy is missing. Runner and sidecar
 resolution, and the delegated stage names, are in §7.
 
+**Standalone video stages and the `kk-video-generate` workflow (D91, task 0457):**
+- `kk stage run video-prepare <brief_file> <run_dir> <run_id> [runtime_file]`: resolves an authored
+  `brief.yaml` (format → style → brief presentation precedence, `runtime_file` > operator `video:`
+  config) into the generator's request at `<run_dir>/<run_id>/request.json`. The run id must be one
+  plain path segment, and a run directory that already holds outputs is refused — a retry needs a
+  fresh run id, so a stale render can never be read as this run's media. Every refusal (unknown
+  preset/key, unreadable media, presenter/GPU mismatch, clip outside the source) happens before a
+  renderer or GPU exists.
+- `kk stage run video-verify <run_dir> <run_id>`: proves the MP4 is *this run's* deliverable — the
+  Content's `metadata.videoPath` must resolve to `<run_dir>/<run_id>/video.mp4`, the media must not
+  predate the run's request, and one bounded `ffprobe` (local protocols, JSON) must report H.264 at
+  1080×1920, ~30 fps, an AAC audio stream and a duration within 0.25 s of `metadata.durationSec`.
+  `verification.json` is written only after every check passes; any miss exits nonzero.
+
+`plugins/kk/workflows/kk-video-generate.yaml` is the standalone state machine over those stages and
+the existing generator: `prepare → render → verify → done|failed`, with `render` as one
+`kk executor run video-gen` call. Vars: `brief_file`, `run_dir` (the parent of the run's own
+`<__runId>` directory) and optional `runtime_file`; all paths travel as quoted argv, never as
+templated command text. The default is local editorial — a GPU provider must be named by the runtime
+file or the operator config *and* carry `colab.gpu`, which the brief resolver enforces before
+allocation. Outputs land under `<run_dir>/<__runId>/` (`request.json`, `content.json`, `video.mp4`,
+`verification.json`). A checkout rehearsal must exercise this source through the checkout CLI
+(`bun apps/cli/src/index.ts stage run video-prepare …`) and refresh the bundled plugins first; the
+installed `kk` keeps running its own package copy until the package is rebuilt and reinstalled.
+
 **Smart SEO stages and the `kk-smart-seo` workflow (G9, tasks 0281, 0282, 0283, 0284, 0285):**
 - `kk stage run seo-preflight <work_dir> <options_file> [run_id] [require_decisions]`: validates options JSON (URL, scope, caps, timeouts), resolves/allocates workspace `.works/kk-smart-seo/<stamp>-<runId>` with create-new semantics (refusing overwrite of existing non-empty directories), records `.spur/run/<runId>-seo-work-dir.txt`, and atomically writes validated `options.json` and `manifest.json`.
 - `kk stage run seo-collect <work_dir>`: executes bounded public site collection: connection-pinned public HTTP(S) transport with peer address verification, RFC 9309 robots.txt group matching/crawl delay, bounded non-expanding XML sitemap discovery, streaming HTMLRewriter facts extraction, and atomic artifact emission (`crawl.json` and `evidence/pages/<subjectHash>.json`).

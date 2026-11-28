@@ -20,6 +20,9 @@
  *   itc-publish-next  <work_dir>              (0151, sibling)
  *   music-*           (0403, body in the sibling music-stages.ts): prepare/explore/select/
  *                     analyze/judge-input/finalize for plugins/kk/workflows/kk-music.yaml
+ *   video-prepare / video-verify  (0457, body in the sibling video-stages.ts): resolve an authored
+ *                     brief into the executor's request, then prove the rendered MP4 matches the
+ *                     Content and write the verification receipt
  *
  * `validate` / `wrap` / `render-storm` resolve the shipped sibling sidecars and delegate to them;
  * nothing about those sidecars changed. The `prepare-*` verbs and `duration` keep the logic that
@@ -124,6 +127,16 @@ export function fail(message: string): never {
  * apps/cli/tests/kk-workflow-stages.test.ts) from installs where the sibling may be absent, so
  * the itc-* stages fail loud with a remediation path instead of breaking every stage at load.
  */
+async function loadVideoStages(): Promise<typeof import('./video-stages.ts')> {
+    try {
+        return await import('./video-stages.ts');
+    } catch {
+        fail(
+            'video-stages.ts not found next to kk-workflow-stages.ts — install or refresh the kk package (bun link in a checkout)',
+        );
+    }
+}
+
 async function loadItcStages(): Promise<typeof import('./itc-stages.ts')> {
     try {
         return await import('./itc-stages.ts');
@@ -2407,6 +2420,18 @@ if (import.meta.main)
             itcAdaptVerify(rest);
             break;
         }
+        case 'video-prepare':
+        case 'video-verify': {
+            const { videoPrepare, videoVerify } = await loadVideoStages();
+            try {
+                if (stage === 'video-prepare') videoPrepare(rest);
+                else videoVerify(rest);
+            } catch (error: unknown) {
+                // The stage module throws its own refusal type; one status line, then exit.
+                fail(error instanceof Error ? error.message.replace(/^video-stage: /, '') : String(error));
+            }
+            break;
+        }
         case 'music-prepare':
         case 'music-explore':
         case 'music-select':
@@ -2436,6 +2461,6 @@ if (import.meta.main)
         }
         default:
             fail(
-                `unknown stage: ${stage ?? '(none)'} (expected prepare-itc|prepare-solo|prepare-storm|validate|wrap|duration|render-storm|itc-*|daily-*|seo-*|music-*)`,
+                `unknown stage: ${stage ?? '(none)'} (expected prepare-itc|prepare-solo|prepare-storm|validate|wrap|duration|render-storm|itc-*|daily-*|seo-*|music-*|video-*)`,
             );
     }

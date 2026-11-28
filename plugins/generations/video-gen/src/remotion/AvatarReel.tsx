@@ -44,10 +44,26 @@ export const AvatarReel = (props: AvatarReelProps) => {
                     {props.headline}
                 </div>
             </AbsoluteFill>
+            {props.brandLabel === undefined ? null : (
+                <AbsoluteFill style={{ alignItems: 'center', paddingTop: 148 }}>
+                    <div
+                        style={{
+                            padding: '8px 20px',
+                            borderRadius: 999,
+                            background: 'rgba(61, 220, 151, 0.16)',
+                            color: '#3ddc97',
+                            fontSize: 30,
+                            fontWeight: 600,
+                        }}
+                    >
+                        {props.brandLabel}
+                    </div>
+                </AbsoluteFill>
+            )}
             <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', opacity: 0.9 }}>
                 <WaveformBar waveform={props.waveform} />
             </AbsoluteFill>
-            <KineticCaptions captions={props.captions} timeSec={timeSec} />
+            {props.captionStyle === 'off' ? null : <KineticCaptions captions={props.captions} timeSec={timeSec} />}
             <Sequence from={ctaFrom} durationInFrames={Math.max(1, durationInFrames - ctaFrom)}>
                 <AbsoluteFill
                     style={{

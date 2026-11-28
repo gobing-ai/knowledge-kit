@@ -1,0 +1,41 @@
+{
+    "schemaVersion": 1,
+    "graph": "minimax-h3-fl2va-i2v",
+    "comfyui": {
+        "commit": "1b6a71c2a1d4a1e9a2b1d0d3ec0c0a6b5d4f9e77",
+        "note": "Pin recorded from the runtime image; re-verify /object_info before bumping (0459 R1).",
+        "requiredNodes": [
+            "UNETLoader",
+            "CLIPLoader",
+            "VAELoader",
+            "MiniMaxH3ImageToVideo",
+            "KSampler",
+            "VAEDecode",
+            "SaveWEBM",
+            "SaveAnimatedWEBP"
+        ]
+    },
+    "request": {
+        "promptKey": "6",
+        "prompt": "subtle natural camera drift, subject stays centered, cinematic light, no text",
+        "frames": 73,
+        "fps": 24,
+        "width": 736,
+        "height": 416,
+        "steps": 8,
+        "cfg": 1.0,
+        "seed": 42
+    },
+    "models": {
+        "diffusion": "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+        "textEncoder": "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+        "videoVae": "vae/minimax_h3_video_vae_int8_convrot.safetensors",
+        "audioVae": "vae/minimax_h3_audio_vae_fp32.safetensors",
+        "manifest": "comfyui-h3-models.json"
+    },
+    "outputs": {
+        "nodeId": "save",
+        "fileNamePrefix": "kk-h3/clip",
+        "acceptedExtensions": [".mp4", ".webm"]
+    }
+}

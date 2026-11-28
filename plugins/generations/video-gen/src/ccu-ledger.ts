@@ -1,5 +1,6 @@
 import { dirname, join, resolve } from 'node:path';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
+import type { RunProcess } from './process';
 
 /**
  * Rolling Colab compute-unit ledger (`0451 R3`).
@@ -131,4 +132,148 @@ export function assertBudget(args: {
         };
     }
     return { ok: true };
+}
+
+// ── shared GPU admission (D91 R8, 0456) ──────────────────────────────────────
+
+/**
+ * The works-root claim that serializes GPU admission across every video workflow.
+ *
+ * WHY a lock and not just the ledger: the ledger is read-then-appended, so two concurrent runs can
+ * both see headroom and both spend it. The claim is taken in the works root's `kk.db` (the same
+ * owner-checked lock table the scheduler uses), held across read → projection → lifecycle →
+ * teardown → append, and released in a `finally`.
+ */
+export const BUDGET_LOCK_NAME = 'colab-video-budget';
+
+/** The store the claim lives in, under the works root. */
+export const LOCK_DB_NAME = 'kk.db';
+
+/** The teardown cap the runner applies to `colab stop` (see `runColabJob`). */
+export const TEARDOWN_CAP_MS = 60_000;
+/** Deposit/settlement allowance after teardown (ledger append + rounding). */
+export const SETTLEMENT_ALLOWANCE_MS = 15_000;
+/** Per-call allowance for the bounded `kk lock` operations themselves. */
+export const LOCK_OP_ALLOWANCE_MS = 15_000;
+
+/**
+ * The worst-case wall clock one attempt can hold the claim: the job deadline, the kill grace, the
+ * teardown cap and the settlement allowance. Projected spend uses this same window, so admission and
+ * accounting agree on what an attempt may cost.
+ */
+export function budgetWindowMs(jobWindowMs: number, killGraceMs: number): number {
+    return jobWindowMs + killGraceMs + TEARDOWN_CAP_MS + SETTLEMENT_ALLOWANCE_MS;
+}
+
+/** The claim's lease TTL: the budget window plus the two bounded lock operations. */
+export function budgetLeaseTtlMs(jobWindowMs: number, killGraceMs: number): number {
+    return budgetWindowMs(jobWindowMs, killGraceMs) + 2 * LOCK_OP_ALLOWANCE_MS;
+}
+
+/** One claim attempt's outcome. `holder` names the run that holds it (for the refusal message). */
+export interface BudgetClaim {
+    acquired: boolean;
+    holder?: string | null;
+}
+
+/** Claim/release seam, so a test can contend on its own store without spawning `kk`. */
+export interface BudgetLock {
+    acquire(args: { name: string; owner: string; ttlMs: number }): Promise<BudgetClaim>;
+    release(args: { name: string; owner: string }): Promise<boolean>;
+}
+
+/** `kk lock acquire` argv — argv-based, never a shell string (owner-checked release symmetric). */
+export function buildLockAcquireArgv(args: {
+    kkBin: string;
+    dbPath: string;
+    name: string;
+    owner: string;
+    ttlMs: number;
+}): string[] {
+    return [
+        args.kkBin,
+        'lock',
+        'acquire',
+        '--db',
+        args.dbPath,
+        '--name',
+        args.name,
+        '--run',
+        args.owner,
+        '--ttl',
+        String(args.ttlMs),
+    ];
+}
+
+/** `kk lock release` argv. */
+export function buildLockReleaseArgv(args: { kkBin: string; dbPath: string; name: string; owner: string }): string[] {
+    return [args.kkBin, 'lock', 'release', '--db', args.dbPath, '--name', args.name, '--run', args.owner];
+}
+
+/**
+ * Parse `kk lock acquire` stdout. Both outcomes exit 0 by design, so the runner must read the
+ * payload: `{"acquired":true}` or `{"skipped":"locked","holder":"<run>"}`.
+ */
+export function parseLockAcquire(stdout: string): BudgetClaim | null {
+    for (const line of stdout.split('\n')) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('{')) continue;
+        try {
+            const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+            if (parsed.acquired === true) return { acquired: true };
+            if (parsed.skipped === 'locked') {
+                return { acquired: false, holder: typeof parsed.holder === 'string' ? parsed.holder : null };
+            }
+        } catch {}
+    }
+    return null;
+}
+
+/**
+ * The production claim: `kk lock acquire|release` against `<worksRoot>/kk.db`. A spawn failure or an
+ * unparseable response is a refusal — admitting a job on a broken guard would spend budget nobody
+ * can account for.
+ */
+export function createKkBudgetLock(args: {
+    runProcess: RunProcess;
+    dbPath: string;
+    kkBin?: string;
+    timeoutMs?: number;
+}): BudgetLock {
+    const kkBin = args.kkBin ?? process.env.KK_BIN ?? 'kk';
+    const timeoutMs = args.timeoutMs ?? LOCK_OP_ALLOWANCE_MS;
+    return {
+        acquire: async ({ name, owner, ttlMs }) => {
+            const result = await args.runProcess(
+                buildLockAcquireArgv({ kkBin, dbPath: args.dbPath, name, owner, ttlMs }),
+                {
+                    timeoutMs,
+                },
+            );
+            if (result.code !== 0) {
+                throw new Error(
+                    `colab budget claim failed (${kkBin} lock acquire, exit ${result.code}): ${result.stderr.trim() || 'no stderr'}`,
+                );
+            }
+            const parsed = parseLockAcquire(result.stdout);
+            if (parsed === null) {
+                throw new Error(
+                    `colab budget claim failed: ${kkBin} lock acquire printed no claim result (${result.stdout.trim() || 'empty'})`,
+                );
+            }
+            return parsed;
+        },
+        release: async ({ name, owner }) => {
+            const result = await args.runProcess(buildLockReleaseArgv({ kkBin, dbPath: args.dbPath, name, owner }), {
+                timeoutMs,
+            });
+            if (result.code !== 0) {
+                throw new Error(
+                    `colab budget claim release failed (exit ${result.code}): ${result.stderr.trim() || 'no stderr'}`,
+                );
+            }
+            // `released:false` means the lease was stolen past its TTL — nothing to free.
+            return /"released"\s*:\s*true/.test(result.stdout);
+        },
+    };
 }

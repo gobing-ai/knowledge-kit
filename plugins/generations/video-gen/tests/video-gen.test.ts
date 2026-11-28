@@ -6,7 +6,7 @@ import { videoGenContentSchema } from '@gobing-ai/kk-core';
 import { main, OUTPUT_DIR_NAME } from '../src/index';
 import type { RunProcess } from '../src/process';
 import type { RenderVideo } from '../src/render';
-import { docListInput, fixtureRequest, makeFixtureRun } from './fixtures';
+import { docListInput, fixtureRequest, makeFixtureRun, makeStandaloneBrief } from './fixtures';
 
 /**
  * AC4 (R5) + AC5 (R6) — the end-to-end plugin path with an injected process runner and renderer:
@@ -120,6 +120,57 @@ describe('video-gen happy path', () => {
         expect(content.metadata.durationSec).toBe(50);
         const ffmpeg = h.calls.find((call) => call[0] === 'ffmpeg');
         expect(ffmpeg?.[ffmpeg.indexOf('-ss') + 1]).toBe('5');
+    });
+});
+
+describe('video-gen standalone brief (D91 R1)', () => {
+    it('renders a brief through the same renderer with its own artifact names', async () => {
+        const brief = makeStandaloneBrief({ durationTargetSec: 20 });
+        const { argv, outPath } = argvFor(brief);
+        const h = harness({ duration: '90' });
+
+        expect(await main(argv, { runProcess: h.runProcess, render: h.render })).toBe(0);
+
+        const content = videoGenContentSchema.parse(JSON.parse(readFileSync(outPath, 'utf-8')));
+        expect(content.title).toBe('A short reel');
+        expect(content.body).toBe('A short reel');
+        expect(content.metadata.visualMode).toBe('editorial');
+        expect(content.metadata.renderProvider).toBe('local-ken-burns');
+        expect(content.metadata.durationSec).toBe(20);
+        expect(content.metadata.videoPath).toBe(join(brief.outputDir, 'video.mp4'));
+        expect(content.metadata.coverPath).toBe(brief.imagePaths[0] as string);
+        // Captions still ship in the metadata even though the brief turned the display off.
+        expect(content.metadata.captionsPath).toBe(join(brief.outputDir, 'words.json'));
+        expect(content.metadata.tags).toBeUndefined();
+
+        for (const name of ['hook.wav', 'words.json', 'video.mp4']) {
+            expect(existsSync(join(brief.outputDir, name))).toBe(true);
+        }
+        // The clip is the first 20s of the source: no 45–60s daily cadence on a standalone brief.
+        const ffmpeg = h.calls.find((call) => call[0] === 'ffmpeg');
+        expect(ffmpeg?.[ffmpeg.indexOf('-t') + 1]).toBe('20');
+        expect(h.renderCalls[0]?.props.captionStyle).toBe('off');
+        expect(h.renderCalls[0]?.props.brandLabel).toBe('KK');
+        expect(h.renderCalls[0]?.props.captions.length).toBeGreaterThan(0);
+    });
+
+    it('honours an explicit brief hook window over the duration target', async () => {
+        const brief = makeStandaloneBrief({ durationTargetSec: 60, hook: { startSec: 5, endSec: 15 } });
+        const { argv, outPath } = argvFor(brief);
+        const h = harness({ duration: '90' });
+        expect(await main(argv, { runProcess: h.runProcess, render: h.render })).toBe(0);
+        const content = videoGenContentSchema.parse(JSON.parse(readFileSync(outPath, 'utf-8')));
+        expect(content.metadata.durationSec).toBe(10);
+    });
+
+    it('refuses an out-of-bounds brief window with zero spawns', async () => {
+        const brief = makeStandaloneBrief({ hook: { startSec: 0, endSec: 300 } });
+        const { argv, outPath } = argvFor(brief);
+        const h = harness({ duration: '90' });
+        expect(await main(argv, { runProcess: h.runProcess, render: h.render })).toBe(1);
+        expect(existsSync(outPath)).toBe(false);
+        expect(expensiveSpawns(h.calls)).toEqual([]);
+        expect(h.renderCalls).toHaveLength(0);
     });
 });
 

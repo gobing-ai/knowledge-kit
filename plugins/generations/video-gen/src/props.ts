@@ -1,4 +1,5 @@
 import { buildWaveform, type CaptionChunk } from './layout';
+import type { VideoPresentation } from './request';
 import type { VisualLayer } from './visual-provider';
 
 /**
@@ -6,8 +7,15 @@ import type { VisualLayer } from './visual-provider';
  * files stay declarative and the composition contract is asserted without a render (R4/AC3).
  */
 
-/** Podcast CTA in the outro card; the only copy the shell owns. */
+/** Podcast CTA in the outro card; the daily path's copy, overridable by a standalone brief. */
 export const PODCAST_CTA = '完整节目见播客 · 搜索「AI 日报」';
+
+/**
+ * Presentation as the shell consumes it: a standalone brief may turn kinetic captions off (the
+ * caption track still ships in the props and in the Content metadata) and may name its own brand
+ * label and CTA. Daily runs resolve to kinetic + {@link PODCAST_CTA} in the adapter.
+ */
+export type PresentationContract = VideoPresentation;
 
 /** One waveform bar: stable id plus a normalised height. */
 export interface WaveformBar {
@@ -29,6 +37,10 @@ export interface EditorialReelProps {
     headline: string;
     /** Outro CTA copy. */
     cta: string;
+    /** Kinetic word highlighting, or `off` for a caption-free frame. */
+    captionStyle: 'kinetic' | 'off';
+    /** Optional brand chip printed under the headline. */
+    brandLabel?: string;
     /** Public-dir-relative teaser audio name. */
     audioSrc: string;
     /** Teaser length; the composition length is this value. */
@@ -55,6 +67,7 @@ export function buildEditorialProps(args: {
     width: number;
     height: number;
     fps: number;
+    presentation?: PresentationContract | undefined;
 }): EditorialReelProps {
     const images = args.layer.kind === 'stills' ? args.layer.images : [];
     const clips = args.layer.kind === 'clips' ? args.layer.clips : [];
@@ -70,9 +83,13 @@ export function buildEditorialProps(args: {
     return {
         images,
         clips,
+        // The track always ships: `captionStyle: off` hides it in the shell without losing the
+        // transcript the Content metadata points at.
         captions: args.captions,
         headline: args.headline,
-        cta: PODCAST_CTA,
+        cta: args.presentation?.cta ?? PODCAST_CTA,
+        captionStyle: args.presentation?.captionStyle ?? 'kinetic',
+        ...(args.presentation?.brandLabel === undefined ? {} : { brandLabel: args.presentation.brandLabel }),
         audioSrc: args.audioName,
         durationSec: args.durationSec,
         waveform: (args.waveform ?? buildWaveform(args.captions)).map((height, position) => ({
@@ -94,6 +111,8 @@ export interface AvatarReelProps {
     captions: CaptionChunk[];
     headline: string;
     cta: string;
+    captionStyle: 'kinetic' | 'off';
+    brandLabel?: string;
     audioSrc: string;
     durationSec: number;
     waveform: WaveformBar[];
@@ -122,6 +141,7 @@ export function buildAvatarProps(args: {
     width: number;
     height: number;
     fps: number;
+    presentation?: PresentationContract | undefined;
 }): AvatarReelProps {
     const clip = requireSingleClip(args.layer, 'avatar');
     assertCaptionTrack(args.captions, args.durationSec);
@@ -129,7 +149,9 @@ export function buildAvatarProps(args: {
         presenterClip: clip,
         captions: args.captions,
         headline: args.headline,
-        cta: PODCAST_CTA,
+        cta: args.presentation?.cta ?? PODCAST_CTA,
+        captionStyle: args.presentation?.captionStyle ?? 'kinetic',
+        ...(args.presentation?.brandLabel === undefined ? {} : { brandLabel: args.presentation.brandLabel }),
         audioSrc: args.audioName,
         durationSec: args.durationSec,
         waveform: (args.waveform ?? buildWaveform(args.captions)).map((height, position) => ({
@@ -154,6 +176,7 @@ export function buildHybridPipProps(args: {
     width: number;
     height: number;
     fps: number;
+    presentation?: PresentationContract | undefined;
 }): HybridPipReelProps {
     const editorial = buildEditorialProps({
         layer: args.layer,
@@ -165,6 +188,7 @@ export function buildHybridPipProps(args: {
         width: args.width,
         height: args.height,
         fps: args.fps,
+        presentation: args.presentation,
     });
     return { ...editorial, presenterClip: requireSingleClip(args.presenterLayer, 'hybrid-pip') };
 }

@@ -1,11 +1,17 @@
-import { extname, join } from 'node:path';
+import { dirname, extname, join } from 'node:path';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import {
     appendLedger,
     assertBudget,
+    BUDGET_LOCK_NAME,
+    type BudgetLock,
+    budgetLeaseTtlMs,
+    budgetWindowMs,
     type ColabGpu,
+    createKkBudgetLock,
     DEFAULT_MAX_MONTHLY_CCU,
     estimateCcu,
+    LOCK_DB_NAME,
     readRolling30d,
 } from './ccu-ledger';
 import type { RunProcess } from './process';
@@ -17,7 +23,7 @@ import type { RunProcess } from './process';
  */
 
 /** Job kinds this runner can dispatch (0452 adds the avatar workers). */
-export type ColabJobType = 'wan21-i2v' | 'musetalk' | 'echomimic-v2';
+export type ColabJobType = 'wan21-i2v' | 'comfyui-minimax-h3' | 'musetalk' | 'echomimic-v2';
 
 /** One GPU job. */
 export interface ColabJob {
@@ -37,6 +43,8 @@ export interface ColabJob {
     timeoutMs: number;
     /** Extra `--env KEY=VALUE` pairs (the cache dir is added by the runner). */
     env?: Record<string, string>;
+    /** H3 only: native frames at 24 fps for the generated clip. */
+    frames?: number;
 }
 
 /** Outcome of one job; `ok:false` never throws — the caller falls back (R5). */
@@ -63,6 +71,12 @@ export interface ColabDeps {
     /** Extra wall-clock allowance on top of `timeoutMs` before the group is killed. */
     killGraceMs?: number;
     now?: () => number;
+    /** Works root shared by every video workflow. Defaults to the ledger's own directory. */
+    worksRoot?: string;
+    /** Admission claim seam; defaults to `kk lock` against `<worksRoot>/kk.db`. */
+    budgetLock?: BudgetLock;
+    /** Lease TTL override (tests pin a short one). */
+    lockTtlMs?: number;
 }
 
 /** Default Drive cache path inside a Colab VM (R2). */
@@ -75,18 +89,55 @@ export const WORKER_RESULT_MARKER = 'KK_COLAB_RESULT ';
 export const COLAB_ALLOCATE_TIMEOUT_MS = 600_000;
 const STAGE_TIMEOUT_MS = 120_000;
 
+/**
+ * The remote artifact name one job type writes for output `index` (D91 R7, 0459).
+ *
+ * WHY explicit instead of a `wan21 ? clip : presenter` branch: the H3 job also writes clips, and the
+ * old branch would have downloaded `presenter.mp4` for it. The mapping is the runner's contract with
+ * each worker script, so it is data with a validation pass rather than a ternary.
+ */
+export function remoteArtifactName(jobType: ColabJob['jobType'], index: number): string {
+    if (!Number.isInteger(index) || index < 0) {
+        throw new Error(`colab: output index must be a non-negative integer (got ${index})`);
+    }
+    return jobType === 'wan21-i2v' || jobType === 'comfyui-minimax-h3' ? `clip-${index}.mp4` : 'presenter.mp4';
+}
+
+/** Transfer only unique, expected basenames: a worker cannot make the runner fetch an arbitrary path. */
+export function assertTransferableArtifact(name: string): string {
+    const base = name.split('/').pop() ?? '';
+    if (base === '' || base !== name || base.startsWith('.') || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(base)) {
+        throw new Error(`colab: refusing to transfer unexpected artifact name ${JSON.stringify(name)}`);
+    }
+    return base;
+}
+
 /** A distinct session for each attempt, including retries for the same date and provider. */
 export function sessionName(job: ColabJob): string {
     return `kk-video-${job.runDate}-${job.jobType}-${crypto.randomUUID()}`;
 }
 
+/** Native H3 clip length in frames at 24 fps (the pinned graph's baseline; ~3 s). */
+export const H3_DEFAULT_FRAMES = 73;
+
 /** Execute the local worker in the session where the media has been staged. */
 export function buildColabArgv(job: ColabJob, session: string, cacheDir: string = DEFAULT_COLAB_CACHE_DIR): string[] {
     const inputs = job.inputPaths.map((path, index) => `/content/kk-input-${index}${extname(path)}`);
+    // Each worker's argv is its own contract: Wan and H3 take stills and write clip-N.mp4; a
+    // presenter worker takes portrait + audio and writes presenter.mp4.
     const scriptArgs =
         job.jobType === 'wan21-i2v'
             ? ['--images', ...inputs, '--out-dir', job.remoteDir]
-            : ['--portrait', inputs[0], '--audio', inputs[1], '--out', join(job.remoteDir, 'presenter.mp4')];
+            : job.jobType === 'comfyui-minimax-h3'
+              ? [
+                    '--first-frame',
+                    inputs[0],
+                    '--out-dir',
+                    job.remoteDir,
+                    '--frames',
+                    String(job.frames ?? H3_DEFAULT_FRAMES),
+                ]
+              : ['--portrait', inputs[0], '--audio', inputs[1], '--out', join(job.remoteDir, 'presenter.mp4')];
     const env = {
         KK_COLAB_CACHE_DIR: cacheDir,
         ...job.env,
@@ -141,14 +192,68 @@ function bounded(text: string): string {
 }
 
 /**
- * Run one GPU job: budget check → create → upload → execute → download → stop → ledger.
- * Every failure mode returns `ok:false` with a cause the caller turns into a fallback warning.
+ * Run one GPU job: **admission claim** → budget check → create → upload → execute → download →
+ * stop → ledger → release. Every failure mode returns `ok:false` with a cause the caller turns into
+ * a fallback warning.
+ *
+ * WHY the claim wraps everything: the ledger is read-then-appended, so without a cross-process claim
+ * two video workflows can both see headroom and both spend it (D91 R8). The claim is taken before
+ * the read and released only after the ledger line lands, so the amount the next run sees is the
+ * amount this one actually spent.
  */
 export async function runColabJob(job: ColabJob, deps: ColabDeps): Promise<ColabJobResult> {
+    const killGraceMs = deps.killGraceMs ?? LOCAL_KILL_GRACE_MS;
+    const worksRoot = deps.worksRoot ?? dirname(deps.ledgerPath);
+    const lock =
+        deps.budgetLock ?? createKkBudgetLock({ runProcess: deps.runProcess, dbPath: join(worksRoot, LOCK_DB_NAME) });
+    const session = sessionName(job);
+    const ttlMs = deps.lockTtlMs ?? budgetLeaseTtlMs(job.timeoutMs, killGraceMs);
+    const claim = await lock.acquire({ name: BUDGET_LOCK_NAME, owner: session, ttlMs });
+    if (!claim.acquired) {
+        // A busy claim is a pre-allocation refusal: nothing launches, nothing is billed.
+        return {
+            ok: false,
+            outputs: [],
+            durationSec: 0,
+            cache: 'local',
+            estimatedCcu: 0,
+            error: `another video run holds the colab budget claim${claim.holder === undefined || claim.holder === null ? '' : ` (${claim.holder})`}; retry after it settles`,
+        };
+    }
+
+    let releaseError: string | undefined;
+    const result = await (async (): Promise<ColabJobResult> => {
+        try {
+            return await runClaimedJob(job, deps, { session, killGraceMs });
+        } finally {
+            try {
+                await lock.release({ name: BUDGET_LOCK_NAME, owner: session });
+            } catch (thrown: unknown) {
+                releaseError = thrown instanceof Error ? thrown.message : String(thrown);
+            }
+        }
+    })();
+    if (releaseError === undefined) return result;
+    // A stale claim blocks the next run until its lease expires; name it instead of hiding it.
+    return {
+        ...result,
+        ok: false,
+        error: `${result.error === undefined ? '' : `${result.error}. `}colab budget claim could not be released: ${releaseError}`,
+    };
+}
+
+/** The claim-held section: budget read → projection → lifecycle → teardown → ledger append. */
+async function runClaimedJob(
+    job: ColabJob,
+    deps: ColabDeps,
+    claim: { session: string; killGraceMs: number },
+): Promise<ColabJobResult> {
     const now = deps.now ?? Date.now;
     const cacheDir = deps.cacheDir ?? DEFAULT_COLAB_CACHE_DIR;
     const maxMonthlyCcu = deps.maxMonthlyCcu ?? DEFAULT_MAX_MONTHLY_CCU;
-    const plannedCcu = estimateCcu(job.gpu, job.timeoutMs / 1000);
+    // Projected spend counts the same worst-case window the claim's lease covers, so admission and
+    // accounting never disagree about what one attempt may cost.
+    const plannedCcu = estimateCcu(job.gpu, budgetWindowMs(job.timeoutMs, claim.killGraceMs) / 1000);
     const rolling = await readRolling30d(deps.ledgerPath, now(), deps.fs);
     const budget = assertBudget({ rollingCcu: rolling.totalCcu, projectedCcu: plannedCcu, maxMonthlyCcu });
     if ('error' in budget) {
@@ -156,9 +261,9 @@ export async function runColabJob(job: ColabJob, deps: ColabDeps): Promise<Colab
         return { ok: false, outputs: [], durationSec: 0, cache: 'local', estimatedCcu: 0, error: budget.error };
     }
 
-    const session = sessionName(job);
+    const session = claim.session;
     const startedAt = now();
-    const deadline = startedAt + job.timeoutMs + (deps.killGraceMs ?? LOCAL_KILL_GRACE_MS);
+    const deadline = startedAt + job.timeoutMs + claim.killGraceMs;
     const remaining = (): number => {
         const timeoutMs = deadline - now();
         if (timeoutMs <= 0) throw new Error('colab job timed out');
@@ -200,9 +305,15 @@ export async function runColabJob(job: ColabJob, deps: ColabDeps): Promise<Colab
             } else {
                 cache = worker.cache;
                 const downloaded: string[] = [];
+                const seenRemote = new Set<string>();
                 for (const [index, name] of job.outputNames.entries()) {
                     const localPath = join(deps.outputDir, name);
-                    const remoteName = job.jobType === 'wan21-i2v' ? `clip-${index}.mp4` : 'presenter.mp4';
+                    const remoteName = assertTransferableArtifact(remoteArtifactName(job.jobType, index));
+                    if (seenRemote.has(remoteName)) {
+                        error = `colab worker declared the same remote artifact twice: ${remoteName}`;
+                        break;
+                    }
+                    seenRemote.add(remoteName);
                     const download = await deps.runProcess(
                         buildDownloadArgv(session, join(job.remoteDir, remoteName), localPath),
                         { timeoutMs: Math.min(STAGE_TIMEOUT_MS, remaining()) },

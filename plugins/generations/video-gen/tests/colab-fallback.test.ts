@@ -8,7 +8,7 @@ import { main, OUTPUT_DIR_NAME } from '../src/index';
 import type { RunProcess } from '../src/process';
 import type { RenderVideo } from '../src/render';
 import { createWan21Provider, prepareVisualLayer } from '../src/visual-provider';
-import { fixtureRequest, makeFixtureRun } from './fixtures';
+import { fakeBudgetLock, fixtureRequest, makeFixtureRun } from './fixtures';
 
 /**
  * AC1 (R3/R5) — every Colab failure mode falls back to the local Ken-Burns reel: the run still exits
@@ -74,7 +74,14 @@ describe('wan21-i2v fallback (AC1)', () => {
         const { argv, outPath } = argvFor(fixtureRequest(run, { provider: 'wan21-i2v' }));
         const h = harness(() => ({ code: 1, stdout: '', stderr: 'no A100 capacity' }));
 
-        expect(await main(argv, { runProcess: h.runProcess, render: h.render, now: () => NOW })).toBe(0);
+        expect(
+            await main(argv, {
+                runProcess: h.runProcess,
+                render: h.render,
+                now: () => NOW,
+                budgetLock: fakeBudgetLock().lock,
+            }),
+        ).toBe(0);
 
         const content = videoGenContentSchema.parse(JSON.parse(readFileSync(outPath, 'utf-8')));
         expect(content.metadata.renderProvider).toBe('local-ken-burns');
@@ -89,9 +96,14 @@ describe('wan21-i2v fallback (AC1)', () => {
         const run = makeFixtureRun();
         const silent = harness(() => ({ code: 0, stdout: 'booting', stderr: '' }));
         const first = argvFor(fixtureRequest(run, { provider: 'wan21-i2v' }));
-        expect(await main(first.argv, { runProcess: silent.runProcess, render: silent.render, now: () => NOW })).toBe(
-            0,
-        );
+        expect(
+            await main(first.argv, {
+                runProcess: silent.runProcess,
+                render: silent.render,
+                now: () => NOW,
+                budgetLock: fakeBudgetLock().lock,
+            }),
+        ).toBe(0);
         const silentContent = videoGenContentSchema.parse(JSON.parse(readFileSync(first.outPath, 'utf-8')));
         expect(silentContent.metadata.warnings?.join(' ')).toContain('no KK_COLAB_RESULT');
 
@@ -100,7 +112,12 @@ describe('wan21-i2v fallback (AC1)', () => {
         });
         const second = argvFor(fixtureRequest(run, { provider: 'wan21-i2v' }));
         expect(
-            await main(second.argv, { runProcess: timingOut.runProcess, render: timingOut.render, now: () => NOW }),
+            await main(second.argv, {
+                runProcess: timingOut.runProcess,
+                render: timingOut.render,
+                now: () => NOW,
+                budgetLock: fakeBudgetLock().lock,
+            }),
         ).toBe(0);
         const timeoutContent = videoGenContentSchema.parse(JSON.parse(readFileSync(second.outPath, 'utf-8')));
         expect(timeoutContent.metadata.fallbackUsed).toBe(true);
@@ -111,7 +128,14 @@ describe('wan21-i2v fallback (AC1)', () => {
         const run = makeFixtureRun();
         const h = harness(() => ({ code: 0, stdout: '', stderr: '' }));
         const { argv, outPath } = argvFor(fixtureRequest(run, { provider: 'wan21-i2v', colab: { gpu: 'T4' } }));
-        expect(await main(argv, { runProcess: h.runProcess, render: h.render, now: () => NOW })).toBe(0);
+        expect(
+            await main(argv, {
+                runProcess: h.runProcess,
+                render: h.render,
+                now: () => NOW,
+                budgetLock: fakeBudgetLock().lock,
+            }),
+        ).toBe(0);
         const content = videoGenContentSchema.parse(JSON.parse(readFileSync(outPath, 'utf-8')));
         expect(content.metadata.warnings?.join(' ')).toContain('T4');
         // The provider refuses before the runner is called, so no `colab run` was spawned.
@@ -135,7 +159,14 @@ describe('wan21-i2v fallback (AC1)', () => {
         const h = harness(() => ({ code: 0, stdout: '', stderr: '' }));
         const { argv, outPath } = argvFor(fixtureRequest(run, { provider: 'wan21-i2v' }));
 
-        expect(await main(argv, { runProcess: h.runProcess, render: h.render, now: () => NOW })).toBe(0);
+        expect(
+            await main(argv, {
+                runProcess: h.runProcess,
+                render: h.render,
+                now: () => NOW,
+                budgetLock: fakeBudgetLock().lock,
+            }),
+        ).toBe(0);
 
         const content = videoGenContentSchema.parse(JSON.parse(readFileSync(outPath, 'utf-8')));
         expect(content.metadata.renderProvider).toBe('local-ken-burns');
@@ -171,7 +202,9 @@ describe('wan21 success path through main()', () => {
         };
         const { argv, outPath } = argvFor(fixtureRequest(run, { provider: 'wan21-i2v' }));
 
-        expect(await main(argv, { runProcess: h.runProcess, render, now: () => NOW })).toBe(0);
+        expect(
+            await main(argv, { runProcess: h.runProcess, render, now: () => NOW, budgetLock: fakeBudgetLock().lock }),
+        ).toBe(0);
 
         const content = videoGenContentSchema.parse(JSON.parse(readFileSync(outPath, 'utf-8')));
         expect(content.metadata.renderProvider).toBe('wan21-i2v');

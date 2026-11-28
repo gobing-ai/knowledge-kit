@@ -37,6 +37,10 @@ export const HEAVY_TEST_PATTERNS: readonly string[] = [
     '**/installed-*.test.ts',
     'plugins/generations/image-gen/tests/compose-e2e.test.ts',
     'plugins/generations/video-gen/tests/render-e2e.test.ts',
+    // 0457: the standalone video stages run real ffmpeg/ffprobe media and a real `bun` child.
+    'plugins/kk/tests/video-stages.test.ts',
+    // 0458: the ComfyUI cache provisioner's fixture suite runs through the plugin's uv environment.
+    'plugins/generations/video-gen/tests/comfyui-cache.test.ts',
     'plugins/generations/video-gen/tests/render-wan-e2e.test.ts',
     'plugins/generations/video-gen/tests/render-avatar-e2e.test.ts',
     'apps/cli/tests/content-generate.e2e.test.ts',

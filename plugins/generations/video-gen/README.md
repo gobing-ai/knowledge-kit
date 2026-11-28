@@ -85,6 +85,71 @@ Mode/provider agreement is checked before anything is spawned:
 | `hybrid-pip` + `echomimic-v2` | Refused — the PiP bubble is a MuseTalk overlay only. |
 | `avatar`/`hybrid-pip` where synthesis fails | Exits nonzero, writes no Content. Avatar modes have **no** fallback: a missing presenter is a broken video, and the workflow node's `onError: continue` keeps the episode alive. |
 
+## 1a. A standalone brief (`brief.yaml`)
+
+A brief renders a short from its own media — no daily run required. `kk executor run video-gen --in`
+still receives the request; 0457's workflow calls `resolveVideoBrief` (`src/brief.ts`) to turn the
+brief into that request.
+
+```yaml
+# brief.yaml — paths resolve against this file's directory
+title: 一个短视频
+audio: media/episode.wav
+images: [media/cover.png, media/diagram.png]   # optional for `avatar` only
+format: editorial                               # editorial | avatar | hybrid-pip (default editorial)
+style: daily-ai                                 # neutral | daily-ai (default neutral)
+description: 一句话说明                        # optional; becomes the Content body
+portrait: media/host.png                        # required by avatar and hybrid-pip
+clip: { startSec: 2, endSec: 22 }               # optional; must sit inside the probed audio
+presentation: { captionStyle: off }             # optional; kinetic | off, brandLabel, cta
+```
+
+The schema is strict: an unknown key fails the run. Resolution order:
+
+1. **Presentation** — brief → style → format → built-ins (`captionStyle: kinetic`, the shell's own
+   podcast CTA). `resolveVideoBrief().sources.presentation` names the winning layer per field.
+2. **Format/style** — shipped portable presets only: `presets/formats/{editorial,avatar,hybrid-pip}.yaml`
+   and `presets/styles/{neutral,daily-ai}.yaml`. An unknown name is refused by name, and a name that
+   is not one lowercase path segment (separators, `..`, dots) is refused before any read.
+3. **Runtime** — explicit `runtime_file` > the operator config's `video:` key (`KK_CONFIG`, else
+   `~/.config/kk/config.yaml`) > safe defaults. Runtime fields: `provider`,
+   `allowEditorialFallback`, `colab: { gpu, timeoutMs, maxMonthlyCcu, cacheDir }`. Provider, GPU and
+   credentials never live in a brief or a preset.
+
+Preflight refusals (all before a renderer or GPU exists): missing/empty audio, image or portrait;
+`editorial`/`hybrid-pip` without a still; `avatar`/`hybrid-pip` without a portrait or without a named
+presenter provider; any GPU provider without `colab.gpu`; a clip outside the probed source; an
+unknown format/style/preset key. Standalone editorial GPU failures propagate unless the runtime sets
+`allowEditorialFallback: true` — the daily path keeps its unconditional Wan→Ken-Burns fallback.
+
+Artifacts land in the brief's `outputDir` (default `<brief dir>/output`) as `hook.wav`, `words.json`,
+`video.mp4`, `public/` and the `--out` Content — never the daily `<date>_*` names.
+
+### The standalone workflow (`kk-video-generate`)
+
+`plugins/kk/workflows/kk-video-generate.yaml` runs a brief end to end: `prepare` resolves it into
+`<run_dir>/<__runId>/request.json` (`kk stage run video-prepare`), `render` is one
+`kk executor run video-gen` call writing `content.json`, and `verify` (`kk stage run video-verify`)
+proves the MP4 is this run's file — Content `videoPath` resolves to it, the media is newer than the
+request, and one bounded `ffprobe` reports H.264 1080×1920 ~30 fps + AAC with a duration within 0.25 s
+of the Content metadata — then writes `verification.json`. Any miss fails the run; the receipt only
+exists after every check passes.
+
+```bash
+# vars: brief_file, run_dir, optional runtime_file (provider / allowEditorialFallback / colab)
+spur workflow run plugins/kk/workflows/kk-video-generate.yaml \
+  --vars '{"brief_file":"/abs/brief.yaml","run_dir":"/abs/runs"}'
+
+# from a checkout, exercise the checkout's stages (the installed kk keeps its own copy):
+bun apps/cli/src/index.ts stage run video-prepare /abs/brief.yaml /abs/runs <run-id>
+bun apps/cli/src/index.ts executor run video-gen --in /abs/runs/<run-id>/request.json --out /abs/runs/<run-id>/content.json
+bun apps/cli/src/index.ts stage run video-verify /abs/runs <run-id>
+```
+
+`run_dir` holds one directory per workflow run, so a retry never reads a previous run's render. The
+default is local editorial; a GPU provider needs `provider` plus `colab.gpu` in the runtime file or
+the operator config, and the brief resolver refuses it otherwise before anything is allocated.
+
 ## 2. Inputs read from the daily run
 
 The plugin reads what earlier stages already wrote — no second source of truth, no re-encode:
@@ -156,11 +221,79 @@ visible. Workers expect prepared upstream checkouts at `KK_MUSETALK_REPO` / `KK_
 `KK_WAN21_MODEL` / `KK_WAN21_STEPS` tune the Wan2.1 worker.
 
 Every job appends `{timestamp, gpu, durationSec, estimatedCcu, jobType, status}` to
-`colab-ccu-ledger.jsonl` **at the works root** — `<workDir>/..`, or `KK_WORKS_DIR` when set, because a
-per-run ledger would reset the rolling window every day. Before launching, the runner sums the last
-30 days against `maxMonthlyCcu` (default `180`) using conservative burn factors (T4 ≈ 2, L4 ≈ 3,
-A100 ≈ 7 CCU/hour). A refusal launches nothing and costs nothing, and for `wan21-i2v` it becomes the
-fallback warning; the estimate is intentionally approximate — Google exposes no per-job CCU query.
+`colab-ccu-ledger.jsonl` **at the works root** — `KK_WORKS_DIR` when set, else `<workDir>/..` for a
+direct caller, because a per-run ledger would reset the rolling window every day. Before launching,
+the runner sums the last 30 days against `maxMonthlyCcu` (default `180`) using conservative burn
+factors (T4 ≈ 2, L4 ≈ 3, A100 ≈ 7 CCU/hour). A refusal launches nothing and costs nothing, and for
+`wan21-i2v` it becomes the fallback warning; the estimate is intentionally approximate — Google
+exposes no per-job CCU query.
+
+**One budget across every video workflow (D91 R8).** The kk invocation boundary
+(`apps/cli/src/invoke.ts`) hands every plugin child an absolute `KK_WORKS_DIR` resolved at the kk
+invocation root, so the daily run and a standalone brief share one ledger and one admission claim even
+though plugin children run with `cwd` = their package dir. Admission is serialized by an owner-checked
+claim in the works-root `kk.db` (`colab-video-budget`, taken with `kk lock acquire --db
+<works>/kk.db --name colab-video-budget --run <attempt-session> --ttl <ms>` and released with
+`kk lock release` in a `finally`). The claim is held across the ledger read, the projected-cost check,
+the whole Colab lifecycle, teardown and the ledger append, so the next run sees what this one spent.
+A held claim is a **pre-allocation refusal** naming the holder; a claim whose release fails is
+reported, and the lease expires on its own after the crash budget. The lease TTL and the projected
+spend are the same bounded window — job deadline + kill grace + teardown cap + settlement allowance,
+plus the two bounded lock operations for the lease — so admission and accounting cannot disagree.
+
+## 5a. ComfyUI model cache (`python/comfyui_model_cache.py`)
+
+The H3 provider's weights are pinned in `python/comfyui-h3-models.json` — the four MiniMax H3 FL2VA
+files at `Comfy-Org/MiniMax-H3@4b53a35…`, each with its byte count and SHA-256. Two operations keep a
+verified Drive cache without ever fetching from the upstream source:
+
+```bash
+uv run --project . --offline --no-dev python python/comfyui_model_cache.py manifest --manifest python/comfyui-h3-models.json
+uv run --project . --offline --no-dev python python/comfyui_model_cache.py populate \
+  --manifest python/comfyui-h3-models.json --dest /content/models --state /content/models/.cache-uploads.json
+uv run --project . --offline --no-dev python python/comfyui_model_cache.py restore \
+  --manifest python/comfyui-h3-models.json --dest /content/models --receipt /content/models/restore.json
+```
+
+- **manifest** — strict: unknown fields, unsafe relative paths (absolute, `..`, a foreign separator), a
+  repeated path and a non-64-hex digest are refused; the pinned digest is the only thing a receipt
+  reports.
+- **populate** — refuses when the *cache* lacks room for the missing bytes (Drive quota), verifies each
+  local weight's size and SHA-256 against the pin before uploading, resumes an interrupted upload from
+  Drive's confirmed offset (session ids persisted owner-only on the VM), and re-verifies the object's
+  reported size/digest after upload. An expired session adopts an already-completed object instead of
+  re-uploading.
+- **restore** — adopts a local weight that already matches, otherwise streams into a sibling `.part`
+  file, verifies size + SHA-256 and promotes atomically with `os.replace`. A corrupt or missing object
+  fails naming the model path and the `populate` recovery step; nothing partial survives.
+- Credentials come from the runtime's approved secret file (`KK_DRIVE_TOKEN_FILE`, default
+  `~/.config/kk/drive-token.json`) with the `drive.file` scope; no token, upload-session URL or weight
+  byte ever reaches a receipt. `python/tests/test_comfyui_model_cache.py` runs the whole contract
+  against an in-memory Drive (`plugins/generations/video-gen/tests/comfyui-cache.test.ts` in the heavy
+  tier).
+
+## 5b. MiniMax H3 editorial provider (opt-in)
+
+`provider: comfyui-minimax-h3` renders the editorial reel from first-frame → motion clips through a
+**pinned ComfyUI API graph** on Colab, using the weights 0458 pins. It is opt-in and never selected
+implicitly: the brief's runtime layer (or the operator `video:` config) must name it *and* a GPU class.
+A100 is the default; `T4` is refused (the pruned int8 graph plus the resident text encoder do not fit
+16 GB). The daily path keeps its Wan→Ken-Burns fallback; a standalone brief propagates the failure
+unless `allowEditorialFallback: true` is set.
+
+| Piece | Where |
+| --- | --- |
+| Provider seam | `src/visual-provider.ts` — returns a `clips` layer exactly like Wan2.1 |
+| Runner contract | `src/colab-runner.ts` — `remoteArtifactName()` names `clip-N.mp4` for H3 (previously every non-Wan job fetched `presenter.mp4`), and only unique, expected basenames are transferred |
+| Pinned graph | `python/comfyui-h3-i2v-api.json` — ComfyUI commit, required nodes (`/object_info` preflight), fixed motion prompt, 736×416 @24 fps, 73 frames |
+| Worker | `python/colab_comfyui_h3.py` — restores the verified cache, starts ComfyUI on loopback, checks the nodes, submits `/prompt`, polls `/history/<id>` under one deadline, copies exactly one expected clip |
+
+Narration is never regenerated: the worker receives no audio path, and the shell keeps the episode
+audio and captions. Content metadata still records `renderProvider` and `captionsPath`, so a publisher
+can tell an H3 run from a local one. `python/tests/test_colab_comfyui_h3.py` covers the graph pin, the
+node preflight, the submitted prompt, artifact selection and the CLI refusals; the live cold/warm
+rehearsal on the intended China runtime remains a deployment step (populate the cache with 0458, then
+run the standalone workflow twice — cold, then on a fresh VM from the warm cache).
 
 ## 6. Output Content
 

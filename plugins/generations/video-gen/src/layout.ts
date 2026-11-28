@@ -153,6 +153,39 @@ export function resolveHookWindow(
 }
 
 /**
+ * Standalone clip policy (D91 R1): a brief is not a 45–60s daily teaser, so it names its own length.
+ * A supplied window must be ordered and inside the source; otherwise take the head of the source up
+ * to the target. Both rules run before `ffmpeg`, which is why this is pure math.
+ */
+export function resolveStandaloneWindow(args: {
+    hook: HookWindow | undefined;
+    durationTargetSec: number;
+    sourceDurationSec: number;
+}): HookWindow & { durationSec: number } {
+    assertPositiveFinite(args.durationTargetSec, 'durationTargetSec');
+    assertPositiveFinite(args.sourceDurationSec, 'source duration');
+    const hook = args.hook;
+    if (hook === undefined) {
+        const endSec = Math.min(args.sourceDurationSec, args.durationTargetSec);
+        return { startSec: 0, endSec, durationSec: endSec };
+    }
+    if (!Number.isFinite(hook.startSec) || hook.startSec < 0) {
+        throw new Error(`video-gen: hook.startSec must be >= 0 (got ${hook.startSec})`);
+    }
+    if (!Number.isFinite(hook.endSec) || hook.endSec <= hook.startSec) {
+        throw new Error(
+            `video-gen: hook window must end after it starts (start ${hook.startSec}s, end ${hook.endSec}s)`,
+        );
+    }
+    if (hook.endSec > args.sourceDurationSec) {
+        throw new Error(
+            `video-gen: hook window ends at ${hook.endSec}s but the standalone audio is only ${args.sourceDurationSec.toFixed(1)}s`,
+        );
+    }
+    return { startSec: hook.startSec, endSec: hook.endSec, durationSec: hook.endSec - hook.startSec };
+}
+
+/**
  * Group aligned words into caption bursts: a new burst starts at a sentence end, after a silence
  * longer than {@link CAPTION_MAX_GAP_SEC}, or when the next word would overflow
  * {@link CAPTION_MAX_CHARS}.

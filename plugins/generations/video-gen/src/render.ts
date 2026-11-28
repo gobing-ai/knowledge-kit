@@ -43,6 +43,17 @@ export async function stageAssets(args: {
     return { imageNames, audioName: STAGED_AUDIO_NAME };
 }
 
+/**
+ * Copy the teaser audio into the public dir without any stills: an avatar brief renders a
+ * presenter-only frame, so it has a track to hear and nothing to stage (0455).
+ */
+export async function stageAudio(args: { audioPath: string; publicDir: string; fs?: FileSystem }): Promise<string> {
+    const fs = args.fs ?? nodeFileSystem;
+    await fs.ensureDir(args.publicDir);
+    await fs.copy(args.audioPath, join(args.publicDir, STAGED_AUDIO_NAME));
+    return STAGED_AUDIO_NAME;
+}
+
 /** One render request handed to the Remotion engine. */
 export interface RenderArgs {
     /** Composition to render: the editorial shell or one of 0452's avatar shells. */
@@ -81,6 +92,15 @@ export async function renderReel(
         throw new Error(`video-gen: rendered file ${basename(args.outputPath)} is empty`);
     }
     return { outputPath: args.outputPath, sizeBytes };
+}
+
+/**
+ * Remotion's `onBrowserDownload` hook: refuse to download Chromium at render time and fail closed.
+ * A cold cache is an operator provisioning step, not something a scheduled run may spend minutes on —
+ * and the message routes through {@link describeRenderFailure} to the exact command to run.
+ */
+export function refuseBrowserDownload(): never {
+    throw new Error('video-gen: Chromium cache is missing');
 }
 
 /**

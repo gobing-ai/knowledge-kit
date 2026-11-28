@@ -7,7 +7,7 @@ import { main, OUTPUT_DIR_NAME } from '../src/index';
 import type { RunProcess } from '../src/process';
 import type { RenderVideo } from '../src/render';
 import { createEchomimicV2Provider, createMusetalkProvider } from '../src/visual-provider';
-import { docListInput, fixtureRequest, makeFixtureRun } from './fixtures';
+import { docListInput, fakeBudgetLock, fixtureRequest, makeFixtureRun } from './fixtures';
 
 /**
  * AC1/AC3 (0452 R1/R2/R4/R5/R6) — the avatar providers over a stub `colab`, the request-level
@@ -81,7 +81,14 @@ describe('avatar request ladder (R4/R5)', () => {
     const refuse = async (payload: Record<string, unknown>, pattern: RegExp) => {
         const h = harness(colabOk);
         const { argv } = argvFor(payload);
-        expect(await main(argv, { runProcess: h.runProcess, render: h.render, now: () => NOW })).toBe(1);
+        expect(
+            await main(argv, {
+                runProcess: h.runProcess,
+                render: h.render,
+                now: () => NOW,
+                budgetLock: fakeBudgetLock().lock,
+            }),
+        ).toBe(1);
         expect(h.calls).toHaveLength(0);
         expect(h.compositions).toHaveLength(0);
         void pattern;
@@ -111,7 +118,14 @@ describe('avatar request ladder (R4/R5)', () => {
         const missingPortrait = join(mkdtempSync(join(tmpdir(), 'kk-portrait-')), 'gone.png');
         const h = harness(colabOk);
         const first = argvFor(fixtureRequest(run, { visualMode: 'avatar', hostPortraitPath: missingPortrait }));
-        expect(await main(first.argv, { runProcess: h.runProcess, render: h.render, now: () => NOW })).toBe(1);
+        expect(
+            await main(first.argv, {
+                runProcess: h.runProcess,
+                render: h.render,
+                now: () => NOW,
+                budgetLock: fakeBudgetLock().lock,
+            }),
+        ).toBe(1);
         expect(h.calls).toHaveLength(0);
 
         // T4 + echomimic-v2: the provider refuses before the runner is called.
@@ -137,7 +151,14 @@ describe('avatar render (AC1)', () => {
         const h = harness(colabOk);
         const { argv, outPath } = argvFor(fixtureRequest(run, { visualMode: 'avatar', hostPortraitPath: portrait() }));
 
-        expect(await main(argv, { runProcess: h.runProcess, render: h.render, now: () => NOW })).toBe(0);
+        expect(
+            await main(argv, {
+                runProcess: h.runProcess,
+                render: h.render,
+                now: () => NOW,
+                budgetLock: fakeBudgetLock().lock,
+            }),
+        ).toBe(0);
 
         const content = videoGenContentSchema.parse(JSON.parse(readFileSync(outPath, 'utf-8')));
         expect(content.metadata.renderProvider).toBe('musetalk');
@@ -160,7 +181,14 @@ describe('avatar render (AC1)', () => {
             fixtureRequest(run, { visualMode: 'hybrid-pip', hostPortraitPath: portrait() }),
         );
 
-        expect(await main(argv, { runProcess: h.runProcess, render: h.render, now: () => NOW })).toBe(0);
+        expect(
+            await main(argv, {
+                runProcess: h.runProcess,
+                render: h.render,
+                now: () => NOW,
+                budgetLock: fakeBudgetLock().lock,
+            }),
+        ).toBe(0);
         const content = videoGenContentSchema.parse(JSON.parse(readFileSync(outPath, 'utf-8')));
         expect(content.metadata.syntheticPresenter).toBe(true);
         expect(h.compositions).toEqual(['HybridPipReel']);
@@ -171,7 +199,14 @@ describe('avatar render (AC1)', () => {
         const h = harness(() => ({ code: 1, stdout: '', stderr: 'musetalk: synthesis failed' }));
         const { argv } = argvFor(fixtureRequest(run, { visualMode: 'avatar', hostPortraitPath: portrait() }));
 
-        expect(await main(argv, { runProcess: h.runProcess, render: h.render, now: () => NOW })).toBe(1);
+        expect(
+            await main(argv, {
+                runProcess: h.runProcess,
+                render: h.render,
+                now: () => NOW,
+                budgetLock: fakeBudgetLock().lock,
+            }),
+        ).toBe(1);
         expect(h.compositions).toHaveLength(0);
         expect(existsSync(join(run.workDir, OUTPUT_DIR_NAME, `${run.runDate}_video.mp4`))).toBe(false);
     });
@@ -190,8 +225,54 @@ describe('avatar render (AC1)', () => {
             return { code: 0, stdout: '', stderr: '' };
         });
         const { argv } = argvFor(fixtureRequest(run, { visualMode: 'avatar', hostPortraitPath: portrait() }));
-        expect(await main(argv, { runProcess: h.runProcess, render: h.render, now: () => NOW })).toBe(1);
+        expect(
+            await main(argv, {
+                runProcess: h.runProcess,
+                render: h.render,
+                now: () => NOW,
+                budgetLock: fakeBudgetLock().lock,
+            }),
+        ).toBe(1);
         expect(h.compositions).toHaveLength(0);
+    });
+});
+
+describe('standalone avatar without stills (0455)', () => {
+    it('renders a presenter-only brief, stages the audio and emits no coverPath', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'kk-avatar-brief-'));
+        const audioPath = join(root, 'audio.wav');
+        writeFileSync(audioPath, 'RIFF');
+        const outputDir = join(root, 'out');
+        const h = harness(colabOk);
+        const { argv, outPath } = argvFor({
+            inputKind: 'explicit',
+            title: '主播口播',
+            audioPath,
+            imagePaths: [],
+            hostPortraitPath: portrait(),
+            outputDir,
+            visualMode: 'avatar',
+            durationTargetSec: 20,
+            presentation: { captionStyle: 'kinetic' },
+        });
+
+        expect(
+            await main(argv, {
+                runProcess: h.runProcess,
+                render: h.render,
+                now: () => NOW,
+                budgetLock: fakeBudgetLock().lock,
+            }),
+        ).toBe(0);
+
+        const content = videoGenContentSchema.parse(JSON.parse(readFileSync(outPath, 'utf-8')));
+        expect(content.metadata.visualMode).toBe('avatar');
+        expect(content.metadata.coverPath).toBeUndefined();
+        expect(content.metadata.videoPath).toBe(join(outputDir, 'video.mp4'));
+        expect(h.compositions).toEqual(['AvatarReel']);
+        expect(existsSync(join(outputDir, 'video.mp4'))).toBe(true);
+        // The reel still has its audio track staged in the public dir.
+        expect(existsSync(join(outputDir, 'public', 'teaser.wav'))).toBe(true);
     });
 });
 

@@ -12,7 +12,7 @@ import { describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { main, SCOPED_COVERAGE_DIR, testArgv } from '../test-changed';
+import { CHANGED_SCOPE_TIMEOUT_MS, main, SCOPED_COVERAGE_DIR, testArgv } from '../test-changed';
 import { captureMain, captureSpawn } from './capture-output';
 
 describe('test-changed (0383 R3)', () => {
@@ -21,6 +21,10 @@ describe('test-changed (0383 R3)', () => {
         expect(argv).toContain('--coverage-dir=/tmp/scratch-cov');
         expect(argv.join(' ')).not.toContain('--coverage-dir=.coverage');
         expect(SCOPED_COVERAGE_DIR).not.toBe('.coverage');
+        // The spawn-heavy suites the light gate selects share one process: their default budget must
+        // not be bun's 5s (2026-11-27, task 0457 — four different cases timed out across runs).
+        expect(argv).toContain(`--timeout`);
+        expect(argv[argv.indexOf('--timeout') + 1]).toBe(String(CHANGED_SCOPE_TIMEOUT_MS));
     });
 
     it('refuses an empty workspace instead of running the whole suite', () => {

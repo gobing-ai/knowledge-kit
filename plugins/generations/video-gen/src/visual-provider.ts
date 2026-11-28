@@ -114,11 +114,71 @@ export function createWan21Provider(options: Wan21ProviderOptions): VisualProvid
     };
 }
 
+/**
+ * The `comfyui-minimax-h3` provider (D91 R7, 0459): first-frame → motion clips through the pinned
+ * ComfyUI API graph, executed on Colab by the shared budgeted runner.
+ *
+ * Same seam as Wan — it returns a `clips` layer — but it names its own worker (`colab_comfyui_h3.py`),
+ * its own pinned graph (`python/comfyui-h3-i2v-api.json`) and its own GPU policy (A100 or L4; the
+ * pruned int8 checkpoint does not fit a 16 GB T4 with the text encoder resident).
+ */
+export const H3_DEFAULT_GPU: ColabGpu = 'A100';
+export const H3_REFUSED_GPUS: readonly ColabGpu[] = ['T4'];
+export const H3_DEFAULT_TIMEOUT_MS = 1_800_000;
+
+export function createComfyuiH3Provider(options: Wan21ProviderOptions): VisualProvider {
+    const gpu = options.gpu ?? H3_DEFAULT_GPU;
+    return {
+        id: 'comfyui-minimax-h3',
+        prepare: async (ctx) => {
+            if (ctx.images.length === 0) {
+                throw new Error('video-gen: comfyui-minimax-h3 needs a first frame (one still)');
+            }
+            if (H3_REFUSED_GPUS.includes(gpu)) {
+                throw new Error(
+                    `video-gen: comfyui-minimax-h3 cannot run on ${gpu} (the pruned int8 graph plus the text encoder need an A100 or an L4)`,
+                );
+            }
+            const outputNames = ctx.images.map((_, index) => `${options.runDate}_clip-${index}.mp4`);
+            const result = await options.runJob({
+                jobType: 'comfyui-minimax-h3',
+                gpu,
+                script: options.script,
+                inputPaths: ctx.images,
+                outputNames,
+                remoteDir: options.remoteDir,
+                runDate: options.runDate,
+                timeoutMs: options.timeoutMs ?? H3_DEFAULT_TIMEOUT_MS,
+                env: options.env ?? {},
+            });
+            if (!result.ok) {
+                throw new Error(result.error ?? 'comfyui-minimax-h3 job failed');
+            }
+            if (result.outputs.length === 0) {
+                throw new Error('comfyui-minimax-h3 job produced no clips');
+            }
+            if (options.exists !== undefined) {
+                for (const clip of result.outputs) {
+                    if (!(await options.exists(clip))) {
+                        throw new Error(`comfyui-minimax-h3 reported ${clip} but the file is not on disk`);
+                    }
+                }
+            }
+            return { kind: 'clips', clips: result.outputs };
+        },
+    };
+}
+
 /** Options for the `wan21-i2v` fallback decision. */
 export interface PrepareLayerArgs {
     mode: VideoVisualMode;
     providerId: VideoRenderProvider;
     images: string[];
+    /**
+     * `false` propagates a GPU failure instead of falling back (D91 R1, standalone briefs). The
+     * daily adapter passes `true`: the cron must always get a video.
+     */
+    allowFallback?: boolean;
     /** Present only when the request asked for `wan21-i2v`. */
     wan21?: Wan21ProviderOptions;
 }
@@ -134,11 +194,47 @@ export interface PreparedLayer {
 /**
  * Resolve the visual layer (R4/R5): `wan21-i2v` when asked and available, otherwise — or on **any**
  * Colab failure, which includes a budget refusal — the local Ken-Burns reel with a named warning.
- * A fallback never fails the run: the daily cron must always get a video.
+ * A fallback never fails the daily run: the cron must always get a video. A standalone brief that
+ * did not ask for the fallback gets the GPU error instead (`allowFallback: false`).
  */
 export async function prepareVisualLayer(args: PrepareLayerArgs): Promise<PreparedLayer> {
+    const allowFallback = args.allowFallback ?? true;
+    if (args.providerId === 'comfyui-minimax-h3') {
+        // Opt-in provider (D91 R7): the same fallback rule as Wan — daily keeps rendering, a
+        // standalone brief without the switch fails.
+        if (args.wan21 === undefined) {
+            if (!allowFallback) {
+                throw new Error(
+                    'video-gen: comfyui-minimax-h3 requested without Colab options, and fallback was not requested',
+                );
+            }
+            return {
+                layer: await localKenBurns.prepare({ images: args.images }),
+                providerId: 'local-ken-burns',
+                fallbackUsed: true,
+                warnings: ['comfyui-minimax-h3 requested without Colab options; used local Ken-Burns'],
+            };
+        }
+        try {
+            const layer = await createComfyuiH3Provider(args.wan21).prepare({ images: args.images });
+            return { layer, providerId: 'comfyui-minimax-h3', fallbackUsed: false, warnings: [] };
+        } catch (error: unknown) {
+            if (!allowFallback) throw error;
+            return {
+                layer: await localKenBurns.prepare({ images: args.images }),
+                providerId: 'local-ken-burns',
+                fallbackUsed: true,
+                warnings: [
+                    `comfyui-minimax-h3 failed, fell back to local Ken-Burns: ${error instanceof Error ? error.message : String(error)}`,
+                ],
+            };
+        }
+    }
     if (args.providerId === 'wan21-i2v') {
         if (args.wan21 === undefined) {
+            if (!allowFallback) {
+                throw new Error('video-gen: wan21-i2v requested without Colab options, and fallback was not requested');
+            }
             return {
                 layer: await localKenBurns.prepare({ images: args.images }),
                 providerId: 'local-ken-burns',
@@ -150,6 +246,7 @@ export async function prepareVisualLayer(args: PrepareLayerArgs): Promise<Prepar
             const layer = await createWan21Provider(args.wan21).prepare({ images: args.images });
             return { layer, providerId: 'wan21-i2v', fallbackUsed: false, warnings: [] };
         } catch (error: unknown) {
+            if (!allowFallback) throw error;
             return {
                 layer: await localKenBurns.prepare({ images: args.images }),
                 providerId: 'local-ken-burns',

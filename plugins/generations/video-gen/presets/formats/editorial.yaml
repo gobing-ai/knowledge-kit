@@ -1,0 +1,6 @@
+# Editorial format: Ken-Burns stills (or Wan2.1 motion loops) under the caption shell.
+# Portable data only — provider, GPU and credentials belong to the operator's video runtime.
+visualMode: editorial
+durationTargetSec: 60
+presentation:
+  captionStyle: kinetic

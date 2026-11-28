@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { BudgetLock } from '../src/ccu-ledger';
 
 /**
  * Fixture daily work dir for the video-gen fast tier: the same artifact layout a real daily run
@@ -99,6 +100,35 @@ export function makeFixtureRun(
     };
 }
 
+/**
+ * A standalone (non-news) brief plus the media files it names: the shape a brief author writes, with
+ * every path already absolute so the parser's own resolution is a no-op here.
+ */
+export function makeStandaloneBrief(
+    options: { durationTargetSec?: number; hook?: { startSec: number; endSec: number } } = {},
+): import('../src/request').ExplicitVideoRequest {
+    const root = mkdtempSync(join(tmpdir(), 'kk-video-brief-'));
+    const audioPath = join(root, 'audio.wav');
+    const coverPath = join(root, 'cover.png');
+    const cardPath = join(root, 'card.png');
+    writeFileSync(audioPath, 'RIFF');
+    writeFileSync(coverPath, 'PNG');
+    writeFileSync(cardPath, 'PNG');
+    const outputDir = join(root, 'out');
+    mkdirSync(outputDir, { recursive: true });
+    return {
+        inputKind: 'explicit',
+        title: 'A short reel',
+        audioPath,
+        imagePaths: [coverPath, cardPath],
+        outputDir,
+        visualMode: 'editorial',
+        durationTargetSec: options.durationTargetSec ?? 20,
+        ...(options.hook === undefined ? {} : { hook: options.hook }),
+        presentation: { captionStyle: 'off', brandLabel: 'KK' },
+    };
+}
+
 /** A request payload matching {@link FixtureRun}. */
 export function fixtureRequest(run: FixtureRun, overrides: Record<string, unknown> = {}): Record<string, unknown> {
     return { workDir: run.workDir, runDate: run.runDate, visualMode: 'editorial', ...overrides };
@@ -107,4 +137,23 @@ export function fixtureRequest(run: FixtureRun, overrides: Record<string, unknow
 /** The `Doc[]` envelope `kk executor run` validates a generator's `--in` against. */
 export function docListInput(request: Record<string, unknown>): Record<string, unknown>[] {
     return [{ id: 'video-gen-request', body: '', metadata: request }];
+}
+
+/**
+ * In-memory admission claim for the fast tier: one owner per lock name, released on demand. Shared
+ * across two runners it models the cross-process `kk lock` claim without spawning the CLI.
+ */
+export function fakeBudgetLock(store = new Map<string, string>()): { store: Map<string, string>; lock: BudgetLock } {
+    return {
+        store,
+        lock: {
+            acquire: async ({ name, owner }) => {
+                const holder = store.get(name);
+                if (holder !== undefined && holder !== owner) return { acquired: false, holder };
+                store.set(name, owner);
+                return { acquired: true };
+            },
+            release: async ({ name, owner }) => (store.get(name) === owner ? store.delete(name) : false),
+        },
+    };
 }
