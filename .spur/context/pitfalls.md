@@ -418,3 +418,15 @@
   not `exception.code`.
 - **The light gate's `test:apps/cli` check keeps surfacing pre-existing latency.** Verify a suspicion on
   the base tree (`main`) before "fixing" it inside a task's diff.
+
+## 2026-11-28 — G211 batch
+
+- **Do not run `spur feature verify` while another full gate runs in the same tree.** Two suites share
+  `.coverage/`, `.works/` and temp space; the failures look like logic defects and one run died with
+  `ENOSPC: no space left on device` from `mkdtemp`. Wait for the first run to exit.
+- **A new shipped preset needs the plugin bundle.** Adding `plugins/kk/publish-presets/<name>.json`
+  without `bun scripts/bundle-plugins.ts` leaves `apps/cli/plugins/` stale, which package-root readers
+  and the launch preflight compare against.
+- **The heavy tier needs a provisioned Remotion browser in *each* checkout.** A fresh worktree's
+  `plugins/generations/video-gen` fails the three render tests until `ensureBrowser()` has run there and
+  the resolved renderer accepts the cached shell; treat it as an environment gap, not a code regression.
