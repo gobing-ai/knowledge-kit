@@ -4,22 +4,32 @@ name: Allow multi-profile same-plugin targets in ITC plan and key payloads/recei
 status: todo
 template: feature-impl
 created_at: 2026-11-28T08:44:06.321Z
-updated_at: "2026-11-28T08:45:16.004Z"
+updated_at: "2026-11-28T20:11:02.111Z"
 feature_id: G211
 
+priority: P2
+estimate_hours: 6
 ---
 
 ## 0460. Allow multi-profile same-plugin targets in ITC plan and key payloads/receipts by target key
 
 ### Background
 
-Captured from the creation title: "Allow multi-profile same-plugin targets in ITC plan and key payloads/receipts by target key".
+G211 needs distinct ITC target identities before an article run can adapt three Surfdash locales from one preset. The same native planner drives `kk article generate-bundle --stage variants` (`apps/cli/src/commands/content-generate-article.ts:384`). Task 0321 shipped the matrix's explicit `id` / operation-derived `targetId` and shared `sendRows` contract. ITC can use that key convention with its existing `ItcPlanTargetDetail.target` field.
+
+**Refine corrections (2026-11-28)**
+
+- The original design fixed only `buildItcPublishPlan`. `normalizeTargetList` rejects distinct profiles earlier across explicit and preset routes (`itc-plan.ts:135–250`). Handle both boundaries and resolve omitted profiles before final deduplication.
+- The initial artifact inventory omitted `itcReportSummary` and treated the Board as a key substitution. The report compares `plugin` values, and the Board reads legacy variant/agent result paths. Project receipt-backed rows for native plans and retain the historical readers for historical plans.
+- `sendRows` already keys paths by `row.key`. The ITC caller owns key selection and must record `receiptExtras.target`; 0462 covers the real dispatch and retry integration.
 
 ### Requirements
 
-- [ ] R1. Update `buildItcPublishPlan` (`apps/cli/src/itc-plan.ts:317-338`) to allow multiple targets sharing the same `plugin` when their `profile` values differ, while still collapsing exact `(plugin, profile)` duplicates.
-- [ ] R2. Assign deterministic unique target keys: keep the bare plugin name (`<plugin>`) when a plugin appears once in the plan (preserving G15 R7 / single-profile backward compatibility), and use `<plugin>.<profile>` when a plugin appears with multiple profiles.
-- [ ] R3. Update `prepareTargetPayloads`, `itcSendTargets`, `itcReconcileReceipts`, and report/board readers (`apps/cli/src/itc-publish.ts`, `apps/cli/src/board/itc.ts`) to key isolated payload files (`4-publish/content.<key>.json`), `SendRow.key`, receipts (`4-publish/receipts/<key>.json`), and fan-out aggregates (`4-publish/fanout-result.<key>.json`) by `target.target` (the unique target key) instead of bare `target.plugin`.
+- [ ] R1. Accept multiple profiles of one plugin from explicit target strings, target arrays, and presets. Preserve first-seen order and collapse equal resolved (plugin, profile) pairs, including omitted versus explicit default.
+- [ ] R2. Use the plugin key for a plugin requested with one distinct resolved profile and `<plugin>.<profile>` for each profile when multiple are requested. Preserve key stability when cover eligibility skips a sibling, and reject artifact-key collisions before producing a dispatchable plan.
+- [ ] R3. Carry the key through isolated payloads, send receipts and aggregates, reconciliation, the report's exact target audit, and the Board's native result projection. Preserve historical single-profile paths and historical Board result readers.
+
+**Scope.** Native ITC planning, persistence and readers. 0461 owns Surfdash locale behavior, and 0462 owns the integrated preset and dispatch proof. The matrix identity algorithm, legacy group dispatch, and shared retry policy retain their existing contracts.
 
 ### Acceptance Criteria
 
@@ -33,24 +43,30 @@ Captured from the creation title: "Allow multi-profile same-plugin targets in IT
      condition. Not a parking lot for open questions — an unanswered question here means the task
      is not ready to hand off. Keep empty if none. -->
 
+#### Q&A entry — 2026-11-28T20:11:00.181Z
+
+- **Closed — identity.** A key is frozen by the requested set of resolved profiles, including rows skipped at cover validation. Historical single-profile receipts remain readable with their plugin key.
+- **Closed — legacy adapters.** The native ITC stages use detailed target rows. Historical group/agent results continue to use their recorded plan shape and filenames.
+
 ### Design
 
-In `apps/cli/src/itc-plan.ts`:
-- Replace `pluginProfiles: Map<string, string>` (lines 317–338) with `seenPairs: Set<string>` keyed by `${t.plugin}\0${profileName}`. Exact `(plugin, profile)` duplicates collapse; distinct profiles for the same plugin are preserved.
-- Count occurrences per `plugin` across `uniqueTargets`. For each entry, set `targetKey = pluginCount > 1 ? `${plugin}.${profileName}` : plugin`.
-- Populate `ItcPlanTargetDetail.target = targetKey`, keeping `ItcPlanTargetDetail.plugin = targetReq.plugin` and `profile = profileName`.
+**Target identity.** In `apps/cli/src/itc-plan.ts`, normalize exact raw pairs without resolving omitted profiles. In `buildItcPublishPlan`, resolve and validate against the discovered publishing manifest, deduplicate resolved pairs and count distinct profiles per plugin before cover filtering. Preserve request order. Set `ItcPlanTargetDetail.target` to the bare plugin or dotted key, and keep `plugin` for registry lookup/probes and `profile` for the binding. Emit key-specific diagnostics for row-level skips. Preserve the existing `fanout` / `browser` compatibility group shapes and plugin selectors. Native dispatch uses `targets`.
 
-In `apps/cli/src/itc-publish.ts`:
-- In `prepareTargetPayloads` (line 297), write `content.${target.target}.json` instead of `content.${target.plugin}.json`.
-- In `itcSendTargets` (lines 435–442), pass `key: target.target` and `payloadPath: join(workDir, target.payloadPath ?? `4-publish/content.${target.target}.json`)` into `SendRow[]` for `sendRows()` (`apps/cli/src/publish-core.ts` already keys receipts and fanout aggregates by `row.key`).
-- In `itcReconcileReceipts` and `apps/cli/src/board/itc.ts`, look up receipts/aggregates by `target.target` (with fallback to `target.plugin` for legacy plans).
+**Artifact namespace.** Check that a generated key is a single file-name component and that keys do not collide, including case-folded comparisons on macOS. Reserve `content.json`, the planned variant file names, and the normal/retry aggregate names within the plan. Use the existing key field without an additional identifier or a new artifact directory. Reject an ambiguous plan with a diagnostic naming the key and competing artifact.
+
+**Writers and readers.** In `apps/cli/src/itc-publish.ts`, select the base variant as today, clear the current mode-key union, then apply the selected profile's own binding. Use `target.target ?? target.plugin` for the effective key of a persisted plan row. Use it for `content.<key>.json`, the implicit payload path, `SendRow.key`, `receiptExtras.target`, and reconciliation receipt lookup. Retain `SendRow.plugin` as the dispatch selector and keep per-plugin probes. Materialization can precede adaptation. At send time, refuse a dotted row with a missing `adapt:true` variant before dispatching any row so that an incomplete new multi-profile run cannot deliver source text under another locale. Keep the old fallback behavior for bare-key rows. Check only the exact effective key for a keyed row. A bare sibling receipt cannot evidence a dotted row. In `itcReportSummary`, use `receipt.target ?? receipt.plugin` for observed/stale rows, require the receipt basename to agree with that identity, and keep the plan-digest check. The SEO reader intentionally groups URLs by plugin metadata and already enumerates receipt files.
+
+**Board.** In `apps/cli/src/board/itc.ts`, derive one receipt artifact spec per native `plan.targets` row from `4-publish/receipts/<key>.json`, using the existing containment reader and receipt identity checks. Project the effective key as the display target, `status === 'succeeded'` as success, and the existing URL sanitizer. Use the native send producer where present and preserve available evidence after reattempts. Keep the variant/agent result paths when target details are absent on historical plans. Add no workflow.
+
+Document the persisted ITC target-key contract in `docs/04_DESIGN.md` with this change. 0462 adds the preset example.
+
+**Handoff.** 0321 is complete and supplies the shared send seam. 0462 consumes the row key, the profile-specific payload and evidence paths. 0461 supplies the profile manifests independently.
 
 ### Plan
 
-- [ ] Write failing unit tests in `apps/cli/tests/itc-plan.test.ts` and `apps/cli/tests/itc-publish.test.ts` covering multi-profile planning, exact-duplicate collapsing, single-profile key preservation, and isolated per-key payloads/receipts.
-- [ ] Update `apps/cli/src/itc-plan.ts` to allow distinct `(plugin, profile)` pairs and emit deterministic `target` keys (`<plugin>` vs `<plugin>.<profile>`).
-- [ ] Update `apps/cli/src/itc-publish.ts` and `apps/cli/src/board/itc.ts` to key payloads, `SendRow.key`, receipts, and reconciliation by `target.target`.
-- [ ] Run `bun run lint` and targeted `bun test` suites to verify green.
+- [ ] R1/R2 — Update the former conflict assertions in `apps/cli/tests/itc-presets.test.ts` and `apps/cli/tests/itc-plan.test.ts` first. Cover explicit string, array and preset resolution, resolved defaults, same-plugin key stability after cover skip, compatibility keys and a colliding artifact candidate. Implement normalization and key assignment.
+- [ ] R3 — Extend `apps/cli/tests/itc-publish.test.ts` and `apps/cli/tests/board/itc.test.ts` with receipt identity, missing sibling, missing adapted variant before dispatch, report audit and historical fallback cases. Implement artifact writers, reconciliation and Board projection.
+- [ ] R1–R3 — Run the focused suites and `bun run lint`. 0462 verifies the stage chain with actual fan-out, isolated payloads and a bounded retry.
 
 ### Solution
 
