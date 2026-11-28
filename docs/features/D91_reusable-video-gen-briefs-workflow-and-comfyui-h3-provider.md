@@ -13,7 +13,7 @@ updated_at: "2026-11-28T07:30:02.609Z"
 
 ## Goal
 
-Make short-form video generation reusable across knowledge-kit workflows through one preset-driven generator, with the established Daily AI output and an optional MiniMax H3 visual provider for the intended China deployment.
+Make short-form video generation reusable across knowledge-kit workflows through one preset-driven generator, with the established Daily AI output and an optional MiniMax H3 visual provider for the intended China deployment. The standalone path ships as `kk-video-generate.yaml`, which resolves an authored brief and proves its rendered output, so the feature tree has exactly one home for that workflow (task 0457).
 
 ## Scope
 
