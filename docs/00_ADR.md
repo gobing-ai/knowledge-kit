@@ -2185,3 +2185,13 @@ in-process coverage, so every small task paid the full e2e cost; the split cut t
 **Rejected.** Separate pipelines for editorial vs. avatar videos (duplicates subtitle, safe-zone, audio-slicing, and publish logic); pure FFmpeg/ASS composition (slower iteration on kinetic typography, waveforms, and PiP layouts); commercial video APIs (redundant recurring spend when Google AI Pro Colab compute is already paid for).
 
 **Detail:** [Short-form vertical video generation and three-channel podcast promotion](design/short-form-video-promotion.md); feature `D9`.
+
+## ADR-061: A shared video brief drives one generator and multiple visual providers
+
+**Status:** Accepted (design) · **Date:** 2026-11-27
+
+**Decision.** Extend ADR-060 with one normalized video input for explicit YAML briefs and the Daily AI adapter. Keep video composition and the publisher-facing Content contract in `video-gen`. Use the existing Colab lifecycle for opt-in ComfyUI motion generation and keep model provisioning separate from render presets.
+
+**Why.** Standalone workflows and Daily AI can share validation, rendering, and compute accounting while evolving their own input and presentation defaults.
+
+**Detail:** [Reusable video generation](design/reusable-video-generation.md) (D91).

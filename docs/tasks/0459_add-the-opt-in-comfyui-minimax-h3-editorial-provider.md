@@ -1,0 +1,79 @@
+---
+schema_version: 1
+name: Add the opt-in ComfyUI MiniMax H3 editorial provider
+status: todo
+template: feature-impl
+created_at: 2026-11-28T06:50:25.387Z
+updated_at: "2026-11-28T06:56:44.769Z"
+feature_id: D91
+priority: P2
+estimate_hours: 5
+
+dependencies: ["0457", "0458"]
+---
+
+## 0459. Add the opt-in ComfyUI MiniMax H3 editorial provider
+
+### Background
+
+The provider protocol already returns a clips layer, but the current Colab download loop selects `clip-N.mp4` for Wan and `presenter.mp4` for every other job. The notebook exports an editable H3 UI graph. Automated execution uses ComfyUI's API graph, prompt ID and history. See `plugins/generations/video-gen/src/visual-provider.ts:22`, `plugins/generations/video-gen/src/colab-runner.ts:203`, the [ComfyUI server API](https://docs.comfy.org/development/comfyui-server/comms_routes) and [native I2V workflow](https://docs.comfy.org/tutorials/video/minimax/minimax-h3-native). Covers D91 R7.
+
+**Refine corrections (2026-11-27)**
+
+- The current runner's remote filename branch would fetch a presenter for H3. Introduce explicit validated remote artifact names and cover existing jobs in the same runner regression.
+- Colab CLI availability and the model manifest were verified. China runtime access, suitable GPU fit, and the pinned runtime/graph's live behavior remain acceptance evidence owned by this task.
+
+### Requirements
+
+- [ ] R1. Register an explicit H3 editorial provider and execute a pinned first-frame ComfyUI API graph through the shared budgeted Colab runner.
+- [ ] R2. Preserve original narration and publish typed provider and cache provenance. Produce cold and fresh-runtime warm acceptance evidence for the intended China setup.
+
+### Acceptance Criteria
+
+- [ ] AC1 — MiniMax H3 provides optional editorial motion in the China deployment (req: R1; R2)
+
+- [ ] AC1 — evidence. Provider and runner regression fixtures verify routing and narration; a live cold/warm standalone rehearsal supplies the China runtime and MP4 evidence.
+
+### Q&A
+
+<!-- CLOSED decisions from refinement: what was chosen and why, what was deferred and on what
+     condition. Not a parking lot for open questions — an unanswered question here means the task
+     is not ready to hand off. Keep empty if none. -->
+
+#### Q&A entry — 2026-11-28T06:51:05.590Z
+
+Choose an opt-in H3 editorial visual provider for the intended China deployment. Preserve user narration and require live deployment evidence before production use.
+
+#### Q&A entry — 2026-11-28T06:56:44.768Z
+
+Use the explicit comfyui-minimax-h3 provider ID. Route downloads by validated output names and require live China runtime evidence before enabling the provider.
+
+### Design
+
+Use `comfyui-minimax-h3` as the local provider ID and additive `VideoRenderProviderSchema` value. Extend `request.ts`, `visual-provider.ts` and `colab-runner.ts`. Add `python/colab_comfyui_h3.py` and a versioned `python/comfyui-h3-i2v-api.json`. Pin one ComfyUI commit and baseline I2V graph compatible with 0458's four files; check the commit/node schema before shipping the pin and record exact versions in the fixture/receipt. Use a fixed prompt suited to motion, validated first-frame assets, and a bounded native-frame clip length. Keep generated audio out of the final mix. Start ComfyUI on loopback inside the VM, check required nodes with `/object_info`, submit with `/prompt`, and retrieve output from ID-scoped history with one deadline. Reject failed, missing, unexpected or out-of-directory artifacts. Use an explicit supported GPU and assert runtime fit with evidence rather than assuming support from the quantized filename.
+
+Consume 0458's manifest and restore operation. Pass the worker and pinned assets through an explicit runner upload contract or the existing script transfer mechanism; local sibling files are not present in a fresh VM. Add explicit safe remote names for expected outputs (H3 and Wan clips `clip-N.mp4`, avatar `presenter.mp4`). Transfer only expected, unique basenames from the attempt directory. Preserve 0457's workflow and receipt interface and the prior providers' fallback rules. Explicit standalone fallback remains an operator runtime switch. Keep H3 opt-in for the intended China deployment, with live access/GPU verification before production enablement. Generic graphs, text-to-video, LoRA and automatic daily migration are outside scope.
+
+### Plan
+
+- [ ] Build a small fake ComfyUI server/Colab fixture for shape, queue errors, timeout, output validation and unchanged Wan/avatar downloads. Pin ComfyUI and the I2V API graph after checking its required node schemas.
+- [ ] Wire the 0458 restore and explicit file staging into the worker and run the 0457 standalone flow against the fake provider and a real local renderer.
+- [ ] With an authorized target account and supported GPU, populate cold and run again on a fresh VM from the warm cache. Save GPU/runtime refs, cache source, elapsed time, estimated CCU and ffprobe/Content receipts. Leave the live criterion pending if that environment is unavailable.
+
+### Solution
+
+<!-- Filled during implementation: file:line change map and concise rationale. -->
+
+### Testing
+
+<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+
+### Review
+
+<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+
+### References
+
+<!-- Links to the parent feature, design docs, related tasks, or external references. -->
+
+### History
