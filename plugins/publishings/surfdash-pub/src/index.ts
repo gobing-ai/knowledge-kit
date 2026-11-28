@@ -1296,6 +1296,9 @@ type PrepareOutcome = { ok: true; prepared: PreparedPost } | { ok: false; result
 /** The non-primary locales a digest post carries (`metadata.surfdash.locales`); zh is the primary. */
 const LOCAL_DRAFTS = ['en', 'ja'] as const;
 
+/** Every locale the site serves, primary first. */
+const SUPPORTED_LOCALES = ['zh', 'en', 'ja'] as const;
+
 /** One localized sibling's authored text, as the workflow's `localize` step delivers it. */
 interface LocaleDraft {
     title: string;
@@ -1370,11 +1373,35 @@ async function preparePost(payload: PublishTransportPayload): Promise<PrepareOut
         };
     }
 
-    const rawLocale = process.env.SURFDASH_LOCALE ?? 'zh';
-    if (!['zh', 'en', 'ja'].includes(rawLocale)) {
-        return { ok: false, result: failNotSent(`SURFDASH_LOCALE must be one of zh/en/ja, got '${rawLocale}'`) };
+    // 0461 R2: an explicitly supplied Content locale selects the single file this prepare mints and
+    // its canonical URL; only an ABSENT locale falls back to the environment/default (the daily
+    // digest's contract). A supplied but unsupported value is a caller error — refused before any
+    // write or spawn so a mistyped locale can never post source text under another locale's identity.
+    // A digest is inherently the primary locale plus its bundled en/ja translations (0409), so it
+    // keeps the env/default primary; only a non-digest lets an explicit locale pick the destination.
+    const suppliedLocale = payload.content.metadata?.locale;
+    if (
+        suppliedLocale !== undefined &&
+        (typeof suppliedLocale !== 'string' || !SUPPORTED_LOCALES.includes(suppliedLocale as SupportedLocale))
+    ) {
+        return {
+            ok: false,
+            result: failNotSent(
+                `metadata.locale must be one of ${SUPPORTED_LOCALES.join('/')}, got ${JSON.stringify(suppliedLocale)}`,
+            ),
+        };
     }
-    const locale = rawLocale as SupportedLocale;
+    const explicitLocale = suppliedLocale !== undefined && !isDigestContent(payload.content);
+    let locale: SupportedLocale;
+    if (explicitLocale) {
+        locale = suppliedLocale as SupportedLocale;
+    } else {
+        const rawLocale = process.env.SURFDASH_LOCALE ?? 'zh';
+        if (!SUPPORTED_LOCALES.includes(rawLocale as SupportedLocale)) {
+            return { ok: false, result: failNotSent(`SURFDASH_LOCALE must be one of zh/en/ja, got '${rawLocale}'`) };
+        }
+        locale = rawLocale as SupportedLocale;
+    }
     // dateStamp source: explicit metadata.runDate, else the payload's own metadata.date —
     // never the wall clock, which around midnight local time mints `tomorrow` slugs.
     const runDate =
@@ -1463,7 +1490,11 @@ async function preparePost(payload: PublishTransportPayload): Promise<PrepareOut
         // generator defaults and flips an already-published day back to a draft. Keep the file and
         // reuse it; only genuinely fresh days (no marker) get minted (2026-11-05 tier-0 rerun).
         await mintLocalePost({ postDir, content: payload.content, coverUrl, locale, publishDate });
-        for (const draftLocale of LOCAL_DRAFTS) {
+        // An explicit locale on a non-digest prepares exactly one file (0461 R2): a sibling map in the
+        // same Content must not write the other locale dirs. Digests and the env/default path keep the
+        // 0409 bundled-sibling contract.
+        const siblingLocales = explicitLocale ? [] : LOCAL_DRAFTS;
+        for (const draftLocale of siblingLocales) {
             const draft = drafts[draftLocale];
             if (draft === undefined) continue;
             const siblingDir = resolve(articlesRoot, draftLocale, slug);

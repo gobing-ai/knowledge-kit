@@ -22,6 +22,60 @@
                         }
                     }
                 }
+            },
+            "article-zh": {
+                "format": "article",
+                "locale": "zh",
+                "modes": {
+                    "draft": {
+                        "metadata": {
+                            "published": false,
+                            "locale": "zh"
+                        }
+                    },
+                    "live": {
+                        "metadata": {
+                            "published": true,
+                            "locale": "zh"
+                        }
+                    }
+                }
+            },
+            "article-ja": {
+                "format": "article",
+                "locale": "ja",
+                "modes": {
+                    "draft": {
+                        "metadata": {
+                            "published": false,
+                            "locale": "ja"
+                        }
+                    },
+                    "live": {
+                        "metadata": {
+                            "published": true,
+                            "locale": "ja"
+                        }
+                    }
+                }
+            },
+            "article-en": {
+                "format": "article",
+                "locale": "en",
+                "modes": {
+                    "draft": {
+                        "metadata": {
+                            "published": false,
+                            "locale": "en"
+                        }
+                    },
+                    "live": {
+                        "metadata": {
+                            "published": true,
+                            "locale": "en"
+                        }
+                    }
+                }
             }
         }
     }

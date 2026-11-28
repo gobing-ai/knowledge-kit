@@ -1,14 +1,16 @@
 ---
 schema_version: 1
 name: Add per-locale profiles and metadata locale resolution to surfdash-pub
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-11-28T08:44:07.203Z
-updated_at: "2026-11-28T20:11:09.494Z"
+updated_at: "2026-11-28T20:34:10.601Z"
 feature_id: G211
 
 priority: P2
 estimate_hours: 3
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0461. Add per-locale profiles and metadata locale resolution to surfdash-pub
@@ -25,15 +27,15 @@ Surfdash currently declares one source-locale `article` profile and resolves `SU
 
 ### Requirements
 
-- [ ] R1. Expose `article-zh`, `article-ja` and `article-en` in `surfdash-pub` with the matching fixed locale and `metadata.locale` in both mode bindings. Keep `article` as the default source-locale profile and preserve each mode's `published` binding.
-- [ ] R2. For non-digest Content handled by `preparePost`, use an explicitly supplied zh/en/ja locale to choose the single file to mint and its canonical URL. Fall back to `SURFDASH_LOCALE ?? 'zh'` when locale is absent. An invalid supplied locale returns an actionable `effect: none` result before writes or subprocess calls.
-- [ ] R3. Keep the 0409 digest's bundled en/ja validation, sibling minting, zh entry point, and prepared-path operations compatible.
+- [x] R1. Expose `article-zh`, `article-ja` and `article-en` in `surfdash-pub` with the matching fixed locale and `metadata.locale` in both mode bindings. Keep `article` as the default source-locale profile and preserve each mode's `published` binding.
+- [x] R2. For non-digest Content handled by `preparePost`, use an explicitly supplied zh/en/ja locale to choose the single file to mint and its canonical URL. Fall back to `SURFDASH_LOCALE ?? 'zh'` when locale is absent. An invalid supplied locale returns an actionable `effect: none` result before writes or subprocess calls.
+- [x] R3. Keep the 0409 digest's bundled en/ja validation, sibling minting, zh entry point, and prepared-path operations compatible.
 
 **Scope.** Surfdash profile declarations and Content-based preparation. Translation, site orchestration, URLs, and the prepared-path digest API retain their existing contracts. Verification uses a temporary checkout and a stub subprocess.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — R4 — surfdash-pub resolves locale from content metadata with env fallback (req: R1, R2, R3)
+- [x] AC1 — R4 — surfdash-pub resolves locale from content metadata with env fallback (req: R1, R2, R3)
 
 ### Q&A
 
@@ -64,15 +66,42 @@ Document the Surfdash profile declarations and locale precedence in `docs/04_DES
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Locale is now selected by the Content, and the plugin declares one profile per destination locale.
+
+- `plugins/publishings/surfdash-pub/plugin.json:16-51` — `article-zh`/`article-ja`/`article-en` declared beside the source-locale `article` default, each with its fixed `locale` and `{published:false, locale}` in draft / `{published:true, locale}` in live. `article` stays `defaultProfile` and keeps its existing bindings.
+- `plugins/publishings/surfdash-pub/src/index.ts:1300` — `SUPPORTED_LOCALES` names the site's three locales once, primary first.
+- `plugins/publishings/surfdash-pub/src/index.ts:1378-1404` — locale precedence in the shared `preparePost`. A supplied `content.metadata.locale` must be exactly `zh|en|ja`, validated before any mutation; `explicitLocale` is true only for a **non-digest**, and only then does it select the destination. Everything else (an absent locale, and every digest) keeps the `SURFDASH_LOCALE ?? 'zh'` primary, whose diagnostic names that env var. A malformed value returns `failNotSent` naming `metadata.locale` with `effect: none`.
+- `plugins/publishings/surfdash-pub/src/index.ts:1493-1496` — sibling minting is skipped when an explicit locale selected a single file, so one row's prepare never writes the other locale directories even when the same Content also carries `metadata.surfdash.locales`. Digests and the env/default path keep the 0409 bundled-sibling contract unchanged (full-set validation at `:1451`, single zh spawn, canonical URL at `:1508`).
+- `plugins/publishings/surfdash-pub/tests/locales.test.ts:198-290` — manifest validation through `parsePluginManifest` (both mode bindings, default profile preserved), explicit `ja` beating a `zh` env, English as a root URL, absent locale falling back to env then `zh`, invalid/blank/non-string values refused before any write, and a targeted file with a sibling map present leaving the other locales untouched.
+- `plugins/publishings/surfdash-pub/tests/locales.test.ts:289` — a digest keeps the environment-owned zh primary and still mints the bundled en/ja set when `metadata.locale` is present (0409 R3 compatibility).
+- `docs/04_DESIGN.md` — "Per-locale profiles and locale precedence (2026-11-28, task 0461)" above the 0409 locale-set contract.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1. Expose `article-zh`/`article-ja`/`article-en` with their fixed locale and `metadata.locale` in both mode bindings; keep `article` as the source-locale default profile with its `published` binding | MET | `plugins/publishings/surfdash-pub/plugin.json:16-51`; test `plugins/publishings/surfdash-pub/tests/locales.test.ts:198` asserts the parsed manifest (`parsePluginManifest`), both bindings and the preserved default |
+| R2. For non-digest Content, an explicit zh/en/ja locale picks the single file and its canonical URL; absent locale falls back to `SURFDASH_LOCALE ?? 'zh'`; an invalid supplied locale returns an actionable `effect: none` result before writes or spawns | MET | `plugins/publishings/surfdash-pub/src/index.ts:1378-1404` (validation, then `explicitLocale` gating), `:1493-1496` (siblings skipped), `:1508` (canonical URL). Tests: `locales.test.ts:214` (ja beats env zh, one file), `:229` (English root URL), `:238` (env then `zh` fallback), `:253` (blank/`fr`/`3`/`null` refused, `effect: none`, nothing written), `:271` (sibling map present, other locales untouched) |
+| R3. Keep the 0409 digest contract: bundled en/ja validation, sibling minting, zh entry point, prepared-path operations | MET | Digest branch untouched (`plugins/publishings/surfdash-pub/src/index.ts:1451` full-set refusal, `:1493` sibling minting for digests, single zh spawn); `locales.test.ts:289` pins that a digest keeps the environment-owned zh primary and mints the bundled set even when `metadata.locale` is present; the pre-existing 0409 suite (`locales.test.ts:74,104,120,134,150`) still passes |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 — surfdash-pub resolves locale from content metadata with env fallback (feature R4) | MET | test | `plugins/publishings/surfdash-pub/tests/locales.test.ts:214` (metadata wins over env), `:238` (env then `zh` when absent), `:253` (unsupported value refused before writing), plus the digest-compatibility case at `:289` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -81,4 +110,7 @@ Document the Surfdash profile declarations and locale precedence in `docs/04_DES
 ### History
 
 - 2026-11-28T08:45:19.167Z backlog → todo (system)
+- 2026-11-28T20:32:11.830Z todo → wip (system)
+- 2026-11-28T20:34:08.593Z wip → testing (system)
+- 2026-11-28T20:34:10.593Z testing → done (system)
 
