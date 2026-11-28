@@ -781,3 +781,21 @@ the same text with one hedge adverb restored in the WeChat row → `{"ok":false,
 - **Worktree batches collide with concurrent main-tree commits.** `main` gained two commits while this
   batch ran, so the branch stopped being a fast-forward; retention (WT-5) is the right terminal state
   for a batch that is not clean, and the landing becomes a rebase the operator reviews.
+
+## 2026-11-28 — G211 batch (0460–0462, profile-aware publish dispatch)
+
+- **A key belongs to the plan row, not to the executable.** `sendRows` was already keyed by `row.key`,
+  so multi-profile support needed exactly one new identity field (`ItcPlanTargetDetail.target`) plus
+  a fallback (`target ?? plugin`) for historical plans — no second identity map, no new artifact dir.
+- **Freeze identity before filtering.** Cover eligibility drops rows, so a key derived after filtering
+  would rename the surviving sibling (`multi-pub.article` → `multi-pub`); the profile count is taken
+  over the *requested* set, and a test pins that stability.
+- **Digest semantics and article semantics diverge.** An explicit `metadata.locale` selects one file
+  for an article but must not move a digest's primary: the digest's zh entry point is environment-
+  owned (0409), so the explicit-locale branch is digest-aware rather than unconditional.
+- **A hermetic E2E must run the real plugin.** A generic fake transport skips locale minting entirely,
+  which is the behaviour under test; the useful failure knob was a plain *file* where the `ja` locale
+  directory must go — it needs no knowledge of the run-date slug and yields the real `effect: none`.
+- **Never run two full gates in one tree.** A `bun run gate` racing `spur feature verify` produced 7
+  cross-contaminated failures, 2 errors and one transient `ENOSPC`; each number was meaningless. One
+  gate at a time, and re-read the log for `ENOSPC` before diagnosing a logic failure.
