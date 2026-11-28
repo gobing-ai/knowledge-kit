@@ -132,27 +132,60 @@ function parseTargetTokens(raw: string): ItcPlanTargetRequest[] {
     });
 }
 
-/** Normalize target list: collapse exact duplicates, reject conflicting profiles for the same plugin. */
+/**
+ * Normalize target list: collapse exact duplicate `(plugin, profile)` pairs. Distinct profiles for
+ * one plugin are legal (0460 R1) — the plan keys them apart; equal *resolved* pairs (an omitted
+ * profile versus the plugin's explicit default) collapse later, where the manifest is known.
+ */
 function normalizeTargetList(targets: readonly ItcPlanTargetRequest[]): ItcPlanTargetRequest[] {
     if (targets.length === 0) {
         throw new Error('explicit targets input is empty');
     }
-    const pluginProfiles = new Map<string, string | undefined>();
+    const seen = new Set<string>();
     const unique: ItcPlanTargetRequest[] = [];
     for (const t of targets) {
-        if (pluginProfiles.has(t.plugin)) {
-            const existing = pluginProfiles.get(t.plugin);
-            if (existing !== t.profile) {
-                throw new Error(
-                    `conflicting profiles for plugin ${t.plugin}: "${existing ?? ''}" vs "${t.profile ?? ''}"`,
-                );
-            }
-            continue;
-        }
-        pluginProfiles.set(t.plugin, t.profile);
+        const pair = `${t.plugin}\u0000${t.profile ?? ''}`;
+        if (seen.has(pair)) continue;
+        seen.add(pair);
         unique.push({ plugin: t.plugin, ...(t.profile ? { profile: t.profile } : {}) });
     }
     return unique;
+}
+
+/** The `4-publish/` artifacts one target key owns, in the order the writers produce them. */
+function keyedArtifacts(key: string): string[] {
+    return [
+        `content.${key}.json`,
+        `receipts/${key}.json`,
+        `fanout-result.${key}.json`,
+        `fanout-result.${key}.retry.json`,
+    ];
+}
+
+/**
+ * Refuse a plan whose keys cannot name distinct artifacts (0460 R2). A key is one file-name
+ * component, and its payload, receipt and aggregate names must not collide with another key's or
+ * with a planned variant file — an ambiguity would make one profile overwrite or read another's
+ * artifact. Case-folded because macOS filesystems are.
+ */
+function assertDistinctTargetArtifacts(keys: readonly string[], variants: Record<string, ItcPlanVariantEntry>): void {
+    const owners = new Map<string, string>([['content.json', 'the plan']]);
+    for (const entry of Object.values(variants)) owners.set(entry.file.toLowerCase(), 'the plan');
+    for (const key of keys) {
+        // One file-name component only: a separator or a null byte would let a key address another
+        // row's (or another directory's) artifact.
+        if (key === '.' || key === '..' || key.includes('/') || key.includes('\\') || key.includes('\u0000')) {
+            throw new Error(`ambiguous target key '${key}': a key must be one file-name component`);
+        }
+        for (const artifact of keyedArtifacts(key)) {
+            const id = artifact.toLowerCase();
+            const prior = owners.get(id);
+            if (prior !== undefined) {
+                throw new Error(`ambiguous target key '${key}': ${artifact} is also written by ${prior}`);
+            }
+            owners.set(id, `target '${key}'`);
+        }
+    }
 }
 
 /**
@@ -313,9 +346,17 @@ export async function buildItcPublishPlan(
     const pluginsByName = new Map<string, PluginRecord>(plugins.map((p) => [p.name, p]));
     const hasCover = await hasCoverImage(fs, request.workDir);
 
-    // Validate duplicate vs conflicting profile selectors per plugin
-    const pluginProfiles = new Map<string, string>();
-    const uniqueTargets: ItcPlanTargetRequest[] = [];
+    // Resolve every requested pair against the discovered manifest first: an omitted profile is the
+    // plugin's default, so `{plugin}` and `{plugin, defaultProfile}` are one target and collapse.
+    type PublishingManifest = NonNullable<PluginRecord['publishing']>;
+    const uniqueTargets: Array<{
+        plugin: PluginRecord;
+        name: string;
+        profile: string;
+        /** The manifest profile the pair resolved to; validated here, so the loop needs no re-check. */
+        binding: PublishingManifest['profiles'][string];
+    }> = [];
+    const seenPairs = new Set<string>();
 
     for (const t of request.targets) {
         const plugin = pluginsByName.get(t.plugin);
@@ -323,19 +364,24 @@ export async function buildItcPublishPlan(
             throw new Error(`unsupported publish target: ${t.plugin} (unknown or not an article target)`);
         }
         const profileName = t.profile ?? plugin.publishing.defaultProfile;
-        const existingProfile = pluginProfiles.get(t.plugin);
-        if (existingProfile !== undefined) {
-            if (existingProfile !== profileName) {
-                throw new Error(
-                    `conflicting profiles for plugin ${t.plugin}: "${existingProfile}" vs "${profileName}"`,
-                );
-            }
-            // Exact duplicate -> collapse
-            continue;
+        const binding = plugin.publishing.profiles[profileName];
+        if (binding === undefined) {
+            throw new Error(`target ${t.plugin} has no profile "${profileName}"`);
         }
-        pluginProfiles.set(t.plugin, profileName);
-        uniqueTargets.push({ plugin: t.plugin, profile: profileName });
+        const pair = `${t.plugin}\u0000${profileName}`;
+        if (seenPairs.has(pair)) continue;
+        seenPairs.add(pair);
+        uniqueTargets.push({ plugin, name: t.plugin, profile: profileName, binding });
     }
+
+    // A key is frozen by the REQUESTED profile set, before cover filtering: a sibling skipped for an
+    // unmet requirement must not rename the row that survives (0460 R2).
+    const profilesPerPlugin = new Map<string, number>();
+    for (const target of uniqueTargets) {
+        profilesPerPlugin.set(target.name, (profilesPerPlugin.get(target.name) ?? 0) + 1);
+    }
+    const keyOf = (target: { name: string; profile: string }): string =>
+        (profilesPerPlugin.get(target.name) ?? 0) > 1 ? `${target.name}.${target.profile}` : target.name;
 
     const variants: Record<string, ItcPlanVariantEntry> = {};
     const fanoutMap = new Map<string, string[]>();
@@ -344,36 +390,28 @@ export async function buildItcPublishPlan(
     const warnings: string[] = [];
 
     for (const targetReq of uniqueTargets) {
-        const plugin = pluginsByName.get(targetReq.plugin);
-        if (!plugin?.publishing) {
-            continue;
-        }
-        const profileName = targetReq.profile ?? plugin.publishing.defaultProfile;
-        const profile = plugin.publishing.profiles[profileName];
-        if (!profile) {
-            throw new Error(`target ${targetReq.plugin} has no profile "${profileName}"`);
-        }
+        const profileName = targetReq.profile;
+        const profile = targetReq.binding;
+        const targetKey = keyOf(targetReq);
 
         const modeKey = request.live ? 'live' : 'draft';
         const modeBinding = profile.modes[modeKey];
         if (!modeBinding) {
             if (request.live) {
-                throw new Error(`target ${targetReq.plugin} refuses a live publish`);
+                throw new Error(`target ${targetReq.name} refuses a live publish`);
             }
-            throw new Error(`target ${targetReq.plugin} has no draft mode; it needs publish_live=true`);
+            throw new Error(`target ${targetReq.name} has no draft mode; it needs publish_live=true`);
         }
 
         if (profile.requires?.cover && !hasCover) {
             // One unmet requirement skips only this target; the rest of the plan still materializes.
-            warnings.push(
-                `skipped ${targetReq.plugin}: needs a cover image at 4-illustrations/cover.* in ${request.workDir}`,
-            );
+            warnings.push(`skipped ${targetKey}: needs a cover image at 4-illustrations/cover.* in ${request.workDir}`);
             continue;
         }
 
         if (profile.requires?.orderedImages && !(await hasOrderedImages(fs, request.workDir))) {
             throw new Error(
-                `target ${targetReq.plugin} requires ordered metadata.images with real paths; a hero cover alone does not satisfy that requirement`,
+                `target ${targetReq.name} requires ordered metadata.images with real paths; a hero cover alone does not satisfy that requirement`,
             );
         }
 
@@ -397,22 +435,24 @@ export async function buildItcPublishPlan(
         Object.assign(variants[variant].switches, switches);
 
         // A plugin that declares a browser session drives a real browser profile: dispatch it serially.
-        const isBrowser = plugin.browserSession !== undefined;
+        // The dispatch groups keep their plugin selectors: the key belongs to the plan row, not to the
+        // executable a group hands the payload to (0460 R2).
+        const isBrowser = targetReq.plugin.browserSession !== undefined;
 
         if (isBrowser) {
-            browser.push({ target: targetReq.plugin, variant });
+            browser.push({ target: targetReq.name, variant });
         } else {
             const group = fanoutMap.get(variant);
             if (group) {
-                if (!group.includes(targetReq.plugin)) group.push(targetReq.plugin);
+                if (!group.includes(targetReq.name)) group.push(targetReq.name);
             } else {
-                fanoutMap.set(variant, [targetReq.plugin]);
+                fanoutMap.set(variant, [targetReq.name]);
             }
         }
 
         targetDetails.push({
-            target: targetReq.plugin,
-            plugin: targetReq.plugin,
+            target: targetKey,
+            plugin: targetReq.name,
             profile: profileName,
             variant,
             transport: isBrowser ? 'browser' : 'fanout',
@@ -424,6 +464,12 @@ export async function buildItcPublishPlan(
     const fanout = [...fanoutMap.entries()]
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([variant, targets]) => ({ variant, targets }));
+
+    // Keys exist before this point, so an ambiguous namespace is refused before the plan is usable.
+    assertDistinctTargetArtifacts(
+        targetDetails.map((target) => target.target),
+        variants,
+    );
 
     return {
         ...(request.schemaVersion !== undefined ? { schemaVersion: 1, targets: targetDetails } : {}),

@@ -17,6 +17,7 @@
  */
 
 import { afterAll, describe, expect, it } from 'bun:test';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -633,5 +634,144 @@ describe('0303 — ITC child evidence and revision counts across the DAG refacto
         );
         expect(usage).toEqual(revisionUsage(historical, SETTINGS));
         expect(usage.revise).toBe(1);
+    });
+});
+
+describe('native plan receipt projection (0460)', () => {
+    const planText = JSON.stringify({
+        schemaVersion: 1,
+        live: false,
+        sourceLocale: 'zh',
+        variants: {
+            'zh-article': { file: 'content.zh-article.json', adapt: false, switches: {} },
+            'zh-post': { file: 'content.zh-post.json', adapt: true, switches: {} },
+        },
+        targets: [
+            {
+                target: 'surf-pub.article-zh',
+                plugin: 'surf-pub',
+                profile: 'article-zh',
+                variant: 'zh-article',
+                transport: 'fanout',
+                mode: 'draft',
+                metadata: { locale: 'zh' },
+            },
+            {
+                target: 'weibo-pub.live',
+                plugin: 'weibo-pub',
+                profile: 'live',
+                variant: 'zh-post',
+                transport: 'browser',
+                mode: 'live',
+                metadata: { publishStatus: 'public' },
+            },
+        ],
+        fanout: [{ variant: 'zh-article', targets: ['surf-pub'] }],
+        browser: [{ target: 'weibo-pub', variant: 'zh-post' }],
+    });
+    const planDigest = createHash('sha256').update(planText).digest('hex');
+    const receipt = (fields: Record<string, unknown>): string =>
+        JSON.stringify({
+            schemaVersion: 1,
+            parentRunId: 'run-1',
+            planDigest,
+            payloadDigest: 'payload-1',
+            plugin: 'surf-pub',
+            profile: 'article-zh',
+            mode: 'draft',
+            attemptId: 'attempt-1',
+            status: 'succeeded',
+            effect: 'confirmed',
+            target: 'surf-pub.article-zh',
+            url: 'https://surf.example/post',
+            ...fields,
+        });
+    const record = {
+        schemaVersion: 1 as const,
+        projectPath: '/proj',
+        workflow: 'kk-itc' as WorkflowName,
+        runId: 'run-1',
+        workspacePath: '/proj/.works/kk-itc/run',
+        stamp: STAMP,
+        capturedAt: '2026-10-11T12:00:00.000Z',
+        settings: SETTINGS,
+    };
+    const detail = {
+        id: 'run-1',
+        workflowName: 'kk-itc',
+        status: 'done',
+        startedAt: '2026-10-11T12:00:00.000Z',
+        completedAt: '2026-10-11T12:10:00.000Z',
+    };
+    const project = (texts: Record<string, string | null>) => {
+        const resultSpecs = itcResultSpecs(planText);
+        return projectItcResults({
+            record,
+            detail,
+            marker: 'owned',
+            producerOf: () => 'success',
+            observationOf: (spec) => {
+                const text = texts[spec.id];
+                if (text === undefined) return undefined;
+                return text === null ? { state: 'absent' } : { state: 'present', text };
+            },
+            resultSpecs,
+        }).summary as unknown as ItcSummary;
+    };
+
+    it('derives one keyed receipt spec per plan row instead of the aggregate paths', () => {
+        const specs = itcResultSpecs(planText);
+        expect(specs.map((entry) => entry.spec.pattern)).toEqual([
+            '4-publish/receipts/surf-pub.article-zh.json',
+            '4-publish/receipts/weibo-pub.live.json',
+        ]);
+        expect(specs.map((entry) => entry.spec.producerNode)).toEqual(['publish-fanout', 'publish-agent']);
+    });
+
+    it('projects each keyed receipt as its target outcome, and an absent sibling as unknown', () => {
+        const summary = project({
+            'itc-receipt-surf-pub.article-zh': receipt({}),
+            'itc-receipt-weibo-pub.live': null,
+        });
+        expect(summary.targets.find((t) => t.target === 'surf-pub.article-zh')).toMatchObject({
+            transport: 'fanout',
+            ok: true,
+            url: 'https://surf.example/post',
+        });
+        expect(summary.targets.find((t) => t.target === 'weibo-pub.live')).toMatchObject({
+            transport: 'browser',
+            ok: null,
+            detail: 'receipt missing',
+        });
+        expect(summary.counts).toMatchObject({ targetsOk: 1, targetsFailed: 0, targetsUnknown: 1 });
+    });
+
+    it('never trusts a receipt that names another key or another plan', () => {
+        const summary = project({
+            // Right file, wrong row: one profile cannot evidence another's send.
+            'itc-receipt-surf-pub.article-zh': receipt({ target: 'weibo-pub.live' }),
+            'itc-receipt-weibo-pub.live': receipt({ plugin: 'weibo-pub', profile: 'live', planDigest: 'other-plan' }),
+        });
+        for (const target of summary.targets) {
+            expect(target).toMatchObject({ ok: null, url: null, detail: 'receipt identity mismatch' });
+        }
+    });
+
+    it('reads a failed keyed receipt as a failed target', () => {
+        const summary = project({
+            'itc-receipt-surf-pub.article-zh': receipt({
+                status: 'failed',
+                effect: 'none',
+                error: 'login required',
+                url: undefined,
+            }),
+            'itc-receipt-weibo-pub.live': receipt({ plugin: 'weibo-pub', profile: 'live', target: 'weibo-pub.live' }),
+        });
+        expect(summary.targets.find((t) => t.target === 'surf-pub.article-zh')).toMatchObject({
+            ok: false,
+            error: 'login required',
+            url: null,
+        });
+        expect(summary.targets.find((t) => t.target === 'weibo-pub.live')).toMatchObject({ ok: true });
     });
 });

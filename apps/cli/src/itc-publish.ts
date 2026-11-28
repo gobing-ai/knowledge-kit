@@ -11,7 +11,13 @@ import { echoError } from '@gobing-ai/ts-utils';
 import { runFanout } from './fanout';
 import type { ItcEffectiveOptions } from './itc-config';
 import { itcDecision } from './itc-decision';
-import { buildItcPublishPlan, type ItcPlanRequest, type ItcPublishPlan, resolveItcTargets } from './itc-plan';
+import {
+    buildItcPublishPlan,
+    type ItcPlanRequest,
+    type ItcPlanTargetDetail,
+    type ItcPublishPlan,
+    resolveItcTargets,
+} from './itc-plan';
 import { type ChosenSourceArtifact, type ItcSelectionSettleRequest, itcSelectionSettle } from './itc-topic';
 
 // 0361 R2: the receipt contract, the plugin probe and the send loop live in the neutral publish
@@ -245,6 +251,14 @@ async function readOptionsSnapshot(
 }
 
 /**
+ * The persisted plan row's effective key (0460): a multi-profile row carries its own `<plugin>.<profile>`
+ * key, a historical single-profile row carries none and stays keyed by its plugin.
+ */
+function targetKey(target: ItcPlanTargetDetail): string {
+    return target.target ?? target.plugin;
+}
+
+/**
  * Prepares isolated payload files per target with mode-key unions cleared and specific metadata applied.
  */
 async function prepareTargetPayloads(
@@ -294,7 +308,7 @@ async function prepareTargetPayloads(
             },
         };
 
-        const targetFileName = `content.${target.plugin}.json`;
+        const targetFileName = `content.${targetKey(target)}.json`;
         const targetFilePath = join(publishDir, targetFileName);
         const contentStr = `${JSON.stringify(isolatedContent, null, 2)}\n`;
         await fs.writeFile(targetFilePath, contentStr);
@@ -415,16 +429,28 @@ export async function itcSendTargets(
     const { plugins } = discoverAllPlugins();
     plan = await prepareTargetPayloads(fs, workDir, plan, plugins);
     const targets = plan.targets ?? [];
-    // An adapt:true variant with no file means the refresh fell back to the source article: the
-    // target would ship the wrong locale. Say so; the send still records it as data.
+    // An adapt:true variant with no file means the refresh fell back to the source article. A keyed
+    // row would ship one locale's text under another locale's identity, so the whole plan is refused
+    // before any row is dispatched; a bare-key row keeps the warn-only history, because its payload
+    // IS the source article by design (0460 R3).
+    let keyedGap = false;
     for (const target of targets) {
         const entry = plan.variants?.[target.variant];
         if (entry?.adapt !== true) continue;
         if (await fs.exists(join(publishDir, entry.file))) continue;
+        const key = targetKey(target);
+        if (key !== target.plugin) {
+            keyedGap = true;
+            echoError(
+                `itc-send-targets: keyed target '${key}' has no adapted ${entry.file}; refusing to dispatch this plan`,
+            );
+            continue;
+        }
         echoError(
-            `itc-send-targets: variant ${target.variant} has no ${entry.file}; '${target.plugin}' receives the ${plan.sourceLocale} source article`,
+            `itc-send-targets: variant ${target.variant} has no ${entry.file}; '${key}' receives the ${plan.sourceLocale} source article`,
         );
     }
+    if (keyedGap) return 1;
 
     const receiptsDir = join(publishDir, 'receipts');
     await fs.ensureDir(receiptsDir);
@@ -432,14 +458,19 @@ export async function itcSendTargets(
     const planRaw = await fs.readFile(planPath);
     const planDigest = createHash('sha256').update(planRaw).digest('hex');
 
-    const rows: SendRow[] = targets.map((target) => ({
-        key: target.plugin,
-        plugin: target.plugin,
-        profile: target.profile,
-        mode: target.mode as 'draft' | 'live',
-        payloadPath: join(workDir, target.payloadPath ?? `4-publish/content.${target.plugin}.json`),
-        transport: target.transport,
-    }));
+    const rows: SendRow[] = targets.map((target) => {
+        const key = targetKey(target);
+        return {
+            key,
+            plugin: target.plugin,
+            profile: target.profile,
+            mode: target.mode as 'draft' | 'live',
+            payloadPath: join(workDir, target.payloadPath ?? `4-publish/content.${key}.json`),
+            transport: target.transport,
+            // The receipt names the plan row's key; `plugin` stays the executable selector.
+            receiptExtras: { target: key },
+        };
+    });
 
     const outcome = await sendRows({
         rows,
@@ -497,16 +528,19 @@ export async function itcReconcileReceipts(args: string[], fs: FileSystem = crea
     const receipts: ItcReceipt[] = [];
 
     for (const target of plan.targets) {
-        const rPath = join(receiptsDir, `${target.plugin}.json`);
+        // Only the row's own key evidences it: a sibling's bare-plugin receipt never stands in for a
+        // keyed row (0460 R3).
+        const key = targetKey(target);
+        const rPath = join(receiptsDir, `${key}.json`);
         if (!(await fs.exists(rPath))) {
-            echoError(`itc-reconcile-receipts: missing receipt for target '${target.plugin}'`);
+            echoError(`itc-reconcile-receipts: missing receipt for target '${key}'`);
             return 1;
         }
         try {
             const r = JSON.parse(await fs.readFile(rPath)) as ItcReceipt;
             receipts.push(r);
         } catch {
-            echoError(`itc-reconcile-receipts: corrupt receipt for target '${target.plugin}'`);
+            echoError(`itc-reconcile-receipts: corrupt receipt for target '${key}'`);
             return 1;
         }
     }
@@ -626,11 +660,15 @@ export async function itcReportSummary(args: string[], fs: FileSystem = createNo
 
     const receiptsDir = join(workDir, '4-publish/receipts');
     const receipts: ItcReceipt[] = [];
+    /** Receipts whose file name disagrees with the identity they record. */
+    const mismatched: string[] = [];
     if (await fs.exists(receiptsDir)) {
         for (const file of (await fs.readDir(receiptsDir)).filter((f) => f.endsWith('.json'))) {
             try {
                 const r = JSON.parse(await fs.readFile(join(receiptsDir, file))) as ItcReceipt;
                 receipts.push(r);
+                const identity = r.target ?? r.plugin;
+                if (`${identity}.json` !== file) mismatched.push(`${file} (records ${identity})`);
             } catch {
                 // skip
             }
@@ -641,17 +679,25 @@ export async function itcReportSummary(args: string[], fs: FileSystem = createNo
         outcome = 'failed';
     }
 
-    // R5: the receipts must be exactly the frozen plan's targets, bound to that plan's digest.
+    // R5: the receipts must be exactly the frozen plan's keys, bound to that plan's digest, each
+    // filed under the identity it records.
     const planPath = join(workDir, '4-publish/publish-plan.json');
-    let targetContract: { expected: string[]; observed: string[]; stale: string[] } | undefined;
+    let targetContract: { expected: string[]; observed: string[]; stale: string[]; mismatched?: string[] } | undefined;
     if (await fs.exists(planPath)) {
         const planRaw = await fs.readFile(planPath);
         const planDigest = createHash('sha256').update(planRaw).digest('hex');
-        const expected = ((JSON.parse(planRaw) as ItcPublishPlan).targets ?? []).map((t) => t.plugin).sort();
-        const observed = receipts.map((r) => r.plugin).sort();
-        const stale = receipts.filter((r) => r.planDigest !== planDigest).map((r) => r.plugin);
-        if (expected.join('\n') !== observed.join('\n') || stale.length > 0) {
-            targetContract = { expected, observed, stale };
+        const expected = ((JSON.parse(planRaw) as ItcPublishPlan).targets ?? [])
+            .map((t) => t.target ?? t.plugin)
+            .sort();
+        const observed = receipts.map((r) => r.target ?? r.plugin).sort();
+        const stale = receipts.filter((r) => r.planDigest !== planDigest).map((r) => r.target ?? r.plugin);
+        if (expected.join('\n') !== observed.join('\n') || stale.length > 0 || mismatched.length > 0) {
+            targetContract = {
+                expected,
+                observed,
+                stale,
+                ...(mismatched.length > 0 ? { mismatched } : {}),
+            };
             outcome = 'failed';
         }
     }
@@ -680,11 +726,14 @@ export async function itcReportSummary(args: string[], fs: FileSystem = createNo
         ...(targetContract
             ? [
                   `- Target contract failure: expected [${targetContract.expected.join(', ')}], observed [${targetContract.observed.join(', ')}], stale [${targetContract.stale.join(', ')}]`,
+                  ...(targetContract.mismatched !== undefined
+                      ? [`- Receipt identity mismatch: ${targetContract.mismatched.join(', ')}`]
+                      : []),
               ]
             : []),
         '',
         '## Targets',
-        ...receipts.map((r) => `- ${r.plugin} (${r.profile}): status=${r.status}, effect=${r.effect}`),
+        ...receipts.map((r) => `- ${r.target ?? r.plugin} (${r.profile}): status=${r.status}, effect=${r.effect}`),
     ].join('\n');
 
     await fs.writeFile(join(reportDir, 'report.md'), `${md}\n`);

@@ -140,17 +140,44 @@ describe('resolveItcTargets & Presets (0300 / G21 R6)', () => {
         );
     });
 
-    it('collapses identical duplicate selectors and rejects conflicting profiles for one plugin', async () => {
+    it('collapses identical duplicate selectors and keeps distinct profiles of one plugin', async () => {
         const collapsed = await resolveItcTargets({
             explicitTargets: 'zenn-pub:article,zenn-pub:article,qiita-pub',
         });
         expect(collapsed.targets).toEqual([{ plugin: 'zenn-pub', profile: 'article' }, { plugin: 'qiita-pub' }]);
 
-        await expect(
-            resolveItcTargets({
-                explicitTargets: 'weibo-pub:article,weibo-pub:post',
-            }),
-        ).rejects.toThrow('conflicting profiles for plugin weibo-pub');
+        // 0460 R1: one plugin, several profiles, first-seen order preserved.
+        const multi = await resolveItcTargets({ explicitTargets: 'zenn-pub:article,zenn-pub:post,zenn-pub:article' });
+        expect(multi.targets).toEqual([
+            { plugin: 'zenn-pub', profile: 'article' },
+            { plugin: 'zenn-pub', profile: 'post' },
+        ]);
+    });
+
+    it('resolves a preset that targets one plugin under several profiles (0460 R1)', async () => {
+        await withTempDir(async (dir) => {
+            const presetsDir = join(dir, '.kk/publish-presets');
+            mkdirSync(presetsDir, { recursive: true });
+            writeFileSync(
+                join(presetsDir, 'multi-locale.json'),
+                JSON.stringify({
+                    schemaVersion: 1,
+                    name: 'multi-locale',
+                    targets: [
+                        { plugin: 'surfdash-pub', profile: 'article-zh' },
+                        { plugin: 'surfdash-pub', profile: 'article-ja' },
+                        { plugin: 'medium-pub', profile: 'article' },
+                    ],
+                }),
+            );
+            const resolved = await resolveItcTargets({ explicitPreset: 'multi-locale', projectRoot: dir });
+            expect(resolved.origin).toBe('explicit-preset');
+            expect(resolved.targets).toEqual([
+                { plugin: 'surfdash-pub', profile: 'article-zh' },
+                { plugin: 'surfdash-pub', profile: 'article-ja' },
+                { plugin: 'medium-pub', profile: 'article' },
+            ]);
+        });
     });
 
     it('fails on a malformed project override without falling through to package copy', async () => {

@@ -1245,3 +1245,181 @@ describe('itcAuthorVerdict dispositions (0301 R2)', () => {
         });
     });
 });
+
+describe('multi-profile target keys (0460)', () => {
+    /** A two-profile plan of one plugin: its rows are keyed `<plugin>.<profile>` by itc-plan. */
+    function seedMultiProfilePlan(workDir: string, options: { adapt?: boolean; missingJa?: boolean } = {}): void {
+        const publishDir = join(workDir, '4-publish');
+        mkdirSync(publishDir, { recursive: true });
+        const content = (title: string, locale: string) =>
+            JSON.stringify({ title, format: 'markdown', body: `${title} body`, metadata: { locale } });
+        const adapt = options.adapt === true;
+        writeFileSync(join(publishDir, 'content.json'), content('Source', 'zh'));
+        writeFileSync(join(publishDir, 'content.zh-article.json'), content('原文', 'zh'));
+        if (options.missingJa !== true)
+            writeFileSync(join(publishDir, 'content.ja-article.json'), content('日本語', 'ja'));
+        writeFileSync(
+            join(publishDir, 'publish-plan.json'),
+            JSON.stringify({
+                schemaVersion: 1,
+                live: false,
+                sourceLocale: 'zh',
+                variants: {
+                    'zh-article': { file: 'content.zh-article.json', adapt, switches: {} },
+                    'ja-article': { file: 'content.ja-article.json', adapt, switches: {} },
+                },
+                targets: [
+                    {
+                        target: 'surf-pub.article-zh',
+                        plugin: 'surf-pub',
+                        profile: 'article-zh',
+                        mode: 'draft',
+                        variant: 'zh-article',
+                        transport: 'fanout',
+                        metadata: { published: false, locale: 'zh' },
+                    },
+                    {
+                        target: 'surf-pub.article-ja',
+                        plugin: 'surf-pub',
+                        profile: 'article-ja',
+                        mode: 'draft',
+                        variant: 'ja-article',
+                        transport: 'fanout',
+                        metadata: { published: false, locale: 'ja' },
+                    },
+                ],
+                fanout: [
+                    { variant: 'ja-article', targets: ['surf-pub'] },
+                    { variant: 'zh-article', targets: ['surf-pub'] },
+                ],
+                browser: [],
+            }),
+        );
+    }
+
+    /** Records every dispatched row and answers with a successful aggregate at the requested path. */
+    function recordingDispatch(seen: string[]) {
+        return async (argv: string[]): Promise<number> => {
+            const arg = (flag: string): string => argv[argv.indexOf(flag) + 1] ?? '';
+            const payload = JSON.parse(readFileSync(arg('--content'), 'utf-8')) as {
+                metadata?: Record<string, unknown>;
+            };
+            seen.push(`${arg('--target')}:${String(payload.metadata?.locale)}`);
+            writeFileSync(
+                arg('--out'),
+                JSON.stringify({
+                    ok: true,
+                    summary: { total: 1, succeeded: 1, failed: 0, skipped: 0 },
+                    targets: [{ target: arg('--target'), ok: true, status: 'published', url: 'https://e.test/p' }],
+                }),
+            );
+            return 0;
+        };
+    }
+
+    it('writes one keyed payload, receipt and aggregate per profile (R3)', async () => {
+        await withTempDir(async (workDir) => {
+            seedMultiProfilePlan(workDir);
+            seedRun(workDir, 'run-multi');
+            const seen: string[] = [];
+
+            expect(await itcSendTargets([workDir], undefined, recordingDispatch(seen))).toBe(0);
+
+            const publishDir = join(workDir, '4-publish');
+            const zhPayload = JSON.parse(readFileSync(join(publishDir, 'content.surf-pub.article-zh.json'), 'utf-8'));
+            const jaPayload = JSON.parse(readFileSync(join(publishDir, 'content.surf-pub.article-ja.json'), 'utf-8'));
+            expect(zhPayload.metadata.locale).toBe('zh');
+            expect(jaPayload.metadata.locale).toBe('ja');
+            expect((zhPayload as { title: string }).title).toBe('原文');
+            expect((jaPayload as { title: string }).title).toBe('日本語');
+
+            for (const [key, profile] of [
+                ['surf-pub.article-zh', 'article-zh'],
+                ['surf-pub.article-ja', 'article-ja'],
+            ] as const) {
+                const receipt = JSON.parse(readFileSync(join(publishDir, 'receipts', `${key}.json`), 'utf-8'));
+                expect(ItcReceiptSchema.safeParse(receipt).success).toBe(true);
+                expect(receipt).toMatchObject({ target: key, plugin: 'surf-pub', profile, status: 'succeeded' });
+                expect(existsSync(join(publishDir, `fanout-result.${key}.json`))).toBe(true);
+            }
+            expect(seen.sort()).toEqual(['surf-pub:ja', 'surf-pub:zh']);
+        });
+    });
+
+    it('refuses to dispatch any row when a keyed variant was never adapted (R3)', async () => {
+        await withTempDir(async (workDir) => {
+            seedMultiProfilePlan(workDir, { adapt: true, missingJa: true });
+            seedRun(workDir, 'run-gap');
+            let dispatched = 0;
+            const capture = captureOutput();
+
+            const code = await itcSendTargets([workDir], undefined, async () => {
+                dispatched += 1;
+                return 0;
+            });
+            capture.restore();
+
+            expect(code).toBe(1);
+            expect(dispatched).toBe(0);
+            expect(capture.readErr()).toContain(
+                "keyed target 'surf-pub.article-ja' has no adapted content.ja-article.json",
+            );
+            // Nothing was sent, so nothing may be recorded as evidence for either profile.
+            expect(existsSync(join(workDir, '4-publish/receipts/surf-pub.article-zh.json'))).toBe(false);
+        });
+    });
+
+    it('reconciles by key: a bare sibling receipt never evidences a keyed row (R3)', async () => {
+        await withTempDir(async (workDir) => {
+            seedMultiProfilePlan(workDir);
+            const receiptsDir = join(workDir, '4-publish/receipts');
+            mkdirSync(receiptsDir, { recursive: true });
+            // The single-profile-era receipt file: same plugin, no key, so not one of these rows.
+            seedReceipt(receiptsDir, 'surf-pub', { status: 'succeeded', effect: 'confirmed' });
+            const capture = captureOutput();
+
+            const code = await itcReconcileReceipts([workDir]);
+            capture.restore();
+
+            expect(code).toBe(1);
+            expect(capture.readErr()).toContain("missing receipt for target 'surf-pub.article-zh'");
+        });
+    });
+
+    it('audits receipts by the identity they record and fails a mis-filed receipt (R3)', async () => {
+        await withTempDir(async (workDir) => {
+            seedMultiProfilePlan(workDir);
+            const publishDir = join(workDir, '4-publish');
+            const receiptsDir = join(publishDir, 'receipts');
+            mkdirSync(receiptsDir, { recursive: true });
+            const planDigest = createHash('sha256')
+                .update(readFileSync(join(publishDir, 'publish-plan.json')))
+                .digest('hex');
+            seedReceipt(receiptsDir, 'surf-pub.article-zh', {
+                target: 'surf-pub.article-zh',
+                profile: 'article-zh',
+                planDigest,
+                status: 'succeeded',
+                effect: 'confirmed',
+            });
+            // Correct identity, wrong file name: one profile could otherwise stand in for another.
+            seedReceipt(receiptsDir, 'misfiled', {
+                target: 'surf-pub.article-ja',
+                profile: 'article-ja',
+                planDigest,
+                status: 'succeeded',
+                effect: 'confirmed',
+            });
+
+            expect(await itcReportSummary([workDir, '2'])).toBe(0);
+            const report = JSON.parse(readFileSync(join(workDir, '5-report/report.json'), 'utf-8'));
+            expect(report.outcome).toBe('failed');
+            expect(report.targetContractFailure).toEqual({
+                expected: ['surf-pub.article-ja', 'surf-pub.article-zh'],
+                observed: ['surf-pub.article-ja', 'surf-pub.article-zh'],
+                stale: [],
+                mismatched: ['misfiled.json (records surf-pub.article-ja)'],
+            });
+        });
+    });
+});

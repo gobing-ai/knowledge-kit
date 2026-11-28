@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type {
     ArtifactDescriptor,
     BoardDiagnostic,
@@ -5,6 +6,7 @@ import type {
     RunResults,
     WorkflowName,
 } from '@gobing-ai/kk-board/contracts';
+import { ReceiptSchema } from '../publish-core';
 import {
     type ArtifactObservation,
     descriptorFor,
@@ -111,7 +113,9 @@ export interface ItcSummary {
 /** The plan group a per-target result spec belongs to. */
 export type ItcResultGroup =
     | { kind: 'fanout'; variant: string; targets: string[] }
-    | { kind: 'browser'; target: string };
+    | { kind: 'browser'; target: string }
+    /** A native plan row: its keyed receipt is the authoritative per-target outcome (0460 R3). */
+    | { kind: 'receipt'; key: string; transport: 'fanout' | 'browser'; planDigest: string };
 
 /** One per-target result file derived from the run's plan (§9: names come from the plan, not the client). */
 export interface ItcResultSpec {
@@ -319,11 +323,59 @@ function targetOutcome(
     };
 }
 
+/** Project one keyed receipt into a target row; a receipt that is not this plan's is never trusted. */
+function receiptOutcome(
+    group: { key: string; transport: 'fanout' | 'browser'; planDigest: string },
+    parsed: Record<string, unknown> | null,
+    availability: ArtifactDescriptor['availability'],
+): ItcTargetOutcome {
+    const base: Pick<ItcTargetOutcome, 'target' | 'transport'> = { target: group.key, transport: group.transport };
+    if (availability !== 'available') {
+        return { ...base, ok: null, url: null, error: null, detail: `receipt ${availability}` };
+    }
+    const receipt = ReceiptSchema.safeParse(parsed);
+    if (!receipt.success) return { ...base, ok: null, url: null, error: null, detail: 'receipt malformed' };
+    const data = receipt.data;
+    if ((data.target ?? data.plugin) !== group.key || data.planDigest !== group.planDigest) {
+        return { ...base, ok: null, url: null, error: null, detail: 'receipt identity mismatch' };
+    }
+    const ok = data.status === 'succeeded';
+    return { ...base, ok, url: publicUrl(data.url), error: stringOrNull(data.error), detail: ok ? 'ok' : data.status };
+}
+
 /** Parse the run's publish plan into the per-target result files it names (§9). */
 export function itcResultSpecs(planText: string | undefined): ItcResultSpec[] {
     const plan = parseJsonObject(planText);
     if (plan === null) return [];
     const specs: ItcResultSpec[] = [];
+    const nativeTargets = Array.isArray(plan.targets) ? plan.targets : [];
+    if (nativeTargets.length > 0) {
+        // A native plan names one keyed receipt per target row. The receipt records the row's key,
+        // status and URL, so it reads as the target's outcome; a historical plan without `targets`
+        // keeps the variant/agent result files below.
+        const planDigest = createHash('sha256')
+            .update(planText as string)
+            .digest('hex');
+        for (const entry of nativeTargets) {
+            const row = asRecord(entry);
+            if (row === null) continue;
+            const key = stringOrNull(row.target) ?? stringOrNull(row.plugin);
+            if (key === null) continue;
+            const transport = row.transport === 'browser' ? 'browser' : 'fanout';
+            specs.push({
+                group: { kind: 'receipt', key, transport, planDigest },
+                spec: {
+                    id: `itc-receipt-${key}`,
+                    label: `Publish receipt (${key})`,
+                    kind: 'json',
+                    pattern: `4-publish/receipts/${key}.json`,
+                    producerNode: transport === 'browser' ? 'publish-agent' : 'publish-fanout',
+                    producerActionKey: transport === 'browser' ? 'publish-agent:onEnter:1' : 'publish-fanout:onEnter:0',
+                },
+            });
+        }
+        return specs;
+    }
     const fanout = Array.isArray(plan.fanout) ? plan.fanout : [];
     for (const entry of fanout) {
         const group = asRecord(entry);
@@ -430,6 +482,10 @@ export function projectItcResults(input: {
             terminal,
         );
         const raw = state === 'available' ? input.observationOf(entry.spec)?.text : undefined;
+        if (entry.group.kind === 'receipt') {
+            targets.push(receiptOutcome(entry.group, parseJsonObject(raw), state));
+            continue;
+        }
         const rows = resultRows(parseJsonObject(raw));
         if (entry.group.kind === 'fanout') {
             for (const target of entry.group.targets) targets.push(targetOutcome(target, 'fanout', rows, state));

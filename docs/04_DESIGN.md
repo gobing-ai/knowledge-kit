@@ -684,10 +684,15 @@ The IT Content module (`apps/board/src/itc`, built to `apps/board/dist/itc` and
   report, with every unknown explicit.
 - **Results** — bounded outline alternatives and the selected outline, a bounded draft preview, the
   judge verdict/feedback, the recorded revision evidence, the optional cover illustration, the
-  per-target outcomes and the final report. Per-target results are read from the publisher-written
+  per-target outcomes and the final report. A native plan (one carrying `targets[]`) is projected
+  from one keyed receipt per row — `4-publish/receipts/<key>.json` — with the effective key as the
+  display target, `status === 'succeeded'` as success and the receipt's URL through the same public
+  URL sanitizer; a receipt that names another key or another plan digest is never trusted, so a
+  mis-filed receipt reads unknown rather than as another profile's send. A historical plan without
+  `targets[]` keeps the variant/agent result paths: the publisher-written
   `4-publish/fanout-result.<variant>.json` and `4-publish/result.<target>.json` files, whose names
-  come from the run's own `4-publish/publish-plan.json` (never a browser path); BOTH recorded Result
-  shapes are parsed (a fan-out `targets[]` aggregate and a single top-level `{ok, target, …}`
+  come from the run's own `4-publish/publish-plan.json` (never a browser path), parsing BOTH
+  recorded Result shapes (a fan-out `targets[]` aggregate and a single top-level `{ok, target, …}`
   object). Out-of-vocabulary judge confidences are reported unknown, never echoed.
 - **Execution progress** — the state machine's recorded `states[]` visits and attempts, timings and
   operator-wait/failure diagnostics (shared with Collect); no execution action is offered.
@@ -2012,6 +2017,38 @@ locale identities before and after the remote orchestration, and scopes its cont
 to all three dated locale directories. Validation receipts and successful cache reuse bind the
 same paths, input bytes and locale fingerprint; a missing or changed identity blocks dispatch.
 
+**Per-locale profiles and locale precedence (2026-11-28, task 0461).** `surfdash-pub` declares
+`article-zh`/`article-ja`/`article-en` beside the source-locale `article` default: each carries its
+fixed `locale` and a matching `metadata.locale` in **both** mode bindings (`{published:false,
+locale}` draft, `{published:true, locale}` live), so a plan row can select one destination locale
+per profile. Locale resolution in the shared `preparePost` path is: an explicitly supplied
+`content.metadata.locale` wins (exact `zh|en|ja` membership, tested before any mutation or spawn — a
+supplied blank, null or unsupported value returns `effect: none` naming `metadata.locale`), and only
+an **absent** locale falls back to `SURFDASH_LOCALE ?? 'zh'`, whose diagnostic names that env var.
+A non-digest with an explicit locale mints exactly one file — leaving the other locale directories
+untouched even when the same Content also carries `metadata.surfdash.locales` — and its URL follows
+the site's canonical form (English at `/posts/<slug>`, zh/ja at `/<locale>/posts/<slug>`). Digests
+keep the 0409 bundled-locale contract: full-set validation, sibling minting and the single zh spawn.
+
+**Multi-locale preset example (2026-11-28, task 0462).** `plugins/kk/publish-presets/itc-surfdash-locales.json`
+is the opt-in example: three `surfdash-pub` rows whose `profile` is `article-<locale>`, whose `id` is
+`surfdash-pub.article-<locale>` (the same key the native plan assigns), whose `variant` is
+`<locale>-article`, and whose `metadata.locale` names the destination. It is deliberately **not**
+wired into `itc-main`, whose single `surfdash-pub` row keeps profile `article`. Through the native
+plan the three rows resolve to keys `surfdash-pub.article-zh|ja|en` with variants
+`zh-article`/`ja-article`/`en-article` — the source-locale variant shares `content.json` (adapt
+false), the two cross-locale variants are `content.<variant>.json` (adapt true) — so payloads land
+at `4-publish/content.<key>.json`, receipts at `4-publish/receipts/<key>.json` and aggregates at
+`4-publish/fanout-result.<key>[.retry].json`. Through the matrix the same rows are three distinct
+`id`s with their own `4-publish/payloads/content.<id>.json`; a canonical matrix run therefore needs
+a frozen bundle that carries all three variant files (the `zh-article` entry is a copy of the
+article). A per-row failure stays data: a locale the plugin refuses before its spawn records
+`effect: none`, `--retry` re-dispatches only that row — the two successes keep byte-identical
+receipts — and `itc-report-summary` then closes on exactly the three keyed receipts. The end-to-end
+proof is `apps/cli/tests/itc-multi-profile-publish.e2e.test.ts` (real fan-out, real plugin, temporary
+`SURFDASH_ROOT` and a postsurfing stub; its repeatable artifact is
+`.works/test-artifacts/0462/summary.json`).
+
 **The locale set rides the payload (2026-11-19, task 0409).** `metadata.surfdash.locales.{en,ja}`
 carries `{title, body}` translations produced on the generate side (the news DAG's `localize` node,
 gated by `localize-check` before the freeze). The publisher materializes one `index.md` per locale
@@ -2531,7 +2568,9 @@ Native ITC stages (all through the `kk stage run` dispatcher; `apps/cli/src/`): 
 
 *Capability-driven targets.* A publish plugin declares `publishing {defaultProfile, profiles{format, locale, limits, requires, modes{draft|live:{metadata}}}}` in its `plugin.json`; `PublishingCapabilitiesSchema` (`packages/kk-core/src/manifest.ts`) validates it strictly and only for `kind: publish`, and discovery carries it on `PluginRecord.publishing`. `buildItcPublishPlan` resolves variants and complete mode bindings from those declarations — the central `TARGET_PROFILES` table is gone. Editoral presets are strict JSON (`plugins/kk/publish-presets/<slug>.json`) resolved project-first (`.kk/publish-presets/<slug>.json`) then package, with a present-but-malformed override failing rather than falling through. Selection precedence is explicit `--targets` > `--publish-preset` > `workflows.kk-itc.publish_preset` > topic-profile `publishPreset` > none; exact duplicates collapse, conflicting profiles for one plugin are refused.
 
-*Isolated payloads and receipts.* `itc-materialize-plan` writes `4-publish/content.json` plus one `4-publish/content.<plugin>.json` per target, clearing the profile's mode-key union (`operation`/`published`/`publishStatus`/`private`/`mode`) before stamping that target's complete metadata map. `itc-send-targets` dispatches each target through the existing `kk executor fan-out` (browser targets via `--serial-target`) and writes `4-publish/receipts/<plugin>.json` `{schemaVersion:1,parentRunId,planDigest,payloadDigest,plugin,profile,mode,attemptId,status:'succeeded'|'failed'|'uncertain',effect:'none'|'confirmed'|'unknown',resultDigest?,aggregatePath,publicUrlVerified?}`. A successful invocation is a success even for a draft save, so `mode` stays explicit and a URL alone never proves a live public page: only plugin-owned `Result.metadata.itcDelivery` evidence (schema `{schemaVersion:1,effect,publicUrlVerified?}`) may strengthen the observation, and failed `Result.metadata` is now preserved by `fanout.dispatchOne`. `--retry` re-sends only `effect:'none'` failures into its own `fanout-result.<plugin>.retry.json` aggregate; confirmed successes and uncertain rows are never replayed. `itc-reconcile-receipts` settles a store selection only for a collected-topic run, under `chosen-source.json`'s `parentRunId`/`topicProfile`: any live success promotes, else an uncertain receipt retains, else it releases. `itc-report-summary` marks the outcome `failed` with `targetContractFailure {expected, observed, stale}` when the receipts are not exactly the plan's targets bound to its current digest; it also verifies the frozen judge verdict's `confidence` against the same `HIGH|MEDIUM|LOW` enum `itc-author-verdict` enforced: `report.json` carries the accepted level as `confidence` (`null` when no verdict file exists or the recorded value is outside the enum) and a `PASS` without an accepted level is reported `failed`, its `report.md` line stating `unknown (recorded value is outside HIGH/MEDIUM/LOW)` rather than echoing the value; the DAG's `report` node depends on `verify-child-freeze`, `reconcile-settle` and `seo`. `itc-export-seo` admits only live-mode, confirmed, `publicUrlVerified` URLs into `seo/published-pages.json` and otherwise records `not-assessed` with an empty list.
+*Target keys (0460).* A persisted plan row's `target` is its **key**, and the key owns the row's artifacts. A plugin requested with one distinct resolved profile keeps the bare plugin name (G15 R7 compatibility: `content.<plugin>.json`, `receipts/<plugin>.json`, `fanout-result.<plugin>.json`); a plugin requested with several profiles is keyed `<plugin>.<profile>`, so `surf-pub` across `article-zh`/`article-ja` writes three independent namespaces. The key is frozen by the **requested** profile set before cover filtering, so a sibling skipped for an unmet requirement never renames the survivor, and an omitted profile resolves to the plugin's default before deduplication (so `{plugin}` and `{plugin, defaultProfile}` are one row). Planning refuses an ambiguous namespace before the plan is dispatchable, naming the key and the competing artifact: a key must be one file-name component, keys may not collide case-folded (macOS), and a key's payload, receipt or aggregate name may not overwrite a planned variant file or another key's artifact. `fanout`/`browser` dispatch groups keep their plugin selectors — the key belongs to the plan row, not to the executable a group hands a payload to.
+
+*Isolated payloads and receipts.* `itc-materialize-plan` writes `4-publish/content.json` plus one `4-publish/content.<key>.json` per target (`<key>` = the row's `target`, falling back to `plugin` on historical plans), clearing the profile's mode-key union (`operation`/`published`/`publishStatus`/`private`/`mode`) before stamping that target's complete metadata map. `itc-send-targets` dispatches each target through the existing `kk executor fan-out` (browser targets via `--serial-target`) and writes `4-publish/receipts/<key>.json` `{schemaVersion:1,parentRunId,planDigest,payloadDigest,plugin,profile,target,mode,attemptId,status:'succeeded'|'failed'|'uncertain',effect:'none'|'confirmed'|'unknown',resultDigest?,aggregatePath,publicUrlVerified?}` — `plugin` stays the dispatch selector, `target` records the row's key. A successful invocation is a success even for a draft save, so `mode` stays explicit and a URL alone never proves a live public page: only plugin-owned `Result.metadata.itcDelivery` evidence (schema `{schemaVersion:1,effect,publicUrlVerified?}`) may strengthen the observation, and failed `Result.metadata` is now preserved by `fanout.dispatchOne`. `--retry` re-sends only `effect:'none'` failures into its own `fanout-result.<key>.retry.json` aggregate; confirmed successes and uncertain rows are never replayed. `itc-reconcile-receipts` looks a row's receipt up by its own key only (a sibling's bare-plugin receipt never evidences a keyed row) and settles a store selection only for a collected-topic run, under `chosen-source.json`'s `parentRunId`/`topicProfile`: any live success promotes, else an uncertain receipt retains, else it releases. `itc-report-summary` marks the outcome `failed` with `targetContractFailure {expected, observed, stale, mismatched?}` when the receipts are not exactly the plan's keys bound to its current digest — identity comes from `receipt.target ?? receipt.plugin`, and `mismatched` names a receipt whose file name disagrees with the identity it records; it also verifies the frozen judge verdict's `confidence` against the same `HIGH|MEDIUM|LOW` enum `itc-author-verdict` enforced: `report.json` carries the accepted level as `confidence` (`null` when no verdict file exists or the recorded value is outside the enum) and a `PASS` without an accepted level is reported `failed`, its `report.md` line stating `unknown (recorded value is outside HIGH/MEDIUM/LOW)` rather than echoing the value; the DAG's `report` node depends on `verify-child-freeze`, `reconcile-settle` and `seo`. `itc-export-seo` admits only live-mode, confirmed, `publicUrlVerified` URLs into `seo/published-pages.json` and otherwise records `not-assessed` with an empty list.
 
 *Config and workspace.* `resolveItcOptions(launch, context)` strictly validates `workflows.kk-itc` — a missing config uses compiled defaults and ITC never creates one; a malformed file, an unknown declared key or a wrong-typed value throws naming the key/file and never the value, before any mkdir. Precedence is explicit per-option flag > `--auto` implied default (research/judge/unslop only, and only when not explicitly supplied) > declared env override (`KK_CONFIG`/`KK_WORKS_DIR`) > `workflows.kk-itc` > compiled default. `--playbook wechat` implies `zh` only without an explicit source locale. Workspaces are `<worksRoot>/kk-itc/<slug>` with `YYYYMMDD` appended when dated; a full `--dir` override wins; a relative `works_dir` resolves against the config's directory and only a leading `~` expands. The frozen `ItcEffectiveOptions` snapshot (`itc-options.json`) carries the digest of every declared non-secret value, and a resume verifies it with `verifyItcOptionsSnapshot` — a changed ambient config is a refusal, never a silent directory or publication-intent change. Collected-topic sources resolve as `status: 'intake'` with `workDir: null` until the topic is selected.
 

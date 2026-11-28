@@ -124,7 +124,64 @@ describe('buildItcPublishPlan (0298 / G21 R5)', () => {
         },
     };
 
-    const plugins = [fakePublisher, qiitaPublisher, wechatPublisher, xPublisher];
+    // 0460 fixtures: two ordinary profiles plus one requiring a cover (for the skip-stability case)
+    // and a plugin whose NAME can collide with another plugin's variant file name.
+    const multiPublisher: PluginRecord = {
+        name: 'multi-pub',
+        kind: 'publish',
+        entry: './src/index.ts',
+        dir: '/tmp/multi-pub',
+        manifestPath: '/tmp/multi-pub/plugin.json',
+        origin: 'builtin',
+        publishing: {
+            defaultProfile: 'article',
+            profiles: {
+                article: {
+                    format: 'custom-article',
+                    locale: 'source',
+                    modes: {
+                        draft: { metadata: { published: false } },
+                        live: { metadata: { published: true } },
+                    },
+                },
+                short: {
+                    format: 'custom-post',
+                    locale: 'en',
+                    modes: {
+                        draft: { metadata: { published: false, short: true } },
+                        live: { metadata: { published: true, short: true } },
+                    },
+                },
+                coverOnly: {
+                    format: 'cover-only',
+                    locale: 'en',
+                    requires: { cover: true },
+                    modes: { draft: { metadata: { published: false } } },
+                },
+            },
+        },
+    };
+
+    const zhGalleryPublisher: PluginRecord = {
+        name: 'zh-gallery',
+        kind: 'publish',
+        entry: './src/index.ts',
+        dir: '/tmp/zh-gallery',
+        manifestPath: '/tmp/zh-gallery/plugin.json',
+        origin: 'builtin',
+        publishing: {
+            defaultProfile: 'article',
+            profiles: {
+                article: {
+                    format: 'custom-article',
+                    locale: 'source',
+                    modes: { draft: { metadata: { published: false } } },
+                },
+            },
+        },
+    };
+
+    const plugins = [fakePublisher, qiitaPublisher, wechatPublisher, xPublisher, multiPublisher, zhGalleryPublisher];
 
     it('resolves a manifest-only fake publisher and verifies complete mode bindings', async () => {
         await withTempDir(async (workDir) => {
@@ -310,12 +367,11 @@ describe('buildItcPublishPlan (0298 / G21 R5)', () => {
         });
     });
 
-    it('rejects conflicting profiles for the same plugin and collapses exact duplicates', async () => {
+    it('collapses exact duplicate (plugin, profile) pairs', async () => {
         await withTempDir(async (workDir) => {
             mkdirSync(join(workDir, '4-illustrations'), { recursive: true });
             writeFileSync(join(workDir, '4-illustrations/cover.png'), 'cover');
 
-            // Exact duplicates collapse cleanly
             const dupReq: ItcPlanRequest = {
                 schemaVersion: 1,
                 workDir,
@@ -324,23 +380,136 @@ describe('buildItcPublishPlan (0298 / G21 R5)', () => {
                 targets: [
                     { plugin: 'fake-custom-pub', profile: 'article' },
                     { plugin: 'fake-custom-pub', profile: 'article' },
+                    { plugin: 'fake-custom-pub' },
                 ],
             };
             const plan = await buildItcPublishPlan(dupReq, plugins);
+            expect(plan.targets).toHaveLength(1);
+            expect(plan.targets?.[0]?.target).toBe('fake-custom-pub');
             expect(plan.fanout[0]?.targets).toEqual(['fake-custom-pub']);
+        });
+    });
 
-            // Conflicting profiles throw
-            const conflictReq: ItcPlanRequest = {
+    it('plans several distinct profiles of one plugin and keys the rows apart (0460 R1/R2)', async () => {
+        await withTempDir(async (workDir) => {
+            mkdirSync(join(workDir, '4-illustrations'), { recursive: true });
+            writeFileSync(join(workDir, '4-illustrations/cover.png'), 'cover');
+
+            const req: ItcPlanRequest = {
                 schemaVersion: 1,
                 workDir,
                 sourceLocale: 'en',
                 live: false,
                 targets: [
-                    { plugin: 'fake-custom-pub', profile: 'article' },
-                    { plugin: 'fake-custom-pub', profile: 'imagesOnly' },
+                    { plugin: 'multi-pub', profile: 'article' },
+                    // Omitted profile resolves to the default and collapses with the explicit one.
+                    { plugin: 'multi-pub' },
+                    { plugin: 'multi-pub', profile: 'short' },
                 ],
             };
-            await expect(buildItcPublishPlan(conflictReq, plugins)).rejects.toThrow('conflicting profiles for plugin');
+            const plan = await buildItcPublishPlan(req, plugins);
+
+            expect(plan.targets?.map((t) => t.target)).toEqual(['multi-pub.article', 'multi-pub.short']);
+            expect(plan.targets?.map((t) => t.plugin)).toEqual(['multi-pub', 'multi-pub']);
+            expect(plan.targets?.map((t) => t.profile)).toEqual(['article', 'short']);
+            expect(plan.targets?.map((t) => t.variant)).toEqual(['en-custom-article', 'en-custom-post']);
+            // The dispatch groups keep their plugin selectors: the key belongs to the plan row.
+            expect(plan.fanout).toEqual([
+                { variant: 'en-custom-article', targets: ['multi-pub'] },
+                { variant: 'en-custom-post', targets: ['multi-pub'] },
+            ]);
+        });
+    });
+
+    it('keeps the bare plugin key for a single requested profile (0460 R2)', async () => {
+        await withTempDir(async (workDir) => {
+            const req: ItcPlanRequest = {
+                schemaVersion: 1,
+                workDir,
+                sourceLocale: 'en',
+                live: false,
+                targets: [{ plugin: 'multi-pub', profile: 'short' }],
+            };
+            const plan = await buildItcPublishPlan(req, plugins);
+            expect(plan.targets?.map((t) => t.target)).toEqual(['multi-pub']);
+            expect(plan.fanout).toEqual([{ variant: 'en-custom-post', targets: ['multi-pub'] }]);
+        });
+    });
+
+    it('keeps a key stable when a sibling profile is skipped for an unmet cover (0460 R2)', async () => {
+        await withTempDir(async (workDir) => {
+            const req: ItcPlanRequest = {
+                schemaVersion: 1,
+                workDir,
+                sourceLocale: 'en',
+                live: false,
+                targets: [
+                    { plugin: 'multi-pub', profile: 'article' },
+                    { plugin: 'multi-pub', profile: 'coverOnly' },
+                ],
+            };
+            const plan = await buildItcPublishPlan(req, plugins);
+            // The cover-requiring sibling is gone, but the key was frozen by the requested set.
+            expect(plan.targets?.map((t) => t.target)).toEqual(['multi-pub.article']);
+            expect(plan.warnings).toEqual([
+                `skipped multi-pub.coverOnly: needs a cover image at 4-illustrations/cover.* in ${workDir}`,
+            ]);
+        });
+    });
+
+    it('rejects a key that would overwrite a planned variant file (0460 R2)', async () => {
+        await withTempDir(async (workDir) => {
+            mkdirSync(join(workDir, '4-illustrations'), { recursive: true });
+            writeFileSync(join(workDir, '4-illustrations/cover.png'), 'cover');
+            writeFileSync(join(workDir, '4-illustrations/card-1.png'), 'image');
+            mkdirSync(join(workDir, '4-publish'), { recursive: true });
+            writeFileSync(
+                join(workDir, '4-publish/content.json'),
+                JSON.stringify({ title: 'T', body: 'B', metadata: { images: ['4-illustrations/card-1.png'] } }),
+            );
+
+            // fake-custom-pub's imagesOnly profile renders the `zh-gallery` variant file
+            // (content.zh-gallery.json); a plugin literally named `zh-gallery` would write its
+            // payload to the same path.
+            const req: ItcPlanRequest = {
+                schemaVersion: 1,
+                workDir,
+                sourceLocale: 'en',
+                live: false,
+                targets: [{ plugin: 'fake-custom-pub', profile: 'imagesOnly' }, { plugin: 'zh-gallery' }],
+            };
+            await expect(buildItcPublishPlan(req, plugins)).rejects.toThrow(
+                /ambiguous target key 'zh-gallery': content\.zh-gallery\.json is also written by the plan/,
+            );
+        });
+    });
+
+    it('rejects a key that is not one file-name component (0460 R2)', async () => {
+        await withTempDir(async (workDir) => {
+            const nested: PluginRecord = {
+                ...multiPublisher,
+                name: 'nested-pub',
+                publishing: {
+                    defaultProfile: 'article',
+                    profiles: {
+                        article: { format: 'custom-article', locale: 'source', modes: { draft: { metadata: {} } } },
+                        'nested/key': { format: 'custom-post', locale: 'en', modes: { draft: { metadata: {} } } },
+                    },
+                },
+            };
+            const req: ItcPlanRequest = {
+                schemaVersion: 1,
+                workDir,
+                sourceLocale: 'en',
+                live: false,
+                targets: [
+                    { plugin: 'nested-pub', profile: 'article' },
+                    { plugin: 'nested-pub', profile: 'nested/key' },
+                ],
+            };
+            await expect(buildItcPublishPlan(req, [nested])).rejects.toThrow(
+                /ambiguous target key 'nested-pub\.nested\/key': a key must be one file-name component/,
+            );
         });
     });
 
