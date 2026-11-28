@@ -1,4 +1,5 @@
 import { dirname, extname, join } from 'node:path';
+import { type RenderProvenance, RenderProvenanceSchema } from '@gobing-ai/kk-core';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import {
     appendLedger,
@@ -47,6 +48,9 @@ export interface ColabJob {
     frames?: number;
 }
 
+/** Worker-reported provenance beyond the cache mode (H3 today); every field is optional. */
+export type WorkerProvenance = Omit<RenderProvenance, 'cache'>;
+
 /** Outcome of one job; `ok:false` never throws — the caller falls back (R5). */
 export interface ColabJobResult {
     ok: boolean;
@@ -54,6 +58,7 @@ export interface ColabJobResult {
     durationSec: number;
     cache: 'drive' | 'local';
     estimatedCcu: number;
+    provenance?: WorkerProvenance;
     error?: string;
 }
 
@@ -169,7 +174,9 @@ export function buildStopArgv(session: string): string[] {
 }
 
 /** Parse the worker's `KK_COLAB_RESULT {json}` line; a silent worker reports no result. */
-export function parseWorkerResult(stdout: string): { cache: 'drive' | 'local'; outputs?: string[] } | null {
+export function parseWorkerResult(
+    stdout: string,
+): { cache: 'drive' | 'local'; outputs?: string[]; provenance?: WorkerProvenance } | null {
     for (const line of stdout.split('\n').reverse()) {
         const trimmed = line.trim();
         if (!trimmed.startsWith(WORKER_RESULT_MARKER)) continue;
@@ -179,7 +186,21 @@ export function parseWorkerResult(stdout: string): { cache: 'drive' | 'local'; o
             const outputs = Array.isArray(parsed.outputs)
                 ? parsed.outputs.filter((entry): entry is string => typeof entry === 'string')
                 : undefined;
-            return outputs === undefined ? { cache } : { cache, outputs };
+            // Each field is validated on its own, so one malformed key never discards the rest.
+            const field = <K extends keyof WorkerProvenance>(key: K) => {
+                const checked = RenderProvenanceSchema.shape[key].safeParse(parsed[key]);
+                return checked.success && checked.data !== undefined ? { [key]: checked.data } : {};
+            };
+            const provenance: WorkerProvenance = {
+                ...field('comfyuiCommit'),
+                ...field('comfyuiRuntimeCommit'),
+                ...field('modelCache'),
+            };
+            return {
+                cache,
+                ...(outputs === undefined ? {} : { outputs }),
+                ...(Object.keys(provenance).length === 0 ? {} : { provenance }),
+            };
         } catch {
             return null;
         }
@@ -271,6 +292,7 @@ async function runClaimedJob(
     };
     let outputs: string[] = [];
     let cache: 'drive' | 'local' = 'local';
+    let provenance: WorkerProvenance | undefined;
     let error: string | undefined;
     let status: 'ok' | 'failed' | 'timeout' = 'failed';
 
@@ -304,6 +326,7 @@ async function runClaimedJob(
                 error = 'colab worker produced no KK_COLAB_RESULT line';
             } else {
                 cache = worker.cache;
+                provenance = worker.provenance;
                 const downloaded: string[] = [];
                 const seenRemote = new Set<string>();
                 for (const [index, name] of job.outputNames.entries()) {
@@ -371,6 +394,7 @@ async function runClaimedJob(
         durationSec,
         cache,
         estimatedCcu,
+        ...(provenance === undefined ? {} : { provenance }),
         ...(error === undefined ? {} : { error }),
     };
 }

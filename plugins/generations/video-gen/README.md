@@ -250,9 +250,9 @@ verified Drive cache without ever fetching from the upstream source:
 ```bash
 uv run --project . --offline --no-dev python python/comfyui_model_cache.py manifest --manifest python/comfyui-h3-models.json
 uv run --project . --offline --no-dev python python/comfyui_model_cache.py populate \
-  --manifest python/comfyui-h3-models.json --dest /content/models --state /content/models/.cache-uploads.json
+  --manifest python/comfyui-h3-models.json --dest /content/ComfyUI/models --state /content/ComfyUI/models/.cache-uploads.json
 uv run --project . --offline --no-dev python python/comfyui_model_cache.py restore \
-  --manifest python/comfyui-h3-models.json --dest /content/models --receipt /content/models/restore.json
+  --manifest python/comfyui-h3-models.json --dest /content/ComfyUI/models --receipt /content/ComfyUI/models/restore.json
 ```
 
 - **manifest** — strict: unknown fields, unsafe relative paths (absolute, `..`, a foreign separator), a
@@ -285,15 +285,20 @@ unless `allowEditorialFallback: true` is set.
 | --- | --- |
 | Provider seam | `src/visual-provider.ts` — returns a `clips` layer exactly like Wan2.1 |
 | Runner contract | `src/colab-runner.ts` — `remoteArtifactName()` names `clip-N.mp4` for H3 (previously every non-Wan job fetched `presenter.mp4`), and only unique, expected basenames are transferred |
-| Pinned graph | `python/comfyui-h3-i2v-api.json` — ComfyUI commit, required nodes (`/object_info` preflight), fixed motion prompt, 736×416 @24 fps, 73 frames |
-| Worker | `python/colab_comfyui_h3.py` — restores the verified cache, starts ComfyUI on loopback, checks the nodes, submits `/prompt`, polls `/history/<id>` under one deadline, copies exactly one expected clip |
+| Pinned graph | `python/comfyui-h3-i2v-api.json` — `Comfy-Org/ComfyUI@5f0d863a` (ships `comfy_extras/nodes_minimax_h3.py`), required nodes (`/object_info` preflight), fixed motion prompt, 736×416 @24 fps, 73 frames (H3's 17k+5 grid), 20 `res_multistep` steps; the upstream `Image to Video (MiniMax H3)` blueprint without the turbo LoRA or audio decode, saved as H.264 MP4 |
+| Worker | `python/colab_comfyui_h3.py` — restores the verified cache into `$KK_COMFYUI_ROOT/models` (override `KK_COMFYUI_MODELS`), starts ComfyUI on loopback, checks the nodes, submits `/prompt`, polls `/history/<id>` under one deadline, copies exactly one expected clip |
 
 Narration is never regenerated: the worker receives no audio path, and the shell keeps the episode
-audio and captions. Content metadata still records `renderProvider` and `captionsPath`, so a publisher
-can tell an H3 run from a local one. `python/tests/test_colab_comfyui_h3.py` covers the graph pin, the
-node preflight, the submitted prompt, artifact selection and the CLI refusals; the live cold/warm
-rehearsal on the intended China runtime remains a deployment step (populate the cache with 0458, then
-run the standalone workflow twice — cold, then on a fresh VM from the warm cache).
+audio and captions. Content metadata records `renderProvider`, `captionsPath` and a typed
+`renderProvenance` — `{ cache, comfyuiCommit, comfyuiRuntimeCommit, modelCache: { verified, restored } }`
+— so a publisher can tell an H3 run from a local one and a rehearsal can prove which ComfyUI ran and that
+the weights came from the verified cache. `python/tests/test_colab_comfyui_h3.py` covers the graph pin,
+the node preflight, the submitted prompt, artifact selection, provenance and the CLI refusals.
+
+The live cold/warm rehearsal on the intended China runtime remains a deployment step. The VM needs a
+ComfyUI checkout at the pinned commit (`git clone https://github.com/Comfy-Org/ComfyUI /content/ComfyUI &&
+git -C /content/ComfyUI checkout 5f0d863a`, plus its `requirements.txt`); then populate the cache with
+0458 and run the standalone workflow twice — cold, then on a fresh VM from the warm cache.
 
 ## 6. Output Content
 
@@ -318,7 +323,7 @@ run the standalone workflow twice — cold, then on a fresh VM from the warm cac
 }
 ```
 
-`fallbackUsed` and `warnings[]` appear only when a Colab run failed and the local reel took over;
+`renderProvenance` appears only for Colab providers that report it (H3). `fallbackUsed` and `warnings[]` appear only when a Colab run failed and the local reel took over;
 `syntheticPresenter: true` marks the avatar modes. `ccuEstimated` is reserved in the schema but this
 build reports spend through the ledger, not the Content.
 

@@ -32,6 +32,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import NoReturn
 
 WORKER_RESULT_MARKER = "KK_COLAB_RESULT "
 COMFYUI_URL = "http://127.0.0.1:8188"
@@ -39,7 +40,7 @@ DEFAULT_DEADLINE_SEC = 1500
 POLL_INTERVAL_SEC = 3
 
 
-def fail(message: str) -> "None":
+def fail(message: str) -> NoReturn:
     print(f"colab_comfyui_h3: {message}", file=sys.stderr)
     raise SystemExit(1)
 
@@ -78,6 +79,24 @@ def restore_weights(api_graph: dict, cache_dir: Path) -> dict:
     return receipt
 
 
+def models_dir() -> Path:
+    """Where weights restore: ComfyUI's own models/ folder, which its loaders read without extra config."""
+    override = os.environ.get("KK_COMFYUI_MODELS")
+    if override:
+        return Path(override)
+    return Path(os.environ.get("KK_COMFYUI_ROOT", "/content/ComfyUI")) / "models"
+
+
+def runtime_commit(comfy_root: Path) -> str | None:
+    """The checkout's real HEAD, so provenance reports what ran rather than what was pinned."""
+    if not (comfy_root / ".git").exists():
+        return None
+    result = subprocess.run(  # noqa: S603 — fixed argv against the operator's checkout
+        ["git", "-C", str(comfy_root), "rev-parse", "HEAD"], capture_output=True, text=True, check=False
+    )
+    return result.stdout.strip() or None if result.returncode == 0 else None
+
+
 def start_comfyui(graph: dict, deadline: float) -> subprocess.Popen:
     """Start ComfyUI on loopback; the pinned commit's server is the only supported target."""
     comfy_root = os.environ.get("KK_COMFYUI_ROOT", "/content/ComfyUI")
@@ -106,63 +125,62 @@ def assert_nodes(object_info: dict, required: list[str]) -> None:
 
 
 def build_prompt(api_graph: dict, first_frame_name: str, frames: int, save_node: str) -> dict:
-    """The pinned I2V graph, with the attempted first frame and the bounded frame count."""
+    """The pinned I2V graph, with the attempted first frame and the bounded frame count.
+
+    Mirrors upstream's `Image to Video (MiniMax H3)` blueprint at the pinned commit, minus the turbo
+    LoRA (not in the cached set) and the audio decode (narration is the shell's, never the clip's).
+    """
     request = api_graph["request"]
     models = api_graph["models"]
-    prompt_node = request["promptKey"]
+    # Loaders resolve names inside models/<kind>/, so they take the basename, not the cache path.
+    name = lambda key: Path(models[key]).name  # noqa: E731
     return {
-        "1": {
-            "class_type": "UNETLoader",
-            "inputs": {"unet_name": models["diffusion"], "weight_dtype": "default"},
-        },
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": name("diffusion"), "weight_dtype": "default"}},
         "2": {
             "class_type": "CLIPLoader",
-            "inputs": {"clip_name": models["textEncoder"], "type": "minimax_h3"},
+            "inputs": {"clip_name": name("textEncoder"), "type": "minimax", "device": "default"},
         },
-        "3": {
-            "class_type": "VAELoader",
-            "inputs": {"vae_name": models["videoVae"]},
-        },
-        "4": {
-            "class_type": "LoadImage",
-            "inputs": {"image": first_frame_name},
-        },
+        "3": {"class_type": "VAELoader", "inputs": {"vae_name": name("videoVae")}},
+        "4": {"class_type": "LoadImage", "inputs": {"image": first_frame_name}},
         "5": {
             "class_type": "MiniMaxH3ImageToVideo",
             "inputs": {
-                "model": ["1", 0],
                 "clip": ["2", 0],
                 "vae": ["3", 0],
-                "start_image": ["4", 0],
-                "length": frames,
+                "prompt": request["prompt"],
                 "width": request["width"],
                 "height": request["height"],
-                "fps": request["fps"],
+                "length": frames,
+                "first_frame": ["4", 0],
             },
         },
-        prompt_node: {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": request["prompt"]}},
-        "7": {
-            "class_type": "KSampler",
+        "6": {"class_type": "RandomNoise", "inputs": {"noise_seed": request["seed"]}},
+        "7": {"class_type": "KSamplerSelect", "inputs": {"sampler_name": request["sampler"]}},
+        "8": {
+            "class_type": "BasicScheduler",
+            "inputs": {"model": ["1", 0], "scheduler": request["scheduler"], "steps": request["steps"], "denoise": 1.0},
+        },
+        "9": {"class_type": "BasicGuider", "inputs": {"model": ["1", 0], "conditioning": ["5", 0]}},
+        "10": {
+            "class_type": "SamplerCustomAdvanced",
             "inputs": {
-                "model": ["1", 0],
-                "positive": [prompt_node, 0],
-                "negative": [prompt_node, 0],
-                "latent_image": ["5", 0],
-                "steps": request["steps"],
-                "cfg": request["cfg"],
-                "sampler_name": "euler",
-                "scheduler": "simple",
-                "seed": request["seed"],
+                "noise": ["6", 0],
+                "guider": ["9", 0],
+                "sampler": ["7", 0],
+                "sigmas": ["8", 0],
+                "latent_image": ["5", 1],
             },
         },
-        "8": {"class_type": "VAEDecode", "inputs": {"samples": ["7", 0], "vae": ["3", 0]}},
+        "11": {"class_type": "VAEDecode", "inputs": {"samples": ["10", 0], "vae": ["3", 0]}},
+        "12": {"class_type": "CreateVideo", "inputs": {"images": ["11", 0], "fps": request["fps"]}},
         save_node: {
-            "class_type": "SaveWEBM",
+            "class_type": "SaveVideo",
+            # SaveVideo's format/codec are nested DynamicCombos, addressed by dotted input keys.
             "inputs": {
-                "images": ["8", 0],
+                "video": ["12", 0],
                 "filename_prefix": api_graph["outputs"]["fileNamePrefix"],
-                "codec": "h264",
-                "fps": request["fps"],
+                "format": "mp4",
+                "format.codec": "h264",
             },
         },
     }
@@ -190,6 +208,7 @@ def collect_artifact(entry: dict, api_graph: dict, out_path: Path) -> None:
     """Copy exactly one expected clip; reject missing, unexpected or out-of-directory artifacts."""
     accepted = tuple(api_graph["outputs"]["acceptedExtensions"])
     prefix = api_graph["outputs"]["fileNamePrefix"]
+    expected_subfolder = str(Path(prefix).parent) if Path(prefix).parent != Path(".") else ""
     candidates: list[Path] = []
     for node_output in (entry.get("outputs") or {}).values():
         for key in ("images", "videos", "gifs"):
@@ -199,7 +218,10 @@ def collect_artifact(entry: dict, api_graph: dict, out_path: Path) -> None:
                     continue
                 if not filename.startswith(Path(prefix).name):
                     continue
-                candidates.append(Path(filename))
+                # ComfyUI reports the prefix's directory as `subfolder`; anything else is not ours.
+                if item.get("subfolder", "") != expected_subfolder:
+                    continue
+                candidates.append(Path(expected_subfolder, filename))
     if len(candidates) != 1:
         fail(f"expected exactly one {accepted} artifact from the H3 graph, got {len(candidates)}")
     chosen = candidates[0]
@@ -226,6 +248,9 @@ def main(argv: list[str] | None = None) -> int:
     frames = int(graph["request"]["frames"]) if args.frames is None else args.frames
     if frames < 1 or frames > 4 * int(graph["request"]["fps"]):
         fail(f"frames must be between 1 and 4 seconds at {graph['request']['fps']} fps (got {frames})")
+    if (frames - 5) % 17 != 0:
+        # H3 snaps length up to its 17k+5 grid, so an off-grid count would silently render longer.
+        fail(f"frames must sit on the H3 17k+5 grid (5, 22, 39, 56, 73, 90; got {frames})")
     first_frame = Path(args.first_frame)
     if not first_frame.is_file() or first_frame.stat().st_size == 0:
         fail(f"first frame {first_frame} is missing or empty")
@@ -233,7 +258,7 @@ def main(argv: list[str] | None = None) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     deadline = time.time() + args.deadline_sec
-    cache_dir = Path(os.environ.get("KK_COMFYUI_MODELS", "/content/models"))
+    cache_dir = models_dir()
     receipt = restore_weights(graph, cache_dir)
     process = start_comfyui(graph, deadline)
     try:
@@ -260,6 +285,7 @@ def main(argv: list[str] | None = None) -> int:
                 "outputs": [str(out_path)],
                 "provider": "comfyui-minimax-h3",
                 "comfyuiCommit": graph["comfyui"]["commit"],
+                "comfyuiRuntimeCommit": runtime_commit(Path(os.environ.get("KK_COMFYUI_ROOT", "/content/ComfyUI"))),
                 "modelCache": {"verified": receipt.get("verified", False), "restored": len(receipt.get("restored", []))},
                 "frames": frames,
             }

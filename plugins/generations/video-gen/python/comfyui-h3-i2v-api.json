@@ -2,28 +2,34 @@
     "schemaVersion": 1,
     "graph": "minimax-h3-fl2va-i2v",
     "comfyui": {
-        "commit": "1b6a71c2a1d4a1e9a2b1d0d3ec0c0a6b5d4f9e77",
-        "note": "Pin recorded from the runtime image; re-verify /object_info before bumping (0459 R1).",
+        "commit": "5f0d863aa0c52425ff27d48747bc45f9ab83c454",
+        "repo": "Comfy-Org/ComfyUI",
+        "note": "Verified to ship comfy_extras/nodes_minimax_h3.py; the graph follows blueprints/Image to Video (MiniMax H3).json at this commit without the turbo LoRA or audio decode. Re-verify /object_info before bumping (0459 R1).",
         "requiredNodes": [
-            "UNETLoader",
+            "BasicGuider",
+            "BasicScheduler",
             "CLIPLoader",
-            "VAELoader",
+            "CreateVideo",
+            "KSamplerSelect",
+            "LoadImage",
             "MiniMaxH3ImageToVideo",
-            "KSampler",
+            "RandomNoise",
+            "SamplerCustomAdvanced",
+            "SaveVideo",
+            "UNETLoader",
             "VAEDecode",
-            "SaveWEBM",
-            "SaveAnimatedWEBP"
+            "VAELoader"
         ]
     },
     "request": {
-        "promptKey": "6",
         "prompt": "subtle natural camera drift, subject stays centered, cinematic light, no text",
         "frames": 73,
         "fps": 24,
         "width": 736,
         "height": 416,
-        "steps": 8,
-        "cfg": 1.0,
+        "steps": 20,
+        "sampler": "res_multistep",
+        "scheduler": "simple",
         "seed": 42
     },
     "models": {
@@ -36,6 +42,6 @@
     "outputs": {
         "nodeId": "save",
         "fileNamePrefix": "kk-h3/clip",
-        "acceptedExtensions": [".mp4", ".webm"]
+        "acceptedExtensions": [".mp4"]
     }
 }

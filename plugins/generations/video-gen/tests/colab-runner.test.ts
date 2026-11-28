@@ -122,6 +122,24 @@ describe('worker result parsing', () => {
             outputs: ['a', 'b'],
         });
     });
+
+    it('keeps the H3 worker provenance typed and drops malformed fields', () => {
+        const pin = '5f0d863aa0c52425ff27d48747bc45f9ab83c454';
+        const line = `${WORKER_RESULT_MARKER}${JSON.stringify({
+            cache: 'drive',
+            outputs: ['/content/kk-video/clip-0.mp4'],
+            comfyuiCommit: pin,
+            comfyuiRuntimeCommit: null,
+            modelCache: { verified: true, restored: 4 },
+        })}`;
+        expect(parseWorkerResult(line)?.provenance).toEqual({
+            comfyuiCommit: pin,
+            comfyuiRuntimeCommit: null,
+            modelCache: { verified: true, restored: 4 },
+        });
+        const junk = `${WORKER_RESULT_MARKER}{"cache":"drive","comfyuiCommit":7,"modelCache":{"verified":"yes"}}`;
+        expect(parseWorkerResult(junk)).toEqual({ cache: 'drive' });
+    });
 });
 
 describe('runColabJob', () => {

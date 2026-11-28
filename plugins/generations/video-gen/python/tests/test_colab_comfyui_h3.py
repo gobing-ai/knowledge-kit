@@ -12,6 +12,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -42,19 +43,38 @@ class H3WorkerTest(unittest.TestCase):
             {models["diffusion"], models["textEncoder"], models["videoVae"], models["audioVae"]},
             "the graph must reference exactly the four weights 0458 pins",
         )
-        self.assertEqual(self.graph["comfyui"]["commit"], "1b6a71c2a1d4a1e9a2b1d0d3ec0c0a6b5d4f9e77")
+        # Upstream Comfy-Org/ComfyUI commit verified to ship comfy_extras/nodes_minimax_h3.py.
+        self.assertEqual(self.graph["comfyui"]["commit"], "5f0d863aa0c52425ff27d48747bc45f9ab83c454")
         self.assertEqual(models["manifest"], "comfyui-h3-models.json")
-        self.assertEqual(len(self.graph["comfyui"]["requiredNodes"]), 8)
+        # The preflight list is exactly the graph's node set, so neither can drift from the other.
+        prompt = worker.build_prompt(self.graph, "kk-input-0.png", 73, self.graph["outputs"]["nodeId"])
+        self.assertEqual(
+            sorted(self.graph["comfyui"]["requiredNodes"]),
+            sorted({node["class_type"] for node in prompt.values()}),
+        )
         self.assertGreater(len(self.graph["request"]["prompt"]), 20)
 
     def test_prompt_carries_the_first_frame_the_frame_budget_and_no_audio(self) -> None:
         prompt = worker.build_prompt(self.graph, "kk-input-0.png", 73, self.graph["outputs"]["nodeId"])
-        self.assertEqual(prompt["4"]["inputs"]["image"], "kk-input-0.png")
-        self.assertEqual(prompt["5"]["inputs"]["length"], 73)
-        self.assertEqual(prompt["5"]["inputs"]["fps"], self.graph["request"]["fps"])
-        self.assertEqual(prompt[self.graph["request"]["promptKey"]]["inputs"]["text"], self.graph["request"]["prompt"])
+        by_type = {node["class_type"]: node["inputs"] for node in prompt.values()}
+        self.assertEqual(by_type["LoadImage"]["image"], "kk-input-0.png")
+        # MiniMaxH3ImageToVideo's upstream schema (nodes_minimax_h3.py @ the pinned commit).
+        i2v = by_type["MiniMaxH3ImageToVideo"]
+        self.assertEqual(set(i2v), {"clip", "vae", "prompt", "width", "height", "length", "first_frame"})
+        self.assertEqual(prompt[i2v["first_frame"][0]]["class_type"], "LoadImage")
+        self.assertEqual(i2v["prompt"], self.graph["request"]["prompt"])
+        self.assertEqual(i2v["length"], 73)
+        self.assertEqual((i2v["length"] - 5) % 17, 0, "H3 snaps length up to the 17k+5 grid")
+        self.assertEqual((i2v["width"] % 32, i2v["height"] % 32), (0, 0))
+        self.assertEqual(by_type["CLIPLoader"]["type"], "minimax")
+        # Loaders take names relative to their models/<kind>/ folder, not the cache's relative path.
+        self.assertEqual(by_type["UNETLoader"]["unet_name"], "minimax_h3_fl2va_pruned_int8_convrot.safetensors")
+        self.assertEqual(by_type["VAELoader"]["vae_name"], "minimax_h3_video_vae_int8_convrot.safetensors")
+        self.assertEqual(by_type["CreateVideo"]["fps"], self.graph["request"]["fps"])
         save = prompt[self.graph["outputs"]["nodeId"]]
-        self.assertEqual(save["class_type"], "SaveWEBM")
+        self.assertEqual(save["class_type"], "SaveVideo")
+        # The runner downloads clip-0.mp4, so the container must really be MP4.
+        self.assertEqual((save["inputs"]["format"], save["inputs"]["format.codec"]), ("mp4", "h264"))
         # Narration is the shell's: the worker graph has no audio input at all.
         self.assertNotIn("audio", json.dumps(prompt).lower())
 
@@ -72,12 +92,14 @@ class H3WorkerTest(unittest.TestCase):
         comfy = self.root / "ComfyUI"
         (comfy / "output").mkdir(parents=True)
         (comfy / "main.py").write_text("# stub")
-        clip = comfy / "output" / "clip_00001.mp4"
+        (comfy / "output" / "kk-h3").mkdir()
+        clip = comfy / "output" / "kk-h3" / "clip_00001_.mp4"
         clip.write_bytes(b"MP4")
         previous = os.environ.get("KK_COMFYUI_ROOT")
         os.environ["KK_COMFYUI_ROOT"] = str(comfy)
         try:
-            entry = {"outputs": {"save": {"images": [{"filename": "clip_00001.mp4"}]}}}
+            # SaveVideo reports the basename plus the prefix's subfolder (ui.PreviewVideo).
+            entry = {"outputs": {"save": {"images": [{"filename": "clip_00001_.mp4", "subfolder": "kk-h3"}]}}}
             out = self.root / "clip-0.mp4"
             worker.collect_artifact(entry, self.graph, out)
             self.assertEqual(out.read_bytes(), b"MP4")
@@ -86,7 +108,9 @@ class H3WorkerTest(unittest.TestCase):
             for bad in (
                 {"outputs": {"save": {"images": [{"filename": "clip_00001.mp4"}, {"filename": "clip_00002.mp4"}]}}},
                 {"outputs": {"save": {"images": [{"filename": "other.mp4"}]}}},
-                {"outputs": {"save": {"images": [{"filename": "clip_00002.mp4"}]}}},
+                {"outputs": {"save": {"images": [{"filename": "clip_00002.mp4", "subfolder": "kk-h3"}]}}},
+                {"outputs": {"save": {"images": [{"filename": "clip_00001_.mp4", "subfolder": "../kk-h3"}]}}},
+                {"outputs": {"save": {"images": [{"filename": "clip_00001_.mp4", "subfolder": "elsewhere"}]}}},
             ):
                 with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                     worker.collect_artifact(bad, self.graph, self.root / "bad.mp4")
@@ -109,6 +133,34 @@ class H3WorkerTest(unittest.TestCase):
             worker.main(["--first-frame", str(frame), "--out-dir", str(self.root), "--frames", "0"])
         self.assertEqual(frames.exception.code, 1)
         self.assertIn("frames must be between", stderr.getvalue())
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as off_grid:
+            worker.main(["--first-frame", str(frame), "--out-dir", str(self.root), "--frames", "50"])
+        self.assertEqual(off_grid.exception.code, 1)
+        self.assertIn("17k+5", stderr.getvalue())
+
+    def test_runtime_commit_is_read_from_the_checkout_not_copied_from_the_pin(self) -> None:
+        checkout = self.root / "ComfyUI"
+        checkout.mkdir()
+        self.assertIsNone(worker.runtime_commit(checkout), "a non-git checkout reports no commit")
+        git = ["git", "-C", str(checkout), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        subprocess.run([*git, "init", "-q"], check=True)
+        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+        head = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+        self.assertEqual(worker.runtime_commit(checkout), head)
+
+    def test_weights_restore_into_the_comfyui_models_folder_by_default(self) -> None:
+        saved = {key: os.environ.pop(key, None) for key in ("KK_COMFYUI_ROOT", "KK_COMFYUI_MODELS")}
+        try:
+            os.environ["KK_COMFYUI_ROOT"] = "/srv/ComfyUI"
+            self.assertEqual(worker.models_dir(), Path("/srv/ComfyUI/models"))
+            os.environ["KK_COMFYUI_MODELS"] = "/mnt/weights"
+            self.assertEqual(worker.models_dir(), Path("/mnt/weights"))
+        finally:
+            for key, value in saved.items():
+                os.environ.pop(key, None)
+                if value is not None:
+                    os.environ[key] = value
 
 
 if __name__ == "__main__":

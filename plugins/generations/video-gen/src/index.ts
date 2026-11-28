@@ -1,7 +1,7 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { videoGenContentSchema } from '@gobing-ai/kk-core';
+import { type RenderProvenance, videoGenContentSchema } from '@gobing-ai/kk-core';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { echoError } from '@gobing-ai/ts-utils';
 import { transcribeWords } from './captions';
@@ -54,6 +54,7 @@ async function emitContent(args: {
     input: RenderInput;
     durationSec: number;
     providerId: string;
+    renderProvenance?: RenderProvenance;
     fallbackUsed?: boolean;
     warnings?: string[];
     syntheticPresenter?: boolean;
@@ -72,6 +73,7 @@ async function emitContent(args: {
             durationSec: args.durationSec,
             visualMode: args.input.visualMode,
             renderProvider: args.providerId,
+            ...(args.renderProvenance === undefined ? {} : { renderProvenance: args.renderProvenance }),
             ...(args.fallbackUsed === true ? { fallbackUsed: true } : {}),
             ...(args.warnings === undefined || args.warnings.length === 0 ? {} : { warnings: args.warnings }),
             // Captions ship under every layout, including `captionStyle: off`.
@@ -323,6 +325,7 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
             input,
             durationSec: window.durationSec,
             providerId: prepared.providerId,
+            ...(layer.kind === 'clips' && layer.provenance !== undefined ? { renderProvenance: layer.provenance } : {}),
             fallbackUsed: prepared.fallbackUsed,
             warnings: prepared.warnings,
         });

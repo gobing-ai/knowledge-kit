@@ -73,6 +73,8 @@ export {
     DocSchema,
     type OmniVoiceGenContent,
     omniVoiceGenContentSchema,
+    type RenderProvenance,
+    RenderProvenanceSchema,
     type Result,
     ResultSchema,
     type TargetOutcome,

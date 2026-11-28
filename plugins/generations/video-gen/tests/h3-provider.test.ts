@@ -77,7 +77,7 @@ const colabOk = (argv: string[]) => {
     if (argv[1] === 'exec') {
         return {
             code: 0,
-            stdout: `${RESULT}{"cache":"drive","outputs":["/content/kk-video/clip-0.mp4"],"provider":"comfyui-minimax-h3"}\n`,
+            stdout: `${RESULT}{"cache":"drive","outputs":["/content/kk-video/clip-0.mp4"],"provider":"comfyui-minimax-h3","comfyuiCommit":"5f0d863aa0c52425ff27d48747bc45f9ab83c454","comfyuiRuntimeCommit":"5f0d863aa0c52425ff27d48747bc45f9ab83c454","modelCache":{"verified":true,"restored":0}}\n`,
             stderr: '',
         };
     }
@@ -186,6 +186,13 @@ describe('H3 end-to-end through main() (R1/R2)', () => {
 
         const content = videoGenContentSchema.parse(JSON.parse(readFileSync(outPath, 'utf-8')));
         expect(content.metadata.renderProvider).toBe('comfyui-minimax-h3');
+        // Cache provenance is published typed: a warm run adopts the cached weights (restored 0).
+        expect(content.metadata.renderProvenance).toEqual({
+            cache: 'drive',
+            comfyuiCommit: '5f0d863aa0c52425ff27d48747bc45f9ab83c454',
+            comfyuiRuntimeCommit: '5f0d863aa0c52425ff27d48747bc45f9ab83c454',
+            modelCache: { verified: true, restored: 0 },
+        });
         expect(content.metadata.visualMode).toBe('editorial');
         // Narration and captions come from the episode audio, not from the worker.
         expect(content.metadata.captionsPath?.endsWith('_words.json')).toBe(true);

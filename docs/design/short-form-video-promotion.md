@@ -52,6 +52,8 @@ export const videoGenContentSchema = ContentSchema.extend({
         durationSec: z.number().positive(),
         visualMode: VideoVisualModeSchema,
         renderProvider: VideoRenderProviderSchema,
+        // H3 (0459 R2): { cache, comfyuiCommit?, comfyuiRuntimeCommit?, modelCache?: { verified, restored } }
+        renderProvenance: RenderProvenanceSchema.optional(),
         fallbackUsed: z.boolean().optional(),
         warnings: z.array(z.string()).optional(),
         ccuEstimated: z.number().nonnegative().optional(),

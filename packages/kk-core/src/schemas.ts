@@ -104,6 +104,17 @@ export const VideoRenderProviderSchema = z.enum([
 ]);
 
 /**
+ * Where a Colab-rendered visual layer came from (D91 0459 R2): the job's cache mode, the pinned and the
+ * actually-running ComfyUI commit, and whether the pinned weights restored verified from the cache.
+ */
+export const RenderProvenanceSchema = z.object({
+    cache: z.enum(['drive', 'local']),
+    comfyuiCommit: z.string().min(1).optional(),
+    comfyuiRuntimeCommit: z.string().min(1).nullable().optional(),
+    modelCache: z.object({ verified: z.boolean(), restored: z.number().int().nonnegative() }).optional(),
+});
+
+/**
  * video-gen vertical short Content (docs/design/short-form-video-promotion.md §2): `format: "video"`
  * with generator-pinned metadata describing the rendered 9:16 MP4. Extra metadata keys pass through
  * so providers can add Colab detail (CCU estimates, warnings) without another schema version.
@@ -120,6 +131,7 @@ export const videoGenContentSchema = ContentSchema.extend({
         durationSec: z.number().positive(),
         visualMode: VideoVisualModeSchema,
         renderProvider: VideoRenderProviderSchema,
+        renderProvenance: RenderProvenanceSchema.optional(),
         fallbackUsed: z.boolean().optional(),
         warnings: z.array(z.string()).optional(),
         ccuEstimated: z.number().nonnegative().optional(),
@@ -136,6 +148,8 @@ export type Content = z.infer<typeof ContentSchema>;
 export type Result = z.infer<typeof ResultSchema>;
 /** Inferred omni-voice-gen audio content from {@link omniVoiceGenContentSchema}. */
 export type OmniVoiceGenContent = z.infer<typeof omniVoiceGenContentSchema>;
+/** Inferred Colab render provenance from {@link RenderProvenanceSchema}. */
+export type RenderProvenance = z.infer<typeof RenderProvenanceSchema>;
 /** Inferred video-gen vertical short content from {@link videoGenContentSchema}. */
 export type VideoGenContent = z.infer<typeof videoGenContentSchema>;
 /** Inferred vertical visual mode from {@link VideoVisualModeSchema}. */

@@ -1,4 +1,4 @@
-import type { VideoRenderProvider, VideoVisualMode } from '@gobing-ai/kk-core';
+import type { RenderProvenance, VideoRenderProvider, VideoVisualMode } from '@gobing-ai/kk-core';
 import type { ColabGpu } from './ccu-ledger';
 import type { ColabJob, ColabJobResult } from './colab-runner';
 
@@ -14,7 +14,10 @@ export interface VisualContext {
 }
 
 /** A stills reel (Ken-Burns animates each image) or pre-rendered clips composited beneath the shell. */
-export type VisualLayer = { kind: 'stills'; images: string[] } | { kind: 'clips'; clips: string[] };
+export type VisualLayer =
+    | { kind: 'stills'; images: string[] }
+    // `provenance` is set by Colab providers that report it (H3); renderers ignore it.
+    | { kind: 'clips'; clips: string[]; provenance?: RenderProvenance };
 
 /** One visual provider: an id matching the shared enum, and a prepare step. */
 export interface VisualProvider {
@@ -164,7 +167,11 @@ export function createComfyuiH3Provider(options: Wan21ProviderOptions): VisualPr
                     }
                 }
             }
-            return { kind: 'clips', clips: result.outputs };
+            return {
+                kind: 'clips',
+                clips: result.outputs,
+                provenance: { cache: result.cache, ...result.provenance },
+            };
         },
     };
 }
