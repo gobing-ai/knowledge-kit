@@ -93,7 +93,7 @@ Feature: Publish channel UI fidelity
 | 0204 | Discover the X compose console (article and post) and record UI draft drift | done |
 | 0205 | Fix the recorded per-channel UI drift and add validated mode dispatch | done |
 | 0260 | Repair the wechatmp-pub console steps against the live MP editor | cancelled |
-| 0406 | wechatmp 赞赏 enrichment times out, leaving every news draft uncertain | todo |
+| 0406 | wechatmp 赞赏 enrichment times out, leaving every news draft uncertain | done |
 | 0199 | Discover the xhs publish console per mode and record UI drift | done |
 | 0201 | Discover the InfoQ write console and record UI draft drift | done |
 <!-- END AUTO-GENERATED -->

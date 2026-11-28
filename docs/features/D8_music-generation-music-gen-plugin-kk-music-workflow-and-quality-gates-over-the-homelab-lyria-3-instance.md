@@ -106,13 +106,17 @@ Feature: Music generation over the homelab Lyria 3 instance
 | --- | ---- | ------ |
 | 0397 | Define the music brief, preset-resolution and lyria instance adapter contract | done |
 | 0400 | Guard paid generation: pre-spend estimate, run-scoped dedupe and takes cap | done |
+| 0411 | kk-music brief guard tests an unpadded brief number, so any 2-direction run dies at the brief state | done |
+| 0413 | Installed kk cannot resolve the music presets, so kk music presets/render/gen fail from the package | done |
 | 0402 | Author the music-authoring skill and the music quality rubric | done |
-| 0404 | Dogfood one music track end to end and sync the owning docs | backlog |
+| 0404 | Dogfood one music track end to end and sync the owning docs | done |
 | 0401 | Add the kk music CLI noun over the music-gen plugin | done |
+| 0412 | kk-music select gate cannot be answered headlessly, so a multi-take run can never pass its operator gate | done |
 | 0399 | Author music format and theme presets with a deterministic brief renderer | done |
 | 0403 | Ship the kk-music workflow with explore, select, judge and master gates | done |
 | 0398 | Ship the music-gen generator plugin: lyria instance adapter, job and Content mapping | done |
 | 0405 | Measure takes and loudness-normalize to a delivery profile | done |
+| 0414 | music-gen counts the whole generation as connect time, so a real take reads as an unreachable instance | done |
 <!-- END AUTO-GENERATED -->
 
 ## Notes

@@ -99,7 +99,7 @@ Feature: Daily AI Voice in-board artifact editor
 | WBS | Task | Status |
 | --- | ---- | ------ |
 | 0444 | Daily AI Voice kk news edit verb, edit/revert action kinds and safety-stale projection | done |
-| 0445 | Daily AI Voice Generation-tab artifact editor and end-to-end evidence | todo |
+| 0445 | Daily AI Voice Generation-tab artifact editor and end-to-end evidence | done |
 <!-- END AUTO-GENERATED -->
 
 ## Notes

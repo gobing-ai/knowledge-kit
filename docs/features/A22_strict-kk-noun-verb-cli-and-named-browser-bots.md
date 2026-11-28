@@ -123,8 +123,9 @@ Feature: Strict kk noun-verb CLI and named browser bots
 | 0277 | Integrate bot sessions with existing browser channel routines | done |
 | 0275 | Normalize kk stage and lock commands with compatible aliases | done |
 | 0276 | Implement named bot list login logout and open lifecycle | done |
+| 0383 | Close the per-file coverage gaps the rail work left behind | done |
 | 0278 | Review and migrate compatible CLI and browser session callers | done |
-| 0382 | Record kk bot operator sessions and generate channel rails from them | backlog |
+| 0382 | Record kk bot operator sessions and generate channel rails from them | done |
 <!-- END AUTO-GENERATED -->
 
 ## Notes

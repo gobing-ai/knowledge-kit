@@ -30,8 +30,11 @@ Wayfinder map — deliberately **no Gherkin AC**. The ship criterion is the dest
 | WBS | Task | Status |
 | --- | ---- | ------ |
 | 0189 | Reposition daily AI content as AI乱炖 and harden publication review after takedowns | done |
+| 0418 | Optimize daily-xhs-render cards stage: reuse browser instance and parallelize card rendering | done |
 | 0220 | Re-order or re-classify daily publish-completeness so its snapshot reflects finished channels | done |
+| 0415 | Mac mini M4 memory contention (OrbStack 8GB/10-core, stale servers) and external SSD offload | done |
 | 0090 | Core-facts blend contract + template prototype | done |
+| 0419 | Optimize kk-daily-safety stage: consolidate or parallelize multi-platform review passes | done |
 | 0148 | Fix workflow engine and daily-pipeline gaps from 091825 live dogfood | done |
 | 0089 | Wrap last30days + Horizon as Doc[] ingestion sources | done |
 | 0088 | Gap analysis: kk-daily-ai-voice vs ideal end-to-end daily pipeline | done |

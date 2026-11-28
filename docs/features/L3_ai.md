@@ -147,10 +147,10 @@ Feature: Daily AI News editorial and delivery uplift
 | 0390 | Redesign Daily AI Voice Board around generation and publishing evidence | done |
 | 0396 | Deliver traceable public corrections in the next eligible episode | done |
 | 0394 | Preserve RSS ingestion metadata and render traceable source citations | done |
-| 0433 | News curation may lead a CN episode with a trade-control mainline the CN platforms block | blocked |
+| 0433 | News curation may lead a CN episode with a trade-control mainline the CN platforms block | done |
 | 0435 | kk news status reports bundle null for a news run whose bundle sits at the run root | done |
 | 0385 | Refine daily audience, spoken script and canonical episode title | done |
-| 0438 | Calibrate the CN-lead gate against held-out lead families (recall 22/30, product false positives 12%) | todo |
+| 0438 | Calibrate the CN-lead gate against held-out lead families (recall 22/30, product false positives 12%) | done |
 | 0384 | Reconcile and protect daily editorial judgments | done |
 | 0410 | Weibo article, X, Threads and LinkedIn publish rails still cannot confirm a daily post | done |
 | 0389 | Replay the editorial-to-publish flow and synchronize documentation | done |
@@ -164,7 +164,7 @@ Feature: Daily AI News editorial and delivery uplift
 | 0393 | Verify and repair series-scoped selection continuity | done |
 | 0391 | Bind Daily AI Voice Board to current news run and publish evidence | done |
 | 0387 | Compose news covers for the two centered crops | done |
-| 0437 | LinkedIn post rail cannot open the composer from a signed-in profile | todo |
+| 0437 | LinkedIn post rail cannot open the composer from a signed-in profile | done |
 | 0395 | Bind WeChat Channels cards to the confirmed Official Account article | done |
 | 0392 | Calibrate daily topic filters and report candidate losses | done |
 | 0407 | shipinhao audio publish cannot read its works row, so every submission is unknown | done |

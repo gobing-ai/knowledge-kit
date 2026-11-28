@@ -92,6 +92,8 @@ Scenario: R6 — An account-level provider refusal stops and keeps finished sect
 | WBS | Task | Status |
 | --- | ---- | ------ |
 | 0237 | Synthesize voice2 episode sections and join them for the duration check | done |
+| 0416 | Harden voxcpm-tts: worker reuse across sections, MPS bfloat16 dtype, fail-fast CPU guard, and stderr diagnostics | done |
+| 0417 | Harden voice fallback chain: Voicebox MPS check, bounded gemini-tts timeout/402 fail-fast, and workflow fallback order | done |
 <!-- END AUTO-GENERATED -->
 
 ## Notes

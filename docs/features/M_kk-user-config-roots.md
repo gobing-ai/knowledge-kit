@@ -2,11 +2,11 @@
 schema_version: 1
 id: "M"
 name: "kk-user-config-roots"
-status: backlog
+status: verifying
 priority: P2
 tags: []
 created_at: "2026-09-10T06:31:32.124Z"
-updated_at: "2026-09-10T06:41:43.670Z"
+updated_at: "2026-11-28T08:29:37.330Z"
 ---
 
 # M: kk-user-config-roots
@@ -89,3 +89,7 @@ Feature: kk-user-config-roots
 Decision 2026-09-10 (Robin + Robb): rejected skill-dir SSOT move + superskill seeding after superskill source review (install.ts copyDirectory is recursive but no data-dir concept; ADR-012 R1 forbids kind-collection plugins depending on plugins/kk). Predefined presets resolve in place from the installed kk package; user root starts empty; fine-tune = copy one preset file into the user root. Registry `~/.kk/plugins` was empty on all machines — zero migration cost.
 
 ## History
+
+- 2026-11-28T08:24:57.485Z backlog → active (system)
+- 2026-11-28T08:29:37.330Z active → verifying (system)
+

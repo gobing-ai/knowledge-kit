@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G4"
 name: "kk-solo-podcast"
-status: backlog
+status: verifying
 priority: P2
 tags: []
 created_at: "2026-10-07T04:52:25.762Z"
-updated_at: "2026-10-07T04:53:47.670Z"
+updated_at: "2026-11-28T08:38:53.955Z"
 ---
 
 # G4: kk-solo-podcast
@@ -43,3 +43,7 @@ _No linked tasks._
 Historical features (IDs kept): F5.
 
 ## History
+
+- 2026-11-28T07:33:43.761Z backlog → active (system)
+- 2026-11-28T08:38:53.955Z active → verifying (system)
+
