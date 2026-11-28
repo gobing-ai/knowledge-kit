@@ -2,11 +2,11 @@
 schema_version: 1
 id: "I"
 name: "LLM wiki"
-status: verifying
+status: active
 priority: P2
 tags: []
 created_at: "2026-07-23T17:53:19.625Z"
-updated_at: "2026-11-28T08:34:10.230Z"
+updated_at: "2026-11-28T22:19:28.298Z"
 ---
 
 # I: LLM wiki
@@ -49,4 +49,5 @@ _No linked tasks._
 
 - 2026-11-28T08:29:38.605Z backlog → active (system)
 - 2026-11-28T08:34:10.230Z active → verifying (system)
+- 2026-11-28T22:19:28.298Z verifying → active (system)
 
