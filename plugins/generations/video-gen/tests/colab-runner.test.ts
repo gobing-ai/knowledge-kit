@@ -424,17 +424,29 @@ describe('budget claim (R2)', () => {
 
     it('drives the real kk lock client: acquire/release over argv, with refusals for failures', async () => {
         const calls: string[][] = [];
-        const reply = (stdout: string, code = 0) => async (argv: string[]) => {
-            calls.push(argv);
-            return { code, stdout: code === 0 ? stdout : '', stderr: code === 0 ? '' : 'kk: boom' };
-        };
+        const reply =
+            (stdout: string, code = 0) =>
+            async (argv: string[]) => {
+                calls.push(argv);
+                return { code, stdout: code === 0 ? stdout : '', stderr: code === 0 ? '' : 'kk: boom' };
+            };
 
-        const granted = createKkBudgetLock({ runProcess: reply('{"acquired":true}\n'), dbPath: '/w/kk.db', kkBin: 'kk' });
+        const granted = createKkBudgetLock({
+            runProcess: reply('{"acquired":true}\n'),
+            dbPath: '/w/kk.db',
+            kkBin: 'kk',
+        });
         expect(await granted.acquire({ name: BUDGET_LOCK_NAME, owner: 'run-1', ttlMs: 60_000 })).toEqual({
             acquired: true,
         });
         expect(calls.at(-1)).toEqual(
-            buildLockAcquireArgv({ kkBin: 'kk', dbPath: '/w/kk.db', name: BUDGET_LOCK_NAME, owner: 'run-1', ttlMs: 60_000 }),
+            buildLockAcquireArgv({
+                kkBin: 'kk',
+                dbPath: '/w/kk.db',
+                name: BUDGET_LOCK_NAME,
+                owner: 'run-1',
+                ttlMs: 60_000,
+            }),
         );
 
         // A busy claim is a normal answer, not an error: the holder comes back for the refusal message.
@@ -471,4 +483,3 @@ describe('budget claim (R2)', () => {
         );
     });
 });
-
