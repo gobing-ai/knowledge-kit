@@ -21,10 +21,13 @@
 import { afterAll, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { classifyTargetSet, cutoverCheck, type LedgerRun, ledgerHeading, parseLedger } from '../src/ledger';
 import { main } from '../src/main';
 import { captureOutput } from './capture';
+
+/** Repo root: repeatable evidence is anchored here, never at the workspace cwd. */
+const REPO = resolve(import.meta.dir, '../../..');
 
 const tempDirs: string[] = [];
 function tempDir(): string {
@@ -296,7 +299,9 @@ describe('kk ledger cutover-check command (11)', () => {
     });
 
     it('leaves a repeatable artifact under .works/test-artifacts/0212', () => {
-        const artifactDir = join(process.cwd(), '.works/test-artifacts/0212');
+        // Repo-root anchor: the test tier runs with cwd = apps/cli, so a cwd-relative write here
+        // created `apps/cli/.works/` and got committed by accident (2026-11-28).
+        const artifactDir = join(REPO, '.works/test-artifacts/0212');
         mkdirSync(artifactDir, { recursive: true });
         writeFileSync(
             join(artifactDir, 'cutover-fixtures.md'),
