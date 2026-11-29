@@ -1,4 +1,4 @@
-import { dirname, extname, join } from 'node:path';
+import { basename, dirname, extname, join } from 'node:path';
 import { type RenderProvenance, RenderProvenanceSchema } from '@gobing-ai/kk-core';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import {
@@ -34,6 +34,8 @@ export interface ColabJob {
     script: string;
     /** Local media, ordered as stills for Wan or portrait then audio for a presenter. */
     inputPaths: string[];
+    /** Files the worker imports or reads beside itself, staged into `COLAB_SUPPORT_DIR` by basename. */
+    supportPaths?: string[];
     /** Local output file names. */
     outputNames: string[];
     /** Remote directory the worker writes into. */
@@ -90,6 +92,8 @@ export const DEFAULT_COLAB_CACHE_DIR = '/content/drive/MyDrive/kk-video-cache';
 export const LOCAL_KILL_GRACE_MS = 60_000;
 /** Marker the worker prints on its last line with its JSON result. */
 export const WORKER_RESULT_MARKER = 'KK_COLAB_RESULT ';
+/** `colab exec --file` ships only the worker source; its siblings are staged here (the worker's default). */
+export const COLAB_SUPPORT_DIR = '/content/kk-support';
 /** Cap for `colab new`: a live A100 allocation took 2m45s, so the 120s per-stage cap is too short. */
 export const COLAB_ALLOCATE_TIMEOUT_MS = 600_000;
 const STAGE_TIMEOUT_MS = 120_000;
@@ -314,6 +318,9 @@ async function runClaimedJob(
         }
         for (const [index, path] of job.inputPaths.entries()) {
             await stage([cli, 'upload', path, `/content/kk-input-${index}${extname(path)}`, '--session', session]);
+        }
+        for (const path of job.supportPaths ?? []) {
+            await stage([cli, 'upload', path, `${COLAB_SUPPORT_DIR}/${basename(path)}`, '--session', session]);
         }
         const result = await deps.runProcess(buildColabArgv(job, session, cacheDir), {
             timeoutMs: remaining(),

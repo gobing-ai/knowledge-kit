@@ -66,9 +66,31 @@ def load_graph(path: Path) -> dict:
         raise SystemExit(f"colab_comfyui_h3: api graph {path} is not valid JSON: {error}") from error
 
 
+def support_dir() -> Path:
+    """Where the sibling modules, graph and manifest live.
+
+    `colab exec --file` runs this source inside the VM's kernel, so its siblings are not next to it:
+    the runner stages them into `KK_COLAB_SUPPORT_DIR` (default /content/kk-support). A local run, or
+    a test, falls back to this file's own directory.
+    """
+    staged = Path(os.environ.get("KK_COLAB_SUPPORT_DIR", "/content/kk-support"))
+    return staged if staged.is_dir() else Path(globals()["__file__"]).resolve().parent
+
+
+def stage_first_frame(first_frame: Path, comfy_root: Path) -> str:
+    """Copy the uploaded frame into ComfyUI's input/ folder, the only place LoadImage resolves names."""
+    target_dir = comfy_root / "input"
+    target_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(first_frame, target_dir / first_frame.name)
+    return first_frame.name
+
+
 def restore_weights(api_graph: dict, cache_dir: Path) -> dict:
     """Restore the pinned set through the verified cache; a missing cache is an operator step."""
-    manifest = Path(__file__).resolve().parent / api_graph["models"]["manifest"]
+    support = support_dir()
+    if str(support) not in sys.path:
+        sys.path.insert(0, str(support))
+    manifest = support / api_graph["models"]["manifest"]
     from comfyui_model_cache import CacheError, load_manifest, restore
     from drive_client import DriveTransportError, drive_transport
 
@@ -239,7 +261,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--first-frame", required=True)
     parser.add_argument("--out-dir", required=True)
     parser.add_argument("--frames", type=int, default=None)
-    parser.add_argument("--api-graph", default=str(Path(__file__).resolve().parent / "comfyui-h3-i2v-api.json"))
+    parser.add_argument("--api-graph", default=str(support_dir() / "comfyui-h3-i2v-api.json"))
     parser.add_argument("--deadline-sec", type=int, default=DEFAULT_DEADLINE_SEC)
     args = parser.parse_args(list(argv) if argv is not None else None)
 
@@ -264,10 +286,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         info = http_json(f"{COMFYUI_URL}/object_info", timeout=30)
         assert_nodes(info, graph["comfyui"]["requiredNodes"])
-        # The uploaded frame already lives in ComfyUI's input dir (the runner uploads it there).
+        frame_name = stage_first_frame(first_frame, Path(os.environ.get("KK_COMFYUI_ROOT", "/content/ComfyUI")))
         submitted = http_json(
             f"{COMFYUI_URL}/prompt",
-            {"prompt": build_prompt(graph, first_frame.name, frames, graph["outputs"]["nodeId"]), "client_id": "kk-video"},
+            {"prompt": build_prompt(graph, frame_name, frames, graph["outputs"]["nodeId"]), "client_id": "kk-video"},
         )
         prompt_id = submitted.get("prompt_id")
         if not isinstance(prompt_id, str) or prompt_id == "":
@@ -295,4 +317,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # The runner's argv contract is KK_COLAB_ARGS; inside the Colab kernel sys.argv is the kernel's own.
+    remote_args = os.environ.get("KK_COLAB_ARGS")
+    sys.exit(main(json.loads(remote_args) if remote_args is not None else None))

@@ -1,3 +1,4 @@
+import { dirname, join } from 'node:path';
 import type { RenderProvenance, VideoRenderProvider, VideoVisualMode } from '@gobing-ai/kk-core';
 import type { ColabGpu } from './ccu-ledger';
 import type { ColabJob, ColabJobResult } from './colab-runner';
@@ -128,6 +129,13 @@ export function createWan21Provider(options: Wan21ProviderOptions): VisualProvid
 export const H3_DEFAULT_GPU: ColabGpu = 'A100';
 export const H3_REFUSED_GPUS: readonly ColabGpu[] = ['T4'];
 export const H3_DEFAULT_TIMEOUT_MS = 1_800_000;
+/** Siblings `colab_comfyui_h3.py` imports or reads on the VM (it restores weights through 0458's cache). */
+export const H3_SUPPORT_FILES = [
+    'drive_client.py',
+    'comfyui_model_cache.py',
+    'comfyui-h3-i2v-api.json',
+    'comfyui-h3-models.json',
+] as const;
 
 export function createComfyuiH3Provider(options: Wan21ProviderOptions): VisualProvider {
     const gpu = options.gpu ?? H3_DEFAULT_GPU;
@@ -148,6 +156,7 @@ export function createComfyuiH3Provider(options: Wan21ProviderOptions): VisualPr
                 gpu,
                 script: options.script,
                 inputPaths: ctx.images,
+                supportPaths: H3_SUPPORT_FILES.map((name) => join(dirname(options.script), name)),
                 outputNames,
                 remoteDir: options.remoteDir,
                 runDate: options.runDate,

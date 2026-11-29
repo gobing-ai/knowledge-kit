@@ -162,6 +162,36 @@ class H3WorkerTest(unittest.TestCase):
                 if value is not None:
                     os.environ[key] = value
 
+    def test_the_runner_args_arrive_through_KK_COLAB_ARGS_not_the_kernel_argv(self) -> None:
+        # `colab exec` runs the file inside a kernel whose argv is the kernel's own; the runner's
+        # contract is the KK_COLAB_ARGS env, exactly as the Wan and presenter workers read it.
+        env = {**os.environ, "KK_COLAB_ARGS": json.dumps(["--first-frame", str(self.root / "gone.png"), "--out-dir", str(self.root)])}
+        result = subprocess.run(
+            [sys.executable, str(Path(worker.__file__)), "--kernel-junk"], env=env, capture_output=True, text=True, check=False
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("missing or empty", result.stderr)
+
+    def test_support_files_come_from_the_staged_dir_on_the_vm(self) -> None:
+        saved = os.environ.pop("KK_COLAB_SUPPORT_DIR", None)
+        try:
+            os.environ["KK_COLAB_SUPPORT_DIR"] = str(self.root / "absent")
+            self.assertEqual(worker.support_dir(), API_GRAPH.parent, "a local run reads its own siblings")
+            os.environ["KK_COLAB_SUPPORT_DIR"] = str(self.root)
+            self.assertEqual(worker.support_dir(), self.root, "the VM reads what the runner staged")
+        finally:
+            os.environ.pop("KK_COLAB_SUPPORT_DIR", None)
+            if saved is not None:
+                os.environ["KK_COLAB_SUPPORT_DIR"] = saved
+
+    def test_the_first_frame_is_staged_where_LoadImage_reads(self) -> None:
+        frame = self.root / "kk-input-0.png"
+        frame.write_bytes(b"PNG")
+        checkout = self.root / "ComfyUI"
+        name = worker.stage_first_frame(frame, checkout)
+        self.assertEqual(name, "kk-input-0.png")
+        self.assertEqual((checkout / "input" / name).read_bytes(), b"PNG")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

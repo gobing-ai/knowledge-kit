@@ -295,10 +295,83 @@ audio and captions. Content metadata records `renderProvider`, `captionsPath` an
 the weights came from the verified cache. `python/tests/test_colab_comfyui_h3.py` covers the graph pin,
 the node preflight, the submitted prompt, artifact selection, provenance and the CLI refusals.
 
-The live cold/warm rehearsal on the intended China runtime remains a deployment step. The VM needs a
-ComfyUI checkout at the pinned commit (`git clone https://github.com/Comfy-Org/ComfyUI /content/ComfyUI &&
-git -C /content/ComfyUI checkout 5f0d863a`, plus its `requirements.txt`); then populate the cache with
-0458 and run the standalone workflow twice — cold, then on a fresh VM from the warm cache.
+`colab exec --file` ships only the worker source, so the runner stages its four siblings
+(`drive_client.py`, `comfyui_model_cache.py`, the graph and the model manifest) into
+`/content/kk-support/` (`KK_COLAB_SUPPORT_DIR`) first. The worker reads its argv from `KK_COLAB_ARGS`
+and copies the first frame into `$KK_COMFYUI_ROOT/input/`, the only place `LoadImage` resolves names.
+The live rehearsal is deferred to a deployment step; see §5c.
+
+## 5c. Live cold/warm rehearsal (deferred from 0459 to 0463)
+
+The fixtures prove the graph, the worker contract and the provenance. Only a live run proves that H3
+renders on the intended China setup. **The rehearsal cannot run yet.** The runner allocates a fresh
+VM for every attempt, so nothing can be prepared on it in advance, and two pieces never reach it:
+
+| Gap | Why a fresh VM fails | Fix (task 0463) |
+| --- | --- | --- |
+| Drive credential | `drive_client.py` reads `~/.config/kk/drive-token.json` and `KK_DRIVE_CACHE_FOLDER_ID` **on the VM**, but the runner forwards only `KK_COLAB_CACHE_DIR` and uploads no secret | Runner uploads `KK_DRIVE_TOKEN_FILE` to the VM's `~/.config/kk/drive-token.json` (mode 600; it is the operator's own VM, destroyed at `stop`) and forwards `KK_DRIVE_CACHE_FOLDER_ID` |
+| ComfyUI checkout | The worker refuses when `$KK_COMFYUI_ROOT/main.py` is missing | Worker clones `Comfy-Org/ComfyUI`, checks out the pin and runs `pip install -r requirements.txt` when the checkout is absent. That is source and Python packages only; weights still come only from the verified cache |
+
+Once those land, the operator supplies five things:
+
+1. **Colab CLI login.** Run `colab usage`. The first run goes through the CLI's OAuth browser flow,
+   and the output shows the compute-unit balance. Use `colab pay` to top it up.
+2. **CCU authorization.** The H3 job runs on an A100 (≈ 7 CCU/h, §5) under a 1800 s deadline, so each
+   run costs at most ≈ 3.5 CCU and the cold + warm pair ≈ 7 CCU. The pair stays well inside the
+   default `maxMonthlyCcu: 180`, and the runner refuses before allocating if the 30-day total would
+   pass the cap.
+3. **Drive credential (`drive.file`).**
+   - Create a Desktop OAuth client in a Google Cloud project with the Drive API enabled.
+   - Create an empty Drive folder for the cache. Its ID, the last segment of the folder's URL,
+     becomes `KK_DRIVE_CACHE_FOLDER_ID`.
+   - Mint the token and save it:
+
+     ```bash
+     gcloud auth application-default login --client-id-file=client_secret.json \
+       --scopes=https://www.googleapis.com/auth/drive.file,https://www.googleapis.com/auth/cloud-platform
+     install -m 600 /dev/null ~/.config/kk/drive-token.json
+     printf '{"access_token":"%s"}' "$(gcloud auth application-default print-access-token)" > ~/.config/kk/drive-token.json
+     ```
+
+   - `drive.file` only sees objects created by the **same OAuth client**, so populate and restore must
+     use one client.
+   - The access token lasts about an hour and `drive_client.py` does not refresh it. Mint it right
+     before each run.
+4. **Pinned weights, local, for the cold populate.** `populate` never downloads from upstream, so
+   fetch the four manifest paths at the pinned revision, then upload them to the cache. Populate talks
+   to the Drive API directly, so it can run on the operator machine:
+
+   ```bash
+   hf download Comfy-Org/MiniMax-H3 \
+     diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors \
+     text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors \
+     vae/minimax_h3_video_vae_int8_convrot.safetensors vae/minimax_h3_audio_vae_fp32.safetensors \
+     --revision 4b53a35191437de05370da548e59aeabe2a5a09a --local-dir ~/kk-h3-models
+   KK_DRIVE_CACHE_FOLDER_ID=<folder-id> uv run --project . --offline --no-dev python python/comfyui_model_cache.py \
+     populate --manifest python/comfyui-h3-models.json --dest ~/kk-h3-models --receipt populate.json
+   ```
+
+5. **The China runtime, named.** Task 0459 asks for evidence on "the intended China setup". Record
+   which host runs `kk`, its network egress (direct or proxy) to Colab, Drive and GitHub, and the
+   date. Rehearse on that host, not on a convenience machine.
+
+**Procedure.** Write a brief whose runtime file sets
+`provider: comfyui-minimax-h3, colab: { gpu: A100 }`, then run the standalone workflow (§1a) twice:
+
+- **Cold** — the first run right after `populate`.
+- **Warm** — a second run on a new VM. No populate; the cache is already verified.
+
+Each run allocates its own VM, so the warm run proves that a fresh runtime renders from the cache alone.
+
+**Evidence to keep** (per run, in task 0463's `## Testing`):
+- `verification.json` from `video-verify`.
+- `content.json` → `metadata.renderProvenance`:
+  - `comfyuiRuntimeCommit` equals `comfyuiCommit`;
+  - `modelCache.verified: true`;
+  - `cache: "drive"`.
+- The `colab-ccu-ledger.jsonl` lines.
+- The populate receipt (cold only).
+- An `ffprobe` of the MP4.
 
 ## 6. Output Content
 

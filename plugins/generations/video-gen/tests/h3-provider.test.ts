@@ -199,6 +199,18 @@ describe('H3 end-to-end through main() (R1/R2)', () => {
         expect(content.metadata.durationSec).toBe(52.5);
         expect(h.compositions).toEqual(['EditorialReel']);
         // The remote artifact fetched is the H3 clip, never a presenter.
+        // The worker's siblings travel with it: `colab exec --file` ships only the worker source.
+        const staged = colabCalls(h.calls)
+            .filter((call) => call[1] === 'upload')
+            .map((call) => call[3]);
+        expect(staged).toEqual(
+            expect.arrayContaining([
+                '/content/kk-support/drive_client.py',
+                '/content/kk-support/comfyui_model_cache.py',
+                '/content/kk-support/comfyui-h3-i2v-api.json',
+                '/content/kk-support/comfyui-h3-models.json',
+            ]),
+        );
         const download = colabCalls(h.calls).find((call) => call[1] === 'download');
         expect(download?.join(' ')).toContain('/content/kk-video/clip-0.mp4');
         expect(download?.join(' ')).not.toContain('presenter.mp4');

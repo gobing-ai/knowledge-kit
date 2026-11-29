@@ -204,6 +204,19 @@ describe('runColabJob', () => {
         expect(stop?.[1]).toBe('stop');
     });
 
+    it('stages support files beside the worker before executing it', async () => {
+        const harness = scratch();
+        const support = ['/p/python/drive_client.py', '/p/python/comfyui-h3-models.json'];
+        const result = await runColabJob(job({ supportPaths: support }), deps(harness));
+        expect(result.ok).toBe(true);
+        const programs = harness.calls.map((call) => call.argv);
+        const uploads = programs.filter((argv) => argv[1] === 'upload').map((argv) => argv.slice(2, 4));
+        expect(uploads).toContainEqual([support[0], '/content/kk-support/drive_client.py']);
+        expect(uploads).toContainEqual([support[1], '/content/kk-support/comfyui-h3-models.json']);
+        const execIndex = programs.findIndex((argv) => argv[1] === 'exec');
+        expect(programs.findLastIndex((argv) => argv[1] === 'upload')).toBeLessThan(execIndex);
+    });
+
     it('stops the session after a failed run and reports the cause', async () => {
         const harness = scratch();
         const runProcess: RunProcess = async (argv, options) => {
