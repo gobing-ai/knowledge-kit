@@ -4,7 +4,7 @@ name: Add the opt-in ComfyUI MiniMax H3 editorial provider
 status: wip
 template: feature-impl
 created_at: 2026-11-28T06:50:25.387Z
-updated_at: "2026-11-28T17:29:12.863Z"
+updated_at: "2026-11-28T23:39:12.998Z"
 feature_id: D91
 priority: P2
 estimate_hours: 5
@@ -25,7 +25,7 @@ The provider protocol already returns a clips layer, but the current Colab downl
 
 ### Requirements
 
-- [ ] R1. Register an explicit H3 editorial provider and execute a pinned first-frame ComfyUI API graph through the shared budgeted Colab runner.
+- [x] R1. Register an explicit H3 editorial provider and execute a pinned first-frame ComfyUI API graph through the shared budgeted Colab runner.
 - [ ] R2. Preserve original narration and publish typed provider and cache provenance. Produce cold and fresh-runtime warm acceptance evidence for the intended China setup.
 
 ### Acceptance Criteria
@@ -97,11 +97,29 @@ deployment rehearsal.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PARTIAL (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | Provider `plugins/generations/video-gen/src/visual-provider.ts:132` routes through the budgeted runner; graph pinned to Comfy-Org/ComfyUI@5f0d863a (`plugins/generations/video-gen/python/comfyui-h3-i2v-api.json:5`; upstream https://github.com/Comfy-Org/ComfyUI/blob/5f0d863aa0c52425ff27d48747bc45f9ab83c454/comfy_extras/nodes_minimax_h3.py and its `blueprints/Image to Video (MiniMax H3).json`); prompt mirrors the blueprint `plugins/generations/video-gen/python/colab_comfyui_h3.py:127`; tests `plugins/generations/video-gen/python/tests/test_colab_comfyui_h3.py:37`, `plugins/generations/video-gen/python/tests/test_colab_comfyui_h3.py:57`, `plugins/generations/video-gen/tests/h3-provider.test.ts:117` |
+| R2 | PARTIAL | Narration kept and typed provenance published: schema `packages/kk-core/src/schemas.ts:110`, parse `plugins/generations/video-gen/src/colab-runner.ts:177`, emit `plugins/generations/video-gen/src/index.ts:76`, runtime commit `plugins/generations/video-gen/python/colab_comfyui_h3.py:90`; tests `plugins/generations/video-gen/tests/h3-provider.test.ts:173`, `plugins/generations/video-gen/tests/colab-runner.test.ts:126`, `plugins/generations/video-gen/python/tests/test_colab_comfyui_h3.py:142`. Missing: live cold + fresh-runtime warm rehearsal on the China runtime (needs Drive token, colab auth, A100 CCU authorization) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 — MiniMax H3 provides optional editorial motion in the China deployment | PARTIAL | test | Regression fixtures `plugins/generations/video-gen/tests/h3-provider.test.ts:173`, `plugins/generations/video-gen/tests/h3-provider.test.ts:207`, `plugins/generations/video-gen/tests/h3-provider.test.ts:228` verify routing, narration and fallback; the live cold/warm China MP4 rehearsal is not yet run |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PARTIAL)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PARTIAL) |
 
 ### References
 
