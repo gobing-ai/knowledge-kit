@@ -2,11 +2,11 @@
 schema_version: 1
 id: "F"
 name: "kk plugin collection"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-08-12T01:52:51.276Z"
-updated_at: "2026-11-28T08:42:53.103Z"
+updated_at: "2026-11-29T00:22:32.785Z"
 ---
 
 # F: kk plugin collection
@@ -53,4 +53,5 @@ Feature: kk plugin collection
 - 2026-08-12T01:59:16.769Z moved K → F (system)
 - 2026-11-28T08:38:54.632Z backlog → active (system)
 - 2026-11-28T08:42:53.103Z active → verifying (system)
+- 2026-11-29T00:22:32.785Z verifying → done (system)
 

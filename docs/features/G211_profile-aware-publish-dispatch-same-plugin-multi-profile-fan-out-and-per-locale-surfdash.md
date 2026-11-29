@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G211"
 name: "Profile-aware publish dispatch: same-plugin multi-profile fan-out and per-locale surfdash"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-10-17T07:34:19.974Z"
-updated_at: "2026-11-28T20:50:45.958Z"
+updated_at: "2026-11-29T00:22:40.452Z"
 ---
 
 # G211: Profile-aware publish dispatch: same-plugin multi-profile fan-out and per-locale surfdash
@@ -87,4 +87,5 @@ Feature: Profile-aware publish dispatch: same-plugin multi-profile fan-out and p
 
 - 2026-11-28T20:27:01.303Z backlog → active (system)
 - 2026-11-28T20:50:45.958Z active → verifying (system)
+- 2026-11-29T00:22:40.452Z verifying → done (system)
 

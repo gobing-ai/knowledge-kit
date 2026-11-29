@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G1"
 name: "kk-daily-ai-voice"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-10-07T04:52:24.450Z"
-updated_at: "2026-10-23T01:27:22.684Z"
+updated_at: "2026-11-29T00:22:36.789Z"
 ---
 
 # G1: kk-daily-ai-voice
@@ -49,4 +49,5 @@ Historical features shipped before G existed keep their IDs (cited by ADRs, desi
 
 - 2026-10-13T21:51:14.473Z backlog → active (system)
 - 2026-10-13T22:11:20.914Z active → verifying (system)
+- 2026-11-29T00:22:36.789Z verifying → done (system)
 

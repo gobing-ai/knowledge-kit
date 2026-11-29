@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G33"
 name: "kk-collect decision-maker effectiveness: score scale, outcome pruning, laya restore, ledgered safety and podcast decisions, in-process hub"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-10-20T05:31:07.912Z"
-updated_at: "2026-11-28T08:24:56.653Z"
+updated_at: "2026-11-29T00:21:55.461Z"
 ---
 
 # G33: kk-collect decision-maker effectiveness: score scale, outcome pruning, laya restore, ledgered safety and podcast decisions, in-process hub
@@ -82,4 +82,5 @@ Scenario: AC7 — batch labelling runs in-process with identical results (req: R
 
 - 2026-11-28T07:35:16.855Z backlog → active (system)
 - 2026-11-28T08:24:56.653Z active → verifying (system)
+- 2026-11-29T00:21:55.461Z verifying → done (system)
 

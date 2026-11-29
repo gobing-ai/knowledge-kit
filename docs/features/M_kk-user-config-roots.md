@@ -2,11 +2,11 @@
 schema_version: 1
 id: "M"
 name: "kk-user-config-roots"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-09-10T06:31:32.124Z"
-updated_at: "2026-11-28T08:29:37.330Z"
+updated_at: "2026-11-29T00:22:15.879Z"
 ---
 
 # M: kk-user-config-roots
@@ -92,4 +92,5 @@ Decision 2026-09-10 (Robin + Robb): rejected skill-dir SSOT move + superskill se
 
 - 2026-11-28T08:24:57.485Z backlog → active (system)
 - 2026-11-28T08:29:37.330Z active → verifying (system)
+- 2026-11-29T00:22:15.879Z verifying → done (system)
 
