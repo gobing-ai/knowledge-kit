@@ -17,6 +17,8 @@ export interface SynthesizeResult {
     slug: string;
     guard: GuardDecision;
     created: boolean;
+    /** Heading text the material landed under (without `#`s); empty for a created page. */
+    section: string;
     text: string;
 }
 
@@ -39,6 +41,8 @@ export interface SynthesizeInput {
     material: string;
     /** Page class for a page this call creates; defaults to `concept`. */
     type?: PageType;
+    /** Target heading text (without `#`s); ignored on a guarded page. */
+    section?: string;
     date: string;
 }
 
@@ -93,14 +97,19 @@ export function synthesizePage(index: VaultIndex, input: SynthesizeInput): Synth
             },
             body: `${linkedText}\n`,
         });
-        return { path, slug, guard: 'clean', created: true, text };
+        return { path, slug, guard: 'clean', created: true, section: '', text };
     }
-    const written = applyWrite(existing, linkedText, { mode: 'append', date: input.date });
+    const written = applyWrite(existing, linkedText, {
+        mode: 'append',
+        date: input.date,
+        section: input.section,
+    });
     return {
         path: existing.path,
         slug: existing.slug,
         guard: written.guard,
         created: false,
+        section: written.section,
         text: renderPage({
             ...existing,
             frontmatter: { ...existing.frontmatter, updated_at: input.date },

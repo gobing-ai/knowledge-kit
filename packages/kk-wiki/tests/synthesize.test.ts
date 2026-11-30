@@ -124,4 +124,42 @@ describe('synthesizePage', () => {
         });
         expect(result.text).toContain('[[karakeep|Karakeep]]');
     });
+
+    it('places appended material under the requested section and reports it', async () => {
+        const dir = vault({ 'a.md': page('Alpha', 'intro\n\n## Mechanism\n\nkept\n\n## Later\n\ntail') });
+        const index = await buildVaultIndex(dir);
+        const result = synthesizePage(index, {
+            target: 'Alpha',
+            material: 'more',
+            section: 'Mechanism',
+            date: '2026-11-10',
+        });
+        expect(result.created).toBe(false);
+        expect(result.section).toBe('Mechanism');
+        expect(result.text.indexOf('more')).toBeGreaterThan(result.text.indexOf('## Mechanism'));
+        expect(result.text.indexOf('more')).toBeLessThan(result.text.indexOf('## Later'));
+        expect(result.text).not.toContain('## AI Updates');
+    });
+
+    it('reports the dated AI Updates section when no section is requested', async () => {
+        const dir = vault({ 'a.md': page('Alpha', 'intro') });
+        const index = await buildVaultIndex(dir);
+        const result = synthesizePage(index, { target: 'Alpha', material: 'more', date: '2026-11-10' });
+        expect(result.section).toBe('AI Updates (2026-11-10)');
+    });
+
+    it('a guarded page reports the dated section even when a section is requested', async () => {
+        const dir = vault({ 'a.md': page('Alpha', 'operator prose', 'user_edited: true\n') });
+        const index = await buildVaultIndex(dir);
+        const result = synthesizePage(index, {
+            target: 'Alpha',
+            material: 'agent note',
+            section: 'Mechanism',
+            date: '2026-11-10',
+        });
+        expect(result.guard).toBe('appended');
+        expect(result.section).toBe('AI Updates (2026-11-10)');
+        expect(result.text).toContain('## AI Updates (2026-11-10)');
+        expect(result.text).not.toContain('## Mechanism');
+    });
 });

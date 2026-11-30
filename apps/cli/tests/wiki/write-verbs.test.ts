@@ -102,6 +102,29 @@ describe('kk wiki synthesize (CLI)', () => {
         expect(result.code).toBe(1);
         expect(result.out).toContain('unsupported key');
     });
+
+    it('places --section material under the matching heading and reports the section', async () => {
+        const dir = vault({ 'a.md': page('Alpha', 'intro\n\n## Mechanism\n\nkept\n\n## Later\n\ntail') });
+        writeFileSync(join(dir, 'text.md'), 'more\n');
+        const result = await run(
+            ['wiki', 'synthesize', 'Alpha', '--from', 'text.md', '--section', 'Mechanism', '--json'],
+            dir,
+        );
+        expect(result.code).toBe(0);
+        expect(JSON.parse(result.out)).toMatchObject({ guard: 'clean', created: false, section: 'Mechanism' });
+        const text = readFileSync(join(dir, 'content', 'a.md'), 'utf8');
+        expect(text.indexOf('more')).toBeGreaterThan(text.indexOf('## Mechanism'));
+        expect(text.indexOf('more')).toBeLessThan(text.indexOf('## Later'));
+    });
+
+    it('reports the dated AI Updates section in the JSON payload without --section', async () => {
+        const dir = vault({ 'a.md': page('Alpha', 'intro') });
+        writeFileSync(join(dir, 'text.md'), 'more\n');
+        const result = await run(['wiki', 'synthesize', 'Alpha', '--from', 'text.md', '--json'], dir);
+        expect(result.code).toBe(0);
+        const payload = JSON.parse(result.out) as { section: string };
+        expect(payload.section.startsWith('AI Updates (')).toBe(true);
+    });
 });
 
 describe('kk wiki summarize (CLI)', () => {

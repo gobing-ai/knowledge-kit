@@ -57,12 +57,13 @@ async function summarizeAction(target: string, options: { from: string; json?: b
 /** `kk wiki synthesize <topic|file> --from <-|path>`: create or extend a page from authored text. */
 async function synthesizeAction(
     target: string,
-    options: { from: string; type?: string; json?: boolean },
+    options: { from: string; type?: string; section?: string; json?: boolean },
 ): Promise<void> {
     const outcome = await runSynthesize({
         target,
         from: options.from,
         type: options.type,
+        section: options.section,
         json: options.json === true,
     });
     printWriteOutcome(outcome, options.json === true);
@@ -159,6 +160,10 @@ export function registerWikiCommand(parent: Command): void {
         )
         .requiredOption('--from <source>', 'Text source: - for stdin, or a file path')
         .option('--type <pageType>', 'Page class for a created page: concept | entity | source | index')
+        .option(
+            '--section <heading>',
+            'Heading text (without #s) to place the material under; ignored on a guarded page',
+        )
         .option('--json', 'Print one JSON document')
         .action(synthesizeAction);
 
