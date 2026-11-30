@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { main } from '../../src/main';
-import { runLink } from '../../src/wiki/link';
+import { printLinkOutcome, runLink, type WikiLinkOutcome } from '../../src/wiki/link';
 import { captureOutput } from '../capture';
 
 /** Feature I1 R12/R22 (task 0356): `kk wiki link` report and `--fix`. */
@@ -62,17 +62,16 @@ describe('kk wiki link (CLI)', () => {
         expect(readFileSync(join(dir, 'content', 'b.md'), 'utf8')).toContain('[[karakeep|Karakeep]]');
     });
 
-    it('sends a guarded page to the dated section instead of rewriting it', async () => {
+    it('refuses a guarded page without writing it', async () => {
         const dir = vault({
             'k.md': page('Karakeep', 'captures bookmarks'),
             'b.md': page('Beta', 'Karakeep stores captures.', 'user_edited: true\n'),
         });
+        const before = readFileSync(join(dir, 'content', 'b.md'), 'utf8');
         const result = await run(['wiki', 'link', '--fix'], dir);
         expect(result.code).toBe(0);
         expect(result.out).toContain('guard: b.md');
-        const text = readFileSync(join(dir, 'content', 'b.md'), 'utf8');
-        expect(text).toContain('## AI Updates (');
-        expect(text.split('## AI Updates')[0]).toContain('Karakeep stores captures.');
+        expect(readFileSync(join(dir, 'content', 'b.md'), 'utf8')).toBe(before);
     });
 
     it('prints one JSON document in both modes', async () => {
@@ -81,6 +80,35 @@ describe('kk wiki link (CLI)', () => {
         expect((JSON.parse(report.out) as { mentions: unknown[] }).mentions).toHaveLength(1);
         const fixed = await run(['wiki', 'link', '--fix', '--json'], dir);
         expect((JSON.parse(fixed.out) as { changed: string[] }).changed).toEqual(['b.md']);
+    });
+
+    it('refuses a guarded page in the JSON payload without writing it', async () => {
+        const dir = vault({
+            'k.md': page('Karakeep', 'captures bookmarks'),
+            'b.md': page('Beta', 'Karakeep stores captures.', 'user_edited: true\n'),
+        });
+        const before = readFileSync(join(dir, 'content', 'b.md'), 'utf8');
+        const report = await run(['wiki', 'link', '--fix', '--json'], dir);
+        expect((JSON.parse(report.out) as { refused: string[] }).refused).toEqual(['b.md']);
+        expect(readFileSync(join(dir, 'content', 'b.md'), 'utf8')).toBe(before);
+    });
+
+    it('prints `no unlinked mentions` for a fix pass with nothing to link', async () => {
+        const dir = vault({ 'k.md': page('Karakeep', 'captures bookmarks') });
+        const result = await run(['wiki', 'link', '--fix'], dir);
+        expect(result.code).toBe(0);
+        expect(result.out).toContain('no unlinked mentions');
+    });
+
+    it('prints a payload error to stderr in text mode', () => {
+        const capture = captureOutput();
+        const outcome: WikiLinkOutcome = { ok: false, code: 1, payload: { error: 'bad config' } };
+        try {
+            printLinkOutcome(outcome, false);
+        } finally {
+            capture.restore();
+        }
+        expect(capture.readErr()).toContain('kk.wiki.link: bad config');
     });
 
     it('reports a config error as exit 1 for direct callers', async () => {

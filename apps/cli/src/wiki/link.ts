@@ -59,7 +59,7 @@ export function printLinkOutcome(outcome: WikiLinkOutcome, json: boolean): void 
     }
     if (payload.fix === true) {
         for (const path of payload.changed ?? []) consoleOutput.write(`linked: ${path}`);
-        for (const path of payload.refused ?? []) consoleOutput.write(`guard: ${path} (appended under AI Updates)`);
+        for (const path of payload.refused ?? []) consoleOutput.write(`guard: ${path} (user_edited, left unchanged)`);
         if ((payload.changed ?? []).length === 0 && (payload.refused ?? []).length === 0) {
             consoleOutput.write('no unlinked mentions');
         }
