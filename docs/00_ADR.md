@@ -3,9 +3,9 @@ name: Architecture Decision Record
 doc: 00_ADR
 owns: WHY — which cross-cutting decision was made, and the one-line reason
 authority: authoritative
-version: 1.48.0
+version: 1.49.0
 created_at: 2026-05-28
-updated_at: 2026-11-24
+updated_at: 2026-11-30
 edit_rules: 99 §6.1
 sync: [T1, T2]
 ---
@@ -1628,6 +1628,46 @@ bot session or lease, and it emits class/nth selectors and no receipt), and exte
 `runBotCollection` plans with interactive steps (that runner is headless and collection-shaped).
 Detail: [kk-bot-record-codegen.md](design/kk-bot-record-codegen.md), `docs/04_DESIGN.md` §1.12.
 
+### Amendment — 2026-11-30 (A24/A25/A26: session refresh, snapshot refs, learned site context)
+
+Adds two visible leaves to the ADR-037 tree — `kk bot refresh <bot> [--headed] [--timeout <ms>]` and
+the browser-free `kk bot context <bot-or-url> [--json]` — one opt-in flag, `kk bot exec
+--browser-context`, and two sub-paths that never load Playwright: `bot-snapshot` and
+`bot-site-context`.
+
+`refresh` re-verifies a saved session in place and, only when it passes, re-captures
+`storage-state.json` and adds `lastRefreshedAt` (plus an observed `expiresAt`) to `bot.json`; a
+refused, expired or rate-blocked session writes nothing and exits 1 with `kk bot login` guidance. A
+bound channel adapter answers with its own `check` probe, so the channel keeps ownership of the
+readiness predicate and its automation cap instead of the harness inferring readiness. `open`
+persists the same facts from a **debounced in-session capture**: a post-`close` capture cannot work
+because Playwright has already closed the context there.
+
+`exec --browser-context` runs the request with the page's own `fetch()` for the cases where
+`localStorage` tokens and the fetch fingerprint decide the answer, with binary payloads crossing the
+JSON boundary as base64; the default `context.request` path is unchanged and stays correct for
+CORS-restricted daemons and unattended bulk requests. The same change adds two library seams and no
+verb: a scoped state reset (`clearScopedBrowserState` over `Storage.clearDataForOrigin` /
+`Network.deleteCookies` — the profile-wide cookie/cache clear is never sent) and a fail-fast page
+guard for a hung renderer or a modal dialog.
+
+`bot-snapshot` is the extraction/ref seam: a bounded accessibility snapshot with stable numeric refs
+keyed by `(frameId, backendNodeId, documentId)`, retired when a frame's document moves on, plus
+`resolveSnapshotRef` returning page coordinates — the only way a click reaches an element inside a
+cross-origin (OOPIF) iframe. It ships as a sub-path, not a `kk bot snapshot` verb, so `kk bot plan`
+stays the single composable execution surface (`extract.format: 'snapshot'` and mutually exclusive
+`selector`/`ref` targets). `browser.ts` imports neither new sub-path; the dependency is one-way, as
+with `bot-collection`.
+
+`bot-site-context` reads per-domain learned context as declarative data — one manifest plus
+path-contained `notes/*.md`, exact-host or `*.domain` matching — and `kk bot context` never launches
+a browser to answer. Root placement is ADR-042's (see its 2026-11-30 amendment).
+
+Rejected: a background browser daemon or warm pool (2026-11-09 stands), deriving readiness from
+`bot.json` alone, post-`close` state capture, a whole-profile cookie reset, executing per-domain site
+tools as code, and re-deriving an adapter's readiness predicate in the harness.
+Detail: `docs/04_DESIGN.md` §1.12/§1.13.
+
 ---
 
 ## ADR-039: Smart SEO uses native KK audit stages and Spur semantic decisions
@@ -1690,6 +1730,16 @@ Detail: [kk-bot-record-codegen.md](design/kk-bot-record-codegen.md), `docs/04_DE
 **Why.** The two planes were mixed: the compiled default itself put disposable runs inside the config root, ad-hoc spur artifacts accumulated beside workflow runs, and stale config-dir workflow overrides shadowed shipped fixes invisibly. Separating durability contracts makes cleanup safe by construction (`rm -rf <works>` loses nothing but `kk.db`), makes migration a single rsync of `~/.config/kk/`, and makes the config root small enough to audit at a glance.
 
 **Migration note (2026-10-18).** One-time reorganization moved voice profile registries into `voices/`, rotated `*.bak-*` into `backups/`, retired the stale `workflows/` override (archived under `backups/`), and consolidated non-conforming works trees under `.works/_archive/`. `browser-profiles/` does not survive a machine move reliably (Chromium cookie encryption is Keychain-bound) — plan per-channel `kk bot login` on a new host.
+
+### Amendment — 2026-11-30 (learned site context is config data, with a project overlay)
+
+`<home>/.config/kk/site-context/` is a sanctioned config-root entry: per-domain learned context (a
+`site.json` manifest plus `notes/*.md`) is durable operator knowledge, not run output, so it lives on
+the mission-critical plane and must survive any cleanup. A project may overlay it at
+`<cwd>/.kk/site-context/` — the same project-plane convention as `<KNOWLEDGE_KIT_PROJECT_ROOT>/.kk/image-presets`
+(ADR-012 root order) — and the overlay wins per domain. The works root never sources it: `.works/`
+is deletable on sight, so a note that must be learned tomorrow cannot live there.
+Detail: `docs/04_DESIGN.md` §1.12 (`kk bot context`).
 
 ---
 

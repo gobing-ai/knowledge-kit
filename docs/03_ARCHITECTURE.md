@@ -3,9 +3,9 @@ name: Architecture
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants, rationale-in-depth
 authority: derived
-version: 2.47.0
+version: 2.48.0
 created_at: 2026-07-22
-updated_at: 2026-11-24
+updated_at: 2026-11-30
 derived_from: [00_ADR, 01_PRD]
 edit_rules: 99 §6.4
 sync: [T1]
@@ -764,6 +764,7 @@ ADR-037/038 shipped with A22 (tasks 0275–0278; `apps/cli/src/commands/bot.ts`,
 
 **Rendered collection substrate (0346, ADR-038 amendment 2026-11-09).** The same descriptor is now legal on `kind: ingestion` (still requiring its `check` probe), and a bounded runner `runBotCollection(profileName, plan, options?)` ships as the `@gobing-ai/publish-harness/bot-collection` sub-path. Boundary: the harness executes a JSON-serializable ordered plan (`request | navigate | wait | click | scroll | extract`) plus declarative response captures in **one** headless persistent context under **one** lease acquisition and **one** launch; the plugin owns selectors, pagination, politeness and `Doc[]` mapping; fan-in and the CLI are untouched (the plugin child owns the lease for its own collection run, so no parent-side lease coordination exists). `browser.ts` never imports the collection module — the dependency is one-way, so existing browser consumers do not load the runner. Validation, deadline arithmetic, body/artifact caps and cleanup live in the runner; classification is fail-closed (`authentication` for an explicit 401/403 or a final URL whose path carries a login/signin/auth/sso segment, `browser` for other explicit ≥400 statuses and transport/read/timeout faults, `empty` for a declared capture or extract step that yields nothing). Diagnostics name only the safe step/capture id: never a query, fragment, header or cookie value, request data or body. Limits, not certifications: live sites, anti-bot behavior, binary/media payloads and adapter special state are out of scope, and verification is loopback-only.
 
+**Session refresh, snapshot refs and learned site context (2026-11-30; A24–A26).** Two sub-paths join the harness module set beside `browser`/`bot-collection`/`bot-record`/`bot-replay`, and neither loads Playwright: `bot-snapshot` (bounded accessibility capture, ref registry, frame-aware ref resolution) and `bot-site-context` (manifest validation, note containment, host matching). Dependency direction stays one-way — `bot-collection` and `bot-replay` import the snapshot seam, `browser.ts` imports neither, and the CLI reaches both lazily so `kk bot refresh|context --help` and `kk bot context` need no browser binaries. Two invariants are checkable: **a session fact is written only from a live context** (`refresh` and the debounced in-session `open` capture both write while the context is open; the `close` listener fires after Playwright closed it, where `storageState()`/`cookies()` throw), and **a refusal writes nothing** (`refresh`/`open` leave `bot.json` and `storage-state.json` byte-unchanged when the session does not verify, and a legacy metadata-free profile never gains a `bot.json`). Readiness stays channel-owned: a bound adapter answers `refresh` from its own `check` probe (no `--url`), so the harness never re-derives a site's readiness predicate or its automation cap. Scoped state clearing is origin/cookie-scoped at the CDP layer, so no path in the harness can wipe a profile's whole cookie jar.
 
 ### ITC extensibility (G21 — sponsored by ADR-040; tasks 0298–0303 shipped)
 

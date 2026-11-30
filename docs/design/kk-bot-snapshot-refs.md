@@ -1,13 +1,21 @@
 ---
 name: Structured page snapshot, element ref map, and OOPIF iframe support
 kind: design
-status: draft
+status: superseded
 feature_id: A25
 created_at: 2026-11-30
 updated_at: 2026-11-30
 ---
 
 # Structured page snapshot, element ref map, and OOPIF iframe support
+
+> **Superseded (2026-11-30) — do not implement from this file.** This is the pre-implementation draft;
+> the shipped seam is `docs/04_DESIGN.md` §1.12 (the `bot-snapshot` bullet) and §1.13 (snapshot/ref
+> steps), with the decisions in ADR-038's 2026-11-30 amendment. Shapes below that differ from the
+> tree: the identity type is `SnapshotRefIdentity` (`{frameId, backendNodeId, documentId}`, captured
+> nodes extend it as `SnapshotNode`), the signature is `resolveSnapshotRef(page, ref, {registry})`
+> returning page-level centre coordinates, and a same-process iframe is read from its ancestor's CDP
+> session scoped by `frameId` rather than through a per-frame session.
 
 Design for feature **A25**, absorbing proven snapshot/ref-map/OOPIF patterns from `vendors/ego-lite` (`ref-map.ts`, `page-ref-registry.ts`, `browser-runtime.ts`) into `@gobing-ai/publish-harness` without requiring a custom Chromium binary.
 

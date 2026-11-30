@@ -1,13 +1,21 @@
 ---
 name: Per-domain learned site context for kk bot
 kind: design
-status: draft
+status: superseded
 feature_id: A26
 created_at: 2026-11-30
 updated_at: 2026-11-30
 ---
 
 # Per-domain learned site context for kk bot
+
+> **Superseded (2026-11-30) — do not implement from this file.** This is the pre-implementation draft;
+> the shipped manifest and CLI are `docs/04_DESIGN.md` §1.12 (the `kk bot context` bullet) with the
+> root decision in ADR-042's 2026-11-30 amendment. The draft's schema does **not** match the tree: a
+> domain directory holds `site.json` shaped `{schemaVersion: 1, domain, match?: 'exact'|'subdomains',
+> notes?: string[], recipes?: Record<string, string>}` (no `id`/`name`/`domains[]` array), the loader
+> returns `{host, source, dir, manifest, notes}` rather than `{exists, domain, entries}`, and an
+> uncovered host is an empty success (`context: null` under `--json`).
 
 Design for feature **A26**, absorbing the per-domain learning manifest and path-contained note model from `vendors/ego-lite/package/ego-browser/src/learning/` (`check-domain-learning.ts`, `index.ts`, `validate-learning-format.ts`) into `@gobing-ai/publish-harness` without dynamic JS execution.
 
