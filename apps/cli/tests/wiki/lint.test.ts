@@ -78,4 +78,28 @@ describe('kk wiki lint (CLI)', () => {
         const outcome = await runLint({ cwd: dir, env: {} });
         expect(outcome.code).toBe(1);
     });
+
+    it('reports a sources entry matching no raw snapshot as dead-source (R: bug C)', async () => {
+        const dir = vault({
+            'a.md': '---\ntitle: A\ntype: concept\nupdated_at: 2026-11-10\nsources:\n  - nosuchsnapshot\n---\n\nx\n',
+        });
+        mkdirSync(join(dir, 'raw/html'), { recursive: true });
+        writeFileSync(join(dir, 'raw/html/real123.md'), 'x');
+        const result = await run(['wiki', 'lint'], dir);
+        expect(result.code).toBe(1);
+        expect(result.out).toContain('dead-source');
+        expect(result.out).toContain('nosuchsnapshot');
+    });
+
+    it('passes a page whose sources reference an existing snapshot id', async () => {
+        const dir = vault({
+            'index.md': page('Home', 'see [[A]]'),
+            'a.md': '---\ntitle: A\ntype: concept\nupdated_at: 2026-11-10\nsources:\n  - real123\n---\n\n[[Home]]\n',
+        });
+        mkdirSync(join(dir, 'raw/html'), { recursive: true });
+        writeFileSync(join(dir, 'raw/html/real123.md'), 'x');
+        const result = await run(['wiki', 'lint'], dir);
+        expect(result.code).toBe(0);
+        expect(result.out).toContain('vault is clean');
+    });
 });

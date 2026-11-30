@@ -51,6 +51,7 @@ export function synthesizePage(index: VaultIndex, input: SynthesizeInput): Synth
                 type,
                 tags: [],
                 sources: [],
+                merged_from: [],
                 updated_at: input.date,
             },
             body: `${linkedText}\n`,

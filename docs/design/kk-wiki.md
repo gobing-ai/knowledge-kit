@@ -40,11 +40,11 @@ exits `0` on success / `1` on a handled failure / `2` on a usage error.
 | `ingest` | `kk wiki ingest <source\|-> [--type=url\|pdf\|html\|rss] [--out <dir>] [--json]` | Writes `raw/<type>/<id>.md` with frontmatter; unknown extension without `--type` exits 2 naming the type; html/pdf/url go through the markitdown runner and exit 1 naming it when absent (**shipped, 0355**) | no |
 | `summarize` | `kk wiki summarize <page> --from <-\|file> [--json]` | Renders the supplied summary text into the page's `## Summary` section and links every mentioned title (**shipped, 0357**) | text is authored by the `kk:wiki-authoring` skill and passed on stdin |
 | `synthesize` | `kk wiki synthesize <topic\|page> --from <-\|file> [--type <pageType>] [--json]` | Creates a page when absent, extends in place when present; applies the `user_edited` guard (**shipped, 0357**) | text authored by the skill |
-| `merge` | `kk wiki merge <source> <target> [--json]` | Unions bodies + frontmatter `sources`, writes a `redirect_to` stub, rewrites inbound links; refuses a `user_edited` source (**shipped, 0358**) | no |
+| `merge` | `kk wiki merge <source> <target> [--json]` | Unions bodies + frontmatter `sources`, records the source slug in `merged_from`, writes a `redirect_to` stub, rewrites inbound links; refuses a `user_edited` source (**shipped, 0358**) | no |
 | `compile` | `kk wiki compile [--json]` | Regenerates `content/index.md` and `content/MAP.md`; idempotent byte-for-byte (**shipped, 0358**) | no |
 | `link` | `kk wiki link [--fix] [--json]` | Reports unlinked mentions of existing page titles; `--fix` rewrites them to `[[slug\|Surface]]`, and a `user_edited` page receives the change under `## AI Updates` (**shipped, 0356**) | no |
-| `lint` | `kk wiki lint [--json]` | Reports broken links, orphan pages, missing/invalid frontmatter; nonzero when findings exist (**shipped, 0356**) | no |
-| `gc` | `kk wiki gc [--yes] [--json]` | Reclaims unreferenced `raw/<type>/` snapshots and `raw/tmp/**`, skips every `wiki.mirrors` tree, prints the plan unless `--yes` (**shipped, 0358**) | no |
+| `lint` | `kk wiki lint [--json]` | Reports broken links, orphan pages, missing/invalid frontmatter, `sources[]` entries matching no raw snapshot (`dead-source`); nonzero when findings exist (**shipped, 0356**) | no |
+| `gc` | `kk wiki gc [--yes] [--json]` | Reclaims unreferenced `raw/<type>/` snapshots and `raw/tmp/**`, skips every `wiki.mirrors` tree, prints the plan unless `--yes`; `--yes` refuses (exit 1, nothing deleted) while any page's `sources[]` entry matches no snapshot (**shipped, 0358**) | no |
 | `sync` | `kk wiki sync <remote> [--dry-run] [--json]` | Resolves `wiki.remotes.<name>` into an argv (`{content}`/`{remote}` substituted) and names an undeclared remote (**shipped, 0359**) | no (transport lives in the remote's own CLI, e.g. rclone) |
 | `publish` | `kk wiki publish --target <dir> [--json]` | Projects `content/` into `<dir>/content/` one-to-one with wikilinks intact; refuses a target inside `content/` (**shipped, 0359**) | no |
 | `query` | `kk wiki query <prompt> [--limit <n>] [--json]` | Ranks pages (title 3 / tag 2 / body 1, slug tie-break) and prints paths + excerpts; the answer is composed by the skill (**shipped, 0359**) | no |
@@ -73,7 +73,8 @@ Page frontmatter (zod schema in `kk-wiki`; `lint` reports every violation with `
 | `title` | string | yes | Display title; the wikilink target resolves from it |
 | `type` | `concept \| entity \| source \| index` | yes | Folder class and index grouping |
 | `tags` | string[] | no | Free tags; `MAP.md` groups by them |
-| `sources` | string[] | no | Raw ids or source URIs this page was built from |
+| `sources` | string[] | no | Raw snapshot ids (or snapshot paths) this page was built from — never page slugs |
+| `merged_from` | string[] | no | Slugs of pages merged into this one (`merge` records them here, not in `sources`) |
 | `updated_at` | RFC3339 string | yes | Last write by any verb |
 | `user_edited` | boolean | no | `true` engages the append-only guard |
 
