@@ -68,6 +68,29 @@ describe('planGc / applyGc', () => {
         const dir = vault({ 'content/a.md': page('Alpha', []) });
         const index = await buildVaultIndex(join(dir, 'content'));
         const plan = await planGc(index, { rawDir: join(dir, 'raw'), fileSystem: createNodeFileSystem() });
-        expect(plan).toEqual({ delete: [], keep: [], skippedMirrors: [] });
+        expect(plan).toEqual({ delete: [], keep: [], skippedMirrors: [], unresolved: [] });
+    });
+
+    it('keeps a snapshot referenced by vault-relative path', async () => {
+        const dir = vault({ 'content/a.md': page('Alpha', ['raw/html/keepme123']), 'raw/html/keepme123.md': 'x' });
+        const index = await buildVaultIndex(join(dir, 'content'));
+        const plan = await planGc(index, { rawDir: join(dir, 'raw'), fileSystem: createNodeFileSystem() });
+        expect(plan.delete).toEqual([]);
+        expect(plan.keep).toEqual([join(dir, 'raw/html/keepme123.md')]);
+    });
+
+    it('flags unresolvable sources entries and deleting mode refuses before deleting anything', async () => {
+        const dir = vault({
+            'content/a.md': page('Alpha', ['nosuchsnapshot', 'legacy-slug']),
+            'raw/html/orphan.md': 'x',
+        });
+        const index = await buildVaultIndex(join(dir, 'content'));
+        const plan = await planGc(index, { rawDir: join(dir, 'raw'), fileSystem: createNodeFileSystem() });
+        expect(plan.unresolved).toEqual([
+            { page: 'a.md', entry: 'nosuchsnapshot' },
+            { page: 'a.md', entry: 'legacy-slug' },
+        ]);
+        await expect(applyGc(plan, createNodeFileSystem())).rejects.toThrow(/a\.md.*nosuchsnapshot/);
+        expect(createNodeFileSystem().exists(join(dir, 'raw/html/orphan.md'))).toBe(true);
     });
 });

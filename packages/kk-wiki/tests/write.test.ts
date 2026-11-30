@@ -5,7 +5,7 @@ import { applyWrite, applyWriteToPage, guardHeading } from '../src/write';
 
 const base: VaultPage = {
     path: 'a.md',
-    frontmatter: { title: 'A', type: 'concept', tags: [], sources: [], updated_at: '2026-11-10' },
+    frontmatter: { title: 'A', type: 'concept', tags: [], sources: [], merged_from: [], updated_at: '2026-11-10' },
     body: '# A\n\nOriginal prose.\n',
 };
 const guarded: VaultPage = { ...base, frontmatter: { ...base.frontmatter, user_edited: true } };

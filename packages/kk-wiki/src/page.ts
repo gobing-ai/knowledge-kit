@@ -18,6 +18,8 @@ export const PageFrontmatterSchema = z.object({
     type: PageTypeSchema,
     tags: z.array(z.string()).default([]),
     sources: z.array(z.string()).default([]),
+    /** Slugs of pages merged into this one. */
+    merged_from: z.array(z.string()).default([]),
     updated_at: z.string().min(1),
     user_edited: z.boolean().optional(),
     redirect_to: z.string().min(1).optional(),
@@ -156,6 +158,9 @@ export function renderPage(page: VaultPage): string {
         lines.push('sources: []');
     } else {
         lines.push('sources:', ...fm.sources.map((source) => `  - ${renderValue(source)}`));
+    }
+    if (fm.merged_from.length > 0) {
+        lines.push('merged_from:', ...fm.merged_from.map((slug) => `  - ${renderValue(slug)}`));
     }
     lines.push(`updated_at: ${renderValue(fm.updated_at)}`);
     if (fm.user_edited === true) lines.push('user_edited: true');

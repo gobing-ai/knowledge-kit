@@ -1,7 +1,15 @@
-import { buildVaultIndex, lintExitCode, lintPages, type VaultIndex } from '@gobing-ai/kk-wiki';
+import { dirname } from 'node:path';
+import {
+    buildVaultIndex,
+    lintExitCode,
+    lintPages,
+    listRawSnapshotPaths,
+    snapshotTokens,
+    type VaultIndex,
+} from '@gobing-ai/kk-wiki';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { consoleOutput, toJson } from '../output';
-import { resolveWikiConfig, WikiConfigError } from './config';
+import { resolveWikiConfig, type WikiConfig, WikiConfigError } from './config';
 
 /** `kk wiki lint` (task 0356): report vault defects; nonzero when any is found. */
 
@@ -21,15 +29,17 @@ export interface WikiLintOptions {
 
 /** Build the index and lint it, returning findings plus the exit code they imply. */
 export async function runLint(options: WikiLintOptions = {}): Promise<WikiLintOutcome> {
-    let contentDir: string;
+    let config: WikiConfig;
     try {
-        contentDir = (await resolveWikiConfig({ cwd: options.cwd, env: options.env })).content;
+        config = await resolveWikiConfig({ cwd: options.cwd, env: options.env });
     } catch (error) {
         if (error instanceof WikiConfigError) return { ok: false, code: 1, payload: { error: error.message } };
         throw error;
     }
-    const index: VaultIndex = await buildVaultIndex(contentDir, createNodeFileSystem());
-    const findings = lintPages(index);
+    const fs = createNodeFileSystem();
+    const index: VaultIndex = await buildVaultIndex(config.content, fs);
+    const snapshots = snapshotTokens(await listRawSnapshotPaths(config.raw, fs), dirname(config.raw));
+    const findings = lintPages(index, snapshots);
     return {
         ok: findings.length === 0,
         code: lintExitCode(findings),

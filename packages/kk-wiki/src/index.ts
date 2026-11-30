@@ -1,7 +1,7 @@
 export { type CompiledVault, compileIndex, needsWrite } from './compile';
 export { type PackedContext, packContext } from './context';
 export type { FindingCode, FindingRecord } from './findings';
-export { applyGc, type GcPlan, planGc } from './gc';
+export { applyGc, type GcPlan, listRawSnapshotPaths, planGc, snapshotTokens } from './gc';
 export {
     buildVaultIndex,
     extractLinks,

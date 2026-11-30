@@ -23,7 +23,11 @@ export interface MergeResult {
     rewrittenPages: { path: string; text: string }[];
 }
 
-/** Union two page bodies and frontmatter sources, then rewrite every inbound link. */
+/** Union two page bodies and frontmatter provenance, then rewrite every inbound link.
+ *
+ * `sources[]` is reserved for raw snapshot ids/paths, so the merged page's slug is recorded in
+ * `merged_from` instead — a page slug in `sources[]` matches no snapshot, so `gc` and `lint` could not tell it from a dead reference.
+ */
 export function mergePages(index: VaultIndex, from: string, to: string, options: { date: string }): MergeResult {
     const source = index.pages.find((page) => page.path === from || page.slug === from);
     const target = index.pages.find((page) => page.path === to || page.slug === to);
@@ -42,10 +46,11 @@ export function mergePages(index: VaultIndex, from: string, to: string, options:
         };
     }
 
-    const mergedSources = [...new Set([...target.frontmatter.sources, ...source.frontmatter.sources, source.slug])];
+    const mergedSources = [...new Set([...target.frontmatter.sources, ...source.frontmatter.sources])];
+    const mergedFrom = [...new Set([...target.frontmatter.merged_from, source.slug])];
     const unitedBody = `${target.body.replace(/\s+$/, '')}\n\n${source.body.replace(/^\s+/, '')}`;
     const written = applyWriteToPage(
-        { ...target, frontmatter: { ...target.frontmatter, sources: mergedSources } },
+        { ...target, frontmatter: { ...target.frontmatter, sources: mergedSources, merged_from: mergedFrom } },
         unitedBody,
         { mode: 'full', date: options.date },
     );
