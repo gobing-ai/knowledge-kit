@@ -2918,3 +2918,70 @@ Artifact written: `/Users/robin/xprojects/knowledge-kit-run-0427-427a/.spur/run/
 - **Landing an evidence-producing E2E dirties the tree on every gate run** unless the suite writes to a
   scratch dir by default (`KK_UPDATE_BOARD_EVIDENCE=1` to refresh the committed bytes). Both board E2Es
   follow that rule now.
+Wrap complete. Drift repaired inside `docs/` only; nothing in `docs/tasks*`/`docs/features*` was written by this step.
+
+**Changes**
+- `docs/00_ADR.md:1631` — ADR-038 amendment (2026-11-30, A24–A26): `refresh` + `context` leaves, `exec --browser-context`, the two browser-free sub-paths, in-session-capture and refusal-writes-nothing rules, rejected alternatives. `docs/00_ADR.md:1734` — ADR-042 amendment: `site-context/` is config-plane data with a `<cwd>/.kk/` overlay, never `.works/`. Frontmatter `1.49.0`, `2026-11-30`.
+- `docs/03_ARCHITECTURE.md:767` — new boundary paragraph: one-way dependency (`bot-collection`/`bot-replay` → `bot-snapshot`, `browser.ts` → neither), two checkable invariants, channel-owned readiness, origin-scoped clearing. `2.48.0`.
+- `docs/04_DESIGN.md:1411` — false statement fixed: `bot.json` mtime is no longer a login proxy (`refresh`/`open` rewrite it); `:1541` `bot.json` DTO gains `lastRefreshedAt`. `2.69.0`.
+- `docs/design/kk-bot-refresh-and-resilience.md`, `kk-bot-snapshot-refs.md`, `kk-bot-site-context.md` — `status: draft` → `superseded` with a banner naming the shipped shapes that contradict the drafts (in-session capture, `clearScopedBrowserState` request shape, `resolveSnapshotRef(page, ref, {registry})`, `site.json {domain, match}`). No satellite row re-added to `04` §0.
+
+**Verification**: `spur rule run` → 60 rules, 0 findings; relative-link check on all six edited docs (only two pre-existing template placeholders in 04); `git status` shows no path outside `docs/` from this step.
+
+# Working learnings — 2026-11-30 · batch 0465–0469 (A24/A25/A26)
+
+## 2026-11-30 — 0465 Bot profile refresh and open-session persistence
+
+- `context.once('close')` fires **after** Playwright closed the context, where `storageState()`/`cookies()` throw. Any "capture on exit" design must instead attach a debounced (1500 ms) in-session capture on page `load` / `context.on('page')`, serialize writes through a promise chain, and flush in `finally` before the lease is released (`packages/publish-harness/src/browser.ts:1663-1725`).
+- A channel adapter owns readiness. Extend `BotAdapterRunRequest.mode` to `'check'` and make `url` optional so `spawnPluginSession` omits `--url` (`browser.ts:1150-1176`, `apps/cli/src/bot-adapter.ts:130-152`); passing a URL to a `check` bypasses the channel's automation cap.
+- Refresh never reuses the login transaction: re-verify the existing profile in place, and write only on success. `bot.json` is **updated, never created**, so a legacy metadata-free profile stays metadata-free; a refusal leaves `bot.json` and `storage-state.json` byte-unchanged — assert that with `readFileSync` before/after, not by the absence of a message.
+- Additive metadata: `lastRefreshedAt?: string` validated by `isSessionFactDate`, `schemaVersion` stays 1, and `kk bot list` keeps its 6 columns because positional parsers depend on them.
+- Test-seam gotcha: the fake launcher needed `page.on('load')`, `page.url()`, `storageState` and `context.on('page')` before the debounce path was observable — extend the fake first, then assert.
+- Asymmetry worth keeping: `open`'s snapshot is best-effort (a swallowed write error is the operator closing the window), `refresh` fails loudly because the operator asked for a verdict.
+
+## 2026-11-30 — 0466 In-page browserFetch exec mode and scoped-clear/dialog guards
+
+- A `Buffer` cannot cross Playwright's JSON boundary out of `page.evaluate()`: return the response `ArrayBuffer` as base64 (and base64 the `-d` body) and decode to `Buffer` in Node. `headers.entries()` collapses repeated headers; the default path's `headersArray()` does not — accept or use the default path.
+- Opt-in flag, not a rewrite: `execBot` dispatches to the in-page mode only when `browserContext === true`, so the `context.request` path stays byte-identical. Assert the unchanged default request object in the CLI test.
+- Browser limits belong in the doc, not in a workaround: an in-page fetch is subject to the page's CORS policy, and `redirect: 'manual'` hides the redirect status (`0`). Naming that in §1.12 prevents a false parity claim with `curl`.
+- Scoped CDP reset: only `Storage.clearDataForOrigin` and/or `Network.deleteCookies`, one session, `detach()` always in `finally`. Refuse an unscoped request (no origin, or a cookie with neither `domain` nor `url`) as `usage` — "no scope" must never degrade to "everything".
+- `withPageGuard`: dismiss the dialog **then** reject (`PageDialogError`), because a left-open modal strands the context; on deadline send best-effort `Page.stopLoading` and reject `PageUnresponsiveError`; remove listener and timer in `finally` so a late dialog cannot kill a settled operation. Scrub URLs from the dialog text.
+- Keep boundary rules honest instead of exempting them: read `globalThis.fetch` inside the injected script so `no-direct-fetch` still means something.
+
+## 2026-11-30 — 0467 Structured page snapshotter, RefMap, OOPIF traversal
+
+- Ref identity is `documentId = frameId:loaderId` — the identity CDP already maintains and the only one that changes exactly on navigation. Allocate refs monotonically and never recycle a number (a recycled ref silently addresses a different element); retire exactly the refs whose `documentId` the newest snapshot did not see.
+- Playwright exposes no frame id, so `PageRefRegistry.recordFrame()` stores the `frameId` keyed by the `Frame` object while the snapshot still holds both.
+- Playwright cannot attach a CDP session to a same-process iframe — do not refuse it. Try `context.newCDPSession(frame)`; on failure walk to the nearest ancestor session, locate the frame in `Page.getFrameTree` (sibling position validated by URL, unique-URL fallback, else fail closed) and scope `Accessibility.getFullAXTree` by `frameId`. This is what makes nested iframes work as well as OOPIF ones.
+- Return page coordinates, not an `ElementHandle`: `DOM.getBoxModel` centre plus each ancestor's `frameElement().boundingBox()` offset, so a plain `page.mouse.click` reaches a cross-origin element.
+- Dependency direction: `bot-snapshot.ts` imports `./bot` only (error type); `browser.ts` never imports it, so existing browser consumers do not pay for the module.
+- Accepted limits, stated not hidden: the byte cap counts UTF-16 units while `byteLength` reports real bytes; one unreadable frame fails the whole snapshot (a partial tree that silently omits a frame misleads an agent more than an error); AX `value` means a plain-text token typed into an input lands in the snapshot (Chrome blanks `password`).
+- Test seam: fake per-frame CDP sessions prove the tree, caps, ref stability and staleness; only the OOPIF coordinate path needs a real renderer.
+
+## 2026-11-30 — 0468 Snapshot extraction and ref targeting in plan and replay
+
+- Widen the target vocabulary, not the CLI: `decodeBotPlan` deliberately stays a "is this a JSON object" decoder and the runner is the single validator — a second validator in the CLI is drift, not defence. Prove it with a pass-through test.
+- Exactly-one targeting: `selector` XOR `ref`, validated before any profile, lease or browser effect; both or neither is `usage`.
+- One `PageRefRegistry` per `runBotCollection()` call; `extract.format: 'snapshot'` fills it and later `wait`/`click` consume it. No implicit re-snapshot — that would renumber refs mid-plan, so the failure names the step instead.
+- A stale or box-less ref fails the step (or stops the replay with its own row) rather than degrading to the recorded selector, which may now address a different element.
+- Replay mapping lives in options (`refTarget: { registry, refs }`) and is click-only; a transcript with nothing mapped replays exactly as before.
+- Accepted risk: a coordinate click skips Playwright's actionability checks, so an overlay can swallow it silently.
+
+## 2026-11-30 — 0469 Per-domain learned site context and `kk bot context`
+
+- Give a browser-free verb its own lazy harness module (`typeof import('@gobing-ai/publish-harness/bot-site-context')`). Routing it through the main harness loader pulls Playwright into `--help` and query paths.
+- The manifest directory name **is** the domain: a `site.json` whose `domain` disagrees with its directory is refused, so a sheet cannot claim another site.
+- Validate note paths as exactly `notes/<name>.md` before any filesystem call, then re-check on read with `lstat` (regular, non-symlink) + `realpath` containment + the 64 KiB cap; missing, oversized, symlinked and traversal notes each fail as `persistence` naming the file.
+- Matching must be label-boundary safe (`evilcreator.example.com` never matches `creator.example.com`). Precedence is (project, exact) → (project, wildcard) → (user, exact) → (user, wildcard), then longer domain, then lexicographic: plane ranks before specificity, which is the only reading that keeps "project overlay wins" true.
+- Empty success is a contract: an absent root or an uncovered host is `context: null` / `<host>\tnone` with exit 0, not an error.
+- `recipes` are strings that are never executed — that is the mitigation against arbitrary per-domain site code, so keep them declarative.
+- Known shortcut: a note is read fully before the 64 KiB cap applies; acceptable because the roots are operator-owned config, and the note is where to revisit if they ever become shared.
+
+## 2026-11-30 — batch wrap (doc drift in 00/03/04/docs-design)
+
+- A new durable directory under `~/.config/kk/` is content drift in ADR-042 (it enumerates the config root), not just a §1.12 note — the authoritative doc needed its own dated amendment, plus the ADR-038 amendment for the new bot leaves and seams. Precedent: every prior bot-leaf addition got one.
+- A derived-doc statement can go false from behavior added elsewhere in the same feature: 04's `lastLogin` fallback said "metadata is only ever rewritten by a successful login", which `refresh`/`open` invalidated. Grep the surrounding claims, not only the surface lines the task named.
+- A design satellite still at `status: draft` after shipping is a trap. Mark it `superseded` with a banner naming the shapes that actually shipped (`site.json` `{domain, match}`, `resolveSnapshotRef(page, ref, {registry})`, in-session capture) rather than deleting history or quietly linking it.
+- Scope discipline: these satellites intentionally have no row in 04 §0; do not "fix" the absence by re-adding a row.
+
+Skipped: no `bun run gate` (docs-only change; code was gated per task). Risk: the three satellites still carry their old draft bodies below the banner — a reader who skips the banner can still implement the stale shapes.
