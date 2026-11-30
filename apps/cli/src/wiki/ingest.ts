@@ -67,7 +67,9 @@ export async function readStdin(stream: AsyncIterable<Uint8Array> = Bun.stdin.st
 }
 
 /**
- * Run one ingest. `source` is a path, an http(s) URL, or `-` for stdin; `type` overrides detection.
+ * Run one ingest. `source` is a path, an http(s) URL, or `-` for stdin; `type` overrides detection
+ * for local sources only — an http(s) source is always ingested as `url` and passed to the
+ * normaliser untouched (markitdown fetches http(s) URIs itself).
  */
 export async function runIngest(args: IngestArgs, deps: IngestDeps = {}): Promise<IngestOutcome> {
     const explicit = args.type === undefined ? undefined : asSourceType(args.type);
@@ -80,7 +82,10 @@ export async function runIngest(args: IngestArgs, deps: IngestDeps = {}): Promis
     }
 
     const fromStdin = args.source === '-';
-    const detected = explicit ?? (fromStdin ? undefined : detectSourceType(args.source));
+    // An http(s) source is fetched by the normaliser itself, so its kind is always 'url' — even when
+    // --type named another kind (there is no local body to read or join onto cwd).
+    const isHttpUrl = /^https?:\/\//i.test(args.source);
+    const detected = isHttpUrl ? 'url' : (explicit ?? (fromStdin ? undefined : detectSourceType(args.source)));
     if (detected === undefined) {
         const what = fromStdin ? 'stdin requires --type' : `unsupported source type for '${args.source}'`;
         return { ok: false, code: 2, payload: { error: `${what} (want ${RAW_SOURCE_TYPES.join('|')})` } };
@@ -98,8 +103,9 @@ export async function runIngest(args: IngestArgs, deps: IngestDeps = {}): Promis
     const readStdinFn = deps.readStdin ?? readStdin;
     const normalise = deps.markitdown ?? createMarkitdownRunner();
     // Relative sources resolve against the invocation cwd, not the process cwd, so an injected
-    // cwd behaves the same as a real `kk` run from that directory.
-    const sourcePath = isAbsolute(args.source) ? args.source : join(deps.cwd ?? process.cwd(), args.source);
+    // cwd behaves the same as a real `kk` run from that directory. URLs pass through unchanged.
+    const sourcePath =
+        isHttpUrl || isAbsolute(args.source) ? args.source : join(deps.cwd ?? process.cwd(), args.source);
 
     let sourceText: string;
     try {

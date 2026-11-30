@@ -93,4 +93,85 @@ describe('runIngest', () => {
         expect(outcome.ok).toBe(false);
         if (!outcome.ok) expect(outcome.payload.error).toContain('ingest failed');
     });
+
+    it('exits 2 naming the unsupported --type', async () => {
+        const outcome = await runIngest({ source: 'a.html', type: 'doc' }, { cwd: tempVault(), env: {} });
+        expect(outcome).toMatchObject({ ok: false, code: 2 });
+        if (!outcome.ok) expect(outcome.payload.error).toContain("unsupported --type 'doc'");
+    });
+
+    it('exits 1 with the config error message for a malformed kk.config.json', async () => {
+        const vault = tempVault();
+        writeFileSync(join(vault, 'kk.config.json'), '{"wiki": {"bogus": true}}');
+        const outcome = await runIngest({ source: 'a.html', type: 'html' }, { cwd: vault, env: {} });
+        expect(outcome).toMatchObject({ ok: false, code: 1 });
+        if (!outcome.ok) expect(outcome.payload.error).toContain('unsupported key wiki.bogus');
+    });
+
+    it('passes an http(s) URL through unchanged to the normaliser instead of joining it onto cwd', async () => {
+        const vault = tempVault();
+        const url = 'https://example.com/some-article';
+        const seen: unknown[] = [];
+        const outcome = await runIngest(
+            { source: url },
+            {
+                cwd: vault,
+                env: {},
+                markitdown: async (input) => {
+                    seen.push(input);
+                    return '# Converted page\n';
+                },
+            },
+        );
+        expect(outcome.ok).toBe(true);
+        expect(seen).toEqual([{ kind: 'url', target: url, body: undefined }]);
+        if (outcome.ok) {
+            expect(outcome.payload.type).toBe('url');
+            const snapshot = readFileSync(outcome.payload.path, 'utf8');
+            expect(snapshot).toContain('source_uri: "https://example.com/some-article"');
+            expect(snapshot).toContain('# Converted page');
+        }
+    });
+
+    it('keeps the URL untouched when --type url is given explicitly', async () => {
+        const url = 'https://example.com/typed';
+        const seen: unknown[] = [];
+        const outcome = await runIngest(
+            { source: url, type: 'url' },
+            {
+                cwd: tempVault(),
+                env: {},
+                markitdown: async (input) => {
+                    seen.push(input);
+                    return '# Typed\n';
+                },
+            },
+        );
+        expect(outcome.ok).toBe(true);
+        expect(seen).toEqual([{ kind: 'url', target: url, body: undefined }]);
+        if (outcome.ok) {
+            expect(outcome.payload.type).toBe('url');
+            expect(readFileSync(outcome.payload.path, 'utf8')).toContain('source_uri: "https://example.com/typed"');
+        }
+    });
+
+    it('treats an http(s) source as url even when --type html names a local-body kind', async () => {
+        const url = 'https://example.com/page.html';
+        const seen: unknown[] = [];
+        const outcome = await runIngest(
+            { source: url, type: 'html' },
+            {
+                cwd: tempVault(),
+                env: {},
+                markitdown: async (input) => {
+                    seen.push(input);
+                    return '# Page\n';
+                },
+            },
+        );
+        expect(outcome.ok).toBe(true);
+        // No local body is read for a URL — the normaliser receives the URL itself.
+        expect(seen).toEqual([{ kind: 'url', target: url, body: undefined }]);
+        if (outcome.ok) expect(outcome.payload.type).toBe('url');
+    });
 });
