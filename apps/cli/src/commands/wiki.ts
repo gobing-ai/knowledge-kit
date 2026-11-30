@@ -153,7 +153,10 @@ export function registerWikiCommand(parent: Command): void {
 
     wiki.command('synthesize')
         .description('Create a page for a new topic, or extend an existing page, from authored text')
-        .argument('<target>', 'Topic title or vault-relative page path')
+        .argument(
+            '<target>',
+            'Topic title or vault-relative page path (relative to the content dir; content/-prefixed and absolute paths inside the vault are accepted)',
+        )
         .requiredOption('--from <source>', 'Text source: - for stdin, or a file path')
         .option('--type <pageType>', 'Page class for a created page: concept | entity | source | index')
         .option('--json', 'Print one JSON document')

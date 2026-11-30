@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildVaultIndex } from '../src/graph';
 import { parsePage } from '../src/page';
-import { synthesizePage } from '../src/synthesize';
+import { SynthesizeTargetError, synthesizePage } from '../src/synthesize';
 
 const dirs: string[] = [];
 function vault(files: Record<string, string>): string {
@@ -57,6 +57,54 @@ describe('synthesizePage', () => {
         expect(result.text).toContain('## Detail');
         expect(result.text).toContain('kept');
         expect(result.text).toContain('more');
+    });
+
+    it('extends an existing page addressed as a content/-prefixed path', async () => {
+        const dir = vault({ 'concepts/existing-page.md': page('Existing', 'intro') });
+        const index = await buildVaultIndex(dir);
+        const result = synthesizePage(index, {
+            target: 'content/concepts/existing-page.md',
+            material: 'more',
+            date: '2026-11-10',
+        });
+        expect(result.created).toBe(false);
+        expect(result.path).toBe('concepts/existing-page.md');
+    });
+
+    it('extends an existing page addressed with a ./-prefixed path', async () => {
+        const dir = vault({ 'concepts/existing-page.md': page('Existing', 'intro') });
+        const index = await buildVaultIndex(dir);
+        const result = synthesizePage(index, {
+            target: './concepts/existing-page.md',
+            material: 'more',
+            date: '2026-11-10',
+        });
+        expect(result.created).toBe(false);
+        expect(result.path).toBe('concepts/existing-page.md');
+    });
+
+    it('extends an existing page addressed with an absolute path inside the content dir', async () => {
+        const dir = vault({ 'concepts/existing-page.md': page('Existing', 'intro') });
+        const index = await buildVaultIndex(dir);
+        const result = synthesizePage(index, {
+            target: join(dir, 'concepts/existing-page.md'),
+            material: 'more',
+            date: '2026-11-10',
+        });
+        expect(result.created).toBe(false);
+        expect(result.path).toBe('concepts/existing-page.md');
+    });
+
+    it('throws instead of creating a page for a path-shaped target with no page', async () => {
+        const dir = vault({ 'index.md': page('Home', 'x') });
+        const index = await buildVaultIndex(dir);
+        expect(() =>
+            synthesizePage(index, { target: 'concepts/missing-page.md', material: 'x', date: '2026-11-10' }),
+        ).toThrow(SynthesizeTargetError);
+        expect(() =>
+            synthesizePage(index, { target: 'concepts/missing-page.md', material: 'x', date: '2026-11-10' }),
+        ).toThrow("no page at 'concepts/missing-page.md'");
+        expect(index.pages.find((p) => p.path === 'concepts/missing-page.md')).toBeUndefined();
     });
 
     it('yields identical bytes for identical input', async () => {

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { main } from '../../src/main';
@@ -72,6 +72,27 @@ describe('kk wiki synthesize (CLI)', () => {
         const text = readFileSync(join(dir, 'content', 'a.md'), 'utf8');
         expect(text).toContain('## AI Updates (');
         expect(text.split('## AI Updates')[0]).toContain('operator prose');
+    });
+
+    it('extends an existing page via a content/-prefixed path', async () => {
+        const dir = vault({ 'concepts/existing-page.md': page('Existing', 'intro') });
+        writeFileSync(join(dir, 'text.md'), 'more\n');
+        const result = await run(
+            ['wiki', 'synthesize', 'content/concepts/existing-page.md', '--from', 'text.md', '--json'],
+            dir,
+        );
+        expect(result.code).toBe(0);
+        expect(JSON.parse(result.out)).toMatchObject({ created: false, path: 'concepts/existing-page.md' });
+        expect(readFileSync(join(dir, 'content', 'concepts', 'existing-page.md'), 'utf8')).toContain('more');
+    });
+
+    it('exits 2 for a path-shaped target with no page and writes nothing', async () => {
+        const dir = vault({ 'a.md': page('Alpha', 'intro') });
+        writeFileSync(join(dir, 'text.md'), 'more\n');
+        const result = await run(['wiki', 'synthesize', 'concepts/missing.md', '--from', 'text.md', '--json'], dir);
+        expect(result.code).toBe(2);
+        expect(JSON.parse(result.out)).toMatchObject({ error: "no page at 'concepts/missing.md'" });
+        expect(existsSync(join(dir, 'content', 'concepts', 'missing.md'))).toBe(false);
     });
 
     it('exits 1 for a config defect', async () => {

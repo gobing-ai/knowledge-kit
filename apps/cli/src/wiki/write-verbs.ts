@@ -1,5 +1,13 @@
 import { isAbsolute, join } from 'node:path';
-import { buildVaultIndex, type PageType, summarizePage, synthesizePage, type VaultIndex } from '@gobing-ai/kk-wiki';
+import {
+    buildVaultIndex,
+    type PageType,
+    type SynthesizeResult,
+    SynthesizeTargetError,
+    summarizePage,
+    synthesizePage,
+    type VaultIndex,
+} from '@gobing-ai/kk-wiki';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { consoleOutput, toJson } from '../output';
 import { resolveWikiConfig, WikiConfigError } from './config';
@@ -73,14 +81,22 @@ export async function runSummarize(options: WikiWriteOptions): Promise<WikiWrite
     return { ok: true, code: 0, payload: { ok: true, path: result.path, guard: result.guard, links: result.links } };
 }
 
-/** `kk wiki synthesize <topic|file> --from <stdin|path> [--type <pageType>] [--json]`. */
+/** `kk wiki synthesize <topic|path> --from <stdin|path> [--type <pageType>] [--json]`. */
 export async function runSynthesize(options: WikiWriteOptions): Promise<WikiWriteOutcome> {
     const context = await resolveContext(options);
     if ('error' in context) return { ok: false, code: 1, payload: { error: context.error } };
     const material = await readMaterial(options);
     const date = options.date ?? new Date().toISOString().slice(0, 10);
     const type = options.type as PageType | undefined;
-    const result = synthesizePage(context.index, { target: options.target, material, type, date });
+    let result: SynthesizeResult;
+    try {
+        result = synthesizePage(context.index, { target: options.target, material, type, date });
+    } catch (error) {
+        if (error instanceof SynthesizeTargetError) {
+            return { ok: false, code: 2, payload: { error: error.message } };
+        }
+        throw error;
+    }
     await createNodeFileSystem().writeFile(join(context.contentDir, result.path), result.text);
     return {
         ok: true,
