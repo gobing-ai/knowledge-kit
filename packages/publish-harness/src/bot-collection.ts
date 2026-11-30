@@ -3,6 +3,13 @@ import type { BrowserContext, Page } from 'playwright';
 import { assertSafeBotName, BotError, resolveBotProfileDir } from './bot';
 import { lstat } from './bot-fs';
 import {
+    captureStructuredSnapshot,
+    PageRefRegistry,
+    parseRef,
+    resolveSnapshotRef,
+    type SnapshotRef,
+} from './bot-snapshot';
+import {
     type BotSessionOptions,
     closeBotContext,
     createKkBrowserLauncher,
@@ -59,13 +66,30 @@ export type BotCollectionStep =
           waitUntil?: (typeof NAVIGATION_WAIT_UNTIL)[number];
           timeoutMs?: number;
       }
-    | { id: string; type: 'wait'; selector: string; timeoutMs?: number }
-    | { id: string; type: 'click'; selector: string; timeoutMs?: number }
+    | {
+          id: string;
+          type: 'wait';
+          /** CSS selector target. Exactly one of `selector`/`ref` is required. */
+          selector?: string;
+          /** Snapshot ref target (0468), resolved frame-aware through `bot-snapshot`. */
+          ref?: SnapshotRef;
+          timeoutMs?: number;
+      }
+    | {
+          id: string;
+          type: 'click';
+          /** CSS selector target. Exactly one of `selector`/`ref` is required. */
+          selector?: string;
+          /** Snapshot ref target (0468), clicked at its resolved page coordinates. */
+          ref?: SnapshotRef;
+          timeoutMs?: number;
+      }
     | { id: string; type: 'scroll'; deltaY: number; timeoutMs?: number }
     | {
           id: string;
           type: 'extract';
-          format: 'html' | 'text';
+          /** `snapshot` captures a structured page snapshot and registers its refs (0468). */
+          format: 'html' | 'text' | 'snapshot';
           selector?: string;
           timeoutMs?: number;
       };
@@ -85,7 +109,7 @@ export interface BotResponseCapture {
 /** One returned body. `url` is origin+pathname only — query and fragment never leave the runner. */
 export interface BotCollectionArtifact {
     id: string;
-    kind: 'request' | 'response' | 'html' | 'text';
+    kind: 'request' | 'response' | 'html' | 'text' | 'snapshot';
     body: string;
     status?: number;
     url?: string;
@@ -216,6 +240,25 @@ function normalizePathPrefix(value: unknown, path: string): string {
     return prefix;
 }
 
+/** Exactly one of `selector`/`ref`: two targets (or none) is a plan defect, never a preference. */
+function normalizeWaitTarget(raw: Record<string, unknown>, path: string): { selector: string } | { ref: SnapshotRef } {
+    const hasSelector = raw.selector !== undefined;
+    const hasRef = raw.ref !== undefined;
+    if (hasSelector === hasRef) throw usage(`${path} needs exactly one of selector or ref`);
+    if (hasSelector) return { selector: requireString(raw.selector, `${path}.selector`) };
+    return { ref: requireRef(raw.ref, `${path}.ref`) };
+}
+
+/** A snapshot ref as data: a number, or one of the accepted `@3`/`ref=3`/`e3` spellings. */
+function requireRef(value: unknown, path: string): SnapshotRef {
+    if (typeof value !== 'number' && typeof value !== 'string') throw usage(`${path} must be a snapshot ref`);
+    try {
+        return parseRef(value);
+    } catch {
+        throw usage(`${path} must be a snapshot ref like 3 or @3`);
+    }
+}
+
 /** Validate one step and rebuild it, so unlisted keys never reach the executor. */
 function normalizeStep(raw: unknown, path: string, seen: Set<string>): BotCollectionStep {
     if (!isRecord(raw)) throw usage(path);
@@ -255,7 +298,7 @@ function normalizeStep(raw: unknown, path: string, seen: Set<string>): BotCollec
             return {
                 id,
                 type: raw.type,
-                selector: requireString(raw.selector, `${path}.selector`),
+                ...normalizeWaitTarget(raw, path),
                 ...(rawTimeout(raw.timeoutMs, path) ?? {}),
             };
         case 'scroll': {
@@ -266,8 +309,14 @@ function normalizeStep(raw: unknown, path: string, seen: Set<string>): BotCollec
             return { id, type: 'scroll', deltaY, ...(rawTimeout(raw.timeoutMs, path) ?? {}) };
         }
         case 'extract': {
-            if (raw.format !== 'html' && raw.format !== 'text') throw usage(`${path}.format must be "html" or "text"`);
+            if (raw.format !== 'html' && raw.format !== 'text' && raw.format !== 'snapshot') {
+                throw usage(`${path}.format must be "html", "text" or "snapshot"`);
+            }
             const selector = optionalString(raw.selector, `${path}.selector`);
+            // A snapshot is the whole page, frame by frame; a selector would silently narrow it.
+            if (raw.format === 'snapshot' && selector !== undefined) {
+                throw usage(`${path}.selector must be omitted for a snapshot extract`);
+            }
             return {
                 id,
                 type: 'extract',
@@ -413,6 +462,8 @@ async function runStep(
     context: BrowserContext,
     page: Page,
     timeoutMs: number,
+    /** The run's ref registry (0468): `extract` snapshot fills it, `ref` targets resolve through it. */
+    registry: PageRefRegistry,
 ): Promise<{ result: BotCollectionStepResult; artifact?: BotCollectionArtifact }> {
     const details = { stepIndex: index, stepId: step.id };
     switch (step.type) {
@@ -496,16 +547,46 @@ async function runStep(
             };
         }
         case 'wait': {
+            if (step.ref !== undefined) {
+                try {
+                    await resolveSnapshotRef(page, step.ref, { registry });
+                } catch {
+                    throw new BotError('browser', `step '${step.id}' could not resolve its snapshot ref`, details);
+                }
+                return { result: { index, id: step.id, type: step.type } };
+            }
             try {
-                await page.waitForSelector(step.selector, { timeout: timeoutMs });
+                await page.waitForSelector(step.selector ?? '', { timeout: timeoutMs });
             } catch {
                 throw new BotError('browser', `step '${step.id}' timed out waiting for its selector`, details);
             }
             return { result: { index, id: step.id, type: step.type } };
         }
         case 'click': {
+            if (step.ref !== undefined) {
+                // A ref is clicked at its resolved page coordinates, which is how a click reaches an
+                // element inside a cross-origin frame — no locator can cross that boundary.
+                let center: { x: number; y: number } | null;
+                try {
+                    center = (await resolveSnapshotRef(page, step.ref, { registry })).center;
+                } catch {
+                    throw new BotError('browser', `step '${step.id}' could not resolve its snapshot ref`, details);
+                }
+                if (center === null) {
+                    throw new BotError('browser', `step '${step.id}' snapshot ref has no clickable box`, details);
+                }
+                try {
+                    await page.mouse.click(center.x, center.y);
+                } catch {
+                    throw new BotError('browser', `step '${step.id}' could not click its snapshot ref`, details);
+                }
+                return { result: { index, id: step.id, type: step.type } };
+            }
             try {
-                await page.locator(step.selector).first().click({ timeout: timeoutMs });
+                await page
+                    .locator(step.selector ?? '')
+                    .first()
+                    .click({ timeout: timeoutMs });
             } catch {
                 throw new BotError('browser', `step '${step.id}' could not click its selector`, details);
             }
@@ -522,20 +603,28 @@ async function runStep(
         }
         case 'extract': {
             let text: string;
+            const kind = step.format;
             try {
-                const target = step.selector === undefined ? null : page.locator(step.selector).first();
-                // `content()` and `evaluate()` take no Playwright timeout, so the step bound is
-                // enforced here — otherwise a runaway evaluate would outlive the run budget.
-                text = await applyTimeout(
-                    step.format === 'html'
-                        ? target === null
-                            ? page.content()
-                            : target.evaluate('(element) => element.outerHTML').then((value) => String(value))
-                        : target === null
-                          ? page.evaluate('document.body ? document.body.innerText : ""').then((value) => String(value))
-                          : target.innerText(),
-                    timeoutMs,
-                );
+                if (step.format === 'snapshot') {
+                    // Populates the run's registry, so a later `ref` step can target what this captured.
+                    text = (await captureStructuredSnapshot(page, { registry })).text;
+                } else {
+                    const target = step.selector === undefined ? null : page.locator(step.selector).first();
+                    // `content()` and `evaluate()` take no Playwright timeout, so the step bound is
+                    // enforced here — otherwise a runaway evaluate would outlive the run budget.
+                    text = await applyTimeout(
+                        step.format === 'html'
+                            ? target === null
+                                ? page.content()
+                                : target.evaluate('(element) => element.outerHTML').then((value) => String(value))
+                            : target === null
+                              ? page
+                                    .evaluate('document.body ? document.body.innerText : ""')
+                                    .then((value) => String(value))
+                              : target.innerText(),
+                        timeoutMs,
+                    );
+                }
             } catch {
                 throw new BotError('browser', `step '${step.id}' could not extract its content`, details);
             }
@@ -545,7 +634,7 @@ async function runStep(
                 result: { index, id: step.id, type: step.type, ...(pageUrl === undefined ? {} : { url: pageUrl }) },
                 artifact: {
                     id: step.id,
-                    kind: step.format,
+                    kind,
                     body: text,
                     ...(pageUrl === undefined ? {} : { url: pageUrl }),
                     stepIndex: index,
@@ -694,6 +783,9 @@ export async function runBotCollection(
             });
         }
         const page = await openBotPage(activeContext);
+        // One registry per run (0468): refs from an `extract: snapshot` stay valid for the later
+        // `wait`/`click` steps that target them, and a frame navigation retires them.
+        const registry = new PageRefRegistry();
 
         const steps: BotCollectionStepResult[] = [];
         const artifacts: BotCollectionArtifact[] = [];
@@ -704,7 +796,7 @@ export async function runBotCollection(
             try {
                 // Bound the whole step, not only Playwright calls that accept a timeout: request-body
                 // reads and scroll/evaluate can otherwise outlive both the step and run budgets.
-                outcome = await applyTimeout(runStep(step, index, activeContext, page, timeoutMs), timeoutMs);
+                outcome = await applyTimeout(runStep(step, index, activeContext, page, timeoutMs, registry), timeoutMs);
             } catch (error) {
                 if (error instanceof StepTimeoutError) {
                     throw new BotError('browser', `step '${step.id}' exceeded the collection deadline`, {

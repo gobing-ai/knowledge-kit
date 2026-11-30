@@ -4,9 +4,13 @@ import type { Content, Result } from '@gobing-ai/kk-core';
 
 export {
     channelStorageStatePath,
+    clearScopedBrowserState,
     DEFAULT_CHANNEL_STATE_SETTLE_MS,
+    DEFAULT_SCOPED_STORAGE_TYPES,
     persistChannelSessionState,
     restoreChannelSessionState,
+    type ScopedStateClearRequest,
+    type ScopedStateClearResult,
     stateRestoringLauncher,
 } from './session-state';
 

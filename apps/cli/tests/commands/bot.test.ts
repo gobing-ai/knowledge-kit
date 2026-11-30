@@ -29,7 +29,7 @@ class FakeBotError extends Error {
     }
 }
 
-/** The frozen harness request shape `kk bot exec` builds (0306). */
+/** The frozen harness request shape `kk bot exec` builds (0306; `browserContext` added by 0466). */
 interface ExecRequest {
     url: string;
     method: string;
@@ -37,6 +37,7 @@ interface ExecRequest {
     data?: Buffer;
     followRedirects: boolean;
     timeoutMs?: number;
+    browserContext?: boolean;
 }
 
 interface Fakes {
@@ -44,6 +45,7 @@ interface Fakes {
     login?: (name: string, url: string) => Promise<unknown>;
     logout?: (name: string) => Promise<unknown>;
     open?: (name: string, options: { login?: boolean }) => Promise<unknown>;
+    refresh?: (name: string, options: unknown) => Promise<unknown>;
     exec?: (name: string, request: ExecRequest) => Promise<unknown>;
     plan?: (name: string, plan: unknown, options?: unknown) => Promise<unknown>;
     record?: (name: string, options: unknown) => Promise<unknown>;
@@ -72,6 +74,12 @@ function fakeHarness(fakes: Fakes): BotHarness {
             record(
                 `open:${name}:${options.login === true}`,
                 fakes.open?.(name, options) ?? Promise.resolve({ name, defaultUrl: 'https://x/', message: '' }),
+            ),
+        refreshBot: (name: string, options: unknown) =>
+            record(
+                `refresh:${name}`,
+                fakes.refresh?.(name, options) ??
+                    Promise.resolve({ name, defaultUrl: 'https://x/', refreshedAt: 'now', message: '' }),
             ),
         execBot: (name: string, request: ExecRequest) =>
             record(
@@ -201,9 +209,9 @@ function tempHome(): string {
 }
 
 /** Run the real CLI entry in a child process with an isolated HOME. */
-async function runCliProcess(args: string[], home: string): Promise<RunResult> {
+async function runCliProcess(args: string[], home: string, cwd = repoRoot): Promise<RunResult> {
     const proc = Bun.spawn(['bun', cliEntry, ...args], {
-        cwd: repoRoot,
+        cwd,
         env: { ...process.env, HOME: home, NODE_ENV: 'test' },
         stdout: 'pipe',
         stderr: 'pipe',
@@ -219,7 +227,7 @@ afterAll(() => {
 });
 
 describe('kk bot registration and argv shape (A22 R1)', () => {
-    it('registers one visible bot noun with exactly list/login/logout/open/exec/plan/record/codegen/replay', () => {
+    it('registers one visible bot noun with exactly list/login/logout/open/refresh/context/exec/plan/record/codegen/replay', () => {
         const program = createProgram();
         const bot = program.commands.find((command) => command.name() === 'bot');
         expect(bot).toBeDefined();
@@ -228,6 +236,8 @@ describe('kk bot registration and argv shape (A22 R1)', () => {
             'login',
             'logout',
             'open',
+            'refresh',
+            'context',
             'exec',
             'plan',
             'record',
@@ -247,8 +257,22 @@ describe('kk bot registration and argv shape (A22 R1)', () => {
             login: ['--save'],
             logout: [],
             open: ['--login'],
+            // 0465: the refresh probe's deadline and headed switch, nothing else.
+            refresh: ['--headed', '--timeout'],
+            // 0469: a read-only browser-free query; `--json` is its only switch.
+            context: ['--json'],
             // 0306: the curl subset only — anything else stays a Commander usage error.
-            exec: ['--data', '--fail', '--header', '--include', '--location', '--max-time', '--output', '--request'],
+            exec: [
+                '--browser-context',
+                '--data',
+                '--fail',
+                '--header',
+                '--include',
+                '--location',
+                '--max-time',
+                '--output',
+                '--request',
+            ],
             plan: ['--max-time', '--output'],
             // 0382: record/codegen/replay keep the same narrow surface the other verbs hold.
             record: ['--include-text', '--out', '--url'],
@@ -259,6 +283,10 @@ describe('kk bot registration and argv shape (A22 R1)', () => {
         expect(login?.registeredArguments.map((argument) => argument.name())).toEqual(['url']);
         const open = bot?.commands.find((command) => command.name() === 'open');
         expect(open?.registeredArguments.map((argument) => argument.name())).toEqual(['name']);
+        const refresh = bot?.commands.find((command) => command.name() === 'refresh');
+        expect(refresh?.registeredArguments.map((argument) => argument.name())).toEqual(['name']);
+        const context = bot?.commands.find((command) => command.name() === 'context');
+        expect(context?.registeredArguments.map((argument) => argument.name())).toEqual(['bot-or-url']);
         const exec = bot?.commands.find((command) => command.name() === 'exec');
         expect(exec?.registeredArguments.map((argument) => argument.name())).toEqual(['name', 'url']);
         const plan = bot?.commands.find((command) => command.name() === 'plan');
@@ -292,7 +320,19 @@ describe('kk bot registration and argv shape (A22 R1)', () => {
     it('documents each verb and keeps `kk bot` itself a group with no action', async () => {
         const help = await run(['bot', '--help']);
         expect(help.code).toBe(0);
-        for (const verb of ['list', 'login', 'logout', 'open', 'exec', 'plan', 'record', 'codegen', 'replay']) {
+        for (const verb of [
+            'list',
+            'login',
+            'logout',
+            'open',
+            'refresh',
+            'context',
+            'exec',
+            'plan',
+            'record',
+            'codegen',
+            'replay',
+        ]) {
             expect(help.out).toContain(verb);
         }
         const verbHelp = await run(['bot', 'login', '--help']);
@@ -431,6 +471,49 @@ describe('kk bot exit-code mapping and output contract (A22 R1/R3-R5)', () => {
         await runInjected(['bot', 'open', 'alice'], fakeHarness({ calls: plain }));
         expect(plain).toEqual(['open:alice:false']);
     });
+
+    it('forwards --headed and --timeout on refresh and prints name + refreshed (0465 R1.1)', async () => {
+        const seen: unknown[] = [];
+        const result = await runInjected(
+            ['bot', 'refresh', 'alice', '--headed', '--timeout', '5000'],
+            fakeHarness({
+                calls: [],
+                refresh: (name, options) => {
+                    seen.push(options);
+                    return Promise.resolve({ name, refreshedAt: 'now', defaultUrl: 'https://x/' });
+                },
+            }),
+        );
+        expect(result.code).toBe(0);
+        expect(result.out.trim()).toBe('alice\trefreshed');
+        expect(seen).toEqual([{ headed: true, timeoutMs: 5000 }]);
+
+        // Without the flags the probe keeps its defaults: nothing is forwarded.
+        const bare: string[] = [];
+        const optionsSeen: unknown[] = [];
+        await runInjected(
+            ['bot', 'refresh', 'alice'],
+            fakeHarness({
+                calls: bare,
+                refresh: (name, options) => {
+                    optionsSeen.push(options);
+                    return Promise.resolve({ name, refreshedAt: 'now', defaultUrl: 'https://x/' });
+                },
+            }),
+        );
+        expect(bare).toEqual(['refresh:alice']);
+        expect(optionsSeen).toEqual([{}]);
+    });
+
+    it('rejects a non-positive or non-integer --timeout as a usage error before the refresh (0465)', async () => {
+        for (const value of ['0', '-5', '1500ms', 'abc']) {
+            const calls: string[] = [];
+            const result = await runInjected(['bot', 'refresh', 'alice', '--timeout', value], fakeHarness({ calls }));
+            expect(result.code).toBe(2);
+            expect(result.err).toContain('--timeout must be a positive number of milliseconds');
+            expect(calls).toEqual([]);
+        }
+    });
 });
 
 /** Capture the raw byte writes the exec body goes through (not the ts-utils line seam). */
@@ -450,6 +533,24 @@ async function withStdoutBytes<T>(body: () => Promise<T>): Promise<{ result: T; 
 }
 
 describe('kk bot exec (0306 R1/R3/R4)', () => {
+    it('passes --browser-context through and leaves the default request untouched (0466 R3.1)', async () => {
+        const seen: ExecRequest[] = [];
+        const harness = fakeHarness({
+            calls: [],
+            exec: (_name, request) => {
+                seen.push(request);
+                return Promise.resolve({ status: 200, statusText: 'OK', headers: [], body: Buffer.from('ok') });
+            },
+        });
+
+        await runInjected(['bot', 'exec', 'alice', 'https://x.example.com/a', '--browser-context'], harness);
+        expect(seen[0]?.browserContext).toBe(true);
+
+        await runInjected(['bot', 'exec', 'alice', 'https://x.example.com/a'], harness);
+        // The default path must stay byte-identical: no field appears that was not asked for.
+        expect(seen[1]).not.toHaveProperty('browserContext');
+    });
+
     const ok = (overrides: Record<string, unknown> = {}) => ({
         status: 200,
         statusText: 'OK',
@@ -878,6 +979,82 @@ describe('kk bot browser-free behaviour (A22 R6/R7)', () => {
         expect(source).not.toMatch(/^import\s[^;]*from\s*'@gobing-ai\/publish-harness/m);
         expect(source).not.toMatch(/^import\s+type\s[^;]*from\s*'@gobing-ai\/publish-harness\/browser'/m);
         expect(source).toContain("import('@gobing-ai/publish-harness/browser')");
+    });
+});
+
+describe('kk bot context (0469 R3.1: browser-free learned site context)', () => {
+    it('answers `<host>\tnone` for an uncovered host, and JSON with a null context', async () => {
+        const home = tempHome();
+        const text = await runCliProcess(['bot', 'context', 'creator.example.com'], home);
+        expect(text.code).toBe(0);
+        expect(text.out.trim()).toBe('creator.example.com\tnone');
+
+        const json = await runCliProcess(
+            ['bot', 'context', 'https://creator.example.com/x?token=SEKRET', '--json'],
+            home,
+        );
+        expect(json.code).toBe(0);
+        const payload = JSON.parse(json.out) as { host: string; context: unknown };
+        expect(payload).toEqual({ host: 'creator.example.com', context: null });
+        // A URL's query never reaches the output.
+        expect(json.out).not.toContain('SEKRET');
+    });
+
+    it('reads a manifest and its notes from the project overlay, and reports the source', async () => {
+        const home = tempHome();
+        const cwd = mkdtempSync(join(tmpdir(), 'kk-bot-context-cwd-'));
+        tempHomes.push(cwd);
+        const domainDir = join(cwd, '.kk', 'site-context', 'creator.example.com');
+        mkdirSync(join(domainDir, 'notes'), { recursive: true });
+        writeFileSync(
+            join(domainDir, 'site.json'),
+            JSON.stringify({ schemaVersion: 1, domain: 'creator.example.com', notes: ['notes/login.md'] }),
+        );
+        writeFileSync(join(domainDir, 'notes', 'login.md'), '# sign in');
+
+        const text = await runCliProcess(['bot', 'context', 'creator.example.com'], home, cwd);
+        expect(text.code).toBe(0);
+        expect(text.out.trim()).toBe('creator.example.com\tproject\tcreator.example.com\t1 notes');
+
+        const json = await runCliProcess(['bot', 'context', 'creator.example.com', '--json'], home, cwd);
+        const payload = JSON.parse(json.out) as {
+            host: string;
+            context: { source: string; notes: Array<{ path: string; bytes: number; text: string }> };
+        };
+        expect(payload.context.source).toBe('project');
+        expect(payload.context.notes).toEqual([{ path: 'notes/login.md', bytes: 9, text: '# sign in' }]);
+    });
+
+    it('resolves a saved bot name, and fails with login guidance when there is none', async () => {
+        const home = tempHome();
+        const profileDir = join(home, '.config', 'kk', 'browser-profiles', 'alice');
+        mkdirSync(profileDir, { recursive: true });
+        writeFileSync(
+            join(profileDir, 'bot.json'),
+            JSON.stringify({
+                schemaVersion: 1,
+                defaultUrl: 'https://creator.example.com/home',
+                authenticationEvidence: 'operator-confirmed',
+            }),
+        );
+
+        const text = await runCliProcess(['bot', 'context', 'alice'], home);
+        expect(text.code).toBe(0);
+        expect(text.out.trim()).toBe('creator.example.com\tnone');
+
+        const missing = await runCliProcess(['bot', 'context', 'ghost'], home);
+        expect(missing.code).toBe(1);
+        expect(missing.err).toContain('kk.bot.failed');
+        expect(missing.err).toContain('kk bot login <url> --save ghost');
+    });
+
+    it('maps a malformed argument to the usage exit code', async () => {
+        const home = tempHome();
+        const empty = await runCliProcess(['bot', 'context', '   '], home);
+        expect(empty.code).toBe(2);
+
+        const unsupported = await runCliProcess(['bot', 'context', 'ftp://x.example.com'], home);
+        expect(unsupported.code).toBe(2);
     });
 });
 

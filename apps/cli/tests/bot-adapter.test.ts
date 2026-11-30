@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { PluginRecord } from '@gobing-ai/kk-core';
 import { bindAdapterSession, selectBotAdapter } from '../src/bot-adapter';
 
@@ -136,6 +139,38 @@ describe('selectBotAdapter — ingestion descriptors (0346 R5)', () => {
 });
 
 describe('bindAdapterSession (0277 R3)', () => {
+    it('runs a refresh check without --url and forwards --headed/--timeout (0466 R1.2)', async () => {
+        // A real child, because the argv this seam builds is the plugin's contract.
+        const dir = mkdtempSync(join(tmpdir(), 'kk-bot-adapter-'));
+        const entry = join(dir, 'probe.ts');
+        writeFileSync(entry, `console.log(JSON.stringify({ argv: process.argv.slice(2) }));`);
+        try {
+            const adapter = bindAdapterSession({
+                pluginName: 'xhs-pub',
+                record: { ...sessionPlugin('xhs-pub', { profileName: 'xhs' }), dir, check: entry },
+            });
+            const result = await adapter.run({
+                mode: 'check',
+                profileDir: '/tmp/kk-session-profile',
+                env: {},
+                headed: true,
+                timeoutMs: 2_500,
+            });
+
+            expect(result.exitCode).toBe(0);
+            // No `--url`: a check owns its home URL and its rate guard, so the parent never overrides.
+            expect((JSON.parse(result.stdout) as { argv: string[] }).argv).toEqual([
+                'check',
+                '--headed',
+                '--timeout',
+                '2500',
+                '--profile',
+                '/tmp/kk-session-profile',
+            ]);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
     it('spawns the plugin check child with the open/login argv and the scoped lease env', async () => {
         // bindAdapterSession reads the check path lazily through the record, so a missing probe
         // (unreachable via discovery) maps to a usage-shaped failure instead of a crash.

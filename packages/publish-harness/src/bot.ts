@@ -36,6 +36,11 @@ export interface BotMetadata {
     /** RFC 3339 UTC time this session was saved; absent on metadata written before 0305. */
     lastLoginAt?: string;
     /**
+     * RFC 3339 UTC time this session was last re-verified in place (`kk bot refresh`, or an open
+     * session's in-session snapshot written before that verb existed — 0465). Never a readiness claim.
+     */
+    lastRefreshedAt?: string;
+    /**
      * Earliest persistent httpOnly cookie expiry read at login — an estimate, never a readiness
      * claim (sliding/server-side expiry can disagree).
      */
@@ -226,6 +231,12 @@ export function parseBotMetadata(raw: unknown, source = 'bot metadata'): BotMeta
             throw new BotError('persistence', `${source}: lastLoginAt must be an ISO 8601 date-time`);
         }
         metadata.lastLoginAt = record.lastLoginAt;
+    }
+    if (record.lastRefreshedAt !== undefined) {
+        if (!isSessionFactDate(record.lastRefreshedAt)) {
+            throw new BotError('persistence', `${source}: lastRefreshedAt must be an ISO 8601 date-time`);
+        }
+        metadata.lastRefreshedAt = record.lastRefreshedAt;
     }
     if (record.expiresAt !== undefined) {
         if (!isSessionFactDate(record.expiresAt)) {

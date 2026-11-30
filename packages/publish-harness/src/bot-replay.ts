@@ -12,6 +12,7 @@
 import type { BrowserLauncher } from '@gobing-ai/ts-browser-automation';
 import type { BrowserContext, Page } from 'playwright';
 import type { BotTranscript, TranscriptStep } from './bot-record';
+import { type PageRefRegistry, resolveSnapshotRef, type SnapshotRef } from './bot-snapshot';
 
 /** One executed step's observed state. */
 export interface ReplayRow {
@@ -21,6 +22,8 @@ export interface ReplayRow {
     url: string;
     /** Visible nodes the step's selector resolved to; omitted for steps without a selector. */
     selectorCount?: number;
+    /** Snapshot ref the step acted on, when {@link ReplayOptions.refTarget} mapped one. */
+    ref?: SnapshotRef;
     /** Editor text length after the step, when the step typed. */
     editorTextLength?: number;
     ok: boolean;
@@ -54,6 +57,21 @@ export interface ReplayOptions {
     screenshot?: (step: number) => Promise<void>;
     /** How long a step waits for its target to render before counting; default 15 s. */
     stepTimeoutMs?: number;
+    /** Act on click steps by snapshot ref instead of the recorded selector (0468 R4.2). */
+    refTarget?: ReplayRefTarget;
+}
+
+/**
+ * Ref targeting for one replay (0468 R4.2): transcript step indices bound to snapshot refs. The
+ * recorded selector stays the default, so a transcript replays unchanged when nothing is mapped;
+ * a mapped `click` goes through `bot-snapshot`'s frame-aware resolution instead, which is the only
+ * way to reach an element inside a cross-origin iframe.
+ */
+export interface ReplayRefTarget {
+    /** Registry the refs were captured from (`captureStructuredSnapshot`). */
+    registry: PageRefRegistry;
+    /** Transcript step index → snapshot ref. Honoured for `click` steps only. */
+    refs: Record<number, SnapshotRef>;
 }
 
 /** The step index replay stops before: the last click, or the one whose text matches `submitText`. */
@@ -164,6 +182,44 @@ export async function replayBotSession(
             continue;
         }
 
+        // A mapped ref replaces the selector for a click: resolved frame-aware, then clicked at its
+        // page coordinates — the one action a cross-origin iframe target cannot express otherwise.
+        const mappedRef = step.kind === 'click' ? options.refTarget?.refs[step.i] : undefined;
+        if (mappedRef !== undefined && options.refTarget !== undefined) {
+            let center: { x: number; y: number } | null;
+            try {
+                center = (await resolveSnapshotRef(options.page, mappedRef, { registry: options.refTarget.registry }))
+                    .center;
+            } catch {
+                rows.push({
+                    step: step.i,
+                    kind: step.kind,
+                    url: step.url,
+                    ref: mappedRef,
+                    ok: false,
+                    detail: `ref ${mappedRef} no longer resolves to a live element`,
+                });
+                await options.screenshot?.(step.i);
+                return { bot, rows, stoppedBeforeSubmit: false };
+            }
+            if (center === null) {
+                rows.push({
+                    step: step.i,
+                    kind: step.kind,
+                    url: step.url,
+                    ref: mappedRef,
+                    ok: false,
+                    detail: `ref ${mappedRef} has no clickable box`,
+                });
+                await options.screenshot?.(step.i);
+                return { bot, rows, stoppedBeforeSubmit: false };
+            }
+            await options.page.mouse.click(center.x, center.y);
+            rows.push({ step: step.i, kind: step.kind, url: step.url, ref: mappedRef, ok: true });
+            await options.screenshot?.(step.i);
+            continue;
+        }
+
         const target = selectorOf(step);
         if (target === null) {
             rows.push({ step: step.i, kind: step.kind, url: step.url, ok: false, detail: 'step carries no selector' });
@@ -246,6 +302,8 @@ export interface ReplayBotOptions {
     launcher?: BrowserLauncher;
     /** Per-step render wait; see {@link ReplayOptions.stepTimeoutMs}. */
     stepTimeoutMs?: number;
+    /** Act on click steps by snapshot ref instead of the recorded selector (0468 R4.2). */
+    refTarget?: ReplayRefTarget;
 }
 
 /**
@@ -306,6 +364,7 @@ export async function replayBot(
             ...(options.submitText === undefined ? {} : { submitText: options.submitText }),
             ...(options.filePath === undefined ? {} : { filePath: options.filePath }),
             ...(options.stepTimeoutMs === undefined ? {} : { stepTimeoutMs: options.stepTimeoutMs }),
+            ...(options.refTarget === undefined ? {} : { refTarget: options.refTarget }),
             screenshot: async (step) => {
                 const path = join(outDir, `${String(step).padStart(2, '0')}.png`);
                 await page.screenshot({ path });

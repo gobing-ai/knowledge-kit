@@ -27,13 +27,18 @@ import {
     resolveBotProfileDir,
 } from './bot';
 import { chmod, lstat, rename } from './bot-fs';
+import { channelStorageStatePath, persistChannelSessionState, restoreChannelSessionState } from './session-state';
 
 export { chmod, createExclusiveFile, mkdirExclusive, rmdir } from './bot-fs';
 export {
     channelStorageStatePath,
+    clearScopedBrowserState,
     DEFAULT_CHANNEL_STATE_SETTLE_MS,
+    DEFAULT_SCOPED_STORAGE_TYPES,
     persistChannelSessionState,
     restoreChannelSessionState,
+    type ScopedStateClearRequest,
+    type ScopedStateClearResult,
     stateRestoringLauncher,
 } from './session-state';
 
@@ -204,6 +209,16 @@ const PASS_LAUNCH_RESERVE_MS = 20_000;
 const DEFAULT_STEP_TIMEOUT_MS = 30_000;
 const DEFAULT_POLL_MS = 500;
 const ATTACH_POLL_MS = 100;
+/**
+ * Debounce for the open-session snapshot (0465 R2.1): a page's `load` burst coalesces into one
+ * write, and the write happens while the context is still alive — `context.once('close')` fires
+ * after Playwright closed it, where `storageState()`/`cookies()` throw.
+ */
+const OPEN_SESSION_SAVE_DEBOUNCE_MS = 1_500;
+/** Deadline for one guarded page operation (navigation, in-page fetch); the transport outlives it. */
+const DEFAULT_PAGE_GUARD_TIMEOUT_MS = 15_000;
+/** Path shape of a sign-in wall, used only to catch a redirect the target URL did not already have. */
+const LOGIN_WALL_PATH = /\/(login|signin|sign-in|auth|oauth|passport|sso)\b/i;
 
 /**
  * kk's default {@link BrowserLauncher} (0214). Everywhere a channel opens a profile without an
@@ -565,9 +580,19 @@ export async function openChannelSession(
     } catch (error) {
         stdout(`${config.channel} profile open navigation failed: ${errorMessage(error)}`);
     }
+    // A `storageState` channel loses its session between runs exactly like a bot does, so an open
+    // window refreshes it in place (0465 R2.1). The snapshot must land while the context is alive.
+    const capture = createOpenSessionCapture({
+        context,
+        profileDir: request.profileDir,
+        fileSystem: createNodeFileSystem(),
+        persistStorageState: true,
+    });
+    capture.attach(page);
     await new Promise<void>((resolveClose) => {
         context.once('close', () => resolveClose());
     });
+    await capture.flush();
     stdout(`${config.channel} profile open closed: ${request.profileDir}`);
     return 0;
 }
@@ -1125,16 +1150,24 @@ async function readIdentityOrUndefined(
 /** Confirmation deadline for a generic login (design §Bot command contract: 180000 ms). */
 export const DEFAULT_BOT_LOGIN_TIMEOUT_MS = 180_000;
 
-/** One known-plugin session run the adapter seam must perform (0277 R3). */
+/** One known-plugin session run the adapter seam must perform (0277 R3; `check` added by 0465). */
 export interface BotAdapterRunRequest {
-    /** `login` runs the plugin's site login transaction; `open` restores and navigates only. */
-    mode: 'login' | 'open';
+    /**
+     * `login` runs the plugin's site login transaction; `open` restores and navigates only;
+     * `check` runs the plugin's read-only readiness probe, which owns the channel's automation
+     * rate guard (e.g. the XHS 2 h cap) — the parent delegates instead of bypassing it (0465 R1.2).
+     */
+    mode: 'login' | 'open' | 'check';
     /** Profile directory the plugin child drives (the transaction stage dir on login). */
     profileDir: string;
-    /** Session URL: the supplied login URL, or the saved/declared canonical default. */
-    url: string;
+    /** Session URL for `login`/`open`; `check` takes none — the plugin owns its own home URL. */
+    url?: string;
     /** Scoped lease env (`KK_BOT_LEASE_PATH`/`KK_BOT_LEASE_TOKEN`) the child inherits. */
     env: Record<string, string>;
+    /** `check` only: force the headed probe (WAF-451 channels). */
+    headed?: boolean;
+    /** `check` only: the probe deadline in milliseconds. */
+    timeoutMs?: number;
     /** Aborted when the operator interrupts the session; the CLI kills the child on it (0423 R5). */
     signal?: AbortSignal;
 }
@@ -1578,6 +1611,7 @@ export async function openBot(name: string, options: OpenBotOptions = {}): Promi
         }
     }
     let unpark: (() => void) | undefined;
+    let capture: OpenSessionCapture | undefined;
     try {
         const launcher =
             options.launcher ??
@@ -1593,6 +1627,15 @@ export async function openBot(name: string, options: OpenBotOptions = {}): Promi
             context?.once('close', () => resolveClose());
         });
         const page = await openBotPage(context);
+        // A sliding cookie and the channel's `storage-state.json` both decay between runs, so an open
+        // window refreshes them in place (0465 R2.1). `bot.json` is only ever updated, never created.
+        capture = createOpenSessionCapture({
+            context,
+            profileDir,
+            fileSystem,
+            persistStorageState: lstat(channelStorageStatePath(profileDir)) !== null,
+        });
+        capture.attach(page);
         await navigateBot(page, openUrl);
         await focusBotPage(page);
         await closed;
@@ -1607,8 +1650,394 @@ export async function openBot(name: string, options: OpenBotOptions = {}): Promi
         context = undefined;
         throw error;
     } finally {
+        // Flush before the lease goes: an in-flight snapshot write must not be cut off by the release.
+        await capture?.flush();
         await shutdown.shutdown();
         unpark?.();
+    }
+}
+
+/** The dialog surface the guard needs (Playwright's `Dialog` satisfies it). */
+interface GuardedDialog {
+    type?: () => string;
+    message?: () => string;
+    dismiss?: () => Promise<void>;
+}
+
+/**
+ * The renderer stopped answering inside one guarded operation (0466 R5.2). Unlike the outer
+ * transport timeout, this rejects as soon as the guard deadline elapses and says which operation
+ * hung, after a best-effort `Page.stopLoading` so the tab cannot keep the process alive.
+ */
+export class PageUnresponsiveError extends BotError {
+    /** The guarded operation that never answered. */
+    public readonly operation: string;
+    /** The guard deadline that elapsed. */
+    public readonly timeoutMs: number;
+
+    constructor(operation: string, timeoutMs: number) {
+        super(
+            'browser',
+            `page stayed unresponsive during ${operation} for ${timeoutMs}ms — page loading was stopped; retry, or reopen the session`,
+        );
+        this.name = 'PageUnresponsiveError';
+        this.operation = operation;
+        this.timeoutMs = timeoutMs;
+    }
+}
+
+/**
+ * A modal `alert`/`confirm`/`prompt` blocked the page (0466 R5.2). The guard dismisses it — a modal
+ * left open deadlocks the renderer — then rejects so the caller learns the page asked something
+ * instead of hanging until the transport gives up. The message is scrubbed of URLs: a site dialog
+ * can echo a grant-bearing one.
+ */
+export class PageDialogError extends BotError {
+    /** The guarded operation the dialog interrupted. */
+    public readonly operation: string;
+    /** `alert`, `confirm`, `prompt`, or `dialog` when the browser did not say. */
+    public readonly dialogType: string;
+    /** Scrubbed, truncated dialog text (never a URL). */
+    public readonly dialogMessage: string;
+
+    constructor(operation: string, dialogType: string, dialogMessage: string) {
+        const detail = dialogMessage
+            .replace(/\bhttps?:\/\/\S+/gi, '<url>')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 200);
+        super(
+            'browser',
+            `page raised a ${dialogType} dialog during ${operation}${detail === '' ? '' : `: ${detail}`} — the dialog was dismissed; opt into \`dismissDialogs\` to continue past it`,
+        );
+        this.name = 'PageDialogError';
+        this.operation = operation;
+        this.dialogType = dialogType;
+        this.dialogMessage = detail;
+    }
+}
+
+/**
+ * Best-effort CDP `Page.stopLoading`: Playwright exposes no public stop, and a hung navigation keeps
+ * the transport (and the profile lease behind it) alive until the outer timeout.
+ */
+async function stopPageLoading(page: Page): Promise<void> {
+    const target = page as unknown as {
+        context?: () => { newCDPSession?: (target: unknown) => Promise<{ send(method: string): Promise<unknown> }> };
+    };
+    try {
+        const session = await target.context?.().newCDPSession?.(page);
+        await session?.send('Page.stopLoading');
+    } catch {
+        // Best effort by contract: the guard's rejection is the caller's answer either way.
+    }
+}
+
+/**
+ * Guard one page operation against the two ways a browser deadlocks a caller (0466 R5.2): a modal
+ * dialog nobody answers, and a renderer that stops responding. A dialog is always dismissed; unless
+ * `dismissDialogs` is set it also rejects with {@link PageDialogError}, because a flow that silently
+ * clicked through a `confirm` would paper over a decision the site was asking for. `fn()` is raced
+ * against `timeoutMs`; a loss stops the page loading and rejects with
+ * {@link PageUnresponsiveError}. The listener and the timer are always removed.
+ */
+export async function withPageGuard<T>(
+    page: Page,
+    operation: string,
+    fn: () => Promise<T>,
+    options: { timeoutMs?: number; dismissDialogs?: boolean } = {},
+): Promise<T> {
+    const timeoutMs = options.timeoutMs ?? DEFAULT_PAGE_GUARD_TIMEOUT_MS;
+    const emitter = page as unknown as {
+        on?: (event: 'dialog', listener: (dialog: GuardedDialog) => void) => void;
+        off?: (event: 'dialog', listener: (dialog: GuardedDialog) => void) => void;
+    };
+    let rejectDialog: ((error: unknown) => void) | undefined;
+    const dialogFailure = new Promise<never>((_resolve, reject) => {
+        rejectDialog = reject;
+    });
+    const onDialog = (dialog: GuardedDialog): void => {
+        const type = typeof dialog.type === 'function' ? dialog.type() : 'dialog';
+        const message = typeof dialog.message === 'function' ? dialog.message() : '';
+        // Dismiss first and unconditionally: an open modal blocks the renderer, so a rejection that
+        // left it up would strand the context instead of freeing it.
+        void dialog.dismiss?.().catch(() => undefined);
+        if (options.dismissDialogs === true) return;
+        rejectDialog?.(new PageDialogError(operation, type, message));
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+            void stopPageLoading(page);
+            reject(new PageUnresponsiveError(operation, timeoutMs));
+        }, timeoutMs);
+        timer.unref?.();
+    });
+    try {
+        emitter.on?.('dialog', onDialog);
+        return await Promise.race([fn(), dialogFailure, deadline]);
+    } finally {
+        if (timer !== undefined) clearTimeout(timer);
+        emitter.off?.('dialog', onDialog);
+    }
+}
+
+/** What one open-session snapshot needs: the live context, its profile, and the metadata to update. */
+interface OpenSessionCaptureOptions {
+    context: BrowserContext;
+    profileDir: string;
+    fileSystem: FileSystem;
+    /** Persist `storage-state.json` too (the file already exists, or the channel configures `sessionState`). */
+    persistStorageState: boolean;
+}
+
+/** Debounced in-session snapshot of an open session (0465 R2.1). */
+interface OpenSessionCapture {
+    /** Listen for page loads on this page and on every page the context opens later. */
+    attach(page: Page): void;
+    /** Cancel a pending timer, await the in-flight write, and refuse new captures. */
+    flush(): Promise<void>;
+}
+
+/**
+ * Capture the refreshed session while the window is still open (0465 R2.1). `context.once('close')`
+ * fires AFTER Playwright closed the context, where `storageState()` and `cookies()` throw — so the
+ * snapshot is taken on page loads instead, and close only waits for a write already in flight. A
+ * failure is swallowed: the operator closing the window is the outcome, and the previous state is
+ * still on disk. `bot.json` is updated only when it already exists (a legacy profile stays legacy).
+ */
+function createOpenSessionCapture(options: OpenSessionCaptureOptions): OpenSessionCapture {
+    const metadataPath = join(options.profileDir, BOT_METADATA_FILE);
+    let closing = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let chain: Promise<void> = Promise.resolve();
+    options.context.once('close', () => {
+        closing = true;
+    });
+    const snapshot = async (): Promise<void> => {
+        if (closing) return;
+        try {
+            if (options.persistStorageState) {
+                await persistChannelSessionState(options.context, options.profileDir);
+            }
+            if (lstat(metadataPath) === null) return;
+            const metadata = await readBotMetadata(options.fileSystem, metadataPath);
+            if (metadata === null) return;
+            const facts = await captureSessionFacts(options.context, metadata.defaultUrl);
+            await writeBotMetadata(options.fileSystem, metadataPath, {
+                ...metadata,
+                lastRefreshedAt: new Date().toISOString(),
+                ...(facts.expiresAt === undefined ? {} : { expiresAt: facts.expiresAt }),
+            });
+        } catch {
+            // The context went away mid-write; open reports the window, never a snapshot failure.
+        }
+    };
+    const schedule = (): void => {
+        if (closing) return;
+        if (timer !== undefined) clearTimeout(timer);
+        timer = setTimeout(() => {
+            timer = undefined;
+            chain = chain.then(snapshot);
+        }, OPEN_SESSION_SAVE_DEBOUNCE_MS);
+        // A pending snapshot must never hold the process (or a test run) open.
+        timer.unref?.();
+    };
+    const attachPage = (target: Page): void => {
+        (target as unknown as { on?: (event: 'load', listener: () => void) => void }).on?.('load', schedule);
+    };
+    return {
+        attach: (page) => {
+            attachPage(page);
+            (options.context as unknown as { on?: (event: 'page', listener: (page: Page) => void) => void }).on?.(
+                'page',
+                attachPage,
+            );
+        },
+        flush: async () => {
+            if (timer !== undefined) {
+                clearTimeout(timer);
+                timer = undefined;
+            }
+            closing = true;
+            await chain;
+        },
+    };
+}
+
+/** Options for {@link refreshBot}. */
+export interface RefreshBotOptions extends BotSessionOptions {
+    /** Run the generic probe headed instead of headless; forwarded to an adapter's `check` as well. */
+    headed?: boolean;
+    /** Saved page for a metadata-free profile: the bound adapter's declared `homeUrl`. */
+    defaultUrl?: string;
+}
+
+/** Outcome of a successful {@link refreshBot}. */
+export interface RefreshBotResult {
+    name: string;
+    /** origin+pathname this refresh re-verified (the saved default, or the adapter's declared home URL). */
+    defaultUrl: string;
+    /** RFC 3339 UTC time this refresh completed. */
+    refreshedAt: string;
+    /** Earliest persistent httpOnly cookie expiry seen now, when one qualified. */
+    expiresAt?: string;
+    /** Operator line. */
+    message: string;
+}
+
+/**
+ * The adapter `check` verdict's session facts and refusal detail (its last stdout line, 0465 R1.2).
+ * A non-JSON tail yields nothing: an unusable verdict never fails a finished refresh, and the
+ * refusal detail is the plugin's own bounded one-line reason, never page text.
+ */
+function parseAdapterCheckVerdict(stdout: string): { expiresAt?: string; detail?: string } {
+    const last = stdout
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line !== '')
+        .at(-1);
+    if (last === undefined) return {};
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(last);
+    } catch {
+        return {};
+    }
+    if (typeof parsed !== 'object' || parsed === null) return {};
+    const record = parsed as Record<string, unknown>;
+    const expiresAt = normalizeSessionExpiry(record.expiresAt);
+    const detail = typeof record.detail === 'string' ? record.detail.slice(0, 200) : undefined;
+    return { ...(expiresAt === undefined ? {} : { expiresAt }), ...(detail === undefined ? {} : { detail }) };
+}
+
+/**
+ * Re-verify bot `name`'s saved session in place and persist the refreshed artifacts (0465 R1.1/R1.2).
+ * A bound channel adapter owns the probe (`mode: 'check'`), so the channel's automation rate guard
+ * — XHS's 2 h cap included — decides and no budget is burned here; an unbound bot gets a generic
+ * headless navigation with sign-in-wall heuristics. `storage-state.json` is re-captured when it
+ * already exists and `bot.json` gains `lastRefreshedAt` (plus the observed `expiresAt`); a refused,
+ * expired or rate-blocked session throws with `kk bot login <url> --save <name>` guidance and leaves
+ * both files byte-unchanged. It never creates `bot.json` for a legacy metadata-free profile.
+ */
+export async function refreshBot(name: string, options: RefreshBotOptions = {}): Promise<RefreshBotResult> {
+    assertSafeBotName(name);
+    const fileSystem = options.fileSystem ?? createNodeFileSystem();
+    const profileDir = resolveBotProfileDir(name, { root: options.root });
+    const metadataPath = join(profileDir, BOT_METADATA_FILE);
+    const saved = await readBotMetadata(fileSystem, metadataPath);
+    if (lstat(profileDir) === null) throw missingBotProfile(name, false);
+    const targetUrl = saved?.defaultUrl ?? options.defaultUrl;
+    if (targetUrl === undefined) throw missingBotProfile(name, true);
+    const guidance = `run \`kk bot login ${targetUrl} --save ${name}\` to sign in again`;
+    const leaseRef: { current?: ProfileLease } = {};
+    let context: BrowserContext | undefined;
+    const childAbort = new AbortController();
+    const shutdown = signalSafeRelease({
+        close: async () => {
+            childAbort.abort();
+            await closeBotContext(context);
+        },
+        release: () => leaseRef.current?.release() ?? Promise.resolve(),
+    });
+    const lease = await acquireProfileLease(profileDir, { leaseRoot: options.leaseRoot, fileSystem }).catch(
+        async (error: unknown) => {
+            await shutdown.shutdown();
+            throw error;
+        },
+    );
+    leaseRef.current = lease;
+    try {
+        const refreshedAt = new Date().toISOString();
+        let observed: { expiresAt?: string };
+        if (options.adapter !== undefined) {
+            // The plugin owns the channel's readiness predicate and its rate guard: a capped or
+            // offline probe exits nonzero without this parent touching the saved state.
+            const child = await options.adapter.run({
+                mode: 'check',
+                profileDir,
+                env: await lease.delegatedEnv(profileDir),
+                ...(options.headed === undefined ? {} : { headed: options.headed }),
+                ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+                signal: childAbort.signal,
+            });
+            const verdict = parseAdapterCheckVerdict(child.stdout);
+            if (child.exitCode === 2) {
+                throw new BotError(
+                    'usage',
+                    `session adapter '${options.adapter.pluginName}' reported a usage error (exit 2) — nothing was refreshed`,
+                );
+            }
+            if (child.exitCode !== 0) {
+                throw new BotError(
+                    'authentication',
+                    `session adapter '${options.adapter.pluginName}' refused the refresh${verdict.detail === undefined ? '' : `: ${verdict.detail}`} — ${guidance}`,
+                );
+            }
+            observed = verdict.expiresAt === undefined ? {} : { expiresAt: verdict.expiresAt };
+        } else {
+            const launcher =
+                options.launcher ??
+                createKkBrowserLauncher(
+                    undefined,
+                    { lease, physicalProfileDir: profileDir },
+                    { leaseRoot: options.leaseRoot, fileSystem },
+                );
+            context = await launcher.launch({ profileDir, headless: options.headed !== true });
+            const page = await openBotPage(context);
+            const keepState = lstat(channelStorageStatePath(profileDir)) !== null;
+            if (keepState) await restoreChannelSessionState(context, page, profileDir);
+            const navTimeoutMs = options.timeoutMs ?? DEFAULT_CHECK_TIMEOUT_MS;
+            try {
+                // Guarded (0466 R5.2): a site dialog or a hung renderer must fail the refresh fast
+                // with its own diagnosis instead of waiting out the outer transport deadline.
+                await withPageGuard(
+                    page,
+                    'refresh',
+                    () => page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: navTimeoutMs }),
+                    { timeoutMs: navTimeoutMs },
+                );
+            } catch (error) {
+                if (error instanceof PageDialogError || error instanceof PageUnresponsiveError) throw error;
+                throw new BotError(
+                    'browser',
+                    `could not re-verify bot '${name}' (${redactNavigationError(error, targetUrl)}) — ${guidance}`,
+                );
+            }
+            const landed = page.url();
+            if (LOGIN_WALL_PATH.test(new URL(landed).pathname) && !LOGIN_WALL_PATH.test(new URL(targetUrl).pathname)) {
+                throw new BotError('authentication', `bot '${name}' was redirected to a sign-in wall — ${guidance}`);
+            }
+            const facts = await captureSessionFacts(context, targetUrl);
+            // A bot whose metadata recorded an expiry but whose jar now holds no persistent httpOnly
+            // cookie has lost the session the operator saved (measured shape of an expired login).
+            if (facts.expiresAt === undefined && saved?.expiresAt !== undefined) {
+                throw new BotError(
+                    'authentication',
+                    `no authenticated session cookies were visible for bot '${name}' — ${guidance}`,
+                );
+            }
+            if (keepState) await persistChannelSessionState(context, profileDir);
+            observed = facts;
+        }
+        const expiresAt = observed.expiresAt ?? saved?.expiresAt;
+        // Only an existing `bot.json` is updated: a legacy profile is never given one (A24 R1.4).
+        if (saved !== null) {
+            await writeBotMetadata(fileSystem, metadataPath, {
+                ...saved,
+                lastRefreshedAt: refreshedAt,
+                ...(expiresAt === undefined ? {} : { expiresAt }),
+            });
+        }
+        return {
+            name,
+            defaultUrl: targetUrl,
+            refreshedAt,
+            ...(expiresAt === undefined ? {} : { expiresAt }),
+            message: `refreshed the saved local session for bot '${name}' at ${targetUrl}`,
+        };
+    } finally {
+        await shutdown.shutdown();
     }
 }
 
@@ -1626,6 +2055,13 @@ export interface BotExecRequest {
     followRedirects: boolean;
     /** `-m` in milliseconds; omitted leaves Playwright's 30 s request timeout in place. */
     timeoutMs?: number;
+    /**
+     * Run the request with the page's own `fetch` INSIDE the page instead of `context.request`
+     * (0466 R3.1): the browser's own cookies, `localStorage` tokens and request fingerprint apply, at
+     * the cost of CORS and of an opaque `status 0` when `followRedirects` is off (the browser hides a
+     * manual redirect's status). Opt-in; the default path is unchanged.
+     */
+    browserContext?: boolean;
 }
 
 /** Buffered response {@link execBot} returns; printing and the exit mapping belong to the CLI. */
@@ -1667,6 +2103,9 @@ export async function execBot(
                 { leaseRoot: options.leaseRoot, fileSystem },
             );
         context = await launcher.launch({ profileDir, headless: true });
+        if (request.browserContext === true) {
+            return await execBotInPage(context, profileDir, name, request, url);
+        }
         let response: Awaited<ReturnType<BrowserContext['request']['fetch']>>;
         try {
             response = await context.request.fetch(url, {
@@ -1690,6 +2129,107 @@ export async function execBot(
     } finally {
         await closeBotContext(context);
         await lease.release();
+    }
+}
+
+/** What the in-page `browserFetch` evaluator returns across Playwright's JSON boundary. */
+interface InPageFetchPayload {
+    status: number;
+    statusText: string;
+    /** `[name, value]` pairs, in the order the header object yields them. */
+    headers: Array<[string, string]>;
+    /** Response bytes, base64 — a `Buffer` cannot cross the JSON boundary. */
+    bodyBase64: string;
+}
+
+/**
+ * The in-page fetch expression (0466 R3.1). A string, like the other page scripts in this module:
+ * the harness tsconfig has no DOM lib, and the expression is evaluated inside the page, where
+ * `fetch`, `btoa`/`atob` and `AbortController` are the browser's own. The body is base64 on both
+ * sides so binary payloads survive the round trip.
+ */
+function inPageFetchScript(request: BotExecRequest, timeoutMs: number): string {
+    const body =
+        request.data === undefined
+            ? ''
+            : `body: Uint8Array.from(atob(${JSON.stringify(request.data.toString('base64'))}), (c) => c.charCodeAt(0)),`;
+    return `(async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ${timeoutMs});
+    // Read through globalThis: this expression runs in the PAGE, and the http-boundaries rule keeps a
+    // bare host-side call out of this module.
+    const pageFetch = globalThis.fetch;
+    try {
+        const response = await pageFetch(${JSON.stringify(request.url)}, {
+            method: ${JSON.stringify(request.method)},
+            headers: ${JSON.stringify(request.headers)},
+            credentials: 'include',
+            redirect: ${JSON.stringify(request.followRedirects ? 'follow' : 'manual')},
+            signal: controller.signal,
+            ${body}
+        });
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        let binary = '';
+        const chunk = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunk) {
+            binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+        }
+        return {
+            status: response.status,
+            statusText: response.statusText,
+            headers: Array.from(response.headers.entries()),
+            bodyBase64: btoa(binary),
+        };
+    } finally {
+        clearTimeout(timer);
+    }
+})()`;
+}
+
+/**
+ * `kk bot exec --browser-context`: the request runs inside the page (0466 R3.1). The page navigates
+ * to the request's origin first, so the site's own `storage-state.json` snapshot is replayed and its
+ * `localStorage` is live before `fetch` fires — cookies, in-memory tokens and the browser's fetch
+ * fingerprint then apply exactly as for the site's own script. Both hops are guarded (0466 R5.2) and
+ * every failure is rethrown URL-free, because fetch/Playwright messages embed the request URL and
+ * its query.
+ */
+async function execBotInPage(
+    context: BrowserContext,
+    profileDir: string,
+    name: string,
+    request: BotExecRequest,
+    url: string,
+): Promise<BotExecResponse> {
+    const timeoutMs = request.timeoutMs ?? DEFAULT_CHECK_TIMEOUT_MS;
+    const origin = new URL(url).origin;
+    const page = await openBotPage(context);
+    if (lstat(channelStorageStatePath(profileDir)) !== null) {
+        await restoreChannelSessionState(context, page, profileDir);
+    }
+    try {
+        await withPageGuard(
+            page,
+            'exec navigation',
+            () => page.goto(origin, { waitUntil: 'domcontentloaded', timeout: timeoutMs }),
+            { timeoutMs },
+        );
+        const payload = await withPageGuard(
+            page,
+            'exec fetch',
+            async () => (await page.evaluate(inPageFetchScript(request, timeoutMs))) as InPageFetchPayload,
+            { timeoutMs },
+        );
+        return {
+            status: payload.status,
+            statusText: payload.statusText,
+            headers: payload.headers.map(([headerName, value]) => ({ name: headerName, value })),
+            body: Buffer.from(payload.bodyBase64, 'base64'),
+        };
+    } catch (error) {
+        // The guard's own classes carry an actionable, URL-free diagnosis; keep their identity.
+        if (error instanceof BotError) throw error;
+        throw new BotError('browser', `request failed for bot '${name}' (${execFailureDetail(error, url)})`);
     }
 }
 

@@ -16,7 +16,17 @@ import { fileURLToPath } from 'node:url';
 import type { BrowserLauncher, ProfileLaunchRequest } from '@gobing-ai/ts-browser-automation';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import type { BrowserContext, Cookie } from 'playwright';
-import { BotError, DEFAULT_BOT_LOGIN_TIMEOUT_MS, execBot, loginBot, openBot, signalSafeRelease } from '../src/browser';
+import {
+    BotError,
+    DEFAULT_BOT_LOGIN_TIMEOUT_MS,
+    execBot,
+    loginBot,
+    openBot,
+    openChannelSession,
+    PageDialogError,
+    refreshBot,
+    signalSafeRelease,
+} from '../src/browser';
 import { acquireProfileLease } from '../src/profile-lease';
 
 /**
@@ -50,6 +60,8 @@ interface FakeHandle {
     closeCount(): number;
     /** Make the next `pages()` call report an empty page list (exercises `newPage()`). */
     emptyPages(): void;
+    /** Fire the page's `load` listeners (the open-session snapshot's trigger, 0465). */
+    emitLoad(): void;
 }
 
 interface FakeSession {
@@ -65,7 +77,13 @@ interface FakeSession {
 
 /** Fake persistent context recording the profile requests and page navigations. */
 function makeSession(
-    options: { gotoError?: boolean; rejectConfirm?: boolean; cookies?: Partial<Cookie>[] } = {},
+    options: {
+        gotoError?: boolean;
+        rejectConfirm?: boolean;
+        cookies?: Partial<Cookie>[];
+        /** Final URL after navigation when the site redirects (a sign-in wall, 0465). */
+        redirectTo?: string;
+    } = {},
 ): FakeSession {
     const requests: ProfileLaunchRequest[] = [];
     const focus = { count: 0 };
@@ -78,6 +96,9 @@ function makeSession(
             let closes = 0;
             let pagesEmpty = false;
             const listeners: (() => void)[] = [];
+            const loadListeners: (() => void)[] = [];
+            const pageListeners: ((page: unknown) => void)[] = [];
+            let landedUrl = 'about:blank';
             const page = {
                 bringsToFront: 0,
                 async goto(url: string) {
@@ -85,13 +106,19 @@ function makeSession(
                         throw new Error(`page.goto: net::ERR_NAME_NOT_RESOLVED at ${url}`);
                     }
                     navigations.push(url);
+                    landedUrl = options.redirectTo ?? url;
+                    for (const listener of loadListeners) listener();
+                },
+                url: () => landedUrl,
+                on: (event: string, listener: () => void) => {
+                    if (event === 'load') loadListeners.push(listener);
                 },
                 async bringToFront() {
                     focus.count += 1;
                 },
             };
-            const cookies = async (url: string) => {
-                cookieQueries.push(url);
+            const cookies = async (url?: string) => {
+                cookieQueries.push(url ?? '');
                 return (options.cookies ?? []).map((cookie) => ({
                     name: 'auth',
                     value: 'SEKRET-COOKIE',
@@ -116,6 +143,12 @@ function makeSession(
                     listeners.push(listener);
                     return context;
                 },
+                on: (event: string, listener: (next: unknown) => void) => {
+                    if (event === 'page') pageListeners.push(listener);
+                },
+                storageState: async ({ path }: { path: string }) => {
+                    writeFileSync(path, JSON.stringify({ cookies: [{ name: 'auth' }], origins: [] }));
+                },
                 close,
             };
             handles.push({
@@ -123,6 +156,9 @@ function makeSession(
                 closeCount: () => closes,
                 emptyPages: () => {
                     pagesEmpty = true;
+                },
+                emitLoad: () => {
+                    for (const listener of loadListeners) listener();
                 },
             });
             return context as unknown as BrowserContext;
@@ -576,7 +612,12 @@ describe('known-plugin adapter sessions (0277 R2/R3)', () => {
 
     /** Adapter fake recording the run request and replaying a scripted child outcome. */
     function makeAdapter(outcome: { exitCode: number; stdout: string } = { exitCode: 0, stdout: '' }) {
-        const requests: Array<{ mode: string; profileDir: string; url: string; env: Record<string, string> }> = [];
+        const requests: Array<{
+            mode: string;
+            profileDir: string;
+            url?: string;
+            env: Record<string, string>;
+        }> = [];
         return {
             requests,
             adapter: {
@@ -584,7 +625,7 @@ describe('known-plugin adapter sessions (0277 R2/R3)', () => {
                 run: async (request: {
                     mode: string;
                     profileDir: string;
-                    url: string;
+                    url?: string;
                     env: Record<string, string>;
                 }) => {
                     requests.push(request);
@@ -779,6 +820,316 @@ describe('known-plugin adapter sessions (0277 R2/R3)', () => {
         }
         expect(caught).toBeInstanceOf(BotError);
         expect((caught as BotError).code).toBe('persistence');
+    });
+});
+
+describe('bot refresh and open-session persistence (0465)', () => {
+    let root: string;
+    let profileRoot: string;
+    let profileDir: string;
+    let leaseRoot: string;
+    let transactionRoot: string;
+    const fileSystem = createNodeFileSystem();
+    /** One persistent httpOnly cookie expiry, seconds — the only fact a refresh records. */
+    const expiresSeconds = Math.floor(Date.parse('2027-01-01T00:00:00Z') / 1000);
+    const expiresIso = new Date(expiresSeconds * 1000).toISOString();
+
+    beforeEach(() => {
+        root = mkdtempSync(join(tmpdir(), 'kk-bot-refresh-'));
+        profileRoot = join(root, 'profiles');
+        profileDir = join(profileRoot, 'alice');
+        leaseRoot = join(root, 'leases');
+        transactionRoot = join(root, 'transactions');
+    });
+    afterEach(() => {
+        rmSync(root, { recursive: true, force: true });
+    });
+
+    const deps = () => ({ root: profileRoot, leaseRoot, transactionRoot, fileSystem });
+    const listIfPresent = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir) : []);
+    const metadataPath = (): string => join(profileDir, 'bot.json');
+    const statePath = (): string => join(profileDir, 'storage-state.json');
+    const readStored = (): Record<string, unknown> =>
+        JSON.parse(readFileSync(metadataPath(), 'utf8')) as Record<string, unknown>;
+
+    /** Seed a saved bot; `extra` adds session facts written by an earlier login/refresh. */
+    const seedSavedBot = (extra: Record<string, unknown> = {}, legacy = false): void => {
+        mkdirSync(profileDir, { recursive: true });
+        writeFileSync(join(profileDir, 'Cookies'), 'old-cookie');
+        if (legacy) return;
+        writeFileSync(
+            metadataPath(),
+            JSON.stringify({
+                schemaVersion: 1,
+                defaultUrl: DEFAULT_URL,
+                authenticationEvidence: 'operator-confirmed',
+                ...extra,
+            }),
+        );
+    };
+
+    /** Adapter fake for the refresh probe: records the request, replays a scripted child outcome. */
+    function makeCheckAdapter(outcome: { exitCode: number; stdout: string } = { exitCode: 0, stdout: '' }) {
+        const requests: Array<{
+            mode: string;
+            profileDir: string;
+            url?: string;
+            headed?: boolean;
+            timeoutMs?: number;
+            env: Record<string, string>;
+        }> = [];
+        return {
+            requests,
+            adapter: {
+                pluginName: 'xhs-pub',
+                run: async (request: {
+                    mode: string;
+                    profileDir: string;
+                    url?: string;
+                    headed?: boolean;
+                    timeoutMs?: number;
+                    env: Record<string, string>;
+                }) => {
+                    requests.push(request);
+                    return outcome;
+                },
+            },
+        };
+    }
+
+    test('AC1: a generic refresh acquires the lease, re-captures state and records lastRefreshedAt', async () => {
+        seedSavedBot();
+        writeFileSync(statePath(), JSON.stringify({ cookies: [], origins: [] }));
+        const session = makeSession({ cookies: [{ expires: expiresSeconds }] });
+
+        const result = await refreshBot('alice', { ...deps(), launcher: session.launcher });
+
+        expect(result.name).toBe('alice');
+        expect(result.defaultUrl).toBe(DEFAULT_URL);
+        expect(Date.now() - Date.parse(result.refreshedAt)).toBeLessThan(60_000);
+        expect(result.expiresAt).toBe(expiresIso);
+        expect(result.message).toContain("saved local session for bot 'alice'");
+        // A generic probe is headless unless `--headed` is asked for, and opens the saved page only.
+        expect(session.requests[0]).toMatchObject({ profileDir, headless: true });
+        expect(session.navigations).toEqual([DEFAULT_URL]);
+
+        const stored = readStored();
+        expect(stored.lastRefreshedAt).toBe(result.refreshedAt);
+        expect(stored.expiresAt).toBe(expiresIso);
+        // A refresh never re-writes the login evidence.
+        expect(stored.authenticationEvidence).toBe('operator-confirmed');
+        // The existing storage-state.json is re-captured (the fake writes its own marker).
+        const state = JSON.parse(readFileSync(statePath(), 'utf8')) as { cookies: unknown[] };
+        expect(state.cookies).toHaveLength(1);
+        expect(listIfPresent(leaseRoot)).toEqual([]);
+        expect(session.handles[0]?.closeCount()).toBe(1);
+    });
+
+    test('AC2: a sign-in wall refuses with login guidance and leaves both files byte-unchanged', async () => {
+        seedSavedBot();
+        const originalState = JSON.stringify({ cookies: [], origins: [] });
+        writeFileSync(statePath(), originalState);
+        const originalMetadata = readFileSync(metadataPath(), 'utf8');
+        const session = makeSession({
+            cookies: [{ expires: expiresSeconds }],
+            redirectTo: 'https://alice.example.com/login?next=home',
+        });
+
+        let caught: unknown;
+        try {
+            await refreshBot('alice', { ...deps(), launcher: session.launcher });
+        } catch (error) {
+            caught = error;
+        }
+
+        expect(caught).toBeInstanceOf(BotError);
+        expect((caught as BotError).code).toBe('authentication');
+        expect((caught as BotError).message).toContain(`kk bot login ${DEFAULT_URL} --save alice`);
+        expect(readFileSync(metadataPath(), 'utf8')).toBe(originalMetadata);
+        expect(readFileSync(statePath(), 'utf8')).toBe(originalState);
+        expect(listIfPresent(leaseRoot)).toEqual([]);
+        expect(session.handles[0]?.closeCount()).toBe(1);
+    });
+
+    test('AC2: a jar with no persistent session cookie contradicts a recorded expiry', async () => {
+        seedSavedBot({ expiresAt: '2026-12-01T00:00:00Z' });
+        const originalMetadata = readFileSync(metadataPath(), 'utf8');
+        const session = makeSession();
+
+        let caught: unknown;
+        try {
+            await refreshBot('alice', { ...deps(), launcher: session.launcher });
+        } catch (error) {
+            caught = error;
+        }
+
+        expect(caught).toBeInstanceOf(BotError);
+        expect((caught as BotError).code).toBe('authentication');
+        expect((caught as BotError).message).toContain('no authenticated session cookies');
+        expect(readFileSync(metadataPath(), 'utf8')).toBe(originalMetadata);
+    });
+
+    test('AC2: a channel rate-guard refusal is reported and never bypassed', async () => {
+        seedSavedBot({ pluginName: 'xhs-pub' });
+        const originalMetadata = readFileSync(metadataPath(), 'utf8');
+        const { adapter, requests } = makeCheckAdapter({
+            exitCode: 1,
+            stdout: JSON.stringify({
+                status: 'refused',
+                profileDir,
+                detail: 'xhs automation guard: capped for another 2h',
+            }),
+        });
+
+        let caught: unknown;
+        try {
+            await refreshBot('alice', { ...deps(), adapter, headed: true, timeoutMs: 4_000 });
+        } catch (error) {
+            caught = error;
+        }
+
+        // The bound plugin owns the guard: the parent delegates `check` with no URL of its own.
+        expect(requests).toHaveLength(1);
+        expect(requests[0]).toMatchObject({ mode: 'check', profileDir, headed: true, timeoutMs: 4_000 });
+        expect(requests[0]?.url).toBeUndefined();
+        expect(caught).toBeInstanceOf(BotError);
+        expect((caught as BotError).code).toBe('authentication');
+        expect((caught as BotError).message).toContain('capped for another 2h');
+        expect((caught as BotError).message).toContain(`kk bot login ${DEFAULT_URL} --save alice`);
+        expect(readFileSync(metadataPath(), 'utf8')).toBe(originalMetadata);
+        expect(listIfPresent(leaseRoot)).toEqual([]);
+    });
+
+    test('AC2: an adapter usage exit stays a usage failure and the verdict facts are honoured', async () => {
+        seedSavedBot({ pluginName: 'xhs-pub' });
+        const usage = makeCheckAdapter({ exitCode: 2, stdout: '' });
+
+        let caught: unknown;
+        try {
+            await refreshBot('alice', { ...deps(), adapter: usage.adapter });
+        } catch (error) {
+            caught = error;
+        }
+        expect(caught).toBeInstanceOf(BotError);
+        expect((caught as BotError).code).toBe('usage');
+
+        // A verified check's expiry fact lands in bot.json; a verdict without one keeps the prior value.
+        const verified = makeCheckAdapter({
+            exitCode: 0,
+            stdout: JSON.stringify({ status: 'verified', profileDir, expiresAt: expiresIso }),
+        });
+        const result = await refreshBot('alice', { ...deps(), adapter: verified.adapter });
+        expect(result.expiresAt).toBe(expiresIso);
+        expect(readStored()).toMatchObject({ expiresAt: expiresIso, lastRefreshedAt: result.refreshedAt });
+    });
+
+    test('R1.4: a legacy metadata-free profile refreshes without gaining a bot.json', async () => {
+        seedSavedBot({}, true);
+        const { adapter } = makeCheckAdapter({ exitCode: 0, stdout: '' });
+
+        const result = await refreshBot('alice', { ...deps(), adapter, defaultUrl: DEFAULT_URL });
+
+        expect(result.defaultUrl).toBe(DEFAULT_URL);
+        expect(result.expiresAt).toBeUndefined();
+        expect(existsSync(metadataPath())).toBe(false);
+        expect(existsSync(statePath())).toBe(false);
+    });
+
+    test('refresh reports a missing profile and a metadata-free profile without a URL', async () => {
+        const session = makeSession();
+        let caught: unknown;
+        try {
+            await refreshBot('ghost', { ...deps(), launcher: session.launcher });
+        } catch (error) {
+            caught = error;
+        }
+        expect(caught).toBeInstanceOf(BotError);
+        expect((caught as BotError).code).toBe('not-found');
+        expect((caught as BotError).message).toContain('kk bot login <url> --save ghost');
+
+        seedSavedBot({}, true);
+        caught = undefined;
+        try {
+            await refreshBot('alice', { ...deps(), launcher: session.launcher });
+        } catch (error) {
+            caught = error;
+        }
+        expect(caught).toBeInstanceOf(BotError);
+        expect((caught as BotError).code).toBe('persistence');
+        expect(session.requests).toEqual([]);
+        expect(listIfPresent(leaseRoot)).toEqual([]);
+    });
+
+    test('AC3: a clean open close persists the refreshed state and facts before the lease goes', async () => {
+        seedSavedBot();
+        writeFileSync(statePath(), JSON.stringify({ cookies: [], origins: [] }));
+        const session = makeSession({ cookies: [{ expires: expiresSeconds }] });
+        const pending = openBot('alice', { ...deps(), launcher: session.launcher });
+        await settle(() => session.navigations.length === 1);
+
+        // A page load schedules the debounced snapshot; the write lands while the window is open.
+        session.handles[0]?.emitLoad();
+        await new Promise((resolve) => setTimeout(resolve, 1_800));
+        const refreshed = readStored();
+        expect(Date.now() - Date.parse(String(refreshed.lastRefreshedAt))).toBeLessThan(60_000);
+        expect(refreshed.expiresAt).toBe(expiresIso);
+
+        await session.handles[0]?.close();
+        await pending;
+        expect(listIfPresent(leaseRoot)).toEqual([]);
+        expect((JSON.parse(readFileSync(statePath(), 'utf8')) as { cookies: unknown[] }).cookies).toHaveLength(1);
+        // The open itself records no login evidence: only the refresh facts moved.
+        expect(readStored().authenticationEvidence).toBe('operator-confirmed');
+    });
+
+    test('AC3: an open channel session re-captures its storage state while the window is open', async () => {
+        // A channel profile has no bot.json: the snapshot must persist the storageState and stop
+        // there instead of fabricating metadata (0465 R1.4).
+        mkdirSync(profileDir, { recursive: true });
+        const session = makeSession();
+        const lines: string[] = [];
+        const pending = openChannelSession(
+            {
+                channel: 'wechatmp',
+                homeUrl: 'https://mp.example.com/',
+                isAuthenticated: async () => true,
+                sessionState: { onOpen: async () => {} },
+            },
+            { profileDir, url: 'https://mp.example.com/home' },
+            { launcher: session.launcher },
+            (line) => lines.push(line),
+        );
+        await settle(() => session.navigations.length === 1);
+
+        session.handles[0]?.emitLoad();
+        await new Promise((resolve) => setTimeout(resolve, 1_800));
+        await session.handles[0]?.close();
+
+        expect(await pending).toBe(0);
+        expect(lines.at(-1)).toContain('open closed');
+        const state = JSON.parse(readFileSync(statePath(), 'utf8')) as { cookies: unknown[] };
+        expect(state.cookies).toHaveLength(1);
+        expect(existsSync(metadataPath())).toBe(false);
+    });
+
+    test('AC3: an open that fails to navigate leaves both saved files untouched', async () => {
+        seedSavedBot();
+        const originalState = JSON.stringify({ cookies: [], origins: [] });
+        writeFileSync(statePath(), originalState);
+        const originalMetadata = readFileSync(metadataPath(), 'utf8');
+        const session = makeSession({ gotoError: true });
+
+        let caught: unknown;
+        try {
+            await openBot('alice', { ...deps(), launcher: session.launcher });
+        } catch (error) {
+            caught = error;
+        }
+
+        expect(caught).toBeInstanceOf(BotError);
+        expect(readFileSync(metadataPath(), 'utf8')).toBe(originalMetadata);
+        expect(readFileSync(statePath(), 'utf8')).toBe(originalState);
+        expect(listIfPresent(leaseRoot)).toEqual([]);
     });
 });
 
@@ -1016,6 +1367,179 @@ describe('bot exec (0306: one authenticated request)', () => {
         expect(listIfPresent(leaseRoot)).toEqual([]);
     });
 
+    /**
+     * Fake context whose page runs the harness's own in-page script against a real loopback server:
+     * `evaluate` is handed the expression string the harness builds, so base64 fidelity, headers and
+     * the request itself are exercised for real without a browser binary.
+     */
+    function makeInPageSession(options: { evaluateError?: Error; hang?: boolean } = {}) {
+        const requests: ProfileLaunchRequest[] = [];
+        const navigations: string[] = [];
+        const dialogs: ((dialog: unknown) => void)[] = [];
+        let closes = 0;
+        const launcher: BrowserLauncher = {
+            async launch(request) {
+                requests.push(request);
+                const page = {
+                    async goto(url: string) {
+                        navigations.push(url);
+                    },
+                    async evaluate(script: string) {
+                        if (options.hang === true) await new Promise(() => {});
+                        if (options.evaluateError !== undefined) throw options.evaluateError;
+                        // biome-ignore lint/security/noGlobalEval: the harness builds a page expression; running it here is the seam under test
+                        return await eval(script);
+                    },
+                    on: (event: string, listener: (dialog: unknown) => void) => {
+                        if (event === 'dialog') dialogs.push(listener);
+                    },
+                    off: (event: string, listener: (dialog: unknown) => void) => {
+                        if (event !== 'dialog') return;
+                        const index = dialogs.indexOf(listener);
+                        if (index >= 0) dialogs.splice(index, 1);
+                    },
+                };
+                const context = {
+                    pages: () => [page],
+                    newPage: async () => page,
+                    close: async () => {
+                        closes += 1;
+                    },
+                };
+                return context as unknown as BrowserContext;
+            },
+        };
+        return { launcher, requests, navigations, dialogs, closeCount: () => closes };
+    }
+
+    test('browserContext mode fetches inside the page and keeps a binary body intact (0466 R3.1)', async () => {
+        const seen: Array<{ accept: string | null; path: string }> = [];
+        const server = Bun.serve({
+            hostname: '127.0.0.1',
+            port: 0,
+            fetch: (incoming) => {
+                seen.push({ accept: incoming.headers.get('accept'), path: new URL(incoming.url).pathname });
+                return new Response(new Uint8Array([0x00, 0xff, 0x10, 0x80]), { headers: { 'x-test': 'bin' } });
+            },
+        });
+        try {
+            const base = `http://127.0.0.1:${server.port}`;
+            const session = makeInPageSession();
+            const response = await execBot(
+                'alice',
+                request({
+                    url: `${base}/binary?token=SEKRET`,
+                    headers: { accept: 'application/octet-stream' },
+                    browserContext: true,
+                }),
+                { ...deps(), launcher: session.launcher },
+            );
+
+            // Bytes survive the JSON boundary (base64 both ways); nothing is re-encoded as text.
+            expect(response.status).toBe(200);
+            expect([...response.body]).toEqual([0x00, 0xff, 0x10, 0x80]);
+            expect(response.headers).toContainEqual({ name: 'x-test', value: 'bin' });
+            // The page navigates to the ORIGIN only: the query never reaches a navigation.
+            expect(session.navigations).toEqual([base]);
+            expect(seen).toEqual([{ accept: 'application/octet-stream', path: '/binary' }]);
+            expect(session.requests[0]).toMatchObject({ profileDir, headless: true });
+            expect(session.closeCount()).toBe(1);
+            expect(listIfPresent(leaseRoot)).toEqual([]);
+        } finally {
+            server.stop(true);
+        }
+    });
+
+    test('browserContext mode forwards the body, honours redirect policy and stays URL-free on failure', async () => {
+        const seen: Array<{ method: string; body: string }> = [];
+        const server = Bun.serve({
+            hostname: '127.0.0.1',
+            port: 0,
+            fetch: async (incoming) => {
+                if (new URL(incoming.url).pathname === '/moved') {
+                    return new Response('moved', { status: 302, headers: { location: '/echo' } });
+                }
+                seen.push({ method: incoming.method, body: await incoming.text() });
+                return new Response('ok');
+            },
+        });
+        try {
+            const base = `http://127.0.0.1:${server.port}`;
+            const posted = await execBot(
+                'alice',
+                request({
+                    url: `${base}/echo`,
+                    method: 'POST',
+                    headers: { 'content-type': 'text/plain' },
+                    data: Buffer.from('ping'),
+                    browserContext: true,
+                }),
+                { ...deps(), launcher: makeInPageSession().launcher },
+            );
+            expect(posted.body.toString()).toBe('ok');
+            expect(seen).toEqual([{ method: 'POST', body: 'ping' }]);
+
+            // Without -L the in-page request keeps the 3xx for the caller instead of chasing it.
+            const moved = await execBot(
+                'alice',
+                request({ url: `${base}/moved`, followRedirects: false, browserContext: true }),
+                { ...deps(), launcher: makeInPageSession().launcher },
+            );
+            expect(moved.status).toBe(302);
+            expect(seen).toHaveLength(1);
+        } finally {
+            server.stop(true);
+        }
+
+        // A failure inside the page keeps the URL-stripped detail contract.
+        const failing = makeInPageSession({
+            evaluateError: new Error('TypeError: Failed to fetch https://site.example.com/path?token=SEKRET'),
+        });
+        let caught: unknown;
+        try {
+            await execBot('alice', request({ browserContext: true }), { ...deps(), launcher: failing.launcher });
+        } catch (error) {
+            caught = error;
+        }
+        expect(caught).toBeInstanceOf(BotError);
+        expect((caught as BotError).code).toBe('browser');
+        expect((caught as BotError).message).not.toContain('SEKRET');
+        expect((caught as BotError).message).not.toContain('https://site.example.com');
+        expect((caught as BotError).message).toContain('Failed to fetch');
+        expect(failing.closeCount()).toBe(1);
+        expect(listIfPresent(leaseRoot)).toEqual([]);
+    });
+
+    test('a dialog during browserContext exec fails fast with PageDialogError (0466 R5.2)', async () => {
+        const session = makeInPageSession({ hang: true });
+        const pending = execBot('alice', request({ browserContext: true, timeoutMs: 5_000 }), {
+            ...deps(),
+            launcher: session.launcher,
+        });
+        await settle(() => session.dialogs.length === 1);
+        let dismissed = 0;
+        for (const listener of [...session.dialogs]) {
+            listener({
+                type: () => 'confirm',
+                message: () => 'Continue?',
+                dismiss: async () => {
+                    dismissed += 1;
+                },
+            });
+        }
+
+        let caught: unknown;
+        try {
+            await pending;
+        } catch (error) {
+            caught = error;
+        }
+        expect(caught).toBeInstanceOf(PageDialogError);
+        expect((caught as PageDialogError).operation).toBe('exec fetch');
+        expect(dismissed).toBe(1);
+        expect(session.dialogs).toEqual([]);
+    });
+
     // AC1: the request must carry the saved profile's cookie session. Real Chromium on 127.0.0.1
     // only — a fake launcher cannot show that the profile's cookies reach `context.request`, and
     // the cookie must be PERSISTENT (Max-Age): a session cookie dies with the first launch, so it
@@ -1050,6 +1574,49 @@ describe('bot exec (0306: one authenticated request)', () => {
                 expect(seen[0]).toBeNull();
                 expect(seen[1]).toContain('sid=SEKRET123');
                 expect(JSON.parse(echoed.body.toString())).toEqual({ cookie: 'sid=SEKRET123' });
+                expect(listIfPresent(leaseRoot)).toEqual([]);
+            } finally {
+                server.stop(true);
+            }
+        },
+        60_000,
+    );
+
+    // AC1 (0466): `--browser-context` must carry the profile's session through the PAGE's fetch, i.e.
+    // `credentials: 'include'` plus a live same-origin document — a fake page cannot show either.
+    realExec(
+        'browserContext exec sends the saved profile cookie and the page origin (AC1 0466)',
+        async () => {
+            const seen: Array<{ cookie: string | null; path: string }> = [];
+            const server = Bun.serve({
+                hostname: '127.0.0.1',
+                port: 0,
+                fetch: (incoming) => {
+                    seen.push({ cookie: incoming.headers.get('cookie'), path: new URL(incoming.url).pathname });
+                    if (new URL(incoming.url).pathname === '/set') {
+                        return new Response('ok', {
+                            headers: { 'set-cookie': 'sid=SEKRET123; Path=/; Max-Age=3600' },
+                        });
+                    }
+                    return Response.json({ cookie: incoming.headers.get('cookie') });
+                },
+            });
+            try {
+                const base = `http://127.0.0.1:${server.port}`;
+                await execBot('alice', request({ url: `${base}/set` }), deps());
+
+                const echoed = await execBot('alice', request({ url: `${base}/echo`, browserContext: true }), deps());
+                expect(echoed.status).toBe(200);
+                const body = JSON.parse(echoed.body.toString()) as { cookie: string | null };
+                // The page's own fetch attached the persisted cookie, which `context.request` alone
+                // would also do — but only this mode runs it inside a real document, where the site's
+                // own localStorage-bearing script would.
+                expect(body.cookie).toContain('sid=SEKRET123');
+                // The page also asks for /favicon.ico, so match the echoed request by path.
+                expect(seen.find((entry) => entry.path === '/echo')).toEqual({
+                    cookie: expect.stringContaining('sid=SEKRET123'),
+                    path: '/echo',
+                });
                 expect(listIfPresent(leaseRoot)).toEqual([]);
             } finally {
                 server.stop(true);

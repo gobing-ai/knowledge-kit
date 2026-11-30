@@ -28,6 +28,8 @@ import {
     KK_BOT_LEASE_PATH,
     KK_BOT_LEASE_TOKEN,
     markdownToHtml,
+    PageDialogError,
+    PageUnresponsiveError,
     pasteHtml,
     readScopedSignal,
     resolveChannelProfileDir,
@@ -35,6 +37,7 @@ import {
     runProfileCli,
     uploadFile,
     waitUntil,
+    withPageGuard,
 } from '../src/browser';
 
 /** Records every helper call so a test can assert which DOM path ran. */
@@ -1247,5 +1250,156 @@ describe('createKkBrowserLauncher (0214, lease ownership 0276)', () => {
         // The child never releases the parent lease.
         expect(await leaseDirs()).toEqual([lease.id]);
         await lease.release();
+    });
+});
+
+/**
+ * Fail-fast page guard (0466 R5.2): a modal dialog or a hung renderer must reject with its own
+ * diagnosis instead of hanging until the outer transport timeout. The fake page owns the dialog
+ * listener and the CDP session the stop-loading call needs, so what a real browser would be told is
+ * asserted directly.
+ */
+describe('withPageGuard (0466 R5.2)', () => {
+    /** Fake page exposing only the listener surface and a CDP session that records sends. */
+    function makeGuardedPage() {
+        const listeners: ((dialog: unknown) => void)[] = [];
+        const sent: string[] = [];
+        let offCalls = 0;
+        const page = {
+            on: (event: string, listener: (dialog: unknown) => void) => {
+                if (event === 'dialog') listeners.push(listener);
+            },
+            off: (event: string, listener: (dialog: unknown) => void) => {
+                if (event !== 'dialog') return;
+                offCalls += 1;
+                const index = listeners.indexOf(listener);
+                if (index >= 0) listeners.splice(index, 1);
+            },
+            context: () => ({
+                newCDPSession: async () => ({
+                    send: async (method: string) => {
+                        sent.push(method);
+                    },
+                }),
+            }),
+        };
+        return {
+            page: page as unknown as Page,
+            emitDialog: (dialog: unknown) => {
+                for (const listener of [...listeners]) listener(dialog);
+            },
+            listenerCount: () => listeners.length,
+            offCalls: () => offCalls,
+            sent,
+        };
+    }
+
+    test('a modal dialog is dismissed and rejects with PageDialogError', async () => {
+        const guarded = makeGuardedPage();
+        let dismissed = 0;
+        const pending = withPageGuard(guarded.page, 'exec fetch', async () => {
+            // Never resolves: the dialog is what ends the operation.
+            await new Promise(() => {});
+            return 'unreachable';
+        });
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        guarded.emitDialog({
+            type: () => 'confirm',
+            message: () => 'Delete https://site.example.com/x?token=SEKRET ?',
+            dismiss: async () => {
+                dismissed += 1;
+            },
+        });
+
+        let caught: unknown;
+        try {
+            await pending;
+        } catch (error) {
+            caught = error;
+        }
+        expect(caught).toBeInstanceOf(PageDialogError);
+        expect(caught).toBeInstanceOf(BotError);
+        const dialogError = caught as PageDialogError;
+        expect(dialogError.code).toBe('browser');
+        expect(dialogError.operation).toBe('exec fetch');
+        expect(dialogError.dialogType).toBe('confirm');
+        expect(dismissed).toBe(1);
+        // The dialog text is scrubbed: a site dialog can echo a grant-bearing URL.
+        expect(dialogError.dialogMessage).not.toContain('SEKRET');
+        expect(dialogError.dialogMessage).toContain('<url>');
+        // The listener is removed so a later dialog cannot reject an already-settled operation.
+        expect(guarded.listenerCount()).toBe(0);
+        expect(guarded.offCalls()).toBe(1);
+    });
+
+    test('dismissDialogs resolves the operation and still dismisses the dialog', async () => {
+        const guarded = makeGuardedPage();
+        let dismissed = 0;
+        const pending = withPageGuard(
+            guarded.page,
+            'refresh',
+            async () => {
+                await new Promise((resolve) => setTimeout(resolve, 20));
+                return 'loaded';
+            },
+            { dismissDialogs: true },
+        );
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        guarded.emitDialog({
+            type: () => 'alert',
+            message: () => 'heads up',
+            dismiss: async () => {
+                dismissed += 1;
+            },
+        });
+
+        await expect(pending).resolves.toBe('loaded');
+        expect(dismissed).toBe(1);
+        expect(guarded.listenerCount()).toBe(0);
+    });
+
+    test('a hung operation rejects with PageUnresponsiveError and stops the page loading', async () => {
+        const guarded = makeGuardedPage();
+        let caught: unknown;
+        try {
+            await withPageGuard(
+                guarded.page,
+                'exec navigation',
+                async () => {
+                    await new Promise(() => {});
+                    return 'unreachable';
+                },
+                { timeoutMs: 25 },
+            );
+        } catch (error) {
+            caught = error;
+        }
+
+        expect(caught).toBeInstanceOf(PageUnresponsiveError);
+        expect((caught as PageUnresponsiveError).code).toBe('browser');
+        expect((caught as PageUnresponsiveError).operation).toBe('exec navigation');
+        expect((caught as PageUnresponsiveError).timeoutMs).toBe(25);
+        expect(guarded.sent).toEqual(['Page.stopLoading']);
+        expect(guarded.listenerCount()).toBe(0);
+    });
+
+    test('a failing operation keeps its own error and still cleans up', async () => {
+        const guarded = makeGuardedPage();
+        let caught: unknown;
+        try {
+            await withPageGuard(
+                guarded.page,
+                'refresh',
+                async () => {
+                    throw new Error('net::ERR_NAME_NOT_RESOLVED');
+                },
+                { timeoutMs: 50 },
+            );
+        } catch (error) {
+            caught = error;
+        }
+        expect((caught as Error).message).toContain('ERR_NAME_NOT_RESOLVED');
+        expect(guarded.listenerCount()).toBe(0);
+        expect(guarded.sent).toEqual([]);
     });
 });

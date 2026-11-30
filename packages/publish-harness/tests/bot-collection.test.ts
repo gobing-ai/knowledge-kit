@@ -58,6 +58,12 @@ interface FakeBehaviour {
     locatorText?: string;
     /** Responses emitted while the `wait` step runs — proves listeners precede step execution. */
     duringWait?: EmittedResponse[];
+    /** AX nodes an `extract: snapshot` step reports (0468); absent means an empty snapshot. */
+    snapshotNodes?: Array<{ role: string; name: string; backendDOMNodeId: number }>;
+    /** `DOM.getBoxModel` content quad for ref resolution, or `null` for a box-less node. */
+    boxModelQuad?: number[] | null;
+    /** `DOM.resolveNode` refuses (a detached/stale node). */
+    resolveThrows?: boolean;
 }
 
 /** What the fake launcher recorded, asserted by the tests. */
@@ -175,9 +181,56 @@ function makeFake(behaviour: FakeBehaviour = {}): FakeContext {
             return undefined;
         },
         url: () => currentUrl,
+        // 0468: snapshots read `page.frames()` and one CDP session per frame; the fake page has one.
+        frames: () => [mainFrame],
+        mainFrame: () => mainFrame,
+        context: () => context,
+        mouse: {
+            async click(x: number, y: number) {
+                ops.push(`mouse:${x},${y}`);
+            },
+        },
+    };
+
+    const mainFrame = {
+        url: () => currentUrl,
+        parentFrame: () => null,
+        childFrames: () => [],
+        frameElement: async () => null,
     };
 
     const context = {
+        async newCDPSession() {
+            return {
+                async send(method: string) {
+                    ops.push(`cdp:${method}`);
+                    if (method === 'Page.getFrameTree') {
+                        return { frameTree: { frame: { id: 'F1', loaderId: 'L1' } } };
+                    }
+                    if (method === 'DOM.getDocument') return { root: { nodeId: 1 } };
+                    if (method === 'Accessibility.getFullAXTree') {
+                        return {
+                            nodes: (behaviour.snapshotNodes ?? []).map((node) => ({
+                                role: { value: node.role },
+                                name: { value: node.name },
+                                backendDOMNodeId: node.backendDOMNodeId,
+                            })),
+                        };
+                    }
+                    if (method === 'DOM.resolveNode') {
+                        if (behaviour.resolveThrows === true) throw new Error('Could not find node');
+                        return { object: { objectId: 'obj' } };
+                    }
+                    if (method === 'DOM.getBoxModel') {
+                        const quad = behaviour.boxModelQuad;
+                        if (quad === null) throw new Error('No node with given id');
+                        return { model: { content: quad ?? [0, 0, 200, 0, 200, 100, 0, 100] } };
+                    }
+                    throw new Error(`unexpected CDP method ${method}`);
+                },
+                detach: async () => undefined,
+            };
+        },
         request: {
             async fetch(url: string, init: { method?: string; timeout?: number; data?: Buffer }) {
                 ops.push(`fetch:${init.method}`);
@@ -271,6 +324,117 @@ async function run(
 
 const requestStep = { id: 'fetch', type: 'request', url: `${BASE}/api/items?token=SEKRET` } as const;
 
+describe('snapshot extraction and ref targeting (0468 R4.1)', () => {
+    const profileRoot = (): string => join(mkdtempSync(join(tmpdir(), 'kk-collect-ref-')), 'profiles');
+
+    test('an extract snapshot registers refs that a later wait and click can target', async () => {
+        const root = profileRoot();
+        mkdirSync(join(root, PROFILE), { recursive: true });
+        const fake = makeFake({
+            snapshotNodes: [
+                { role: 'button', name: 'Sign in', backendDOMNodeId: 42 },
+                { role: 'StaticText', name: 'noise', backendDOMNodeId: 43 },
+            ],
+        });
+
+        const result = await runBotCollection(
+            PROFILE,
+            {
+                steps: [
+                    { id: 'nav', type: 'navigate', url: `${BASE}/page` },
+                    { id: 'snap', type: 'extract', format: 'snapshot' },
+                    { id: 'wait', type: 'wait', ref: 1 },
+                    { id: 'click', type: 'click', ref: 1 },
+                ],
+                timeoutMs: 30_000,
+            },
+            { ...fake.options, root, fileSystem: createNodeFileSystem() },
+        );
+
+        const artifact = result.artifacts.find((entry) => entry.id === 'snap');
+        expect(artifact?.kind).toBe('snapshot');
+        expect(artifact?.body).toContain('1 button "Sign in"');
+        // Only the addressable node is registered, so ref 1 is the button.
+        expect(fake.record.ops).toContain('cdp:Accessibility.getFullAXTree');
+        expect(fake.record.ops).toContain('mouse:100,50');
+        expect(result.steps.map((step) => step.id)).toEqual(['nav', 'snap', 'wait', 'click']);
+        rmSync(join(root, '..'), { recursive: true, force: true });
+    });
+
+    test('a ref that cannot resolve, or has no box, fails the step instead of guessing', async () => {
+        const root = profileRoot();
+        mkdirSync(join(root, PROFILE), { recursive: true });
+        const stale = makeFake({ snapshotNodes: [{ role: 'button', name: 'A', backendDOMNodeId: 7 }] });
+        let caught: unknown;
+        try {
+            await runBotCollection(
+                PROFILE,
+                {
+                    steps: [
+                        { id: 'nav', type: 'navigate', url: `${BASE}/page` },
+                        { id: 'snap', type: 'extract', format: 'snapshot' },
+                        { id: 'click', type: 'click', ref: 9 },
+                    ],
+                },
+                { ...stale.options, root, fileSystem: createNodeFileSystem() },
+            );
+        } catch (error) {
+            caught = error;
+        }
+        expect(caught).toBeInstanceOf(BotError);
+        expect((caught as BotError).code).toBe('browser');
+        expect((caught as BotError).details.stepId).toBe('click');
+        expect((caught as BotError).message).toContain('could not resolve its snapshot ref');
+        // Nothing was clicked.
+        expect(stale.record.ops.some((op) => op.startsWith('mouse:'))).toBe(false);
+
+        const boxless = makeFake({
+            snapshotNodes: [{ role: 'button', name: 'A', backendDOMNodeId: 7 }],
+            boxModelQuad: null,
+        });
+        caught = undefined;
+        try {
+            await runBotCollection(
+                PROFILE,
+                {
+                    steps: [
+                        { id: 'nav', type: 'navigate', url: `${BASE}/page` },
+                        { id: 'snap', type: 'extract', format: 'snapshot' },
+                        { id: 'click', type: 'click', ref: 1 },
+                    ],
+                },
+                { ...boxless.options, root, fileSystem: createNodeFileSystem() },
+            );
+        } catch (error) {
+            caught = error;
+        }
+        expect((caught as BotError).code).toBe('browser');
+        expect((caught as BotError).message).toContain('no clickable box');
+        rmSync(join(root, '..'), { recursive: true, force: true });
+    });
+
+    test('selector-only plans are unchanged (backward compatibility)', async () => {
+        const root = profileRoot();
+        mkdirSync(join(root, PROFILE), { recursive: true });
+        const fake = makeFake({ content: '<html>ok</html>' });
+        const result = await runBotCollection(
+            PROFILE,
+            {
+                steps: [
+                    { id: 'nav', type: 'navigate', url: `${BASE}/page` },
+                    { id: 'wait', type: 'wait', selector: '#ready' },
+                    { id: 'click', type: 'click', selector: '#go' },
+                    { id: 'html', type: 'extract', format: 'html' },
+                ],
+            },
+            { ...fake.options, root, fileSystem: createNodeFileSystem() },
+        );
+        expect(fake.record.ops).toEqual(expect.arrayContaining(['wait:#ready', 'click:#go', 'content']));
+        expect(result.artifacts.map((entry) => entry.kind)).toEqual(['html']);
+        rmSync(join(root, '..'), { recursive: true, force: true });
+    });
+});
+
 describe('plan validation happens before any side effect (R3)', () => {
     const cases: Array<[string, unknown, string]> = [
         ['non-object plan', 'nope', 'plan must be a JSON object'],
@@ -280,9 +444,20 @@ describe('plan validation happens before any side effect (R3)', () => {
         ['unknown step type', { steps: [{ id: 'a', type: 'paging' }] }, 'plan.steps[0].type'],
         ['unsafe step id', { steps: [{ id: 'a b', type: 'wait', selector: 'x' }] }, 'plan.steps[0].id'],
         ['empty selector', { steps: [{ id: 'a', type: 'wait', selector: ' ' }] }, 'plan.steps[0].selector'],
-        ['click needs a selector', { steps: [{ id: 'a', type: 'click' }] }, 'plan.steps[0].selector'],
+        ['click needs a target', { steps: [{ id: 'a', type: 'click' }] }, 'needs exactly one of selector or ref'],
         ['bad deltaY', { steps: [{ id: 'a', type: 'scroll', deltaY: 0 }] }, 'plan.steps[0].deltaY'],
         ['bad extract format', { steps: [{ id: 'a', type: 'extract', format: 'pdf' }] }, 'plan.steps[0].format'],
+        [
+            'snapshot extract rejects a selector',
+            { steps: [{ id: 'a', type: 'extract', format: 'snapshot', selector: '#x' }] },
+            'selector must be omitted for a snapshot extract',
+        ],
+        [
+            'both targets',
+            { steps: [{ id: 'a', type: 'click', selector: '#x', ref: 1 }] },
+            'needs exactly one of selector or ref',
+        ],
+        ['unparseable ref', { steps: [{ id: 'a', type: 'wait', ref: 'nope' }] }, 'must be a snapshot ref'],
         ['bad data type', { steps: [{ id: 'a', type: 'request', url: `${BASE}/x`, data: 5 }] }, 'plan.steps[0].data'],
         [
             'bad followRedirects',

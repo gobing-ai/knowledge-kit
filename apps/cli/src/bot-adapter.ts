@@ -117,8 +117,8 @@ export function selectBotAdapter(plugins: readonly PluginRecord[], options: Sele
 
 /**
  * Bind a discovered session plugin as the harness adapter seam: every run spawns that plugin's
- * own profile-check child (`login`/`open --profile --url`) through the sanctioned invoke spawn,
- * forwarding the scoped lease env. The plugin dir is the child cwd, so plugin env tiers apply.
+ * own profile-check child (`check`/`login`/`open` behind `--profile`) through the sanctioned invoke
+ * spawn, forwarding the scoped lease env. The plugin dir is the child cwd, so plugin env tiers apply.
  */
 export function bindAdapterSession(candidate: SessionAdapterCandidate): BotAdapterSession {
     const record = candidate.record;
@@ -134,7 +134,10 @@ export function bindAdapterSession(candidate: SessionAdapterCandidate): BotAdapt
                 cwd: record.dir,
                 subcommand: request.mode,
                 profileDir: request.profileDir,
-                url: request.url,
+                // `check` takes no `--url`: the plugin owns its home URL and its rate guard (0465).
+                ...(request.mode === 'check' || request.url === undefined ? {} : { url: request.url }),
+                ...(request.headed === undefined ? {} : { headed: request.headed }),
+                ...(request.timeoutMs === undefined ? {} : { timeoutMs: request.timeoutMs }),
                 extraEnv: request.env,
                 pluginKind: record.kind,
                 pluginName: record.name,

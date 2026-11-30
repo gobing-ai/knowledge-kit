@@ -13,6 +13,7 @@ import { createBufferTarget, setDefaultOutputTargets } from '@gobing-ai/ts-utils
 import type { BrowserContext } from 'playwright';
 import {
     channelStorageStatePath,
+    clearScopedBrowserState,
     persistChannelSessionState,
     restoreChannelSessionState,
     stateRestoringLauncher,
@@ -297,5 +298,126 @@ describe('channel console session snapshot (2026-11-26)', () => {
         expect(launched).toBe(opened);
         expect(requests.map((r) => r.profileDir)).toEqual([profileDir]);
         expect(added.map((c) => c.name)).toEqual(['SUB']);
+    });
+});
+
+/**
+ * Scoped reset (0466 R5.1): clearing one origin or one cookie must never touch the rest of the
+ * profile. The CDP session is faked, so what is asserted is exactly what the harness tells the
+ * browser to do — and the methods it must never send.
+ */
+describe('clearScopedBrowserState (0466 R5.1)', () => {
+    /** Fake CDP session recording every `send` and its `detach`. */
+    function fakeContextWithCdp(options: { newCDPSession?: boolean } = {}) {
+        const sent: Array<{ method: string; params: Record<string, unknown> }> = [];
+        let detached = 0;
+        const session = {
+            send: async (method: string, params?: Record<string, unknown>) => {
+                sent.push({ method, params: params ?? {} });
+                return {};
+            },
+            detach: async () => {
+                detached += 1;
+            },
+        };
+        const page = { id: 'page' };
+        const context = {
+            pages: () => [page],
+            newPage: async () => page,
+            ...(options.newCDPSession === false
+                ? {}
+                : {
+                      newCDPSession: async (target: unknown) => {
+                          expect(target).toBe(page);
+                          return session;
+                      },
+                  }),
+        } as unknown as BrowserContext;
+        return { context, sent, detached: () => detached };
+    }
+
+    test('clears one origin with the default storage subset and nothing else', async () => {
+        const { context, sent, detached } = fakeContextWithCdp();
+
+        const result = await clearScopedBrowserState(context, { origin: 'https://creator.example.com/' });
+
+        expect(result).toEqual({ clearedOrigin: 'https://creator.example.com' });
+        // Exactly one verb, scoped by origin: no browser-wide cache/cookie clear is ever sent.
+        expect(sent).toEqual([
+            {
+                method: 'Storage.clearDataForOrigin',
+                params: {
+                    origin: 'https://creator.example.com',
+                    storageTypes: 'cookies,local_storage,session_storage,cache_storage,service_workers',
+                },
+            },
+        ]);
+        expect(detached()).toBe(1);
+    });
+
+    test('honours an explicit storage subset and leaves other origins untouched', async () => {
+        const { context, sent } = fakeContextWithCdp();
+
+        await clearScopedBrowserState(context, { origin: 'http://127.0.0.1:8080', storageTypes: 'cookies' });
+
+        expect(sent).toEqual([
+            {
+                method: 'Storage.clearDataForOrigin',
+                params: { origin: 'http://127.0.0.1:8080', storageTypes: 'cookies' },
+            },
+        ]);
+    });
+
+    test('deletes exactly one cookie when a domain scopes it', async () => {
+        const { context, sent, detached } = fakeContextWithCdp();
+
+        const result = await clearScopedBrowserState(context, {
+            cookie: { name: 'SUB', domain: '.channels.weixin.qq.com', path: '/' },
+        });
+
+        expect(result).toEqual({ clearedCookie: 'SUB' });
+        expect(sent).toEqual([
+            { method: 'Network.deleteCookies', params: { name: 'SUB', domain: '.channels.weixin.qq.com', path: '/' } },
+        ]);
+        expect(detached()).toBe(1);
+    });
+
+    test('an origin and a cookie in one call send both verbs, then detach', async () => {
+        const { context, sent, detached } = fakeContextWithCdp();
+
+        const result = await clearScopedBrowserState(context, {
+            origin: 'https://a.example.com',
+            cookie: { name: 'sid', url: 'https://a.example.com/x' },
+        });
+
+        expect(result).toEqual({ clearedOrigin: 'https://a.example.com', clearedCookie: 'sid' });
+        expect(sent.map((entry) => entry.method)).toEqual(['Storage.clearDataForOrigin', 'Network.deleteCookies']);
+        expect(detached()).toBe(1);
+    });
+
+    test('refuses an unscoped request instead of wiping the whole jar', async () => {
+        const { context, sent, detached } = fakeContextWithCdp();
+
+        const cases: Array<{ scope: Parameters<typeof clearScopedBrowserState>[1]; message: string }> = [
+            { scope: {}, message: 'needs an origin or a cookie' },
+            { scope: { cookie: { name: '  ' } }, message: 'cookie.name must be a non-empty string' },
+            { scope: { cookie: { name: 'sid' } }, message: 'needs a domain or a url' },
+            { scope: { origin: 'https://a.example.com/some/path' }, message: 'must be an absolute http(s) origin' },
+            { scope: { origin: 'ftp://a.example.com' }, message: 'must be an absolute http(s) origin' },
+            { scope: { origin: 'not a url' }, message: 'must be an absolute http(s) origin' },
+        ];
+        for (const testCase of cases) {
+            await expect(clearScopedBrowserState(context, testCase.scope)).rejects.toThrow(testCase.message);
+        }
+        // Nothing reached the browser and no session was opened.
+        expect(sent).toEqual([]);
+        expect(detached()).toBe(0);
+    });
+
+    test('a context without CDP is a browser failure, not a silent no-op', async () => {
+        const { context } = fakeContextWithCdp({ newCDPSession: false });
+        await expect(clearScopedBrowserState(context, { origin: 'https://a.example.com' })).rejects.toThrow(
+            'needs a CDP-capable browser context',
+        );
     });
 });

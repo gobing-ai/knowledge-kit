@@ -36,7 +36,20 @@ export interface BotCommandDeps {
     load?: () => Promise<BotHarness>;
 }
 
+type SiteContextHarness = typeof import('@gobing-ai/publish-harness/bot-site-context');
+
 let botHarness: Promise<BotHarness> | undefined;
+let siteContextHarness: Promise<SiteContextHarness> | undefined;
+
+/**
+ * Lazily import the site-context half of the harness. It is deliberately a separate module: this
+ * verb must answer without Playwright (0469 R3.1), so it never goes through `BotHarness` (whose
+ * loader pulls the browser rails in).
+ */
+function loadSiteContextHarness(): Promise<SiteContextHarness> {
+    siteContextHarness ??= import('@gobing-ai/publish-harness/bot-site-context');
+    return siteContextHarness;
+}
 
 /** Lazily import the browser-dependent half of the harness (help/list stay browser-free). */
 function loadBotHarness(): Promise<BotHarness> {
@@ -165,6 +178,106 @@ async function botOpenAction(
     });
 }
 
+/** `kk bot context` options as Commander hands them over. */
+interface BotContextCliOptions {
+    json?: boolean;
+}
+
+/** `kk bot refresh` options as Commander hands them over (`--timeout` stays a string until validated). */
+interface BotRefreshCliOptions {
+    headed?: boolean;
+    timeout?: string;
+}
+
+/** `--timeout <ms>`: a positive integer millisecond deadline; anything else is a usage error (0465). */
+function parseRefreshTimeout(harness: BotHarness, value: string | undefined): number | undefined {
+    if (value === undefined) return undefined;
+    const ms = Number(value);
+    if (!Number.isInteger(ms) || ms <= 0) {
+        throw new harness.BotError('usage', '--timeout must be a positive number of milliseconds');
+    }
+    return ms;
+}
+
+/**
+ * `kk bot refresh <name> [--headed] [--timeout <ms>]` — re-verify the saved session in place and
+ * print `<name>\trefreshed` (0465 R1.1). The adapter is bound exactly like `open`, so a channel
+ * plugin keeps ownership of its readiness predicate and its automation rate guard; an expired or
+ * blocked session exits 1 with login guidance and leaves the saved state untouched (R1.2).
+ */
+async function botRefreshAction(
+    load: () => Promise<BotHarness>,
+    name: string,
+    options: BotRefreshCliOptions,
+): Promise<void> {
+    await runBotAction(load, async (harness) => {
+        const timeoutMs = parseRefreshTimeout(harness, options.timeout);
+        const saved = await harness.readBotSavedMetadata(name);
+        const selection = selectBotAdapter(discoverAllPlugins().plugins, {
+            botName: name,
+            url: saved?.defaultUrl,
+            ...(saved?.pluginName !== undefined ? { savedPluginName: saved.pluginName } : {}),
+        });
+        if (selection.error !== undefined) {
+            throw new harness.BotError('persistence', selection.error);
+        }
+        const descriptorHomeUrl = selection.adapter?.record.browserSession?.homeUrl;
+        const result = await harness.refreshBot(name, {
+            ...(options.headed === true ? { headed: true } : {}),
+            ...(timeoutMs === undefined ? {} : { timeoutMs }),
+            ...(selection.adapter !== null ? { adapter: bindAdapterSession(selection.adapter) } : {}),
+            ...(saved === null && descriptorHomeUrl !== undefined ? { defaultUrl: descriptorHomeUrl } : {}),
+        });
+        consoleOutput.write(`${result.name}\trefreshed`);
+    });
+}
+
+/**
+ * `kk bot context <bot-or-url> [--json]` — read the learned site context for a host (0469 R3.1).
+ *
+ * Browser-free by contract: the target is a saved bot's `defaultUrl`, a direct http(s) URL, or a bare
+ * hostname, and everything it reads is declarative JSON/Markdown under the configured roots. An
+ * unknown host is an empty success (`<host>\tnone`), because "this site has no notes yet" is a fact,
+ * not a failure.
+ */
+async function botContextAction(
+    load: () => Promise<SiteContextHarness>,
+    target: string,
+    options: BotContextCliOptions,
+): Promise<void> {
+    const harness = await load();
+    try {
+        const resolved = await harness.resolveSiteContextTarget(target);
+        const context = await harness.loadSiteContext(resolved.host);
+        if (options.json === true) {
+            consoleOutput.write(
+                JSON.stringify(
+                    {
+                        host: resolved.host,
+                        ...(resolved.bot === undefined ? {} : { bot: resolved.bot }),
+                        context,
+                    },
+                    null,
+                    2,
+                ),
+            );
+            return;
+        }
+        if (context === null) {
+            consoleOutput.write(`${resolved.host}\tnone`);
+            return;
+        }
+        consoleOutput.write(
+            [resolved.host, context.source, context.manifest.domain, `${context.notes.length} notes`].join('\t'),
+        );
+    } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        const exitCode = error instanceof harness.BotError && error.code === 'usage' ? 2 : 1;
+        consoleOutput.error(`kk.bot.failed: ${detail}`);
+        throw new CommanderError(exitCode, 'kk.bot.failed', detail);
+    }
+}
+
 /**
  * `kk bot record <name>` — open the bot's saved page headed under one lease and write an ordered
  * transcript of what the operator does (0382 R1). Typed text is a length marker unless
@@ -283,6 +396,7 @@ interface BotExecCliOptions {
     location?: boolean;
     fail?: boolean;
     maxTime?: string;
+    browserContext?: boolean;
 }
 
 /**
@@ -343,6 +457,7 @@ function buildExecRequest(harness: BotHarness, url: string, options: BotExecCliO
         ...(data === undefined ? {} : { data }),
         followRedirects: options.location === true,
         ...(timeoutMs === undefined ? {} : { timeoutMs }),
+        ...(options.browserContext === true ? { browserContext: true } : {}),
     };
 }
 
@@ -466,13 +581,13 @@ async function botPlanAction(
 /**
  * Register the `bot` group under the current CLI factory. The group carries no action of its own:
  * `kk bot` alone prints Commander usage, exactly like every other noun. No flag beyond the
- * declared surface (`--save` on login, `--login` on open) is added.
+ * declared surface (`--save` on login, `--login` on open, `--headed`/`--timeout` on refresh) is added.
  */
 export function registerBotCommand(program: Command, deps: BotCommandDeps = {}): void {
     const load = deps.load ?? loadBotHarness;
     const bot = program
         .command('bot')
-        .description('Named local browser sessions (list, login, logout, open, exec, plan)');
+        .description('Named local browser sessions (list, login, logout, open, refresh, context, exec, plan)');
 
     bot.command('list')
         .description('List cached local bot profiles: name, cached, default URL, identity, last login, expires')
@@ -495,6 +610,23 @@ export function registerBotCommand(program: Command, deps: BotCommandDeps = {}):
         .option('--login', 'Reauthenticate first, then reopen the saved page for interaction')
         .action((name: string, options: { login?: boolean }) => botOpenAction(load, name, options));
 
+    const refresh = bot
+        .command('refresh')
+        .description('Re-verify a saved bot session and refresh its storage state and session facts')
+        .argument('<name>', 'Bot name')
+        .option('--headed', 'Run the refresh probe in a headed browser')
+        .option('--timeout <ms>', 'Refresh deadline in milliseconds')
+        .action((name: string, options: BotRefreshCliOptions) => botRefreshAction(load, name, options));
+
+    const context = bot
+        .command('context')
+        .description('Read the learned site context for a bot, an http(s) URL or a hostname (browser-free)')
+        .argument('<bot-or-url>', 'Saved bot name, http(s) URL, or bare hostname')
+        .option('--json', 'Print the resolved host and the full site context as JSON')
+        .action((target: string, options: BotContextCliOptions) =>
+            botContextAction(loadSiteContextHarness, target, options),
+        );
+
     const exec = bot
         .command('exec')
         .description("Send one request with a named bot's cached cookie session (curl option subset)")
@@ -508,6 +640,10 @@ export function registerBotCommand(program: Command, deps: BotCommandDeps = {}):
         .option('-L, --location', 'Follow redirects (default: return the 3xx response as-is)')
         .option('-f, --fail', 'Exit 1 without the body when the status is 400 or above')
         .option('-m, --max-time <seconds>', 'Whole-request timeout in seconds (default: Playwright 30s)')
+        .option(
+            '--browser-context',
+            "Run the request with the page's own fetch (site cookies, localStorage tokens, request fingerprint)",
+        )
         .action((name: string, url: string, options: BotExecCliOptions) => botExecAction(load, name, url, options));
 
     const plan = bot
@@ -587,9 +723,11 @@ export function registerBotCommand(program: Command, deps: BotCommandDeps = {}):
         if (
             subcommand === exec ||
             subcommand === plan ||
+            subcommand === refresh ||
             subcommand === record ||
             subcommand === codegen ||
-            subcommand === replay
+            subcommand === replay ||
+            subcommand === context
         ) {
             subcommand.exitOverride((error) => {
                 throw error.exitCode === 1 ? new CommanderError(2, error.code, error.message) : error;

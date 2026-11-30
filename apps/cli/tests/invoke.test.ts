@@ -1027,6 +1027,35 @@ describe('spawnPluginSession (0277 R3)', () => {
         });
     });
 
+    it('forwards the check argv with --headed/--timeout and no --url (0465)', async () => {
+        await withTempDir(async (root) => {
+            const entry = join(root, 'probe.ts');
+            writeFileSync(entry, `console.log(JSON.stringify({ argv: process.argv.slice(2) }));`);
+            const result = await spawnPluginSession({
+                entryPath: entry,
+                cwd: root,
+                subcommand: 'check',
+                profileDir: '/tmp/kk-session-profile',
+                headed: true,
+                timeoutMs: 4_000,
+                extraEnv: {},
+                pluginKind: 'publish',
+                pluginName: 'xhs-pub',
+            });
+            expect(result.exitCode).toBe(0);
+            // A refresh probe must not receive `--url`: the channel plugin owns its home URL and
+            // its rate guard, and a passed URL would override both (0465 R1.2).
+            expect((JSON.parse(result.stdout) as { argv: string[] }).argv).toEqual([
+                'check',
+                '--headed',
+                '--timeout',
+                '4000',
+                '--profile',
+                '/tmp/kk-session-profile',
+            ]);
+        });
+    });
+
     it('layers the scoped lease env over process.env, with extraEnv winning', async () => {
         await withTempDir(async (root) => {
             const entry = join(root, 'probe.ts');

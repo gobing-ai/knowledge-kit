@@ -5,6 +5,7 @@ import { basename, join } from 'node:path';
 import { type BotTranscript, emptyTranscript } from '../src/bot-record';
 import { selectorFor } from '../src/bot-record-normalize';
 import { replayBot, replayBotSession, submitStepIndex } from '../src/bot-replay';
+import { PageRefRegistry } from '../src/bot-snapshot';
 
 /** Replay narrows every recorded selector to visible, reachable nodes; the fakes key on the recorded form. */
 function recorded(selector: string): string {
@@ -19,6 +20,24 @@ describe('replayBotSession', () => {
         const clicks: string[] = [];
         const typed: string[] = [];
         const visited: string[] = [];
+        const frame = {
+            url: () => 'https://x.com/home',
+            parentFrame: () => null,
+            childFrames: () => [],
+            frameElement: async () => null,
+        };
+        const cdpContext = {
+            newCDPSession: async () => ({
+                send: async (method: string) => {
+                    if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'F1', loaderId: 'L1' } } };
+                    if (method === 'DOM.getDocument') return { root: { nodeId: 1 } };
+                    if (method === 'DOM.resolveNode') return { object: { objectId: 'obj' } };
+                    if (method === 'DOM.getBoxModel') return { model: { content: [0, 0, 40, 0, 40, 20, 0, 20] } };
+                    throw new Error(`unexpected ${method}`);
+                },
+                detach: async () => undefined,
+            }),
+        };
         return {
             clicks,
             typed,
@@ -38,6 +57,14 @@ describe('replayBotSession', () => {
                 },
                 keyboard: { type: async (text: string) => void typed.push(text) },
                 setInputFiles: async () => {},
+                // 0468: a ref target resolves through `bot-snapshot`, which needs frames + CDP.
+                frames: () => [frame],
+                context: () => cdpContext,
+                mouse: {
+                    click: async (x: number, y: number) => {
+                        clicks.push(`mouse:${x},${y}`);
+                    },
+                },
             },
         };
     }
@@ -59,6 +86,45 @@ describe('replayBotSession', () => {
         ];
         return t;
     };
+
+    test('a mapped ref replaces the click selector and is resolved frame-aware (0468 R4.2)', async () => {
+        const fake = fakePage(['[data-testid="editor"]']);
+        const registry = new PageRefRegistry();
+        const identity = { frameId: 'F1', backendNodeId: 7, documentId: 'F1:L1' };
+        const ref = registry.register(identity);
+        registry.recordFrame('F1', (fake.page as { frames(): unknown[] }).frames()[0] as never);
+
+        const result = await replayBotSession('x', transcript(), {
+            page: fake.page as never,
+            submitText: 'Post',
+            refTarget: { registry, refs: { 1: ref } },
+        });
+
+        // Step 1 clicked by coordinates instead of its selector; step 2 kept its selector path.
+        expect(fake.clicks).toEqual(['mouse:20,10', '[data-testid="editor"]']);
+        expect(result.rows[1]).toMatchObject({ step: 1, ok: true, ref });
+        expect(result.rows[2]).toMatchObject({ step: 2, ok: true });
+    });
+
+    test('a ref that no longer resolves stops the replay with its own row (0468 R4.2)', async () => {
+        const fake = fakePage([]);
+        // A ref from a document the frame no longer shows: the recorded loaderId has moved on.
+        const registry = new PageRefRegistry();
+        const ref = registry.register({ frameId: 'F1', backendNodeId: 9, documentId: 'F1:L0' });
+        registry.recordFrame('F1', (fake.page as { frames(): unknown[] }).frames()[0] as never);
+
+        const result = await replayBotSession('x', transcript(), {
+            page: fake.page as never,
+            submitText: 'Post',
+            refTarget: { registry, refs: { 1: ref } },
+        });
+
+        expect(fake.clicks).toEqual([]);
+        expect(result.rows).toHaveLength(2);
+        expect(result.rows[1]).toMatchObject({ step: 1, ok: false, ref });
+        expect(result.rows[1]?.detail).toContain('no longer resolves');
+        expect(result.stoppedBeforeSubmit).toBe(false);
+    });
 
     test('stops before the submit step by default and records one ok row per executed step', async () => {
         const fake = fakePage(['[data-testid="compose"]', '[data-testid="editor"]']);

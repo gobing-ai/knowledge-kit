@@ -8,7 +8,9 @@
         "./bot-collection": "./src/bot-collection.ts",
         "./bot-record": "./src/bot-record.ts",
         "./bot-codegen": "./src/bot-codegen.ts",
-        "./bot-replay": "./src/bot-replay.ts"
+        "./bot-replay": "./src/bot-replay.ts",
+        "./bot-snapshot": "./src/bot-snapshot.ts",
+        "./bot-site-context": "./src/bot-site-context.ts"
     },
     "scripts": {
         "test": "NODE_ENV=test bun test --coverage --coverage-dir=.coverage --reporter=dots",

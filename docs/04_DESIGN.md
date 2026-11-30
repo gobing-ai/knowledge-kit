@@ -147,7 +147,7 @@ kk board capture --workflow <name> --run <id> --work-dir <dir> --stamp <stamp>
 | `store migrate` | Apply pending `@gobing-ai/kk-store` migrations; prints `{db, applied}` (§1.9) | shipped (task 0206) |
 | `stage run <stage> [args…]` | Run one stage of the shared workflow stage runner with positional pass-through; the legacy `kk stage <stage>` spelling is normalized into this verb in `main()` before Commander parses (A22 R1/R2) | shipped (task 0275) |
 | `lock acquire\|release` | Single-flight lock over the store for the scheduled collector; prints `{acquired}` / `{skipped, holder}` / `{released}` (§1.9). Canonical spelling; `kk store lock …` remains a hidden compatibility route on the same engines | shipped (task 0208; lifted from `store lock` by 0275) |
-| `bot list\|login\|logout\|open\|exec\|plan\|record\|codegen\|replay` | Named local browser sessions over the fixed default profile root: tab-separated inventory (with login/expiry/identity facts recorded at login), operator-confirmed login/save through a staged transaction, idempotent containment-checked logout behind the shared lease, headed reopen with optional re-login, one authenticated request through the cached cookie session with a curl option subset, declarative headless collection execution via plan, a headed operator-session transcript recorder, a rail skeleton generator whose receipt comes from the recorded submit response, and a headed replay that stops before the submit step (§1.12) | shipped (task 0276; login-time session facts 0305; `exec` 0306; `plan` 0346/ADR-038 amdt; `record`/`codegen`/`replay` 0382/ADR-038 amdt 2026-11-17) |
+| `bot list\|login\|logout\|open\|refresh\|exec\|plan\|record\|codegen\|replay` | Named local browser sessions over the fixed default profile root: tab-separated inventory (with login/expiry/identity facts recorded at login), operator-confirmed login/save through a staged transaction, idempotent containment-checked logout behind the shared lease, headed reopen with optional re-login, in-place session refresh behind the channel's own rate guard, one authenticated request through the cached cookie session with a curl option subset, declarative headless collection execution via plan, a headed operator-session transcript recorder, a rail skeleton generator whose receipt comes from the recorded submit response, and a headed replay that stops before the submit step (§1.12) | shipped (task 0276; login-time session facts 0305; `exec` 0306; `plan` 0346/ADR-038 amdt; `record`/`codegen`/`replay` 0382/ADR-038 amdt 2026-11-17; `refresh` + open-session persistence 0465) |
 | `store ingest` | Upsert one run's collected `Doc[]` into `items` + `collect_runs` (with per-plugin `source_counts` from `metadata.sources[].file`), write `--new-ids`; prints `{inserted, updated, unchanged}` (§1.9) | shipped (task 0208) |
 | `store backfill-facts` | Recompute the typed item facts and the causal `story_id` clustering for every item (idempotent); prints `{updated}` (§1.9) | shipped (task 0227) |
 | `store label` | Label the ids `ingest` filed — one raw observation per (decision, maker) through the kk decision catalog (the `LABEL_DECISIONS` table: the heuristic's five + the three judgment decisions the heuristic cannot signal), heuristic-first for those five and in-process through `@gobing-ai/ts-ai-decision`; the four graded dimensions are consulted only in `--mode decision`; a china-politics keyword hit writes a maker `keyword` floor and the model is still consulted; `--replay` re-labels a historical pool under a `replay-<epoch>` run id. Prints `{verdict, confidence, labeled, model, fallback, consults, consultMs, refused}`, or `{replayed, labeled, consults, consultMs, refused, run}` (§1.9) | shipped (task 0209; raw observations + replay 0226; judgment decisions + china-politics gate 0229; score positions + refusals 0240; in-process hub + graded-dimension pruning 0317) |
@@ -1339,7 +1339,7 @@ package's copy, so a checkout without the templates still renders. An unknown sc
 exits 1 with `kk.schedule.render.failed: <cause>` and prints nothing — a typo must never emit a
 partial schedule.
 
-### 1.12 `bot` — shipped (A22; tasks 0276, 0277, 0305, 0306)
+### 1.12 `bot` — shipped (A22; tasks 0276, 0277, 0305, 0306, 0465, 0466, 0467, 0468, 0469)
 
 Named local browser sessions over the fixed default profile root
 `~/.config/kk/browser-profiles` (derived from the OS home directory; no ambient env override
@@ -1356,7 +1356,11 @@ kk bot login <url> --save <bot>    # headed login; a matched channel adapter sav
                                    # evidence without a prompt, otherwise operator confirmation (0277)
 kk bot logout <bot>                # deletes that bot's contained profile; prints `<name>\tremoved|absent`
 kk bot open <bot> [--login]        # reopens the saved page headed; prints `<name>\tclosed` on close
-kk bot exec <bot> <url> [curl opts] # one request with the cached cookies; body bytes to stdout/`-o`
+kk bot refresh <bot> [--headed] [--timeout <ms>] # re-verifies the saved session in place;
+                                   # prints `<name>\trefreshed` (0465)
+kk bot exec <bot> <url> [curl opts] [--browser-context] # one request with the cached cookies;
+                                   # body bytes to stdout/`-o`
+kk bot context <bot-or-url> [--json] # learned per-domain site context; browser-free (0469)
 kk bot plan <bot> <file> [-o <dir>] [-m <sec>] # runs declarative collection plan under shared lease
 kk bot record <bot> [-o <file>] [--include-text] [--url <url>]  # headed session → ordered transcript JSON (0600)
 kk bot codegen <transcript> --plugin <p> --operation <op> [--apply] [--receipt-path <path>]
@@ -1385,7 +1389,10 @@ kk bot replay <bot> <transcript> [--submit] [-o <dir>] [--submit-text <text>]
   recording has no leading navigate step, waits up to 15 s per step for a reachable target to render, then fails
   the run when the step does not resolve exactly one visible node outside `[aria-hidden="true"]`/`[inert]`
   (the recorder drops those targets too). Its per-step screenshots plus `replay.json` are the evidence a channel
-  repair cites.
+  repair cites. `replayBot(…, { refTarget: { registry, refs } })` (0468) lets a caller act on a **click** step by
+  snapshot ref instead of its recorded selector: the ref resolves frame-aware through `bot-snapshot` and the click
+  lands on its page coordinates (the only way to reach an element inside a cross-origin iframe). A transcript with
+  nothing mapped replays exactly as before, and a ref that no longer resolves stops the run with its own row.
 - `rail-transcript-header` (`.spur/rules/structure/rail-transcript-header.yaml`, checker
   `scripts/check-rail-transcripts.ts`) requires every `plugins/publishings/*/src/*rail*.ts` and
   `*flow*.ts` to carry `// transcript: <path>` or `// transcript: none — <reason>`. Detail:
@@ -1423,6 +1430,20 @@ kk bot replay <bot> <transcript> [--submit] [-o <dir>] [--submit-text <text>]
 - `open` reuses the saved default URL and profile headed and stays until the context closes; it
   never invents a session for a missing, legacy or corrupt profile; `--login` completes the same
   login/save transaction and then reopens.
+- `refresh` (`kk bot refresh <bot> [--headed] [--timeout <ms>]`, 0465 R1.1/R1.2) re-verifies the
+  saved session in place and prints `<name>\trefreshed`; the same discovery rules bind a channel
+  adapter, which then runs its own `check` probe (`--profile`, plus `--headed`/`--timeout` when
+  asked, and **no** `--url`), so the channel owns the readiness predicate and its automation rate
+  guard — an XHS 2 h cap refuses without spending budget here. Unbound bots get a generic
+  `--headed`-optional navigation of the saved page with sign-in-wall and empty-jar heuristics. On
+  success the existing `storage-state.json` is re-captured and `bot.json` gains
+  `lastRefreshedAt` (+ the observed `expiresAt`, when one qualified); a refused, expired or
+  rate-blocked session exits 1 with `kk bot login <url> --save <bot>` guidance and leaves both
+  files byte-unchanged, and a legacy metadata-free profile never gains a `bot.json`. `--timeout`
+  must be a positive integer number of milliseconds (anything else exits 2). An `open` window
+  writes the same facts back through a debounced (1500 ms) in-session snapshot — a `close` listener
+  fires after Playwright closed the context, where `storageState()`/`cookies()` throw — flushed
+  before the lease is released, and an aborted open leaves both files untouched.
 - Channel binding (0277): a publish **or ingestion** plugin may declare `browserSession
   {profileName, homeUrl?}` (ingestion added by 0346); the `check` probe entry stays mandatory. This is
   the whole of the ingestion integration — the `kk bot` command set, flags, output and exit mapping are
@@ -1459,6 +1480,48 @@ kk bot replay <bot> <transcript> [--submit] [-o <dir>] [--submit-text <text>]
   URL-stripped detail (any http(s) URL, including a `-L` redirect target, prints as `<url>`) — the request URL (its query can carry a token), cookie values and bodies never
   print. Out of scope: `-F`, `-b/-c`, `-u`, `-x`, `--retry`, `-k`, `--compressed`, streaming,
   adapter special state.
+- `exec --browser-context` (0466 R3.1) runs the request with the **page's own `fetch()`** instead of
+  `context.request`: the page navigates to the request's origin first (replaying `storage-state.json`
+  when the profile has one), then `page.evaluate()` fetches with `credentials: 'include'`, so the
+  site's cookies, `localStorage` tokens and fetch fingerprint apply. Status, headers and the body are
+  returned with binary fidelity — the response `ArrayBuffer` crosses Playwright's JSON boundary as
+  base64 and is decoded back into a `Buffer`, and a `-d` body is base64-encoded the same way. The
+  trade-offs are CORS (the request is subject to the page's origin policy) and `followRedirects:
+  false` mapping to `redirect: 'manual'`, where a browser hides a manual redirect's status (`0`); the
+  default `context.request` path is unchanged and stays the right choice for those cases. Failures
+  keep the same URL-free detail contract.
+- `kk bot context <bot-or-url> [--json]` (0469, A26) reads the operator's **learned site context** and
+  is browser-free by contract: the target is a saved bot's `defaultUrl`, a direct http(s) URL, or a
+  bare hostname, and nothing here imports Playwright. Context is declarative data under two roots
+  (ADR-042): the project overlay `<cwd>/.kk/site-context/` wins over `<home>/.config/kk/site-context/`,
+  and `.works/` is never a source. Each domain directory holds `site.json`
+  (`{schemaVersion: 1, domain, match?: 'exact'|'subdomains', notes?: string[], recipes?: Record<string,string>}`)
+  plus `notes/<name>.md`; a note path is exactly two segments and must resolve inside its own domain
+  directory, so a symlink, a `..` escape or an oversized note (64 KiB) is a `persistence` failure
+  rather than a read. Matching is exact by default and `*.domain` with `match: 'subdomains'`; ties go
+  to the project root, then the exact domain, then the longer domain. An absent root or an uncovered
+  host is an empty success — `--json` prints `context: null`, text prints `<host>\tnone`.
+- **`@gobing-ai/publish-harness/bot-snapshot`** (0467, A25): `captureStructuredSnapshot(page, {maxNodes?,
+  maxBytes?, maxFrameDepth?, registry?})` renders a bounded, deterministic accessibility tree — one
+  `[frame <depth>] <origin+pathname>` header per frame, then `<ref> <role> "<name>"` lines — reading
+  each frame through its OWN CDP session, which is what lets a site-isolated (OOPIF) iframe
+  contribute. `PageRefRegistry`/`RefMap` keep a ref stable while `(frameId, backendNodeId,
+  documentId)` is unchanged and retire it when the frame's `loaderId` moves on; `parseRef` accepts
+  `@3`, `ref=3`, `e3` and `3`; `resolveSnapshotRef(page, ref, {registry})` verifies the document and
+  returns page-level centre coordinates (frame nesting offsets included) that a real mouse click can
+  use. A same-process iframe shares its parent's renderer, so it is read from the ancestor session
+  scoped by `frameId` rather than refused.
+- **Library seams added in 0466** (harness only, no CLI verb):
+  `clearScopedBrowserState(context, { origin?, cookie? })` clears ONE origin's storage
+  (`Storage.clearDataForOrigin`, default subset `cookies,local_storage,session_storage,cache_storage,service_workers`)
+  and/or ONE cookie (`Network.deleteCookies`), so a single-site reset never wipes the profile jar —
+  the browser-wide `Network.clearBrowserCookies`/`Network.clearBrowserCache` are never sent, and an
+  unscoped request (no origin, or a cookie with no domain/url) is a usage error. `withPageGuard(page,
+  operation, fn, { timeoutMs?, dismissDialogs? })` races one page operation against a deadline
+  (default 15 s): a modal dialog is always dismissed and then rejects with `PageDialogError`,
+  a deadline loss stops the page loading (best-effort CDP `Page.stopLoading`) and rejects with
+  `PageUnresponsiveError`, and both are `BotError('browser')`. `kk bot exec --browser-context` and
+  `kk bot refresh` (generic path) already run under it.
 - `plan` executes a declarative collection plan through the bot's cached profile (0346, ADR-038 amdt):
   `kk bot plan <bot> <file> [-o/--output <dir>] [-m/--max-time <seconds>]`. The name is validated,
   the profile must exist (missing profile fails exit 1 with login guidance), and `<file>` must be a readable
@@ -1475,8 +1538,9 @@ kk bot replay <bot> <transcript> [--submit] [-o <dir>] [--submit-text <text>]
 - Exit contract: validation/usage failures print `kk.bot.failed: <detail>` to stderr and exit 2;
   operational failures exit 1 with the same contract line (`BotError.code === 'usage'` maps to 2).
   Profiles use owner-only 0700 directories and 0600 metadata (`bot.json`: schemaVersion,
-  defaultUrl, optional pluginName, authenticationEvidence, optional lastLoginAt/expiresAt/identity
-  — all three additive, so schemaVersion stays 1 and stored values must be usable when present).
+  defaultUrl, optional pluginName, authenticationEvidence, optional
+  lastLoginAt/expiresAt/identity/lastRefreshedAt — all additive, so schemaVersion stays 1 and stored
+  values must be usable when present).
 - Packaging: `playwright` is an explicit runtime dependency of `@gobing-ai/publish-harness`
   (catalog pin) and is excluded from the CLI bundle (`--external playwright`), so the installed
   CLI's help/list/status paths run without browser binaries.
@@ -1484,7 +1548,7 @@ kk bot replay <bot> <transcript> [--submit] [-o <dir>] [--submit-text <text>]
 Channel descriptor integration and site-verified login evidence are task 0277; the caller/recipe
 migration review is task 0278.
 
-### 1.13 Rendered collection runner — shipped (0346, ADR-038 amendment 2026-11-09)
+### 1.13 Rendered collection runner — shipped (0346, ADR-038 amendment 2026-11-09; snapshot/ref steps 0468)
 
 `@gobing-ai/publish-harness/bot-collection` exposes the collection substrate as both a typed TypeScript library function and the canonical `kk bot plan` CLI command:
 
@@ -1497,6 +1561,13 @@ runBotCollection(profileName: string, plan: BotCollectionPlan, options?: BotColl
   whole-run `timeoutMs`. Steps run sequentially in declaration order in one headless persistent
   context; a plugin generates the list in its own code — there is no URL templating, output-schema
   mapping, pagination engine, politeness policy or JavaScript-callback surface.
+- **Snapshot extraction and ref targets (0468).** `extract` also accepts `format: 'snapshot'` (no
+  `selector` allowed): it captures a structured snapshot (0467) into a `kind: 'snapshot'` artifact and
+  fills the run's single `PageRefRegistry`. `wait` and `click` take **exactly one** of `selector` or
+  `ref` (`3` or `@3`); a `ref` resolves through `bot-snapshot`, so a click lands on the element's
+  page coordinates inside its frame. Refs survive from the `extract` to the later steps of the same
+  run and are retired when the frame navigates. Declaring both targets (or neither) is a `usage`
+  error before any side effect, and selector-only plans are unchanged.
 - **Defaults and limits.** 30 s per step, 120 s whole run (max 600 s), 5 MiB per artifact, 20 MiB
   aggregate, 100 artifacts. A per-step timeout is clamped to the remaining run budget. The post-read
   caps bound what we return, not upstream Playwright buffering.
@@ -1509,7 +1580,7 @@ runBotCollection(profileName: string, plan: BotCollectionPlan, options?: BotColl
   one). The listener set is registered before the first step, capture reads are awaited within the
   deadline, and the context is closed, capture promises drained, then the lease released on every
   success, failure and timeout path. A stored `expiresAt` is never read.
-- **Artifacts.** `{id, kind: request|response|html|text, body, status?, url?, stepIndex?}`; `url` is
+- **Artifacts.** `{id, kind: request|response|html|text|snapshot, body, status?, url?, stepIndex?}`; `url` is
   origin+pathname only. Response headers and `Set-Cookie` are never returned. Every declared capture
   and every request/extract artifact must be non-empty — a plugin with a genuinely quiet source
   omits optional capture declarations rather than weakening the runner's quiet-day guard.

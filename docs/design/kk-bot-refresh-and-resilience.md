@@ -1,13 +1,22 @@
 ---
 name: Bot profile refresh and ego-lite resilience
 kind: design
-status: draft
+status: superseded
 feature_id: A24
 created_at: 2026-11-30
 updated_at: 2026-11-30
 ---
 
 # Bot profile refresh and ego-lite resilience
+
+> **Superseded (2026-11-30) — do not implement from this file.** This is the pre-implementation draft;
+> the shipped surface is `docs/04_DESIGN.md` §1.12 (`refresh`/`open` bullets, the `exec
+> --browser-context` bullet, and the "Library seams added in 0466" bullet) with the decision in
+> ADR-038's 2026-11-30 amendment. Three shapes below are wrong against the tree: `open` persistence
+> runs as a **debounced in-session** capture, never "before closing the context" (the `close` listener
+> fires after Playwright closed it, where `storageState()` throws); `clearScopedBrowserState` takes
+> `{origin?, storageTypes?, cookie?: {name, domain?, path?, url?}}`, not `cookieName/domain/path`; and
+> the adapter `check` probe is spawned without `--url`.
 
 Design for feature **A24** (amending ADR-038 / `docs/design/kk-noun-verb-bots.md`).
 
