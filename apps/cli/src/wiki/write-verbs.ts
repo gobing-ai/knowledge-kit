@@ -36,6 +36,8 @@ export interface WikiWriteOptions {
     /** Text source: `-` for stdin, or a file path. */
     from: string;
     type?: string;
+    /** Heading text (without `#`s) to place the material under (`synthesize` only). */
+    section?: string;
     json?: boolean;
     date?: string;
     readStdin?: () => Promise<string>;
@@ -81,7 +83,7 @@ export async function runSummarize(options: WikiWriteOptions): Promise<WikiWrite
     return { ok: true, code: 0, payload: { ok: true, path: result.path, guard: result.guard, links: result.links } };
 }
 
-/** `kk wiki synthesize <topic|path> --from <stdin|path> [--type <pageType>] [--json]`. */
+/** `kk wiki synthesize <topic|path> --from <stdin|path> [--type <pageType>] [--section <heading>] [--json]`. */
 export async function runSynthesize(options: WikiWriteOptions): Promise<WikiWriteOutcome> {
     const context = await resolveContext(options);
     if ('error' in context) return { ok: false, code: 1, payload: { error: context.error } };
@@ -90,7 +92,13 @@ export async function runSynthesize(options: WikiWriteOptions): Promise<WikiWrit
     const type = options.type as PageType | undefined;
     let result: SynthesizeResult;
     try {
-        result = synthesizePage(context.index, { target: options.target, material, type, date });
+        result = synthesizePage(context.index, {
+            target: options.target,
+            material,
+            type,
+            section: options.section,
+            date,
+        });
     } catch (error) {
         if (error instanceof SynthesizeTargetError) {
             return { ok: false, code: 2, payload: { error: error.message } };
@@ -101,7 +109,14 @@ export async function runSynthesize(options: WikiWriteOptions): Promise<WikiWrit
     return {
         ok: true,
         code: 0,
-        payload: { ok: true, path: result.path, slug: result.slug, guard: result.guard, created: result.created },
+        payload: {
+            ok: true,
+            path: result.path,
+            slug: result.slug,
+            guard: result.guard,
+            created: result.created,
+            section: result.section,
+        },
     };
 }
 
