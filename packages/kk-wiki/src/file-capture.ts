@@ -6,12 +6,17 @@ import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import { appendWikiEvent, type CaptureInputResult, readWikiEvents, reduceWikiInputs } from './journal';
 import { applyManagedWrites, vaultMetaDir } from './recovery';
 
+/** Media class detected from a captured file's magic bytes; selects the normalizer. */
 export type WikiMediaKind = 'text' | 'pdf' | 'image' | 'audio';
+/** Concrete container format accepted for file capture. */
 export type WikiMediaFormat = 'txt' | 'md' | 'pdf' | 'png' | 'jpeg' | 'wav' | 'mp3';
 
+/** Upper bound on any captured file, enforced while streaming. */
 export const WIKI_FILE_MAX_BYTES = 25 * 1024 * 1024;
+/** Tighter bound for text/Markdown captures, which are normalized in memory. */
 export const WIKI_TEXT_MAX_BYTES = 2 * 1024 * 1024;
 
+/** Immutable `manifest.json` stored beside a capture's `original.bin`. */
 export interface FileCaptureManifest {
     version: 1;
     inputId: string;
@@ -24,6 +29,7 @@ export interface FileCaptureManifest {
     capturedAt: string;
 }
 
+/** Position of a normalized segment inside the original: line range, page, image box or time span. */
 export type SourceLocator =
     | { type: 'line'; startLine: number; endLine: number }
     | { type: 'page'; page: number }
@@ -39,12 +45,14 @@ export type SourceLocator =
       }
     | { type: 'time'; startSec: number; endSec: number };
 
+/** One normalized text span tied back to the original by its locator. */
 export interface FileNormalizationSegment {
     text: string;
     locator: SourceLocator;
     confidence?: number;
 }
 
+/** Normalizer output for one capture, bound to the original's sha256 and normalizer identity. */
 export interface FileNormalization {
     version: 1;
     inputId: string;
@@ -348,6 +356,7 @@ export async function captureWikiLocalFile(options: {
     }
 }
 
+/** Render a locator as the compact `type=…` string used in source citations. */
 export function locatorString(l: SourceLocator): string {
     switch (l.type) {
         case 'line':
