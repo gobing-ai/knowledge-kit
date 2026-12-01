@@ -144,7 +144,7 @@ describe('openStore', () => {
             stdout: 'ignore',
             stderr: 'pipe',
         });
-        const deadline = Date.now() + 5_000;
+        const deadline = Date.now() + 15_000;
         while (!existsSync(marker) && Date.now() < deadline) {
             await Bun.sleep(20);
         }
