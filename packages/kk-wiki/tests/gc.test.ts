@@ -70,4 +70,44 @@ describe('planGc / applyGc', () => {
         const plan = await planGc(index, { rawDir: join(dir, 'raw'), fileSystem: createNodeFileSystem() });
         expect(plan).toEqual({ delete: [], keep: [], skippedMirrors: [] });
     });
+
+    it('retains vault-relative paths, structured source refs, and pending snapshots', async () => {
+        const dir = vault({
+            'content/a.md':
+                '---\ntitle: Alpha\ntype: concept\nsources:\n  - raw/html/rel1.md\n  - id2\nupdated_at: 2026-11-10\nsource_refs:\n  - id: s3\n    snapshotId: struct3\n---\n\nbody\n',
+            'raw/html/rel1.md': 'r1',
+            'raw/url/id2.md': 'r2',
+            'raw/pdf/struct3.md': 'r3',
+            'raw/rss/pend4.md': 'r4',
+            'raw/html/orphan5.md': 'r5',
+        });
+        const index = await buildVaultIndex(join(dir, 'content'));
+        const plan = await planGc(index, {
+            rawDir: join(dir, 'raw'),
+            vaultRoot: dir,
+            pendingSnapshotIds: ['pend4'],
+            fileSystem: createNodeFileSystem(),
+        });
+        expect(plan.keep).toEqual(
+            [
+                join(dir, 'raw/html/rel1.md'),
+                join(dir, 'raw/pdf/struct3.md'),
+                join(dir, 'raw/rss/pend4.md'),
+                join(dir, 'raw/url/id2.md'),
+            ].sort(),
+        );
+        expect(plan.delete).toEqual([join(dir, 'raw/html/orphan5.md')]);
+    });
+
+    it('fails destructive GC closed when the vault index contains malformed pages', async () => {
+        const dir = vault({
+            'content/broken.md': '---\ntitle: [bad\n---\nbody\n',
+            'raw/html/orphan.md': 'keep-me-safe',
+        });
+        const index = await buildVaultIndex(join(dir, 'content'));
+        const plan = await planGc(index, { rawDir: join(dir, 'raw'), fileSystem: createNodeFileSystem() });
+        expect(plan.blockedReason).toBeDefined();
+        await expect(applyGc(plan, createNodeFileSystem())).rejects.toThrow(/malformed|unparseable/i);
+        expect(createNodeFileSystem().exists(join(dir, 'raw/html/orphan.md'))).toBe(true);
+    });
 });

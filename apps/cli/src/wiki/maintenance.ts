@@ -185,11 +185,12 @@ export async function runRecover(options: WikiMaintenanceOptions): Promise<WikiM
 
 /** `kk wiki gc [--yes] [--json]`. */
 export async function runGc(options: WikiMaintenanceOptions): Promise<WikiMaintenanceOutcome> {
-    const result = await withConfig(options, async ({ contentDir, rawDir, mirrors }) => {
+    const result = await withConfig(options, async ({ vaultRoot, contentDir, rawDir, mirrors }) => {
         const fs = createNodeFileSystem();
         const index = await buildVaultIndex(contentDir);
-        const plan = await planGc(index, { rawDir, mirrors, fileSystem: fs });
+        const plan = await planGc(index, { rawDir, mirrors, vaultRoot, fileSystem: fs });
         if (options.yes !== true) return { plan, deleted: [] as string[] };
+        if (plan.blockedReason !== undefined) return { error: plan.blockedReason, plan, deleted: [] as string[] };
         const { deleted } = await applyGc(plan, fs);
         return { plan, deleted };
     });

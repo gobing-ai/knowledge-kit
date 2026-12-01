@@ -73,6 +73,30 @@ describe('writeRawSnapshot', () => {
         expect(snapshot.ingestedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
         expect(await readRawSnapshot(snapshot.path)).toContain(`ingested_at: ${snapshot.ingestedAt}`);
     });
+
+    it('preserves original snapshot bytes and first ingestion time on repeated capture', async () => {
+        const dir = tempDir();
+        const first = await writeRawSnapshot({
+            type: 'url',
+            sourceUri: 'https://example.com/doc',
+            title: 'Original Title',
+            body: '# Immutable Body',
+            dir,
+            ingestedAt: '2026-11-10T01:02:03Z',
+        });
+        const firstBytes = readFileSync(first.path, 'utf8');
+        const second = await writeRawSnapshot({
+            type: 'url',
+            sourceUri: 'https://example.com/doc',
+            title: 'Later Title',
+            body: '# Immutable Body',
+            dir,
+            ingestedAt: '2026-11-30T12:00:00Z',
+        });
+        expect(second.existed).toBe(true);
+        expect(second.ingestedAt).toBe('2026-11-10T01:02:03Z');
+        expect(readFileSync(second.path, 'utf8')).toBe(firstBytes);
+    });
 });
 
 describe('renderRawSnapshot', () => {
