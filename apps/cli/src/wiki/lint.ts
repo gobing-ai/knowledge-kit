@@ -1,7 +1,7 @@
 import { buildVaultIndex, lintExitCode, lintPages, type VaultIndex } from '@gobing-ai/kk-wiki';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { consoleOutput, toJson } from '../output';
-import { resolveWikiConfig, WikiConfigError } from './config';
+import { resolveVaultConfig, WikiConfigError } from './config';
 
 /** `kk wiki lint` (task 0356): report vault defects; nonzero when any is found. */
 
@@ -23,7 +23,7 @@ export interface WikiLintOptions {
 export async function runLint(options: WikiLintOptions = {}): Promise<WikiLintOutcome> {
     let contentDir: string;
     try {
-        contentDir = (await resolveWikiConfig({ cwd: options.cwd, env: options.env })).content;
+        contentDir = (await resolveVaultConfig({ cwd: options.cwd, env: options.env })).content;
     } catch (error) {
         if (error instanceof WikiConfigError) return { ok: false, code: 1, payload: { error: error.message } };
         throw error;

@@ -1,7 +1,7 @@
 import { buildVaultIndex, packContext, publishVault, rankPages, resolveRemote } from '@gobing-ai/kk-wiki';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { consoleOutput, toJson } from '../output';
-import { resolveWikiConfig, WikiConfigError } from './config';
+import { resolveVaultConfig, WikiConfigError } from './config';
 
 /**
  * `kk wiki publish`, `kk wiki sync`, `kk wiki query` and `kk wiki context` (task 0359).
@@ -32,7 +32,7 @@ export interface WikiRetrievalOptions {
 
 async function configOrError(options: WikiRetrievalOptions) {
     try {
-        return await resolveWikiConfig({ cwd: options.cwd, env: options.env });
+        return await resolveVaultConfig({ cwd: options.cwd, env: options.env });
     } catch (error) {
         if (error instanceof WikiConfigError) return { error: error.message };
         throw error;

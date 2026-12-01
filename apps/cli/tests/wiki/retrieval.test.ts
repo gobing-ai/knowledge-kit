@@ -139,3 +139,21 @@ describe('retrieval error paths', () => {
         expect((await run(['wiki', 'sync', 'nope'], dir)).err).toContain('kk.wiki:');
     });
 });
+
+describe('vault-reading verbs without a content directory (0428 follow-up)', () => {
+    for (const verb of [
+        ['wiki', 'query', 'retrieval'],
+        ['wiki', 'context', 'retrieval'],
+        ['wiki', 'lint'],
+        ['wiki', 'link'],
+    ]) {
+        it(`kk ${verb.slice(0, 2).join(' ')} exits 1 naming the missing content dir instead of crashing`, async () => {
+            const dir = vault({ 'README.md': 'not a vault' });
+            const result = await run([...verb, '--json'], dir);
+            expect(result.code).toBe(1);
+            const payload = JSON.parse(result.out) as { error: string };
+            expect(payload.error).toContain('wiki content directory not found');
+            expect(payload.error).toContain(join(dir, 'content'));
+        });
+    }
+});

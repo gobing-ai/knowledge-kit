@@ -1,6 +1,6 @@
 import { buildVaultIndex, findMentions, fixLinks } from '@gobing-ai/kk-wiki';
 import { consoleOutput, toJson } from '../output';
-import { resolveWikiConfig, WikiConfigError } from './config';
+import { resolveVaultConfig, WikiConfigError } from './config';
 
 /** `kk wiki link [--fix]` (task 0356): report unlinked mentions, or inject them on request. */
 
@@ -25,7 +25,7 @@ export interface WikiLinkOptions {
 export async function runLink(options: WikiLinkOptions = {}): Promise<WikiLinkOutcome> {
     let contentDir: string;
     try {
-        contentDir = (await resolveWikiConfig({ cwd: options.cwd, env: options.env })).content;
+        contentDir = (await resolveVaultConfig({ cwd: options.cwd, env: options.env })).content;
     } catch (error) {
         if (error instanceof WikiConfigError) return { ok: false, code: 1, payload: { error: error.message } };
         throw error;

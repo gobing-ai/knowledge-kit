@@ -2,7 +2,7 @@ import { isAbsolute, join } from 'node:path';
 import { buildVaultIndex, type PageType, summarizePage, synthesizePage, type VaultIndex } from '@gobing-ai/kk-wiki';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { consoleOutput, toJson } from '../output';
-import { resolveWikiConfig, WikiConfigError } from './config';
+import { resolveVaultConfig, WikiConfigError } from './config';
 
 /**
  * `kk wiki summarize` and `kk wiki synthesize` (task 0357).
@@ -49,7 +49,7 @@ async function resolveContext(
     options: WikiWriteOptions,
 ): Promise<{ index: VaultIndex; contentDir: string } | { error: string }> {
     try {
-        const config = await resolveWikiConfig({ cwd: options.cwd, env: options.env });
+        const config = await resolveVaultConfig({ cwd: options.cwd, env: options.env });
         const index = await buildVaultIndex(config.content);
         return { index, contentDir: config.content };
     } catch (error) {

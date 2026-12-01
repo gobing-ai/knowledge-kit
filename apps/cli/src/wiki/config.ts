@@ -182,3 +182,18 @@ export async function resolveWikiConfig(options: ResolveWikiConfigOptions = {}):
     }
     return merged;
 }
+
+/**
+ * {@link resolveWikiConfig} for verbs that index the vault: a missing content directory is a
+ * config error (exit 1, actionable message) rather than an uncaught `ENOENT` from the walk.
+ * `ingest` keeps the plain resolver because it may run before any page exists.
+ */
+export async function resolveVaultConfig(options: ResolveWikiConfigOptions = {}): Promise<WikiConfig> {
+    const config = await resolveWikiConfig(options);
+    if (!(await (options.fileSystem ?? createNodeFileSystem()).exists(config.content))) {
+        throw new WikiConfigError(
+            `wiki content directory not found: ${config.content} (set wiki.content in ${WIKI_CONFIG_FILE} or KK_WIKI_CONTENT)`,
+        );
+    }
+    return config;
+}

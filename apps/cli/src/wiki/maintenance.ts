@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { applyGc, buildVaultIndex, compileIndex, mergePages, needsWrite, planGc } from '@gobing-ai/kk-wiki';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { consoleOutput, toJson } from '../output';
-import { resolveWikiConfig, WikiConfigError } from './config';
+import { resolveVaultConfig, WikiConfigError } from './config';
 
 /**
  * `kk wiki merge`, `kk wiki compile` and `kk wiki gc` (task 0358).
@@ -37,7 +37,7 @@ async function withConfig<T>(
     run: (context: { contentDir: string; rawDir: string; mirrors: string[] }) => Promise<T>,
 ): Promise<T | { error: string }> {
     try {
-        const config = await resolveWikiConfig({ cwd: options.cwd, env: options.env });
+        const config = await resolveVaultConfig({ cwd: options.cwd, env: options.env });
         return await run({ contentDir: config.content, rawDir: config.raw, mirrors: config.mirrors });
     } catch (error) {
         if (error instanceof WikiConfigError) return { error: error.message };
