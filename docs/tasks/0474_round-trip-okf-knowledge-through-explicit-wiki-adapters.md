@@ -4,7 +4,7 @@ name: Round trip OKF knowledge through explicit wiki adapters
 status: done
 template: feature-impl
 created_at: 2026-12-01T05:24:16.607Z
-updated_at: "2026-12-01T06:10:54.700Z"
+updated_at: "2026-12-01T21:06:36.147Z"
 feature_id: I2
 priority: P1
 tags:
@@ -133,7 +133,7 @@ Verification: use the task-owned E2E fixture and retain okf-compatibility.json a
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/kk-wiki/tests/okf.test.ts:19-95`, `apps/cli/tests/wiki/okf.test.ts:17-31`, light gate PASS (`0474-check-receipt.json`) |
+| AC1 | MET | test | `packages/kk-wiki/tests/okf.test.ts:19-95`, `apps/cli/tests/wiki/okf.test.ts:17-31`, light gate PASS (`0474-check-receipt.json`); retained E2E artifact .spur/run/0474-okf-compatibility.json (regenerate: `bun .spur/run/i2-evidence.ts`); full suite `bun run test` 6472 pass / 0 fail exit 0; `bun run lint` exit 0; `spur rule run` 0 findings |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

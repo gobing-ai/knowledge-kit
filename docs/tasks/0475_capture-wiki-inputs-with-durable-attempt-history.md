@@ -4,7 +4,7 @@ name: Capture wiki inputs with durable attempt history
 status: done
 template: feature-impl
 created_at: 2026-12-01T05:24:16.608Z
-updated_at: "2026-12-01T06:14:53.817Z"
+updated_at: "2026-12-01T21:06:36.509Z"
 feature_id: I2
 priority: P1
 tags:
@@ -140,7 +140,7 @@ Verification: use the task-owned E2E fixture and retain journal-replay.json and 
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/kk-wiki/tests/journal.test.ts:26-95`, `apps/cli/tests/wiki/inputs.test.ts:16-36`, light gate PASS (`0475-check-receipt.json`) |
+| AC1 | MET | test | `packages/kk-wiki/tests/journal.test.ts:26-95`, `apps/cli/tests/wiki/inputs.test.ts:16-36`, light gate PASS (`0475-check-receipt.json`); retained E2E artifact .spur/run/0475-journal-replay.json (regenerate: `bun .spur/run/i2-evidence.ts`); full suite `bun run test` 6472 pass / 0 fail exit 0; `bun run lint` exit 0; `spur rule run` 0 findings |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

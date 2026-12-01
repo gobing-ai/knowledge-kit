@@ -4,7 +4,7 @@ name: Keep raw wiki evidence immutable and safely reclaimable
 status: done
 template: feature-impl
 created_at: 2026-12-01T05:24:16.601Z
-updated_at: "2026-12-01T06:05:26.104Z"
+updated_at: "2026-12-01T21:06:35.369Z"
 feature_id: I2
 priority: P0
 tags:
@@ -128,7 +128,7 @@ Verification: use the task-owned E2E fixture and retain snapshot-hash.json and r
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/kk-wiki/tests/raw.test.ts:77-99`, `packages/kk-wiki/tests/gc.test.ts:74-112`, `apps/cli/tests/wiki/maintenance.test.ts:80-103`, light gate PASS (`0472-check-receipt.json`) |
+| AC1 | MET | test | `packages/kk-wiki/tests/raw.test.ts:77-99`, `packages/kk-wiki/tests/gc.test.ts:74-112`, `apps/cli/tests/wiki/maintenance.test.ts:80-103`, light gate PASS (`0472-check-receipt.json`); retained E2E artifact .spur/run/0472-snapshot-hash.json, .spur/run/0472-gc-dry-run.json (regenerate: `bun .spur/run/i2-evidence.ts`); full suite `bun run test` 6472 pass / 0 fail exit 0; `bun run lint` exit 0; `spur rule run` 0 findings |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

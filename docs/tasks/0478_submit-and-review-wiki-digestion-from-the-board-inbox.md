@@ -4,7 +4,7 @@ name: Submit and review wiki digestion from the Board inbox
 status: done
 template: feature-impl
 created_at: 2026-12-01T05:24:16.610Z
-updated_at: "2026-12-01T06:26:06.937Z"
+updated_at: "2026-12-01T21:06:37.691Z"
 feature_id: I2
 priority: P1
 tags:
@@ -125,13 +125,13 @@ Verification: use the task-owned E2E fixture and retain browser submission/retry
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `apps/cli/src/board/wiki-actions.ts:127-155`, `apps/board/src/wiki/index.tsx:56-89,186-215`, `apps/cli/tests/board/wiki-actions.test.ts:44-58` (URL/text submission returning `202` with durable `inputId`/`attemptId` and pending snapshot) |
-| R2 | MET | `apps/cli/src/board/wiki-actions.ts:157-218`, `apps/cli/tests/board/wiki-actions.test.ts:60-96` (retry + proposal review accept/reject with idempotent non-duplicate application) |
-| R3 | MET | `apps/cli/src/board/wiki-actions.ts:15-125`, `apps/cli/tests/board/wiki-actions.test.ts:20-34,98-131` (SSRF/DNS private target blocking, forbidden path/argv/command rejection, 256 KB limit, same-origin & action-enable gating) |
+| R1 | MET | `apps/cli/src/board/wiki-actions.ts:136-165` capture mounted via `apps/cli/src/board/reader.ts:762`; UI receipt with durable inputId/attemptId + status `received` (`.spur/run/0478-01-capture.png`, `.spur/run/0478-inbox-evidence.json` capture) |
+| R2 | MET | fix: `apps/board/src/wiki/index.tsx:100,348,392` adds inputs panel (status, attempt, error alert, Retry), proposal diff + Accept/Reject, resulting-page links, busy-disabled controls; read-only diff route `apps/cli/src/board/wiki.ts:241` tested at `apps/cli/tests/board/wiki.test.ts:110`; browser `.spur/run/0478-03-retry.png`, `0478-04-review-diff.png`, `0478-05-applied-page.png`, `0478-06-rejected.png`; duplicate capture same inputId, repeat accept `already-applied` with unchanged sha256 |
+| R3 | MET | `apps/cli/src/board/wiki-actions.ts:16-60,104-134`; live policy from browser run: oversized 413, `path`/`argv` 400, `file:` and loopback 400, link-local metadata blocked in UI (`0478-02-ssrf-blocked.png`), cross-origin 403; actions gated by `board.actions.enabled` (`apps/cli/src/board/reader.ts:745`); `apps/cli/tests/board/wiki-actions.test.ts` |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `apps/cli/tests/board/wiki-actions.test.ts:20-131`, `bun scripts/build-board.ts`, light gate PASS (`0478-check-receipt.json`) |
+| AC1 | MET | test | `bun .spur/run/i2-board-e2e.ts <project> <origin>` against `spur self serve` (real host + built kk-wiki bundle, temp vault): ALL PASS; `.spur/run/0478-inbox-evidence.json`, `.spur/run/0478-0[1-6]-*.png`; full suite `bun run test` 6472 pass / 0 fail exit 0; `bun run lint` exit 0; `spur rule run` 0 findings |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

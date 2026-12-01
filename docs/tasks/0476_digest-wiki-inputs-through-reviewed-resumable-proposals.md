@@ -4,7 +4,7 @@ name: Digest wiki inputs through reviewed resumable proposals
 status: done
 template: feature-impl
 created_at: 2026-12-01T05:24:16.609Z
-updated_at: "2026-12-01T06:18:51.680Z"
+updated_at: "2026-12-01T21:06:36.877Z"
 feature_id: I2
 priority: P1
 tags:
@@ -134,7 +134,7 @@ Verification: use the task-owned E2E fixture and retain temporary-vault workflow
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/kk-wiki/tests/proposal.test.ts:20-92`, `apps/cli/tests/wiki/proposal.test.ts:17-50`, `spur workflow validate plugins/kk/workflows/kk-wiki-digest.yaml`, light gate PASS (`0476-check-receipt.json`) |
+| AC1 | MET | test | `packages/kk-wiki/tests/proposal.test.ts:20-92`, `apps/cli/tests/wiki/proposal.test.ts:17-50`, `spur workflow validate plugins/kk/workflows/kk-wiki-digest.yaml`, light gate PASS (`0476-check-receipt.json`); retained E2E artifact .spur/run/0476-proposal-review.json, `spur workflow validate plugins/kk/workflows/kk-wiki-digest.yaml` exit 0 (regenerate: `bun .spur/run/i2-evidence.ts`); full suite `bun run test` 6472 pass / 0 fail exit 0; `bun run lint` exit 0; `spur rule run` 0 findings |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

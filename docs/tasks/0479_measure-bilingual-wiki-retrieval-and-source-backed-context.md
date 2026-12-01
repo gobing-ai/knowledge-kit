@@ -4,7 +4,7 @@ name: Measure bilingual wiki retrieval and source-backed context
 status: done
 template: feature-impl
 created_at: 2026-12-01T05:24:16.610Z
-updated_at: "2026-12-01T06:29:14.064Z"
+updated_at: "2026-12-01T21:06:38.047Z"
 feature_id: I2
 priority: P1
 tags:
@@ -133,7 +133,7 @@ Verification: use the task-owned E2E fixture and retain wiki-retrieval-eval.json
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/kk-wiki/tests/eval.test.ts:24-116`, `packages/kk-wiki/tests/query.test.ts`, `packages/kk-wiki/tests/context.test.ts`, light gate PASS (`0479-check-receipt.json`) |
+| AC1 | MET | test | `packages/kk-wiki/tests/eval.test.ts:24-116`, `packages/kk-wiki/tests/query.test.ts`, `packages/kk-wiki/tests/context.test.ts`, light gate PASS (`0479-check-receipt.json`); retained E2E artifact .spur/run/0479-wiki-retrieval-eval.json (regenerate: `bun .spur/run/i2-evidence.ts`); full suite `bun run test` 6472 pass / 0 fail exit 0; `bun run lint` exit 0; `spur rule run` 0 findings |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

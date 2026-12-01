@@ -4,7 +4,7 @@ name: Resolve bilingual wiki identities and Markdown graph edges
 status: done
 template: feature-impl
 created_at: 2026-12-01T05:24:16.607Z
-updated_at: "2026-12-01T06:08:09.287Z"
+updated_at: "2026-12-01T21:06:35.723Z"
 feature_id: I2
 priority: P1
 tags:
@@ -131,7 +131,7 @@ Verification: use the task-owned E2E fixture and retain bilingual-graph.json wit
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/kk-wiki/tests/graph.test.ts:84-108`, `packages/kk-wiki/tests/findings.test.ts:10-20`, light gate PASS (`0473-check-receipt.json`) |
+| AC1 | MET | test | `packages/kk-wiki/tests/graph.test.ts:84-108`, `packages/kk-wiki/tests/findings.test.ts:10-20`, light gate PASS (`0473-check-receipt.json`); retained E2E artifact .spur/run/0473-bilingual-graph.json (regenerate: `bun .spur/run/i2-evidence.ts`); full suite `bun run test` 6472 pass / 0 fail exit 0; `bun run lint` exit 0; `spur rule run` 0 findings |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

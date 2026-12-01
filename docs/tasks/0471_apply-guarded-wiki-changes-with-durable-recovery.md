@@ -4,7 +4,7 @@ name: Apply guarded wiki changes with durable recovery
 status: done
 template: feature-impl
 created_at: 2026-12-01T05:24:16.599Z
-updated_at: "2026-12-01T06:02:18.760Z"
+updated_at: "2026-12-01T21:06:34.920Z"
 feature_id: I2
 priority: P0
 tags:
@@ -138,7 +138,7 @@ Verification: use the task-owned E2E fixture and retain operation manifest, befo
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/kk-wiki/tests/recovery.test.ts:32-145`, `packages/kk-wiki/tests/merge.test.ts:54-74`, `apps/cli/tests/wiki/maintenance.test.ts:154-190`, light gate PASS (`0471-check-receipt.json`) |
+| AC1 | MET | test | `packages/kk-wiki/tests/recovery.test.ts:32-145`, `packages/kk-wiki/tests/merge.test.ts:54-74`, `apps/cli/tests/wiki/maintenance.test.ts:154-190`, light gate PASS (`0471-check-receipt.json`); retained E2E artifact .spur/run/0471-recovery-evidence.json (regenerate: `bun .spur/run/i2-evidence.ts`); full suite `bun run test` 6472 pass / 0 fail exit 0; `bun run lint` exit 0; `spur rule run` 0 findings |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

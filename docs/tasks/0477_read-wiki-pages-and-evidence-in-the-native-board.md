@@ -4,7 +4,7 @@ name: Read wiki pages and evidence in the native Board
 status: done
 template: feature-impl
 created_at: 2026-12-01T05:24:16.609Z
-updated_at: "2026-12-01T06:23:15.210Z"
+updated_at: "2026-12-01T21:06:37.293Z"
 feature_id: I2
 priority: P1
 tags:
@@ -129,13 +129,13 @@ Verification: use the task-owned E2E fixture and retain browser screenshots and 
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `apps/cli/src/board/wiki.ts:116-235`, `apps/board/src/wiki/index.tsx:1-225`, `apps/cli/tests/board/wiki.test.ts:31-93` (vault allowlist, search, rendered page, outline, outgoing/backlinks, sources, advisory trust/freshness, input history) |
-| R2 | MET | `apps/cli/src/board/wiki.ts:38-89,173-185`, `apps/cli/tests/board/wiki.test.ts:21-29,76-85` (realpath/symlink containment 403 + HTML/URL scheme sanitization) |
-| R3 | MET | `apps/board/src/wiki/index.tsx:120-220`, `scripts/build-board.ts:50`, `.spur/config.yaml:49-57` (keyboard-accessible nav/search/loading/empty/missing/error states; native Board bundle emitted) |
+| R1 | MET | `apps/cli/src/board/reader.ts:739-766` (fix: reader now mounted in the Board module API; before it, `/api/wiki/*` was 404 in the real host), `apps/cli/src/board/wiki.ts:127-235`, `apps/board/src/wiki/index.tsx:492` (fix: outgoing links rendered); tests `apps/cli/tests/board/reader-handler.test.ts:87`, `apps/cli/tests/board/wiki.test.ts:35`; browser `.spur/run/0477-02-page.png`, `.spur/run/0477-03-backlinks.png` |
+| R2 | MET | `apps/cli/src/board/wiki.ts:38-89,180-190`; `apps/cli/tests/board/wiki.test.ts:21,79`; browser run: traversal 403, symlink escape 403, `<script>` rendered inert, `javascript:` → `#blocked-unsafe-url`, 0 dialogs (`.spur/run/0477-reader-a11y.json` boundary/dialogs) |
+| R3 | MET | `apps/board/src/wiki/index.tsx` loading/empty/alert states; keyboard Tab trail + Enter open + aria-current (`.spur/run/0477-reader-a11y.json` focusTrail/ariaSnapshot); `.spur/run/0477-04-empty.png`, `0477-05-missing.png`, `0477-06-failed-read.png` |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `apps/cli/tests/board/wiki.test.ts:20-94`, `bun scripts/build-board.ts`, light gate PASS (`0477-check-receipt.json`) |
+| AC1 | MET | test | `bun .spur/run/i2-board-e2e.ts <project> <origin>` against `spur self serve` (real host + built kk-wiki bundle, temp vault): ALL PASS; `.spur/run/0477-reader-a11y.json`, `.spur/run/0477-0[1-6]-*.png`; `apps/cli/tests/board/reader-handler.test.ts:87,114`; full suite `bun run test` 6472 pass / 0 fail exit 0; `bun run lint` exit 0; `spur rule run` 0 findings |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

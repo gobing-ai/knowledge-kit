@@ -4,7 +4,7 @@ name: Preserve wiki metadata and classify compiled navigation
 status: done
 template: feature-impl
 created_at: 2026-12-01T05:24:16.595Z
-updated_at: "2026-12-01T05:53:58.829Z"
+updated_at: "2026-12-01T21:06:34.553Z"
 feature_id: I2
 priority: P0
 tags:
@@ -132,7 +132,7 @@ Verification: use the task-owned E2E fixture and retain metadata-roundtrip.json 
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/kk-wiki/tests/page.test.ts:134-181`, `packages/kk-wiki/tests/compile.test.ts:59-75`, `apps/cli/tests/wiki/maintenance.test.ts:114-155`, light gate PASS (`0470-check-receipt.json`) |
+| AC1 | MET | test | `packages/kk-wiki/tests/page.test.ts:134-181`, `packages/kk-wiki/tests/compile.test.ts:59-75`, `apps/cli/tests/wiki/maintenance.test.ts:114-155`, light gate PASS (`0470-check-receipt.json`); retained E2E artifact .spur/run/0470-metadata-roundtrip.json, .spur/run/0470-compile-lint.log (regenerate: `bun .spur/run/i2-evidence.ts`); full suite `bun run test` 6472 pass / 0 fail exit 0; `bun run lint` exit 0; `spur rule run` 0 findings |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
