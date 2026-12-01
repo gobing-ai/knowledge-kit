@@ -2,11 +2,11 @@
 schema_version: 1
 id: "I3"
 name: "Wiki graph exploration and measured advanced retrieval"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-01T05:18:42.079Z"
-updated_at: "2026-12-01T16:41:44.190Z"
+updated_at: "2026-12-01T18:47:37.287Z"
 ---
 
 # I3: Wiki graph exploration and measured advanced retrieval
@@ -53,9 +53,12 @@ Feature: Wiki graph exploration and measured advanced retrieval
 | WBS | Task | Status |
 | --- | ---- | ------ |
 | 0480 | Explore bounded wiki neighborhoods in the native reader | todo |
-| 0481 | Evaluate seeded graph ranking against the bilingual wiki baseline | todo |
+| 0481 | Evaluate seeded graph ranking against the bilingual wiki baseline | testing |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
 
 ## History
+
+- 2026-12-01T18:47:37.287Z backlog → active (system)
+
