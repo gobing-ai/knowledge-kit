@@ -117,3 +117,13 @@ Planning has no runtime verification PASS. Existing baseline failures remain sep
 [Research and alternatives](../plans/2026-12-01-wiki-graph-exploration-brainstorm.md) cites primary
 GraphRAG-Bench, HippoRAG 2 and Microsoft DRIFT evidence rechecked 2026-12-01. These motivate an
 experiment, not promised KK gains. I2 is implemented (reader unmounted, see above); no I3 timings/browser results exist yet.
+
+## Task 0481 measured comparison summary (2026-12-01)
+
+- **Artifact:** `packages/kk-wiki/tests/artifacts/wiki-graph-retrieval/wiki-graph-retrieval-comparison.json` and `interpretation.md`.
+- **Replay:** `bun packages/kk-wiki/tests/fixtures/graph-retrieval-eval-runner.ts --out packages/kk-wiki/tests/artifacts/wiki-graph-retrieval`.
+- **Outcome:** **REJECT** on the frozen 12-query held-out split (46-page bilingual vault, 30 queries total):
+  - `seeded-ppr` did not improve held-out `multi-hop` recall over the strongest baseline (`100.0%` vs `100.0%`, below the required `+5.0pp` threshold).
+  - `seeded-ppr` regressed citation correctness (`42.9%` vs `66.7%` for `baseline-lexical`, because PPR packs up to 6 neighbor pages).
+  - `seeded-ppr` exceeded the `2x` warm p95 latency budget (`0.083ms` vs `2 * 0.039ms = 0.079ms`).
+  - `observableCost` is `null` (zero provider/model calls); production retrieval defaults remain unchanged.

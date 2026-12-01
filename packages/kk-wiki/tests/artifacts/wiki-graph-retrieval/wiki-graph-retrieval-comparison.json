@@ -1,0 +1,2810 @@
+{
+  "evaluatedAt": "2026-12-01T18:44:09.332Z",
+  "task": "0481",
+  "environment": {
+    "bunVersion": "1.4.3",
+    "platform": "darwin",
+    "arch": "arm64",
+    "gitHead": "a03b3a17c75e1dcd898e73c616236d4204cd888b"
+  },
+  "hashes": {
+    "fixtureModuleSha256": "b7038bc37a15455a5a7c86841a23e0ca9dac3ee4a95d34f521205ef50458aadc",
+    "devSplitSha256": "49ba928b1d1bd1b232bff97703b017371ec9f6afcef00d9fb86622aec6a34cce",
+    "heldoutSplitSha256": "c1fb0f083fa586cc188b2b6d0e2369df69ed9c7c17a3355512ec7a1fc85451b5",
+    "corpusSha256": "4123b70f4626d485bf7cde0ef0559f71b95ebbc4508b93e20e164ca9dc876813",
+    "rankingModuleSha256": "bd19ecd1dbc4c217780de48babd797f3f323c1e218c0548dc8dbd366d0ff114c"
+  },
+  "parameters": {
+    "baselineLexical": {
+      "seedLimit": 3,
+      "excerptChars": 200,
+      "note": "Asymmetry preserved from I2 evaluator: excerpts only vs 6 full pages / 16 KiB."
+    },
+    "boundedGraphContext": {
+      "depth": 2,
+      "maxPages": 6,
+      "maxBytes": 16384,
+      "seedLimit": 3
+    },
+    "seededPageRank": {
+      "alpha": 0.15,
+      "maxIterations": 20,
+      "tolerance": 1e-9,
+      "maxCandidates": 200,
+      "maxPages": 6,
+      "maxBytes": 16384
+    },
+    "timing": {
+      "warmups": 5,
+      "measuredRepetitions": 20,
+      "alternatingOrder": true
+    }
+  },
+  "corpusSize": 46,
+  "indexBuildTimeMs": 6.889125000000007,
+  "splits": {
+    "dev": {
+      "queryCount": 18,
+      "strategies": {
+        "baseline-lexical": {
+          "strategy": "baseline-lexical",
+          "split": "dev",
+          "queryCount": 18,
+          "meanSourceRecall": 0.8333333333333334,
+          "passRate": 0.8333333333333334,
+          "citationCorrectness": 0.45454545454545453,
+          "citationNumerator": 15,
+          "citationDenominator": 33,
+          "noAnswerLeakage": 0,
+          "warmP95Ms": 0.05220800000000736,
+          "meanContextBytes": 113.5,
+          "meanContextPages": 1.8333333333333333,
+          "observableCost": null,
+          "byCategory": {
+            "direct": {
+              "count": 3,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": 0.42857142857142855,
+              "citationNumerator": 3,
+              "citationDenominator": 7,
+              "noAnswerLeakage": null,
+              "warmP95Ms": 0.07574999999999932,
+              "meanContextBytes": 149.66666666666666,
+              "meanContextPages": 2.3333333333333335
+            },
+            "multi-hop": {
+              "count": 3,
+              "meanSourceRecall": 0,
+              "passRate": 0,
+              "citationCorrectness": 0,
+              "citationNumerator": 0,
+              "citationDenominator": 3,
+              "noAnswerLeakage": null,
+              "warmP95Ms": 0.053415999999998576,
+              "meanContextBytes": 54.333333333333336,
+              "meanContextPages": 1
+            },
+            "correction": {
+              "count": 3,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": 0.42857142857142855,
+              "citationNumerator": 3,
+              "citationDenominator": 7,
+              "noAnswerLeakage": null,
+              "warmP95Ms": 0.0589999999999975,
+              "meanContextBytes": 149,
+              "meanContextPages": 2.3333333333333335
+            },
+            "conflict": {
+              "count": 3,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": 0.75,
+              "citationNumerator": 6,
+              "citationDenominator": 8,
+              "noAnswerLeakage": null,
+              "warmP95Ms": 0.049624999999991815,
+              "meanContextBytes": 160,
+              "meanContextPages": 2.6666666666666665
+            },
+            "stale-verification": {
+              "count": 3,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": 0.375,
+              "citationNumerator": 3,
+              "citationDenominator": 8,
+              "noAnswerLeakage": null,
+              "warmP95Ms": 0.04670799999999531,
+              "meanContextBytes": 168,
+              "meanContextPages": 2.6666666666666665
+            },
+            "unanswerable": {
+              "count": 3,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": null,
+              "citationNumerator": 0,
+              "citationDenominator": 0,
+              "noAnswerLeakage": 0,
+              "warmP95Ms": 0.05158299999999372,
+              "meanContextBytes": 0,
+              "meanContextPages": 0
+            }
+          },
+          "cases": [
+            {
+              "id": "q-dir-01",
+              "split": "dev",
+              "lang": "en",
+              "category": "direct",
+              "retrievedPaths": [
+                "en/cache-policy.md",
+                "en/conf-retry-a.md",
+                "en/conf-retry-b.md"
+              ],
+              "retrievedSources": [
+                "doc:cache-policy#v1",
+                "doc:conf-retry#a",
+                "doc:conf-retry#b"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.3333333333333333,
+              "citationNumerator": 1,
+              "citationDenominator": 3,
+              "passed": true,
+              "contextBytes": 202,
+              "contextPages": 3,
+              "warmP95Ms": 0.07304199999998673,
+              "observableCost": null
+            },
+            {
+              "id": "q-dir-02",
+              "split": "dev",
+              "lang": "en",
+              "category": "direct",
+              "retrievedPaths": [
+                "en/auth-rotation.md",
+                "en/stale-webhook.md",
+                "zh/mh-search-entry.md"
+              ],
+              "retrievedSources": [
+                "doc:auth-rotation#v2",
+                "doc:stale-webhook#2025-02",
+                "doc:zh-mh-entry#v1"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.3333333333333333,
+              "citationNumerator": 1,
+              "citationDenominator": 3,
+              "passed": true,
+              "contextBytes": 190,
+              "contextPages": 3,
+              "warmP95Ms": 0.07574999999999932,
+              "observableCost": null
+            },
+            {
+              "id": "q-dir-03",
+              "split": "dev",
+              "lang": "zh",
+              "category": "direct",
+              "retrievedPaths": [
+                "zh/queue-backpressure.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-queue#v1"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 1,
+              "citationNumerator": 1,
+              "citationDenominator": 1,
+              "passed": true,
+              "contextBytes": 57,
+              "contextPages": 1,
+              "warmP95Ms": 0.041457999999977346,
+              "observableCost": null
+            },
+            {
+              "id": "q-mh-01",
+              "split": "dev",
+              "lang": "en",
+              "category": "multi-hop",
+              "retrievedPaths": [
+                "en/mh-checkout.md"
+              ],
+              "retrievedSources": [
+                "doc:mh-checkout#v1"
+              ],
+              "sourceRecall": 0,
+              "citationCorrectness": 0,
+              "citationNumerator": 0,
+              "citationDenominator": 1,
+              "passed": false,
+              "contextBytes": 49,
+              "contextPages": 1,
+              "warmP95Ms": 0.053415999999998576,
+              "observableCost": null
+            },
+            {
+              "id": "q-mh-02",
+              "split": "dev",
+              "lang": "en",
+              "category": "multi-hop",
+              "retrievedPaths": [
+                "en/mh-ingest.md"
+              ],
+              "retrievedSources": [
+                "doc:mh-ingest#v1"
+              ],
+              "sourceRecall": 0,
+              "citationCorrectness": 0,
+              "citationNumerator": 0,
+              "citationDenominator": 1,
+              "passed": false,
+              "contextBytes": 54,
+              "contextPages": 1,
+              "warmP95Ms": 0.04762500000001069,
+              "observableCost": null
+            },
+            {
+              "id": "q-mh-03",
+              "split": "dev",
+              "lang": "zh",
+              "category": "multi-hop",
+              "retrievedPaths": [
+                "zh/mh-search-entry.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-mh-entry#v1"
+              ],
+              "sourceRecall": 0,
+              "citationCorrectness": 0,
+              "citationNumerator": 0,
+              "citationDenominator": 1,
+              "passed": false,
+              "contextBytes": 60,
+              "contextPages": 1,
+              "warmP95Ms": 0.04262499999998681,
+              "observableCost": null
+            },
+            {
+              "id": "q-corr-01",
+              "split": "dev",
+              "lang": "en",
+              "category": "correction",
+              "retrievedPaths": [
+                "en/corr-timeout-new.md",
+                "en/corr-timeout-old.md"
+              ],
+              "retrievedSources": [
+                "doc:corr-timeout#v1",
+                "doc:corr-timeout#v2"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.5,
+              "citationNumerator": 1,
+              "citationDenominator": 2,
+              "passed": true,
+              "contextBytes": 156,
+              "contextPages": 2,
+              "warmP95Ms": 0.03341700000001424,
+              "observableCost": null
+            },
+            {
+              "id": "q-corr-02",
+              "split": "dev",
+              "lang": "en",
+              "category": "correction",
+              "retrievedPaths": [
+                "en/corr-port-new.md",
+                "en/corr-port-old.md"
+              ],
+              "retrievedSources": [
+                "doc:corr-port#v1",
+                "doc:corr-port#v2"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.5,
+              "citationNumerator": 1,
+              "citationDenominator": 2,
+              "passed": true,
+              "contextBytes": 98,
+              "contextPages": 2,
+              "warmP95Ms": 0.01779199999998582,
+              "observableCost": null
+            },
+            {
+              "id": "q-corr-03",
+              "split": "dev",
+              "lang": "zh",
+              "category": "correction",
+              "retrievedPaths": [
+                "zh/corr-encoding-new.md",
+                "zh/corr-encoding-old.md",
+                "zh/conf-format-a.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-conf-fmt#a",
+                "doc:zh-corr-enc#v1",
+                "doc:zh-corr-enc#v2"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.3333333333333333,
+              "citationNumerator": 1,
+              "citationDenominator": 3,
+              "passed": true,
+              "contextBytes": 193,
+              "contextPages": 3,
+              "warmP95Ms": 0.0589999999999975,
+              "observableCost": null
+            },
+            {
+              "id": "q-conf-01",
+              "split": "dev",
+              "lang": "en",
+              "category": "conflict",
+              "retrievedPaths": [
+                "en/conf-retry-a.md",
+                "en/conf-retry-b.md",
+                "en/cache-policy.md"
+              ],
+              "retrievedSources": [
+                "doc:cache-policy#v1",
+                "doc:conf-retry#a",
+                "doc:conf-retry#b"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.6666666666666666,
+              "citationNumerator": 2,
+              "citationDenominator": 3,
+              "passed": true,
+              "contextBytes": 202,
+              "contextPages": 3,
+              "warmP95Ms": 0.03654199999999719,
+              "observableCost": null
+            },
+            {
+              "id": "q-conf-02",
+              "split": "dev",
+              "lang": "en",
+              "category": "conflict",
+              "retrievedPaths": [
+                "en/conf-tls-a.md",
+                "en/conf-tls-b.md",
+                "en/corr-schema-new.md"
+              ],
+              "retrievedSources": [
+                "doc:conf-tls#a",
+                "doc:conf-tls#b",
+                "doc:corr-schema#v2"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.6666666666666666,
+              "citationNumerator": 2,
+              "citationDenominator": 3,
+              "passed": true,
+              "contextBytes": 159,
+              "contextPages": 3,
+              "warmP95Ms": 0.049624999999991815,
+              "observableCost": null
+            },
+            {
+              "id": "q-conf-03",
+              "split": "dev",
+              "lang": "zh",
+              "category": "conflict",
+              "retrievedPaths": [
+                "zh/conf-quota-a.md",
+                "zh/conf-quota-b.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-conf-quota#a",
+                "doc:zh-conf-quota#b"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 1,
+              "citationNumerator": 2,
+              "citationDenominator": 2,
+              "passed": true,
+              "contextBytes": 119,
+              "contextPages": 2,
+              "warmP95Ms": 0.0448340000000087,
+              "observableCost": null
+            },
+            {
+              "id": "q-stale-01",
+              "split": "dev",
+              "lang": "en",
+              "category": "stale-verification",
+              "retrievedPaths": [
+                "en/stale-billing.md",
+                "en/stale-webhook.md"
+              ],
+              "retrievedSources": [
+                "doc:stale-billing#2025-01",
+                "doc:stale-webhook#2025-02"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.5,
+              "citationNumerator": 1,
+              "citationDenominator": 2,
+              "passed": true,
+              "contextBytes": 143,
+              "contextPages": 2,
+              "warmP95Ms": 0.014166999999986274,
+              "observableCost": null
+            },
+            {
+              "id": "q-stale-02",
+              "split": "dev",
+              "lang": "en",
+              "category": "stale-verification",
+              "retrievedPaths": [
+                "en/stale-webhook.md",
+                "en/mh-checkout.md",
+                "en/stale-billing.md"
+              ],
+              "retrievedSources": [
+                "doc:mh-checkout#v1",
+                "doc:stale-billing#2025-01",
+                "doc:stale-webhook#2025-02"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.3333333333333333,
+              "citationNumerator": 1,
+              "citationDenominator": 3,
+              "passed": true,
+              "contextBytes": 192,
+              "contextPages": 3,
+              "warmP95Ms": 0.04670799999999531,
+              "observableCost": null
+            },
+            {
+              "id": "q-stale-03",
+              "split": "dev",
+              "lang": "zh",
+              "category": "stale-verification",
+              "retrievedPaths": [
+                "zh/stale-cert.md",
+                "zh/mh-audit-archive.md",
+                "zh/mh-audit-start.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-mh-arch#v3",
+                "doc:zh-mh-audit#v1",
+                "doc:zh-stale-cert#2025-01"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.3333333333333333,
+              "citationNumerator": 1,
+              "citationDenominator": 3,
+              "passed": true,
+              "contextBytes": 169,
+              "contextPages": 3,
+              "warmP95Ms": 0.03591600000001449,
+              "observableCost": null
+            },
+            {
+              "id": "q-unans-01",
+              "split": "dev",
+              "lang": "en",
+              "category": "unanswerable",
+              "retrievedPaths": [],
+              "retrievedSources": [],
+              "sourceRecall": 1,
+              "citationCorrectness": null,
+              "citationNumerator": 0,
+              "citationDenominator": 0,
+              "passed": true,
+              "contextBytes": 0,
+              "contextPages": 0,
+              "warmP95Ms": 0.017040999999977657,
+              "observableCost": null
+            },
+            {
+              "id": "q-unans-02",
+              "split": "dev",
+              "lang": "en",
+              "category": "unanswerable",
+              "retrievedPaths": [],
+              "retrievedSources": [],
+              "sourceRecall": 1,
+              "citationCorrectness": null,
+              "citationNumerator": 0,
+              "citationDenominator": 0,
+              "passed": true,
+              "contextBytes": 0,
+              "contextPages": 0,
+              "warmP95Ms": 0.03466699999998468,
+              "observableCost": null
+            },
+            {
+              "id": "q-unans-03",
+              "split": "dev",
+              "lang": "zh",
+              "category": "unanswerable",
+              "retrievedPaths": [],
+              "retrievedSources": [],
+              "sourceRecall": 1,
+              "citationCorrectness": null,
+              "citationNumerator": 0,
+              "citationDenominator": 0,
+              "passed": true,
+              "contextBytes": 0,
+              "contextPages": 0,
+              "warmP95Ms": 0.05158299999999372,
+              "observableCost": null
+            }
+          ],
+          "failures": [
+            {
+              "id": "q-mh-01",
+              "split": "dev",
+              "lang": "en",
+              "category": "multi-hop",
+              "retrievedPaths": [
+                "en/mh-checkout.md"
+              ],
+              "retrievedSources": [
+                "doc:mh-checkout#v1"
+              ],
+              "sourceRecall": 0,
+              "citationCorrectness": 0,
+              "citationNumerator": 0,
+              "citationDenominator": 1,
+              "passed": false,
+              "contextBytes": 49,
+              "contextPages": 1,
+              "warmP95Ms": 0.053415999999998576,
+              "observableCost": null
+            },
+            {
+              "id": "q-mh-02",
+              "split": "dev",
+              "lang": "en",
+              "category": "multi-hop",
+              "retrievedPaths": [
+                "en/mh-ingest.md"
+              ],
+              "retrievedSources": [
+                "doc:mh-ingest#v1"
+              ],
+              "sourceRecall": 0,
+              "citationCorrectness": 0,
+              "citationNumerator": 0,
+              "citationDenominator": 1,
+              "passed": false,
+              "contextBytes": 54,
+              "contextPages": 1,
+              "warmP95Ms": 0.04762500000001069,
+              "observableCost": null
+            },
+            {
+              "id": "q-mh-03",
+              "split": "dev",
+              "lang": "zh",
+              "category": "multi-hop",
+              "retrievedPaths": [
+                "zh/mh-search-entry.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-mh-entry#v1"
+              ],
+              "sourceRecall": 0,
+              "citationCorrectness": 0,
+              "citationNumerator": 0,
+              "citationDenominator": 1,
+              "passed": false,
+              "contextBytes": 60,
+              "contextPages": 1,
+              "warmP95Ms": 0.04262499999998681,
+              "observableCost": null
+            }
+          ]
+        },
+        "bounded-graph-context": {
+          "strategy": "bounded-graph-context",
+          "split": "dev",
+          "queryCount": 18,
+          "meanSourceRecall": 1,
+          "passRate": 1,
+          "citationCorrectness": 0.6428571428571429,
+          "citationNumerator": 18,
+          "citationDenominator": 28,
+          "noAnswerLeakage": 0,
+          "warmP95Ms": 0.06541599999999903,
+          "meanContextBytes": 138.66666666666666,
+          "meanContextPages": 1.5555555555555556,
+          "observableCost": null,
+          "byCategory": {
+            "direct": {
+              "count": 3,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": 0.75,
+              "citationNumerator": 3,
+              "citationDenominator": 4,
+              "noAnswerLeakage": null,
+              "warmP95Ms": 0.10954199999999048,
+              "meanContextBytes": 129.66666666666666,
+              "meanContextPages": 1.3333333333333333
+            },
+            "multi-hop": {
+              "count": 3,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": 0.3333333333333333,
+              "citationNumerator": 3,
+              "citationDenominator": 9,
+              "noAnswerLeakage": null,
+              "warmP95Ms": 0.15470899999999688,
+              "meanContextBytes": 259.6666666666667,
+              "meanContextPages": 3
+            },
+            "correction": {
+              "count": 3,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": 0.5,
+              "citationNumerator": 3,
+              "citationDenominator": 6,
+              "noAnswerLeakage": null,
+              "warmP95Ms": 0.06541599999999903,
+              "meanContextBytes": 183,
+              "meanContextPages": 2
+            },
+            "conflict": {
+              "count": 3,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": 1,
+              "citationNumerator": 6,
+              "citationDenominator": 6,
+              "noAnswerLeakage": null,
+              "warmP95Ms": 0.05699999999998795,
+              "meanContextBytes": 166.33333333333334,
+              "meanContextPages": 2
+            },
+            "stale-verification": {
+              "count": 3,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": 1,
+              "citationNumerator": 3,
+              "citationDenominator": 3,
+              "noAnswerLeakage": null,
+              "warmP95Ms": 0.039208999999999605,
+              "meanContextBytes": 93.33333333333333,
+              "meanContextPages": 1
+            },
+            "unanswerable": {
+              "count": 3,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": null,
+              "citationNumerator": 0,
+              "citationDenominator": 0,
+              "noAnswerLeakage": 0,
+              "warmP95Ms": 0.04712499999999409,
+              "meanContextBytes": 0,
+              "meanContextPages": 0
+            }
+          },
+          "cases": [
+            {
+              "id": "q-dir-01",
+              "split": "dev",
+              "lang": "en",
+              "category": "direct",
+              "retrievedPaths": [
+                "en/cache-policy.md",
+                "en/write-hook.md"
+              ],
+              "retrievedSources": [
+                "doc:cache-policy#v1",
+                "doc:write-hook#v1"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.5,
+              "citationNumerator": 1,
+              "citationDenominator": 2,
+              "passed": true,
+              "contextBytes": 213,
+              "contextPages": 2,
+              "warmP95Ms": 0.07004099999998914,
+              "observableCost": null
+            },
+            {
+              "id": "q-dir-02",
+              "split": "dev",
+              "lang": "en",
+              "category": "direct",
+              "retrievedPaths": [
+                "en/auth-rotation.md"
+              ],
+              "retrievedSources": [
+                "doc:auth-rotation#v2"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 1,
+              "citationNumerator": 1,
+              "citationDenominator": 1,
+              "passed": true,
+              "contextBytes": 89,
+              "contextPages": 1,
+              "warmP95Ms": 0.10954199999999048,
+              "observableCost": null
+            },
+            {
+              "id": "q-dir-03",
+              "split": "dev",
+              "lang": "zh",
+              "category": "direct",
+              "retrievedPaths": [
+                "zh/queue-backpressure.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-queue#v1"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 1,
+              "citationNumerator": 1,
+              "citationDenominator": 1,
+              "passed": true,
+              "contextBytes": 87,
+              "contextPages": 1,
+              "warmP95Ms": 0.072749999999985,
+              "observableCost": null
+            },
+            {
+              "id": "q-mh-01",
+              "split": "dev",
+              "lang": "en",
+              "category": "multi-hop",
+              "retrievedPaths": [
+                "en/mh-checkout.md",
+                "en/mh-payment.md",
+                "en/mh-ledger.md"
+              ],
+              "retrievedSources": [
+                "doc:mh-checkout#v1",
+                "doc:mh-ledger#v3",
+                "doc:mh-payment#v1"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.3333333333333333,
+              "citationNumerator": 1,
+              "citationDenominator": 3,
+              "passed": true,
+              "contextBytes": 274,
+              "contextPages": 3,
+              "warmP95Ms": 0.15470899999999688,
+              "observableCost": null
+            },
+            {
+              "id": "q-mh-02",
+              "split": "dev",
+              "lang": "en",
+              "category": "multi-hop",
+              "retrievedPaths": [
+                "en/mh-ingest.md",
+                "en/mh-normalize.md",
+                "en/mh-dedupe.md"
+              ],
+              "retrievedSources": [
+                "doc:mh-dedupe#v2",
+                "doc:mh-ingest#v1",
+                "doc:mh-normalize#v1"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.3333333333333333,
+              "citationNumerator": 1,
+              "citationDenominator": 3,
+              "passed": true,
+              "contextBytes": 245,
+              "contextPages": 3,
+              "warmP95Ms": 0.04724999999999113,
+              "observableCost": null
+            },
+            {
+              "id": "q-mh-03",
+              "split": "dev",
+              "lang": "zh",
+              "category": "multi-hop",
+              "retrievedPaths": [
+                "zh/mh-search-entry.md",
+                "zh/mh-tokenizer.md",
+                "zh/mh-ranker.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-mh-entry#v1",
+                "doc:zh-mh-rank#v2",
+                "doc:zh-mh-tok#v1"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.3333333333333333,
+              "citationNumerator": 1,
+              "citationDenominator": 3,
+              "passed": true,
+              "contextBytes": 260,
+              "contextPages": 3,
+              "warmP95Ms": 0.07216700000000742,
+              "observableCost": null
+            },
+            {
+              "id": "q-corr-01",
+              "split": "dev",
+              "lang": "en",
+              "category": "correction",
+              "retrievedPaths": [
+                "en/corr-timeout-new.md",
+                "en/corr-timeout-old.md"
+              ],
+              "retrievedSources": [
+                "doc:corr-timeout#v1",
+                "doc:corr-timeout#v2"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.5,
+              "citationNumerator": 1,
+              "citationDenominator": 2,
+              "passed": true,
+              "contextBytes": 213,
+              "contextPages": 2,
+              "warmP95Ms": 0.06541599999999903,
+              "observableCost": null
+            },
+            {
+              "id": "q-corr-02",
+              "split": "dev",
+              "lang": "en",
+              "category": "correction",
+              "retrievedPaths": [
+                "en/corr-port-new.md",
+                "en/corr-port-old.md"
+              ],
+              "retrievedSources": [
+                "doc:corr-port#v1",
+                "doc:corr-port#v2"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.5,
+              "citationNumerator": 1,
+              "citationDenominator": 2,
+              "passed": true,
+              "contextBytes": 149,
+              "contextPages": 2,
+              "warmP95Ms": 0.017332999999979393,
+              "observableCost": null
+            },
+            {
+              "id": "q-corr-03",
+              "split": "dev",
+              "lang": "zh",
+              "category": "correction",
+              "retrievedPaths": [
+                "zh/corr-encoding-new.md",
+                "zh/corr-encoding-old.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-corr-enc#v1",
+                "doc:zh-corr-enc#v2"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.5,
+              "citationNumerator": 1,
+              "citationDenominator": 2,
+              "passed": true,
+              "contextBytes": 187,
+              "contextPages": 2,
+              "warmP95Ms": 0.03562500000001023,
+              "observableCost": null
+            },
+            {
+              "id": "q-conf-01",
+              "split": "dev",
+              "lang": "en",
+              "category": "conflict",
+              "retrievedPaths": [
+                "en/conf-retry-a.md",
+                "en/conf-retry-b.md"
+              ],
+              "retrievedSources": [
+                "doc:conf-retry#a",
+                "doc:conf-retry#b"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 1,
+              "citationNumerator": 2,
+              "citationDenominator": 2,
+              "passed": true,
+              "contextBytes": 177,
+              "contextPages": 2,
+              "warmP95Ms": 0.05699999999998795,
+              "observableCost": null
+            },
+            {
+              "id": "q-conf-02",
+              "split": "dev",
+              "lang": "en",
+              "category": "conflict",
+              "retrievedPaths": [
+                "en/conf-tls-a.md",
+                "en/conf-tls-b.md"
+              ],
+              "retrievedSources": [
+                "doc:conf-tls#a",
+                "doc:conf-tls#b"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 1,
+              "citationNumerator": 2,
+              "citationDenominator": 2,
+              "passed": true,
+              "contextBytes": 154,
+              "contextPages": 2,
+              "warmP95Ms": 0.038375000000002046,
+              "observableCost": null
+            },
+            {
+              "id": "q-conf-03",
+              "split": "dev",
+              "lang": "zh",
+              "category": "conflict",
+              "retrievedPaths": [
+                "zh/conf-quota-a.md",
+                "zh/conf-quota-b.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-conf-quota#a",
+                "doc:zh-conf-quota#b"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 1,
+              "citationNumerator": 2,
+              "citationDenominator": 2,
+              "passed": true,
+              "contextBytes": 168,
+              "contextPages": 2,
+              "warmP95Ms": 0.04429099999998698,
+              "observableCost": null
+            },
+            {
+              "id": "q-stale-01",
+              "split": "dev",
+              "lang": "en",
+              "category": "stale-verification",
+              "retrievedPaths": [
+                "en/stale-billing.md"
+              ],
+              "retrievedSources": [
+                "doc:stale-billing#2025-01"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 1,
+              "citationNumerator": 1,
+              "citationDenominator": 1,
+              "passed": true,
+              "contextBytes": 102,
+              "contextPages": 1,
+              "warmP95Ms": 0.015542000000010603,
+              "observableCost": null
+            },
+            {
+              "id": "q-stale-02",
+              "split": "dev",
+              "lang": "en",
+              "category": "stale-verification",
+              "retrievedPaths": [
+                "en/stale-webhook.md"
+              ],
+              "retrievedSources": [
+                "doc:stale-webhook#2025-02"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 1,
+              "citationNumerator": 1,
+              "citationDenominator": 1,
+              "passed": true,
+              "contextBytes": 91,
+              "contextPages": 1,
+              "warmP95Ms": 0.039208999999999605,
+              "observableCost": null
+            },
+            {
+              "id": "q-stale-03",
+              "split": "dev",
+              "lang": "zh",
+              "category": "stale-verification",
+              "retrievedPaths": [
+                "zh/stale-cert.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-stale-cert#2025-01"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 1,
+              "citationNumerator": 1,
+              "citationDenominator": 1,
+              "passed": true,
+              "contextBytes": 87,
+              "contextPages": 1,
+              "warmP95Ms": 0.03595899999999119,
+              "observableCost": null
+            },
+            {
+              "id": "q-unans-01",
+              "split": "dev",
+              "lang": "en",
+              "category": "unanswerable",
+              "retrievedPaths": [],
+              "retrievedSources": [],
+              "sourceRecall": 1,
+              "citationCorrectness": null,
+              "citationNumerator": 0,
+              "citationDenominator": 0,
+              "passed": true,
+              "contextBytes": 0,
+              "contextPages": 0,
+              "warmP95Ms": 0.014290999999985843,
+              "observableCost": null
+            },
+            {
+              "id": "q-unans-02",
+              "split": "dev",
+              "lang": "en",
+              "category": "unanswerable",
+              "retrievedPaths": [],
+              "retrievedSources": [],
+              "sourceRecall": 1,
+              "citationCorrectness": null,
+              "citationNumerator": 0,
+              "citationDenominator": 0,
+              "passed": true,
+              "contextBytes": 0,
+              "contextPages": 0,
+              "warmP95Ms": 0.020583000000016227,
+              "observableCost": null
+            },
+            {
+              "id": "q-unans-03",
+              "split": "dev",
+              "lang": "zh",
+              "category": "unanswerable",
+              "retrievedPaths": [],
+              "retrievedSources": [],
+              "sourceRecall": 1,
+              "citationCorrectness": null,
+              "citationNumerator": 0,
+              "citationDenominator": 0,
+              "passed": true,
+              "contextBytes": 0,
+              "contextPages": 0,
+              "warmP95Ms": 0.04712499999999409,
+              "observableCost": null
+            }
+          ],
+          "failures": []
+        },
+        "seeded-ppr": {
+          "strategy": "seeded-ppr",
+          "split": "dev",
+          "queryCount": 18,
+          "meanSourceRecall": 1,
+          "passRate": 1,
+          "citationCorrectness": 0.375,
+          "citationNumerator": 18,
+          "citationDenominator": 48,
+          "noAnswerLeakage": 0,
+          "warmP95Ms": 0.096416999999974,
+          "meanContextBytes": 236.33333333333334,
+          "meanContextPages": 2.6666666666666665,
+          "observableCost": null,
+          "byCategory": {
+            "direct": {
+              "count": 3,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": 0.3,
+              "citationNumerator": 3,
+              "citationDenominator": 10,
+              "noAnswerLeakage": null,
+              "warmP95Ms": 0.13033299999999315,
+              "meanContextBytes": 306.6666666666667,
+              "meanContextPages": 3.3333333333333335
+            },
+            "multi-hop": {
+              "count": 3,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": 0.3333333333333333,
+              "citationNumerator": 3,
+              "citationDenominator": 9,
+              "noAnswerLeakage": null,
+              "warmP95Ms": 0.1597500000000025,
+              "meanContextBytes": 259.6666666666667,
+              "meanContextPages": 3
+            },
+            "correction": {
+              "count": 3,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": 0.375,
+              "citationNumerator": 3,
+              "citationDenominator": 8,
+              "noAnswerLeakage": null,
+              "warmP95Ms": 0.06775000000001796,
+              "meanContextBytes": 232.66666666666666,
+              "meanContextPages": 2.6666666666666665
+            },
+            "conflict": {
+              "count": 3,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": 0.6,
+              "citationNumerator": 6,
+              "citationDenominator": 10,
+              "noAnswerLeakage": null,
+              "warmP95Ms": 0.096416999999974,
+              "meanContextBytes": 289.3333333333333,
+              "meanContextPages": 3.3333333333333335
+            },
+            "stale-verification": {
+              "count": 3,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": 0.2727272727272727,
+              "citationNumerator": 3,
+              "citationDenominator": 11,
+              "noAnswerLeakage": null,
+              "warmP95Ms": 0.08987500000000637,
+              "meanContextBytes": 329.6666666666667,
+              "meanContextPages": 3.6666666666666665
+            },
+            "unanswerable": {
+              "count": 3,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": null,
+              "citationNumerator": 0,
+              "citationDenominator": 0,
+              "noAnswerLeakage": 0,
+              "warmP95Ms": 0.041957999999993945,
+              "meanContextBytes": 0,
+              "meanContextPages": 0
+            }
+          },
+          "cases": [
+            {
+              "id": "q-dir-01",
+              "split": "dev",
+              "lang": "en",
+              "category": "direct",
+              "retrievedPaths": [
+                "en/cache-policy.md",
+                "en/write-hook.md",
+                "en/conf-retry-a.md",
+                "en/conf-retry-b.md"
+              ],
+              "retrievedSources": [
+                "doc:cache-policy#v1",
+                "doc:conf-retry#a",
+                "doc:conf-retry#b",
+                "doc:write-hook#v1"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.25,
+              "citationNumerator": 1,
+              "citationDenominator": 4,
+              "passed": true,
+              "contextBytes": 391,
+              "contextPages": 4,
+              "warmP95Ms": 0.12129199999999685,
+              "observableCost": null
+            },
+            {
+              "id": "q-dir-02",
+              "split": "dev",
+              "lang": "en",
+              "category": "direct",
+              "retrievedPaths": [
+                "en/auth-rotation.md",
+                "zh/mh-tokenizer.md",
+                "zh/mh-search-entry.md",
+                "zh/mh-ranker.md",
+                "en/stale-webhook.md"
+              ],
+              "retrievedSources": [
+                "doc:auth-rotation#v2",
+                "doc:stale-webhook#2025-02",
+                "doc:zh-mh-entry#v1",
+                "doc:zh-mh-rank#v2",
+                "doc:zh-mh-tok#v1"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.2,
+              "citationNumerator": 1,
+              "citationDenominator": 5,
+              "passed": true,
+              "contextBytes": 442,
+              "contextPages": 5,
+              "warmP95Ms": 0.13033299999999315,
+              "observableCost": null
+            },
+            {
+              "id": "q-dir-03",
+              "split": "dev",
+              "lang": "zh",
+              "category": "direct",
+              "retrievedPaths": [
+                "zh/queue-backpressure.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-queue#v1"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 1,
+              "citationNumerator": 1,
+              "citationDenominator": 1,
+              "passed": true,
+              "contextBytes": 87,
+              "contextPages": 1,
+              "warmP95Ms": 0.09254200000000878,
+              "observableCost": null
+            },
+            {
+              "id": "q-mh-01",
+              "split": "dev",
+              "lang": "en",
+              "category": "multi-hop",
+              "retrievedPaths": [
+                "en/mh-payment.md",
+                "en/mh-checkout.md",
+                "en/mh-ledger.md"
+              ],
+              "retrievedSources": [
+                "doc:mh-checkout#v1",
+                "doc:mh-ledger#v3",
+                "doc:mh-payment#v1"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.3333333333333333,
+              "citationNumerator": 1,
+              "citationDenominator": 3,
+              "passed": true,
+              "contextBytes": 274,
+              "contextPages": 3,
+              "warmP95Ms": 0.1597500000000025,
+              "observableCost": null
+            },
+            {
+              "id": "q-mh-02",
+              "split": "dev",
+              "lang": "en",
+              "category": "multi-hop",
+              "retrievedPaths": [
+                "en/mh-normalize.md",
+                "en/mh-ingest.md",
+                "en/mh-dedupe.md"
+              ],
+              "retrievedSources": [
+                "doc:mh-dedupe#v2",
+                "doc:mh-ingest#v1",
+                "doc:mh-normalize#v1"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.3333333333333333,
+              "citationNumerator": 1,
+              "citationDenominator": 3,
+              "passed": true,
+              "contextBytes": 245,
+              "contextPages": 3,
+              "warmP95Ms": 0.06608300000002032,
+              "observableCost": null
+            },
+            {
+              "id": "q-mh-03",
+              "split": "dev",
+              "lang": "zh",
+              "category": "multi-hop",
+              "retrievedPaths": [
+                "zh/mh-tokenizer.md",
+                "zh/mh-search-entry.md",
+                "zh/mh-ranker.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-mh-entry#v1",
+                "doc:zh-mh-rank#v2",
+                "doc:zh-mh-tok#v1"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.3333333333333333,
+              "citationNumerator": 1,
+              "citationDenominator": 3,
+              "passed": true,
+              "contextBytes": 260,
+              "contextPages": 3,
+              "warmP95Ms": 0.0827080000000251,
+              "observableCost": null
+            },
+            {
+              "id": "q-corr-01",
+              "split": "dev",
+              "lang": "en",
+              "category": "correction",
+              "retrievedPaths": [
+                "en/corr-timeout-new.md",
+                "en/corr-timeout-old.md"
+              ],
+              "retrievedSources": [
+                "doc:corr-timeout#v1",
+                "doc:corr-timeout#v2"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.5,
+              "citationNumerator": 1,
+              "citationDenominator": 2,
+              "passed": true,
+              "contextBytes": 213,
+              "contextPages": 2,
+              "warmP95Ms": 0.06520799999998417,
+              "observableCost": null
+            },
+            {
+              "id": "q-corr-02",
+              "split": "dev",
+              "lang": "en",
+              "category": "correction",
+              "retrievedPaths": [
+                "en/corr-port-new.md",
+                "en/corr-port-old.md"
+              ],
+              "retrievedSources": [
+                "doc:corr-port#v1",
+                "doc:corr-port#v2"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.5,
+              "citationNumerator": 1,
+              "citationDenominator": 2,
+              "passed": true,
+              "contextBytes": 149,
+              "contextPages": 2,
+              "warmP95Ms": 0.02637500000000159,
+              "observableCost": null
+            },
+            {
+              "id": "q-corr-03",
+              "split": "dev",
+              "lang": "zh",
+              "category": "correction",
+              "retrievedPaths": [
+                "zh/corr-encoding-new.md",
+                "zh/corr-encoding-old.md",
+                "zh/conf-format-a.md",
+                "zh/conf-format-b.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-conf-fmt#a",
+                "doc:zh-conf-fmt#b",
+                "doc:zh-corr-enc#v1",
+                "doc:zh-corr-enc#v2"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.25,
+              "citationNumerator": 1,
+              "citationDenominator": 4,
+              "passed": true,
+              "contextBytes": 336,
+              "contextPages": 4,
+              "warmP95Ms": 0.06775000000001796,
+              "observableCost": null
+            },
+            {
+              "id": "q-conf-01",
+              "split": "dev",
+              "lang": "en",
+              "category": "conflict",
+              "retrievedPaths": [
+                "en/conf-retry-a.md",
+                "en/conf-retry-b.md",
+                "en/cache-policy.md",
+                "en/write-hook.md"
+              ],
+              "retrievedSources": [
+                "doc:cache-policy#v1",
+                "doc:conf-retry#a",
+                "doc:conf-retry#b",
+                "doc:write-hook#v1"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.5,
+              "citationNumerator": 2,
+              "citationDenominator": 4,
+              "passed": true,
+              "contextBytes": 391,
+              "contextPages": 4,
+              "warmP95Ms": 0.096416999999974,
+              "observableCost": null
+            },
+            {
+              "id": "q-conf-02",
+              "split": "dev",
+              "lang": "en",
+              "category": "conflict",
+              "retrievedPaths": [
+                "en/conf-tls-a.md",
+                "en/conf-tls-b.md",
+                "en/corr-schema-new.md",
+                "en/corr-schema-old.md"
+              ],
+              "retrievedSources": [
+                "doc:conf-tls#a",
+                "doc:conf-tls#b",
+                "doc:corr-schema#v1",
+                "doc:corr-schema#v2"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.5,
+              "citationNumerator": 2,
+              "citationDenominator": 4,
+              "passed": true,
+              "contextBytes": 309,
+              "contextPages": 4,
+              "warmP95Ms": 0.0786250000000166,
+              "observableCost": null
+            },
+            {
+              "id": "q-conf-03",
+              "split": "dev",
+              "lang": "zh",
+              "category": "conflict",
+              "retrievedPaths": [
+                "zh/conf-quota-a.md",
+                "zh/conf-quota-b.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-conf-quota#a",
+                "doc:zh-conf-quota#b"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 1,
+              "citationNumerator": 2,
+              "citationDenominator": 2,
+              "passed": true,
+              "contextBytes": 168,
+              "contextPages": 2,
+              "warmP95Ms": 0.08799999999999386,
+              "observableCost": null
+            },
+            {
+              "id": "q-stale-01",
+              "split": "dev",
+              "lang": "en",
+              "category": "stale-verification",
+              "retrievedPaths": [
+                "en/stale-billing.md",
+                "en/stale-webhook.md"
+              ],
+              "retrievedSources": [
+                "doc:stale-billing#2025-01",
+                "doc:stale-webhook#2025-02"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.5,
+              "citationNumerator": 1,
+              "citationDenominator": 2,
+              "passed": true,
+              "contextBytes": 194,
+              "contextPages": 2,
+              "warmP95Ms": 0.016667000000012422,
+              "observableCost": null
+            },
+            {
+              "id": "q-stale-02",
+              "split": "dev",
+              "lang": "en",
+              "category": "stale-verification",
+              "retrievedPaths": [
+                "en/mh-payment.md",
+                "en/mh-checkout.md",
+                "en/stale-webhook.md",
+                "en/mh-ledger.md",
+                "en/stale-billing.md"
+              ],
+              "retrievedSources": [
+                "doc:mh-checkout#v1",
+                "doc:mh-ledger#v3",
+                "doc:mh-payment#v1",
+                "doc:stale-billing#2025-01",
+                "doc:stale-webhook#2025-02"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.2,
+              "citationNumerator": 1,
+              "citationDenominator": 5,
+              "passed": true,
+              "contextBytes": 469,
+              "contextPages": 5,
+              "warmP95Ms": 0.07241700000000151,
+              "observableCost": null
+            },
+            {
+              "id": "q-stale-03",
+              "split": "dev",
+              "lang": "zh",
+              "category": "stale-verification",
+              "retrievedPaths": [
+                "zh/stale-cert.md",
+                "zh/mh-audit-log.md",
+                "zh/mh-audit-archive.md",
+                "zh/mh-audit-start.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-mh-arch#v3",
+                "doc:zh-mh-audit#v1",
+                "doc:zh-mh-log#v1",
+                "doc:zh-stale-cert#2025-01"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.25,
+              "citationNumerator": 1,
+              "citationDenominator": 4,
+              "passed": true,
+              "contextBytes": 326,
+              "contextPages": 4,
+              "warmP95Ms": 0.08987500000000637,
+              "observableCost": null
+            },
+            {
+              "id": "q-unans-01",
+              "split": "dev",
+              "lang": "en",
+              "category": "unanswerable",
+              "retrievedPaths": [],
+              "retrievedSources": [],
+              "sourceRecall": 1,
+              "citationCorrectness": null,
+              "citationNumerator": 0,
+              "citationDenominator": 0,
+              "passed": true,
+              "contextBytes": 0,
+              "contextPages": 0,
+              "warmP95Ms": 0.016041000000001304,
+              "observableCost": null
+            },
+            {
+              "id": "q-unans-02",
+              "split": "dev",
+              "lang": "en",
+              "category": "unanswerable",
+              "retrievedPaths": [],
+              "retrievedSources": [],
+              "sourceRecall": 1,
+              "citationCorrectness": null,
+              "citationNumerator": 0,
+              "citationDenominator": 0,
+              "passed": true,
+              "contextBytes": 0,
+              "contextPages": 0,
+              "warmP95Ms": 0.036041000000011536,
+              "observableCost": null
+            },
+            {
+              "id": "q-unans-03",
+              "split": "dev",
+              "lang": "zh",
+              "category": "unanswerable",
+              "retrievedPaths": [],
+              "retrievedSources": [],
+              "sourceRecall": 1,
+              "citationCorrectness": null,
+              "citationNumerator": 0,
+              "citationDenominator": 0,
+              "passed": true,
+              "contextBytes": 0,
+              "contextPages": 0,
+              "warmP95Ms": 0.041957999999993945,
+              "observableCost": null
+            }
+          ],
+          "failures": []
+        }
+      }
+    },
+    "heldout": {
+      "queryCount": 12,
+      "strategies": {
+        "baseline-lexical": {
+          "strategy": "baseline-lexical",
+          "split": "heldout",
+          "queryCount": 12,
+          "meanSourceRecall": 0.8333333333333334,
+          "passRate": 0.8333333333333334,
+          "citationCorrectness": 0.5,
+          "citationNumerator": 10,
+          "citationDenominator": 20,
+          "noAnswerLeakage": 0,
+          "warmP95Ms": 0.039667000000008557,
+          "meanContextBytes": 92.16666666666667,
+          "meanContextPages": 1.6666666666666667,
+          "observableCost": null,
+          "byCategory": {
+            "direct": {
+              "count": 2,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": 0.6666666666666666,
+              "citationNumerator": 2,
+              "citationDenominator": 3,
+              "noAnswerLeakage": null,
+              "warmP95Ms": 0.05558300000001282,
+              "meanContextBytes": 84.5,
+              "meanContextPages": 1.5
+            },
+            "multi-hop": {
+              "count": 2,
+              "meanSourceRecall": 0,
+              "passRate": 0,
+              "citationCorrectness": 0,
+              "citationNumerator": 0,
+              "citationDenominator": 4,
+              "noAnswerLeakage": null,
+              "warmP95Ms": 0.05025000000000546,
+              "meanContextBytes": 100.5,
+              "meanContextPages": 2
+            },
+            "correction": {
+              "count": 2,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": 0.4,
+              "citationNumerator": 2,
+              "citationDenominator": 5,
+              "noAnswerLeakage": null,
+              "warmP95Ms": 0.03579200000001492,
+              "meanContextBytes": 143.5,
+              "meanContextPages": 2.5
+            },
+            "conflict": {
+              "count": 2,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": 0.8,
+              "citationNumerator": 4,
+              "citationDenominator": 5,
+              "noAnswerLeakage": null,
+              "warmP95Ms": 0.025958000000002812,
+              "meanContextBytes": 129.5,
+              "meanContextPages": 2.5
+            },
+            "stale-verification": {
+              "count": 2,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": 0.6666666666666666,
+              "citationNumerator": 2,
+              "citationDenominator": 3,
+              "noAnswerLeakage": null,
+              "warmP95Ms": 0.03545800000000554,
+              "meanContextBytes": 95,
+              "meanContextPages": 1.5
+            },
+            "unanswerable": {
+              "count": 2,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": null,
+              "citationNumerator": 0,
+              "citationDenominator": 0,
+              "noAnswerLeakage": 0,
+              "warmP95Ms": 0.05370800000000031,
+              "meanContextBytes": 0,
+              "meanContextPages": 0
+            }
+          },
+          "cases": [
+            {
+              "id": "q-dir-04",
+              "split": "heldout",
+              "lang": "en",
+              "category": "direct",
+              "retrievedPaths": [
+                "en/rate-limit.md",
+                "en/conf-retry-b.md"
+              ],
+              "retrievedSources": [
+                "doc:conf-retry#b",
+                "doc:rate-limit#v1"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.5,
+              "citationNumerator": 1,
+              "citationDenominator": 2,
+              "passed": true,
+              "contextBytes": 103,
+              "contextPages": 2,
+              "warmP95Ms": 0.040625000000005684,
+              "observableCost": null
+            },
+            {
+              "id": "q-dir-05",
+              "split": "heldout",
+              "lang": "zh",
+              "category": "direct",
+              "retrievedPaths": [
+                "zh/snapshot-retention.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-snapshot#v1"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 1,
+              "citationNumerator": 1,
+              "citationDenominator": 1,
+              "passed": true,
+              "contextBytes": 66,
+              "contextPages": 1,
+              "warmP95Ms": 0.05558300000001282,
+              "observableCost": null
+            },
+            {
+              "id": "q-mh-04",
+              "split": "heldout",
+              "lang": "en",
+              "category": "multi-hop",
+              "retrievedPaths": [
+                "en/mh-deploy.md",
+                "en/rate-limit.md",
+                "en/conf-retry-b.md"
+              ],
+              "retrievedSources": [
+                "doc:conf-retry#b",
+                "doc:mh-deploy#v1",
+                "doc:rate-limit#v1"
+              ],
+              "sourceRecall": 0,
+              "citationCorrectness": 0,
+              "citationNumerator": 0,
+              "citationDenominator": 3,
+              "passed": false,
+              "contextBytes": 154,
+              "contextPages": 3,
+              "warmP95Ms": 0.05025000000000546,
+              "observableCost": null
+            },
+            {
+              "id": "q-mh-05",
+              "split": "heldout",
+              "lang": "zh",
+              "category": "multi-hop",
+              "retrievedPaths": [
+                "zh/mh-audit-start.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-mh-audit#v1"
+              ],
+              "sourceRecall": 0,
+              "citationCorrectness": 0,
+              "citationNumerator": 0,
+              "citationDenominator": 1,
+              "passed": false,
+              "contextBytes": 47,
+              "contextPages": 1,
+              "warmP95Ms": 0.03841699999998127,
+              "observableCost": null
+            },
+            {
+              "id": "q-corr-04",
+              "split": "heldout",
+              "lang": "en",
+              "category": "correction",
+              "retrievedPaths": [
+                "en/corr-schema-new.md",
+                "en/corr-schema-old.md",
+                "en/conf-tls-a.md"
+              ],
+              "retrievedSources": [
+                "doc:conf-tls#a",
+                "doc:corr-schema#v1",
+                "doc:corr-schema#v2"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.3333333333333333,
+              "citationNumerator": 1,
+              "citationDenominator": 3,
+              "passed": true,
+              "contextBytes": 168,
+              "contextPages": 3,
+              "warmP95Ms": 0.024999999999977263,
+              "observableCost": null
+            },
+            {
+              "id": "q-corr-05",
+              "split": "heldout",
+              "lang": "zh",
+              "category": "correction",
+              "retrievedPaths": [
+                "zh/corr-backup-new.md",
+                "zh/corr-backup-old.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-corr-bak#v1",
+                "doc:zh-corr-bak#v2"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.5,
+              "citationNumerator": 1,
+              "citationDenominator": 2,
+              "passed": true,
+              "contextBytes": 119,
+              "contextPages": 2,
+              "warmP95Ms": 0.03579200000001492,
+              "observableCost": null
+            },
+            {
+              "id": "q-conf-04",
+              "split": "heldout",
+              "lang": "en",
+              "category": "conflict",
+              "retrievedPaths": [
+                "en/conf-region-a.md",
+                "en/conf-region-b.md"
+              ],
+              "retrievedSources": [
+                "doc:conf-region#a",
+                "doc:conf-region#b"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 1,
+              "citationNumerator": 2,
+              "citationDenominator": 2,
+              "passed": true,
+              "contextBytes": 110,
+              "contextPages": 2,
+              "warmP95Ms": 0.025958000000002812,
+              "observableCost": null
+            },
+            {
+              "id": "q-conf-05",
+              "split": "heldout",
+              "lang": "zh",
+              "category": "conflict",
+              "retrievedPaths": [
+                "zh/conf-format-a.md",
+                "zh/conf-format-b.md",
+                "zh/corr-encoding-new.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-conf-fmt#a",
+                "doc:zh-conf-fmt#b",
+                "doc:zh-corr-enc#v2"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.6666666666666666,
+              "citationNumerator": 2,
+              "citationDenominator": 3,
+              "passed": true,
+              "contextBytes": 149,
+              "contextPages": 3,
+              "warmP95Ms": 0.02199999999999136,
+              "observableCost": null
+            },
+            {
+              "id": "q-stale-04",
+              "split": "heldout",
+              "lang": "en",
+              "category": "stale-verification",
+              "retrievedPaths": [
+                "en/stale-indexer.md"
+              ],
+              "retrievedSources": [
+                "doc:stale-indexer#2025-03"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 1,
+              "citationNumerator": 1,
+              "citationDenominator": 1,
+              "passed": true,
+              "contextBytes": 60,
+              "contextPages": 1,
+              "warmP95Ms": 0.016374999999982265,
+              "observableCost": null
+            },
+            {
+              "id": "q-stale-05",
+              "split": "heldout",
+              "lang": "zh",
+              "category": "stale-verification",
+              "retrievedPaths": [
+                "zh/stale-alert.md",
+                "zh/stale-cert.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-stale-alert#2025-02",
+                "doc:zh-stale-cert#2025-01"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.5,
+              "citationNumerator": 1,
+              "citationDenominator": 2,
+              "passed": true,
+              "contextBytes": 130,
+              "contextPages": 2,
+              "warmP95Ms": 0.03545800000000554,
+              "observableCost": null
+            },
+            {
+              "id": "q-unans-04",
+              "split": "heldout",
+              "lang": "en",
+              "category": "unanswerable",
+              "retrievedPaths": [],
+              "retrievedSources": [],
+              "sourceRecall": 1,
+              "citationCorrectness": null,
+              "citationNumerator": 0,
+              "citationDenominator": 0,
+              "passed": true,
+              "contextBytes": 0,
+              "contextPages": 0,
+              "warmP95Ms": 0.028583999999995058,
+              "observableCost": null
+            },
+            {
+              "id": "q-unans-05",
+              "split": "heldout",
+              "lang": "zh",
+              "category": "unanswerable",
+              "retrievedPaths": [],
+              "retrievedSources": [],
+              "sourceRecall": 1,
+              "citationCorrectness": null,
+              "citationNumerator": 0,
+              "citationDenominator": 0,
+              "passed": true,
+              "contextBytes": 0,
+              "contextPages": 0,
+              "warmP95Ms": 0.05370800000000031,
+              "observableCost": null
+            }
+          ],
+          "failures": [
+            {
+              "id": "q-mh-04",
+              "split": "heldout",
+              "lang": "en",
+              "category": "multi-hop",
+              "retrievedPaths": [
+                "en/mh-deploy.md",
+                "en/rate-limit.md",
+                "en/conf-retry-b.md"
+              ],
+              "retrievedSources": [
+                "doc:conf-retry#b",
+                "doc:mh-deploy#v1",
+                "doc:rate-limit#v1"
+              ],
+              "sourceRecall": 0,
+              "citationCorrectness": 0,
+              "citationNumerator": 0,
+              "citationDenominator": 3,
+              "passed": false,
+              "contextBytes": 154,
+              "contextPages": 3,
+              "warmP95Ms": 0.05025000000000546,
+              "observableCost": null
+            },
+            {
+              "id": "q-mh-05",
+              "split": "heldout",
+              "lang": "zh",
+              "category": "multi-hop",
+              "retrievedPaths": [
+                "zh/mh-audit-start.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-mh-audit#v1"
+              ],
+              "sourceRecall": 0,
+              "citationCorrectness": 0,
+              "citationNumerator": 0,
+              "citationDenominator": 1,
+              "passed": false,
+              "contextBytes": 47,
+              "contextPages": 1,
+              "warmP95Ms": 0.03841699999998127,
+              "observableCost": null
+            }
+          ]
+        },
+        "bounded-graph-context": {
+          "strategy": "bounded-graph-context",
+          "split": "heldout",
+          "queryCount": 12,
+          "meanSourceRecall": 1,
+          "passRate": 1,
+          "citationCorrectness": 0.6666666666666666,
+          "citationNumerator": 12,
+          "citationDenominator": 18,
+          "noAnswerLeakage": 0,
+          "warmP95Ms": 0.04266700000002288,
+          "meanContextBytes": 121.41666666666667,
+          "meanContextPages": 1.5,
+          "observableCost": null,
+          "byCategory": {
+            "direct": {
+              "count": 2,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": 1,
+              "citationNumerator": 2,
+              "citationDenominator": 2,
+              "noAnswerLeakage": null,
+              "warmP95Ms": 0.04716600000000426,
+              "meanContextBytes": 86,
+              "meanContextPages": 1
+            },
+            "multi-hop": {
+              "count": 2,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": 0.3333333333333333,
+              "citationNumerator": 2,
+              "citationDenominator": 6,
+              "noAnswerLeakage": null,
+              "warmP95Ms": 0.05016700000001606,
+              "meanContextBytes": 237.5,
+              "meanContextPages": 3
+            },
+            "correction": {
+              "count": 2,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": 0.5,
+              "citationNumerator": 2,
+              "citationDenominator": 4,
+              "noAnswerLeakage": null,
+              "warmP95Ms": 0.046582999999998265,
+              "meanContextBytes": 164,
+              "meanContextPages": 2
+            },
+            "conflict": {
+              "count": 2,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": 1,
+              "citationNumerator": 4,
+              "citationDenominator": 4,
+              "noAnswerLeakage": null,
+              "warmP95Ms": 0.04166599999999221,
+              "meanContextBytes": 154.5,
+              "meanContextPages": 2
+            },
+            "stale-verification": {
+              "count": 2,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": 1,
+              "citationNumerator": 2,
+              "citationDenominator": 2,
+              "noAnswerLeakage": null,
+              "warmP95Ms": 0.03899999999998727,
+              "meanContextBytes": 86.5,
+              "meanContextPages": 1
+            },
+            "unanswerable": {
+              "count": 2,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": null,
+              "citationNumerator": 0,
+              "citationDenominator": 0,
+              "noAnswerLeakage": 0,
+              "warmP95Ms": 0.04179200000001515,
+              "meanContextBytes": 0,
+              "meanContextPages": 0
+            }
+          },
+          "cases": [
+            {
+              "id": "q-dir-04",
+              "split": "heldout",
+              "lang": "en",
+              "category": "direct",
+              "retrievedPaths": [
+                "en/rate-limit.md"
+              ],
+              "retrievedSources": [
+                "doc:rate-limit#v1"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 1,
+              "citationNumerator": 1,
+              "citationDenominator": 1,
+              "passed": true,
+              "contextBytes": 76,
+              "contextPages": 1,
+              "warmP95Ms": 0.035124999999993634,
+              "observableCost": null
+            },
+            {
+              "id": "q-dir-05",
+              "split": "heldout",
+              "lang": "zh",
+              "category": "direct",
+              "retrievedPaths": [
+                "zh/snapshot-retention.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-snapshot#v1"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 1,
+              "citationNumerator": 1,
+              "citationDenominator": 1,
+              "passed": true,
+              "contextBytes": 96,
+              "contextPages": 1,
+              "warmP95Ms": 0.04716600000000426,
+              "observableCost": null
+            },
+            {
+              "id": "q-mh-04",
+              "split": "heldout",
+              "lang": "en",
+              "category": "multi-hop",
+              "retrievedPaths": [
+                "en/mh-deploy.md",
+                "en/mh-canary.md",
+                "en/mh-slo.md"
+              ],
+              "retrievedSources": [
+                "doc:mh-canary#v1",
+                "doc:mh-deploy#v1",
+                "doc:mh-slo#v4"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.3333333333333333,
+              "citationNumerator": 1,
+              "citationDenominator": 3,
+              "passed": true,
+              "contextBytes": 237,
+              "contextPages": 3,
+              "warmP95Ms": 0.05016700000001606,
+              "observableCost": null
+            },
+            {
+              "id": "q-mh-05",
+              "split": "heldout",
+              "lang": "zh",
+              "category": "multi-hop",
+              "retrievedPaths": [
+                "zh/mh-audit-start.md",
+                "zh/mh-audit-log.md",
+                "zh/mh-audit-archive.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-mh-arch#v3",
+                "doc:zh-mh-audit#v1",
+                "doc:zh-mh-log#v1"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.3333333333333333,
+              "citationNumerator": 1,
+              "citationDenominator": 3,
+              "passed": true,
+              "contextBytes": 238,
+              "contextPages": 3,
+              "warmP95Ms": 0.0397920000000056,
+              "observableCost": null
+            },
+            {
+              "id": "q-corr-04",
+              "split": "heldout",
+              "lang": "en",
+              "category": "correction",
+              "retrievedPaths": [
+                "en/corr-schema-new.md",
+                "en/corr-schema-old.md"
+              ],
+              "retrievedSources": [
+                "doc:corr-schema#v1",
+                "doc:corr-schema#v2"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.5,
+              "citationNumerator": 1,
+              "citationDenominator": 2,
+              "passed": true,
+              "contextBytes": 154,
+              "contextPages": 2,
+              "warmP95Ms": 0.028707999999994627,
+              "observableCost": null
+            },
+            {
+              "id": "q-corr-05",
+              "split": "heldout",
+              "lang": "zh",
+              "category": "correction",
+              "retrievedPaths": [
+                "zh/corr-backup-new.md",
+                "zh/corr-backup-old.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-corr-bak#v1",
+                "doc:zh-corr-bak#v2"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.5,
+              "citationNumerator": 1,
+              "citationDenominator": 2,
+              "passed": true,
+              "contextBytes": 174,
+              "contextPages": 2,
+              "warmP95Ms": 0.046582999999998265,
+              "observableCost": null
+            },
+            {
+              "id": "q-conf-04",
+              "split": "heldout",
+              "lang": "en",
+              "category": "conflict",
+              "retrievedPaths": [
+                "en/conf-region-a.md",
+                "en/conf-region-b.md"
+              ],
+              "retrievedSources": [
+                "doc:conf-region#a",
+                "doc:conf-region#b"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 1,
+              "citationNumerator": 2,
+              "citationDenominator": 2,
+              "passed": true,
+              "contextBytes": 161,
+              "contextPages": 2,
+              "warmP95Ms": 0.04166599999999221,
+              "observableCost": null
+            },
+            {
+              "id": "q-conf-05",
+              "split": "heldout",
+              "lang": "zh",
+              "category": "conflict",
+              "retrievedPaths": [
+                "zh/conf-format-a.md",
+                "zh/conf-format-b.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-conf-fmt#a",
+                "doc:zh-conf-fmt#b"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 1,
+              "citationNumerator": 2,
+              "citationDenominator": 2,
+              "passed": true,
+              "contextBytes": 148,
+              "contextPages": 2,
+              "warmP95Ms": 0.024124999999997954,
+              "observableCost": null
+            },
+            {
+              "id": "q-stale-04",
+              "split": "heldout",
+              "lang": "en",
+              "category": "stale-verification",
+              "retrievedPaths": [
+                "en/stale-indexer.md"
+              ],
+              "retrievedSources": [
+                "doc:stale-indexer#2025-03"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 1,
+              "citationNumerator": 1,
+              "citationDenominator": 1,
+              "passed": true,
+              "contextBytes": 85,
+              "contextPages": 1,
+              "warmP95Ms": 0.01691699999997809,
+              "observableCost": null
+            },
+            {
+              "id": "q-stale-05",
+              "split": "heldout",
+              "lang": "zh",
+              "category": "stale-verification",
+              "retrievedPaths": [
+                "zh/stale-alert.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-stale-alert#2025-02"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 1,
+              "citationNumerator": 1,
+              "citationDenominator": 1,
+              "passed": true,
+              "contextBytes": 88,
+              "contextPages": 1,
+              "warmP95Ms": 0.03899999999998727,
+              "observableCost": null
+            },
+            {
+              "id": "q-unans-04",
+              "split": "heldout",
+              "lang": "en",
+              "category": "unanswerable",
+              "retrievedPaths": [],
+              "retrievedSources": [],
+              "sourceRecall": 1,
+              "citationCorrectness": null,
+              "citationNumerator": 0,
+              "citationDenominator": 0,
+              "passed": true,
+              "contextBytes": 0,
+              "contextPages": 0,
+              "warmP95Ms": 0.04179200000001515,
+              "observableCost": null
+            },
+            {
+              "id": "q-unans-05",
+              "split": "heldout",
+              "lang": "zh",
+              "category": "unanswerable",
+              "retrievedPaths": [],
+              "retrievedSources": [],
+              "sourceRecall": 1,
+              "citationCorrectness": null,
+              "citationNumerator": 0,
+              "citationDenominator": 0,
+              "passed": true,
+              "contextBytes": 0,
+              "contextPages": 0,
+              "warmP95Ms": 0.03420800000000668,
+              "observableCost": null
+            }
+          ],
+          "failures": []
+        },
+        "seeded-ppr": {
+          "strategy": "seeded-ppr",
+          "split": "heldout",
+          "queryCount": 12,
+          "meanSourceRecall": 1,
+          "passRate": 1,
+          "citationCorrectness": 0.42857142857142855,
+          "citationNumerator": 12,
+          "citationDenominator": 28,
+          "noAnswerLeakage": 0,
+          "warmP95Ms": 0.08262500000000728,
+          "meanContextBytes": 191.91666666666666,
+          "meanContextPages": 2.3333333333333335,
+          "observableCost": null,
+          "byCategory": {
+            "direct": {
+              "count": 2,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": 0.5,
+              "citationNumerator": 2,
+              "citationDenominator": 4,
+              "noAnswerLeakage": null,
+              "warmP95Ms": 0.04566600000001131,
+              "meanContextBytes": 175,
+              "meanContextPages": 2
+            },
+            "multi-hop": {
+              "count": 2,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": 0.2222222222222222,
+              "citationNumerator": 2,
+              "citationDenominator": 9,
+              "noAnswerLeakage": null,
+              "warmP95Ms": 0.09862499999999841,
+              "meanContextBytes": 356,
+              "meanContextPages": 4.5
+            },
+            "correction": {
+              "count": 2,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": 0.3333333333333333,
+              "citationNumerator": 2,
+              "citationDenominator": 6,
+              "noAnswerLeakage": null,
+              "warmP95Ms": 0.058875000000000455,
+              "meanContextBytes": 241.5,
+              "meanContextPages": 3
+            },
+            "conflict": {
+              "count": 2,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": 0.6666666666666666,
+              "citationNumerator": 4,
+              "citationDenominator": 6,
+              "noAnswerLeakage": null,
+              "warmP95Ms": 0.04025000000001455,
+              "meanContextBytes": 248.5,
+              "meanContextPages": 3
+            },
+            "stale-verification": {
+              "count": 2,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": 0.6666666666666666,
+              "citationNumerator": 2,
+              "citationDenominator": 3,
+              "noAnswerLeakage": null,
+              "warmP95Ms": 0.052333000000004404,
+              "meanContextBytes": 130.5,
+              "meanContextPages": 1.5
+            },
+            "unanswerable": {
+              "count": 2,
+              "meanSourceRecall": 1,
+              "passRate": 1,
+              "citationCorrectness": null,
+              "citationNumerator": 0,
+              "citationDenominator": 0,
+              "noAnswerLeakage": 0,
+              "warmP95Ms": 0.046582999999998265,
+              "meanContextBytes": 0,
+              "meanContextPages": 0
+            }
+          },
+          "cases": [
+            {
+              "id": "q-dir-04",
+              "split": "heldout",
+              "lang": "en",
+              "category": "direct",
+              "retrievedPaths": [
+                "en/rate-limit.md",
+                "en/conf-retry-b.md",
+                "en/conf-retry-a.md"
+              ],
+              "retrievedSources": [
+                "doc:conf-retry#a",
+                "doc:conf-retry#b",
+                "doc:rate-limit#v1"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.3333333333333333,
+              "citationNumerator": 1,
+              "citationDenominator": 3,
+              "passed": true,
+              "contextBytes": 254,
+              "contextPages": 3,
+              "warmP95Ms": 0.04504200000002356,
+              "observableCost": null
+            },
+            {
+              "id": "q-dir-05",
+              "split": "heldout",
+              "lang": "zh",
+              "category": "direct",
+              "retrievedPaths": [
+                "zh/snapshot-retention.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-snapshot#v1"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 1,
+              "citationNumerator": 1,
+              "citationDenominator": 1,
+              "passed": true,
+              "contextBytes": 96,
+              "contextPages": 1,
+              "warmP95Ms": 0.04566600000001131,
+              "observableCost": null
+            },
+            {
+              "id": "q-mh-04",
+              "split": "heldout",
+              "lang": "en",
+              "category": "multi-hop",
+              "retrievedPaths": [
+                "en/mh-canary.md",
+                "en/mh-deploy.md",
+                "en/mh-slo.md",
+                "en/rate-limit.md",
+                "en/conf-retry-b.md",
+                "en/mh-payment.md"
+              ],
+              "retrievedSources": [
+                "doc:conf-retry#b",
+                "doc:mh-canary#v1",
+                "doc:mh-deploy#v1",
+                "doc:mh-payment#v1",
+                "doc:mh-slo#v4",
+                "doc:rate-limit#v1"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.16666666666666666,
+              "citationNumerator": 1,
+              "citationDenominator": 6,
+              "passed": true,
+              "contextBytes": 474,
+              "contextPages": 6,
+              "warmP95Ms": 0.09862499999999841,
+              "observableCost": null
+            },
+            {
+              "id": "q-mh-05",
+              "split": "heldout",
+              "lang": "zh",
+              "category": "multi-hop",
+              "retrievedPaths": [
+                "zh/mh-audit-log.md",
+                "zh/mh-audit-start.md",
+                "zh/mh-audit-archive.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-mh-arch#v3",
+                "doc:zh-mh-audit#v1",
+                "doc:zh-mh-log#v1"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.3333333333333333,
+              "citationNumerator": 1,
+              "citationDenominator": 3,
+              "passed": true,
+              "contextBytes": 238,
+              "contextPages": 3,
+              "warmP95Ms": 0.05483299999997371,
+              "observableCost": null
+            },
+            {
+              "id": "q-corr-04",
+              "split": "heldout",
+              "lang": "en",
+              "category": "correction",
+              "retrievedPaths": [
+                "en/corr-schema-new.md",
+                "en/corr-schema-old.md",
+                "en/conf-tls-a.md",
+                "en/conf-tls-b.md"
+              ],
+              "retrievedSources": [
+                "doc:conf-tls#a",
+                "doc:conf-tls#b",
+                "doc:corr-schema#v1",
+                "doc:corr-schema#v2"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.25,
+              "citationNumerator": 1,
+              "citationDenominator": 4,
+              "passed": true,
+              "contextBytes": 309,
+              "contextPages": 4,
+              "warmP95Ms": 0.058875000000000455,
+              "observableCost": null
+            },
+            {
+              "id": "q-corr-05",
+              "split": "heldout",
+              "lang": "zh",
+              "category": "correction",
+              "retrievedPaths": [
+                "zh/corr-backup-new.md",
+                "zh/corr-backup-old.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-corr-bak#v1",
+                "doc:zh-corr-bak#v2"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.5,
+              "citationNumerator": 1,
+              "citationDenominator": 2,
+              "passed": true,
+              "contextBytes": 174,
+              "contextPages": 2,
+              "warmP95Ms": 0.04537499999997863,
+              "observableCost": null
+            },
+            {
+              "id": "q-conf-04",
+              "split": "heldout",
+              "lang": "en",
+              "category": "conflict",
+              "retrievedPaths": [
+                "en/conf-region-a.md",
+                "en/conf-region-b.md"
+              ],
+              "retrievedSources": [
+                "doc:conf-region#a",
+                "doc:conf-region#b"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 1,
+              "citationNumerator": 2,
+              "citationDenominator": 2,
+              "passed": true,
+              "contextBytes": 161,
+              "contextPages": 2,
+              "warmP95Ms": 0.04025000000001455,
+              "observableCost": null
+            },
+            {
+              "id": "q-conf-05",
+              "split": "heldout",
+              "lang": "zh",
+              "category": "conflict",
+              "retrievedPaths": [
+                "zh/conf-format-a.md",
+                "zh/conf-format-b.md",
+                "zh/corr-encoding-new.md",
+                "zh/corr-encoding-old.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-conf-fmt#a",
+                "doc:zh-conf-fmt#b",
+                "doc:zh-corr-enc#v1",
+                "doc:zh-corr-enc#v2"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.5,
+              "citationNumerator": 2,
+              "citationDenominator": 4,
+              "passed": true,
+              "contextBytes": 336,
+              "contextPages": 4,
+              "warmP95Ms": 0.02841599999999289,
+              "observableCost": null
+            },
+            {
+              "id": "q-stale-04",
+              "split": "heldout",
+              "lang": "en",
+              "category": "stale-verification",
+              "retrievedPaths": [
+                "en/stale-indexer.md"
+              ],
+              "retrievedSources": [
+                "doc:stale-indexer#2025-03"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 1,
+              "citationNumerator": 1,
+              "citationDenominator": 1,
+              "passed": true,
+              "contextBytes": 85,
+              "contextPages": 1,
+              "warmP95Ms": 0.019249999999999545,
+              "observableCost": null
+            },
+            {
+              "id": "q-stale-05",
+              "split": "heldout",
+              "lang": "zh",
+              "category": "stale-verification",
+              "retrievedPaths": [
+                "zh/stale-alert.md",
+                "zh/stale-cert.md"
+              ],
+              "retrievedSources": [
+                "doc:zh-stale-alert#2025-02",
+                "doc:zh-stale-cert#2025-01"
+              ],
+              "sourceRecall": 1,
+              "citationCorrectness": 0.5,
+              "citationNumerator": 1,
+              "citationDenominator": 2,
+              "passed": true,
+              "contextBytes": 176,
+              "contextPages": 2,
+              "warmP95Ms": 0.052333000000004404,
+              "observableCost": null
+            },
+            {
+              "id": "q-unans-04",
+              "split": "heldout",
+              "lang": "en",
+              "category": "unanswerable",
+              "retrievedPaths": [],
+              "retrievedSources": [],
+              "sourceRecall": 1,
+              "citationCorrectness": null,
+              "citationNumerator": 0,
+              "citationDenominator": 0,
+              "passed": true,
+              "contextBytes": 0,
+              "contextPages": 0,
+              "warmP95Ms": 0.03037499999999227,
+              "observableCost": null
+            },
+            {
+              "id": "q-unans-05",
+              "split": "heldout",
+              "lang": "zh",
+              "category": "unanswerable",
+              "retrievedPaths": [],
+              "retrievedSources": [],
+              "sourceRecall": 1,
+              "citationCorrectness": null,
+              "citationNumerator": 0,
+              "citationDenominator": 0,
+              "passed": true,
+              "contextBytes": 0,
+              "contextPages": 0,
+              "warmP95Ms": 0.046582999999998265,
+              "observableCost": null
+            }
+          ],
+          "failures": []
+        }
+      }
+    }
+  },
+  "regressions": [
+    {
+      "id": "q-dir-04",
+      "category": "direct",
+      "lang": "en",
+      "candidateRecall": 1,
+      "strongestBaselineRecall": 1,
+      "candidateCitation": 0.3333333333333333,
+      "strongestBaselineCitation": 1,
+      "reason": "citation correctness regression vs strongest baseline"
+    },
+    {
+      "id": "q-mh-04",
+      "category": "multi-hop",
+      "lang": "en",
+      "candidateRecall": 1,
+      "strongestBaselineRecall": 1,
+      "candidateCitation": 0.16666666666666666,
+      "strongestBaselineCitation": 0.3333333333333333,
+      "reason": "citation correctness regression vs strongest baseline"
+    },
+    {
+      "id": "q-corr-04",
+      "category": "correction",
+      "lang": "en",
+      "candidateRecall": 1,
+      "strongestBaselineRecall": 1,
+      "candidateCitation": 0.25,
+      "strongestBaselineCitation": 0.5,
+      "reason": "citation correctness regression vs strongest baseline"
+    },
+    {
+      "id": "q-conf-05",
+      "category": "conflict",
+      "lang": "zh",
+      "candidateRecall": 1,
+      "strongestBaselineRecall": 1,
+      "candidateCitation": 0.5,
+      "strongestBaselineCitation": 1,
+      "reason": "citation correctness regression vs strongest baseline"
+    },
+    {
+      "id": "q-stale-05",
+      "category": "stale-verification",
+      "lang": "zh",
+      "candidateRecall": 1,
+      "strongestBaselineRecall": 1,
+      "candidateCitation": 0.5,
+      "strongestBaselineCitation": 1,
+      "reason": "citation correctness regression vs strongest baseline"
+    }
+  ],
+  "verdict": {
+    "decision": "reject",
+    "reasons": [
+      "multi-hop recall 100.0% < strongest baseline 100.0% + 5.0pp",
+      "citation correctness regression: 42.9% < 66.7%",
+      "warm p95 latency 0.083ms > 2x baseline 0.079ms"
+    ]
+  }
+}

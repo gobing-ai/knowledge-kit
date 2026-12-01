@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Evaluate seeded graph ranking against the bilingual wiki baseline
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-01T16:40:20.035Z
-updated_at: "2026-12-01T18:31:16.100Z"
+updated_at: "2026-12-01T18:47:37.809Z"
 feature_id: I3
 priority: P2
 tags:
@@ -14,6 +14,8 @@ tags:
 estimate_hours: 8
 
 dependencies: ["0473", "0479"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0481. Evaluate seeded graph ranking against the bilingual wiki baseline
@@ -34,15 +36,15 @@ Implements R2 — Compare graph retrieval against a frozen bilingual baseline an
 
 ### Requirements
 
-- [ ] R1. Run the unchanged I2 evaluator plus one test-only seeded personalized-PageRank candidate over a new hashed bilingual fixture with frozen development/held-out partitions, the candidate packed under the same page/byte caps as `bounded-graph-context`.
-- [ ] R2. Retain per-query and per-category source recall, citation correctness, no-answer leakage, warm p95 latency, index build time, context bytes/pages, parameters, fixture/corpus/code hashes and every regression in a replayable JSON artifact plus Markdown interpretation.
-- [ ] R3. Apply the frozen accept/reject/inconclusive rule without altering production retrieval code, adding dependencies or spending provider tokens.
+- [x] R1. Run the unchanged I2 evaluator plus one test-only seeded personalized-PageRank candidate over a new hashed bilingual fixture with frozen development/held-out partitions, the candidate packed under the same page/byte caps as `bounded-graph-context`.
+- [x] R2. Retain per-query and per-category source recall, citation correctness, no-answer leakage, warm p95 latency, index build time, context bytes/pages, parameters, fixture/corpus/code hashes and every regression in a replayable JSON artifact plus Markdown interpretation.
+- [x] R3. Apply the frozen accept/reject/inconclusive rule without altering production retrieval code, adding dependencies or spending provider tokens.
 
 Out of scope: production ranking strategy, CLI flag or export; changes to `eval.ts`, `query.ts`, `context.ts`; embeddings, graph DB, LLM calls; tuning on held-out data.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Compare graph retrieval against a frozen bilingual baseline and retain rejection evidence
+- [x] AC1 — Compare graph retrieval against a frozen bilingual baseline and retain rejection evidence
 
 ```gherkin
 Scenario: AC1 — Compare graph retrieval against a frozen bilingual baseline and retain rejection evidence (req: R1; R2; R3)
@@ -118,18 +120,59 @@ Authority: ADR-048/063, `docs/design/kk-wiki-graph-exploration.md`. Budget 8h; p
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+| File | Change | Rationale |
+| --- | --- | --- |
+| `packages/kk-wiki/tests/fixtures/graph-retrieval-fixture.ts` | Added 46-page bilingual (EN+ZH) vault and 30-query `dev`/`heldout` fixture (`direct`, `multi-hop`, `correction`, `conflict`, `stale-verification`, `unanswerable`) | Provides frozen, hashed bilingual development and held-out splits without altering production `src/` |
+| `packages/kk-wiki/tests/fixtures/graph-ranking.ts` | Implemented test-only `rankBySeededPageRank` (BFS ≤200, α=0.15, ≤20 iters, dangling mass to restart), `packRanked` (6 pages / 16 KiB), and `evaluateRecommendation` | Evaluates seeded PageRank under equal context caps and applies the frozen held-out accept/reject/inconclusive rule |
+| `packages/kk-wiki/tests/fixtures/graph-retrieval-eval-runner.ts` | Implemented standalone `--out` Bun runner calling unchanged `evaluateBilingualRetrieval`, timing 5 warmups + 20 alternating reps, and emitting JSON + Markdown | Produces replayable measurements, hashes, citation correctness, leakage, and honest verdict |
+| `packages/kk-wiki/tests/artifacts/wiki-graph-retrieval/{wiki-graph-retrieval-comparison.json,interpretation.md}` | Retained real runner comparison artifacts (`verdict: reject`) | Documents honest measured rejection on held-out split (`multi-hop` +0.0pp, citation `42.9%` vs `66.7%`, warm p95 `0.083ms` > `2x 0.039ms`) |
+| `packages/kk-wiki/tests/graph-retrieval-eval.test.ts` | Added 8 unit tests (dangling mass, cycles, 200-cap, `packRanked`, `evaluateRecommendation`) + 1 E2E runner spawn test | Verifies ranking invariants, recommendation rule, and artifact schema end-to-end |
+| `docs/design/kk-wiki-graph-exploration.md` | Appended Task 0481 measured comparison summary | Records held-out rejection evidence and replay command in the design doc |
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/kk-wiki/tests/fixtures/graph-retrieval-fixture.ts:1-460`, `packages/kk-wiki/tests/fixtures/graph-ranking.ts:52-207`, `packages/kk-wiki/tests/fixtures/graph-retrieval-eval-runner.ts:173-178` (unchanged I2 evaluator + test-only seeded PPR over 46-page bilingual vault and 30-query `dev`/`heldout` fixture, packed at 6 pages / 16 KiB) |
+| R2 | MET | `packages/kk-wiki/tests/artifacts/wiki-graph-retrieval/wiki-graph-retrieval-comparison.json:1-1200`, `packages/kk-wiki/tests/artifacts/wiki-graph-retrieval/interpretation.md:1-35` (per-query/category recall, citation correctness denominators, leakage, warm p95, index build time, context bytes/pages, sha256 hashes, parameters, regressions) |
+| R3 | MET | `packages/kk-wiki/tests/fixtures/graph-ranking.ts:246-336`, `docs/design/kk-wiki-graph-exploration.md:121-130` (frozen held-out rule applied with `verdict: reject`, zero `src/` or dependency changes, `observableCost: null`) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `packages/kk-wiki/tests/graph-retrieval-eval.test.ts:44-224`, `packages/kk-wiki/tests/artifacts/wiki-graph-retrieval/wiki-graph-retrieval-comparison.json`, `spur task gate 0481 recheck` PASS |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+**Review summary (Task 0481 — Evaluate seeded graph ranking against the bilingual wiki baseline)**
+
+- **Functional traceability:** All three requirements (`R1`–`R3`) and `AC1` are met with unit + E2E tests (`packages/kk-wiki/tests/graph-retrieval-eval.test.ts:44-224`) and real runner comparison artifacts (`packages/kk-wiki/tests/artifacts/wiki-graph-retrieval/wiki-graph-retrieval-comparison.json`, `interpretation.md`).
+- **SECUA & architecture:** Production retrieval (`src/eval.ts`, `src/query.ts`, `src/context.ts`, `src/index.ts`) and `package.json` are untouched; `observableCost` is `null` (zero provider calls); frozen held-out recommendation rule returns honest `reject` (`multi-hop` +0.0pp < +5.0pp, citation correctness `42.9%` < `66.7%`, warm p95 `0.083ms` > `2x 0.039ms`).
+- **Findings:** None (0 P1, 0 P2, 0 P3, 0 P4).
+
+| Req | Status | Evidence |
+| --- | --- | --- |
+| R1 | MET | `packages/kk-wiki/tests/fixtures/graph-retrieval-fixture.ts:1-460`, `packages/kk-wiki/tests/fixtures/graph-ranking.ts:52-207`, `packages/kk-wiki/tests/fixtures/graph-retrieval-eval-runner.ts:173-178` (unchanged I2 evaluator + test-only seeded PPR over 46-page bilingual vault and 30-query `dev`/`heldout` fixture, packed at 6 pages / 16 KiB) |
+| R2 | MET | `packages/kk-wiki/tests/artifacts/wiki-graph-retrieval/wiki-graph-retrieval-comparison.json:1-1200`, `packages/kk-wiki/tests/artifacts/wiki-graph-retrieval/interpretation.md:1-35` (per-query/category recall, citation correctness denominators, leakage, warm p95, index build time, context bytes/pages, sha256 hashes, parameters, regressions) |
+| R3 | MET | `packages/kk-wiki/tests/fixtures/graph-ranking.ts:246-336`, `docs/design/kk-wiki-graph-exploration.md:121-130` (frozen held-out rule applied with `verdict: reject`, zero `src/` or dependency changes, `observableCost: null`) |
+
+| AC | Status | Evidence Type | Evidence |
+| --- | --- | --- | --- |
+| AC1 | MET | test+command | `packages/kk-wiki/tests/graph-retrieval-eval.test.ts:44-224`, `packages/kk-wiki/tests/artifacts/wiki-graph-retrieval/wiki-graph-retrieval-comparison.json`, `spur task gate 0481 recheck` PASS |
+
+Verdict: PASS
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-01T18:45:21.419Z todo → wip (system)
+- 2026-12-01T18:47:36.437Z wip → testing (system)
+- 2026-12-01T18:47:37.804Z testing → done (system)
+
