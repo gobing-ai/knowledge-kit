@@ -1541,20 +1541,21 @@ describe('fanout interior concurrency', () => {
             expect(existsSync(marker)).toBe(false);
 
             // Run 2: the hanging target beside a live sibling, on a budget that only the hanging one
-            // can miss (5x the worst measured spawn). Its sibling must publish — a hanging target must
-            // not become its neighbour's failure.
+            // can miss (under 8x parallel coverage workers, a live bun plugin spawn was measured at
+            // ~3.04-3.08 s on 2026-12-01, so 3000 ms expired on the sibling itself). Its sibling must
+            // publish — a hanging target must not become its neighbour's failure.
             const rivalOut = join(root, 'result-rival.json');
-            const rivalCode = await fanout(rivalOut, '3000', [hangName, fastName]);
+            const rivalCode = await fanout(rivalOut, '8000', [hangName, fastName]);
             expect(rivalCode).toBe(1);
             const rival = JSON.parse(readFileSync(rivalOut, 'utf-8'));
             expect(rival.targets[0]).toMatchObject({ target: hangName, status: 'failed', ok: false });
-            expect(rival.targets[0].error).toContain('3000ms');
+            expect(rival.targets[0].error).toContain('8000ms');
             expect(rival.targets[1]).toMatchObject({ target: fastName, status: 'published', ok: true });
             // Cleanup ran for both the failed and the published target.
             expect(leftovers()).toEqual([]);
         });
         // The load headroom belongs here, not in an assertion: the two runs plus the descendant grace
-        // are ~7 s of work on an idle host, and a busy one only stretches the wall clock — which is
+        // are ~12 s of work on an idle host, and a busy one only stretches the wall clock — which is
         // exactly the quantity this test must not turn into a product claim.
     }, 30_000);
 
