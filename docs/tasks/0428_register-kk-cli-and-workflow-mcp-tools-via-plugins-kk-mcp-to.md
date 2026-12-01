@@ -4,7 +4,7 @@ name: Register kk_* CLI and workflow MCP tools via plugins/kk/mcp-tools.yaml and
 status: done
 template: feature-impl
 created_at: 2026-11-24T05:37:29.878Z
-updated_at: "2026-12-01T01:14:48.676Z"
+updated_at: "2026-12-01T01:15:35.077Z"
 
 feature_id: B8
 ac_altitude: task-local
@@ -255,7 +255,7 @@ Scope: the five-file change (manifest, three workflow opt-ins, one e2e suite, on
 | --- | --- | --- | --- |
 | AC1 — every manifest tool runs its argv to exit 0 and parseable JSON | MET | test | `apps/cli/tests/mcp-tools-manifest.e2e.test.ts:135-158` (8 pass / 0 fail) |
 | AC2 — exposed workflows declare only safe, existing vars | MET | test | `apps/cli/tests/mcp-tools-manifest.e2e.test.ts:189-218` |
-| AC3 — the live Spur MCP surface lists all kk tools cleanly | MET | command | transcript `.spur/memory/evidence/0428-mcp-e2e.json` (recorded at `.spur/run/0428-mcp-e2e.json`); `jq -e '[.surfaces[] | ((.kkTools \| index("kk_store_stats")) != null) and ((.kkTools \| index("kk_kk_collect")) != null) and ((.exposureIssues \| length) == 0) and (.storeStatsCallStatus == 200)] \| all' .spur/memory/evidence/0428-mcp-e2e.json` → `true`; live surface is the 2026-07-28 revision (`Mcp-Protocol-Version` header + `server/discover`), re-probed single-claimant because the gateway withholds a shared `kk` namespace while the worktree and main checkout are both registered |
+| AC3 — the live Spur MCP surface lists all kk tools cleanly | MET | command | transcript `.spur/run/0428-mcp-e2e.json`; `jq -e '[.surfaces[] | ((.kkTools \| index("kk_store_stats")) != null) and ((.kkTools \| index("kk_kk_collect")) != null) and ((.exposureIssues \| length) == 0) and (.storeStatsCallStatus == 200)] \| all' .spur/run/0428-mcp-e2e.json` → `true`; live surface is the 2026-07-28 revision (`Mcp-Protocol-Version` header + `server/discover`), re-probed single-claimant because the gateway withholds a shared `kk` namespace while the worktree and main checkout are both registered |
 
 SECUA: no new attack surface in code; the added surface is declarative and read-only. Architecture: the seam stays in Spur (transport, schemas, exposure), kk owns only the manifest and the opt-in blocks, matching ADR-009/ADR-012's plugin-home rule; the one documentation touch names the seam where `plugins/kk/` files already live.
 
