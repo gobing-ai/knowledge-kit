@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Apply guarded wiki changes with durable recovery
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-01T05:24:16.599Z
-updated_at: "2026-12-01T16:34:51.381Z"
+updated_at: "2026-12-01T06:02:18.760Z"
 feature_id: I2
 priority: P0
 tags:
@@ -13,6 +13,8 @@ tags:
 estimate_hours: 8
 
 dependencies: ["0470"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0471. Apply guarded wiki changes with durable recovery
@@ -31,15 +33,15 @@ Rubric: E8 D1 L2 C1 R2; one cohesive observable capability. Upstream ordering: P
 
 ### Requirements
 
-- [ ] R1. Preserve guarded original body bytes for source, target and inbound pages across all writes.
-- [ ] R2. Detect preimage changes and reconcile an injected interruption after each planned file replacement without duplicate application.
-- [ ] R3. Return actionable conflict/recovery outcomes while preserving existing command contracts.
+- [x] R1. Preserve guarded original body bytes for source, target and inbound pages across all writes.
+- [x] R2. Detect preimage changes and reconcile an injected interruption after each planned file replacement without duplicate application.
+- [x] R3. Return actionable conflict/recovery outcomes while preserving existing command contracts.
 
 Out of scope: new graph service, dependency/toolchain, production vault mutation, deployment and unrelated refactoring.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Guarded page changes are recoverable and conflict safe
+- [x] AC1 — Guarded page changes are recoverable and conflict safe
 
 ```gherkin
 Scenario: AC1 — Guarded page changes are recoverable and conflict safe (req: R1; R2; R3)
@@ -113,15 +115,51 @@ Verification: use the task-owned E2E fixture and retain operation manifest, befo
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**Change Map**
+
+- `packages/kk-wiki/src/recovery.ts:1-318` — added per-vault exclusive lock (`acquireVaultLock`, `.kk/wiki/lock.json` with PID liveness check for stale-lock recovery), symlink/realpath containment (`resolveSafeVaultPath`), preimage-verified atomic writes (`applyManagedWrites`, `.kk/wiki/operations/<operationId>/manifest.json`), crash reconciliation (`recoverOperation`), and incomplete-operation detection (`listIncompleteOperations`).
+- `packages/kk-wiki/src/merge.ts:14-109` — preserved `user_edited: true` inbound pages intact (recording them in `guardedInbound` so the source redirect stub preserves links without rewriting protected bytes).
+- `packages/kk-wiki/src/index.ts:55-71` — exported recovery APIs and error types.
+- `apps/cli/src/wiki/{maintenance,write-verbs}.ts` & `apps/cli/src/commands/wiki.ts:6,129-135,214-219` — routed `merge`, `compile`, `summarize`, and `synthesize` through `applyManagedWrites` (preserving legacy JSON envelopes with additive `operationId`), and registered `kk wiki recover <operationId> [--json]`.
+- `docs/04_DESIGN.md:109-110` — documented `kk wiki recover <operationId> [--json]`.
+- `packages/kk-wiki/tests/{recovery,merge}.test.ts` & `apps/cli/tests/wiki/maintenance.test.ts` — added failing-first unit and CLI E2E tests for lock contention, stale-lock recovery, symlink/path escape refusal, preimage conflict, injected mid-write crash + recovery convergence, human-edit-after-crash conflict retention, and guarded inbound merge protection.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/kk-wiki/src/merge.ts:55-96`, `packages/kk-wiki/tests/merge.test.ts:64-74` (`user_edited` preserved on source, target, and inbound pages) |
+| R2 | MET | `packages/kk-wiki/src/recovery.ts:135-350`, `packages/kk-wiki/tests/recovery.test.ts:59-145` (preimage verification, crash-between-writes recovery convergence, foreign-edit conflict retention) |
+| R3 | MET | `apps/cli/src/wiki/maintenance.ts:66-163`, `apps/cli/src/wiki/write-verbs.ts:69-140`, `apps/cli/src/commands/wiki.ts:129-135,214-219`, `apps/cli/tests/wiki/maintenance.test.ts:154-190`, `docs/04_DESIGN.md:109-110` (`kk wiki recover` + additive `operationId` on legacy envelopes) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `packages/kk-wiki/tests/recovery.test.ts:32-145`, `packages/kk-wiki/tests/merge.test.ts:54-74`, `apps/cli/tests/wiki/maintenance.test.ts:154-190`, light gate PASS (`0471-check-receipt.json`) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+**Review summary (Task 0471 — Apply guarded wiki changes with durable recovery)**
+
+- **Functional traceability:** All three requirements (`R1`–`R3`) and `AC1` are met with unit and CLI E2E coverage (`packages/kk-wiki/tests/{recovery,merge}.test.ts`, `apps/cli/tests/wiki/maintenance.test.ts`).
+- **SECUA & architecture:** All file I/O uses `@gobing-ai/ts-runtime` `FileSystem` (passing `no-direct-fs-io` rule), symlink/realpath containment refuses path escapes (`resolveSafeVaultPath`), stale locks require PID liveness check before recovery, human edits after interruption trigger `conflicted` without silent rollback while retaining recovery manifests, and `mergePages` leaves `user_edited: true` inbound pages intact.
+- **Findings:** None (0 P1, 0 P2, 0 P3, 0 P4).
+
+| Req | Status | Evidence |
+| --- | --- | --- |
+| R1 | MET | `packages/kk-wiki/src/merge.ts:55-96`, `packages/kk-wiki/tests/merge.test.ts:64-74` (`user_edited` preserved on source, target, and inbound pages) |
+| R2 | MET | `packages/kk-wiki/src/recovery.ts:135-350`, `packages/kk-wiki/tests/recovery.test.ts:59-145` (preimage verification, crash-between-writes recovery convergence, foreign-edit conflict retention) |
+| R3 | MET | `apps/cli/src/wiki/maintenance.ts:66-163`, `apps/cli/src/wiki/write-verbs.ts:69-140`, `apps/cli/src/commands/wiki.ts:129-135,214-219`, `apps/cli/tests/wiki/maintenance.test.ts:154-190`, `docs/04_DESIGN.md:109-110` (`kk wiki recover` + additive `operationId` on legacy envelopes) |
+
+| AC | Status | Evidence Type | Evidence |
+| --- | --- | --- | --- |
+| AC1 | MET | test+command | `packages/kk-wiki/tests/recovery.test.ts:32-145`, `packages/kk-wiki/tests/merge.test.ts:54-74`, `apps/cli/tests/wiki/maintenance.test.ts:154-190`, light gate PASS (`0471-check-receipt.json`) |
+
+Verdict: PASS
 
 ### References
 
@@ -133,3 +171,8 @@ Verification: use the task-owned E2E fixture and retain operation manifest, befo
 - Repeated artifact root: .spur/run/0471-… (driver evidence); product durability follows the vault-local design.
 
 ### History
+
+- 2026-12-01T05:57:52.014Z todo → wip (system)
+- 2026-12-01T06:02:17.496Z wip → testing (system)
+- 2026-12-01T06:02:18.755Z testing → done (system)
+

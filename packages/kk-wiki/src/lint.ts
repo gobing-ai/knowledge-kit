@@ -15,7 +15,7 @@ export function lintPages(index: VaultIndex): FindingRecord[] {
     const findings: FindingRecord[] = [...index.findings];
     for (const page of index.pages) {
         for (const link of page.links) {
-            if (resolveLink(index, link) !== undefined) continue;
+            if (resolveLink(index, link, page.path) !== undefined) continue;
             findings.push({
                 code: 'broken-link',
                 path: page.path,

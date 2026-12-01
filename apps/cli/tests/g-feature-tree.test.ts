@@ -65,9 +65,13 @@ const children: Child[] = readdirSync(FEATURES)
 
 const workflows = new Map(
     readdirSync(WORKFLOWS)
-        // Lifecycle verification shares the directory but is outside G's product workflow scope.
+        // Lifecycle verification and I2's wiki digestion workflow share the directory but are outside G's product workflow scope.
         .filter(
-            (file) => file.endsWith('.yaml') && !file.endsWith('-example.yaml') && file !== 'feature-verification.yaml',
+            (file) =>
+                file.endsWith('.yaml') &&
+                !file.endsWith('-example.yaml') &&
+                file !== 'feature-verification.yaml' &&
+                file !== 'kk-wiki-digest.yaml',
         )
         .map((file) => [file.replace(/\.yaml$/, ''), readFileSync(join(WORKFLOWS, file), 'utf8')]),
 );

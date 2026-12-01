@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Keep raw wiki evidence immutable and safely reclaimable
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-01T05:24:16.601Z
-updated_at: "2026-12-01T16:34:52.164Z"
+updated_at: "2026-12-01T06:05:26.104Z"
 feature_id: I2
 priority: P0
 tags:
@@ -13,6 +13,8 @@ tags:
 estimate_hours: 5
 
 dependencies: ["0470", "0471"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0472. Keep raw wiki evidence immutable and safely reclaimable
@@ -30,15 +32,15 @@ Rubric: E5 D1 L2 C1 R2; one cohesive observable capability. Upstream ordering: P
 
 ### Requirements
 
-- [ ] R1. Repeated capture of identical origin/body preserves original snapshot bytes and first ingestion time.
-- [ ] R2. GC retains ID/path/structured references and all pending or recovery-owned snapshots.
-- [ ] R3. Keep dry-run default and refuse deletion when provenance or index integrity cannot establish safety.
+- [x] R1. Repeated capture of identical origin/body preserves original snapshot bytes and first ingestion time.
+- [x] R2. GC retains ID/path/structured references and all pending or recovery-owned snapshots.
+- [x] R3. Keep dry-run default and refuse deletion when provenance or index integrity cannot establish safety.
 
 Out of scope: new graph service, dependency/toolchain, production vault mutation, deployment and unrelated refactoring.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Raw evidence remains immutable and retained until safe reclamation
+- [x] AC1 — Raw evidence remains immutable and retained until safe reclamation
 
 ```gherkin
 Scenario: AC1 — Raw evidence remains immutable and retained until safe reclamation (req: R1; R2; R3)
@@ -105,15 +107,49 @@ Verification: use the task-owned E2E fixture and retain snapshot-hash.json and r
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**Change Map**
+
+- `packages/kk-wiki/src/raw.ts:30-86` — made `writeRawSnapshot` strictly immutable on repeat identity: when the target snapshot file already exists, preserves original bytes and first `ingested_at` timestamp verbatim and returns `existed: true`.
+- `packages/kk-wiki/src/gc.ts:1-125` — extended `planGc` to normalize bare IDs, vault-relative paths, absolute paths, and structured `source_refs`/`sources` objects, retain `pendingSnapshotIds` and recovery-owned snapshots from `listIncompleteOperations`, and set `blockedReason` when the vault index contains malformed/unparseable pages; `applyGc` refuses destructive deletion when `blockedReason` is set.
+- `apps/cli/src/wiki/maintenance.ts:186-198` — passed `vaultRoot` into `planGc` and returned exit 1 with actionable error when `--yes` is invoked on a blocked GC plan while preserving dry-run default.
+- `packages/kk-wiki/tests/{raw,gc}.test.ts` — added failing-first tests covering repeat-capture immutability, multi-form source + pending snapshot retention, and fail-closed GC on malformed pages.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/kk-wiki/src/raw.ts:65-86`, `packages/kk-wiki/tests/raw.test.ts:77-99` (repeat identical capture preserves original bytes and first `ingested_at`) |
+| R2 | MET | `packages/kk-wiki/src/gc.ts:22-119`, `packages/kk-wiki/tests/gc.test.ts:74-100` (ID, vault-relative path, structured source refs, pending and recovery snapshots retained) |
+| R3 | MET | `packages/kk-wiki/src/gc.ts:95-128`, `apps/cli/src/wiki/maintenance.ts:186-198`, `packages/kk-wiki/tests/gc.test.ts:102-112` (dry-run default preserved; malformed index blocks destructive GC closed) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `packages/kk-wiki/tests/raw.test.ts:77-99`, `packages/kk-wiki/tests/gc.test.ts:74-112`, `apps/cli/tests/wiki/maintenance.test.ts:80-103`, light gate PASS (`0472-check-receipt.json`) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+**Review summary (Task 0472 — Keep raw wiki evidence immutable and safely reclaimable)**
+
+- **Functional traceability:** All three requirements (`R1`–`R3`) and `AC1` are met with unit and CLI E2E coverage (`packages/kk-wiki/tests/{raw,gc}.test.ts`, `apps/cli/tests/wiki/maintenance.test.ts`).
+- **SECUA & architecture:** All I/O goes through `@gobing-ai/ts-runtime` `FileSystem`, repeat capture preserves original bytes and first `ingested_at` verbatim, GC normalizes all reference forms + pending/recovery snapshots, and malformed index findings fail destructive GC closed while keeping dry-run default.
+- **Findings:** None (0 P1, 0 P2, 0 P3, 0 P4).
+
+| Req | Status | Evidence |
+| --- | --- | --- |
+| R1 | MET | `packages/kk-wiki/src/raw.ts:65-86`, `packages/kk-wiki/tests/raw.test.ts:77-99` (repeat identical capture preserves original bytes and first `ingested_at`) |
+| R2 | MET | `packages/kk-wiki/src/gc.ts:22-119`, `packages/kk-wiki/tests/gc.test.ts:74-100` (ID, vault-relative path, structured source refs, pending and recovery snapshots retained) |
+| R3 | MET | `packages/kk-wiki/src/gc.ts:95-128`, `apps/cli/src/wiki/maintenance.ts:186-198`, `packages/kk-wiki/tests/gc.test.ts:102-112` (dry-run default preserved; malformed index blocks destructive GC closed) |
+
+| AC | Status | Evidence Type | Evidence |
+| --- | --- | --- | --- |
+| AC1 | MET | test+command | `packages/kk-wiki/tests/raw.test.ts:77-99`, `packages/kk-wiki/tests/gc.test.ts:74-112`, `apps/cli/tests/wiki/maintenance.test.ts:80-103`, light gate PASS (`0472-check-receipt.json`) |
+
+Verdict: PASS
 
 ### References
 
@@ -125,3 +161,8 @@ Verification: use the task-owned E2E fixture and retain snapshot-hash.json and r
 - Repeated artifact root: .spur/run/0472-… (driver evidence); product durability follows the vault-local design.
 
 ### History
+
+- 2026-12-01T06:04:34.411Z todo → wip (system)
+- 2026-12-01T06:05:24.884Z wip → testing (system)
+- 2026-12-01T06:05:26.098Z testing → done (system)
+

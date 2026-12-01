@@ -1,5 +1,5 @@
 import type { VaultIndex } from './graph';
-import { renderPage } from './page';
+import { renderPage, resolveSlug } from './page';
 import { applyWriteToPage } from './write';
 
 /**
@@ -21,6 +21,8 @@ export interface MergeResult {
     rewritten: string[];
     /** Rendered bytes for every page whose inbound link was rewritten (the CLI writes them). */
     rewrittenPages: { path: string; text: string }[];
+    /** Guarded (`user_edited: true`) inbound pages left untouched so the redirect stub preserves links. */
+    guardedInbound?: string[];
 }
 
 /** Union two page bodies and frontmatter sources, then rewrite every inbound link. */
@@ -51,36 +53,40 @@ export function mergePages(index: VaultIndex, from: string, to: string, options:
     );
 
     // Rewrite inbound links on the other pages (the target itself gains the union body already).
+    // Guarded inbound pages (`user_edited: true`) keep their original bytes untouched; the redirect
+    // stub left on the source page preserves link resolution.
     let redirects = 0;
     const rewritten: string[] = [];
     const rewrittenPages: { path: string; text: string }[] = [];
+    const guardedInbound: string[] = [];
     for (const page of index.pages) {
         if (page.slug === source.slug || page.slug === target.slug) continue;
+        let matched = 0;
         const linked = page.body.replace(
             /\[\[([^\]|]+)(\|[^\]]+)?\]\]/g,
             (whole, rawTarget: string, surface?: string) => {
-                const slug = rawTarget
-                    .trim()
-                    .toLowerCase()
-                    .replace(/[^a-z0-9]+/g, '-')
-                    .replace(/^-+|-+$/g, '');
+                const slug = resolveSlug(rawTarget);
                 if (slug !== source.slug) return whole;
-                redirects += 1;
+                matched += 1;
                 return surface === undefined ? `[[${target.slug}]]` : `[[${target.slug}${surface}]]`;
             },
         );
-        if (linked !== page.body) {
-            page.body = linked;
-            rewritten.push(page.path);
-            rewrittenPages.push({
-                path: page.path,
-                text: renderPage({
-                    ...page,
-                    frontmatter: { ...page.frontmatter, updated_at: options.date },
-                    body: linked,
-                }),
-            });
+        if (matched === 0) continue;
+        if (page.frontmatter.user_edited === true) {
+            guardedInbound.push(page.path);
+            continue;
         }
+        redirects += matched;
+        page.body = linked;
+        rewritten.push(page.path);
+        rewrittenPages.push({
+            path: page.path,
+            text: renderPage({
+                ...page,
+                frontmatter: { ...page.frontmatter, updated_at: options.date },
+                body: linked,
+            }),
+        });
     }
 
     const sourceText = renderPage({
@@ -101,5 +107,6 @@ export function mergePages(index: VaultIndex, from: string, to: string, options:
         sourceText,
         rewritten,
         rewrittenPages,
+        ...(guardedInbound.length > 0 ? { guardedInbound } : {}),
     };
 }

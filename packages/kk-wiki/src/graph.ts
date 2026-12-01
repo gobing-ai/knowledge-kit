@@ -1,23 +1,31 @@
-import { relative } from 'node:path';
+import { posix, relative } from 'node:path';
 import { createNodeFileSystem, type FileSystem, walkDir } from '@gobing-ai/ts-runtime';
 import type { FindingCode, FindingRecord } from './findings';
-import { type PageFrontmatter, PageFrontmatterSchema, parseFrontmatter, resolveSlug } from './page';
+import {
+    classifyDocumentKind,
+    type DocumentKind,
+    extractExtensions,
+    type PageFrontmatter,
+    PageFrontmatterSchema,
+    parseFrontmatter,
+    resolveSlug,
+} from './page';
 
 /**
- * Vault index: every page parsed once, its wikilinks resolved, its inbound links counted
- * (task 0356, docs/design/kk-wiki.md §3).
- *
- * The index is rebuilt from disk on every call — there is no cache file, so a stale index cannot
- * report a false clean lint.
+ * Vault index: every page parsed once, wikilinks + Markdown links resolved, outgoing edges and
+ * backlinks built from one canonical resolver, with bounded redirect traversal (ADR-048 / ADR-063).
  */
 
-/** One `[[...]]` occurrence inside a page body. */
+const MAX_REDIRECT_HOPS = 8;
+const EXTERNAL_SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+
+/** One internal link occurrence (`[[...]]` or Markdown `[label](path)`) inside a page body. */
 export interface LinkRef {
-    /** Link target as written (a slug or a page title). */
+    /** Link target as written (a path, alias, slug, or page title, optionally with `#anchor`). */
     target: string;
-    /** Display surface after `|`, when the link carries one. */
+    /** Display surface after `|` or Markdown `[label]`, when present. */
     surface: string | null;
-    /** 1-based line number in the page body. */
+    /** 1-based line number in the page body (or file-relative once indexed). */
     line: number;
 }
 
@@ -25,7 +33,9 @@ export interface LinkRef {
 export interface VaultPageEntry {
     path: string;
     slug: string;
+    kind?: DocumentKind;
     frontmatter: PageFrontmatter;
+    extensions?: Record<string, unknown>;
     body: string;
     /** 1-based line where the body starts in the file (frontmatter offset for file-relative lines). */
     bodyStartLine: number;
@@ -33,11 +43,25 @@ export interface VaultPageEntry {
     inbound: number;
 }
 
-/** A parsed vault: pages keyed by path and by slug, plus the defects found while building it. */
+/** One reserved navigation or log document (`index.md`, `MAP.md`, `log.md`). */
+export interface ReservedDocument {
+    path: string;
+    kind: Exclude<DocumentKind, 'page'>;
+    body: string;
+    bodyStartLine: number;
+    links: LinkRef[];
+}
+
+/** A parsed vault: pages keyed by path/slug/alias, backlinks, reserved docs, and findings. */
 export interface VaultIndex {
     contentDir: string;
     pages: VaultPageEntry[];
+    reserved: ReservedDocument[];
     bySlug: Map<string, VaultPageEntry>;
+    byPath?: Map<string, VaultPageEntry>;
+    byAlias?: Map<string, VaultPageEntry>;
+    /** Target page path → sorted unique source page paths referencing it. */
+    backlinks?: Map<string, string[]>;
     findings: FindingRecord[];
 }
 
@@ -49,10 +73,7 @@ interface ScannedLine {
     inFence: boolean;
 }
 
-/**
- * Split a body into scannable lines: fenced blocks are reported but their content is skipped, and
- * inline code spans are blanked so a `[[example]]` inside backticks is not a link.
- */
+/** Split a body into scannable lines, skipping fenced code blocks and masking inline code spans. */
 export function scanLines(body: string): ScannedLine[] {
     const result: ScannedLine[] = [];
     let inFence = false;
@@ -65,16 +86,27 @@ export function scanLines(body: string): ScannedLine[] {
     return result;
 }
 
-/** Extract every wikilink from a body, ignoring fenced blocks and inline code spans. */
+/** Extract every internal wikilink and Markdown link from a body, skipping code and external URLs. */
 export function extractLinks(body: string): LinkRef[] {
     const links: LinkRef[] = [];
     for (const scanned of scanLines(body)) {
         if (scanned.inFence) continue;
-        const pattern = /\[\[([^\]|]+?)(?:\|([^\]]+))?\]\]/g;
-        for (const match of scanned.text.matchAll(pattern)) {
+        const wikiPattern = /\[\[([^\]|]+?)(?:\|([^\]]+))?\]\]/g;
+        for (const match of scanned.text.matchAll(wikiPattern)) {
             links.push({
                 target: (match[1] ?? '').trim(),
                 surface: match[2] === undefined ? null : match[2].trim(),
+                line: scanned.line,
+            });
+        }
+        // Standard Markdown links `[label](href)` — exclude images `![...]` and external/anchor-only hrefs.
+        const mdPattern = /(?<!!)\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+        for (const match of scanned.text.matchAll(mdPattern)) {
+            const rawHref = (match[2] ?? '').trim();
+            if (rawHref === '' || rawHref.startsWith('#') || EXTERNAL_SCHEME.test(rawHref)) continue;
+            links.push({
+                target: rawHref,
+                surface: (match[1] ?? '').trim() || null,
                 line: scanned.line,
             });
         }
@@ -82,7 +114,6 @@ export function extractLinks(body: string): LinkRef[] {
     return links;
 }
 
-/** Slug for a page: the schema guarantees a title, so the slug is always title-derived. */
 function pageSlug(title: string): string {
     return resolveSlug(title);
 }
@@ -114,38 +145,124 @@ function duplicateSlugFindings(pages: VaultPageEntry[]): FindingRecord[] {
     return findings;
 }
 
+function stripAnchor(target: string): string {
+    const hash = target.indexOf('#');
+    return (hash === -1 ? target : target.slice(0, hash)).trim();
+}
+
+function lookupDirect(index: VaultIndex, rawTarget: string, fromPath?: string): VaultPageEntry | undefined {
+    const cleaned = stripAnchor(rawTarget).replace(/\\/g, '/');
+    if (cleaned === '') return undefined;
+
+    // 1. Canonical vault-relative path (bundle-root `/...` or relative `./`/`../` or `.md` path)
+    const byPath = index.byPath;
+    if (byPath !== undefined) {
+        const candidates: string[] = [];
+        if (cleaned.startsWith('/')) {
+            candidates.push(posix.normalize(cleaned.slice(1)));
+        } else if (
+            fromPath !== undefined &&
+            (cleaned.startsWith('./') || cleaned.startsWith('../') || cleaned.includes('/'))
+        ) {
+            const base = posix.dirname(fromPath.replace(/\\/g, '/'));
+            candidates.push(posix.normalize(base === '.' ? cleaned : posix.join(base, cleaned)));
+            candidates.push(posix.normalize(cleaned));
+        } else {
+            candidates.push(posix.normalize(cleaned));
+        }
+        for (const candidate of candidates) {
+            const direct = byPath.get(candidate) ?? byPath.get(`${candidate}.md`);
+            if (direct !== undefined) return direct;
+        }
+    }
+
+    // 2. Declared aliases[]
+    const aliasHit = index.byAlias?.get(cleaned.toLowerCase()) ?? index.byAlias?.get(resolveSlug(cleaned));
+    if (aliasHit !== undefined) return aliasHit;
+
+    // 3. Legacy title/slug match
+    return index.bySlug.get(resolveSlug(cleaned));
+}
+
+function followRedirects(
+    index: VaultIndex,
+    start: VaultPageEntry,
+): { entry: VaultPageEntry | undefined; cycle: boolean } {
+    const visited = new Set<string>([start.path]);
+    let current = start;
+    for (let hops = 0; hops < MAX_REDIRECT_HOPS; hops += 1) {
+        const redirectTo = current.frontmatter.redirect_to;
+        if (redirectTo === undefined) return { entry: current, cycle: false };
+        const next = lookupDirect(index, redirectTo, current.path);
+        if (next === undefined) return { entry: current, cycle: false };
+        if (visited.has(next.path)) return { entry: undefined, cycle: true };
+        visited.add(next.path);
+        current = next;
+    }
+    return { entry: undefined, cycle: true };
+}
+
+/** Resolve one link target (path → alias → slug, then bounded redirect traversal). */
+export function resolveLink(index: VaultIndex, link: LinkRef, fromPath?: string): VaultPageEntry | undefined {
+    const hit = lookupDirect(index, link.target, fromPath);
+    if (hit === undefined) return undefined;
+    const resolved = followRedirects(index, hit);
+    return resolved.entry;
+}
+
 /** Build the vault index from `contentDir`, tolerating unparsable pages as findings. */
 export async function buildVaultIndex(
     contentDir: string,
     fileSystem: FileSystem = createNodeFileSystem(),
 ): Promise<VaultIndex> {
     const pages: VaultPageEntry[] = [];
+    const reserved: ReservedDocument[] = [];
     const findings: FindingRecord[] = [];
     for (const file of await listMarkdown(contentDir, fileSystem)) {
-        const path = relative(contentDir, file);
+        const path = relative(contentDir, file).replace(/\\/g, '/');
+        const kind = classifyDocumentKind(path);
         const text = await fileSystem.readFile(file);
         const parsed = parseFrontmatter(text);
+
+        if (kind !== 'page' && parsed.errors.includes('missing-frontmatter')) {
+            reserved.push({
+                path,
+                kind,
+                body: parsed.body,
+                bodyStartLine: parsed.bodyStartLine,
+                links: extractLinks(parsed.body).map((link) => ({
+                    ...link,
+                    line: link.line + parsed.bodyStartLine - 1,
+                })),
+            });
+            continue;
+        }
+
         const validated = PageFrontmatterSchema.safeParse(parsed.data);
-        if (!validated.success) {
+        if (parsed.errors.length > 0 || !validated.success) {
             const code: FindingCode = parsed.errors.includes('missing-frontmatter')
                 ? 'missing-frontmatter'
                 : 'invalid-frontmatter';
+            const schemaMessage = validated.success
+                ? ''
+                : validated.error.issues
+                      .map((issue) => `${issue.path.join('.') || 'frontmatter'}: ${issue.message}`)
+                      .join('; ');
             findings.push({
                 code,
                 path,
                 line: 1,
-                message:
-                    parsed.errors[0] ??
-                    validated.error.issues
-                        .map((issue) => `${issue.path.join('.') || 'frontmatter'}: ${issue.message}`)
-                        .join('; '),
+                message: parsed.errors[0] ?? schemaMessage,
             });
             continue;
         }
+        const extensions = extractExtensions(parsed.data);
         const page: VaultPageEntry = {
             path,
             slug: pageSlug(validated.data.title),
+            kind,
             frontmatter: validated.data,
+            ...(extensions !== undefined ? { extensions } : {}),
             body: parsed.body,
             bodyStartLine: parsed.bodyStartLine,
             links: extractLinks(parsed.body).map((link) => ({
@@ -156,19 +273,67 @@ export async function buildVaultIndex(
         };
         pages.push(page);
     }
+
     const bySlug = new Map<string, VaultPageEntry>();
-    for (const page of pages) bySlug.set(page.slug, page);
+    const byPath = new Map<string, VaultPageEntry>();
+    const byAlias = new Map<string, VaultPageEntry>();
+    const backlinks = new Map<string, string[]>();
+
     for (const page of pages) {
-        for (const link of page.links) {
-            const target = bySlug.get(resolveSlug(link.target));
-            if (target !== undefined && target !== page) target.inbound += 1;
+        bySlug.set(page.slug, page);
+        byPath.set(page.path, page);
+        const aliases = page.extensions?.aliases;
+        if (Array.isArray(aliases)) {
+            for (const alias of aliases) {
+                if (typeof alias !== 'string' || alias.trim() === '') continue;
+                byAlias.set(alias.trim().toLowerCase(), page);
+                const aliasSlug = resolveSlug(alias);
+                if (aliasSlug !== '') byAlias.set(aliasSlug, page);
+            }
         }
     }
-    findings.push(...duplicateSlugFindings(pages));
-    return { contentDir, pages, bySlug, findings };
-}
 
-/** Resolve one link target against the index (slug-first, then raw title). */
-export function resolveLink(index: VaultIndex, link: LinkRef): VaultPageEntry | undefined {
-    return index.bySlug.get(resolveSlug(link.target));
+    const index: VaultIndex = { contentDir, pages, reserved, bySlug, byPath, byAlias, backlinks, findings };
+
+    // Detect redirect cycles
+    for (const page of pages) {
+        if (page.frontmatter.redirect_to === undefined) continue;
+        const { cycle } = followRedirects(index, page);
+        if (cycle) {
+            findings.push({
+                code: 'redirect-cycle',
+                path: page.path,
+                line: 1,
+                message: `redirect_to '${page.frontmatter.redirect_to}' forms a cycle or exceeds max hops`,
+            });
+        }
+    }
+
+    // Build outgoing edges, inbound counts, and backlinks from the single resolver
+    for (const page of pages) {
+        for (const link of page.links) {
+            const target = resolveLink(index, link, page.path);
+            if (target !== undefined && target !== page) {
+                target.inbound += 1;
+                const list = backlinks.get(target.path) ?? [];
+                if (!list.includes(page.path)) list.push(page.path);
+                backlinks.set(target.path, list);
+            }
+        }
+    }
+    for (const doc of reserved) {
+        for (const link of doc.links) {
+            const target = resolveLink(index, link, doc.path);
+            if (target !== undefined) {
+                target.inbound += 1;
+                const list = backlinks.get(target.path) ?? [];
+                if (!list.includes(doc.path)) list.push(doc.path);
+                backlinks.set(target.path, list);
+            }
+        }
+    }
+    for (const list of backlinks.values()) list.sort();
+
+    findings.push(...duplicateSlugFindings(pages));
+    return index;
 }

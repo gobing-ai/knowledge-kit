@@ -110,4 +110,125 @@ describe('kk wiki gc (CLI)', () => {
         writeFileSync(join(dir, 'kk.config.json'), '{ bad');
         expect((await runGc({ cwd: dir, env: {} })).code).toBe(1);
     });
+
+    it('preserves nested extension metadata through summarize and passes compile then lint with log.md', async () => {
+        const extended = `---
+title: Alpha
+type: concept
+tags:
+  - retrieval
+sources:
+  - raw/url/s1
+updated_at: 2026-11-10
+okf_version: "0.2"
+provenance:
+  generator: wiki-authoring
+  claims:
+    - id: c1
+      locator: "sec-1"
+---
+
+# Alpha
+
+Original body.
+`;
+        const malformed = '---\ntitle: Broken\ntype: concept\nupdated_at: 2026-11-10\nbad: [1, 2\n---\nkeep bytes\n';
+        const dir = vault({
+            'content/concepts/alpha.md': extended,
+            'content/log.md': '# Operation Log\n\n- 2026-11-30 init\n',
+        });
+        const summaryPath = join(dir, 'summary.txt');
+        writeFileSync(summaryPath, 'Refined summary.');
+        const sumResult = await run(['wiki', 'summarize', 'concepts/alpha.md', '--from', summaryPath, '--json'], dir);
+        expect(sumResult.code).toBe(0);
+        const rewritten = readFileSync(join(dir, 'content/concepts/alpha.md'), 'utf8');
+        expect(rewritten).toContain('okf_version: "0.2"');
+        expect(rewritten).toContain('generator: wiki-authoring');
+        expect(rewritten).toContain('locator: sec-1');
+
+        const compileResult = await run(['wiki', 'compile', '--json'], dir);
+        expect(compileResult.code).toBe(0);
+        const lintResult = await run(['wiki', 'lint', '--json'], dir);
+        expect(lintResult.code).toBe(0);
+
+        // Malformed frontmatter reports diagnostic without rewriting original bytes
+        writeFileSync(join(dir, 'content/broken.md'), malformed);
+        const badLint = await run(['wiki', 'lint', '--json'], dir);
+        expect(badLint.code).toBe(1);
+        expect(readFileSync(join(dir, 'content/broken.md'), 'utf8')).toBe(malformed);
+    });
+
+    it('recovers an interrupted operation via kk wiki recover without overwriting human edits', async () => {
+        const { applyManagedWrites, sha256Hex } = await import('@gobing-ai/kk-wiki');
+        const dir = vault({
+            'content/a.md': page('Alpha', 'a0'),
+            'content/b.md': page('Beta', 'b0'),
+        });
+        const a0 = readFileSync(join(dir, 'content/a.md'), 'utf8');
+        const b0 = readFileSync(join(dir, 'content/b.md'), 'utf8');
+        await expect(
+            applyManagedWrites({
+                vaultRoot: dir,
+                contentDir: join(dir, 'content'),
+                kind: 'merge',
+                operationId: 'op-cli-rec',
+                writes: [
+                    { path: 'a.md', content: page('Alpha', 'a1'), preimageSha256: sha256Hex(a0) },
+                    { path: 'b.md', content: page('Beta', 'b1'), preimageSha256: sha256Hex(b0) },
+                ],
+                onAfterFileWrite: (idx) => {
+                    if (idx === 0) throw new Error('crash');
+                },
+            }),
+        ).rejects.toThrow('crash');
+
+        const rec = await run(['wiki', 'recover', 'op-cli-rec', '--json'], dir);
+        expect(rec.code).toBe(0);
+        const payload = JSON.parse(rec.out) as { status: string; applied: string[]; skippedAlreadyApplied: string[] };
+        expect(payload.status).toBe('completed');
+        expect(payload.skippedAlreadyApplied).toEqual(['a.md']);
+        expect(payload.applied).toEqual(['b.md']);
+        expect(readFileSync(join(dir, 'content/b.md'), 'utf8')).toContain('b1');
+
+        const missing = await run(['wiki', 'recover', 'op-does-not-exist', '--json'], dir);
+        expect(missing.code).toBe(1);
+
+        const b1 = readFileSync(join(dir, 'content/b.md'), 'utf8');
+        await expect(
+            applyManagedWrites({
+                vaultRoot: dir,
+                contentDir: join(dir, 'content'),
+                kind: 'merge',
+                operationId: 'op-cli-conflict',
+                writes: [
+                    { path: 'a.md', content: page('Alpha', 'a2'), preimageSha256: sha256Hex(page('Alpha', 'a1')) },
+                    { path: 'b.md', content: page('Beta', 'b2'), preimageSha256: sha256Hex(b1) },
+                ],
+                onAfterFileWrite: (idx) => {
+                    if (idx === 0) throw new Error('crash-2');
+                },
+            }),
+        ).rejects.toThrow('crash-2');
+        writeFileSync(join(dir, 'content/b.md'), page('Beta', 'human-edit'));
+        const conflicted = await run(['wiki', 'recover', 'op-cli-conflict', '--json'], dir);
+        expect(conflicted.code).toBe(1);
+        expect(JSON.parse(conflicted.out)).toMatchObject({ ok: false, status: 'conflicted' });
+
+        const { printMaintenanceOutcome, runRecover } = await import('../../src/wiki/maintenance');
+        expect((await runRecover({ cwd: dir, env: {}, operationId: '' })).code).toBe(2);
+        writeFileSync(join(dir, 'content/broken.md'), '---\ntitle: [bad\n---\nx\n');
+        const blockedGc = await runGc({ cwd: dir, env: {}, yes: true });
+        expect(blockedGc.code).toBe(1);
+        printMaintenanceOutcome(blockedGc, false);
+        printMaintenanceOutcome({ ok: true, code: 0, payload: { written: ['index.md'] } }, false);
+        printMaintenanceOutcome({ ok: true, code: 0, payload: { written: [] } }, false);
+        printMaintenanceOutcome(
+            { ok: true, code: 0, payload: { path: 'b.md', redirects: 1, rewritten: ['c.md'] } },
+            false,
+        );
+        printMaintenanceOutcome(
+            { ok: true, code: 0, payload: { plan: { delete: ['a'], keep: [], skippedMirrors: ['m'] }, deleted: [] } },
+            false,
+        );
+    });
 });

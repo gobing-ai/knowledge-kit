@@ -1,9 +1,12 @@
 import { type Command, CommanderError } from 'commander';
 import { consoleOutput, toJson } from '../output';
 import { runIngest } from '../wiki/ingest';
+import { printInputOutcome, runCapture, runInputShow, runInputsList } from '../wiki/inputs';
 import { printLinkOutcome, runLink } from '../wiki/link';
 import { printLintOutcome, runLint } from '../wiki/lint';
-import { printMaintenanceOutcome, runCompile, runGc, runMerge } from '../wiki/maintenance';
+import { printMaintenanceOutcome, runCompile, runGc, runMerge, runRecover } from '../wiki/maintenance';
+import { printOkfOutcome, runExportOkf, runImportOkf } from '../wiki/okf';
+import { printProposalOutcome, runProposalApply, runProposalValidate } from '../wiki/proposal';
 import { printRetrievalOutcome, runContext, runPublish, runQuery, runSync } from '../wiki/retrieval';
 import { printWriteOutcome, runSummarize, runSynthesize } from '../wiki/write-verbs';
 
@@ -126,6 +129,66 @@ async function contextAction(topic: string, options: { depth?: string; json?: bo
     if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.context', 'kk.wiki.context failed');
 }
 
+/** `kk wiki recover <operationId>`. */
+async function recoverAction(operationId: string, options: { json?: boolean }): Promise<void> {
+    const outcome = await runRecover({ operationId, json: options.json === true });
+    printMaintenanceOutcome(outcome, options.json === true);
+    if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.recover', 'kk.wiki.recover failed');
+}
+
+/** `kk wiki import-okf <bundle> [--apply]`. */
+async function importOkfAction(bundle: string, options: { apply?: boolean; json?: boolean }): Promise<void> {
+    const outcome = await runImportOkf({ bundle, apply: options.apply === true, json: options.json === true });
+    printOkfOutcome(outcome, options.json === true);
+    if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.import-okf', 'kk.wiki.import-okf failed');
+}
+
+/** `kk wiki export-okf --target <dir>`. */
+async function exportOkfAction(options: { target: string; json?: boolean }): Promise<void> {
+    const outcome = await runExportOkf({ target: options.target, json: options.json === true });
+    printOkfOutcome(outcome, options.json === true);
+    if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.export-okf', 'kk.wiki.export-okf failed');
+}
+
+/** `kk wiki capture <source|-> --type <url|text>`. */
+async function captureAction(source: string, options: { type: string; json?: boolean }): Promise<void> {
+    const outcome = await runCapture({ source, type: options.type, json: options.json === true });
+    printInputOutcome(outcome, options.json === true);
+    if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.capture', 'kk.wiki.capture failed');
+}
+
+/** `kk wiki inputs`. */
+async function inputsAction(options: { json?: boolean }): Promise<void> {
+    const outcome = await runInputsList({ json: options.json === true });
+    printInputOutcome(outcome, options.json === true);
+    if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.inputs', 'kk.wiki.inputs failed');
+}
+
+/** `kk wiki input <id>`. */
+async function inputShowAction(id: string, options: { json?: boolean }): Promise<void> {
+    const outcome = await runInputShow({ inputId: id, json: options.json === true });
+    printInputOutcome(outcome, options.json === true);
+    if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.input', 'kk.wiki.input failed');
+}
+
+/** `kk wiki proposal validate <file>`. */
+async function proposalValidateAction(file: string, options: { json?: boolean }): Promise<void> {
+    const outcome = await runProposalValidate({ file, json: options.json === true });
+    printProposalOutcome(outcome, options.json === true);
+    if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.proposal', 'kk.wiki.proposal validate failed');
+}
+
+/** `kk wiki proposal apply <id> [--reject]`. */
+async function proposalApplyAction(id: string, options: { reject?: boolean; json?: boolean }): Promise<void> {
+    const outcome = await runProposalApply({
+        proposalId: id,
+        reject: options.reject === true,
+        json: options.json === true,
+    });
+    printProposalOutcome(outcome, options.json === true);
+    if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.proposal', 'kk.wiki.proposal apply failed');
+}
+
 /** Register the `wiki` noun. One subcommand module per verb (docs/design/kk-wiki.md §1). */
 export function registerWikiCommand(parent: Command): void {
     const wiki = parent.command('wiki').description('Deterministic Markdown vault mechanics (ADR-048)');
@@ -208,4 +271,54 @@ export function registerWikiCommand(parent: Command): void {
         .description('Audit the vault for broken links, orphan pages and frontmatter defects')
         .option('--json', 'Print one JSON document')
         .action(lintAction);
+
+    wiki.command('recover')
+        .description('Reconcile an interrupted wiki write operation from its durable recovery manifest')
+        .argument('<operationId>', 'Operation identifier under .kk/wiki/operations/<operationId>')
+        .option('--json', 'Print one JSON document')
+        .action(recoverAction);
+
+    wiki.command('import-okf')
+        .description('Validate and stage (or apply) an external OKF bundle with compatibility diagnostics')
+        .argument('<bundle>', 'Path to the external OKF directory')
+        .option('--apply', 'Apply staged changes through the guarded recovery seam')
+        .option('--json', 'Print one JSON document')
+        .action(importOkfAction);
+
+    wiki.command('export-okf')
+        .description('Non-destructively export the vault into an OKF-compatible Markdown directory')
+        .requiredOption('--target <dir>', 'Destination directory (must sit outside vault content/)')
+        .option('--json', 'Print one JSON document')
+        .action(exportOkfAction);
+
+    wiki.command('capture')
+        .description('Durably capture a URL or text input into .kk/wiki/inputs and append received to the journal')
+        .argument('<source>', 'URL, text, or - for stdin')
+        .requiredOption('--type <type>', 'Input type: url | text')
+        .option('--json', 'Print one JSON document')
+        .action(captureAction);
+
+    wiki.command('inputs')
+        .description('List reduced wiki input history, attempts, and affected page revisions')
+        .option('--json', 'Print one JSON document')
+        .action(inputsAction);
+
+    wiki.command('input')
+        .description('Inspect one wiki input record and its attempt history')
+        .argument('<id>', 'Input identifier (in_...)')
+        .option('--json', 'Print one JSON document')
+        .action(inputShowAction);
+
+    wiki.command('proposal-validate')
+        .description('Validate proposal paths, provenance, and preimages without mutating content')
+        .argument('<file>', 'Path to proposal JSON file')
+        .option('--json', 'Print one JSON document')
+        .action(proposalValidateAction);
+
+    wiki.command('proposal-apply')
+        .description('Apply an accepted proposal through guarded recovery, or record rejection with --reject')
+        .argument('<id>', 'Validated proposal identifier')
+        .option('--reject', 'Record rejection without mutating canonical pages')
+        .option('--json', 'Print one JSON document')
+        .action(proposalApplyAction);
 }

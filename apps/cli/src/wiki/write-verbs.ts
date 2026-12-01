@@ -1,6 +1,14 @@
 import { isAbsolute, join } from 'node:path';
-import { buildVaultIndex, type PageType, summarizePage, synthesizePage, type VaultIndex } from '@gobing-ai/kk-wiki';
-import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
+import {
+    applyManagedWrites,
+    buildVaultIndex,
+    type PageType,
+    sha256Hex,
+    summarizePage,
+    synthesizePage,
+    type VaultIndex,
+} from '@gobing-ai/kk-wiki';
+import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import { consoleOutput, toJson } from '../output';
 import { resolveVaultConfig, WikiConfigError } from './config';
 
@@ -47,15 +55,20 @@ async function readMaterial(options: WikiWriteOptions): Promise<string> {
 
 async function resolveContext(
     options: WikiWriteOptions,
-): Promise<{ index: VaultIndex; contentDir: string } | { error: string }> {
+): Promise<{ index: VaultIndex; vaultRoot: string; contentDir: string } | { error: string }> {
     try {
         const config = await resolveVaultConfig({ cwd: options.cwd, env: options.env });
         const index = await buildVaultIndex(config.content);
-        return { index, contentDir: config.content };
+        return { index, vaultRoot: config.root, contentDir: config.content };
     } catch (error) {
         if (error instanceof WikiConfigError) return { error: error.message };
         throw error;
     }
+}
+
+async function preimageHash(fs: FileSystem, contentDir: string, relPath: string): Promise<string | null> {
+    const full = join(contentDir, relPath);
+    return (await fs.exists(full)) ? sha256Hex(await fs.readFile(full)) : null;
 }
 
 /** `kk wiki summarize <file|dir> --from <stdin|path> [--json]`. */
@@ -69,8 +82,33 @@ export async function runSummarize(options: WikiWriteOptions): Promise<WikiWrite
     const material = await readMaterial(options);
     const date = options.date ?? new Date().toISOString().slice(0, 10);
     const result = summarizePage(context.index, target, material, { date });
-    await createNodeFileSystem().writeFile(join(context.contentDir, result.path), result.text);
-    return { ok: true, code: 0, payload: { ok: true, path: result.path, guard: result.guard, links: result.links } };
+    const fs = createNodeFileSystem();
+    const applied = await applyManagedWrites({
+        vaultRoot: context.vaultRoot,
+        contentDir: context.contentDir,
+        kind: 'summarize',
+        writes: [
+            {
+                path: result.path,
+                content: result.text,
+                preimageSha256: await preimageHash(fs, context.contentDir, result.path),
+            },
+        ],
+    });
+    if (applied.status === 'conflicted') {
+        return { ok: false, code: 1, payload: { error: `summarize conflicted on ${result.path}` } };
+    }
+    return {
+        ok: true,
+        code: 0,
+        payload: {
+            ok: true,
+            operationId: applied.operationId,
+            path: result.path,
+            guard: result.guard,
+            links: result.links,
+        },
+    };
 }
 
 /** `kk wiki synthesize <topic|file> --from <stdin|path> [--type <pageType>] [--json]`. */
@@ -81,11 +119,33 @@ export async function runSynthesize(options: WikiWriteOptions): Promise<WikiWrit
     const date = options.date ?? new Date().toISOString().slice(0, 10);
     const type = options.type as PageType | undefined;
     const result = synthesizePage(context.index, { target: options.target, material, type, date });
-    await createNodeFileSystem().writeFile(join(context.contentDir, result.path), result.text);
+    const fs = createNodeFileSystem();
+    const applied = await applyManagedWrites({
+        vaultRoot: context.vaultRoot,
+        contentDir: context.contentDir,
+        kind: 'synthesize',
+        writes: [
+            {
+                path: result.path,
+                content: result.text,
+                preimageSha256: await preimageHash(fs, context.contentDir, result.path),
+            },
+        ],
+    });
+    if (applied.status === 'conflicted') {
+        return { ok: false, code: 1, payload: { error: `synthesize conflicted on ${result.path}` } };
+    }
     return {
         ok: true,
         code: 0,
-        payload: { ok: true, path: result.path, slug: result.slug, guard: result.guard, created: result.created },
+        payload: {
+            ok: true,
+            operationId: applied.operationId,
+            path: result.path,
+            slug: result.slug,
+            guard: result.guard,
+            created: result.created,
+        },
     };
 }
 

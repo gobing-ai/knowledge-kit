@@ -1,0 +1,238 @@
+import {
+    buildVaultIndex,
+    rankPages,
+    readWikiEvents,
+    reduceWikiInputs,
+    resolveLink,
+    resolveSafeVaultPath,
+    sha256Hex,
+    VaultPathEscapeError,
+} from '@gobing-ai/kk-wiki';
+import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
+
+/**
+ * Native Spur Board wiki reader adapter (feature I2 / task 0477 / ADR-063).
+ *
+ * Exposes read-only endpoints constrained to server-configured vault IDs with strict symlink/
+ * realpath containment and inert HTML escaping. Never accepts arbitrary filesystem paths.
+ */
+
+/** Server-configured vault entry selectable by ID from the Board UI. */
+export interface WikiBoardVaultConfig {
+    id: string;
+    name: string;
+    root: string;
+    contentDir: string;
+}
+
+/** Heading outline item for page navigation. */
+export interface WikiOutlineItem {
+    level: number;
+    text: string;
+    id: string;
+}
+
+/** Advisory trust/freshness projection (never claims human verification when absent). */
+export interface WikiTrustProjection {
+    verified: boolean;
+    advisory: string;
+    updatedAt: string;
+    staleSource: boolean;
+}
+
+const UNSAFE_SCHEME = /^\s*(javascript|vbscript|data)\s*:/i;
+
+function escapeHtml(text: string): string {
+    return text
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function sanitizeHref(href: string): string {
+    const trimmed = href.trim();
+    if (UNSAFE_SCHEME.test(trimmed)) return '#blocked-unsafe-url';
+    return escapeHtml(trimmed);
+}
+
+/** Render Markdown to inert HTML: escapes raw HTML and neutralizes executable URL schemes. */
+export function renderSafeInertHtml(markdown: string): string {
+    const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+    const out: string[] = [];
+    let inFence = false;
+
+    for (const raw of lines) {
+        if (/^\s*```/.test(raw)) {
+            out.push(inFence ? '</code></pre>' : '<pre><code>');
+            inFence = !inFence;
+            continue;
+        }
+        if (inFence) {
+            out.push(`${escapeHtml(raw)}\n`);
+            continue;
+        }
+        const heading = /^(#{1,6})\s+(.+)$/.exec(raw);
+        if (heading !== null) {
+            const level = heading[1]?.length ?? 1;
+            out.push(`<h${level}>${escapeHtml(heading[2] ?? '')}</h${level}>`);
+            continue;
+        }
+        if (raw.trim() === '') continue;
+        const inline = escapeHtml(raw).replace(
+            /\[([^\]]+)\]\(([^)]+)\)/g,
+            (_m, label: string, href: string) =>
+                `<a href="${sanitizeHref(href)}" rel="noopener noreferrer">${label}</a>`,
+        );
+        out.push(`<p>${inline}</p>`);
+    }
+    if (inFence) out.push('</code></pre>');
+    return out.join('\n');
+}
+
+/** Extract heading outline entries from a Markdown body. */
+export function extractOutline(markdown: string): WikiOutlineItem[] {
+    const items: WikiOutlineItem[] = [];
+    let inFence = false;
+    for (const line of markdown.split('\n')) {
+        if (/^\s*```/.test(line)) {
+            inFence = !inFence;
+            continue;
+        }
+        if (inFence) continue;
+        const match = /^(#{1,6})\s+(.+?)\s*$/.exec(line);
+        if (match === null) continue;
+        const text = match[2] ?? '';
+        items.push({
+            level: match[1]?.length ?? 1,
+            text,
+            id: text
+                .toLowerCase()
+                .replace(/[^\p{L}\p{N}]+/gu, '-')
+                .replace(/^-+|-+$/g, ''),
+        });
+    }
+    return items;
+}
+
+function jsonRes(body: unknown, status = 200): Response {
+    return new Response(JSON.stringify(body), {
+        status,
+        headers: { 'content-type': 'application/json; charset=utf-8' },
+    });
+}
+
+/** Create the read-only HTTP handler for `/api/wiki/...` Board reader routes. */
+export function createWikiBoardReader(options: { vaults: readonly WikiBoardVaultConfig[]; fileSystem?: FileSystem }): {
+    handleRequest(req: Request): Promise<Response | null>;
+} {
+    const fs = options.fileSystem ?? createNodeFileSystem();
+    const vaultMap = new Map(options.vaults.map((v) => [v.id, v]));
+
+    return {
+        async handleRequest(req: Request): Promise<Response | null> {
+            const url = new URL(req.url);
+            const path = url.pathname;
+            if (!path.startsWith('/api/wiki/')) return null;
+            if (req.method !== 'GET') return jsonRes({ code: 'wiki.method', message: 'Method not allowed' }, 405);
+
+            if (path === '/api/wiki/vaults') {
+                return jsonRes({
+                    vaults: options.vaults.map((v) => ({ id: v.id, name: v.name })),
+                });
+            }
+
+            const pagesMatch = /^\/api\/wiki\/vaults\/([^/]+)\/pages$/.exec(path);
+            if (pagesMatch !== null) {
+                const vault = vaultMap.get(decodeURIComponent(pagesMatch[1] ?? ''));
+                if (vault === undefined) return jsonRes({ code: 'wiki.vault.unknown', message: 'Unknown vault' }, 404);
+                const index = await buildVaultIndex(vault.contentDir, fs);
+                const q = (url.searchParams.get('q') ?? '').trim();
+                const limit = Math.min(Math.max(Number(url.searchParams.get('limit') ?? '50') || 50, 1), 200);
+                const offset = Math.max(Number(url.searchParams.get('cursor') ?? '0') || 0, 0);
+
+                const allItems =
+                    q !== ''
+                        ? rankPages(index, q, { limit: offset + limit + 1 }).map((hit) => ({
+                              path: hit.path,
+                              slug: index.byPath?.get(hit.path)?.slug ?? hit.path,
+                              title: hit.title,
+                              score: hit.score,
+                          }))
+                        : index.pages.map((p) => ({
+                              path: p.path,
+                              slug: p.slug,
+                              title: p.frontmatter.title,
+                              type: p.frontmatter.type,
+                              updatedAt: p.frontmatter.updated_at,
+                          }));
+                const slice = allItems.slice(offset, offset + limit);
+                const nextCursor = offset + limit < allItems.length ? String(offset + limit) : null;
+                return jsonRes({ vaultId: vault.id, total: allItems.length, items: slice, nextCursor });
+            }
+
+            const pageDetailMatch = /^\/api\/wiki\/vaults\/([^/]+)\/page$/.exec(path);
+            if (pageDetailMatch !== null) {
+                const vault = vaultMap.get(decodeURIComponent(pageDetailMatch[1] ?? ''));
+                if (vault === undefined) return jsonRes({ code: 'wiki.vault.unknown', message: 'Unknown vault' }, 404);
+                const relPath = (url.searchParams.get('path') ?? '').trim();
+                let safeFull: string;
+                try {
+                    safeFull = resolveSafeVaultPath(vault.contentDir, relPath, fs);
+                } catch (error) {
+                    if (error instanceof VaultPathEscapeError) {
+                        return jsonRes({ code: 'wiki.path.forbidden', message: error.message }, 403);
+                    }
+                    return jsonRes({ code: 'wiki.path.invalid', message: 'Invalid page path' }, 400);
+                }
+                if (!(await fs.exists(safeFull))) {
+                    return jsonRes({ code: 'wiki.page.not_found', message: `Page '${relPath}' not found` }, 404);
+                }
+
+                const index = await buildVaultIndex(vault.contentDir, fs);
+                const page = index.pages.find((p) => p.path === relPath);
+                if (page === undefined) {
+                    return jsonRes({ code: 'wiki.page.invalid', message: `Page '${relPath}' failed validation` }, 422);
+                }
+                const rawBytes = await fs.readFile(safeFull);
+                const outgoingLinks = page.links.map((link) => {
+                    const target = resolveLink(index, link, page.path);
+                    return { target: link.target, surface: link.surface, resolvedPath: target?.path ?? null };
+                });
+                const verifiedMeta = page.extensions?.verified;
+                const trust: WikiTrustProjection = {
+                    verified: verifiedMeta !== undefined,
+                    advisory: verifiedMeta !== undefined ? 'verified-recorded' : 'unverified',
+                    updatedAt: page.frontmatter.updated_at,
+                    staleSource: false,
+                };
+                return jsonRes({
+                    vaultId: vault.id,
+                    path: page.path,
+                    slug: page.slug,
+                    title: page.frontmatter.title,
+                    type: page.frontmatter.type,
+                    tags: page.frontmatter.tags,
+                    sources: page.frontmatter.sources,
+                    safeHtml: renderSafeInertHtml(page.body),
+                    outline: extractOutline(page.body),
+                    outgoingLinks,
+                    backlinks: index.backlinks?.get(page.path) ?? [],
+                    trust,
+                    revisionSha256: sha256Hex(rawBytes),
+                });
+            }
+
+            const inputsMatch = /^\/api\/wiki\/vaults\/([^/]+)\/inputs$/.exec(path);
+            if (inputsMatch !== null) {
+                const vault = vaultMap.get(decodeURIComponent(inputsMatch[1] ?? ''));
+                if (vault === undefined) return jsonRes({ code: 'wiki.vault.unknown', message: 'Unknown vault' }, 404);
+                const { events, warnings } = await readWikiEvents(vault.root, fs);
+                return jsonRes({ vaultId: vault.id, inputs: [...reduceWikiInputs(events).values()], warnings });
+            }
+
+            return jsonRes({ code: 'wiki.route.unknown', message: 'Unknown wiki Board route' }, 404);
+        },
+    };
+}

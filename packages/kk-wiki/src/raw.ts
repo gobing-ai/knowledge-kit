@@ -35,6 +35,8 @@ export interface RawSnapshot {
     title: string;
     sourceUri: string;
     ingestedAt: string;
+    /** True when an identical immutable snapshot already existed on disk and was preserved untouched. */
+    existed?: boolean;
 }
 
 /** Content-addressed id: the same source text and origin always yield the same snapshot. */
@@ -60,16 +62,31 @@ export function renderRawSnapshot(snapshot: RawSnapshot, body: string): string {
     return `${lines.join('\n')}\n${body.replace(/\s+$/, '')}\n`;
 }
 
-/** Write one layer-1 snapshot. Idempotent: re-ingesting the same origin + body rewrites identical bytes. */
+/** Write one layer-1 snapshot. Immutable: re-ingesting the same origin + body preserves original bytes and first capture time. */
 export async function writeRawSnapshot(
     input: WriteRawSnapshotInput,
     fileSystem: FileSystem = createNodeFileSystem(),
 ): Promise<RawSnapshot> {
     const ingestedAt = input.ingestedAt ?? new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
     const id = rawSnapshotId(input.sourceUri, input.body);
+    const path = join(input.dir, input.type, `${id}.md`);
+    if (await fileSystem.exists(path)) {
+        const existing = await fileSystem.readFile(path);
+        const match = /^ingested_at:\s*(.+)$/m.exec(existing);
+        const preservedAt = match?.[1]?.trim().replace(/^["']|["']$/g, '') || ingestedAt;
+        return {
+            id,
+            path,
+            type: input.type,
+            title: input.title,
+            sourceUri: input.sourceUri,
+            ingestedAt: preservedAt,
+            existed: true,
+        };
+    }
     const snapshot: RawSnapshot = {
         id,
-        path: join(input.dir, input.type, `${id}.md`),
+        path,
         type: input.type,
         title: input.title,
         sourceUri: input.sourceUri,

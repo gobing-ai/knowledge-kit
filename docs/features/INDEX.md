@@ -110,7 +110,7 @@
 [cancelled] **H**: Real STORM generator and wt generator harvest ([H_real-storm-generator-and-wt-generator-harvest.md](./H_real-storm-generator-and-wt-generator-harvest.md))
 [active] **I**: LLM wiki ([I_llm-wiki.md](./I_llm-wiki.md))
     ├── [done] **I1**: kk wiki vault CLI ([I1_kk-wiki-vault-cli.md](./I1_kk-wiki-vault-cli.md))
-    ├── [backlog] **I2**: Wiki evidence-preserving workspace and OKF interoperability ([I2_wiki-evidence-preserving-workspace-and-okf-interoperability.md](./I2_wiki-evidence-preserving-workspace-and-okf-interoperability.md))
+    ├── [verifying] **I2**: Wiki evidence-preserving workspace and OKF interoperability ([I2_wiki-evidence-preserving-workspace-and-okf-interoperability.md](./I2_wiki-evidence-preserving-workspace-and-okf-interoperability.md))
     ├── [backlog] **I3**: Wiki graph exploration and measured advanced retrieval ([I3_wiki-graph-exploration-and-measured-advanced-retrieval.md](./I3_wiki-graph-exploration-and-measured-advanced-retrieval.md))
     ├── [backlog] **I4**: Wiki file and multimodal inbox intake ([I4_wiki-file-and-multimodal-inbox-intake.md](./I4_wiki-file-and-multimodal-inbox-intake.md))
     └── [backlog] **I5**: Wiki attested computation execution ([I5_wiki-attested-computation-execution.md](./I5_wiki-attested-computation-execution.md))

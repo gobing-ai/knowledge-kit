@@ -1,0 +1,42 @@
+---
+name: kk-wiki-digest
+kind: dag
+version: "1"
+description: >-
+  Reviewed, resumable wiki digestion workflow (feature I2 / ADR-063, docs/design/kk-wiki-workspace.md §6):
+  inspect durable input -> validate source-backed proposal -> pause for explicit review ->
+  apply through guarded recovery -> compile and verify vault integrity.
+vars:
+  vault: "."
+  input_id: ""
+  proposal_file: ""
+  proposal_id: ""
+  agent: "inline"
+nodes:
+  - id: inspect_input
+    description: Inspect the durable input record from the vault journal before proposing changes.
+    action:
+      kind: shell
+      options:
+        command: kk wiki input "${vars.input_id}" --json
+  - id: validate_proposal
+    dependsOn: [inspect_input]
+    description: Validate paths, provenance, and preimage hashes for the authored proposal.
+    action:
+      kind: shell
+      options:
+        command: kk wiki proposal-validate "${vars.proposal_file}" --json
+  - id: apply_proposal
+    dependsOn: [validate_proposal]
+    description: Apply the accepted proposal through the guarded recovery seam.
+    action:
+      kind: shell
+      options:
+        command: kk wiki proposal-apply "${vars.proposal_id}" --json
+  - id: compile_and_lint
+    dependsOn: [apply_proposal]
+    description: Regenerate compiled navigation and verify vault integrity.
+    action:
+      kind: shell
+      options:
+        command: kk wiki compile --json

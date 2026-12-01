@@ -46,6 +46,15 @@ bootstrap:
       api: apps/cli/dist/board/api.js
       entry: index.js
       styles: [index.css]
+    - id: kk-wiki
+      name: Wiki
+      icon: "📚"
+      enabled: true
+      type: react
+      directory: apps/cli/dist/board/wiki
+      api: apps/cli/dist/board/api.js
+      entry: index.js
+      styles: [index.css]
   logging:
     enabled: true
     level: info

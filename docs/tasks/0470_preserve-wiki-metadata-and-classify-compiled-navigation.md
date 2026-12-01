@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Preserve wiki metadata and classify compiled navigation
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-01T05:24:16.595Z
-updated_at: "2026-12-01T05:40:11.291Z"
+updated_at: "2026-12-01T05:53:58.829Z"
 feature_id: I2
 priority: P0
 tags:
@@ -12,6 +12,8 @@ tags:
   - I2
 estimate_hours: 5
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0470. Preserve wiki metadata and classify compiled navigation
@@ -26,15 +28,15 @@ Rubric: E5 D1 L2 C1 R2; one cohesive observable capability. Upstream ordering: n
 
 ### Requirements
 
-- [ ] R1. Preserve valid legacy and unknown nested metadata semantically and refuse malformed writes.
-- [ ] R2. Make compile then lint consume index/MAP/log documents without fake page metadata.
-- [ ] R3. Retain command envelopes and cover all parser/renderer callers with temporary-vault E2E fixtures.
+- [x] R1. Preserve valid legacy and unknown nested metadata semantically and refuse malformed writes.
+- [x] R2. Make compile then lint consume index/MAP/log documents without fake page metadata.
+- [x] R3. Retain command envelopes and cover all parser/renderer callers with temporary-vault E2E fixtures.
 
 Out of scope: new graph service, dependency/toolchain, production vault mutation, deployment and unrelated refactoring.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Existing vault metadata and navigation survive wiki operations
+- [x] AC1 — Existing vault metadata and navigation survive wiki operations
 
 ```gherkin
 Scenario: AC1 — Existing vault metadata and navigation survive wiki operations (req: R1; R2; R3)
@@ -103,15 +105,55 @@ Verification: use the task-owned E2E fixture and retain metadata-roundtrip.json 
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+#### Change Map
+
+- `packages/kk-wiki/src/page.ts:11-34` — added `DocumentKind` (`'page' | 'index' | 'map' | 'log' | 'reference'`), `classifyDocumentKind`, `CANONICAL_FRONTMATTER_KEYS`, and optional `extensions?: Record<string, unknown>` on `VaultPage`.
+- `packages/kk-wiki/src/page.ts:80-177` — migrated `parseFrontmatter`, `parsePage`, and `renderPage` to `Bun.YAML.parse` / `Bun.YAML.stringify` (zero new dependencies), retaining nested/extension YAML fields semantically across rewrites and throwing `FrontmatterError` on any YAML syntax error or non-mapping root.
+- `packages/kk-wiki/src/graph.ts:32-198` — added `ReservedDocument` and `VaultIndex.reserved`; `buildVaultIndex` classifies `index.md`, `MAP.md`, and `log.md` as reserved documents when they omit page frontmatter (counting their outgoing links as inbound without emitting `missing-frontmatter`), preserves `extensions` on `VaultPageEntry`, and reports malformed YAML as `invalid-frontmatter` without mutating files.
+- `packages/kk-wiki/src/index.ts:5-40` — exported `DocumentKind`, `classifyDocumentKind`, `extractExtensions`, and `ReservedDocument`.
+- `packages/kk-wiki/tests/{page,compile,findings}.test.ts` & `apps/cli/tests/wiki/maintenance.test.ts` — added failing-first unit and temporary-vault CLI E2E regression tests for nested extension round-trip, malformed frontmatter refusal, and `compile` → `lint` cleanliness alongside `log.md`.
+
+#### Evidence
+
+- `.spur/run/0470-metadata-roundtrip.json` — semantic round-trip verification of nested OKF/provenance frontmatter through `parsePage` → `summarizePage` → `renderPage`.
+- `.spur/run/0470-compile-lint.log` — temporary-vault CLI `compile` → `lint` (exit 0) and malformed-frontmatter preservation transcript.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/kk-wiki/src/page.ts:80-177`, `packages/kk-wiki/tests/page.test.ts:48-181` (nested YAML round-trip + malformed YAML refusal via `FrontmatterError`) |
+| R2 | MET | `packages/kk-wiki/src/graph.ts:137-198`, `packages/kk-wiki/tests/compile.test.ts:59-75`, `apps/cli/tests/wiki/maintenance.test.ts:114-155` (`compile` → `lint` exits 0 with `index.md`, `MAP.md`, `log.md` classified as reserved) |
+| R3 | MET | `apps/cli/tests/wiki/maintenance.test.ts:114-155`, `packages/kk-wiki/tests/findings.test.ts:14` (command envelopes preserved; temporary-vault CLI E2E + light gate PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `packages/kk-wiki/tests/page.test.ts:134-181`, `packages/kk-wiki/tests/compile.test.ts:59-75`, `apps/cli/tests/wiki/maintenance.test.ts:114-155`, light gate PASS (`0470-check-receipt.json`) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+**Review summary (Task 0470 — Preserve wiki metadata and classify compiled navigation)**
+
+- **Functional traceability:** All three requirements (`R1`–`R3`) and `AC1` are met with live unit and temporary-vault CLI E2E coverage (`packages/kk-wiki/tests/{page,compile,findings}.test.ts`, `apps/cli/tests/wiki/maintenance.test.ts`), plus `Bun.YAML` round-trip (`packages/kk-wiki/src/page.ts:80-177`) and reserved document classification (`packages/kk-wiki/src/graph.ts:32-198`).
+- **SECUA & architecture:** Zero new runtime dependencies (uses built-in `Bun.YAML`), model-free `packages/kk-wiki` boundary preserved (ADR-048/ADR-063), malformed YAML throws `FrontmatterError` without mutating original bytes, and all modifying callers (`write`, `summarize`, `synthesize`, `merge`, `link`) inherit `extensions` through `VaultPage`/`VaultPageEntry`.
+- **Findings:** None (0 P1, 0 P2, 0 P3, 0 P4).
+
+| Req | Status | Evidence |
+| --- | --- | --- |
+| R1 | MET | `packages/kk-wiki/src/page.ts:80-177`, `packages/kk-wiki/tests/page.test.ts:48-181` (nested YAML round-trip + malformed YAML refusal via `FrontmatterError`) |
+| R2 | MET | `packages/kk-wiki/src/graph.ts:137-198`, `packages/kk-wiki/tests/compile.test.ts:59-75`, `apps/cli/tests/wiki/maintenance.test.ts:114-155` (`compile` → `lint` exits 0 with `index.md`, `MAP.md`, `log.md` classified as reserved) |
+| R3 | MET | `apps/cli/tests/wiki/maintenance.test.ts:114-155`, `packages/kk-wiki/tests/findings.test.ts:14` (command envelopes preserved; temporary-vault CLI E2E + light gate PASS) |
+
+| AC | Status | Evidence Type | Evidence |
+| --- | --- | --- | --- |
+| AC1 | MET | test+command | `packages/kk-wiki/tests/page.test.ts:134-181`, `packages/kk-wiki/tests/compile.test.ts:59-75`, `apps/cli/tests/wiki/maintenance.test.ts:114-155`, light gate PASS (`0470-check-receipt.json`) |
+
+Verdict: PASS
 
 ### References
 
@@ -123,3 +165,8 @@ Verification: use the task-owned E2E fixture and retain metadata-roundtrip.json 
 - Repeated artifact root: .spur/run/0470-… (driver evidence); product durability follows the vault-local design.
 
 ### History
+
+- 2026-12-01T05:51:01.125Z todo → wip (system)
+- 2026-12-01T05:53:57.610Z wip → testing (system)
+- 2026-12-01T05:53:58.821Z testing → done (system)
+

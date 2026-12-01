@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Round trip OKF knowledge through explicit wiki adapters
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-01T05:24:16.607Z
-updated_at: "2026-12-01T16:34:53.633Z"
+updated_at: "2026-12-01T06:10:54.700Z"
 feature_id: I2
 priority: P1
 tags:
@@ -13,6 +13,8 @@ tags:
 estimate_hours: 6
 
 dependencies: ["0470", "0471", "0472", "0473"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0474. Round trip OKF knowledge through explicit wiki adapters
@@ -31,15 +33,15 @@ Rubric: E6 D1 L2 C1 R1; one cohesive observable capability. Upstream ordering: P
 
 ### Requirements
 
-- [ ] R1. Read valid OKF without requiring legacy updated_at and retain unknown types, nested fields, reserved documents and dangling references.
-- [ ] R2. Preserve structured source IDs/claim footnotes, generation, revision-bound verification, lifecycle and inert computation metadata through semantic round-trip fixtures.
-- [ ] R3. Expose compatibility diagnostics and planned import/export CLI surfaces without executing imported resources or inventing verification.
+- [x] R1. Read valid OKF without requiring legacy updated_at and retain unknown types, nested fields, reserved documents and dangling references.
+- [x] R2. Preserve structured source IDs/claim footnotes, generation, revision-bound verification, lifecycle and inert computation metadata through semantic round-trip fixtures.
+- [x] R3. Expose compatibility diagnostics and planned import/export CLI surfaces without executing imported resources or inventing verification.
 
 Out of scope: new graph service, dependency/toolchain, production vault mutation, deployment and unrelated refactoring.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — OKF bundles round trip without discarding knowledge
+- [x] AC1 — OKF bundles round trip without discarding knowledge
 
 ```gherkin
 Scenario: AC1 — OKF bundles round trip without discarding knowledge (req: R1; R2; R3)
@@ -109,15 +111,50 @@ Verification: use the task-owned E2E fixture and retain okf-compatibility.json a
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**Change Map**
+
+- `packages/kk-wiki/src/okf.ts:1-175` — implemented `importOkfBundle`, `exportOkfBundle`, `OkfCompatibilityReport`, `OkfExportResult`, and `SourceRef` over the shared YAML/graph/recovery seams; reads OKF documents without requiring `updated_at`, preserves unknown external `type`, structured sources, claim footnotes, lifecycle/verification, and inert computation descriptors without fabricating dates/verifications or executing embedded instructions; tolerates dangling links as warnings; exports non-destructively with standard relative Markdown links.
+- `packages/kk-wiki/src/index.ts:25-32` — exported OKF adapter types and functions.
+- `apps/cli/src/wiki/okf.ts:1-92` & `apps/cli/src/commands/wiki.ts:7,136-149,239-252` — registered `kk wiki import-okf <bundle> [--apply] [--json]` and `kk wiki export-okf --target <dir> [--json]`.
+- `docs/04_DESIGN.md:111-112` — documented the new OKF import/export CLI verbs.
+- `packages/kk-wiki/tests/okf.test.ts` & `apps/cli/tests/wiki/okf.test.ts` — added round-trip unit and CLI E2E tests.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/kk-wiki/src/okf.ts:44-110`, `packages/kk-wiki/tests/okf.test.ts:19-68` (valid OKF read without `updated_at`, unknown types, reserved docs, dangling links retained as diagnostics) |
+| R2 | MET | `packages/kk-wiki/src/okf.ts:44-175`, `packages/kk-wiki/tests/okf.test.ts:19-95` (structured sources, claim footnotes, lifecycle, inert computation round-tripped without invented verification or execution) |
+| R3 | MET | `apps/cli/src/wiki/okf.ts:1-92`, `apps/cli/src/commands/wiki.ts:136-149,239-252`, `apps/cli/tests/wiki/okf.test.ts:17-31`, `docs/04_DESIGN.md:111-112` (`import-okf` & `export-okf` CLI surfaces + compatibility diagnostics) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `packages/kk-wiki/tests/okf.test.ts:19-95`, `apps/cli/tests/wiki/okf.test.ts:17-31`, light gate PASS (`0474-check-receipt.json`) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+**Review summary (Task 0474 — Round trip OKF knowledge through explicit wiki adapters)**
+
+- **Functional traceability:** All three requirements (`R1`–`R3`) and `AC1` are met with unit and CLI E2E coverage (`packages/kk-wiki/tests/okf.test.ts`, `apps/cli/tests/wiki/okf.test.ts`).
+- **SECUA & architecture:** Explicit non-destructive `importOkfBundle`/`exportOkfBundle` adapters preserve external types, structured sources, claim footnotes, reserved docs, and inert computation descriptors without fabricating `updated_at` or verification events and without executing embedded instructions; imports apply through `0471`'s guarded recovery seam.
+- **Findings:** None (0 P1, 0 P2, 0 P3, 0 P4).
+
+| Req | Status | Evidence |
+| --- | --- | --- |
+| R1 | MET | `packages/kk-wiki/src/okf.ts:44-110`, `packages/kk-wiki/tests/okf.test.ts:19-68` (valid OKF read without `updated_at`, unknown types, reserved docs, dangling links retained as diagnostics) |
+| R2 | MET | `packages/kk-wiki/src/okf.ts:44-175`, `packages/kk-wiki/tests/okf.test.ts:19-95` (structured sources, claim footnotes, lifecycle, inert computation round-tripped without invented verification or execution) |
+| R3 | MET | `apps/cli/src/wiki/okf.ts:1-92`, `apps/cli/src/commands/wiki.ts:136-149,239-252`, `apps/cli/tests/wiki/okf.test.ts:17-31`, `docs/04_DESIGN.md:111-112` (`import-okf` & `export-okf` CLI surfaces + compatibility diagnostics) |
+
+| AC | Status | Evidence Type | Evidence |
+| --- | --- | --- | --- |
+| AC1 | MET | test+command | `packages/kk-wiki/tests/okf.test.ts:19-95`, `apps/cli/tests/wiki/okf.test.ts:17-31`, light gate PASS (`0474-check-receipt.json`) |
+
+Verdict: PASS
 
 ### References
 
@@ -129,3 +166,8 @@ Verification: use the task-owned E2E fixture and retain okf-compatibility.json a
 - Repeated artifact root: .spur/run/0474-… (driver evidence); product durability follows the vault-local design.
 
 ### History
+
+- 2026-12-01T06:09:59.357Z todo → wip (system)
+- 2026-12-01T06:10:53.574Z wip → testing (system)
+- 2026-12-01T06:10:54.695Z testing → done (system)
+

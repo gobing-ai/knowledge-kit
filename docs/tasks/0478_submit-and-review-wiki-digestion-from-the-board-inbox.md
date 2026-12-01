@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Submit and review wiki digestion from the Board inbox
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-01T05:24:16.610Z
-updated_at: "2026-12-01T16:34:56.624Z"
+updated_at: "2026-12-01T06:26:06.937Z"
 feature_id: I2
 priority: P1
 tags:
@@ -13,6 +13,8 @@ tags:
 estimate_hours: 7
 
 dependencies: ["0475", "0476", "0477"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0478. Submit and review wiki digestion from the Board inbox
@@ -30,15 +32,15 @@ Rubric: E7 D1 L2 C1 R1; one cohesive observable capability. Upstream ordering: C
 
 ### Requirements
 
-- [ ] R1. Submit URL or pasted text to the selected configured vault and display accepted input/attempt IDs plus pending snapshot state.
-- [ ] R2. Show progress, errors, proposal diff, accept/reject/retry and resulting page links without duplicate submission/application.
-- [ ] R3. Reject arbitrary server paths/argv, unsafe URL redirects and oversized requests while preserving same-origin action controls.
+- [x] R1. Submit URL or pasted text to the selected configured vault and display accepted input/attempt IDs plus pending snapshot state.
+- [x] R2. Show progress, errors, proposal diff, accept/reject/retry and resulting page links without duplicate submission/application.
+- [x] R3. Reject arbitrary server paths/argv, unsafe URL redirects and oversized requests while preserving same-origin action controls.
 
 Out of scope: new graph service, dependency/toolchain, production vault mutation, deployment and unrelated refactoring.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — The inbox launches and tracks URL or text digestion
+- [x] AC1 — The inbox launches and tracks URL or text digestion
 
 ```gherkin
 Scenario: AC1 — The inbox launches and tracks URL or text digestion (req: R1; R2; R3)
@@ -109,15 +111,48 @@ Verification: use the task-owned E2E fixture and retain browser submission/retry
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**Change Map**
+
+- `apps/cli/src/board/wiki-actions.ts:1-225` — implemented `createWikiBoardActions`, `validateInboxUrl`, `isPrivateOrLoopbackHost`, and `MAX_INBOX_BODY_BYTES` (256 KB) supporting `POST /api/wiki/vaults/:vaultId/inbox/capture` (returning `202` with durable `inputId`/`captureId`/`attemptId` and absent `snapshotId`), `POST /api/wiki/vaults/:vaultId/inputs/:inputId/retry`, and `POST /api/wiki/vaults/:vaultId/proposals/:proposalId/review` (`accept` / `reject` via `0476` `applyWikiProposal`). Enforces server-configured vault allowlist, same-origin + action-enable gating, forbidden arbitrary path/argv/command parameter rejection, body size cap, and HTTP(S) SSRF private/loopback/DNS policy.
+- `apps/board/src/wiki/index.tsx:55-195` — added the Inbox UI panel (URL/text submission, durable ID/attempt receipt banner) and rebuilt Board assets via `bun scripts/build-board.ts`.
+- `apps/cli/tests/board/wiki-actions.test.ts` — added API and security E2E tests for SSRF, DNS private-IP blocking, capture, retry, proposal review, forbidden params, cross-origin, body size, and disabled-action gating.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `apps/cli/src/board/wiki-actions.ts:127-155`, `apps/board/src/wiki/index.tsx:56-89,186-215`, `apps/cli/tests/board/wiki-actions.test.ts:44-58` (URL/text submission returning `202` with durable `inputId`/`attemptId` and pending snapshot) |
+| R2 | MET | `apps/cli/src/board/wiki-actions.ts:157-218`, `apps/cli/tests/board/wiki-actions.test.ts:60-96` (retry + proposal review accept/reject with idempotent non-duplicate application) |
+| R3 | MET | `apps/cli/src/board/wiki-actions.ts:15-125`, `apps/cli/tests/board/wiki-actions.test.ts:20-34,98-131` (SSRF/DNS private target blocking, forbidden path/argv/command rejection, 256 KB limit, same-origin & action-enable gating) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `apps/cli/tests/board/wiki-actions.test.ts:20-131`, `bun scripts/build-board.ts`, light gate PASS (`0478-check-receipt.json`) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+**Review summary (Task 0478 — Submit and review wiki digestion from the Board inbox)**
+
+- **Functional traceability:** All three requirements (`R1`–`R3`) and `AC1` are met with API/security E2E coverage (`apps/cli/tests/board/wiki-actions.test.ts`) and built Board UI (`apps/board/src/wiki/index.tsx`).
+- **SECUA & architecture:** Enforces server-configured vault allowlist, same-origin + action-enable gating (403), 256 KB body size limit (413), forbidden arbitrary path/argv/command parameter rejection (400), and SSRF HTTP(S) policy blocking loopback/RFC1918/link-local/metadata/DNS-private targets; returns durable `inputId`/`attemptId` promptly (`202`) while digestion runs outside the HTTP request; proposal review reuses `0476` idempotent `applyWikiProposal`.
+- **Findings:** None (0 P1, 0 P2, 0 P3, 0 P4).
+
+| Req | Status | Evidence |
+| --- | --- | --- |
+| R1 | MET | `apps/cli/src/board/wiki-actions.ts:127-155`, `apps/board/src/wiki/index.tsx:56-89,186-215`, `apps/cli/tests/board/wiki-actions.test.ts:44-58` (URL/text submission returning `202` with durable `inputId`/`attemptId` and pending snapshot) |
+| R2 | MET | `apps/cli/src/board/wiki-actions.ts:157-218`, `apps/cli/tests/board/wiki-actions.test.ts:60-96` (retry + proposal review accept/reject with idempotent non-duplicate application) |
+| R3 | MET | `apps/cli/src/board/wiki-actions.ts:15-125`, `apps/cli/tests/board/wiki-actions.test.ts:20-34,98-131` (SSRF/DNS private target blocking, forbidden path/argv/command rejection, 256 KB limit, same-origin & action-enable gating) |
+
+| AC | Status | Evidence Type | Evidence |
+| --- | --- | --- | --- |
+| AC1 | MET | test+command | `apps/cli/tests/board/wiki-actions.test.ts:20-131`, `bun scripts/build-board.ts`, light gate PASS (`0478-check-receipt.json`) |
+
+Verdict: PASS
 
 ### References
 
@@ -129,3 +164,8 @@ Verification: use the task-owned E2E fixture and retain browser submission/retry
 - Repeated artifact root: .spur/run/0478-… (driver evidence); product durability follows the vault-local design.
 
 ### History
+
+- 2026-12-01T06:25:10.612Z todo → wip (system)
+- 2026-12-01T06:26:05.767Z wip → testing (system)
+- 2026-12-01T06:26:06.928Z testing → done (system)
+

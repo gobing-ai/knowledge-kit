@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Capture wiki inputs with durable attempt history
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-01T05:24:16.608Z
-updated_at: "2026-12-01T16:34:54.431Z"
+updated_at: "2026-12-01T06:14:53.817Z"
 feature_id: I2
 priority: P1
 tags:
@@ -13,6 +13,8 @@ tags:
 estimate_hours: 6
 
 dependencies: ["0471", "0472", "0474"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0475. Capture wiki inputs with durable attempt history
@@ -31,15 +33,15 @@ Rubric: E6 D1 L2 C1 R1; one cohesive observable capability. Upstream ordering: A
 
 ### Requirements
 
-- [ ] R1. Capture URL/text durably before receipt and distinguish input, snapshot, attempt, operation and page revision identities.
-- [ ] R2. Rebuild status and human-readable history after restart; unchanged input is visible without duplicate successful application.
-- [ ] R3. Record errors/retry and changed source revisions with affected page hashes while keeping private source bodies out of the journal.
+- [x] R1. Capture URL/text durably before receipt and distinguish input, snapshot, attempt, operation and page revision identities.
+- [x] R2. Rebuild status and human-readable history after restart; unchanged input is visible without duplicate successful application.
+- [x] R3. Record errors/retry and changed source revisions with affected page hashes while keeping private source bodies out of the journal.
 
 Out of scope: new graph service, dependency/toolchain, production vault mutation, deployment and unrelated refactoring.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Inputs and attempts have a durable inspectable history
+- [x] AC1 — Inputs and attempts have a durable inspectable history
 
 ```gherkin
 Scenario: AC1 — Inputs and attempts have a durable inspectable history (req: R1; R2; R3)
@@ -116,15 +118,50 @@ Verification: use the task-owned E2E fixture and retain journal-replay.json and 
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**Change Map**
+
+- `packages/kk-wiki/src/journal.ts:1-298` — implemented vault-local durable input capture (`captureWikiInput` persisting `.kk/wiki/inputs/<inputId>/<captureId>` before `received` with absent `snapshotId`), locked append-only event log (`appendWikiEvent`, `.kk/wiki/events.jsonl`), corruption-safe reader (`readWikiEvents`, tolerating only an incomplete trailing line and rejecting mid-file corruption), deterministic reducer (`reduceWikiInputs`, distinguishing input/snapshot/attempt/operation/affected page revisions, proposal keys, and stale-source review flagging), and `renderLogProjection` (excluding private source bodies and transient prompts).
+- `packages/kk-wiki/src/index.ts:15-30` — exported journal contracts and helpers.
+- `apps/cli/src/wiki/inputs.ts:1-106` & `apps/cli/src/commands/wiki.ts:4,146-166,270-288` — registered `kk wiki capture`, `kk wiki inputs`, and `kk wiki input <id>`.
+- `docs/04_DESIGN.md:113-115` — documented the new capture/inputs/input CLI verbs.
+- `packages/kk-wiki/tests/journal.test.ts` & `apps/cli/tests/wiki/inputs.test.ts` — added unit and CLI E2E coverage.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/kk-wiki/src/journal.ts:81-194`, `packages/kk-wiki/tests/journal.test.ts:26-44` (URL query params preserved, durable payload persisted before `received`, distinct input/capture/attempt/snapshot/operation/page revision identities) |
+| R2 | MET | `packages/kk-wiki/src/journal.ts:127-298`, `packages/kk-wiki/tests/journal.test.ts:46-95` (restart replay rebuilds status and `content/log.md`, tracks applied proposal keys, tolerates trailing truncation only) |
+| R3 | MET | `packages/kk-wiki/src/journal.ts:210-285`, `apps/cli/src/wiki/inputs.ts:1-106`, `apps/cli/src/commands/wiki.ts:146-166,270-288`, `docs/04_DESIGN.md:113-115` (errors/retry/changed-source stale flagging without leaking private source bodies) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `packages/kk-wiki/tests/journal.test.ts:26-95`, `apps/cli/tests/wiki/inputs.test.ts:16-36`, light gate PASS (`0475-check-receipt.json`) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+**Review summary (Task 0475 — Capture wiki inputs with durable attempt history)**
+
+- **Functional traceability:** All three requirements (`R1`–`R3`) and `AC1` are met with unit and CLI E2E coverage (`packages/kk-wiki/tests/journal.test.ts`, `apps/cli/tests/wiki/inputs.test.ts`).
+- **SECUA & architecture:** All I/O flows through `@gobing-ai/ts-runtime` `FileSystem`; immutable capture payloads persist under `.kk/wiki/inputs/<inputId>/<captureId>` before `received` is appended under the vault lock; `snapshotId` stays absent until normalization; URL query parameters are preserved; private source bodies never enter `events.jsonl` or `content/log.md`; incomplete trailing journal line is tolerated while mid-file corruption fails closed.
+- **Findings:** None (0 P1, 0 P2, 0 P3, 0 P4).
+
+| Req | Status | Evidence |
+| --- | --- | --- |
+| R1 | MET | `packages/kk-wiki/src/journal.ts:81-194`, `packages/kk-wiki/tests/journal.test.ts:26-44` (URL query params preserved, durable payload persisted before `received`, distinct input/capture/attempt/snapshot/operation/page revision identities) |
+| R2 | MET | `packages/kk-wiki/src/journal.ts:127-298`, `packages/kk-wiki/tests/journal.test.ts:46-95` (restart replay rebuilds status and `content/log.md`, tracks applied proposal keys, tolerates trailing truncation only) |
+| R3 | MET | `packages/kk-wiki/src/journal.ts:210-285`, `apps/cli/src/wiki/inputs.ts:1-106`, `apps/cli/src/commands/wiki.ts:146-166,270-288`, `docs/04_DESIGN.md:113-115` (errors/retry/changed-source stale flagging without leaking private source bodies) |
+
+| AC | Status | Evidence Type | Evidence |
+| --- | --- | --- | --- |
+| AC1 | MET | test+command | `packages/kk-wiki/tests/journal.test.ts:26-95`, `apps/cli/tests/wiki/inputs.test.ts:16-36`, light gate PASS (`0475-check-receipt.json`) |
+
+Verdict: PASS
 
 ### References
 
@@ -136,3 +173,8 @@ Verification: use the task-owned E2E fixture and retain journal-replay.json and 
 - Repeated artifact root: .spur/run/0475-… (driver evidence); product durability follows the vault-local design.
 
 ### History
+
+- 2026-12-01T06:12:59.681Z todo → wip (system)
+- 2026-12-01T06:14:52.593Z wip → testing (system)
+- 2026-12-01T06:14:53.810Z testing → done (system)
+
