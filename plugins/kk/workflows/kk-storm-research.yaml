@@ -153,3 +153,13 @@ transitions:
   - from: render
     to: failed
     description: Render failed — terminate workflow
+
+# MCP exposure (task 0428): typed allowlist only — Spur validates these params, then stringifies
+# them into the workflow's own vars. Paths, plugin selection and engine vars stay unexposed.
+metadata:
+  mcp:
+    expose: true
+    params:
+      topic: { type: string, required: true, description: Research question (sentence mode) }
+      maxResults: { type: number, description: Search results per query (default 8) }
+      fixture: { type: boolean, description: Use the stub ingestion (dry run) }

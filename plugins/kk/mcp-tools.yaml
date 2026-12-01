@@ -1,0 +1,47 @@
+# MCP tool registration surface (task 0428) — consumed by Spur's embedded MCP server (spur-new 1447).
+# Read-only verbs only: the namespace `kk` comes from plugins/kk/plugin.json, so a tool named
+# `store_stats` is exposed as `kk_store_stats`. Mutating verbs are deliberately absent — Spur has
+# no per-tool confirmation hook, so a write tool would bypass operator authorization.
+# `command` stays on checkout source: the installed `kk` is known to drift from this tree.
+schema_version: 1
+tools:
+    - name: plugin_status
+      description: List discovered kk plugins grouped by kind, with health marks.
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true }
+      params:
+          kind: { type: string, enum: [ingestion, generator, publish], description: Filter by plugin kind }
+      command: [bun, apps/cli/src/index.ts, plugin, status, --json]
+      args:
+          kind: ['--kind', '{value}']
+      output: json
+    - name: store_stats
+      description: New-item yield per local day and per source channel.
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true }
+      params:
+          days: { type: number, description: Trailing window in days }
+      command: [bun, apps/cli/src/index.ts, store, stats, --json]
+      args:
+          days: ['--days', '{value}']
+      output: json
+    - name: wiki_query
+      description: Rank wiki vault pages against a prompt.
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true }
+      params:
+          prompt: { type: string, required: true, description: Search prompt }
+          limit: { type: number, description: Maximum hits (default 10) }
+      command: [bun, apps/cli/src/index.ts, wiki, query, --json]
+      args:
+          prompt: ['{value}']
+          limit: ['--limit', '{value}']
+      output: json
+    - name: wiki_context
+      description: Pack a wiki topic page and its graph neighbours into one Markdown block.
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true }
+      params:
+          topic: { type: string, required: true, description: Topic title or slug }
+          depth: { type: number, description: Neighbour depth (default 1) }
+      command: [bun, apps/cli/src/index.ts, wiki, context, --json]
+      args:
+          topic: ['{value}']
+          depth: ['--depth', '{value}']
+      output: json

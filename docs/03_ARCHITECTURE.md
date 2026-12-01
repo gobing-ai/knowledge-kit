@@ -748,6 +748,12 @@ Repository workflows have one physical home at
 `plugins/kk/workflows`, with `.spur/workflows -> ../plugins/kk/workflows` for project discovery and
 legacy callers (ADR-009 amendment 2026-10-11).
 
+**MCP registration** is declarative and lives beside the plugin manifest: `plugins/kk/mcp-tools.yaml`
+declares the namespace's read-only CLI tools (`kk_plugin_status`, `kk_store_stats`, `kk_wiki_query`,
+`kk_wiki_context`) and three workflows opt in with `metadata.mcp.expose` plus a typed
+`metadata.mcp.params` allowlist (task 0428). Spur's embedded MCP server reads both surfaces
+(spur-new 1447); `kk` owns neither the transport nor the schemas.
+
 #### API/library claim sources and confidence
 
 | Claim | Source | Local verification | Confidence |
