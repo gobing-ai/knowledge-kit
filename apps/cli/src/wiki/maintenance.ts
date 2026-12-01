@@ -1,6 +1,17 @@
 import { join } from 'node:path';
-import { applyGc, buildVaultIndex, compileIndex, mergePages, needsWrite, planGc } from '@gobing-ai/kk-wiki';
-import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
+import {
+    applyGc,
+    applyManagedWrites,
+    buildVaultIndex,
+    compileIndex,
+    mergePages,
+    needsWrite,
+    type PlannedFileWrite,
+    planGc,
+    recoverOperation,
+    sha256Hex,
+} from '@gobing-ai/kk-wiki';
+import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import { consoleOutput, toJson } from '../output';
 import { resolveVaultConfig, WikiConfigError } from './config';
 
@@ -30,15 +41,27 @@ export interface WikiMaintenanceOptions {
     to?: string;
     /** gc: delete instead of printing the plan. */
     yes?: boolean;
+    /** recover: durable operation id to reconcile. */
+    operationId?: string;
+}
+
+async function preimageHash(fs: FileSystem, contentDir: string, relPath: string): Promise<string | null> {
+    const full = join(contentDir, relPath);
+    return (await fs.exists(full)) ? sha256Hex(await fs.readFile(full)) : null;
 }
 
 async function withConfig<T>(
     options: WikiMaintenanceOptions,
-    run: (context: { contentDir: string; rawDir: string; mirrors: string[] }) => Promise<T>,
+    run: (context: { vaultRoot: string; contentDir: string; rawDir: string; mirrors: string[] }) => Promise<T>,
 ): Promise<T | { error: string }> {
     try {
         const config = await resolveVaultConfig({ cwd: options.cwd, env: options.env });
-        return await run({ contentDir: config.content, rawDir: config.raw, mirrors: config.mirrors });
+        return await run({
+            vaultRoot: config.root,
+            contentDir: config.content,
+            rawDir: config.raw,
+            mirrors: config.mirrors,
+        });
     } catch (error) {
         if (error instanceof WikiConfigError) return { error: error.message };
         throw error;
@@ -47,23 +70,47 @@ async function withConfig<T>(
 
 /** `kk wiki merge <source> <target> [--json]`. */
 export async function runMerge(options: WikiMaintenanceOptions): Promise<WikiMaintenanceOutcome> {
-    const result = await withConfig(options, async ({ contentDir }) => {
+    const result = await withConfig(options, async ({ vaultRoot, contentDir }) => {
         const index = await buildVaultIndex(contentDir);
         const merge = mergePages(index, options.from ?? '', options.to ?? '', {
             date: options.date ?? new Date().toISOString().slice(0, 10),
         });
         if (merge.guard === 'refused') return { refused: true as const, path: merge.written };
         const fs = createNodeFileSystem();
-        await fs.writeFile(join(contentDir, merge.written), merge.targetText);
+        const writes: PlannedFileWrite[] = [
+            {
+                path: merge.written,
+                content: merge.targetText,
+                preimageSha256: await preimageHash(fs, contentDir, merge.written),
+            },
+        ];
         const sourcePage = index.pages.find((page) => page.slug === merge.sourceSlug);
-        if (sourcePage !== undefined) await fs.writeFile(join(contentDir, sourcePage.path), merge.sourceText);
-        for (const page of merge.rewrittenPages) await fs.writeFile(join(contentDir, page.path), page.text);
+        if (sourcePage !== undefined && sourcePage.path !== merge.written) {
+            writes.push({
+                path: sourcePage.path,
+                content: merge.sourceText,
+                preimageSha256: await preimageHash(fs, contentDir, sourcePage.path),
+            });
+        }
+        for (const page of merge.rewrittenPages) {
+            writes.push({
+                path: page.path,
+                content: page.text,
+                preimageSha256: await preimageHash(fs, contentDir, page.path),
+            });
+        }
+        const applied = await applyManagedWrites({ vaultRoot, contentDir, kind: 'merge', writes });
+        if (applied.status === 'conflicted') {
+            return { error: `merge conflicted on ${applied.conflicts.map((c) => c.path).join(', ')}` };
+        }
         return {
             refused: false as const,
+            operationId: applied.operationId,
             path: merge.written,
             redirects: merge.redirects,
             rewritten: merge.rewritten,
             rewrittenPages: merge.rewrittenPages,
+            ...(merge.guardedInbound !== undefined ? { guardedInbound: merge.guardedInbound } : {}),
             sourceText: merge.sourceText,
             sourceSlug: merge.sourceSlug,
         };
@@ -77,11 +124,12 @@ export async function runMerge(options: WikiMaintenanceOptions): Promise<WikiMai
 
 /** `kk wiki compile [--json]`. */
 export async function runCompile(options: WikiMaintenanceOptions): Promise<WikiMaintenanceOutcome> {
-    const result = await withConfig(options, async ({ contentDir }) => {
+    const result = await withConfig(options, async ({ vaultRoot, contentDir }) => {
         const index = await buildVaultIndex(contentDir);
         const compiled = compileIndex(index.pages, { date: options.date ?? new Date().toISOString().slice(0, 10) });
         const fs = createNodeFileSystem();
         const written: string[] = [];
+        const writes: PlannedFileWrite[] = [];
         for (const [name, rendered] of [
             ['index.md', compiled.index],
             ['MAP.md', compiled.map],
@@ -89,12 +137,49 @@ export async function runCompile(options: WikiMaintenanceOptions): Promise<WikiM
             const path = join(contentDir, name);
             const current = (await fs.exists(path)) ? await fs.readFile(path) : null;
             if (!needsWrite(current, rendered)) continue;
-            await fs.writeFile(path, rendered);
+            writes.push({
+                path: name,
+                content: rendered,
+                preimageSha256: current === null ? null : sha256Hex(current),
+            });
             written.push(name);
+        }
+        if (writes.length > 0) {
+            const applied = await applyManagedWrites({ vaultRoot, contentDir, kind: 'compile', writes });
+            if (applied.status === 'conflicted') {
+                return { error: `compile conflicted on ${applied.conflicts.map((c) => c.path).join(', ')}` };
+            }
+            return { written, operationId: applied.operationId };
         }
         return { written };
     });
     if ('error' in result) return { ok: false, code: 1, payload: result };
+    return { ok: true, code: 0, payload: { ok: true, ...result } };
+}
+
+/** `kk wiki recover <operationId> [--json]`. */
+export async function runRecover(options: WikiMaintenanceOptions): Promise<WikiMaintenanceOutcome> {
+    const operationId = (options.operationId ?? '').trim();
+    if (operationId === '') return { ok: false, code: 2, payload: { error: 'recover requires an operationId' } };
+    const result = await withConfig(options, async ({ vaultRoot }) => {
+        try {
+            return await recoverOperation({ vaultRoot, operationId });
+        } catch (error) {
+            return { error: error instanceof Error ? error.message : String(error) };
+        }
+    });
+    if ('error' in result) return { ok: false, code: 1, payload: result };
+    if (result.status === 'conflicted') {
+        return {
+            ok: false,
+            code: 1,
+            payload: {
+                ok: false,
+                ...result,
+                error: `recovery conflicted on ${result.conflicts.map((c) => c.path).join(', ')}`,
+            },
+        };
+    }
     return { ok: true, code: 0, payload: { ok: true, ...result } };
 }
 

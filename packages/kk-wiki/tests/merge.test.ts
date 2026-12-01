@@ -61,6 +61,18 @@ describe('mergePages', () => {
         expect(parsePage(result.targetText, 'b.md').body).toContain('beta body');
     });
 
+    it('preserves guarded inbound page original body bytes and relies on redirect stub', async () => {
+        const index = await buildVaultIndex(
+            vault({ ...fixture, 'c.md': page('Gamma', 'operator links to [[Alpha]]', 'user_edited: true\n') }),
+        );
+        const result = mergePages(index, 'a.md', 'b.md', { date: '2026-11-10' });
+        expect(result.guard).toBe('clean');
+        expect(result.rewritten).toEqual([]);
+        expect(result.rewrittenPages).toEqual([]);
+        expect(result.guardedInbound).toEqual(['c.md']);
+        expect(index.pages.find((p) => p.path === 'c.md')?.body).toContain('operator links to [[Alpha]]');
+    });
+
     it('throws a named error for a missing page', async () => {
         const index = await buildVaultIndex(vault(fixture));
         expect(() => mergePages(index, 'missing', 'b.md', { date: '2026-11-10' })).toThrow(/no source page/);

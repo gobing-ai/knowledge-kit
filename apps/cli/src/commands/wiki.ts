@@ -3,7 +3,7 @@ import { consoleOutput, toJson } from '../output';
 import { runIngest } from '../wiki/ingest';
 import { printLinkOutcome, runLink } from '../wiki/link';
 import { printLintOutcome, runLint } from '../wiki/lint';
-import { printMaintenanceOutcome, runCompile, runGc, runMerge } from '../wiki/maintenance';
+import { printMaintenanceOutcome, runCompile, runGc, runMerge, runRecover } from '../wiki/maintenance';
 import { printRetrievalOutcome, runContext, runPublish, runQuery, runSync } from '../wiki/retrieval';
 import { printWriteOutcome, runSummarize, runSynthesize } from '../wiki/write-verbs';
 
@@ -126,6 +126,13 @@ async function contextAction(topic: string, options: { depth?: string; json?: bo
     if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.context', 'kk.wiki.context failed');
 }
 
+/** `kk wiki recover <operationId>`. */
+async function recoverAction(operationId: string, options: { json?: boolean }): Promise<void> {
+    const outcome = await runRecover({ operationId, json: options.json === true });
+    printMaintenanceOutcome(outcome, options.json === true);
+    if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.recover', 'kk.wiki.recover failed');
+}
+
 /** Register the `wiki` noun. One subcommand module per verb (docs/design/kk-wiki.md §1). */
 export function registerWikiCommand(parent: Command): void {
     const wiki = parent.command('wiki').description('Deterministic Markdown vault mechanics (ADR-048)');
@@ -208,4 +215,10 @@ export function registerWikiCommand(parent: Command): void {
         .description('Audit the vault for broken links, orphan pages and frontmatter defects')
         .option('--json', 'Print one JSON document')
         .action(lintAction);
+
+    wiki.command('recover')
+        .description('Reconcile an interrupted wiki write operation from its durable recovery manifest')
+        .argument('<operationId>', 'Operation identifier under .kk/wiki/operations/<operationId>')
+        .option('--json', 'Print one JSON document')
+        .action(recoverAction);
 }

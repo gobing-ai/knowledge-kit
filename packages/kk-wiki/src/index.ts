@@ -52,6 +52,23 @@ export {
     type WriteRawSnapshotInput,
     writeRawSnapshot,
 } from './raw';
+export {
+    type ApplyOperationResult,
+    acquireVaultLock,
+    applyManagedWrites,
+    listIncompleteOperations,
+    type OperationConflict,
+    type OperationManifest,
+    type OperationTarget,
+    type PlannedFileWrite,
+    recoverOperation,
+    resolveSafeVaultPath,
+    sha256Hex,
+    VaultLockError,
+    type VaultLockHandle,
+    VaultPathEscapeError,
+    vaultMetaDir,
+} from './recovery';
 export { SUMMARY_HEADING, type SummarizeResult, summarizePage } from './summarize';
 export { type ResolvedRemote, resolveRemote, UnknownRemoteError } from './sync';
 export { type SynthesizeInput, type SynthesizeResult, synthesizePage } from './synthesize';

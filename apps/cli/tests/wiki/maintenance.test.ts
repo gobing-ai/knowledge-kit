@@ -157,4 +157,40 @@ Original body.
         expect(badLint.code).toBe(1);
         expect(readFileSync(join(dir, 'content/broken.md'), 'utf8')).toBe(malformed);
     });
+
+    it('recovers an interrupted operation via kk wiki recover without overwriting human edits', async () => {
+        const { applyManagedWrites, sha256Hex } = await import('@gobing-ai/kk-wiki');
+        const dir = vault({
+            'content/a.md': page('Alpha', 'a0'),
+            'content/b.md': page('Beta', 'b0'),
+        });
+        const a0 = readFileSync(join(dir, 'content/a.md'), 'utf8');
+        const b0 = readFileSync(join(dir, 'content/b.md'), 'utf8');
+        await expect(
+            applyManagedWrites({
+                vaultRoot: dir,
+                contentDir: join(dir, 'content'),
+                kind: 'merge',
+                operationId: 'op-cli-rec',
+                writes: [
+                    { path: 'a.md', content: page('Alpha', 'a1'), preimageSha256: sha256Hex(a0) },
+                    { path: 'b.md', content: page('Beta', 'b1'), preimageSha256: sha256Hex(b0) },
+                ],
+                onAfterFileWrite: (idx) => {
+                    if (idx === 0) throw new Error('crash');
+                },
+            }),
+        ).rejects.toThrow('crash');
+
+        const rec = await run(['wiki', 'recover', 'op-cli-rec', '--json'], dir);
+        expect(rec.code).toBe(0);
+        const payload = JSON.parse(rec.out) as { status: string; applied: string[]; skippedAlreadyApplied: string[] };
+        expect(payload.status).toBe('completed');
+        expect(payload.skippedAlreadyApplied).toEqual(['a.md']);
+        expect(payload.applied).toEqual(['b.md']);
+        expect(readFileSync(join(dir, 'content/b.md'), 'utf8')).toContain('b1');
+
+        const missing = await run(['wiki', 'recover', 'op-does-not-exist', '--json'], dir);
+        expect(missing.code).toBe(1);
+    });
 });
