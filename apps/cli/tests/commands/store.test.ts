@@ -109,6 +109,7 @@ describe('registerStoreCommand', () => {
             '--workflow',
             '--run',
             '--in',
+            '--restore',
             '--db',
         ]);
         expect(select?.options.filter((option) => option.mandatory).map((option) => option.long)).toEqual([

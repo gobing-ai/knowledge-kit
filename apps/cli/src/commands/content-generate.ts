@@ -31,7 +31,6 @@
  * validates against the noun's own enum, so `kk article generate-check --step curate` is a usage
  * error and `kk news generate-check --step outline` is one too.
  */
-import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createNodeFileSystem, type FileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { setDefaultOutputTargets } from '@gobing-ai/ts-utils';
@@ -681,7 +680,7 @@ const ARGS = {
         '--in',
         candidatesPath(ctx),
     ],
-    storeRestore: (ctx: GenerateContext): string[] => {
+    storeRestore: async (ctx: GenerateContext): Promise<string[]> => {
         const planPath = join(ctx.workDir, '21-plan', `${ctx.runDate}_03_plan_plan.json`);
         return [
             '--topic',
@@ -691,7 +690,7 @@ const ARGS = {
             '--run',
             ctx.runId,
             '--in',
-            existsSync(planPath) ? planPath : candidatesPath(ctx),
+            (await ctx.fs.exists(planPath)) ? planPath : candidatesPath(ctx),
             '--restore',
         ];
     },
