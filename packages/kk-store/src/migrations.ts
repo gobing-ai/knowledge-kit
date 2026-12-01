@@ -185,6 +185,52 @@ const STORE_V2_SQL = [
 ].join(';\n');
 
 /**
+ * `0004`: durable Spur external-job identity (ADR-066).
+ *
+ * Two additive tables, no column touched on an existing one. `external_jobs.key` is the caller's
+ * `SPUR_JOB_KEY`, so its PRIMARY KEY is the submitter election; `external_job_sessions.ref` is the
+ * unique Colab session name, so the reservation ledger is keyed by the thing that actually spends.
+ */
+const EXTERNAL_JOBS_DDL = `CREATE TABLE IF NOT EXISTS "external_jobs" (
+  "key" text PRIMARY KEY NOT NULL,
+  "job_id" text NOT NULL UNIQUE,
+  "kind" text NOT NULL,
+  "request_path" text NOT NULL,
+  "request_hash" text NOT NULL,
+  "output_path" text NOT NULL,
+  "works_root" text NOT NULL,
+  "supervisor_pid" integer,
+  "supervisor_token" text NOT NULL,
+  "executor_pid" integer,
+  "state" text NOT NULL,
+  "cancel_requested" integer NOT NULL DEFAULT 0,
+  "started_at" integer,
+  "heartbeat_at" integer,
+  "deadline_at" integer NOT NULL,
+  "cleanup_owner" text,
+  "cleanup_expires_at" integer,
+  "outputs_json" text,
+  "error" text,
+  "created_at" integer NOT NULL DEFAULT 0,
+  "updated_at" integer NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS "external_jobs_state_idx" ON "external_jobs" ("state");
+CREATE TABLE IF NOT EXISTS "external_job_sessions" (
+  "ref" text PRIMARY KEY NOT NULL,
+  "job_id" text,
+  "session" text NOT NULL,
+  "gpu" text NOT NULL,
+  "started_at" integer NOT NULL,
+  "reserved_ccu" real NOT NULL,
+  "ledger_path" text NOT NULL,
+  "stopped_at" integer,
+  "settled_at" integer,
+  "created_at" integer NOT NULL DEFAULT 0,
+  "updated_at" integer NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS "external_job_sessions_job_idx" ON "external_job_sessions" ("job_id")`;
+
+/**
  * Every store migration, in apply order. Append-only: a released id is never edited, so an
  * already-migrated database always matches a fresh one.
  *
@@ -204,6 +250,7 @@ export const KK_MIGRATIONS: readonly KkMigration[] = [
         sql: 'ALTER TABLE labels ADD COLUMN confidence TEXT; ALTER TABLE labels ADD COLUMN run_id TEXT;',
     },
     { id: '0003_store_v2', sql: STORE_V2_SQL, atomic: true },
+    { id: '0004_external_jobs', sql: EXTERNAL_JOBS_DDL, atomic: true },
 ];
 
 /**

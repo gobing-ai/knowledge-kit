@@ -51,6 +51,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { join } from 'node:path';
 import { journalModePragma } from '../src/db';
 import { canonicalUrl, itemId, openStore, type Store } from '../src/index';
+import { KK_MIGRATIONS } from '../src/migrations';
 import {
     ARTIFACT_DIR,
     cleanupTempState,
@@ -67,7 +68,7 @@ describe('openStore', () => {
     it('applies the migrations once, journals them, and keeps the schema', async () => {
         const dir = makeTempDir();
         const { store, dbPath } = await openTempStore(dir);
-        expect(store.appliedMigrations).toBe(3);
+        expect(store.appliedMigrations).toBe(KK_MIGRATIONS.length);
         await store.close();
 
         const raw = readRaw(dbPath);
@@ -84,16 +85,21 @@ describe('openStore', () => {
             '0001_kk_store_init',
             '0002_labels_confidence_run_id',
             '0003_store_v2',
+            '0004_external_jobs',
         ]);
         expect(tables.map((row) => row.name)).toEqual([
             '__kk_store_migrations',
             'collect_runs',
+            'external_job_sessions',
+            'external_jobs',
             'items',
             'labels',
             'locks',
             'selections',
         ]);
         expect(indexes.map((row) => row.name)).toEqual([
+            'external_job_sessions_job_idx',
+            'external_jobs_state_idx',
             'items_story_idx',
             'labels_item_decision_idx',
             'labels_observation_unique',
@@ -188,11 +194,11 @@ describe('openStore', () => {
         const dbPath = join(dir, 'race.db');
         const [a, b] = await Promise.all([openStore({ path: dbPath }), openStore({ path: dbPath })]);
 
-        expect(a.appliedMigrations + b.appliedMigrations).toBe(3);
+        expect(a.appliedMigrations + b.appliedMigrations).toBe(KK_MIGRATIONS.length);
         const raw = readRaw(dbPath);
         const journal = raw.query('SELECT COUNT(*) AS n FROM __kk_store_migrations').get() as { n: number };
         raw.close();
-        expect(journal.n).toBe(3);
+        expect(journal.n).toBe(KK_MIGRATIONS.length);
         await a.close();
         await b.close();
     });

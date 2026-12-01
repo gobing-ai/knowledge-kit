@@ -1,5 +1,6 @@
 import { basename, dirname, extname, join } from 'node:path';
 import { type RenderProvenance, RenderProvenanceSchema } from '@gobing-ai/kk-core';
+import { type ExternalJobsDao, openStore } from '@gobing-ai/kk-store';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import {
     appendLedger,
@@ -84,7 +85,23 @@ export interface ColabDeps {
     budgetLock?: BudgetLock;
     /** Lease TTL override (tests pin a short one). */
     lockTtlMs?: number;
+    /**
+     * Durable per-session reservation rows (ADR-066 R5). Opens `<worksRoot>/kk.db` by default;
+     * tests inject the DAO so no store file is created.
+     */
+    externalJobs?: ExternalJobsDao;
+    /** Explicit store path override for the reservation rows. */
+    storePath?: string;
+    /** The managed external job this session belongs to (null for a direct caller). */
+    jobId?: string | null;
 }
+
+/** How long one reserve/settle critical section holds the budget claim (R5: SHORT claims only). */
+export const BUDGET_CLAIM_HOLD_MS = 60_000;
+/** Bounded retries for claim contention — a short claim is worth waiting for, never bypassing. */
+export const BUDGET_CLAIM_ATTEMPTS = 5;
+/** Delay between claim attempts. */
+export const BUDGET_CLAIM_RETRY_MS = 200;
 
 /** Default Drive cache path inside a Colab VM (R2). */
 export const DEFAULT_COLAB_CACHE_DIR = '/content/drive/MyDrive/kk-video-cache';
@@ -217,14 +234,15 @@ function bounded(text: string): string {
 }
 
 /**
- * Run one GPU job: **admission claim** → budget check → create → upload → execute → download →
- * stop → ledger → release. Every failure mode returns `ok:false` with a cause the caller turns into
- * a fallback warning.
+ * Run one GPU job: **reserve** (short claim) → create → upload → execute → download → stop →
+ * **settle** (short claim). Every failure mode returns `ok:false` with a cause the caller turns
+ * into a fallback warning.
  *
- * WHY the claim wraps everything: the ledger is read-then-appended, so without a cross-process claim
- * two video workflows can both see headroom and both spend it (D91 R8). The claim is taken before
- * the read and released only after the ledger line lands, so the amount the next run sees is the
- * amount this one actually spent.
+ * WHY the claim is short and split in two (task 0464 R5): the ledger is read-then-appended, so a
+ * cross-process claim must still serialize the read/append pair — but holding it for the whole
+ * render serialized every direct caller behind a 30-minute job. A reservation written BEFORE
+ * allocation is visible to the next reader, so correctness no longer depends on holding the claim
+ * for the render, and the reservation is the number that guards admission.
  */
 export async function runColabJob(job: ColabJob, deps: ColabDeps): Promise<ColabJobResult> {
     const killGraceMs = deps.killGraceMs ?? LOCAL_KILL_GRACE_MS;
@@ -233,58 +251,216 @@ export async function runColabJob(job: ColabJob, deps: ColabDeps): Promise<Colab
         deps.budgetLock ?? createKkBudgetLock({ runProcess: deps.runProcess, dbPath: join(worksRoot, LOCK_DB_NAME) });
     const session = sessionName(job);
     const ttlMs = deps.lockTtlMs ?? budgetLeaseTtlMs(job.timeoutMs, killGraceMs);
-    const claim = await lock.acquire({ name: BUDGET_LOCK_NAME, owner: session, ttlMs });
-    if (!claim.acquired) {
-        // A busy claim is a pre-allocation refusal: nothing launches, nothing is billed.
+    const now = deps.now ?? Date.now;
+    const maxMonthlyCcu = deps.maxMonthlyCcu ?? DEFAULT_MAX_MONTHLY_CCU;
+    // The reservation is the same worst-case window the old whole-job claim projected, so
+    // admission and accounting still agree about what one attempt may cost.
+    const plannedCcu = estimateCcu(job.gpu, budgetWindowMs(job.timeoutMs, killGraceMs) / 1000);
+
+    const reserved = await reserveBudget({ job, deps, lock, session, plannedCcu, now, maxMonthlyCcu, ttlMs });
+    if ('error' in reserved) {
+        // Includes a reservation whose claim could not be released: the claim would strand the
+        // NEXT run until its TTL, and nothing has launched yet, so this is a refusal.
+        // A refusal is a pre-allocation decision: nothing launches, nothing is billed.
         return {
             ok: false,
             outputs: [],
             durationSec: 0,
             cache: 'local',
             estimatedCcu: 0,
-            error: `another video run holds the colab budget claim${claim.holder === undefined || claim.holder === null ? '' : ` (${claim.holder})`}; retry after it settles`,
+            error: reserved.error,
         };
     }
 
-    let releaseError: string | undefined;
-    const result = await (async (): Promise<ColabJobResult> => {
-        try {
-            return await runClaimedJob(job, deps, { session, killGraceMs });
-        } finally {
-            try {
-                await lock.release({ name: BUDGET_LOCK_NAME, owner: session });
-            } catch (thrown: unknown) {
-                releaseError = thrown instanceof Error ? thrown.message : String(thrown);
-            }
-        }
-    })();
-    if (releaseError === undefined) return result;
-    // A stale claim blocks the next run until its lease expires; name it instead of hiding it.
-    return {
-        ...result,
-        ok: false,
-        error: `${result.error === undefined ? '' : `${result.error}. `}colab budget claim could not be released: ${releaseError}`,
-    };
+    const outcome = await runReservedJob(job, deps, { session, killGraceMs });
+    // Stop before refund: a reservation whose teardown was not confirmed stays conservative.
+    await settleBudget({ job, deps, lock, session, plannedCcu, outcome, now, ttlMs });
+    return outcome.result;
 }
 
-/** The claim-held section: budget read → projection → lifecycle → teardown → ledger append. */
-async function runClaimedJob(
+/** The parts of one attempt settlement needs that only the runner knows. */
+interface AttemptOutcome {
+    result: ColabJobResult;
+    /** The attempt's terminal class, carried into the settlement line. */
+    status: 'ok' | 'failed' | 'timeout';
+    /** A confirmed `colab stop`; anything else keeps the full reservation. */
+    stopped: boolean;
+}
+
+/**
+ * Reserve the full projected window under one short claim, then record the session row.
+ *
+ * The session row is persisted BEFORE `colab new`, so an uncertain allocation is still stoppable
+ * from `kk job status`/`cancel` after a crash.
+ */
+async function reserveBudget(args: {
+    job: ColabJob;
+    deps: ColabDeps;
+    lock: BudgetLock;
+    session: string;
+    plannedCcu: number;
+    now: () => number;
+    maxMonthlyCcu: number;
+    ttlMs: number;
+}): Promise<{ ok: true } | { error: string }> {
+    const claim = await acquireBounded(args.lock, args.session, args.ttlMs);
+    if (!claim.acquired) {
+        return {
+            error: `another video run holds the colab budget claim${claim.holder === undefined || claim.holder === null ? '' : ` (${claim.holder})`}; retry after it settles`,
+        };
+    }
+    let outcome: { ok: true } | { error: string } = { ok: true };
+    let releaseError: string | undefined;
+    try {
+        const rolling = await readRolling30d(args.deps.ledgerPath, args.now(), args.deps.fs);
+        const budget = assertBudget({
+            rollingCcu: rolling.totalCcu,
+            projectedCcu: args.plannedCcu,
+            maxMonthlyCcu: args.maxMonthlyCcu,
+        });
+        if ('error' in budget) {
+            outcome = { error: budget.error };
+        } else {
+            const startedAt = args.now();
+            await appendLedger(
+                args.deps.ledgerPath,
+                {
+                    timestamp: new Date(startedAt).toISOString(),
+                    gpu: args.job.gpu,
+                    durationSec: 0,
+                    estimatedCcu: args.plannedCcu,
+                    jobType: args.job.jobType,
+                    status: 'ok',
+                    kind: 'reserve',
+                    ref: args.session,
+                },
+                args.deps.fs,
+            );
+            await withExternalJobs(args.deps, (dao) =>
+                dao.recordSession({
+                    ref: args.session,
+                    jobId: args.deps.jobId ?? null,
+                    session: args.session,
+                    gpu: args.job.gpu,
+                    startedAt,
+                    reservedCcu: args.plannedCcu,
+                    ledgerPath: args.deps.ledgerPath,
+                    now: startedAt,
+                }),
+            );
+        }
+    } finally {
+        releaseError = await releaseQuietly(args.lock, args.session);
+    }
+    if (releaseError !== undefined) {
+        // A stranded claim blocks the next run until its short TTL; name it instead of hiding it.
+        return { error: `colab budget claim could not be released: ${releaseError}` };
+    }
+    return outcome;
+}
+
+/**
+ * Settle the reservation exactly once: stop marked, then one `settle` delta line.
+ *
+ * A reservation is NOT refunded when teardown could not be confirmed — the operator pays for an
+ * uncertain stop rather than getting budget credited for a session that may still be running.
+ */
+async function settleBudget(args: {
+    job: ColabJob;
+    deps: ColabDeps;
+    lock: BudgetLock;
+    session: string;
+    plannedCcu: number;
+    outcome: AttemptOutcome;
+    now: () => number;
+    ttlMs: number;
+}): Promise<void> {
+    if (!args.outcome.stopped) return;
+    const claim = await acquireBounded(args.lock, args.session, args.ttlMs);
+    if (!claim.acquired) return;
+    try {
+        const settledFirst = await withExternalJobs(args.deps, (dao) => dao.markSettled(args.session, args.now()));
+        if (!settledFirst) return;
+        const actual = estimateCcu(args.job.gpu, args.outcome.result.durationSec);
+        await appendLedger(
+            args.deps.ledgerPath,
+            {
+                timestamp: new Date(args.now()).toISOString(),
+                gpu: args.job.gpu,
+                durationSec: args.outcome.result.durationSec,
+                // The delta against the reservation, not a second charge.
+                estimatedCcu: Number((actual - args.plannedCcu).toFixed(4)),
+                jobType: args.job.jobType,
+                status: args.outcome.status,
+                kind: 'settle',
+                ref: args.session,
+            },
+            args.deps.fs,
+        );
+    } finally {
+        await releaseQuietly(args.lock, args.session);
+    }
+}
+
+/** Take the budget claim, retrying a bounded number of times for a short critical section. */
+async function acquireBounded(
+    lock: BudgetLock,
+    session: string,
+    ttlMs: number,
+): Promise<{ acquired: boolean; holder?: string | null }> {
+    let last: { acquired: boolean; holder?: string | null } = { acquired: false };
+    for (let attempt = 0; attempt < BUDGET_CLAIM_ATTEMPTS; attempt += 1) {
+        last = await lock.acquire({ name: BUDGET_LOCK_NAME, owner: session, ttlMs: BUDGET_CLAIM_HOLD_MS });
+        if (last.acquired) return last;
+        await Bun.sleep(BUDGET_CLAIM_RETRY_MS);
+    }
+    void ttlMs;
+    return last;
+}
+
+/**
+ * Release the claim.
+ *
+ * @returns the failure message, or `undefined` when the claim was freed. The reserve phase turns
+ *   it into a pre-allocation refusal; the settle phase ignores it, because accounting has already
+ *   landed and a stale claim expires on its own short TTL.
+ */
+async function releaseQuietly(lock: BudgetLock, session: string): Promise<string | undefined> {
+    try {
+        await lock.release({ name: BUDGET_LOCK_NAME, owner: session });
+        return undefined;
+    } catch (thrown) {
+        return thrown instanceof Error ? thrown.message : String(thrown);
+    }
+}
+
+/** Run `fn` against the reservation DAO, opening and closing `<worksRoot>/kk.db` when needed. */
+async function withExternalJobs<T>(deps: ColabDeps, fn: (dao: ExternalJobsDao) => Promise<T>): Promise<T | undefined> {
+    if (deps.externalJobs !== undefined) return fn(deps.externalJobs);
+    try {
+        const store = await openStore({
+            path: deps.storePath ?? join(deps.worksRoot ?? dirname(deps.ledgerPath), LOCK_DB_NAME),
+        });
+        try {
+            return await fn(store.externalJobs);
+        } finally {
+            await store.close();
+        }
+    } catch {
+        // The ledger reservation already guarded admission; a store that cannot open must not
+        // turn a booked render into a crash. Reconciliation then over-counts (conservative).
+        return undefined;
+    }
+}
+
+/** The reserved section: lifecycle → teardown. Accounting is the caller's reserve/settle pair. */
+async function runReservedJob(
     job: ColabJob,
     deps: ColabDeps,
     claim: { session: string; killGraceMs: number },
-): Promise<ColabJobResult> {
+): Promise<AttemptOutcome> {
     const now = deps.now ?? Date.now;
     const cacheDir = deps.cacheDir ?? DEFAULT_COLAB_CACHE_DIR;
-    const maxMonthlyCcu = deps.maxMonthlyCcu ?? DEFAULT_MAX_MONTHLY_CCU;
-    // Projected spend counts the same worst-case window the claim's lease covers, so admission and
-    // accounting never disagree about what one attempt may cost.
-    const plannedCcu = estimateCcu(job.gpu, budgetWindowMs(job.timeoutMs, claim.killGraceMs) / 1000);
-    const rolling = await readRolling30d(deps.ledgerPath, now(), deps.fs);
-    const budget = assertBudget({ rollingCcu: rolling.totalCcu, projectedCcu: plannedCcu, maxMonthlyCcu });
-    if ('error' in budget) {
-        // A budget refusal is not a job: nothing launches, nothing is billed.
-        return { ok: false, outputs: [], durationSec: 0, cache: 'local', estimatedCcu: 0, error: budget.error };
-    }
 
     const session = claim.session;
     const startedAt = now();
@@ -299,6 +475,8 @@ async function runClaimedJob(
     let provenance: WorkerProvenance | undefined;
     let error: string | undefined;
     let status: 'ok' | 'failed' | 'timeout' = 'failed';
+    // Declared outside the teardown block because settlement reads it after the finally runs.
+    let stopError: string | undefined;
 
     try {
         const cli = process.env.KK_COLAB_BIN ?? 'colab';
@@ -367,7 +545,6 @@ async function runClaimedJob(
         error = `colab run threw: ${thrown instanceof Error ? thrown.message : String(thrown)}`;
         status = /timeout/i.test(error) ? 'timeout' : 'failed';
     } finally {
-        let stopError: string | undefined;
         try {
             const stopped = await deps.runProcess(buildStopArgv(session), { timeoutMs: 60_000 });
             if (stopped.code !== 0) stopError = bounded(stopped.stderr) || `exit ${stopped.code}`;
@@ -382,26 +559,18 @@ async function runClaimedJob(
 
     const durationSec = Number(((now() - startedAt) / 1000).toFixed(2));
     const estimatedCcu = estimateCcu(job.gpu, durationSec);
-    await appendLedger(
-        deps.ledgerPath,
-        {
-            timestamp: new Date(now()).toISOString(),
-            gpu: job.gpu,
-            durationSec,
-            estimatedCcu,
-            jobType: job.jobType,
-            status,
-        },
-        deps.fs,
-    );
-
     return {
-        ok: status === 'ok',
-        outputs,
-        durationSec,
-        cache,
-        estimatedCcu,
-        ...(provenance === undefined ? {} : { provenance }),
-        ...(error === undefined ? {} : { error }),
+        status,
+        // Teardown is the settlement precondition: an unconfirmed stop keeps the reservation.
+        stopped: stopError === undefined,
+        result: {
+            ok: status === 'ok',
+            outputs,
+            durationSec,
+            cache,
+            estimatedCcu,
+            ...(provenance === undefined ? {} : { provenance }),
+            ...(error === undefined ? {} : { error }),
+        },
     };
 }

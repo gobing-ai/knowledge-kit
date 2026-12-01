@@ -3,6 +3,7 @@ import {
     createBoardClient,
     type FetchLike,
     isHttpOrigin,
+    parseExternalJobs,
     storeItemsQueryString,
     storeSelectionsQueryString,
 } from '../../src/shared/api';
@@ -220,5 +221,56 @@ describe('0390 evidence route', () => {
         expect(calls[0]).toBe(
             'http://127.0.0.1:4310/api/modules/kk-collect/api/workflows/kk-news-generate/runs/run%207/evidence',
         );
+    });
+});
+
+describe('external jobs projection (0464 R7)', () => {
+    const row = {
+        key: 'run-1:render-video#1',
+        node: 'render',
+        provider: 'colab',
+        jobId: 'vg-abc',
+        state: 'running',
+        progress: 0.42,
+        message: null,
+        submittedAt: '2026-12-01T10:00:00.000Z',
+        elapsedMs: 754_000,
+        admission: { resource: 'colab-gpu', state: 'held', held: 1, max: 1 },
+        runId: 'run-1',
+        workflow: 'kk-video-generate',
+        runStatus: 'running',
+    };
+
+    it('reads the upstream envelope through the project gateway prefix', async () => {
+        const seen: string[] = [];
+        const client = createBoardClient({
+            moduleId: 'kk-daily-ai-voice2',
+            boardOrigin: 'https://board.example',
+            pathname: '/knowledge-kit/board/modules/kk-daily-ai-voice2',
+            fetchImpl: async (url) => {
+                seen.push(String(url));
+                return Response.json({ items: [row] });
+            },
+        });
+        const payload = await client.externalJobs('active');
+        expect(seen).toEqual(['https://board.example/knowledge-kit/api/runs/external-jobs?status=active']);
+        expect(payload?.items).toHaveLength(1);
+        expect(payload?.items[0]).toMatchObject({ jobId: 'vg-abc', state: 'running', elapsedMs: 754_000 });
+    });
+
+    it('refuses a payload that does not match the shipped contract instead of half-rendering it', () => {
+        expect(parseExternalJobs({ items: [] })).toEqual({ items: [] });
+        expect(parseExternalJobs({ rows: [] })).toBeNull();
+        expect(parseExternalJobs(null)).toBeNull();
+        expect(parseExternalJobs({ items: [{ ...row, state: 'queued' }] })).toBeNull();
+        expect(parseExternalJobs({ items: [{ ...row, runId: 7 }] })).toBeNull();
+    });
+
+    it('keeps unknown optional fields tolerant but requires the identity columns', () => {
+        const { admission, ...withoutAdmission } = row;
+        expect(admission).toBeDefined();
+        const parsed = parseExternalJobs({ items: [{ ...withoutAdmission, extra: 'ignored' }] });
+        expect(parsed?.items[0]?.key).toBe(row.key);
+        expect(parsed?.items[0]?.admission).toBeUndefined();
     });
 });

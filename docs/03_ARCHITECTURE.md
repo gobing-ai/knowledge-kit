@@ -819,3 +819,36 @@ The frozen news bundle carries one episode title and the final editorial referen
 ## Daily AI news visual authoring (ADR-057 — shipped, L4 0424–0427)
 
 The master script plan delegates art direction to the daily cover and illustration skills. Daily stages continue to validate and render through `image-gen`. An opt-in inline plan uses the reviewed article and joins a supported target payload before variants review and freeze. Both skills and the shared `news-editorial/references/daily-visual-composition.md` resolve from the installed package root in checkout and installed modes alike, with no `vendors/` dependency — the packaged replay in `apps/cli/tests/kk-news-generate.e2e.test.ts` (0427) asserts it. See the [L4 design](design/daily-news-visual-skills.md).
+
+## External job lifecycle (0464, ADR-066)
+
+A blocking Colab render is a Spur external job, not a worker-held poll. The seam has three owners:
+
+| Owner | Owns |
+| --- | --- |
+| Spur (`job.await`) | the job record, the poll/backoff, `wait: daemon` release of the worker, recovery (re-poll, never resubmit), the `colab-gpu` admission lease, cancel propagation |
+| `kk job` | the `spur.job/v1` argv contract, the submitter election, the detached supervisor, child-tree ownership, remote-session teardown, terminal state |
+| `video-gen` runner | the Colab lifecycle itself, the CCU reservation and its single settlement |
+
+**Durable identity** lives in `kk-store` (`external_jobs`, `external_job_sessions`, migration
+`0004`) because four separate processes write it: the submitter, the detached supervisor, `status`
+reconciliation and `cancel`. Every transition is a conditional single statement — the unique-key
+insert is the election, `markRunning`/`finish` refuse once `cancel_requested` is set,
+`markSettled` succeeds at most once per session, and cleanup runs under a TTL lease so `status` and
+`cancel` cannot both tear a job down.
+
+**Supervision.** `kk job submit` starts a detached, unreferenced `kk job __supervise` child with stdin
+closed and stdout/stderr redirected into the run directory (`apps/cli/src/job-detached.ts` is the one
+sanctioned direct spawn; a one-shot `ProcessExecutor` cannot express it). The supervisor claims its
+own identity with the ownership token from its argv, spawns the ordinary `kk executor run video-gen`
+through `ProcessExecutor.runStreaming`, drains child output into the job log, heartbeats every 15 s,
+and enforces the persisted deadline. Killing the Spur worker leaves it alive; killing it leaves the job
+recoverable through `status`, which reconciles — never resubmits.
+
+**Accounting.** The runner reserves the full projected budget window (the same
+`budgetWindowMs` the old whole-job claim covered) under a SHORT `kk lock` claim, appends a typed
+`reserve` ledger line keyed by the Colab session name, and records the session row BEFORE
+`colab new`. After confirmed teardown it takes the claim again, marks the session settled exactly
+once, and appends one `settle` delta line. The rolling window pairs the two lines by ref and accounts
+them at the reservation's timestamp, so an aged-out reservation can never become a later credit and an
+orphan settle line can never create headroom. An unconfirmed stop keeps the reservation.

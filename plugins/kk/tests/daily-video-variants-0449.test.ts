@@ -252,15 +252,28 @@ describe('0449 R3 — the workflow node', () => {
     };
     const byId = new Map(dag.nodes.map((node) => [node.id, node]));
 
-    test('the video node sits between cards and variants, gated on vars.video and continue-on-error', () => {
+    test('the video pair sits between cards and variants, gated on vars.video and continue-on-error', () => {
         expect(dag.vars.video).toBe('off');
+        // 0464 R4 split the old single node: `video-request` prepares the generator request and
+        // `video` submits it as a Spur external job, so only preparation is a shell node now.
+        const request = byId.get('video-request');
+        expect(request?.dependsOn).toEqual(['voice', 'voice-fallback', 'voice-fallback2', 'cards']);
+        expect(request?.action?.kind).toBe('shell');
+        expect(request?.action?.onError).toBe('continue');
+        expect(String(request?.action?.options?.command)).toContain('kk stage daily-video-request');
+        expect(String(request?.condition?.options?.command)).toContain(`\${vars.video}`);
+
         const node = byId.get('video');
-        expect(node?.dependsOn).toEqual(['voice', 'voice-fallback', 'voice-fallback2', 'cards']);
-        expect(node?.action?.kind).toBe('shell');
+        expect(node?.dependsOn).toEqual(['video-request']);
+        expect(node?.action?.kind).toBe('job.await');
         expect(node?.action?.onError).toBe('continue');
-        expect(String(node?.action?.options?.command)).toContain('kk stage daily-video-request');
-        expect(String(node?.action?.options?.command)).toContain('kk executor run video-gen');
-        expect(String(node?.condition?.options?.command)).toContain(`\${vars.video}`);
+        expect(node?.resumeRerun).toBe(true);
+        expect(node?.action?.options?.wait).toBe('worker');
+        expect(node?.action?.options?.id).toBe('render-daily-video');
+        expect(node?.action?.options?.outputs).toEqual({ daily_video_content_path: 'content_path' });
+        const submit = (node?.action?.options?.submit ?? []) as string[];
+        expect(submit).toContain('submit');
+        expect(submit).toContain(`\${vars.works_root}`);
 
         const order = dag.nodes.map((entry) => entry.id);
         expect(order.indexOf('video')).toBeGreaterThan(order.indexOf('cards'));

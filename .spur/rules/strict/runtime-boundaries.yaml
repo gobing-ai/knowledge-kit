@@ -94,6 +94,13 @@ rules:
             # stdin/stdout + process-group teardown (SIGTERM/SIGKILL), not expressible
             # with a one-shot ProcessExecutor — same class as voxcpm-client.ts.
             - "plugins/generations/vibe-voice-tts/src/vibevoice-client.ts"
+            # The Spur external-job supervisor must OUTLIVE `kk job submit` (0464 R3,
+            # ADR-066): detached + unreferenced + stdin closed + stdout/stderr redirected
+            # to a run-local fd. `ProcessExecutor.run` is one-shot and `runStreaming`
+            # keeps the parent's pipes attached, so neither can express it — same
+            # detached-survives-parent class as voice-gen/src/voicebox-server.ts.
+            # argv only; no shell string is ever built.
+            - "apps/cli/src/job-detached.ts"
 
   - id: no-direct-fs-io
     description: "File IO must go through @gobing-ai/ts-runtime's FileSystem seam (createNodeFileSystem). Sync-structural sites are allowlisted below."
@@ -220,3 +227,8 @@ rules:
             # ONE file holds the package's node:fs surface; the CLI (`kk wiki capture --type file`)
             # calls `captureWikiLocalFile` and keeps no node:fs import of its own.
             - "packages/kk-wiki/src/file-capture.ts"
+            # job-detached.ts hands an open log fd to the detached supervisor's stdio
+            # (openSync/closeSync). The FileSystem seam cannot produce an fd — same
+            # fd-transport class as voice-gen/src/voicebox-server.ts. Every other job read
+            # and write goes through the seam.
+            - "apps/cli/src/job-detached.ts"

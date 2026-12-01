@@ -35,6 +35,7 @@ import {
     windowRows,
 } from './day-view';
 import { generationDetail, NODE_DIAGNOSTIC_CAP, provenanceWord, publishingDetail } from './detail-view';
+import { ExternalJobsPanel } from './external-jobs';
 
 /**
  * The day-centric Daily AI Voice console (G83, task 0440) at the module's existing route id.
@@ -295,6 +296,7 @@ function GenerationPanel({
     const detail = evidence === null ? null : generationDetail(evidence, digest);
     return (
         <div data-testid="generation-panel">
+            <ExternalJobsPanel client={client} />
             <div className="kk-board-attempt-picker">
                 <label htmlFor="daily-voice-attempt">attempt</label>
                 <select

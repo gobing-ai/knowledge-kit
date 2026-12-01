@@ -165,6 +165,11 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
             now: deps?.now,
             ...(deps?.budgetLock === undefined ? {} : { budgetLock: deps.budgetLock }),
             ...(input.colab?.cacheDir === undefined ? {} : { cacheDir: input.colab.cacheDir }),
+            // Managed external job (0464 R2): the supervisor plants this so every session row it
+            // creates is attributable. A direct `kk executor run` has none and records a null job id.
+            ...(process.env.KK_EXTERNAL_JOB_ID === undefined || process.env.KK_EXTERNAL_JOB_ID === ''
+                ? {}
+                : { jobId: process.env.KK_EXTERNAL_JOB_ID }),
         };
         const runJob = (job: ColabJob) => runColabJob(job, colabDeps);
 

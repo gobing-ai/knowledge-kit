@@ -75,7 +75,10 @@ const DESIGN_NODES = [
     'voice-fallback',
     'voice-fallback2',
     'cards',
-    // 0449 R3: the opt-in 9:16 teaser, before the bundle so its variants freeze with the episode.
+    // 0449 R3 / 0464 R4: the opt-in 9:16 teaser, before the bundle so its variants freeze with the
+    // episode. `video-request` resolves the generator request; `video` submits it as a Spur
+    // external job, which is why the render itself is no longer a shell node.
+    'video-request',
     'video',
     'variants',
     'safety-variants',
@@ -92,12 +95,13 @@ const DESIGN_NODES = [
  *   per figure with per-figure receipts; no existing verb owns it.
  * - ADR-059: `safety-variants` — deterministic post-TTS variant integrity + PII gate that inherits
  *   the pre-TTS `safety` stamp and writes `4-safety-variants/safety.json` for `freeze`.
- * - 0449 R3: `video` — `kk stage daily-video-request` writes the typed generator request (the
- *   `Doc[]` envelope `kk executor run` validates) and the node then runs the video-gen plugin; no
- *   `news` verb owns a generator invocation, and the request shape must stay next to the variants.
+ * - 0449 R3 / 0464 R4: `video-request` — `kk stage daily-video-request` writes the typed generator
+ *   request (the `Doc[]` envelope the render validates); no `news` verb owns a generator request, and
+ *   the request shape must stay next to the variants. The render itself is a `job.await` node, not a
+ *   shell node, so it never enters `verbNodes()`.
  * Declared once so an undocumented exception cannot slip in through one assertion.
  */
-const STAGE_NODE_EXCEPTIONS = new Set(['localize-check', 'illustrations-render', 'safety-variants', 'video']);
+const STAGE_NODE_EXCEPTIONS = new Set(['localize-check', 'illustrations-render', 'safety-variants', 'video-request']);
 
 const verbNodes = (): Node[] =>
     doc.nodes.filter(
@@ -112,8 +116,9 @@ describe('kk-news-generate — AC1: twenty nodes, one executor variable, no padd
     it('declares exactly the designed node ids, in topological order', () => {
         expect(doc.name).toBe('kk-news-generate');
         expect(doc.kind).toBe('dag');
-        // 26 since 0449: 0426's 25 plus the opt-in short-form `video` node (D9).
-        expect(doc.nodes).toHaveLength(26);
+        // 27 since 0464: 0449's 26 with the teaser split into `video-request` + `video`, so the
+        // render can be a durable external job while request preparation stays a local step.
+        expect(doc.nodes).toHaveLength(DESIGN_NODES.length);
         expect(order).toEqual(DESIGN_NODES);
     });
 
@@ -150,6 +155,8 @@ describe('kk-news-generate — AC1: twenty nodes, one executor variable, no padd
             'agent',
             'cover_model',
             'cover_provider',
+            // 0464 R4: the render node's bound output var and the absolute works root it submits with.
+            'daily_video_content_path',
             'inline_illustrations',
             'plugins_path',
             'preset',
@@ -160,6 +167,7 @@ describe('kk-news-generate — AC1: twenty nodes, one executor variable, no padd
             'video',
             'visual_skill_root',
             'work_dir',
+            'works_root',
         ]);
         // 0424 R2: the daily visual skills are read in place from the package; the declared default
         // keeps a direct `spur workflow run` call working without the launcher.

@@ -198,7 +198,7 @@ async function seedV1Store(dbPath: string): Promise<void> {
 }
 
 describe('applyKkMigrations', () => {
-    it('applies 0001–0003 on a fresh database, skipping 0002’s duplicate ALTERs', async () => {
+    it('applies every migration on a fresh database, skipping 0002’s duplicate ALTERs', async () => {
         const dbPath = join(makeTempDir(), 'fresh.db');
         const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: dbPath });
         const skipped: string[] = [];
@@ -211,13 +211,13 @@ describe('applyKkMigrations', () => {
             adapter.close();
         }
 
-        expect(applied).toBe(3);
+        expect(applied).toBe(KK_MIGRATIONS.length);
         // The frozen 0001 already carries the two columns 0002 adds, so both ALTERs are skipped.
         expect(skipped).toEqual([
             'ALTER TABLE labels ADD COLUMN confidence TEXT',
             'ALTER TABLE labels ADD COLUMN run_id TEXT',
         ]);
-        expect(journalIds(dbPath)).toEqual(['0001_kk_store_init', '0002_labels_confidence_run_id', '0003_store_v2']);
+        expect(journalIds(dbPath)).toEqual(KK_MIGRATIONS.map((migration) => migration.id));
     });
 
     it('rolls an atomic migration back whole when a statement fails', async () => {
@@ -310,14 +310,14 @@ describe('0003_store_v2 cut-over', () => {
         const dir = makeTempDir();
         const freshPath = join(dir, 'fresh.db');
         const fresh = await openStore({ path: freshPath });
-        expect(fresh.appliedMigrations).toBe(3);
+        expect(fresh.appliedMigrations).toBe(KK_MIGRATIONS.length);
         await fresh.close();
 
         const v1Path = join(dir, 'v1.db');
         await seedV1Store(v1Path);
         const migrated = await openStore({ path: v1Path });
-        // Only 0003 was pending: a v1 database keeps its 0001/0002 journal rows.
-        expect(migrated.appliedMigrations).toBe(1);
+        // Only the post-v1 migrations were pending: a v1 database keeps its 0001/0002 journal rows.
+        expect(migrated.appliedMigrations).toBe(KK_MIGRATIONS.length - 2);
         await migrated.close();
 
         for (const table of ['collect_runs', 'items', 'labels', 'locks', 'selections']) {
@@ -586,10 +586,10 @@ describe('0003_store_v2 cut-over', () => {
         expect(journalIds(dbPath)).toEqual(v1Journal);
 
         // Control — the assertion above is only load-bearing if the SAME store would otherwise be
-        // upgraded. The default open applies exactly `0003_store_v2` and journals it.
+        // upgraded. The default open applies every post-v1 migration and journals them.
         const migrating = await openStore({ path: dbPath });
-        expect(migrating.appliedMigrations).toBe(1);
+        expect(migrating.appliedMigrations).toBe(KK_MIGRATIONS.length - 2);
         await migrating.close();
-        expect(journalIds(dbPath)).toEqual([...v1Journal, '0003_store_v2']);
+        expect(journalIds(dbPath)).toEqual([...v1Journal, ...KK_MIGRATIONS.slice(2).map((migration) => migration.id)]);
     });
 });

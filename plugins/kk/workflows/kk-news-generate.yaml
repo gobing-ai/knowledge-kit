@@ -46,6 +46,12 @@ vars:
   # Ken-Burns on any Colab failure or CCU-cap refusal. The preset rows for the video variants are
   # `mode: off` too — the operator enables both after a manual draft review.
   video: "off"
+  # 0464 R4: the ABSOLUTE works root `kk news generate` pins for this run. `kk job submit|status|cancel`
+  # need an explicit root because the Spur daemon polls from its own cwd; a direct `spur workflow run`
+  # leaves it empty and the video node (onError: continue) records the refusal instead of guessing.
+  works_root: ""
+  # Runtime-written by the video job.await node: the output key `content_path` mapped into a run var.
+  daily_video_content_path: ""
   # 0426 R2: the figure requests reuse the daily cover's pinned provider/model (no implicit
   # fallback) — the same pair the daily voice workflows ship.
   cover_provider: "minimax"
@@ -506,13 +512,16 @@ nodes:
       options:
         command: 'kk news generate-cards --work-dir "${vars.work_dir}"'
 
-  # ── 17b. video: the vertical short (D9 / 0449 R3) ───────────────────────────────────────────
-  - id: video
+  # ── 17b. video: the vertical short (D9 / 0449 R3, 0464 R4) ──────────────────────────────────
+  # Split in two: the request is prepared here (cheap, local), then the render runs as a durable
+  # Spur external job. `wait: worker` on purpose — the daily scheduler must not require a running
+  # `spur serve`, so this node polls in-process while the standalone workflow uses `wait: daemon`.
+  - id: video-request
     description: >-
-      `kk stage daily-video-request` then `kk executor run video-gen` — the 9:16 45–60s teaser
-      (D9, ADR-060) rendered locally from this run's audio, script plan and cover. Gated on the
-      `video` var (`off` by default) and `onError: continue`: a missing render only records
-      `video (no 32-video render)` in the bundle, so a bad video never costs the episode.
+      `kk stage daily-video-request` — resolve this run's audio, script plan and cover into the
+      generator's request under `32-video/`. Gated on the `video` var (`off` by default) and
+      `onError: continue`: a preparation failure leaves the render node unentered, exactly as the
+      combined node did before.
     dependsOn: [voice, voice-fallback, voice-fallback2, cards]
     condition:
       kind: shell
@@ -523,8 +532,60 @@ nodes:
       onError: continue
       options:
         command: >-
-          kk stage daily-video-request "${vars.work_dir}" "${vars.run_date}" "${vars.video}" &&
-          kk executor run video-gen --in "${vars.work_dir}/32-video/request.json" --out "${vars.work_dir}/32-video/${vars.run_date}_video_content.json"
+          kk stage daily-video-request "${vars.work_dir}" "${vars.run_date}" "${vars.video}"
+
+  - id: video
+    resumeRerun: true
+    description: >-
+      `kk job submit video-gen` through `kind: job.await` (worker wait) — the 9:16 45–60s teaser
+      (D9, ADR-060) rendered locally from this run's audio, script plan and cover. Entered only when
+      preparation produced a request, and `onError: continue`: a missing render only records
+      `video (no 32-video render)` in the bundle, so a bad video never costs the episode.
+    dependsOn: [video-request]
+    condition:
+      kind: shell
+      options:
+        command: >-
+          grep -q "status.*PASS" "${vars.work_dir}/pool-gate.json" 2>/dev/null && [ -s "${vars.work_dir}/32-video/request.json" ]
+    action:
+      kind: job.await
+      onError: continue
+      options:
+        id: render-daily-video
+        provider: colab
+        wait: worker
+        deadlineMs: 7200000
+        commandTimeoutMs: 120000
+        intervalMs: 15000
+        submit:
+          - kk
+          - job
+          - submit
+          - video-gen
+          - --in
+          - ${vars.work_dir}/32-video/request.json
+          - --out
+          - ${vars.work_dir}/32-video/${vars.run_date}_video_content.json
+          - --works-dir
+          - ${vars.works_root}
+        status:
+          - kk
+          - job
+          - status
+          - video-gen
+          - "{jobId}"
+          - --works-dir
+          - ${vars.works_root}
+        cancel:
+          - kk
+          - job
+          - cancel
+          - video-gen
+          - "{jobId}"
+          - --works-dir
+          - ${vars.works_root}
+        outputs:
+          daily_video_content_path: content_path
 
   # ── 18–20. the frozen bundle: variants, the nested variants review, then the freeze ─────────
   - id: variants

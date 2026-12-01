@@ -3340,3 +3340,63 @@ are until the operator installs the two publish3 schedules and freezes it (desig
 **`zenn-pub` article transport (2026-11, ADR-051):** an article still deploys from a GitHub repository — the Zenn public API (`https://zenn.dev/openapi.yaml`, read 2026-11-12) covers Scraps, comments and images only, and `/public-api/v0/articles` answers 404, so a `ZENN_TOKEN` cannot publish an article. What the token replaces is the CLI: with `ZENN_GITHUB_REPO=owner/repo` and `GITHUB_TOKEN` (`contents:write`) the plugin commits `articles/<slug>.md` through the GitHub Contents API (an update reuses the blob sha), `ZENN_BRANCH` defaults to `main`, and `ZENN_USERNAME` supplies the article URL for a published article only — a `published: false` file has no public URL. Without both variables the local `zenn-cli` + `ZENN_REPO` path stays in force.
 
 **`wechatmp-pub` editor drift (2026-11):** the `appmsg_edit_v2` editor no longer honours the synthetic `ClipboardEvent` paste, so `insertBody` falls back to a real click + `execCommand('insertHTML')` (plain text as the last resort) and measures the block with the ProseMirror placeholder widget excluded — that widget is DOM text, so a plain `textContent` read calls an empty editor filled. A paste also raises the editor's own preview modal, so dialogs are swept before the body click and before the cover step; `一键排版` opens a preview tab (`articlestruct`) whose `使用此排版` is committed when it can be found, and an unrecognized control now warns instead of failing the run. Still open: the 图片库 picker holds no row for the article's `metadata.coverImage`, so an article with no body image saves its draft with a cover warning.
+
+## 1.16 `job` — shipped (0464, ADR-066)
+
+`kk job` is the `spur.job/v1` contract a downstream project exposes to Spur's `job.await` action.
+Each public call prints exactly one JSON object on stdout; diagnostics go to stderr.
+
+| Verb | argv | prints |
+| --- | --- | --- |
+| `submit <kind>` | `--in <request.json> --out <content.json> --works-dir <abs>` (reads `SPUR_JOB_KEY`) | `{jobId, provider:"colab"}` |
+| `status <kind> <jobId>` | `--works-dir <abs>` | `{state, progress?, message?, outputs?, error?}` |
+| `cancel <kind> <jobId>` | `--works-dir <abs>` | `{cancelled, message?}` |
+| `__supervise <kind> <jobId>` | `--works-dir <abs> --token <token>` | hidden: no JSON, exit code only |
+
+`kind` is `video-gen` only. `--works-dir` is mandatory and must be ABSOLUTE on every verb: the Spur
+daemon polls `status`/`cancel` from its own environment, so a cwd fallback would read a different
+store. The store is `<works-dir>/kk.db` (`external_jobs`, `external_job_sessions`, migration `0004`).
+
+**Exit codes.** Unknown kind/job, missing `SPUR_JOB_KEY`, invalid or aliasing paths, malformed request
+JSON, and a repeated key with a different payload → `2`. Infrastructure or cleanup failures → nonzero
+(the error keeps the job's ownership and reservation visible). A known terminal job failure is
+`status` exit `0` — the failure is the payload, not the call.
+
+**Idempotency.** The unique-key insert is the submitter election: a repeated `SPUR_JOB_KEY` returns the
+same `jobId` and never respawns, and a repeated key whose request hash or output path differs is
+refused before anything is spawned or rewritten. The elected submitter snapshots the request under
+`<works-dir>/external-jobs/video-gen/<jobId>/request.json` and the child reads only that copy.
+
+**Lifecycle.** `submit` starts a detached, unreferenced `kk job __supervise` (stdin closed, stdout and
+stderr redirected to the job's `executor.log`), which spawns the ordinary
+`kk executor run video-gen --in <snapshot> --out <content>` as an async child, heartbeats every 15 s,
+enforces the persisted 2 h deadline, and stores a terminal state only after fresh Content validation.
+`cancel` persists the intent first, verifies the pid's argv carries this job's id AND token before
+signalling it, then reaps the owned child tree and stops every unclosed remote session before
+recording `failed`. `status` reconciles a lost supervisor (dead pid, or a heartbeat older than 30 s
+after the 30 s startup grace) through the same cleanup path, and never resubmits.
+
+**Budget.** `kk job` itself never writes the CCU ledger. The video-gen runner reserves the full
+projected window before allocation and settles once after confirmed teardown (§1.16 "Call sites"
+below names the two render call sites); a cancelled or crashed reservation therefore overcounts
+instead of undercounts.
+
+**Board.** `GET /api/runs/external-jobs?status=active` (upstream projection, project gateway prefix)
+feeds the Daily AI Voice Generation tab's *active renders* table — run, node, job, state, elapsed,
+progress and the `colab-gpu` slot. kk ships no second job API.
+
+**Call sites.** `kk-news-generate` submits its teaser through `kind: job.await` with `wait: worker`
+(node `video`, after the new `video-request` node), `deadlineMs: 7200000`, `commandTimeoutMs:
+120000`, and `outputs: {daily_video_content_path: content_path}`; `works_root` is pinned by
+`kk news generate` to the absolute resolved works root. `wait: worker` is deliberate — the daily
+scheduler must not require a running `spur serve`, and the node keeps its `onError: continue` plus
+its `pool-gate`/request-exists condition so a failed or skipped render still costs nothing.
+
+**`kk-video-generate` is NOT converted yet (blocked upstream).** Its render state would use
+`kind: job.await` with `wait: daemon` and `resource: colab-gpu`, but Spur 0.4.53 cannot load a
+state-machine workflow that declares it: the composition lint requires `resumeRerun: true` on the
+state, while the shipped `schemas/state-machine-workflow.schema.json` rejects that field
+(`states[1].resumeRerun: unknown field`), so both `workflow validate` and `workflow run` refuse the
+file before execution. Verified against the installed build and the published 0.4.53 tarball. The
+`kind: dag` daily workflow is unaffected (it validates with the same field). The standalone render
+stays on its shipped blocking `kk executor run` until Spur ships a schema that matches its own lint.

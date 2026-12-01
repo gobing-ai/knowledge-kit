@@ -436,7 +436,7 @@ function killSubtree(pid: number): void {
  * ponytail: POSIX only (`pgrep -P` walk). A Windows kk executor would use
  * `taskkill /T /F /PID <pid>` — add when one exists.
  */
-async function killProcessTree(pid: number): Promise<void> {
+export async function killProcessTree(pid: number): Promise<void> {
     // Group kill first: with the entry spawned detached, every descendant —
     // including a grandchild whose fork completed after the last pgrep
     // snapshot — already carries the entry's pgid, so this reaps the race the

@@ -25,8 +25,8 @@ plugins/generations/video-gen/
     props.ts                    # composition props (the shell's contract, asserted in the fast tier)
     render.ts                   # asset staging + render call + artifact verification
     visual-provider.ts          # VisualProvider seam: local-kb, wan21-i2v, musetalk, echomimic-v2
-    colab-runner.ts             # colab new/upload/exec/download/stop + budget guard + ledger line
-    ccu-ledger.ts               # rolling 30-day CCU estimate and monthly cap
+    colab-runner.ts             # colab new/upload/exec/download/stop + reserve/settle accounting
+    ccu-ledger.ts               # rolling 30-day CCU estimate, paired reserve/settle lines, monthly cap
     process.ts / fs.ts          # ts-runtime seams (every spawn and every file op goes through them)
     remotion/                   # Root registry + EditorialReel, AvatarReel, HybridPipReel, captions,
                                 # waveform, safe-zone frame, AI生成 label; engine.ts owns Remotion itself
@@ -448,3 +448,25 @@ Colab runner against a fake CLI — including teardown-per-attempt, timeout, bud
 append. `tests/render-e2e.test.ts`, `render-wan-e2e.test.ts` and `render-avatar-e2e.test.ts` are
 registered in `scripts/test-suites.ts` as heavy-tier: they render real Chromium output and verify the
 MP4 with `ffprobe`. No test spends Colab compute or network.
+
+## 5. Budget accounting and external jobs (0464, ADR-066)
+
+`runColabJob` takes the shared `colab-video-budget` claim twice for SHORT critical sections, never for
+the render:
+
+1. **reserve** — read the rolling 30-day window, refuse when `rolling + full projected window`
+   exceeds `maxMonthlyCcu`, append a typed `reserve` line keyed by the Colab session name, and record
+   that session row (with its reservation) in `<works>/kk.db` BEFORE `colab new`, so an uncertain
+   allocation is still stoppable.
+2. **settle** — after confirmed teardown, mark the session settled exactly once under the same claim
+   and append one `settle` line whose `estimatedCcu` is the DELTA against the reservation.
+
+`readRolling30d` pairs the two lines by `ref` and accounts the pair at the reservation's timestamp:
+legacy untyped lines are summed exactly as before, an orphan `settle` is ignored, an aged-out
+reservation contributes nothing, and each pair is clamped at zero. A reservation whose remote stop
+could not be confirmed is never refunded.
+
+The plugin therefore depends on `@gobing-ai/kk-store` (public package imports only) and is driven by
+`kk job submit` when it runs as a Spur external job: the managed child receives
+`KK_EXTERNAL_JOB_ID` and an absolute `KK_WORKS_DIR`, while a direct `kk executor run video-gen`
+caller keeps its normal works-root resolution and a null `job_id`.

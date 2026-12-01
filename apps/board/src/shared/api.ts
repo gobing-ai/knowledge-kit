@@ -150,6 +150,11 @@ export interface BoardClient {
     storeSelections(query?: StoreSelectionsQuery): Promise<CollectStoreSelections>;
     /** The 30-day channel-yield + plugin-count aggregate (always the loopback aggregate reader). */
     storeChannels(query: StoreChannelsQuery): Promise<CollectChannelYield>;
+    /**
+     * Active Spur external jobs (ADR-066 R7), read from the upstream projection through the project
+     * gateway prefix. `null` when the payload does not match the shipped contract.
+     */
+    externalJobs(status?: 'active' | 'all'): Promise<ExternalJobsResponse | null>;
 }
 
 /**
@@ -170,6 +175,83 @@ export function isHttpOrigin(origin: string): boolean {
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
     if (url.username !== '' || url.password !== '') return false;
     return url.pathname === '/' && url.search === '' && url.hash === '';
+}
+
+/**
+ * One row of Spur's `GET /api/runs/external-jobs` projection (ADR-066, task 0464 R7).
+ *
+ * The Board renders the UPSTREAM projection, never a kk-own job API: the row is the daemon's own view
+ * of a job it is polling, including the resource-admission slot it holds or waits for.
+ */
+export interface ExternalJobRow {
+    key: string;
+    node: string;
+    provider: string | null;
+    jobId: string | null;
+    state: 'admitting' | 'pending' | 'running' | 'succeeded' | 'failed';
+    progress: number | null;
+    message: string | null;
+    submittedAt: string;
+    elapsedMs: number;
+    admission?: {
+        resource: string;
+        state: 'waiting' | 'held' | 'released';
+        held?: number;
+        max?: number;
+        since?: string;
+        acquiredAt?: string;
+        lost?: boolean;
+    };
+    runId: string;
+    workflow: string;
+    runStatus: string;
+}
+
+/** The upstream envelope: `{ items: ExternalJobRow[] }`. */
+export interface ExternalJobsResponse {
+    items: ExternalJobRow[];
+}
+
+/**
+ * Validate the upstream envelope before rendering it.
+ *
+ * Why not trust it: the response comes from a Spur version the Board does not control, and a shape
+ * change must degrade to an explicit "unavailable" state instead of a half-rendered table.
+ *
+ * @returns the rows, or `null` when the payload does not match the shipped contract.
+ */
+export function parseExternalJobs(raw: unknown): ExternalJobsResponse | null {
+    if (typeof raw !== 'object' || raw === null) return null;
+    const items = (raw as { items?: unknown }).items;
+    if (!Array.isArray(items)) return null;
+    const states = new Set(['admitting', 'pending', 'running', 'succeeded', 'failed']);
+    const rows: ExternalJobRow[] = [];
+    for (const entry of items) {
+        if (typeof entry !== 'object' || entry === null) return null;
+        const row = entry as Record<string, unknown>;
+        if (typeof row.key !== 'string' || typeof row.runId !== 'string' || typeof row.workflow !== 'string') {
+            return null;
+        }
+        if (typeof row.state !== 'string' || !states.has(row.state)) return null;
+        rows.push({
+            key: row.key,
+            node: typeof row.node === 'string' ? row.node : '',
+            provider: typeof row.provider === 'string' ? row.provider : null,
+            jobId: typeof row.jobId === 'string' ? row.jobId : null,
+            state: row.state as ExternalJobRow['state'],
+            progress: typeof row.progress === 'number' ? row.progress : null,
+            message: typeof row.message === 'string' ? row.message : null,
+            submittedAt: typeof row.submittedAt === 'string' ? row.submittedAt : '',
+            elapsedMs: typeof row.elapsedMs === 'number' ? row.elapsedMs : 0,
+            ...(typeof row.admission === 'object' && row.admission !== null
+                ? { admission: row.admission as ExternalJobRow['admission'] }
+                : {}),
+            runId: row.runId,
+            workflow: row.workflow,
+            runStatus: typeof row.runStatus === 'string' ? row.runStatus : '',
+        });
+    }
+    return { items: rows };
 }
 
 /** The gateway prefix before the Board route, empty for a standalone project server. */
@@ -259,5 +341,9 @@ export function createBoardClient(options: BoardClientOptions): BoardClient {
             return { status: response.status, body: await response.json() };
         },
         progress: (runId) => getJson<unknown>(`${board}/api/runs/${encodeURIComponent(runId)}/progress`),
+        externalJobs: async (status = 'active') => {
+            const params = new URLSearchParams({ status });
+            return parseExternalJobs(await getJson<unknown>(`${board}/api/runs/external-jobs?${params.toString()}`));
+        },
     };
 }

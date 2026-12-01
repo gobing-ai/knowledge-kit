@@ -43,6 +43,13 @@ export {
     type CollectViewSelectionsFilter,
     type CollectViewSelectionsPage,
 } from './dao/collect-view';
+export {
+    type ExternalJobRecord,
+    type ExternalJobSessionRecord,
+    type ExternalJobState,
+    type ExternalJobSubmitInput,
+    ExternalJobsDao,
+} from './dao/external-jobs';
 export { type ItemRecord, ItemsDao, type StoredDoc, type UpsertDocsResult } from './dao/items';
 export {
     type CurrentLabelRecord,
@@ -71,7 +78,7 @@ export {
 } from './dao/selections';
 export { type OpenStoreOptions, openStore, SQLITE_BUSY_TIMEOUT_MS, type Store } from './db';
 export { type ItemFacts, itemFacts, type SourceTier } from './facts';
-export { unknownKkMigrationIds } from './migrations';
+export { KK_MIGRATIONS, type KkMigration, unknownKkMigrationIds } from './migrations';
 export {
     type CompileProfileOptions,
     compileProfile,
