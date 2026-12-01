@@ -4,7 +4,7 @@ name: Capture wiki inputs with durable attempt history
 status: todo
 template: feature-impl
 created_at: 2026-12-01T05:24:16.608Z
-updated_at: "2026-12-01T05:42:22.551Z"
+updated_at: "2026-12-01T16:34:54.431Z"
 feature_id: I2
 priority: P1
 tags:

@@ -4,7 +4,7 @@ name: Read wiki pages and evidence in the native Board
 status: todo
 template: feature-impl
 created_at: 2026-12-01T05:24:16.609Z
-updated_at: "2026-12-01T05:42:25.081Z"
+updated_at: "2026-12-01T16:34:55.574Z"
 feature_id: I2
 priority: P1
 tags:

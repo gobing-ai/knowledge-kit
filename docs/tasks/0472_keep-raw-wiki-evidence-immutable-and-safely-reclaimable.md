@@ -4,7 +4,7 @@ name: Keep raw wiki evidence immutable and safely reclaimable
 status: todo
 template: feature-impl
 created_at: 2026-12-01T05:24:16.601Z
-updated_at: "2026-12-01T05:40:13.905Z"
+updated_at: "2026-12-01T16:34:52.164Z"
 feature_id: I2
 priority: P0
 tags:

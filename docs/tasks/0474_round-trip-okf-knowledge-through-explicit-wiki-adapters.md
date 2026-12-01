@@ -4,7 +4,7 @@ name: Round trip OKF knowledge through explicit wiki adapters
 status: todo
 template: feature-impl
 created_at: 2026-12-01T05:24:16.607Z
-updated_at: "2026-12-01T05:40:16.598Z"
+updated_at: "2026-12-01T16:34:53.633Z"
 feature_id: I2
 priority: P1
 tags:

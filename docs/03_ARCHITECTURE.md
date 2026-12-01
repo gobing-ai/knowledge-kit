@@ -3,9 +3,9 @@ name: Architecture
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants, rationale-in-depth
 authority: derived
-version: 2.50.0
+version: 2.53.0
 created_at: 2026-07-22
-updated_at: 2026-11-30
+updated_at: 2026-12-01
 derived_from: [00_ADR, 01_PRD]
 edit_rules: 99 §6.4
 sync: [T1]
@@ -47,6 +47,34 @@ Shapes (verb signatures, frontmatter keys, config keys, projection layout) live 
 I2 extends the implemented vault with a vault-local durable event journal, source-to-page revision provenance, explicit OKF adapters and recoverable guarded write application. Canonical pages and raw snapshots remain portable files; workflow scratch is disposable. The model-free package plans and validates writes, the authoring skill supplies proposals, Spur orchestrates review/resume, and a native Board module consumes constrained read/action adapters. No mutating MCP tool is added (ADR-062).
 
 The [workspace design](design/kk-wiki-workspace.md) owns journal/recovery mechanisms, concurrency, trust and freshness, compatibility mappings and the UI/API boundary. These additions are planned, not shipped. The dated audit records known gaps between I1 intended invariants above and current behavior.
+
+## Planned wiki graph exploration (I3)
+
+I3 extends the planned I2 reader with bounded read-only neighborhoods over its canonical graph,
+and reuses I2's bilingual evaluator for an offline seeded-ranking comparison. Library mechanics
+remain model-free; the native Board uses the existing configured-vault API boundary. Production
+retrieval defaults and canonical vault files remain unchanged. The [design](design/kk-wiki-graph-exploration.md)
+owns graph/DTO limits, accessibility and measured recommendation criteria. No new architectural
+boundary beyond ADR-048/063 is introduced; I2 tasks 0473/0477/0479 remain upstream prerequisites.
+
+## Planned wiki file and media intake (I4 — ADR-064)
+
+I4 adds deterministic original-byte custody and normalization-result validation in kk-wiki;
+local OCR and caption-worker execution stay in bounded agent-plugin stages of the existing digest
+workflow. The existing configured-vault inbox binds upload authorization to streamed file hashes,
+then uses the same journal, review and recovery contracts. Backend/model readiness is explicit;
+no cloud fallback or automatic tool/model provisioning is introduced. The [design](design/kk-wiki-file-media-intake.md)
+owns accepted formats, budgets, source locators and upload/capability surfaces. I2 remains upstream.
+
+## Planned wiki attested computation (I5 — ADR-065)
+
+I5 extends deterministic vault mechanics with an admitted data-only count/sum profile and independent
+source-bound run checks. CLI coordinates immutable captured inputs and durable local evidence;
+the existing reader/action boundary shows computed values only when proof remains eligible.
+Admission and run attestation never imply human definition verification. Imported code/resources
+remain inert; no provider, generic sandbox service or mutating MCP tool is introduced. The
+[design](design/kk-wiki-attested-computation.md) owns the profile, exact arithmetic, receipt/verdict
+protocol, revocation/freshness and API/CLI surfaces. I2 remains upstream; this is not implemented.
 
 ## System shape
 

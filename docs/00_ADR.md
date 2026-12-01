@@ -3,9 +3,9 @@ name: Architecture Decision Record
 doc: 00_ADR
 owns: WHY — which cross-cutting decision was made, and the one-line reason
 authority: authoritative
-version: 1.51.0
+version: 1.53.0
 created_at: 2026-05-28
-updated_at: 2026-11-30
+updated_at: 2026-12-01
 edit_rules: 99 §6.1
 sync: [T1, T2]
 ---
@@ -2269,3 +2269,23 @@ in-process coverage, so every small task paid the full e2e cost; the split cut t
 **Rejected.** A second kk-store source catalog duplicates ownership; a graph-memory stack adds infrastructure before measured need.
 
 **Detail:** [Wiki workspace](design/kk-wiki-workspace.md); feature I2.
+
+## ADR-064: Wiki media retains originals and invokes explicit local recognition capabilities
+
+**Status:** Accepted (design — I4 not implemented) · **Date:** 2026-12-01
+
+**Decision.** Extend ADR-048/063 with immutable binary custody and source-located normalization. The wiki library remains deterministic; bounded agent-plugin stages invoke local OCR and the discovered existing caption-worker CLI under explicit capability/model preflight. No cloud fallback, automatic provisioning or model import into the vault library is permitted. The existing inbox and reviewed digestion own the user flow.
+
+**Why.** Original evidence must survive extraction failure, and generic conversion cannot establish local-only OCR/transcription or source-locator coverage.
+
+**Detail:** [File and media intake](design/kk-wiki-file-media-intake.md); feature I4.
+
+## ADR-065: Wiki computation executes a bounded admitted data profile and attests each run
+
+**Status:** Accepted (design — I5 not implemented) · **Date:** 2026-12-01
+
+**Decision.** Extend ADR-048/063 with a deterministic KK consumer profile for count/exact decimal sum over captured JSON. Execution requires explicit revision-bound admission; imported code/resources stay inert. Independent source-bound attestation and current eligibility gate computed values; definition verification remains separate. Runtime evidence lives outside exchanged bundles/content, and no mutating MCP tool is added.
+
+**Why.** A data-only profile proves the sanctioned-computation loop without pretending a deadline is an arbitrary-code sandbox or a receipt hash is a cryptographic trust guarantee.
+
+**Detail:** [Attested computation](design/kk-wiki-attested-computation.md); feature I5.

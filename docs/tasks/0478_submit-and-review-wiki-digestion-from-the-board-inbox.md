@@ -4,7 +4,7 @@ name: Submit and review wiki digestion from the Board inbox
 status: todo
 template: feature-impl
 created_at: 2026-12-01T05:24:16.610Z
-updated_at: "2026-12-01T05:42:26.342Z"
+updated_at: "2026-12-01T16:34:56.624Z"
 feature_id: I2
 priority: P1
 tags:

@@ -4,7 +4,7 @@ name: Apply guarded wiki changes with durable recovery
 status: todo
 template: feature-impl
 created_at: 2026-12-01T05:24:16.599Z
-updated_at: "2026-12-01T05:40:12.642Z"
+updated_at: "2026-12-01T16:34:51.381Z"
 feature_id: I2
 priority: P0
 tags:

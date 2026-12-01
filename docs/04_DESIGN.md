@@ -3,9 +3,9 @@ name: Design
 doc: 04_DESIGN
 owns: "SURFACE — concrete shapes: every CLI command, flag, config key, env var, table, DTO"
 authority: derived
-version: 2.70.0
+version: 2.73.0
 created_at: 2026-07-22
-updated_at: 2026-11-30
+updated_at: 2026-12-01
 derived_from: [00_ADR, 01_PRD, 03_ARCHITECTURE]
 edit_rules: 99 §6.5
 sync: [T3]
@@ -60,6 +60,9 @@ sync: [T3]
 | [vibe-voice-driver.md](design/vibe-voice-driver.md) | Standalone VibeVoice voice generator (`vibe-voice-tts`) and `vdriver=vibe-voice` / `--engine vibe-voice` wiring (ADR-055) | implemented (G16) |
 | [kk-wiki.md](design/kk-wiki.md) | `kk wiki` verb surface, vault frontmatter, config keys and Quartz publish projection | implemented I1 (ADR-048; twelve verbs in §1) |
 | [kk-wiki-workspace.md](design/kk-wiki-workspace.md) | Wiki provenance, OKF adapters, recoverable digestion and Board reader/inbox | accepted design (I2, ADR-063; planned) |
+| [kk-wiki-graph-exploration.md](design/kk-wiki-graph-exploration.md) | Bounded graph API/reader exploration and offline retrieval comparison | accepted design (I3; planned after I2) |
+| [kk-wiki-file-media-intake.md](design/kk-wiki-file-media-intake.md) | Binary capture, capability checks, local OCR/audio, upload authorization and source locators | accepted design (I4, ADR-064; planned after I2) |
+| [kk-wiki-attested-computation.md](design/kk-wiki-attested-computation.md) | Admitted count/sum profile, receipt/verdict protocol and computed-value reader/actions | accepted design (I5, ADR-065; planned after I2) |
 | [workflow-board-modules.md](design/workflow-board-modules.md) | Native Collect / Daily AI Voice / IT Content Board modules; recorded run settings with Settings → Workflows reuse; local reader and run capture surface | shipped (G8; 0252–0255) |
 | [collect-store-views.md](design/collect-store-views.md) | Collect module read-only store views: cadence overview, run funnel, label quality, items browser and downstream yield over `.works/kk.db` | accepted design (G81) |
 | [daily-voice-ops-console.md](design/daily-voice-ops-console.md) | Day-centric Daily AI Voice ops console: `projectDay()` digest, `/api/days*` routes, `kk news digest`, Today/Generation/Publishing/History tabs, guarded `POST /api/actions/<kind>` action plane, committed browser E2E; `kk news edit` artifact editor (G84); `kk news digest --push` webhook (G85) | shipped (G83; 0439–0443); planned (G84, G85) |

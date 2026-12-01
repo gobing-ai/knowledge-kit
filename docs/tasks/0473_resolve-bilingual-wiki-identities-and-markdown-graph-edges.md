@@ -4,7 +4,7 @@ name: Resolve bilingual wiki identities and Markdown graph edges
 status: todo
 template: feature-impl
 created_at: 2026-12-01T05:24:16.607Z
-updated_at: "2026-12-01T05:40:15.216Z"
+updated_at: "2026-12-01T16:34:52.597Z"
 feature_id: I2
 priority: P1
 tags:

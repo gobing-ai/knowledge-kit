@@ -3,9 +3,9 @@ name: Features
 doc: 05_FEATURES
 owns: STATUS — feature decomposition + state
 authority: derived
-version: 2.36.0
+version: 2.39.0
 created_at: 2026-07-22
-updated_at: 2026-11-30
+updated_at: 2026-12-01
 derived_from: [01_PRD, 02_ROADMAP]
 edit_rules: 99 §6.6
 sync: [T4]
@@ -123,9 +123,9 @@ sync: [T4]
 | **I** | LLM wiki (umbrella) | 🔧 active | 3 | Implemented I1 plus planned I2 workspace; treasury Quartz deployment remains a separate run |
 | **I1** | kk wiki vault CLI | ✅ done | 1 | Twelve implemented `kk wiki` verbs over `@gobing-ai/kk-wiki` (ADR-048); [design](design/kk-wiki.md). I2 tracks observed integrity gaps and additive workspace capabilities. |
 | **I2** | Wiki evidence-preserving workspace and OKF interoperability | ⏳ planned | 3 | Durable input history, reviewed recoverable digestion, OKF adapters, bilingual retrieval and Board reader/inbox; [design](design/kk-wiki-workspace.md) |
-| **I3** | Wiki graph exploration and measured advanced retrieval | 💤 backlog | 3 | Follow-up: graph canvas and measured advanced retrieval |
-| **I4** | Wiki file and multimodal inbox intake | 💤 backlog | 3 | Follow-up: file uploads and OCR/audio intake |
-| **I5** | Wiki attested computation execution | 💤 backlog | 3 | Follow-up: safe deterministic computation/attestation |
+| **I3** | Wiki graph exploration and measured advanced retrieval | 💤 backlog | 3 | Planned bounded native-reader graph exploration and offline bilingual retrieval comparison; depends on I2 foundations; [design](design/kk-wiki-graph-exploration.md). Runtime work has not started. |
+| **I4** | Wiki file and multimodal inbox intake | 💤 backlog | 3 | Planned immutable binary capture, local document/image OCR, timestamped audio and guarded inbox upload; I2 prerequisites and backend provisioning remain; [design](design/kk-wiki-file-media-intake.md), ADR-064. Runtime work has not started. |
+| **I5** | Wiki attested computation execution | 💤 backlog | 3 | Planned admitted data-only count/sum, independent run proof and native reader/actions; depends on I2; [design](design/kk-wiki-attested-computation.md), ADR-065. Runtime work has not started. |
 | **J** | Reposition knowledge-kit as an ingest-create-publish platform (wayfinder map) | ✅ done | 2 | ADR-007, PRD v3, contract designs (0032–0034), tree realignment (0035), doc sync (0036) — feature verified done |
 | **K** | kk image pipeline — TypeScript image-gen + agent surface | ✅ done | 3 | Completed wayfinder map: provider matrix, format × style presets, image skills and slash command; see the [feature record](features/K_kk-image-pipeline-migrate-wt-image-skills-to-a-typescript-generator-plugin-wayfinder-map.md) |
 | K1 | image-gen preset sample gallery README | ✅ done | 3 | Task `0340` done; repeatable real-provider preset gallery and README generator; see the [feature record](features/K1_image-gen-preset-sample-gallery-readme.md) |

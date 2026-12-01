@@ -6,31 +6,55 @@ status: backlog
 priority: P2
 tags: []
 created_at: "2026-12-01T05:18:43.572Z"
-updated_at: "2026-12-01T05:19:02.019Z"
+updated_at: "2026-12-01T17:48:18.258Z"
 ---
 
 # I5: Wiki attested computation execution
 
 ## Goal
 
-Evaluate an explicit, sandboxed deterministic execution and attestation contract for imported computation concepts.
+Make computation-backed wiki values reproducible and inspectable through explicitly admitted bounded calculations, source-bound run receipts and independent attestation, without executing code supplied by imported pages.
 
 ## Scope
 
-- In: follow-up inventory I13, planned separately after I2 foundations.
-- Out: implementation during the current idea pipeline; automatic execution of imported instructions; deployment.
+- In: a strict kk-builtin-v1 count/exact-decimal-sum profile over captured JSON rows, optional typed equality parameter and explicit admission/revocation.
+- In: bound execution plans, durable receipts, independent replay verification and current freshness/eligibility checks.
+- In: existing wiki reader/action integration showing admission, definition verification and run proof separately.
+- In: ready specifications, I2 prerequisites, exact arithmetic and real CLI/browser E2E evidence criteria.
+- Out: arbitrary Python/SQL/shell/JS, imported code loading, network data fetching, generic OS sandbox claims, automatic page writes, mutation tools over MCP, runtime implementation or policy changes during planning.
 
 ## Acceptance Criteria
 
 ```gherkin
-# Keep the Feature: line (feature check L3.ac-bdd-error without it). Each Scenario: title is the
-# identity key tasks reference verbatim ("- [ ] AC1 — <title>"); number R1, R2, …; never rename after tasks link.
 Feature: Wiki attested computation execution
 
-  Scenario: Basic acceptance
-    Given a precondition
-    When an action
-    Then an expected outcome
+  @core
+  Scenario: R1 — Execute only admitted bounded computations over captured data
+    # covers: I1, I4
+    Given an imported computation descriptor and immutable captured JSON source rows
+    When an operator admits its supported profile definition and explicitly runs typed parameters against the expected plan digest
+    Then only the approved count or exact decimal sum is evaluated within the fixed input and work limits
+    And summing 0.10 and 0.20 at scale 2 yields exactly 0.30 in a durable unattested receipt
+    And unadmitted or changed definitions, unsupported runtimes and code loading attempts execute nothing
+
+  @core
+  Scenario: R2 — Independently attest receipts and invalidate stale or altered evidence
+    # covers: I2, I3, I4
+    Given a locally registered run receipt bound to definition, parameters, implementation and source hashes
+    When a deterministic attester rederives the sanctioned plan and recomputes from the registered immutable evidence
+    Then matching evidence receives a per run pass and tampered results or bindings receive a fail
+    And revoked admission, changed or stale definitions and changed or superseded sources make a result ineligible for current display
+    And no attestation creates a human verification event or changes canonical page bytes
+
+  @core
+  Scenario: R3 — Inspect computation results with truthful proof state in the wiki reader
+    # covers: I3, I4
+    Given the I2 configured vault reader and guarded action controls
+    When a reader previews or requests an explicit admitted computation and inspects its run evidence
+    Then definition verification, execution admission and run attestation are displayed separately
+    And only currently eligible passing evidence supplies the computed value without numeric precision loss
+    And failed or stale proof shows diagnostics rather than a verified number
+    And import, query, ordinary rendering and unauthorized or replayed browser actions trigger no computation
 ```
 
 ## Tasks
