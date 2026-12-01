@@ -13,6 +13,7 @@ import { rankPages } from './query';
 
 export type EvalCategory = 'direct' | 'multi-hop' | 'correction' | 'conflict' | 'stale-verification' | 'unanswerable';
 
+/** One bilingual retrieval evaluation query with expected paths and source locators. */
 export interface RetrievalEvalQuery {
     id: string;
     lang: 'en' | 'zh';
@@ -22,6 +23,7 @@ export interface RetrievalEvalQuery {
     expectedPaths: string[];
 }
 
+/** Per-query evaluation result for a single retrieval strategy. */
 export interface EvalCaseResult {
     id: string;
     lang: 'en' | 'zh';
@@ -35,6 +37,7 @@ export interface EvalCaseResult {
     contextPages: number;
 }
 
+/** Aggregated metrics and retained failure cases for a retrieval strategy. */
 export interface EvalStrategySummary {
     strategy: 'baseline-lexical' | 'bounded-graph-context';
     meanSourceRecall: number;
@@ -47,6 +50,7 @@ export interface EvalStrategySummary {
     failures: EvalCaseResult[];
 }
 
+/** Full bilingual retrieval evaluation report comparing baseline lexical and bounded graph expansion. */
 export interface RetrievalEvalReport {
     evaluatedAt: string;
     corpusSize: number;
