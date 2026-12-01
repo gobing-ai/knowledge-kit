@@ -4,7 +4,7 @@ name: Keep raw wiki evidence immutable and safely reclaimable
 status: todo
 template: feature-impl
 created_at: 2026-12-01T05:24:16.601Z
-updated_at: "2026-12-01T05:25:51.855Z"
+updated_at: "2026-12-01T05:40:13.905Z"
 feature_id: I2
 priority: P0
 tags:
@@ -12,6 +12,7 @@ tags:
   - I2
 estimate_hours: 5
 
+dependencies: ["0470", "0471"]
 ---
 
 ## 0472. Keep raw wiki evidence immutable and safely reclaimable
@@ -23,6 +24,9 @@ I1 mechanics are implemented but the dated audit found integrity and usability g
 Current-tree premises: packages/kk-wiki/src/raw.ts:64; packages/kk-wiki/src/gc.ts:30; apps/cli/src/wiki/ingest.ts:1. These paths were inspected during discovery and planning; desired changes below are future requirements.
 
 Rubric: E5 D1 L2 C1 R2; one cohesive observable capability. Upstream ordering: Preserve wiki metadata and classify compiled navigation; Apply guarded wiki changes with durable recovery.
+
+**Refine corrections (2026-11-30):**
+- Frontmatter `dependencies[]` was empty despite Design/Q&A naming upstream `0470`, `0471` → bound `dependencies: [0470, 0471]` via `spur task deps`.
 
 ### Requirements
 
@@ -63,26 +67,41 @@ Verification: use the task-owned E2E fixture and retain snapshot-hash.json and r
 
 ### Design
 
-Chosen approach: Preserve first snapshot bytes on repeated identity; resolve source IDs and canonical vault-relative/absolute references through one retention resolver. Pending/proposal/recovery ownership retains evidence; index defects fail destructive GC closed.
+**WHAT / WHY / WHERE:** Make raw snapshot capture in `packages/kk-wiki/src/raw.ts:64` (`writeRawSnapshot`) strictly immutable on repeat identity (preserving original bytes and first `ingested_at` timestamp), and harden `packages/kk-wiki/src/gc.ts:30` (`planGc`, `applyGc`) so GC resolves every source reference form (snapshot ID, vault-relative path, absolute path, structured `SourceRef`), retains pending/proposed/recovery-owned snapshots, and fails closed when page/index integrity is compromised.
 
-Owned files and callers: packages/kk-wiki/src/{raw,gc}.ts; apps/cli/src/wiki/{ingest,maintenance}.ts; tests; docs/04_DESIGN.md.
+**Frozen names & contracts:**
+- `writeRawSnapshot` (`packages/kk-wiki/src/raw.ts:64`): when target snapshot path already exists with matching content digest (`rawSnapshotId(sourceUri, body)`), do NOT overwrite; return the existing snapshot metadata (original `ingested_at` preserved) and an additive `existed: true` flag.
+- `planGc` (`packages/kk-wiki/src/gc.ts:21`): accepts normalized vault index + optional retention sets (`pendingSnapshotIds`, `recoverySnapshotIds` from `.kk/wiki/operations/*` manifests); returns `GcPlan` with `keep[]`, `delete[]`, and `blockedReason?: string` when index has malformed pages (`invalid-frontmatter` / parse errors).
+- `applyGc` (`packages/kk-wiki/src/gc.ts:61`): refuses deletion (throws/returns error) if `plan.blockedReason` is set; dry-run remains the default in `kk wiki gc` (destructive deletion requires explicit `--yes`).
+- **No new CLI verb.** Existing `kk wiki ingest` and `kk wiki gc [--yes] [--json]` keep their positional/flag contracts; additive fields only.
 
-Authority: ADR-063; docs/design/kk-wiki-workspace.md. Preserve ADR-048 model-free ownership, legacy command envelopes and caller validation. Reject a parallel storage or rendering stack.
+**Algorithm / precedence:**
+1. Snapshot write: compute `id = rawSnapshotId(sourceUri, body)`. If target file exists, read existing bytes and verify hash; if identical, return existing record without touching mtime/bytes/`ingested_at`. Acquire vault lock from `0471` before writing new snapshots.
+2. GC reference resolution: collect referenced snapshot IDs by normalizing each page's `sources[]` entries across: bare snapshot ID, `raw/<id>.md` vault-relative path, resolved absolute path, and structured object `{ id, resource, snapshotId }`. Union with snapshots referenced by any pending/unfinished `.kk/wiki/operations/*/manifest.json` or `.kk/wiki/inputs/*`.
+3. Fail-closed gate: if `buildVaultIndex` reported any malformed/unparseable page (`FrontmatterError` / `invalid-frontmatter`), set `blockedReason` and refuse destructive `applyGc` (exit nonzero on `--yes`).
 
-Dependency contract: consume Preserve wiki metadata and classify compiled navigation; Apply guarded wiki changes with durable recovery; leave the evidence artifact and stable additive contracts for downstream tasks.
+**Anti-patterns (do NOT implement):**
+- Do not overwrite an existing raw snapshot file just to refresh `ingested_at`.
+- Do not delete unreferenced snapshots without `--yes` (dry-run is mandatory default).
+- Do not proceed with `applyGc` when any page failed to parse (a parse failure hides its `sources[]` references).
 
-Execution budget: 5h engineering estimate; first implementation session should preserve partial evidence at 90 minutes. requireDiff: true; mutationPolicy: source-and-tests only inside owned scope. Evidence: snapshot-hash.json and retained/deleted dry-run GC fixture transcript.
+**Owned files & test targets:**
+- Source: `packages/kk-wiki/src/{raw,gc,index}.ts`; `apps/cli/src/wiki/{ingest,maintenance}.ts`.
+- Tests: `packages/kk-wiki/tests/{raw,gc}.test.ts`, `apps/cli/tests/wiki/{ingest,maintenance}.test.ts` (temporary-vault E2E).
+- Docs: `docs/04_DESIGN.md` (if additive GC/ingest fields are added).
 
-Frozen handoff: upstream WBS 0470, 0471 supply their recorded contracts; do not re-own upstream behavior. The task-owned scenario in Acceptance Criteria remains the completion boundary. Proposed names and DTOs are fixed by docs/design/kk-wiki-workspace.md §§2-8; shared internal helper names may follow repository conventions without adding public APIs.
+**Authority & handoff:** ADR-048, ADR-063, `docs/design/kk-wiki-workspace.md` §5. Upstream: `0470` (malformed frontmatter diagnostics + preserved structured sources), `0471` (vault lock + `.kk/wiki/operations/*` manifests). Downstream consumers: `0474` (OKF structured source retention), `0475` (durable input capture + snapshot identity), `0476` (proposal-referenced snapshot retention).
 
-Premises verified on 2026-11-30: packages/kk-wiki/src/raw.ts:64; packages/kk-wiki/src/gc.ts:30; apps/cli/src/wiki/ingest.ts:1. One main worktree and no wip tasks were present at ready preparation. The implementation must recheck state before edits. Source code is unchanged in this planning run; full baseline runtime tests have unrelated failures retained in the research record.
+**Execution budget:** 5h estimate; preserve partial evidence at 90 minutes. `requireDiff: true`; `mutationPolicy: source-and-tests`. Evidence: `snapshot-hash.json` and retained/deleted dry-run GC fixture transcript in `.spur/run/0472-*`.
+
+**Premises verified (2026-11-30):** `packages/kk-wiki/src/raw.ts:64` (`writeRawSnapshot`), `packages/kk-wiki/src/gc.ts:30` (`const referenced = new Set<string>()`), `apps/cli/src/wiki/ingest.ts:1` (`runIngest`). Single worktree (`main`), zero `wip` tasks.
 
 ### Plan
 
-1. Recheck current premises and upstream task outcomes; enumerate failures and author the temporary-vault/browser E2E regression fixture before implementation.
-2. Implement the three R-items through the shared seam; inspect all callers and preserve existing validation and protected data.
-3. Exercise success, malformed input, restart/concurrency and compatibility edges; save snapshot-hash.json and retained/deleted dry-run GC fixture transcript.
-4. Update owning surface documentation and run focused checks, then required lint/test/build and Spur gates; record actual results without suppressions.
+1. **Failing E2E & unit tests first (R1, R2, R3):** Add temporary-vault tests in `packages/kk-wiki/tests/{raw,gc}.test.ts` and `apps/cli/tests/wiki/{ingest,maintenance}.test.ts` covering: repeated identical capture preserving bytes & first `ingested_at`; GC keeping snapshots referenced by ID, vault-relative path, structured source, pending capture, or recovery manifest; invalid page frontmatter blocking `gc --yes`; dry-run leaving all files untouched.
+2. **Immutable raw snapshot write (R1):** Update `writeRawSnapshot` (`packages/kk-wiki/src/raw.ts:64`) to preserve existing bytes and original `ingested_at` on repeat identity and coordinate writes under the `0471` vault lock.
+3. **Unified retention resolver & fail-closed GC (R2, R3):** Update `planGc` and `applyGc` (`packages/kk-wiki/src/gc.ts`) and `runGc` (`apps/cli/src/wiki/maintenance.ts:102`) to normalize all source reference forms, include pending/recovery-owned snapshots, fail closed on index parse errors, and enforce dry-run default.
+4. **Verification & evidence:** Save `snapshot-hash.json` and dry-run/apply GC transcripts in `.spur/run/0472-*`; update `docs/04_DESIGN.md` if needed; run `bun test packages/kk-wiki apps/cli/tests/wiki`, `bun run lint`, `bun run test`, `bun run build`, and `spur rule run`.
 
 ### Solution
 

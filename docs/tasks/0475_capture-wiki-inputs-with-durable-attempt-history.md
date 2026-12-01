@@ -4,7 +4,7 @@ name: Capture wiki inputs with durable attempt history
 status: todo
 template: feature-impl
 created_at: 2026-12-01T05:24:16.608Z
-updated_at: "2026-12-01T05:26:00.051Z"
+updated_at: "2026-12-01T05:42:22.551Z"
 feature_id: I2
 priority: P1
 tags:
@@ -12,6 +12,7 @@ tags:
   - I2
 estimate_hours: 6
 
+dependencies: ["0471", "0472", "0474"]
 ---
 
 ## 0475. Capture wiki inputs with durable attempt history
@@ -23,6 +24,10 @@ I1 mechanics are implemented but the dated audit found integrity and usability g
 Current-tree premises: apps/cli/src/wiki/ingest.ts:1; packages/kk-wiki/src/raw.ts:64; apps/cli/src/commands/wiki.ts:127. These paths were inspected during discovery and planning; desired changes below are future requirements.
 
 Rubric: E6 D1 L2 C1 R1; one cohesive observable capability. Upstream ordering: Apply guarded wiki changes with durable recovery; Keep raw wiki evidence immutable and safely reclaimable; Round trip OKF knowledge through explicit wiki adapters.
+
+**Refine corrections (2026-11-30):**
+- Premise `apps/cli/src/commands/wiki.ts:127` → verified line 127 is `}` closing `contextAction`; `registerWikiCommand` starts at `apps/cli/src/commands/wiki.ts:130` → updated Design anchor.
+- Frontmatter `dependencies[]` was empty despite Design/Q&A naming upstream `0471`, `0472`, `0474` → bound `dependencies: [0471, 0472, 0474]` via `spur task deps`.
 
 ### Requirements
 
@@ -63,26 +68,51 @@ Verification: use the task-owned E2E fixture and retain journal-replay.json and 
 
 ### Design
 
-Chosen approach: A locked vault-local events.jsonl plus immutable input payloads provides source/attempt history, status reduction and content/log.md projection. Persist payload before received; snapshotId appears only after normalization. Existing mutations append events through the shared apply seam.
+**WHAT / WHY / WHERE:** Add the vault-local durable input/attempt journal (`packages/kk-wiki/src/journal.ts`) and planned capture/history CLI verbs (`kk wiki capture`, `kk wiki inputs`, `kk wiki input <id>`) so every incoming URL or text payload is persisted durably under `.kk/wiki/inputs/<inputId>/<captureId>` before returning `received`, every lifecycle transition is appended to `.kk/wiki/events.jsonl` under the `0471` vault lock, and both input status and `content/log.md` are deterministically rebuildable after restart without storing private source bodies or credentials in events.
 
-Owned files and callers: packages/kk-wiki/src new journal/input helpers; apps/cli/src/wiki capture/history; commands/wiki.ts; existing mutation callers; tests; docs/04_DESIGN.md.
+**Frozen names & contracts:**
+- Durable vault-local paths (`docs/design/kk-wiki-workspace.md` §§2, 4):
+  - Journal: `.kk/wiki/events.jsonl` (single-line JSON records + fsync before returning receipt).
+  - Immutable capture payloads: `.kk/wiki/inputs/<inputId>/<captureId>`.
+  - Rebuilt human projection: `content/log.md` (derived projection only — never a second mutable ledger; excludes transient prompts & source bodies).
+- Frozen TypeScript contracts (`packages/kk-wiki/src/journal.ts`, exported from `packages/kk-wiki/src/index.ts`):
+  - `WikiEvent`: `{ version: 1; eventId: string; at: string; inputId: string; snapshotId?: string; attemptId?: string; operationId?: string; kind: string; data: Record<string, unknown> }`.
+  - `PageRevisionRef`: `{ path: string; sha256: string }`.
+  - `InputStatus`: `'received' | 'normalizing' | 'queued' | 'proposing' | 'awaiting-review' | 'applying' | 'completed' | 'failed' | 'rejected' | 'conflicted'`.
+- Planned CLI verbs (`docs/design/kk-wiki-workspace.md` §6, registered in `apps/cli/src/commands/wiki.ts:130`):
+  - `kk wiki capture <source|-> --type <url|text> --json` — persists durable payload before returning `status: 'received'`, `inputId`, `captureId`, `attemptId` (`snapshotId` omitted until normalization); makes zero model calls.
+  - `kk wiki inputs [--json]` / `kk wiki input <id> --json` — reduces `.kk/wiki/events.jsonl` into input history, attempts, errors, snapshot revisions, and affected `PageRevisionRef[]`.
 
-Authority: ADR-063; docs/design/kk-wiki-workspace.md. Preserve ADR-048 model-free ownership, legacy command envelopes and caller validation. Reject a parallel storage or rendering stack.
+**Algorithm / precedence:**
+1. Origin identity (`inputId`): canonical origin hash — URL normalization MUST preserve meaningful query parameters (never strip query params blindly).
+2. Capture durability: write `.kk/wiki/inputs/<inputId>/<captureId>` + flush, then append `received` event to `.kk/wiki/events.jsonl` under the `0471` vault lock + fsync. Only then return receipt.
+3. Reducer & corruption tolerance: replay `.kk/wiki/events.jsonl` sequentially; tolerate ONLY an incomplete trailing line (crash mid-append) with a diagnostic; fail loudly on any mid-file JSON corruption.
+4. Duplicate & changed-source semantics: unchanged snapshot is visible as duplicate without re-applying an already-applied proposal key; changed source bytes produce a new `snapshotId` and list dependent `PageRevisionRef[]` for review.
+5. Existing write routes (`ingest`, `summarize`, `synthesize`, `merge`, `link --fix`, `compile`) emit journal events through the `0471` shared apply seam so no canonical mutation bypasses history.
 
-Dependency contract: consume Apply guarded wiki changes with durable recovery; Keep raw wiki evidence immutable and safely reclaimable; Round trip OKF knowledge through explicit wiki adapters; leave the evidence artifact and stable additive contracts for downstream tasks.
+**Anti-patterns (do NOT implement):**
+- Do not create a second `kk-store` SQLite catalog for wiki inputs (violates ADR-063 portable vault).
+- Do not copy full source bodies, secrets, or transient prompts into `events.jsonl` or `content/log.md`.
+- Do not return `snapshotId` in `capture` before normalization has produced an immutable raw snapshot.
+- Do not treat `content/log.md` as an authoritative ledger.
 
-Execution budget: 6h engineering estimate; first implementation session should preserve partial evidence at 90 minutes. requireDiff: true; mutationPolicy: source-and-tests only inside owned scope. Evidence: journal-replay.json and CLI capture/input/history transcript.
+**Owned files & test targets:**
+- Source: `packages/kk-wiki/src/journal.ts` (new), `packages/kk-wiki/src/{recovery,raw,index}.ts`; `apps/cli/src/wiki/inputs.ts` (new), `apps/cli/src/wiki/{ingest,write-verbs,maintenance,link}.ts`, `apps/cli/src/commands/wiki.ts`.
+- Tests: `packages/kk-wiki/tests/journal.test.ts` (new), `apps/cli/tests/wiki/inputs.test.ts` (new), `apps/cli/tests/commands/wiki.test.ts` (restart replay, trailing-line truncation, mid-file corruption, duplicate & changed-revision E2E).
+- Docs: `docs/04_DESIGN.md` (`capture`, `inputs`, `input` CLI surface & journal contract).
 
-Frozen handoff: upstream WBS 0471, 0472, 0474 supply their recorded contracts; do not re-own upstream behavior. The task-owned scenario in Acceptance Criteria remains the completion boundary. Proposed names and DTOs are fixed by docs/design/kk-wiki-workspace.md §§2-8; shared internal helper names may follow repository conventions without adding public APIs.
+**Authority & handoff:** ADR-048, ADR-063, `docs/design/kk-wiki-workspace.md` §§2, 4, 6. Upstream: `0471` (vault lock + apply seam), `0472` (immutable raw snapshots + retention), `0474` (`SourceRef` contract). Downstream consumers: `0476` (digestion workflow records attempts/proposals/apply events), `0477` (Board reader projects input/revision history), `0478` (Board inbox calls capture & reads attempt status), `0479` (eval reads source-revision provenance).
 
-Premises verified on 2026-11-30: apps/cli/src/wiki/ingest.ts:1; packages/kk-wiki/src/raw.ts:64; apps/cli/src/commands/wiki.ts:127. One main worktree and no wip tasks were present at ready preparation. The implementation must recheck state before edits. Source code is unchanged in this planning run; full baseline runtime tests have unrelated failures retained in the research record.
+**Execution budget:** 6h estimate; preserve partial evidence at 90 minutes. `requireDiff: true`; `mutationPolicy: source-and-tests`. Evidence: `journal-replay.json` and CLI `capture`/`inputs`/`input` transcript in `.spur/run/0475-*`.
+
+**Premises verified (2026-11-30):** `apps/cli/src/wiki/ingest.ts:1` (`runIngest`), `packages/kk-wiki/src/raw.ts:64` (`writeRawSnapshot`), `apps/cli/src/commands/wiki.ts:130` (`registerWikiCommand`). Single worktree (`main`), zero `wip` tasks.
 
 ### Plan
 
-1. Recheck current premises and upstream task outcomes; enumerate failures and author the temporary-vault/browser E2E regression fixture before implementation.
-2. Implement the three R-items through the shared seam; inspect all callers and preserve existing validation and protected data.
-3. Exercise success, malformed input, restart/concurrency and compatibility edges; save journal-replay.json and CLI capture/input/history transcript.
-4. Update owning surface documentation and run focused checks, then required lint/test/build and Spur gates; record actual results without suppressions.
+1. **Failing E2E & unit tests first (R1, R2, R3):** Author temporary-vault fixtures in `packages/kk-wiki/tests/journal.test.ts` and `apps/cli/tests/wiki/inputs.test.ts` covering: URL (preserving query params) & text capture persisting durable payload before `received` with absent `snapshotId`; restart replay rebuilding status + `content/log.md`; duplicate vs changed source revision tracking affected `PageRevisionRef[]`; incomplete trailing line tolerated vs mid-file corruption rejected; zero source body/secret leakage in `events.jsonl`.
+2. **Vault-local journal & reducer (R1, R2, R3):** Implement `packages/kk-wiki/src/journal.ts` (`WikiEvent`, `PageRevisionRef`, `InputStatus`, locked fsync append, durable `.kk/wiki/inputs/<inputId>/<captureId>` writer, status reducer, `content/log.md` projection builder).
+3. **CLI capture/history verbs & existing mutation hooks (R1, R2):** Implement `apps/cli/src/wiki/inputs.ts`, register `kk wiki capture`, `kk wiki inputs`, and `kk wiki input <id>` in `apps/cli/src/commands/wiki.ts:130`, and emit journal events from `0471`'s shared apply seam for existing mutation verbs.
+4. **Verification & evidence:** Save `journal-replay.json` and CLI `capture`/`inputs`/`input` transcripts in `.spur/run/0475-*`; update `docs/04_DESIGN.md`; run `bun test packages/kk-wiki apps/cli/tests/wiki apps/cli/tests/commands/wiki.test.ts`, `bun run lint`, `bun run test`, `bun run build`, and `spur rule run`.
 
 ### Solution
 

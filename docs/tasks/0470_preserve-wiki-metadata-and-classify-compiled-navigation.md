@@ -4,7 +4,7 @@ name: Preserve wiki metadata and classify compiled navigation
 status: todo
 template: feature-impl
 created_at: 2026-12-01T05:24:16.595Z
-updated_at: "2026-12-01T05:25:46.238Z"
+updated_at: "2026-12-01T05:40:11.291Z"
 feature_id: I2
 priority: P0
 tags:
@@ -63,26 +63,43 @@ Verification: use the task-owned E2E fixture and retain metadata-roundtrip.json 
 
 ### Design
 
-Chosen approach: Use Bun.YAML parse/stringify with shape validation and retained extension values. Separate reserved navigation/log documents from strict legacy page policy; all write/render callers share the document model.
+**WHAT / WHY / WHERE:** Replace the flat key-value frontmatter parser in `packages/kk-wiki/src/page.ts` with Bun's built-in `Bun.YAML.parse` / `Bun.YAML.stringify` (matching `packages/kk-store/src/profile.ts:176`, zero new dependencies) so nested/extension frontmatter survives parse→render round-trips without silent data loss, and separate reserved navigation/log document classification (`index`, `map`, `log`, `reference`) from strict `page` validation in `graph.ts`, `compile.ts`, and `lint.ts`.
 
-Owned files and callers: packages/kk-wiki/src/{page,graph,compile,write}.ts; dependent package callers; apps/cli/src/wiki; packages/kk-wiki/tests; docs/04_DESIGN.md.
+**Frozen names & contracts:**
+- Document kind enum (additive internal/exported type): `DocumentKind = 'page' | 'index' | 'map' | 'log' | 'reference'`.
+- Preserve `PageTypeSchema` (`'concept' | 'entity' | 'source' | 'index'`) and `PageFrontmatterSchema` (`title`, `type`, `tags`, `sources`, `updated_at`, `user_edited?`, `redirect_to?`) plus an explicit retained-extensions bag (e.g. `extensions?: Record<string, unknown>`) on `VaultPage` / `ParsedFrontmatter` so unknown/nested YAML keys round-trip semantically.
+- Reserved navigation/log files (`content/index.md`, `content/MAP.md`, `content/log.md`) are classified as `index` / `map` / `log` rather than rejected for missing legacy page frontmatter.
+- **No new CLI verb or flag.** Existing `kk wiki compile`, `kk wiki lint`, `kk wiki summarize`, `kk wiki synthesize`, `kk wiki merge`, and `kk wiki link` preserve their positional args and JSON envelopes.
 
-Authority: ADR-063; docs/design/kk-wiki-workspace.md. Preserve ADR-048 model-free ownership, legacy command envelopes and caller validation. Reject a parallel storage or rendering stack.
+**Algorithm / precedence:**
+1. Split frontmatter delimiter (`---`) strictly; parse YAML via `Bun.YAML.parse`. Any YAML syntax error populates `ParsedFrontmatter.errors` with `path:line` detail and causes `parsePage` to throw `FrontmatterError` — never silently fall back to empty metadata or rewrite original bytes.
+2. Classify document kind by vault-relative path (`index.md` → `index`, `MAP.md` → `map`, `log.md` → `log`, else `page`). `compileIndex` writes `index.md` / `MAP.md` in a format `buildVaultIndex` + `lintPages` consume cleanly without fabricating fake `page` frontmatter.
+3. `renderPage` serializes canonical fields first, then preserved `extensions` semantically via `Bun.YAML.stringify`, preserving body bytes verbatim.
 
-Dependency contract: consume the existing I1 contracts; leave the evidence artifact and stable additive contracts for downstream tasks.
+**Anti-patterns (do NOT implement):**
+- Do not add `js-yaml`, `yaml`, or `gray-matter` to `package.json`; use `Bun.YAML`.
+- Do not ignore parse errors merely because required fields happen to be present.
+- Do not force-migrate existing flat legacy vaults or rewrite `user_edited` pages during read/lint.
+- Do not add provider/store/executor imports into `packages/kk-wiki`.
 
-Execution budget: 5h engineering estimate; first implementation session should preserve partial evidence at 90 minutes. requireDiff: true; mutationPolicy: source-and-tests only inside owned scope. Evidence: metadata-roundtrip.json and compile-lint stdout/exit transcript.
+**Owned files & test targets:**
+- Source: `packages/kk-wiki/src/{page,graph,compile,write,lint,index}.ts`; callers in `packages/kk-wiki/src/{summarize,synthesize,merge,link}.ts` and `apps/cli/src/wiki/{write-verbs,maintenance,lint}.ts`.
+- Tests: `packages/kk-wiki/tests/{page,graph,compile,lint}.test.ts`, `apps/cli/tests/wiki/{maintenance,lint,write-verbs}.test.ts` (temporary-vault CLI E2E).
+- Docs: `docs/04_DESIGN.md` (if any additive field is surfaced).
 
-Frozen handoff: upstream WBS none supply their recorded contracts; do not re-own upstream behavior. The task-owned scenario in Acceptance Criteria remains the completion boundary. Proposed names and DTOs are fixed by docs/design/kk-wiki-workspace.md §§2-8; shared internal helper names may follow repository conventions without adding public APIs.
+**Authority & handoff:** ADR-048, ADR-063, `docs/design/kk-wiki-workspace.md` §3. Upstream: none (existing I1). Downstream consumers: `0471` (guarded recovery writes via shared document model), `0472` (index integrity checks for GC), `0473` (bilingual graph index), `0474` (OKF adapter reads/writes retained extensions and reserved docs).
 
-Premises verified on 2026-11-30: packages/kk-wiki/src/page.ts:77; packages/kk-wiki/src/graph.ts:128; packages/kk-wiki/src/compile.ts:38. One main worktree and no wip tasks were present at ready preparation. The implementation must recheck state before edits. Source code is unchanged in this planning run; full baseline runtime tests have unrelated failures retained in the research record.
+**Execution budget:** 5h estimate; preserve partial evidence at 90 minutes. `requireDiff: true`; `mutationPolicy: source-and-tests`. Evidence: `metadata-roundtrip.json` and `compile`→`lint` stdout/exit transcript in `.spur/run/0470-*`.
+
+**Premises verified (2026-11-30):** `packages/kk-wiki/src/page.ts:77` (`parseFrontmatter`), `packages/kk-wiki/src/graph.ts:128` (`PageFrontmatterSchema.safeParse`), `packages/kk-wiki/src/compile.ts:38` (`compileIndex`). Single worktree (`main`), zero `wip` tasks.
 
 ### Plan
 
-1. Recheck current premises and upstream task outcomes; enumerate failures and author the temporary-vault/browser E2E regression fixture before implementation.
-2. Implement the three R-items through the shared seam; inspect all callers and preserve existing validation and protected data.
-3. Exercise success, malformed input, restart/concurrency and compatibility edges; save metadata-roundtrip.json and compile-lint stdout/exit transcript.
-4. Update owning surface documentation and run focused checks, then required lint/test/build and Spur gates; record actual results without suppressions.
+1. **Failing E2E & unit tests first (R1, R2, R3):** Add temporary-vault regression cases in `packages/kk-wiki/tests/{page,compile,lint}.test.ts` and `apps/cli/tests/wiki/maintenance.test.ts` covering nested/extension YAML round-trip, malformed frontmatter refusal (original bytes untouched), and `compile` followed by `lint` exiting 0 without fake page frontmatter.
+2. **YAML parser & extension preservation (R1):** Migrate `parseFrontmatter`, `parsePage`, and `renderPage` in `packages/kk-wiki/src/page.ts` to `Bun.YAML`; retain unknown/nested keys semantically and surface `path:line` diagnostics on malformed YAML without writing.
+3. **Reserved document classification (R2):** Introduce `DocumentKind` classification in `packages/kk-wiki/src/graph.ts`, `compile.ts`, and `lint.ts` so `index.md`, `MAP.md`, and `log.md` are classified as reserved navigation/log docs and pass `compile` → `lint` cleanly.
+4. **Caller sweep & envelope preservation (R3):** Audit all callers (`write.ts`, `summarize.ts`, `synthesize.ts`, `merge.ts`, `link.ts`, `apps/cli/src/wiki/*`) so every rewrite path preserves extension metadata and existing CLI JSON envelopes.
+5. **Verification & evidence:** Capture `metadata-roundtrip.json` and `compile`→`lint` transcript in `.spur/run/0470-*`, update `docs/04_DESIGN.md` if surface fields changed, and run `bun test packages/kk-wiki apps/cli/tests/wiki` followed by `bun run lint`, `bun run test`, `bun run build`, and `spur rule run`.
 
 ### Solution
 

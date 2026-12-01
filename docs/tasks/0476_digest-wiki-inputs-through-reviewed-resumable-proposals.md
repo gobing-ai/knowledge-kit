@@ -4,7 +4,7 @@ name: Digest wiki inputs through reviewed resumable proposals
 status: todo
 template: feature-impl
 created_at: 2026-12-01T05:24:16.609Z
-updated_at: "2026-12-01T05:26:02.676Z"
+updated_at: "2026-12-01T05:42:23.740Z"
 feature_id: I2
 priority: P1
 tags:
@@ -12,6 +12,7 @@ tags:
   - I2
 estimate_hours: 8
 
+dependencies: ["0471", "0472", "0473", "0474", "0475"]
 ---
 
 ## 0476. Digest wiki inputs through reviewed resumable proposals
@@ -23,6 +24,9 @@ I1 mechanics are implemented but the dated audit found integrity and usability g
 Current-tree premises: plugins/kk/skills/wiki-authoring/SKILL.md:17; apps/cli/src/wiki/write-verbs.ts:77; apps/cli/src/board/action-plane.ts:1. These paths were inspected during discovery and planning; desired changes below are future requirements.
 
 Rubric: E8 D1 L2 C1 R1; one cohesive observable capability. Upstream ordering: Apply guarded wiki changes with durable recovery; Keep raw wiki evidence immutable and safely reclaimable; Resolve bilingual wiki identities and Markdown graph edges; Round trip OKF knowledge through explicit wiki adapters; Capture wiki inputs with durable attempt history.
+
+**Refine corrections (2026-11-30):**
+- Frontmatter `dependencies[]` was empty despite Design/Q&A naming upstream `0471`, `0472`, `0473`, `0474`, `0475` → bound `dependencies: [0471, 0472, 0473, 0474, 0475]` via `spur task deps`.
 
 ### Requirements
 
@@ -64,26 +68,44 @@ Verification: use the task-owned E2E fixture and retain temporary-vault workflow
 
 ### Design
 
-Chosen approach: Spur owns capture-normalize-context-propose-validate-review-apply-compile/lint states; the authoring skill emits structured proposals, KK validates and applies. Durable proposals bind snapshots, source locators and preimage hashes. Changed sources mark dependent revisions for review, preserving conflict/supersession evidence.
+**WHAT / WHY / WHERE:** Deliver the reviewed, resumable wiki digestion flow split strictly along ADR-063 boundaries: `packages/kk-wiki` validates structured source-backed proposals and applies accepted ones through `0471`'s guarded recovery seam; `apps/cli/src/wiki/proposal.ts` exposes `kk wiki proposal validate|apply`; `plugins/kk/skills/wiki-authoring` authors structured proposals (never editing canonical pages directly); and the new `plugins/kk/workflows/kk-wiki-digest.yaml` Spur state-machine workflow orchestrates `capture → normalize → context → propose → validate → review (HITL pause) → apply → compile/lint` with safe resume.
 
-Owned files and callers: plugins/kk new kk-wiki-digest workflow and bounded stage bodies; wiki-authoring skill; CLI proposal/recovery verbs; tests; docs/04_DESIGN.md.
+**Frozen names & contracts:**
+- Planned CLI verbs (`docs/design/kk-wiki-workspace.md` §6, registered in `apps/cli/src/commands/wiki.ts:130`):
+  - `kk wiki proposal validate <file> --json` — validates target vault-relative paths (realpath/symlink-safe), required source locators/provenance, and preimage hashes; returns a reviewable diff and deterministic `proposalDigest` without mutating content.
+  - `kk wiki proposal apply <id> [--reject] --json` — applies an explicitly accepted proposal via `0471`'s lock/manifest seam (keyed by `proposalDigest` + preimages so retries never append twice), or records `rejected` in `.kk/wiki/events.jsonl` without mutating content.
+- New Spur workflow: `plugins/kk/workflows/kk-wiki-digest.yaml` (launched via `spur workflow run kk-wiki-digest.yaml` with validated `vault` and `inputId` vars; invokes `kk` CLI steps + `wiki-authoring` agent step; pauses for explicit operator review before `apply`).
+- Durable proposal artifacts: stored under `.kk/wiki/proposals/<proposalId>.json` (binds `inputId`, `snapshotId`, `attemptId`, `proposalDigest`, `changes[]` with `path`, `preimageSha256`, `sourceLocators[]`, and proposed content).
 
-Authority: ADR-063; docs/design/kk-wiki-workspace.md. Preserve ADR-048 model-free ownership, legacy command envelopes and caller validation. Reject a parallel storage or rendering stack.
+**Algorithm / precedence:**
+1. Validate proposal before review: reject any path escaping vault root, missing `snapshotId`/source locator, or stale `preimageSha256`.
+2. Application idempotency key: `(proposalDigest, target preimageSha256 map)` recorded in `0475`'s journal; re-applying an already-completed key is a safe no-op (zero duplicate page append).
+3. Interrupted attempt resume: workflow/CLI resumes from the last durable event (`captureId` / `snapshotId` / `proposalId` / `operationId`) without re-capturing or duplicating prior page writes.
+4. Changed source revision: when a new `snapshotId` arrives for an existing `inputId`, flag dependent `PageRevisionRef[]` as `stale-source` / `needs-reverification` while preserving superseded evidence and conflicting claims (semantic conflict resolution stays with agent/reviewer, never deterministic lint).
 
-Dependency contract: consume Apply guarded wiki changes with durable recovery; Keep raw wiki evidence immutable and safely reclaimable; Resolve bilingual wiki identities and Markdown graph edges; Round trip OKF knowledge through explicit wiki adapters; Capture wiki inputs with durable attempt history; leave the evidence artifact and stable additive contracts for downstream tasks.
+**Anti-patterns (do NOT implement):**
+- Do not import any LLM provider, executor, or browser client into `packages/kk-wiki`.
+- Do not allow `wiki-authoring` or model output to directly edit canonical pages, execute shell commands, or emit a human verification event.
+- Do not add mutation tools to MCP (`ADR-062` stays read-only).
+- Do not forget `bun scripts/bundle-plugins.ts` after adding/editing `plugins/kk/workflows/` or `plugins/kk/scripts/` (per `AGENTS.md`).
 
-Execution budget: 8h engineering estimate; first implementation session should preserve partial evidence at 90 minutes. requireDiff: true; mutationPolicy: source-and-tests only inside owned scope. Evidence: temporary-vault workflow trace, reviewed diff and recovery manifest.
+**Owned files & test targets:**
+- Source: `packages/kk-wiki/src/proposal.ts` (new), `packages/kk-wiki/src/index.ts`; `apps/cli/src/wiki/proposal.ts` (new), `apps/cli/src/commands/wiki.ts`; `plugins/kk/workflows/kk-wiki-digest.yaml` (new) + bounded stage script if needed; `plugins/kk/skills/wiki-authoring/SKILL.md`.
+- Tests: `packages/kk-wiki/tests/proposal.test.ts` (new), `apps/cli/tests/wiki/proposal.test.ts` (new), `apps/cli/tests/kk-wiki-digest-workflow.test.ts` (new temporary-vault workflow E2E: accept, reject, crash-resume, changed-source flagging).
+- Docs: `docs/04_DESIGN.md` (`proposal validate|apply` and `kk-wiki-digest` workflow contract).
 
-Frozen handoff: upstream WBS 0471, 0472, 0473, 0474, 0475 supply their recorded contracts; do not re-own upstream behavior. The task-owned scenario in Acceptance Criteria remains the completion boundary. Proposed names and DTOs are fixed by docs/design/kk-wiki-workspace.md §§2-8; shared internal helper names may follow repository conventions without adding public APIs.
+**Authority & handoff:** ADR-048, ADR-062, ADR-063, `docs/design/kk-wiki-workspace.md` §§2, 4–6. Upstream: `0471` (guarded recovery apply), `0472` (snapshot retention), `0473` (bilingual graph/links), `0474` (OKF provenance/verification), `0475` (durable journal & capture). Downstream consumers: `0478` (Board inbox launches/retries `kk-wiki-digest` and submits accept/reject), `0479` (eval measures digestion-produced source-backed revisions).
 
-Premises verified on 2026-11-30: plugins/kk/skills/wiki-authoring/SKILL.md:17; apps/cli/src/wiki/write-verbs.ts:77; apps/cli/src/board/action-plane.ts:1. One main worktree and no wip tasks were present at ready preparation. The implementation must recheck state before edits. Source code is unchanged in this planning run; full baseline runtime tests have unrelated failures retained in the research record.
+**Execution budget:** 8h estimate; preserve partial evidence at 90 minutes. `requireDiff: true`; `mutationPolicy: source-and-tests`. Evidence: temporary-vault workflow trace, reviewed diff, and recovery manifest in `.spur/run/0476-*`.
+
+**Premises verified (2026-11-30):** `plugins/kk/skills/wiki-authoring/SKILL.md:17` (authoring contract), `apps/cli/src/wiki/write-verbs.ts:77` (`runSynthesize`), `apps/cli/src/board/action-plane.ts:1` (action-plane seam). Single worktree (`main`), zero `wip` tasks.
 
 ### Plan
 
-1. Recheck current premises and upstream task outcomes; enumerate failures and author the temporary-vault/browser E2E regression fixture before implementation.
-2. Implement the three R-items through the shared seam; inspect all callers and preserve existing validation and protected data.
-3. Exercise success, malformed input, restart/concurrency and compatibility edges; save temporary-vault workflow trace, reviewed diff and recovery manifest.
-4. Update owning surface documentation and run focused checks, then required lint/test/build and Spur gates; record actual results without suppressions.
+1. **Failing E2E & unit tests first (R1, R2, R3):** Author temporary-vault tests in `packages/kk-wiki/tests/proposal.test.ts`, `apps/cli/tests/wiki/proposal.test.ts`, and `apps/cli/tests/kk-wiki-digest-workflow.test.ts` covering: invalid path/missing provenance/stale preimage rejection; reviewed diff + reject leaves vault unchanged; accept applies via `0471` guarded recovery; resume after failure/interruption produces no duplicate append; changed source flags dependent revisions (`stale-source` / `needs-reverification`) while preserving superseded evidence.
+2. **Proposal validation & guarded apply (R1, R2, R3):** Implement `packages/kk-wiki/src/proposal.ts` (schema, path/provenance/preimage validation, diff builder, idempotency key, stale-source detection) and `apps/cli/src/wiki/proposal.ts` + CLI registration (`kk wiki proposal validate|apply`) in `apps/cli/src/commands/wiki.ts:130`.
+3. **Spur digestion workflow & skill contract (R1, R2):** Author `plugins/kk/workflows/kk-wiki-digest.yaml` (validated with `spur workflow validate`) and update `plugins/kk/skills/wiki-authoring/SKILL.md` for structured source-backed proposal emission; run `bun scripts/bundle-plugins.ts` so bundled plugin copies match checkout.
+4. **Verification & evidence:** Save workflow trace, reviewed diff, and recovery manifest in `.spur/run/0476-*`; update `docs/04_DESIGN.md`; run `bun test packages/kk-wiki apps/cli/tests/wiki apps/cli/tests/kk-wiki-digest-workflow.test.ts`, `bun run lint`, `bun run test`, `bun run build`, and `spur rule run`.
 
 ### Solution
 

@@ -4,7 +4,7 @@ name: Apply guarded wiki changes with durable recovery
 status: todo
 template: feature-impl
 created_at: 2026-12-01T05:24:16.599Z
-updated_at: "2026-12-01T05:25:49.061Z"
+updated_at: "2026-12-01T05:40:12.642Z"
 feature_id: I2
 priority: P0
 tags:
@@ -12,6 +12,7 @@ tags:
   - I2
 estimate_hours: 8
 
+dependencies: ["0470"]
 ---
 
 ## 0471. Apply guarded wiki changes with durable recovery
@@ -23,6 +24,10 @@ I1 mechanics are implemented but the dated audit found integrity and usability g
 Current-tree premises: packages/kk-wiki/src/merge.ts:51; packages/kk-wiki/src/write.ts:61; apps/cli/src/wiki/maintenance.ts:56. These paths were inspected during discovery and planning; desired changes below are future requirements.
 
 Rubric: E8 D1 L2 C1 R2; one cohesive observable capability. Upstream ordering: Preserve wiki metadata and classify compiled navigation.
+
+**Refine corrections (2026-11-30):**
+- Premise `packages/kk-wiki/src/merge.ts:51` → verified line 51 is `);` closing `applyWriteToPage`; `mergePages` starts at `packages/kk-wiki/src/merge.ts:27` and the unguarded inbound-link rewrite loop starts at `packages/kk-wiki/src/merge.ts:57` → updated Design and References anchors.
+- Frontmatter `dependencies[]` was empty despite Design/Q&A naming upstream `0470` → bound `dependencies: [0470]` via `spur task deps`.
 
 ### Requirements
 
@@ -63,26 +68,48 @@ Verification: use the task-owned E2E fixture and retain operation manifest, befo
 
 ### Design
 
-Chosen approach: One per-vault lock and durable operation manifest owns preimages/results and atomic per-file replacements. Recovery resumes only recognized preimage/result bytes; foreign edits conflict. Every existing mutation route uses the shared seam.
+**WHAT / WHY / WHERE:** Close the unguarded inbound-link rewrite bug in `packages/kk-wiki/src/merge.ts:57` and introduce a shared vault-local lock + durable operation manifest seam (`packages/kk-wiki/src/recovery.ts`) so every canonical mutation (`summarize`, `synthesize`, `merge`, `link --fix`, `compile`) checks preimage hashes, preserves `user_edited` body bytes on all affected pages (source, target, and inbound), writes atomically per file, and recovers cleanly after a crash between file replacements without silently overwriting human edits.
 
-Owned files and callers: packages/kk-wiki/src/{write,merge,link}.ts and new recovery helper; apps/cli/src/wiki/{write-verbs,maintenance,link}.ts; tests; docs/04_DESIGN.md.
+**Frozen names & contracts:**
+- Vault-local durability paths (ADR-063, `docs/design/kk-wiki-workspace.md` §2/§5):
+  - Per-vault exclusive lock: `.kk/wiki/lock.json` (carries `owner`, `pid`, `operationId`, `acquiredAt`; stale-lock recovery requires liveness check).
+  - Operation manifest directory: `.kk/wiki/operations/<operationId>/manifest.json` (records `operationId`, `kind`, `status`, `targets[]` with `path`, `preimageSha256`, `plannedSha256`, `applied`, and durable recovery payloads).
+- New CLI verb (planned in `docs/design/kk-wiki-workspace.md` §6): `kk wiki recover <operationId> --json` (and additive recovery/conflict fields on existing `summarize`, `synthesize`, `merge`, `link --fix`, `compile` JSON envelopes).
+- Existing twelve CLI verbs keep their positional arguments and base JSON envelopes; conflict/interrupted outcomes exit nonzero with actionable diagnostics.
 
-Authority: ADR-063; docs/design/kk-wiki-workspace.md. Preserve ADR-048 model-free ownership, legacy command envelopes and caller validation. Reject a parallel storage or rendering stack.
+**Algorithm / precedence:**
+1. Acquire exclusive vault lock (refuse competing writers; verify PID liveness before stale-lock takeover).
+2. Validate all planned target paths with realpath/symlink containment inside the vault root.
+3. Check `user_edited: true` on **every** affected page (source, target, AND inbound-link pages): keep original body bytes intact (append bounded `## AI Updates (<date>)` or leave redirect resolving original link, or refuse with `guard: 'refused'`).
+4. Persist operation manifest with expected `preimageSha256`, `plannedSha256`, and recovery payloads before mutating any canonical file.
+5. Recheck preimage hashes under the lock; any mismatch returns a `conflict` outcome without overwriting.
+6. For each target file: write temp file beside target, flush, and atomic-rename; update manifest progress after each replacement.
+7. On recovery (`recover <operationId>`): for each target, if current bytes match `plannedSha256` skip (already applied); if current bytes match `preimageSha256` apply planned bytes; if current bytes match neither (foreign human edit) stop with `conflict` and retain manifest. Read paths detect incomplete manifests and refuse a falsely consistent view.
 
-Dependency contract: consume Preserve wiki metadata and classify compiled navigation; leave the evidence artifact and stable additive contracts for downstream tasks.
+**Anti-patterns (do NOT implement):**
+- Do not claim multi-file replacement is atomic; rely on manifest-driven idempotent convergence.
+- Do not silently roll back a human edit detected during recovery or preimage verification.
+- Do not bypass the lock/manifest seam in legacy `summarize`/`synthesize`/`merge`/`link --fix`/`compile` routes.
+- Do not delete recovery manifests before finalization succeeds.
 
-Execution budget: 8h engineering estimate; first implementation session should preserve partial evidence at 90 minutes. requireDiff: true; mutationPolicy: source-and-tests only inside owned scope. Evidence: operation manifest, before/after hashes and interruption-replay transcript.
+**Owned files & test targets:**
+- Source: `packages/kk-wiki/src/recovery.ts` (new), `packages/kk-wiki/src/{write,merge,link,compile,index}.ts`; `apps/cli/src/wiki/{write-verbs,maintenance,link}.ts`, `apps/cli/src/commands/wiki.ts`.
+- Tests: `packages/kk-wiki/tests/{recovery,write,merge,link}.test.ts` (inject crash after each file replacement + concurrent preimage edit), `apps/cli/tests/wiki/{maintenance,write-verbs,link}.test.ts`.
+- Docs: `docs/04_DESIGN.md` (`kk wiki recover` and additive conflict/recovery envelope fields).
 
-Frozen handoff: upstream WBS 0470 supply their recorded contracts; do not re-own upstream behavior. The task-owned scenario in Acceptance Criteria remains the completion boundary. Proposed names and DTOs are fixed by docs/design/kk-wiki-workspace.md §§2-8; shared internal helper names may follow repository conventions without adding public APIs.
+**Authority & handoff:** ADR-048, ADR-063, `docs/design/kk-wiki-workspace.md` §§2, 5, 6. Upstream: `0470` (YAML metadata preservation + `DocumentKind`). Downstream consumers: `0472` (GC retains recovery-owned snapshots), `0473` (guarded link/merge rewrites), `0474` (guarded OKF import apply), `0475` (journal append shares the vault lock and apply seam), `0476` (proposal apply uses the same manifest/recovery engine).
 
-Premises verified on 2026-11-30: packages/kk-wiki/src/merge.ts:51; packages/kk-wiki/src/write.ts:61; apps/cli/src/wiki/maintenance.ts:56. One main worktree and no wip tasks were present at ready preparation. The implementation must recheck state before edits. Source code is unchanged in this planning run; full baseline runtime tests have unrelated failures retained in the research record.
+**Execution budget:** 8h estimate; preserve partial evidence at 90 minutes. `requireDiff: true`; `mutationPolicy: source-and-tests`. Evidence: operation manifest, before/after hashes, and interruption-replay transcript in `.spur/run/0471-*`.
+
+**Premises verified (2026-11-30):** `packages/kk-wiki/src/merge.ts:27` (`mergePages`) & `:57` (unguarded inbound rewrite loop), `packages/kk-wiki/src/write.ts:61` (`applyWriteToPage`), `apps/cli/src/wiki/maintenance.ts:56` (`runMerge`). Single worktree (`main`), zero `wip` tasks.
 
 ### Plan
 
-1. Recheck current premises and upstream task outcomes; enumerate failures and author the temporary-vault/browser E2E regression fixture before implementation.
-2. Implement the three R-items through the shared seam; inspect all callers and preserve existing validation and protected data.
-3. Exercise success, malformed input, restart/concurrency and compatibility edges; save operation manifest, before/after hashes and interruption-replay transcript.
-4. Update owning surface documentation and run focused checks, then required lint/test/build and Spur gates; record actual results without suppressions.
+1. **Failing E2E & interruption tests first (R1, R2, R3):** Author temporary-vault tests in `packages/kk-wiki/tests/{recovery,merge,write}.test.ts` and `apps/cli/tests/wiki/maintenance.test.ts` covering: (a) `user_edited: true` on source, target, and inbound-link pages; (b) preimage modified externally before write → conflict without overwrite; (c) injected crash after file 1 of N → `recover` converges without duplicate application; (d) human edit during interruption → conflict retaining manifest.
+2. **Vault lock & durable manifest seam (R2):** Implement `packages/kk-wiki/src/recovery.ts` (exclusive `.kk/wiki/lock.json` with liveness check, realpath/symlink root containment, `.kk/wiki/operations/<operationId>/manifest.json` writer, atomic per-file replace, and `recoverOperation` convergence).
+3. **Guard enforcement on all affected pages (R1):** Fix `mergePages` (`packages/kk-wiki/src/merge.ts:57`) and `fixLinks` (`packages/kk-wiki/src/link.ts`) so `user_edited` protection holds on source, target, and inbound pages using the shared seam.
+4. **Route all existing mutations & expose `recover` (R3):** Wire `apps/cli/src/wiki/{write-verbs,maintenance,link}.ts` through the lock/manifest seam, register `kk wiki recover <operationId> --json` in `apps/cli/src/commands/wiki.ts`, and preserve legacy command envelopes with actionable nonzero failures.
+5. **Verification & evidence:** Save operation manifest, before/after hashes, and interruption-replay transcript in `.spur/run/0471-*`; update `docs/04_DESIGN.md`; run `bun test packages/kk-wiki apps/cli/tests/wiki`, `bun run lint`, `bun run test`, `bun run build`, and `spur rule run`.
 
 ### Solution
 

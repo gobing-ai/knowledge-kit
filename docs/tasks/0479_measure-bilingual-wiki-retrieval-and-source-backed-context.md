@@ -4,7 +4,7 @@ name: Measure bilingual wiki retrieval and source-backed context
 status: todo
 template: feature-impl
 created_at: 2026-12-01T05:24:16.610Z
-updated_at: "2026-12-01T05:26:10.531Z"
+updated_at: "2026-12-01T05:42:27.589Z"
 feature_id: I2
 priority: P1
 tags:
@@ -12,6 +12,7 @@ tags:
   - I2
 estimate_hours: 5
 
+dependencies: ["0473", "0475", "0476", "0477"]
 ---
 
 ## 0479. Measure bilingual wiki retrieval and source-backed context
@@ -23,6 +24,10 @@ I1 mechanics are implemented but the dated audit found integrity and usability g
 Current-tree premises: packages/kk-wiki/src/query.ts:18; packages/kk-wiki/src/context.ts:1; docs/plans/2026-11-30-kk-wiki-evolution-brainstorm.md:27. These paths were inspected during discovery and planning; desired changes below are future requirements.
 
 Rubric: E5 D1 L2 C1 R1; one cohesive observable capability. Upstream ordering: Resolve bilingual wiki identities and Markdown graph edges; Capture wiki inputs with durable attempt history; Digest wiki inputs through reviewed resumable proposals; Read wiki pages and evidence in the native Board.
+
+**Refine corrections (2026-11-30):**
+- Premise `docs/plans/2026-11-30-kk-wiki-evolution-brainstorm.md:27` → verified line 27 is blank; `## Evidence and research method` starts at line 20 and `Primary sources checked:` starts at line 28 → updated Design anchor.
+- Frontmatter `dependencies[]` was empty despite Design/Q&A naming upstream `0473`, `0475`, `0476`, `0477` → bound `dependencies: [0473, 0475, 0476, 0477]` via `spur task deps`.
 
 ### Requirements
 
@@ -64,26 +69,43 @@ Verification: use the task-owned E2E fixture and retain wiki-retrieval-eval.json
 
 ### Design
 
-Chosen approach: Repair multilingual query terms and compare bounded lexical-plus-graph context against the frozen baseline using a fixed bilingual fixture. Cap pages/bytes and deduplicate revisions; expose source locators and freshness. Keep graph/vector backends and PageRank as I3 experiments.
+**WHAT / WHY / WHERE:** Repair multilingual tokenization in `packages/kk-wiki/src/query.ts:18` (`terms(prompt)` currently drops CJK tokens) and upgrade `packages/kk-wiki/src/context.ts:1` (`packContext`) to combine bounded lexical seeds with graph neighbors (`0473`), revision deduplication, byte/page caps, and source locator + freshness/trust provenance (`0474`–`0476`). Then build a deterministic, repeatable bilingual evaluation fixture & runner that compares baseline lexical retrieval vs bounded graph expansion across direct, two-hop, corrected-source, conflict, stale-verification, and unanswerable queries, emitting a reproducible JSON artifact and a source-cited recommendation report.
 
-Owned files and callers: packages/kk-wiki/src/{query,context}.ts; CLI retrieval DTOs; bilingual E2E fixtures/evaluation runner; research report; docs/04_DESIGN.md.
+**Frozen names & contracts:**
+- `rankPages(index, prompt, options)` (`packages/kk-wiki/src/query.ts:53`): Unicode/CJK-aware tokenization (handles Latin words + CJK character/bigram segments) while keeping existing `QueryHit` shape and additive provenance fields.
+- `packContext(index, topic, options)` (`packages/kk-wiki/src/context.ts:16`): additive options `{ depth?: number; maxPages?: number; maxBytes?: number }`; deduplicates page revisions, caps context size, prefers explicit metadata, and exposes source locators + advisory freshness/trust/conflict flags on returned items.
+- Evaluation artifacts (deterministic, repeatable):
+  - `wiki-retrieval-eval.json` — per-query and aggregate metrics: `evidenceRecall`, `citationCorrectness`, `latencyMs`, `contextBytes`, `contextPages`, `observableCost` (`null`/omitted when not observable, never fabricated), plus full `failures[]` list.
+  - Source-cited recommendation report retaining the dated primary-source judgments (`docs/plans/2026-11-30-kk-wiki-evolution-brainstorm.md:20-40`) on ledger, reader, inbox, OKF, and why graph/vector/PageRank backends remain deferred to I3.
+- **No new CLI verb required** (existing `kk wiki query` / `kk wiki context` keep their envelopes with additive optional bounds/provenance).
 
-Authority: ADR-063; docs/design/kk-wiki-workspace.md. Preserve ADR-048 model-free ownership, legacy command envelopes and caller validation. Reject a parallel storage or rendering stack.
+**Algorithm / precedence:**
+1. Tokenization: normalize NFKC + lowercase; extract ASCII/alphanumeric words (`\p{L}\p{N}+`) AND CJK bigrams/unigrams so Chinese queries match Chinese titles, headings, and bodies without external NLP dependencies.
+2. Bounded expansion: take top-K lexical seeds from `rankPages`, expand outgoing + backlink edges (`0473`) up to `depth`, deduplicate by canonical page/revision hash, and enforce `maxPages` + `maxBytes` deterministically.
+3. Evaluation corpus: fixed bilingual (ZH + EN) temporary-vault fixture covering 6 mandatory categories: (1) direct factual lookup, (2) two-hop linked context, (3) corrected/superseded source, (4) conflicting claims, (5) stale verification, (6) unanswerable question (must abstain / return no fabricated citation).
 
-Dependency contract: consume Resolve bilingual wiki identities and Markdown graph edges; Capture wiki inputs with durable attempt history; Digest wiki inputs through reviewed resumable proposals; Read wiki pages and evidence in the native Board; leave the evidence artifact and stable additive contracts for downstream tasks.
+**Anti-patterns (do NOT implement):**
+- Do not add a vector database, embedding runtime, or PageRank graph engine (I3 scope).
+- Do not make unsupported universal "SOTA" claims or fabricate model cost numbers when no model call was measured.
+- Do not hide failing evaluation cases from the report.
 
-Execution budget: 5h engineering estimate; first implementation session should preserve partial evidence at 90 minutes. requireDiff: true; mutationPolicy: source-and-tests only inside owned scope. Evidence: wiki-retrieval-eval.json and source-cited recommendation report.
+**Owned files & test targets:**
+- Source: `packages/kk-wiki/src/{query,context,index}.ts`; `apps/cli/src/wiki/retrieval.ts`.
+- Tests & eval fixture: `packages/kk-wiki/tests/{query,context}.test.ts`, `packages/kk-wiki/tests/retrieval-eval.test.ts` (new repeatable bilingual E2E evaluation runner), `apps/cli/tests/wiki/retrieval.test.ts`.
+- Docs: `docs/04_DESIGN.md` (if additive `query`/`context` options/fields are surfaced) + retained evaluation report.
 
-Frozen handoff: upstream WBS 0473, 0475, 0476, 0477 supply their recorded contracts; do not re-own upstream behavior. The task-owned scenario in Acceptance Criteria remains the completion boundary. Proposed names and DTOs are fixed by docs/design/kk-wiki-workspace.md §§2-8; shared internal helper names may follow repository conventions without adding public APIs.
+**Authority & handoff:** ADR-048, ADR-063, `docs/design/kk-wiki-workspace.md` §8, `docs/plans/2026-11-30-kk-wiki-evolution-brainstorm.md:20-40`. Upstream: `0473` (bilingual identities/graph), `0475` (input/revision provenance), `0476` (stale-source/conflict states), `0477` (Board reader/context DTO alignment). Downstream consumers: I3 (gates any future graph/advanced retrieval investment on this baseline).
 
-Premises verified on 2026-11-30: packages/kk-wiki/src/query.ts:18; packages/kk-wiki/src/context.ts:1; docs/plans/2026-11-30-kk-wiki-evolution-brainstorm.md:27. One main worktree and no wip tasks were present at ready preparation. The implementation must recheck state before edits. Source code is unchanged in this planning run; full baseline runtime tests have unrelated failures retained in the research record.
+**Execution budget:** 5h estimate; preserve partial evidence at 90 minutes. `requireDiff: true`; `mutationPolicy: source-and-tests`. Evidence: `wiki-retrieval-eval.json` and source-cited recommendation report in `.spur/run/0479-*`.
+
+**Premises verified (2026-11-30):** `packages/kk-wiki/src/query.ts:18` (`terms`), `packages/kk-wiki/src/context.ts:1` (`packContext`), `docs/plans/2026-11-30-kk-wiki-evolution-brainstorm.md:20-40` (primary-source audit). Single worktree (`main`), zero `wip` tasks.
 
 ### Plan
 
-1. Recheck current premises and upstream task outcomes; enumerate failures and author the temporary-vault/browser E2E regression fixture before implementation.
-2. Implement the three R-items through the shared seam; inspect all callers and preserve existing validation and protected data.
-3. Exercise success, malformed input, restart/concurrency and compatibility edges; save wiki-retrieval-eval.json and source-cited recommendation report.
-4. Update owning surface documentation and run focused checks, then required lint/test/build and Spur gates; record actual results without suppressions.
+1. **Failing bilingual retrieval & eval tests first (R1, R2):** Author fixed bilingual (ZH + EN) temporary-vault fixtures in `packages/kk-wiki/tests/{query,context,retrieval-eval}.test.ts` covering direct, two-hop, corrected-source, conflict, stale-verification, and unanswerable queries; assert Chinese recall, byte/page caps, revision deduplication, and source locator/freshness exposure.
+2. **Multilingual tokenization & bounded graph context (R1):** Update `terms`/`rankPages` in `packages/kk-wiki/src/query.ts` for CJK + Latin tokenization and extend `packContext` in `packages/kk-wiki/src/context.ts` + `apps/cli/src/wiki/retrieval.ts` with `maxPages`/`maxBytes` caps, revision dedup, and source-locator/freshness metadata.
+3. **Repeatable evaluation runner & report (R2, R3):** Run baseline lexical vs bounded graph expansion over the fixed bilingual corpus; emit `wiki-retrieval-eval.json` (recall, citation correctness, latency, context size, observable cost, and retained failures) plus the source-cited recommendation report carrying the `2026-11-30` ledger/reader/inbox/OKF judgments without universal SOTA claims.
+4. **Verification & evidence:** Save `wiki-retrieval-eval.json` and recommendation report in `.spur/run/0479-*`; update `docs/04_DESIGN.md` if needed; run `bun test packages/kk-wiki apps/cli/tests/wiki`, `bun run lint`, `bun run test`, `bun run build`, and `spur rule run`.
 
 ### Solution
 
