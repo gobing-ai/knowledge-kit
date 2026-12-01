@@ -409,6 +409,7 @@ describe('generate step verbs — refusals shared by every verb', () => {
         await run(['news', 'generate-bundle', '--work-dir', dir, '--stage', 'variants']);
         expect(stageCalls.map((call) => call[0])).toEqual([
             'daily-publish-prep',
+            'daily-show-notes',
             'daily-bundle-variants',
             'daily-safety-manifest',
         ]);

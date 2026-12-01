@@ -31,6 +31,7 @@
  * validates against the noun's own enum, so `kk article generate-check --step curate` is a usage
  * error and `kk news generate-check --step outline` is one too.
  */
+import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createNodeFileSystem, type FileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { setDefaultOutputTargets } from '@gobing-ai/ts-utils';
@@ -680,6 +681,20 @@ const ARGS = {
         '--in',
         candidatesPath(ctx),
     ],
+    storeRestore: (ctx: GenerateContext): string[] => {
+        const planPath = join(ctx.workDir, '21-plan', `${ctx.runDate}_03_plan_plan.json`);
+        return [
+            '--topic',
+            NEWS_TOPIC,
+            '--workflow',
+            ctx.workflow,
+            '--run',
+            ctx.runId,
+            '--in',
+            existsSync(planPath) ? planPath : candidatesPath(ctx),
+            '--restore',
+        ];
+    },
     sessionCheck: (ctx: GenerateContext): string[] => [ctx.workDir, '--all-windows'],
     curateCheck: (ctx: GenerateContext): string[] => [ctx.workDir, ctx.runDate, ...(ctx.final ? ['--final'] : [])],
     scriptCheck: (ctx: GenerateContext): string[] => [ctx.workDir, ctx.runDate, ctx.settings.plugins_path],
@@ -803,6 +818,7 @@ const STEP = {
     plan: (): RowStage => ({ name: 'daily-plan', args: ARGS.plan, when: poolNonEmpty }),
     qcContent: (): RowStage => ({ name: 'daily-qc-content', args: ARGS.qcContent, when: poolNonEmpty }),
     storeSelect: (): RowStage => ({ name: STORE_PICK, args: ARGS.storeSelect, when: candidatesNonEmpty }),
+    storeRestore: (): RowStage => ({ name: STORE_PICK, args: ARGS.storeRestore, when: candidatesNonEmpty }),
     poolGate: (): RowStage => ({ name: POOL_GATE, args: () => [] }),
     curateCheck: (): RowStage => ({ name: 'daily-curate-check', args: ARGS.curateCheck }),
     scriptCheck: (): RowStage => ({ name: 'daily-script-check', args: ARGS.scriptCheck, advisory: true }),
@@ -1013,6 +1029,7 @@ export const GENERATE_ROWS: GenerateVerbRow[] = [
             // The post-synthesis refusal empties the candidates too, but after the re-settle above:
             // 2026-11-24 kept PASS, so variants, safety-variants and freeze ran and froze a bundle.
             STEP.poolGate(),
+            { ...STEP.storeRestore(), when: candidatesNonEmpty },
             { ...STEP.qualityReport(), when: candidatesNonEmpty },
             { ...STEP.qualityVerdict(), when: candidatesNonEmpty },
             { ...STEP.showNotes(), when: candidatesNonEmpty },
@@ -1050,9 +1067,15 @@ export const GENERATE_ROWS: GenerateVerbRow[] = [
         // here needs to repeat it.
         stages: [
             { ...STEP.publishPrep(), when: newsVariantsStage },
+            { ...STEP.showNotes(), when: newsVariantsStage },
             { ...STEP.bundleVariants(), when: newsVariantsStage },
             { ...STEP.safetyManifest(), when: newsVariantsStage },
             STEP.bundleFreeze(),
+            {
+                ...STEP.storeRestore(),
+                when: async (ctx: GenerateContext) =>
+                    ctx.noun === 'news' && ctx.bundleStage === 'freeze' && (await candidatesNonEmpty(ctx)),
+            },
             {
                 name: BUNDLE_CONTENT_TYPE,
                 args: () => [],

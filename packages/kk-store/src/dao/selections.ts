@@ -100,12 +100,15 @@ export class SelectionsDao extends EntityDao<typeof selections, typeof selection
         if (itemIds !== undefined && itemIds.length === 0) return 0;
         const params: unknown[] = [status, status === 'published' ? now : null, now, runId, topic];
         // Promoting explicit `itemIds` (an aired plan) to `published` also rescues rows recycled to
-        // `dropped` when an earlier failed generate attempt was later resumed and aired; whole-run
-        // promotion (`itemIds === undefined`) and releasing to `dropped` touch only `selected` rows.
+        // `dropped` when an earlier failed generate attempt was later resumed and aired; restoring
+        // explicit `itemIds` back to `selected` (`--restore`) rescues `dropped` rows when a failed
+        // generate attempt is repaired before publish, while never touching `published` rows.
         const allowedFrom =
             status === 'published' && itemIds !== undefined
                 ? `status IN ('selected', 'dropped')`
-                : `status = 'selected'`;
+                : status === 'selected' && itemIds !== undefined
+                  ? `status = 'dropped'`
+                  : `status = 'selected'`;
         let sql = `UPDATE selections SET status = ?, published_at = ?, updated_at = ?
             WHERE run_id = ? AND topic = ? AND ${allowedFrom}`;
         if (itemIds !== undefined) {

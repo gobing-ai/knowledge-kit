@@ -1154,6 +1154,7 @@ interface SelectOptions {
     workflow: string;
     run: string;
     in: string;
+    restore?: boolean;
     db?: string;
 }
 
@@ -1470,7 +1471,11 @@ async function selectAction(options: SelectOptions): Promise<void> {
                     selectedAt: now,
                 });
             }
-            consoleOutput.write(JSON.stringify({ selected: await store.selections.insertMany(rows, now) }));
+            const selected = await store.selections.insertMany(rows, now);
+            const restored = options.restore
+                ? await store.selections.updateStatus(options.run, options.topic, 'selected', [...ranks.keys()], now)
+                : 0;
+            consoleOutput.write(JSON.stringify({ selected: selected + restored }));
         } finally {
             await store.close();
         }
@@ -1681,6 +1686,7 @@ export function registerStoreCommand(program: Command): void {
         .requiredOption('--workflow <name>', 'Workflow that made the selection (provenance)')
         .requiredOption('--run <id>', 'Run id the selection belongs to')
         .requiredOption('--in <path>', 'Input file: a Doc[] or an object carrying metadata.docs')
+        .option('--restore', 'Restore dropped rows for this run and input ids back to selected')
         .option('--db <path>', 'Store database path (default: kk config store.db_path, else .works/kk.db)')
         .action(selectAction);
 
