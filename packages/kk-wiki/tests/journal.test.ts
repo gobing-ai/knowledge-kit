@@ -85,7 +85,9 @@ describe('vault-local input journal', () => {
         expect(reduced?.appliedProposalKeys).toEqual(['pk-1']);
         expect(reduced?.staleReviewFlagged).toBe(true);
 
-        const logMd = renderLogProjection([...reduceWikiInputs(events).values()]);
+        const cap2 = await captureWikiInput({ vaultRoot, type: 'url', source: 'https://example.com/second' });
+        expect(cap2.status).toBe('received');
+        const logMd = renderLogProjection([...reduceWikiInputs((await readWikiEvents(vaultRoot)).events).values()]);
         expect(logMd).toContain(cap.inputId);
         expect(logMd).toContain('[stale-source-review]');
         expect(logMd).not.toContain(secretBody);
@@ -93,6 +95,7 @@ describe('vault-local input journal', () => {
 
     it('tolerates an incomplete trailing line but rejects mid-file corruption', async () => {
         const vaultRoot = tempVault();
+        expect((await readWikiEvents(vaultRoot)).events).toEqual([]);
         await captureWikiInput({ vaultRoot, type: 'url', source: 'https://example.com/a' });
         const path = journalPath(vaultRoot);
         const valid = readFileSync(path, 'utf8');

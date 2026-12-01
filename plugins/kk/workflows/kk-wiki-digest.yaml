@@ -25,14 +25,14 @@ nodes:
     action:
       kind: shell
       options:
-        command: kk wiki proposal validate "${vars.proposal_file}" --json
+        command: kk wiki proposal-validate "${vars.proposal_file}" --json
   - id: apply_proposal
     dependsOn: [validate_proposal]
     description: Apply the accepted proposal through the guarded recovery seam.
     action:
       kind: shell
       options:
-        command: kk wiki proposal apply "${vars.proposal_id}" --json
+        command: kk wiki proposal-apply "${vars.proposal_id}" --json
   - id: compile_and_lint
     dependsOn: [apply_proposal]
     description: Regenerate compiled navigation and verify vault integrity.

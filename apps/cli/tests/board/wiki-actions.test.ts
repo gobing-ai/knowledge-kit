@@ -130,5 +130,58 @@ describe('Board wiki inbox actions and SSRF policy', () => {
             new Request('http://localhost/api/wiki/vaults/main/inbox/capture', { method: 'POST', body: '{}' }),
         );
         expect(disabledRes?.status).toBe(403);
+
+        // Cover malformed JSON, unknown vault/input/proposal/route, and invalid decision
+        expect(
+            (
+                await actions.handleRequest(
+                    new Request('http://localhost/api/wiki/vaults/main/inbox/capture', {
+                        method: 'POST',
+                        body: '{bad',
+                    }),
+                )
+            )?.status,
+        ).toBe(400);
+        expect(
+            (
+                await actions.handleRequest(
+                    new Request('http://localhost/api/wiki/vaults/nope/inbox/capture', { method: 'POST', body: '{}' }),
+                )
+            )?.status,
+        ).toBe(404);
+        expect(
+            (
+                await actions.handleRequest(
+                    new Request('http://localhost/api/wiki/vaults/main/inputs/in_none/retry', { method: 'POST' }),
+                )
+            )?.status,
+        ).toBe(404);
+        expect(
+            (
+                await actions.handleRequest(
+                    new Request('http://localhost/api/wiki/vaults/main/proposals/p_none/review', {
+                        method: 'POST',
+                        body: JSON.stringify({ decision: 'accept' }),
+                    }),
+                )
+            )?.status,
+        ).toBe(404);
+        expect(
+            (
+                await actions.handleRequest(
+                    new Request('http://localhost/api/wiki/vaults/main/proposals/prop-board-1/review', {
+                        method: 'POST',
+                        body: JSON.stringify({ decision: 'invalid' }),
+                    }),
+                )
+            )?.status,
+        ).toBe(400);
+        expect(
+            (
+                await actions.handleRequest(
+                    new Request('http://localhost/api/wiki/vaults/main/unknown', { method: 'POST' }),
+                )
+            )?.status,
+        ).toBe(404);
     });
 });

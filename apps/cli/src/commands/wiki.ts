@@ -309,15 +309,13 @@ export function registerWikiCommand(parent: Command): void {
         .option('--json', 'Print one JSON document')
         .action(inputShowAction);
 
-    const proposal = wiki.command('proposal').description('Validate and apply reviewed source-backed wiki proposals');
-    proposal
-        .command('validate')
+    wiki.command('proposal-validate')
         .description('Validate proposal paths, provenance, and preimages without mutating content')
         .argument('<file>', 'Path to proposal JSON file')
         .option('--json', 'Print one JSON document')
         .action(proposalValidateAction);
-    proposal
-        .command('apply')
+
+    wiki.command('proposal-apply')
         .description('Apply an accepted proposal through guarded recovery, or record rejection with --reject')
         .argument('<id>', 'Validated proposal identifier')
         .option('--reject', 'Record rejection without mutating canonical pages')

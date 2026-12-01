@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runCapture, runInputShow, runInputsList } from '../../src/wiki/inputs';
+import { printInputOutcome, runCapture, runInputShow, runInputsList } from '../../src/wiki/inputs';
 
 const dirs: string[] = [];
 function tempVault(): string {
@@ -37,5 +37,32 @@ describe('kk wiki capture / inputs / input (CLI)', () => {
 
         const badType = await runCapture({ cwd: vault, env: {}, type: 'binary', source: 'x' });
         expect(badType.code).toBe(2);
+
+        const stdinCap = await runCapture({
+            cwd: vault,
+            env: {},
+            type: 'text',
+            source: '-',
+            readStdin: async () => 'from stdin',
+        });
+        expect(stdinCap.code).toBe(0);
+        const missing = await runInputShow({ cwd: vault, env: {}, inputId: 'in_missing' });
+        expect(missing.code).toBe(1);
+        const emptyId = await runInputShow({ cwd: vault, env: {}, inputId: '' });
+        expect(emptyId.code).toBe(2);
+
+        // Cover printInputOutcome branches
+        printInputOutcome(cap, true);
+        printInputOutcome(cap, false);
+        printInputOutcome(list, false);
+        printInputOutcome(show, false);
+        printInputOutcome(missing, false);
+
+        // Cover invalid config error handling
+        const { writeFileSync } = await import('node:fs');
+        writeFileSync(join(vault, 'kk.config.json'), '{ bad');
+        expect((await runCapture({ cwd: vault, env: {}, type: 'text', source: 'x' })).code).toBe(1);
+        expect((await runInputsList({ cwd: vault, env: {} })).code).toBe(1);
+        expect((await runInputShow({ cwd: vault, env: {}, inputId: 'in_1' })).code).toBe(1);
     });
 });

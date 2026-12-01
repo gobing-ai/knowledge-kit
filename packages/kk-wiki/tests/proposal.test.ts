@@ -95,5 +95,30 @@ describe('reviewed resumable wiki proposals', () => {
         const reduced = reduceWikiInputs((await readWikiEvents(vaultRoot)).events).get(cap.inputId);
         expect(reduced?.status).toBe('completed');
         expect(reduced?.affectedPages).toHaveLength(1);
+
+        // Missing proposal throws
+        await expect(applyWikiProposal({ vaultRoot, contentDir, proposalId: 'does-not-exist' })).rejects.toThrow(
+            /no validated proposal/,
+        );
+
+        // Conflicted preimage records conflict without overwriting
+        const propConflict: WikiProposal = {
+            ...prop1,
+            proposalId: 'prop-conflict',
+            changes: [
+                {
+                    path: 'concepts/fact-b.md',
+                    preimageSha256: null,
+                    content: '---\ntitle: Fact B\ntype: concept\nupdated_at: 2026-11-30\n---\n\nB.\n',
+                    sourceLocators: ['snap_b#L1'],
+                },
+            ],
+        };
+        expect((await validateWikiProposal({ vaultRoot, contentDir, proposal: propConflict })).valid).toBe(true);
+        // External write before apply causes conflict
+        const { writeFileSync } = await import('node:fs');
+        writeFileSync(join(contentDir, 'concepts/fact-b.md'), 'human-created\n');
+        const conflictRes = await applyWikiProposal({ vaultRoot, contentDir, proposalId: 'prop-conflict' });
+        expect(conflictRes.status).toBe('conflicted');
     });
 });

@@ -19,9 +19,12 @@ afterAll(() => {
 
 describe('Board wiki reader API', () => {
     it('escapes raw HTML and blocks executable URL schemes in rendered Markdown', () => {
-        const html = renderSafeInertHtml('# Title\n\n<script>alert(1)</script> [click](javascript:alert(2))');
+        const html = renderSafeInertHtml(
+            '# Title\n\n```\n<code />\n```\n\n<script>alert(1)</script> [click](javascript:alert(2))',
+        );
         expect(html).not.toContain('<script>');
         expect(html).toContain('&lt;script&gt;');
+        expect(html).toContain('&lt;code /&gt;');
         expect(html).toContain('#blocked-unsafe-url');
         expect(extractOutline('# H1\n## Sub Heading\n```\n# Ignored\n```')).toEqual([
             { level: 1, text: 'H1', id: 'h1' },
@@ -91,5 +94,16 @@ describe('Board wiki reader API', () => {
         expect(inputsRes?.status).toBe(200);
         const inputsBody = (await inputsRes?.json()) as { inputs: unknown[] } | undefined;
         expect(inputsBody?.inputs).toHaveLength(1);
+
+        // Cover non-query listing, method 405, unknown vault/route
+        const listRes = await reader.handleRequest(new Request('http://localhost/api/wiki/vaults/main/pages?limit=1'));
+        expect(listRes?.status).toBe(200);
+        expect(
+            (await reader.handleRequest(new Request('http://localhost/api/wiki/vaults', { method: 'POST' })))?.status,
+        ).toBe(405);
+        expect(
+            (await reader.handleRequest(new Request('http://localhost/api/wiki/vaults/unknown/pages')))?.status,
+        ).toBe(404);
+        expect((await reader.handleRequest(new Request('http://localhost/api/wiki/unknown')))?.status).toBe(404);
     });
 });

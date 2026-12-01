@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runExportOkf, runImportOkf } from '../../src/wiki/okf';
+import { printOkfOutcome, runExportOkf, runImportOkf } from '../../src/wiki/okf';
 
 const dirs: string[] = [];
 function tempDir(prefix: string): string {
@@ -28,5 +28,14 @@ describe('kk wiki import-okf / export-okf (CLI)', () => {
         expect(applied.code).toBe(0);
         const exported = await runExportOkf({ cwd: vault, env: {}, target: outDir, json: true });
         expect(exported.code).toBe(0);
+
+        const badExport = await runExportOkf({ cwd: vault, env: {}, target: join(vault, 'content/sub') });
+        expect(badExport.code).toBe(1);
+
+        printOkfOutcome(staged, true);
+        printOkfOutcome(staged, false);
+        printOkfOutcome(applied, false);
+        printOkfOutcome(exported, false);
+        printOkfOutcome(badExport, false);
     });
 });

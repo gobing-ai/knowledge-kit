@@ -192,5 +192,10 @@ Original body.
 
         const missing = await run(['wiki', 'recover', 'op-does-not-exist', '--json'], dir);
         expect(missing.code).toBe(1);
+
+        const { runRecover } = await import('../../src/wiki/maintenance');
+        expect((await runRecover({ cwd: dir, env: {}, operationId: '' })).code).toBe(2);
+        writeFileSync(join(dir, 'content/broken.md'), '---\ntitle: [bad\n---\nx\n');
+        expect((await runGc({ cwd: dir, env: {}, yes: true })).code).toBe(1);
     });
 });

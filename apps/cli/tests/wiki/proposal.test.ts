@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCapture } from '../../src/wiki/inputs';
-import { runProposalApply, runProposalValidate } from '../../src/wiki/proposal';
+import { printProposalOutcome, runProposalApply, runProposalValidate } from '../../src/wiki/proposal';
 
 const dirs: string[] = [];
 function tempVault(): string {
@@ -48,5 +48,15 @@ describe('kk wiki proposal validate / apply (CLI)', () => {
         expect(validated.code).toBe(0);
         const applied = await runProposalApply({ cwd: vault, env: {}, proposalId: 'prop-cli-1', json: true });
         expect(applied.code).toBe(0);
+
+        const missing = await runProposalApply({ cwd: vault, env: {}, proposalId: 'prop-none' });
+        expect(missing.code).toBe(1);
+        const badFile = await runProposalValidate({ cwd: vault, env: {}, file: join(vault, 'missing.json') });
+        expect(badFile.code).toBe(1);
+
+        printProposalOutcome(validated, true);
+        printProposalOutcome(validated, false);
+        printProposalOutcome(applied, false);
+        printProposalOutcome(missing, false);
     });
 });

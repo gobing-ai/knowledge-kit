@@ -26,20 +26,10 @@ function neighborsOf(index: VaultIndex, current: VaultPageEntry): VaultPageEntry
         }
     }
     for (const backPath of index.backlinks?.get(current.path) ?? []) {
-        const source = index.byPath?.get(backPath) ?? index.pages.find((p) => p.path === backPath);
+        const source = index.byPath?.get(backPath);
         if (source !== undefined && !seen.has(source.path)) {
             seen.add(source.path);
             out.push(source);
-        }
-    }
-    // Fallback for callers constructing a minimal VaultIndex without `backlinks`
-    if (index.backlinks === undefined) {
-        for (const page of index.pages) {
-            if (seen.has(page.path)) continue;
-            if (page.links.some((link) => resolveSlug(link.target) === current.slug)) {
-                seen.add(page.path);
-                out.push(page);
-            }
         }
     }
     return out;
