@@ -4,7 +4,7 @@ name: Register kk_* CLI and workflow MCP tools via plugins/kk/mcp-tools.yaml and
 status: done
 template: feature-impl
 created_at: 2026-11-24T05:37:29.878Z
-updated_at: "2026-12-01T01:15:35.077Z"
+updated_at: "2026-12-01T03:54:34.728Z"
 
 feature_id: B8
 ac_altitude: task-local
@@ -209,6 +209,10 @@ Declarative only — no `apps/cli` or `packages` source change, no new `kk` verb
 
 **Second residual:** the wiki tools still crash with an uncaught `ENOENT` stack trace when no vault is configured (accepted by this task's Q&A; CLI hygiene is a separate task).
 
+**Residuals resolved (2026-11-30, verify `--fix all` pass).** Both residuals above are now fixed:
+- **Missing-vault `ENOENT`.** New `resolveVaultConfig` in `apps/cli/src/wiki/config.ts` turns a missing content directory into a `WikiConfigError`. Every vault-indexing verb now exits 1 with `wiki content directory not found: <path> (set wiki.content in kk.config.json or KK_WIKI_CONTENT)` instead of a stack trace. Covered verbs: `lint`, `link`, `query`, `context`, `publish`, `sync`, `summarize`, `synthesize`, `merge`, `compile` and `gc`. `ingest` keeps the plain resolver because it may run before any page exists. Regression test: `apps/cli/tests/wiki/retrieval.test.ts` (describe `vault-reading verbs without a content directory`).
+- **Manifest-only staleness.** `isStagedPluginsStale` in `scripts/bundle-plugins.ts` now byte-compares `kk/mcp-tools.yaml` (`STALE_CHECK_FILES`), so `--if-stale` restages after a manifest-only edit. Regression test: `scripts/bundle-plugins.test.ts` (`reports stale after a manifest-only edit to kk/mcp-tools.yaml`).
+
 ### Testing
 
 **Pipeline verify results**
@@ -217,15 +221,15 @@ Declarative only — no `apps/cli` or `packages` source change, no new `kk` verb
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 — `plugins/kk/mcp-tools.yaml` declares exactly four read-only tools with the frozen 1447 contract | MET | `plugins/kk/mcp-tools.yaml:1-47`; structure asserted at `apps/cli/tests/mcp-tools-manifest.e2e.test.ts:102-133`; every argv spawned to exit 0 + JSON at `:135-158` |
-| R2 — three workflows opt in with a typed `metadata.mcp.params` allowlist, no workflow annotations, no path/plugin/engine var | MET | `plugins/kk/workflows/kk-storm-research.yaml:159-168`, `plugins/kk/workflows/kk-smart-seo.yaml:255-262`, `plugins/kk/workflows/kk-collect.yaml:298-307`; guarded at `apps/cli/tests/mcp-tools-manifest.e2e.test.ts:189-218`; per-file `spur workflow validate` reports `valid: true` for all three |
-| R3 — a live MCP-enabled serve and the gateway list the 4 manifest + 3 workflow tools with zero exposure issues, and `tools/call kk_store_stats` returns parsed JSON | MET | `.spur/run/0428-mcp-e2e.json` — project serve `/mcp`, gateway project route, and gateway root `/mcp` each return 200 with all seven names, `exposureIssues: []`, and `{"days":1,"byDay":[],"bySource":{}}` from the call |
+| R1 — `plugins/kk/mcp-tools.yaml` declares exactly four read-only tools with the frozen 1447 contract | MET | `plugins/kk/mcp-tools.yaml:1-47`; shape asserted at `apps/cli/tests/mcp-tools-manifest.e2e.test.ts:102-133`; every argv spawned to exit 0 + JSON at `apps/cli/tests/mcp-tools-manifest.e2e.test.ts:135-158`; re-run 2026-11-30: `bun test apps/cli/tests/mcp-tools-manifest.e2e.test.ts` → 8 pass / 0 fail |
+| R2 — three workflows opt in with a typed `metadata.mcp.params` allowlist, no workflow annotations, no path/plugin/engine var | MET | `plugins/kk/workflows/kk-storm-research.yaml:159-165`, `plugins/kk/workflows/kk-smart-seo.yaml:255-259`, `plugins/kk/workflows/kk-collect.yaml:298-304`; guarded at `apps/cli/tests/mcp-tools-manifest.e2e.test.ts:189-218`; re-run 2026-11-30: `spur workflow validate plugins/kk/workflows/<name>.yaml --json` → `valid: true` for all three |
+| R3 — a live MCP-enabled serve and the gateway list the 4 manifest + 3 workflow tools with zero exposure issues, and `tools/call kk_store_stats` returns parsed JSON | MET | `.spur/run/0428-mcp-e2e.json` (recordedAt 2026-11-30T16:44:00Z): project serve `/mcp`, gateway project route and gateway root `/mcp` each list all seven names with `exposureIssues: []`, and the call returns `{"days":1,"byDay":[],"bySource":{}}` |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — every manifest tool runs its argv to exit 0 and parseable JSON | MET | test | `apps/cli/tests/mcp-tools-manifest.e2e.test.ts:135-158` (8 pass / 0 fail) |
-| AC2 — exposed workflows declare only safe, existing vars | MET | test | `apps/cli/tests/mcp-tools-manifest.e2e.test.ts:189-218` |
-| AC3 — the live Spur MCP surface lists all kk tools cleanly | MET | command | transcript `.spur/memory/evidence/0428-mcp-e2e.json` (recorded at `.spur/run/0428-mcp-e2e.json`); `jq -e '[.surfaces[] |
+| AC1 — every manifest tool runs its argv to exit 0 and parseable JSON | MET | test | `apps/cli/tests/mcp-tools-manifest.e2e.test.ts:135-158` (re-run 2026-11-30: 8 pass / 0 fail) |
+| AC2 — exposed workflows declare only safe, existing vars | MET | test | `apps/cli/tests/mcp-tools-manifest.e2e.test.ts:189-218` (same run) |
+| AC3 — the live Spur MCP surface lists all kk tools cleanly | MET | command | transcript `.spur/run/0428-mcp-e2e.json` (gitignored run plane; there is no copy under `.spur/memory/evidence/`); re-checked 2026-11-30 with a `jq -e` filter over `.surfaces[]` asserting `kk_store_stats` and `kk_kk_collect` are listed, `exposureIssues` is empty and `storeStatsCallStatus == 200` on all three surfaces → `true` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
