@@ -4,7 +4,7 @@ name: Structured page snapshotter, RefMap, and OOPIF iframe traversal
 status: done
 template: feature-impl
 created_at: 2026-11-30T08:44:58.948Z
-updated_at: "2026-11-30T16:46:36.798Z"
+updated_at: "2026-11-30T23:51:24.168Z"
 feature_id: A25
 priority: P2
 tags:
@@ -73,6 +73,8 @@ Chosen approach: standalone `packages/publish-harness/src/bot-snapshot.ts` expor
 
 Design decisions worth knowing: (1) `documentId` is `frameId:loaderId` — the identity CDP already maintains and the only one that changes exactly when a navigation invalidates a ref; (2) refs are never recycled, so a stale number can never be mistaken for a live element; (3) a same-process iframe is *not* refused, because Playwright cannot attach a session to it — the ancestor session plus `frameId` scoping reads the same tree, which is what makes the nested case work as well as the OOPIF one; (4) resolution returns coordinates rather than an `ElementHandle`, matching the existing `findShadowControl` contract and working across a cross-origin boundary that a handle cannot cheaply cross.
 
+Re-verification fixes (2026-11-30): `packages/publish-harness/src/bot-snapshot.ts:460` and `packages/publish-harness/src/bot-snapshot.ts:487` account in UTF-8 bytes. `packages/publish-harness/src/bot-snapshot.ts:405` records the CDP session's coordinate frame; `packages/publish-harness/src/bot-snapshot.ts:543` uses its page-level iframe box once and refuses missing geometry. Session discovery is inside the detach finally boundary. Regression evidence: `packages/publish-harness/tests/bot-snapshot.test.ts:275`, `packages/publish-harness/tests/bot-snapshot.test.ts:382`, and the real Chromium scenario (same-process, OOPIF and nested frames, asserting the clicked button changes). The former accepted byte-cap limitation and missing same-process click proof are resolved.
+
 ### Testing
 
 **Pipeline verify results**
@@ -81,15 +83,15 @@ Design decisions worth knowing: (1) `documentId` is `frameId:loaderId` — the i
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1.1 — `captureStructuredSnapshot(page, options?)` in `bot-snapshot.ts`, exported via the `./bot-snapshot` subpath, returning bounded compact AX tree text (`maxNodes` 2000, `maxBytes` 256 KiB, `maxFrameDepth` 4) with deterministic numeric refs | MET | `packages/publish-harness/package.json:12` (subpath), `packages/publish-harness/src/bot-snapshot.ts:49-75` (frozen options/result caps as defaults), `:417-510` (capture: per-frame header, one line per addressable node, caps → `truncated`, `retainDocuments` + `detachAll`), `:123-160` (monotonic ref allocation). Tests: `packages/publish-harness/tests/bot-snapshot.test.ts:205-327` (ordering/indentation, dropped roles, ref stability, node + byte + depth caps, sessions detached); `spur task gate 0467 light` PASS |
-| R2.1 — `RefMap`, `parseRef()` (`@3`, `ref=3`, `e3`, `3`) and `PageRefRegistry` retaining `(frameId, backendNodeId, documentId)` across snapshots and invalidating stale refs on navigation | MET | `packages/publish-harness/src/bot-snapshot.ts:123-186` (`RefMap`), `:189-247` (`PageRefRegistry` + `retainDocuments` + `recordFrame`), `:254-270` (`parseRef`). Tests: `packages/publish-harness/tests/bot-snapshot.test.ts:30-95` (all spellings and refusals, stability, non-recycling, `retainDocuments`), `:250-273` (refs stable across snapshots, renumbered after a `loaderId` change) |
-| R3.1 — nested and cross-origin OOPIF support via `page.frames()` + `context.newCDPSession(frame)` (`Accessibility.getFullAXTree`, `DOM.getDocument`, `DOM.resolveNode`), with `resolveSnapshotRef()` resolving frame-scoped refs to live elements | MET | `packages/publish-harness/src/bot-snapshot.ts:300-410` (own session for an OOPIF; ancestor session + `frameId`-scoped AX for a same-process iframe; frame located in `Page.getFrameTree`), `:417-505` (`DOM.getDocument` + scoped `getFullAXTree`), `:563-610` (`resolveSnapshotRef`: staleness check, `DOM.resolveNode`, box-model centre + accumulated iframe offsets). Tests: `packages/publish-harness/tests/bot-snapshot.test.ts:428-520` (real Chromium: a same-site iframe and a site-isolated OOPIF both contribute nodes at depth 1; the resolved ref clicks through into the cross-origin frame; a navigation makes the ref unresolvable), `:329-426` (resolution, staleness, unknown refs, missing box) |
+| R1.1 | MET | `packages/publish-harness/src/bot-snapshot.ts:424`; `packages/publish-harness/tests/bot-snapshot.test.ts:275` |
+| R2.1 | MET | `packages/publish-harness/src/bot-snapshot.ts:123`; `packages/publish-harness/tests/bot-snapshot.test.ts:250` |
+| R3.1 | MET | `packages/publish-harness/src/bot-snapshot.ts:543`; `packages/publish-harness/tests/bot-snapshot.test.ts:461`; real Chromium observes button changes in same-process, OOPIF and depth-2 frames |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — capture a bounded structured page snapshot with deterministic element refs | MET | test | `packages/publish-harness/tests/bot-snapshot.test.ts:208-248` (exact text, refs 1..n, byte accounting), `:275-313` (each cap reports `truncated`) |
-| AC2 — maintain stable element refs across snapshots and invalidate stale documents | MET | test | `packages/publish-harness/tests/bot-snapshot.test.ts:250-273`, `:72-84`, `:377-398` (a new `loaderId` makes the old ref fail closed) |
-| AC3 — traverse nested and cross-origin OOPIF iframes during snapshot and ref resolution | MET | test | `packages/publish-harness/tests/bot-snapshot.test.ts:428-520` (real Chromium, skipped where no browser binary is installed) |
+| AC1 — R1.1: Capture a bounded structured page snapshot with deterministic element refs | MET | test | `packages/publish-harness/src/bot-snapshot.ts:424`; `packages/publish-harness/tests/bot-snapshot.test.ts:275` |
+| AC2 — R2.1: Maintain stable element refs across snapshots and invalidate stale documents | MET | test | `packages/publish-harness/src/bot-snapshot.ts:123`; `packages/publish-harness/tests/bot-snapshot.test.ts:250` |
+| AC3 — R3.1: Traverse nested and cross-origin OOPIF iframes during snapshot and ref resolution | MET | test | `packages/publish-harness/src/bot-snapshot.ts:543`; `packages/publish-harness/tests/bot-snapshot.test.ts:461`; real Chromium observes button changes in same-process, OOPIF and depth-2 frames |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
@@ -106,6 +108,16 @@ Functional + SECUA review over the 0467 change set (a new harness module, its su
 Residual risk: AX `value` is captured for inputs, so a page holding a plain-text token in a field puts it in the snapshot text (Chrome blanks `password` values). No cookies, `storage-state.json` or scripts are read.
 
 SECUA summary: no new dependency, sessions always detached, caps enforced before work is spent, refs never recycled, frame headers carry origin+pathname only, and the module imports only `./bot` for the error type. `spur task gate 0467 light` PASS.
+
+Verdict: PASS
+
+#### Forced re-verification — 2026-11-30
+
+Functional traceability: R1.1, R2.1, R3.1 and all 3 acceptance criteria are MET against the freshly executed tests and inspected sources. This supersedes the previous byte-cap advisory and missing same-process click proof. UTF-8 caps and session-relative coordinates are repaired; missing iframe geometry refuses resolution. Real Chromium observes click effects in same-process, OOPIF and depth-2 frames. Snapshot coverage: 93.62% functions, 100% lines.
+
+SECUA: no unresolved blocker or major finding in this task's scope. Architecture: existing harness/CLI boundaries retained, no new dependency or abstraction. Source evidence: `packages/publish-harness/src/bot-snapshot.ts:424`; `packages/publish-harness/tests/bot-snapshot.test.ts:275`.
+
+Validation: 6,413 tests pass across 379 files with per-file coverage thresholds enforced; lint, build and pre-check rules pass. Full-suite execution used four workers to avoid observed contention in unrelated timing fixtures. Live authenticated external profiles were not exercised.
 
 Verdict: PASS
 

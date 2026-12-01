@@ -215,6 +215,25 @@ describe('loadSiteContext (0469 R1.1/R2.1)', () => {
         await expect(loadSiteContext('link.example.com', { roots: roots() })).rejects.toThrow('not a symlink');
     });
 
+    test('symlinked manifests cannot read outside the context root', async () => {
+        const dir = seed(userRoot, 'example.com', {});
+        const outside = join(root, 'outside.json');
+        writeFileSync(outside, JSON.stringify({ schemaVersion: 1, domain: 'example.com' }));
+        rmSync(join(dir, 'site.json'));
+        symlinkSync(outside, join(dir, 'site.json'));
+        await expect(loadSiteContext('example.com', { roots: roots() })).rejects.toThrow('not a symlink');
+    });
+
+    test('symlinked notes directories are refused even inside the domain', async () => {
+        const dir = seed(userRoot, 'example.com', { notes: ['notes/a.md'] });
+        const target = join(dir, 'actual-notes');
+        mkdirSync(target);
+        writeFileSync(join(target, 'a.md'), 'must not follow');
+        rmSync(join(dir, 'notes'), { recursive: true });
+        symlinkSync(target, join(dir, 'notes'));
+        await expect(loadSiteContext('example.com', { roots: roots() })).rejects.toThrow('not a symlink');
+    });
+
     test('default roots are the ADR-042 pair and never `.works`', () => {
         const defaults = defaultSiteContextRoots({ home: '/home/op', cwd: '/work/repo' });
         expect(defaults).toEqual({

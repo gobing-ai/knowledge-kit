@@ -307,6 +307,7 @@ function frameDepth(frame: Frame): number {
  */
 interface FrameAccess {
     session: SnapshotCdpSession;
+    coordinateFrame: Frame;
     frameId: string;
     loaderId: string;
     /** The frame id to scope `Accessibility.getFullAXTree` by (absent when the session is the frame's). */
@@ -382,7 +383,7 @@ async function frameAccess(context: BrowserContext, frame: Frame, cache: Session
         const tree = (await own.send('Page.getFrameTree')) as FrameTreePayload;
         const frameId = asString(tree.frameTree?.frame?.id);
         if (frameId === '') throw new BotError('browser', 'a frame reported no CDP frame id');
-        return { session: own, frameId, loaderId: asString(tree.frameTree?.frame?.loaderId) };
+        return { session: own, coordinateFrame: frame, frameId, loaderId: asString(tree.frameTree?.frame?.loaderId) };
     }
     const chain: Frame[] = [];
     for (let current: Frame | null = frame; current !== null; current = current.parentFrame()) chain.unshift(current);
@@ -399,7 +400,13 @@ async function frameAccess(context: BrowserContext, frame: Frame, cache: Session
         if (node === undefined) continue;
         const frameId = asString(node.frame?.id);
         if (frameId === '') continue;
-        return { session, frameId, loaderId: asString(node.frame?.loaderId), axFrameId: frameId };
+        return {
+            session,
+            coordinateFrame: host,
+            frameId,
+            loaderId: asString(node.frame?.loaderId),
+            axFrameId: frameId,
+        };
     }
     throw new BotError('browser', 'could not read one frame of this page through CDP');
 }
@@ -450,11 +457,11 @@ export async function captureStructuredSnapshot(page: Page, options: SnapshotOpt
 
             const header = `[frame ${depth}] ${safeFrameUrl(frame.url())}`;
             if (ax.nodes !== undefined && ax.nodes.length > 0 && !truncated) {
-                if (used + header.length + 1 > maxBytes) {
+                if (used + Buffer.byteLength(header) + 1 > maxBytes) {
                     truncated = true;
                 } else {
                     lines.push(header);
-                    used += header.length + 1;
+                    used += Buffer.byteLength(header) + 1;
                 }
             }
 
@@ -477,12 +484,12 @@ export async function captureStructuredSnapshot(page: Page, options: SnapshotOpt
                 const indent = '  '.repeat(depth);
                 const suffix = value === undefined ? '' : ` = "${value}"`;
                 const line = `${indent}${ref} ${role}${name === '' ? '' : ` "${name}"`}${suffix}`;
-                if (used + line.length + 1 > maxBytes) {
+                if (used + Buffer.byteLength(line) + 1 > maxBytes) {
                     truncated = true;
                     break;
                 }
                 lines.push(line);
-                used += line.length + 1;
+                used += Buffer.byteLength(line) + 1;
                 nodes.push({
                     ...identity,
                     ref,
@@ -532,23 +539,18 @@ export interface ResolveSnapshotRefOptions {
     registry: PageRefRegistry;
 }
 
-/** Frame nesting offset of `frame` inside the page, accumulated from its iframe elements. */
+/** Session-root offset: Playwright iframe boxes already use main-frame viewport coordinates. */
 async function frameOffset(frame: Frame): Promise<{ x: number; y: number }> {
-    const offset = { x: 0, y: 0 };
-    let current: Frame | null = frame;
-    while (current !== null && current.parentFrame() !== null) {
-        const element = await current.frameElement().catch(() => null);
-        if (element !== null) {
-            const box = await element.boundingBox().catch(() => null);
-            if (box !== null) {
-                offset.x += box.x;
-                offset.y += box.y;
-            }
-            await element.dispose().catch(() => undefined);
-        }
-        current = current.parentFrame();
+    if (frame.parentFrame() === null) return { x: 0, y: 0 };
+    const element = await frame.frameElement();
+    if (element === null) throw new BotError('browser', 'could not locate the iframe element');
+    try {
+        const box = await element.boundingBox();
+        if (box === null) throw new BotError('browser', 'iframe has no visible box');
+        return { x: box.x, y: box.y };
+    } finally {
+        await element.dispose().catch(() => undefined);
     }
-    return offset;
 }
 
 /**
@@ -581,8 +583,8 @@ export async function resolveSnapshotRef(
         );
     }
     const cache = newSessionCache();
-    const access = await frameAccess(page.context(), target, cache);
     try {
+        const access = await frameAccess(page.context(), target, cache);
         if (access.frameId !== identity.frameId || `${access.frameId}:${access.loaderId}` !== identity.documentId) {
             throw new BotError(
                 'browser',
@@ -594,7 +596,7 @@ export async function resolveSnapshotRef(
         } catch {
             throw new BotError('browser', `ref ${wanted} no longer addresses a live element`);
         }
-        const offset = await frameOffset(target);
+        const offset = await frameOffset(access.coordinateFrame);
         const center = await elementCenter(access.session, identity.backendNodeId, offset);
         return {
             ref: wanted,

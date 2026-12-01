@@ -4,7 +4,7 @@ name: Bot profile refresh and open-session persistence
 status: done
 template: feature-impl
 created_at: 2026-11-30T08:14:00.858Z
-updated_at: "2026-11-30T16:30:30.758Z"
+updated_at: "2026-11-30T23:51:23.093Z"
 feature_id: A24
 priority: P1
 tags:
@@ -115,6 +115,8 @@ Feature A24 scenarios R1.1, R1.2, and R2.1. `kk bot` runs as an ephemeral CLI la
 
 Design decisions worth knowing: (1) the refresh never reuses the login transaction — it re-verifies the existing profile in place, so a refusal cannot damage the saved session; (2) `bot.json` is only ever updated, never created, which keeps the legacy metadata-free route intact; (3) the open-session snapshot is best-effort by design (a swallowed write error is the operator closing the window, not a session failure), while `refresh` fails loudly because the operator asked for a verdict.
 
+Re-verification fixture correction (2026-11-30): the full command-tree inventory omitted the shipped refresh verb. `apps/cli/tests/main.test.ts:235` now includes it; the strict equality assertion remains intact.
+
 ### Testing
 
 **Pipeline verify results**
@@ -123,17 +125,17 @@ Design decisions worth knowing: (1) the refresh never reuses the login transacti
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1.1 — `kk bot refresh <bot> [--headed] [--timeout <ms>]` backed by `refreshBot()`, acquiring `ProfileLease`, navigating `defaultUrl` (or delegating `mode: 'check'` to a bound adapter), verifying authentication, atomically persisting `storage-state.json` (when present) and `bot.json` (`lastRefreshedAt`, `expiresAt`) | MET | `apps/cli/src/commands/bot.ts:190-215` (action), `apps/cli/src/commands/bot.ts:547-553` (registration, `--headed`/`--timeout` only), `packages/publish-harness/src/browser.ts:1792-1905` (`refreshBot`: `signalSafeRelease` + `acquireProfileLease`, adapter `check` path, generic navigation, atomic write), `packages/publish-harness/src/bot.ts:38-42,235-240` (`lastRefreshedAt` field + validation), test `packages/publish-harness/tests/bot-session.test.ts:899-925`, CLI test `apps/cli/tests/commands/bot.test.ts:458-490`, `spur task gate 0465 light` PASS |
-| R1.2 — respect channel rate guards without consuming budget; fail cleanly (exit 1) on expired/unauthenticated sessions with `kk bot login <url> --save <bot>` guidance, never overwriting `bot.json`/`storage-state.json` | MET | `packages/publish-harness/src/browser.ts:1155-1174` (`mode: 'check'`, optional `headed`/`timeoutMs`, `url` optional so no `--url` reaches a check), `apps/cli/src/bot-adapter.ts:130-152` (omits `--url` for `check`), `packages/publish-harness/src/browser.ts:1834-1846` (non-zero child → `authentication` with guidance, exit 2 → `usage`), `:1848-1876` (sign-in wall + empty-jar heuristics), tests `packages/publish-harness/tests/bot-session.test.ts:927-1023` (byte-unchanged assertions via `readFileSync(...).toBe(original…)`), `apps/cli/tests/invoke.test.ts:1030-1060` (check argv has no `--url`) |
-| R2.1 — `openBot()` (and `openChannelSession()` when `sessionState` is configured) capture refreshed session state via a debounced in-session listener, flushed before the lease is released | MET | `packages/publish-harness/src/browser.ts:1663-1725` (`createOpenSessionCapture`: 1500 ms debounce, promise-chain serialization, `bot.json` only when it exists), `:1610-1650` (openBot attach + `finally` flush before `shutdown.shutdown()`), `:566-585` (openChannelSession attach/flush), tests `packages/publish-harness/tests/bot-session.test.ts:1062-1130` (bot and channel paths, plus the aborted-open case) |
-| R1.3 — `docs/04_DESIGN.md` §1.12 updated in the same commit as the CLI surface | MET | `docs/04_DESIGN.md:1359-1361` (surface line), `:1428-1441` (behaviour bullet), `:150` (command table row) — same change set as the code |
-| R1.4 — non-goals: no daemon, no `bot list` column change, no `bot.json` creation on legacy profiles during `open`/`refresh`, no rate-guard bypass | MET | `packages/publish-harness/src/browser.ts:1886-1894` (write only when `saved !== null`), `:1679-1691` (`lstat(metadataPath) === null` early return in the snapshot), test `packages/publish-harness/tests/bot-session.test.ts:1025-1035` (legacy profile gains no `bot.json`), `apps/cli/src/commands/bot.ts:93-107` (`bot list` untouched) |
+| R1.1 | MET | `packages/publish-harness/src/browser.ts:1923`; `packages/publish-harness/tests/bot-session.test.ts:900`; `apps/cli/tests/commands/bot.test.ts:475` |
+| R1.2 | MET | `packages/publish-harness/src/browser.ts:1956`; `packages/publish-harness/tests/bot-session.test.ts:928`; `packages/publish-harness/tests/bot-session.test.ts:972` |
+| R2.1 | MET | `packages/publish-harness/src/browser.ts:1806`; `packages/publish-harness/tests/bot-session.test.ts:1063`; `packages/publish-harness/tests/bot-session.test.ts:1085` |
+| R1.3 | MET | `apps/cli/src/commands/bot.ts:613`; `docs/04_DESIGN.md:1342`; `apps/cli/tests/main.test.ts:235` |
+| R1.4 | MET | `packages/publish-harness/tests/bot-session.test.ts:1026`; `packages/publish-harness/src/browser.ts:2025`; list formatting remains unchanged in the audited implementation diff |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — refresh a valid bot profile and persist updated session state (`my-bot\trefreshed`, exit 0) | MET | test | `packages/publish-harness/tests/bot-session.test.ts:899-925`; `apps/cli/tests/commands/bot.test.ts:458-490`; `apps/cli/src/commands/bot.ts:214` (`${result.name}\trefreshed`); lease acquired/released asserted via `listIfPresent(leaseRoot)` → `[]` |
-| AC2 — fail cleanly on expired/login-wall or rate-guard refusal, bytes unchanged, `kk.bot.failed:` + login guidance, exit 1 | MET | test | `packages/publish-harness/tests/bot-session.test.ts:927-1023`; `apps/cli/src/commands/bot.ts:78-84` (`failBot` → `kk.bot.failed:` and exit 1 for non-usage codes); guidance string built at `packages/publish-harness/src/browser.ts:1802` |
-| AC3 — persist refreshed state on a clean `kk bot open` close; an error/abort exit leaves both untouched | MET | test | `packages/publish-harness/tests/bot-session.test.ts:1062-1082` (debounced write observed while open, then clean close), `:1084-1112` (channel path), `:1114-1130` (aborted open leaves both files byte-identical) |
+| AC1 — Refresh a valid bot profile and persist updated session state | MET | test | `packages/publish-harness/src/browser.ts:1923`; `packages/publish-harness/tests/bot-session.test.ts:900`; `apps/cli/tests/commands/bot.test.ts:475` |
+| AC2 — Fail cleanly when a bot session is expired or blocked by a channel rate guard | MET | test | `packages/publish-harness/src/browser.ts:1956`; `packages/publish-harness/tests/bot-session.test.ts:928`; `packages/publish-harness/tests/bot-session.test.ts:972` |
+| AC3 — Persist refreshed session state on clean `kk bot open` close | MET | test | `packages/publish-harness/src/browser.ts:1806`; `packages/publish-harness/tests/bot-session.test.ts:1063`; `packages/publish-harness/tests/bot-session.test.ts:1085` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
@@ -149,6 +151,16 @@ Functional + SECUA review over the 0465 change set (8 files). Requirements R1.1�
 Residual risk: the heuristic authentication check above; and `openChannelSession` writes `storage-state.json` on every open of a `sessionState`-configured channel, so a snapshot now lands even for a channel that later corrupts it (the corrupt-file path is reported by `restoreChannelSessionState`, unchanged).
 
 SECUA summary: no new dependency, no `console.*` in the harness (output goes through the injected writer), atomic same-filesystem writes for `storage-state.json`, `bot.json` written 0600 and updated only when it already exists, lease released after the in-flight snapshot flush, and no credential/URL-query leakage in any new message (guidance names only the saved origin+pathname).
+
+Verdict: PASS
+
+#### Forced re-verification — 2026-11-30
+
+Functional traceability: R1.1, R1.2, R2.1, R1.3, R1.4 and all 3 acceptance criteria are MET against the freshly executed tests and inspected sources. The CLI inventory omission is corrected in `apps/cli/tests/main.test.ts:235`. Refresh, refusal and in-session persistence scenarios pass.
+
+SECUA: no unresolved blocker or major finding in this task's scope. Architecture: existing harness/CLI boundaries retained, no new dependency or abstraction. Source evidence: `packages/publish-harness/src/browser.ts:1923`; `packages/publish-harness/tests/bot-session.test.ts:900`; `apps/cli/tests/commands/bot.test.ts:475`.
+
+Validation: 6,413 tests pass across 379 files with per-file coverage thresholds enforced; lint, build and pre-check rules pass. Full-suite execution used four workers to avoid observed contention in unrelated timing fixtures. Live authenticated external profiles were not exercised.
 
 Verdict: PASS
 

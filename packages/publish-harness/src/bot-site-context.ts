@@ -224,6 +224,11 @@ async function readNotes(
 ): Promise<Array<{ path: string; bytes: number; text: string }>> {
     const notes: Array<{ path: string; bytes: number; text: string }> = [];
     for (const notePath of notePaths) {
+        const directory = join(dir, SITE_CONTEXT_NOTES_DIR);
+        const directoryStat = lstat(directory);
+        if (directoryStat === null || !directoryStat.isDirectory() || directoryStat.isSymbolicLink()) {
+            throw new BotError('persistence', `${directory}: notes must be a real directory, not a symlink`);
+        }
         const absolute = join(dir, ...notePath.split('/'));
         const stat = lstat(absolute);
         if (stat === null || !stat.isFile() || stat.isSymbolicLink()) {
@@ -271,7 +276,11 @@ async function scanRoot(fileSystem: FileSystem, root: string, source: string): P
         const dirStat = lstat(dir);
         if (dirStat === null || dirStat.isSymbolicLink() || !dirStat.isDirectory()) continue;
         const manifestPath = join(dir, SITE_CONTEXT_MANIFEST_FILE);
-        if (lstat(manifestPath) === null) continue;
+        const manifestStat = lstat(manifestPath);
+        if (manifestStat === null) continue;
+        if (!manifestStat.isFile() || manifestStat.isSymbolicLink()) {
+            throw new BotError('persistence', `${manifestPath}: manifest must be a regular file, not a symlink`);
+        }
         let raw: unknown;
         try {
             raw = JSON.parse(await fileSystem.readFile(manifestPath));

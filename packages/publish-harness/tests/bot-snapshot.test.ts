@@ -272,6 +272,22 @@ describe('captureStructuredSnapshot (0467 R1.1/R3.1)', () => {
         expect(registry.get(1)).toBeUndefined();
     });
 
+    test('byte cap includes UTF-8 names and frame URLs', async () => {
+        for (const url of [MAIN.url, `https://site.example.com/${'界'.repeat(20)}`]) {
+            const built = makeSnapshotPage({
+                frames: [
+                    {
+                        options: { ...MAIN, url },
+                        nodes: [{ role: 'button', name: '界'.repeat(30), backendDOMNodeId: 2 }],
+                    },
+                ],
+            });
+            const snapshot = await captureStructuredSnapshot(built.page, { maxBytes: 100 });
+            expect(snapshot.byteLength).toBeLessThanOrEqual(100);
+            expect(snapshot.truncated).toBe(true);
+        }
+    });
+
     test('caps are hard stops that report truncation', async () => {
         const nodes = Array.from({ length: 10 }, (_, index) => ({
             role: 'button',
@@ -363,6 +379,20 @@ describe('resolveSnapshotRef (0467 R2.1/R3.1)', () => {
         expect(resolved.center).toEqual({ x: 160, y: 90 });
     });
 
+    test('missing iframe geometry refuses resolution instead of using main-frame coordinates', async () => {
+        const built = await snapshotted({
+            frames: [
+                {
+                    options: { ...CHILD, box: undefined },
+                    nodes: [{ role: 'button', name: 'Inner', backendDOMNodeId: 42 }],
+                },
+            ],
+        });
+        await expect(resolveSnapshotRef(built.page, 1, { registry: built.snapshot.registry })).rejects.toThrow(
+            'iframe',
+        );
+    });
+
     test('an unknown ref or a frame the registry lost is a usage error', async () => {
         const { page, snapshot } = await snapshotted();
         await expect(resolveSnapshotRef(page, '9', { registry: snapshot.registry })).rejects.toThrow(
@@ -439,10 +469,18 @@ describe('structured snapshots on real Chromium (0467 R3.1)', () => {
             const inner = Bun.serve({
                 hostname: '127.0.0.1',
                 port: 0,
-                fetch: () =>
-                    new Response('<html><body><a href="/docs">Inner Docs</a><button>Pay now</button></body></html>', {
-                        headers: { 'content-type': 'text/html' },
-                    }),
+                fetch: (request): Response =>
+                    new URL(request.url).pathname === '/nested'
+                        ? new Response(
+                              `<iframe src="http://localhost:${inner.port}/deep" width="300" height="100" style="margin: 20px"></iframe>`,
+                              { headers: { 'content-type': 'text/html' } },
+                          )
+                        : new Response(
+                              '<html><body><a href="/docs">Inner Docs</a><button onclick="this.textContent = \'Paid\'">Pay now</button></body></html>',
+                              {
+                                  headers: { 'content-type': 'text/html' },
+                              },
+                          ),
             });
             const outer = Bun.serve({
                 hostname: '127.0.0.1',
@@ -454,6 +492,7 @@ describe('structured snapshots on real Chromium (0467 R3.1)', () => {
                             `<iframe src="http://127.0.0.1:${inner.port}/same" width="400" height="200"></iframe>` +
                             // Different site (host): site-isolated, so it gets its own CDP session (OOPIF).
                             `<iframe src="http://localhost:${inner.port}/oopif" width="400" height="200"></iframe>` +
+                            `<iframe src="http://127.0.0.1:${inner.port}/nested" width="400" height="200"></iframe>` +
                             '</body></html>',
                         { headers: { 'content-type': 'text/html' } },
                     ),
@@ -463,6 +502,7 @@ describe('structured snapshots on real Chromium (0467 R3.1)', () => {
             chmodSync(profileDir, 0o700);
             const context: BrowserContext = await chromium.launchPersistentContext(profileDir, {
                 headless: true,
+                viewport: { width: 1400, height: 1000 },
                 channel: 'chromium',
                 args: ['--disable-blink-features=AutomationControlled'],
                 ignoreDefaultArgs: ['--enable-automation'],
@@ -474,24 +514,23 @@ describe('structured snapshots on real Chromium (0467 R3.1)', () => {
                 for (let index = 0; index < 2; index += 1) {
                     await page.frameLocator('iframe').nth(index).locator('button').first().waitFor({ timeout: 15_000 });
                 }
+                await page.frameLocator('iframe').nth(2).frameLocator('iframe').locator('button').waitFor();
 
                 const snapshot = await captureStructuredSnapshot(page);
                 expect(snapshot.frameCount).toBeGreaterThanOrEqual(2);
                 // Both the same-process iframe and the OOPIF contribute nodes, at depth 1.
                 const payNow = snapshot.nodes.filter((node) => node.name === 'Pay now');
-                expect(payNow).toHaveLength(2);
+                expect(payNow).toHaveLength(3);
                 const inner = payNow.at(-1);
-                expect(inner?.frameDepth).toBe(1);
+                expect(inner?.frameDepth).toBe(2);
 
-                const resolved = await resolveSnapshotRef(page, `@${inner?.ref ?? 1}`, {
-                    registry: snapshot.registry,
-                });
-                expect(resolved.frameId).toBe(inner?.frameId ?? '');
-                expect(resolved.center).not.toBeNull();
-                // The resolved frame-scoped coordinates are page-level: clicking them hits the button
-                // inside the cross-origin frame, which a naive same-document click could not.
-                await page.mouse.click(resolved.center?.x ?? 0, resolved.center?.y ?? 0);
-                expect(await resolved.frame.locator('button').first().textContent()).toBe('Pay now');
+                for (const node of payNow) {
+                    const resolved = await resolveSnapshotRef(page, node.ref, { registry: snapshot.registry });
+                    expect(resolved.frameId).toBe(node.frameId);
+                    expect(resolved.center).not.toBeNull();
+                    await page.mouse.click(resolved.center?.x ?? 0, resolved.center?.y ?? 0);
+                    expect(await resolved.frame.locator('button').first().textContent()).toBe('Paid');
+                }
 
                 // A navigation replaces the document, so the old ref stops resolving.
                 await page.goto(`http://127.0.0.1:${outer.port}/next`, { waitUntil: 'load' });
@@ -500,6 +539,12 @@ describe('structured snapshots on real Chromium (0467 R3.1)', () => {
                 ).rejects.toThrow();
                 const refreshed = await captureStructuredSnapshot(page, { registry: snapshot.registry });
                 expect(refreshed.truncated).toBe(false);
+                const lastRef = Math.max(...refreshed.nodes.map((node) => node.ref));
+                snapshot.registry.clear();
+                expect(snapshot.registry.size).toBe(0);
+                expect(snapshot.registry.frameFor(inner?.frameId ?? '')).toBeUndefined();
+                const reset = await captureStructuredSnapshot(page, { registry: snapshot.registry });
+                expect(reset.nodes.every((node) => node.ref > lastRef)).toBe(true);
             } finally {
                 await context.close();
                 outer.stop(true);

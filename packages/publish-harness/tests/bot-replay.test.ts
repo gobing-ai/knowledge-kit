@@ -5,7 +5,7 @@ import { basename, join } from 'node:path';
 import { type BotTranscript, emptyTranscript } from '../src/bot-record';
 import { selectorFor } from '../src/bot-record-normalize';
 import { replayBot, replayBotSession, submitStepIndex } from '../src/bot-replay';
-import { PageRefRegistry } from '../src/bot-snapshot';
+import { captureStructuredSnapshot, PageRefRegistry } from '../src/bot-snapshot';
 
 /** Replay narrows every recorded selector to visible, reachable nodes; the fakes key on the recorded form. */
 function recorded(selector: string): string {
@@ -487,6 +487,42 @@ describe('replay waits for a target a live page renders late', () => {
 });
 
 describe('replayBot in real headless Chromium against the local-post page (AC6)', () => {
+    test('a snapshot target hidden before replay stops with a failed row and screenshot (0468)', async () => {
+        const { chromium } = await import('playwright');
+        const browser = await chromium.launch({ headless: true });
+        try {
+            const page = await browser.newPage();
+            await page.setContent('<button onclick="document.title = \'clicked\'">Target</button>');
+            const snapshot = await captureStructuredSnapshot(page);
+            const ref = snapshot.nodes.find((node) => node.name === 'Target')?.ref;
+            expect(ref).toBeDefined();
+            await page.locator('button').evaluate((button) => {
+                button.style.display = 'none';
+            });
+            const transcript = emptyTranscript({ bot: 'fixture', startUrl: page.url(), redacted: true });
+            transcript.startUrl = page.url();
+            transcript.steps.push({ i: 0, t: 0, kind: 'click', url: page.url(), target: testid('unused') });
+            const screenshots: number[] = [];
+            const result = await replayBotSession('fixture', transcript, {
+                page,
+                submit: true,
+                refTarget: { registry: snapshot.registry, refs: { 0: ref ?? 0 } },
+                screenshot: async (step) => {
+                    screenshots.push(step);
+                    await page.screenshot({ path: '.spur/run/0468-boxless-replay.png' });
+                },
+            });
+            expect(result.rows).toEqual([
+                { step: 0, kind: 'click', url: page.url(), ref, ok: false, detail: `ref ${ref} has no clickable box` },
+            ]);
+            expect(screenshots).toEqual([0]);
+            expect(await page.title()).toBe('');
+            await Bun.write('.spur/run/0468-boxless-replay.json', `${JSON.stringify(result, null, 2)}\n`);
+        } finally {
+            await browser.close();
+        }
+    });
+
     const fixture = JSON.parse(
         readFileSync(join(import.meta.dir, 'fixtures', 'bot-record', 'local-post.json'), 'utf8'),
     ) as BotTranscript;

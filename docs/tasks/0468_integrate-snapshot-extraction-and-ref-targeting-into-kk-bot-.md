@@ -4,7 +4,7 @@ name: Integrate snapshot extraction and ref targeting into kk bot plan and repla
 status: done
 template: feature-impl
 created_at: 2026-11-30T08:44:58.954Z
-updated_at: "2026-11-30T16:57:03.072Z"
+updated_at: "2026-11-30T23:51:24.688Z"
 feature_id: A25
 priority: P2
 tags:
@@ -73,6 +73,8 @@ Chosen approach: `bot-collection.ts` instantiates one `PageRefRegistry` per `run
 
 Design decisions worth knowing: (1) the ref vocabulary lives in the plan/transcript *target*, not in a new verb, so `kk bot plan` stays the single composable execution surface; (2) `decodeBotPlan` was deliberately not widened — a second, drifting validator in the CLI is a defect, not a feature (the requirement's R4.1 mention of it resolves to "no change needed", proven by the pass-through test); (3) a click by ref uses page coordinates because no locator can cross a cross-origin frame boundary, which is exactly why 0467 returns coordinates; (4) a stale ref fails the step instead of degrading to the recorded selector, because the selector may now address a different element.
 
+Re-verification coverage evidence (2026-11-30): `packages/publish-harness/tests/bot-replay.test.ts:490` captures a ref on real Chromium, hides its target, and proves replay records a failed row, captures a screenshot, and never clicks. Repeatable artifacts: batch evidence `.spur/run/0468-boxless-replay.json` line 1 and `.spur/run/0468-boxless-replay.png`. Focused replay run: 24 pass, 0 fail; replay coverage 90% functions and 92.59% lines. Production replay behavior is unchanged.
+
 ### Testing
 
 **Pipeline verify results**
@@ -81,13 +83,13 @@ Design decisions worth knowing: (1) the ref vocabulary lives in the plan/transcr
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R4.1 — `BotCollectionStep`/`decodeBotPlan` support `extract.format: 'snapshot'` (`BotCollectionArtifact.kind: 'snapshot'`) and mutually exclusive `selector` vs `ref` on `click`/`wait` via a per-run `PageRefRegistry` | MET | `packages/publish-harness/src/bot-collection.ts:64-98` (step vocabulary), `:100-110` (artifact kind), `:240-262` (`normalizeWaitTarget` — exactly one target), `:310-330` (snapshot extract, selector refused), `:549-600` (ref wait/click), `:604-650` (snapshot extract), `:786-790` (one registry per run). `apps/cli/src/bot-plan.ts` needs no widening — it decides only "is this a JSON object" and delegates shape validation to the runner (`apps/cli/tests/bot-plan.test.ts:19-33`). Tests: `packages/publish-harness/tests/bot-collection.test.ts:330-441` (snapshot artifact + ref click at box centre, stale ref, box-less ref, selector-only regression), `:444-466` (validation refusals) |
-| R4.2 — `replayBot()` supports optional `ref` and iframe-aware resolution through `bot-snapshot.ts` | MET | `packages/publish-harness/src/bot-replay.ts:44-80` (`ReplayRefTarget` on both option types, `ReplayRow.ref`), `:185-230` (mapped ref → `resolveSnapshotRef` → coordinate click; unresolved/box-less stops the run with its own row), `:300-310` (forwarded from `replayBot`). Tests: `packages/publish-harness/tests/bot-replay.test.ts:90-137` |
-| R4.3 — `docs/04_DESIGN.md` §1.12/§1.13 updated in the same commit as the schema widening | MET | `docs/04_DESIGN.md:1389-1394` (replay ref targeting), `:1551-1559` (plan vocabulary: snapshot extract, exactly-one target, ref retirement), `:1570` (artifact `kind` list) — same change set (T3) |
+| R4.1 | MET | `packages/publish-harness/src/bot-collection.ts:243`; `packages/publish-harness/tests/bot-collection.test.ts:330`; `apps/cli/tests/bot-plan.test.ts:1` |
+| R4.2 | MET | `packages/publish-harness/src/bot-replay.ts:185`; `packages/publish-harness/tests/bot-replay.test.ts:90` |
+| R4.3 | MET | `docs/04_DESIGN.md:1389`; `docs/04_DESIGN.md:1551` |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — extract snapshots and act on element refs in `kk bot plan` and replay | MET | test | `packages/publish-harness/tests/bot-collection.test.ts:330-362` (snapshot artifact body carries `1 button "Sign in"`; the later `wait`/`click` ref steps resolve and the click is recorded at `mouse:100,50`), `packages/publish-harness/tests/bot-replay.test.ts:90-107` (`mouse:20,10` replaces the selector click, row carries `ref`), `spur task gate 0468 light` PASS |
+| AC1 — R4.1: Extract snapshots and act on element refs in kk bot plan and replay | MET | test | `packages/publish-harness/src/bot-collection.ts:243`; `packages/publish-harness/tests/bot-collection.test.ts:330`; `apps/cli/tests/bot-plan.test.ts:1`; `packages/publish-harness/src/bot-replay.ts:185`; `packages/publish-harness/tests/bot-replay.test.ts:90` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
@@ -103,6 +105,16 @@ Functional + SECUA review over the 0468 change set (plan/replay schema widening,
 Residual risk: refs are only as fresh as the last snapshot; a re-render between snapshot and click leaves stale coordinates.
 
 SECUA summary: no new dependency, per-call registry (no cross-plan state), fail-closed ref handling, snapshot bodies under the existing artifact caps, and no diagnostic carries a URL, query, cookie or body. `spur task gate 0468 light` PASS.
+
+Verdict: PASS
+
+#### Forced re-verification — 2026-11-30
+
+Functional traceability: R4.1, R4.2, R4.3 and all 1 acceptance criteria are MET against the freshly executed tests and inspected sources. The resolver fixes apply to plan/replay callers. Real Chromium now proves a target hidden after snapshot stops replay, emits a failed row plus screenshot and performs no click; `packages/publish-harness/tests/bot-replay.test.ts:490`. Replay coverage: 90% functions, 92.59% lines.
+
+SECUA: no unresolved blocker or major finding in this task's scope. Architecture: existing harness/CLI boundaries retained, no new dependency or abstraction. Source evidence: `packages/publish-harness/src/bot-collection.ts:243`; `packages/publish-harness/tests/bot-collection.test.ts:330`; `apps/cli/tests/bot-plan.test.ts:1`.
+
+Validation: 6,413 tests pass across 379 files with per-file coverage thresholds enforced; lint, build and pre-check rules pass. Full-suite execution used four workers to avoid observed contention in unrelated timing fixtures. Live authenticated external profiles were not exercised.
 
 Verdict: PASS
 

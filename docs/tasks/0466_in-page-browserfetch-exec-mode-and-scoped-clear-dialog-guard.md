@@ -4,7 +4,7 @@ name: In-page browserFetch exec mode and scoped-clear/dialog guards
 status: done
 template: feature-impl
 created_at: 2026-11-30T08:14:00.866Z
-updated_at: "2026-11-30T16:40:20.600Z"
+updated_at: "2026-11-30T23:51:23.610Z"
 feature_id: A24
 priority: P2
 tags:
@@ -124,17 +124,17 @@ Design decisions worth knowing: (1) the flag is opt-in and the `context.request`
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R3.1 — `--browser-context` on `kk bot exec` + `BotExecRequest.browserContext`, running `fetch()` inside `page.evaluate()` while preserving binary fidelity, `followRedirects`, `timeoutMs`, URL redaction and the exit-code contract | MET | `apps/cli/src/commands/bot.ts:570-575` (flag), `:330-340` (request field), `:396` (pass-through only when set), `packages/publish-harness/src/browser.ts:2064` (`browserContext?: boolean`), `:2102-2110` (dispatch), `:2140-2190` (`inPageFetchScript`: base64 body, `credentials: 'include'`, `redirect` mapping, in-script abort timer), `:2197-2235` (`execBotInPage`: origin navigation, storage-state replay, base64→`Buffer` decode, URL-free failure). Tests: `packages/publish-harness/tests/bot-session.test.ts:1415-1450` (binary body/headers, origin-only navigation, `-L`-off 3xx, URL-free failure), `:1588-1640` (real Chromium: profile cookie reaches the page's own fetch, skipped where no browser is installed), `apps/cli/tests/commands/bot.test.ts:530-550` (default request unchanged without the flag) |
-| R5.1 — `clearScopedBrowserState(context, scope)` in `session-state.ts` using `Storage.clearDataForOrigin` / `Network.deleteCookies`, re-exported from `index.ts` and `browser.ts`, never wiping the whole profile | MET | `packages/publish-harness/src/session-state.ts:32-37` (default subset), `:173-206` (frozen request/result types), `:233-300` (implementation; refuses an unscoped request, always detaches), `packages/publish-harness/src/index.ts:4-15`, `packages/publish-harness/src/browser.ts:4-17` (re-exports). Tests: `packages/publish-harness/tests/session-state.test.ts:309-422` (one verb per scope, both verbs in one call, every usage refusal sends nothing, non-CDP → `browser`) |
-| R5.2 — `PageUnresponsiveError`, `PageDialogError`, `withPageGuard()` with actionable diagnostics, wired into `execBot({browserContext:true})` and `refreshBot`'s generic path | MET | `packages/publish-harness/src/browser.ts:1664-1740` (both error classes; dialog text URL-scrubbed), `:1744-1790` (guard: dismiss-then-reject, deadline race, CDP `Page.stopLoading`, `finally` cleanup), `:2196,2217` (exec wiring, both hops), `:1890-1905` (refresh wiring). Tests: `packages/publish-harness/tests/browser.test.ts:1262-1400` (dialog, `dismissDialogs`, hang + `Page.stopLoading`, failing operation, cleanup), `packages/publish-harness/tests/bot-session.test.ts:1513-1545` (dialog during in-page exec → `PageDialogError('exec fetch')`) |
-| R3.2 — `docs/04_DESIGN.md` §1.12 updated in the same commit as the `--browser-context` surface | MET | `docs/04_DESIGN.md:1352-1354` (surface line), `:1479-1500` (exec bullet + the two library seams), same change set as the code (T3) |
-| R3.3 — non-goals: default `context.request` behaviour unchanged, no profile-wide cookie/cache clear, no new CLI verb for state clearing | MET | `packages/publish-harness/src/browser.ts:2102-2110` (opt-in branch only), `packages/publish-harness/src/session-state.ts:246-258` (unscoped request is a usage error; only the two scoped verbs are ever sent — asserted in `packages/publish-harness/tests/session-state.test.ts:309-422`), `apps/cli/src/commands/bot.ts` registration (no new verb) |
+| R3.1 | MET | `packages/publish-harness/src/browser.ts:2198`; `packages/publish-harness/tests/bot-session.test.ts:1415`; `packages/publish-harness/tests/bot-session.test.ts:1586` |
+| R5.1 | MET | `packages/publish-harness/src/session-state.ts:247`; `packages/publish-harness/tests/session-state.test.ts:348` |
+| R5.2 | MET | `packages/publish-harness/src/browser.ts:1744`; `packages/publish-harness/tests/browser.test.ts:1298` |
+| R3.2 | MET | `apps/cli/src/commands/bot.ts:644`; `docs/04_DESIGN.md:1483` |
+| R3.3 | MET | `packages/publish-harness/tests/bot-session.test.ts:1216`; `packages/publish-harness/tests/session-state.test.ts:348` |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — `kk bot exec --browser-context` navigates to the origin, executes `fetch()` in `page.evaluate()`, returns exact status/headers/decoded `Buffer`, and keeps errors URL-redacted | MET | test | `packages/publish-harness/tests/bot-session.test.ts:1415-1450` (loopback server: binary `[0,255,16,128]` body, `x-test` header, origin-only navigation, POST body, 3xx kept), `:1588-1640` (real Chromium cookie echo), `:1480-1511` (URL-free failure detail), `packages/publish-harness/src/browser.ts:2197-2235` |
-| AC2 — `clearScopedBrowserState` sends only `Storage.clearDataForOrigin` or `Network.deleteCookies`, leaving other origins/cookies intact | MET | test | `packages/publish-harness/tests/session-state.test.ts:332-396` (exact `sent` arrays; both verbs never batch a browser-wide clear) |
-| AC3 — `withPageGuard` dismisses a modal dialog and rejects `PageDialogError`, or rejects `PageUnresponsiveError` on timeout with best-effort `Page.stopLoading` | MET | test | `packages/publish-harness/tests/browser.test.ts:1297-1333` (dialog dismissed + `PageDialogError`, listener removed), `:1352-1372` (`Page.stopLoading` sent, `PageUnresponsiveError` with `operation`/`timeoutMs`) |
+| AC1 — Execute `kk bot exec` in-page via `browserFetch` mode | MET | test | `packages/publish-harness/src/browser.ts:2198`; `packages/publish-harness/tests/bot-session.test.ts:1415`; `packages/publish-harness/tests/bot-session.test.ts:1586` |
+| AC2 — Clear scoped origin or cookie state without wiping the whole profile | MET | test | `packages/publish-harness/src/session-state.ts:247`; `packages/publish-harness/tests/session-state.test.ts:348` |
+| AC3 — Fail fast on unresponsive pages and modal JavaScript dialogs | MET | test | `packages/publish-harness/src/browser.ts:1744`; `packages/publish-harness/tests/browser.test.ts:1298` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
@@ -151,6 +151,16 @@ Functional + SECUA review over the 0466 change set (16 files). Requirements R3.1
 Residual risk: an in-page request is subject to the page's CORS policy, and a manual redirect's status is not observable from page JavaScript (both named in §1.12). AC1's `localStorage` half is exercised indirectly — the page is a real document at the target origin, but a loopback server cannot observe page storage; the cookie half is proven end-to-end on real Chromium.
 
 SECUA summary: no new dependency; the page-side expression reads `globalThis.fetch` so the `no-direct-fetch` boundary rule stays honest rather than being exempted; CDP sessions are always detached; `withPageGuard` always removes its listener and timer; both new error classes are `BotError('browser')` carrying no URL or credential; and nothing changes unless `--browser-context` is passed.
+
+Verdict: PASS
+
+#### Forced re-verification — 2026-11-30
+
+Functional traceability: R3.1, R5.1, R5.2, R3.2, R3.3 and all 3 acceptance criteria are MET against the freshly executed tests and inspected sources. The in-page binary and cookie paths, scoped clear validation, and dialog/deadline guards pass; the default request path is preserved.
+
+SECUA: no unresolved blocker or major finding in this task's scope. Architecture: existing harness/CLI boundaries retained, no new dependency or abstraction. Source evidence: `packages/publish-harness/src/browser.ts:2198`; `packages/publish-harness/tests/bot-session.test.ts:1415`; `packages/publish-harness/tests/bot-session.test.ts:1586`.
+
+Validation: 6,413 tests pass across 379 files with per-file coverage thresholds enforced; lint, build and pre-check rules pass. Full-suite execution used four workers to avoid observed contention in unrelated timing fixtures. Live authenticated external profiles were not exercised.
 
 Verdict: PASS
 

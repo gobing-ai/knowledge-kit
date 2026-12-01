@@ -4,7 +4,7 @@ name: Per-domain learned site context loader, validator, and kk bot context CLI
 status: done
 template: feature-impl
 created_at: 2026-11-30T16:07:39.494Z
-updated_at: "2026-11-30T17:04:07.249Z"
+updated_at: "2026-11-30T23:51:25.195Z"
 feature_id: A26
 priority: P2
 tags:
@@ -75,6 +75,8 @@ Chosen approach: browser-free `packages/publish-harness/src/bot-site-context.ts`
 
 Design decisions worth knowing: (1) the manifest's directory name *is* the domain, so a sheet cannot claim another site; (2) note paths are validated as two segments before any filesystem call, so traversal never reaches a read, and the read itself re-checks with `lstat` + `realpath` (no symlinks); (3) an invalid manifest fails the load instead of being skipped — its directory is a claim that this site has notes; (4) precedence is (project, exact) → (project, wildcard) → (user, exact) → (user, wildcard) then longer domain, which is the only reading that keeps "project over user" true while still preferring a specific sheet; (5) `kk bot context` uses a second lazy module precisely so it never imports Playwright.
 
+Re-verification fixes (2026-11-30): `packages/publish-harness/src/bot-site-context.ts:228` refuses symlinked notes directories, and `packages/publish-harness/src/bot-site-context.ts:279` refuses symlinked/non-file manifests before reading. Both regressions failed before the fix; see `packages/publish-harness/tests/bot-site-context.test.ts:218` and `packages/publish-harness/tests/bot-site-context.test.ts:227`. The CLI inventory fixture now includes context at `apps/cli/tests/main.test.ts:227`.
+
 ### Testing
 
 **Pipeline verify results**
@@ -83,15 +85,15 @@ Design decisions worth knowing: (1) the manifest's directory name *is* the domai
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1.1 — `SiteContextManifest` (`schemaVersion: 1`), `validateSiteContext()`, `loadSiteContext()` in `bot-site-context.ts` via the `./bot-site-context` subpath, with exact + `*.subdomain` matching and strict 2-segment `notes/*.md` containment (no symlinks, no `..`, 64 KiB per note) | MET | `packages/publish-harness/package.json:13` (subpath), `packages/publish-harness/src/bot-site-context.ts:78-110` (types), `:136-215` (`validateSiteContext` + `validateNotePath`), `:216-252` (`readNotes`: `lstat` non-symlink, `realpath` containment, 64 KiB cap), `:254-300` (`scanRoot`: symlinked/absent root, domain-vs-directory identity), `:115-133` (`hostMatches`). Tests: `packages/publish-harness/tests/bot-site-context.test.ts:58-110`, `:192-226` |
-| R2.1 — ADR-042 roots (`~/.config/kk/site-context/` + optional project `<cwd>/.kk/site-context/` overlay), deterministic project-over-user precedence, empty success when absent, never `.works/` | MET | `packages/publish-harness/src/bot-site-context.ts:58-76` (`defaultSiteContextRoots`), `:303-330` (project-then-user scan with the rank order). Tests: `packages/publish-harness/tests/bot-site-context.test.ts:113-115` (absent roots → `null`), `:136-152` (project wins), `:154-171` (exact over wildcard, longer domain), `:222-226` (defaults never `.works`) |
-| R3.1 — browser-free `kk bot context <bot-or-url> [--json]` resolving a saved bot `defaultUrl`, a direct http(s) URL, or a bare hostname, without importing Playwright; `docs/04_DESIGN.md` §1.12 in the same commit | MET | `apps/cli/src/commands/bot.ts:40-56` (separate lazy `bot-site-context` loader — never `BotHarness`, whose loader imports the browser rails), `:236-283` (action + frozen exit mapping), `:621-627` (registration, `--json` only, usage-mapping hook), `packages/publish-harness/src/bot-site-context.ts:357-392` (`resolveSiteContextTarget`). Tests: `apps/cli/tests/commands/bot.test.ts:985-1063` (throwaway `HOME`: `<host>\tnone`, project notes via `--json`, saved bot, missing bot exit 1, usage exits 2), `packages/publish-harness/tests/bot-site-context.test.ts:228-262`. Docs: `docs/04_DESIGN.md:1363`, `:1493-1506` |
+| R1.1 | MET | `packages/publish-harness/src/bot-site-context.ts:228`; `packages/publish-harness/src/bot-site-context.ts:279`; `packages/publish-harness/tests/bot-site-context.test.ts:218` |
+| R2.1 | MET | `packages/publish-harness/src/bot-site-context.ts:61`; `packages/publish-harness/tests/bot-site-context.test.ts:136` |
+| R3.1 | MET | `apps/cli/src/commands/bot.ts:236`; `apps/cli/tests/commands/bot.test.ts:985`; CLI golden command output: batch evidence `.spur/run/0469-cli-golden.json` line 1 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — load and validate per-domain site context with strict path containment | MET | test | `packages/publish-harness/tests/bot-site-context.test.ts:58-110` (validation), `:192-226` (traversal, missing, oversized, symlinked notes refused) |
-| AC2 — resolve the ADR-042 config root with deterministic project-local overlay precedence | MET | test | `packages/publish-harness/tests/bot-site-context.test.ts:113-152`, `:222-226`; `spur task gate 0469 light` PASS |
-| AC3 — query learned site context browser-free via `kk bot context` | MET | test | `apps/cli/tests/commands/bot.test.ts:985-1063` (real CLI child process with a throwaway `HOME`; no browser binary involved) |
+| AC1 — R1.1: Load and validate per-domain site context with strict path containment | MET | test | `packages/publish-harness/src/bot-site-context.ts:228`; `packages/publish-harness/src/bot-site-context.ts:279`; `packages/publish-harness/tests/bot-site-context.test.ts:218` |
+| AC2 — R2.1: Resolve ADR-042 config root with deterministic project-local overlay precedence | MET | test | `packages/publish-harness/src/bot-site-context.ts:61`; `packages/publish-harness/tests/bot-site-context.test.ts:136` |
+| AC3 — R3.1: Query learned site context browser-free via kk bot context | MET | test | `apps/cli/src/commands/bot.ts:236`; `apps/cli/tests/commands/bot.test.ts:985`; CLI golden command output: batch evidence `.spur/run/0469-cli-golden.json` line 1 |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
@@ -108,6 +110,16 @@ Functional + SECUA review over the 0469 change set (browser-free site-context mo
 Residual risk: notes are not verified against the live site, so a stale selector in `recipes` reaches the caller unmarked.
 
 SECUA summary: no new dependency; every read is containment-checked and a manifest cannot claim another site's directory; the CLI verb imports neither `./browser` nor Playwright; a URL contributes only its hostname; every refusal names the file or the argument. `spur task gate 0469 light` PASS.
+
+Verdict: PASS
+
+#### Forced re-verification — 2026-11-30
+
+Functional traceability: R1.1, R2.1, R3.1 and all 3 acceptance criteria are MET against the freshly executed tests and inspected sources. Symlinked manifests and note directories are refused before reads; both regression checks failed before repair. Context coverage: 100% functions, 97.40% lines.
+
+SECUA: no unresolved blocker or major finding in this task's scope. Architecture: existing harness/CLI boundaries retained, no new dependency or abstraction. Source evidence: `packages/publish-harness/src/bot-site-context.ts:228`; `packages/publish-harness/src/bot-site-context.ts:279`; `packages/publish-harness/tests/bot-site-context.test.ts:218`.
+
+Validation: 6,413 tests pass across 379 files with per-file coverage thresholds enforced; lint, build and pre-check rules pass. Full-suite execution used four workers to avoid observed contention in unrelated timing fixtures. Live authenticated external profiles were not exercised.
 
 Verdict: PASS
 
