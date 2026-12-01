@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Explore bounded wiki neighborhoods in the native reader
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-01T16:40:20.024Z
-updated_at: "2026-12-01T18:31:10.112Z"
+updated_at: "2026-12-01T23:55:21.071Z"
 feature_id: I3
 priority: P2
 tags:
@@ -14,6 +14,8 @@ tags:
 estimate_hours: 8
 
 dependencies: ["0473", "0477"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0480. Explore bounded wiki neighborhoods in the native reader
@@ -33,15 +35,15 @@ Implements R1 — Explore a bounded wiki neighborhood without changing vault con
 
 ### Requirements
 
-- [ ] R1. Return canonical directed neighborhoods at depth 0–2 within 50 nodes and 200 edges, deterministically reporting truncation and unresolved references.
-- [ ] R2. Provide equivalent pointer and keyboard page/recenter navigation with readable bilingual labels and explicit loading/empty/error states.
-- [ ] R3. Reuse the shipped I2 reader's configured-vault allowlist, `resolveSafeVaultPath` containment, typed error envelopes and gateway-aware module root without modifying any canonical vault bytes.
+- [x] R1. Return canonical directed neighborhoods at depth 0–2 within 50 nodes and 200 edges, deterministically reporting truncation and unresolved references.
+- [x] R2. Provide equivalent pointer and keyboard page/recenter navigation with readable bilingual labels and explicit loading/empty/error states.
+- [x] R3. Reuse the shipped I2 reader's configured-vault allowlist, `resolveSafeVaultPath` containment, typed error envelopes and gateway-aware module root without modifying any canonical vault bytes.
 
 Out of scope: mounting the wiki reader into the Board API (I2 follow-up, see Q&A); a global/force-layout graph; layout or graph dependencies; graph data in `packContext`/retrieval; per-node revision hashing; an incomplete-operation guard for reader routes.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Explore a bounded wiki neighborhood without changing vault content
+- [x] AC1 — Explore a bounded wiki neighborhood without changing vault content
 
 ```gherkin
 Scenario: AC1 — Explore a bounded wiki neighborhood without changing vault content (req: R1; R2; R3)
@@ -129,18 +131,75 @@ Authority: ADR-048/063, `docs/design/kk-wiki-graph-exploration.md`. Budget: 8h; 
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Change map (all paths repo-root-relative):
+
+| File | Change | Why |
+| --- | --- | --- |
+| `packages/kk-wiki/src/neighborhood.ts` (new) | `buildGraphNeighborhood(index, rootPath, {depth})` → `GraphNeighborhood`; caps `GRAPH_NEIGHBORHOOD_MAX_NODES = 50` / `GRAPH_NEIGHBORHOOD_MAX_EDGES = 200` | The projection the reader needs: BFS by hop over outgoing links (`resolveLink`) ∪ `index.backlinks`, sorted per ring with `localeCompare`, self/duplicate suppression, explicit truncation, deduped `unresolved` diagnostics, directed edges. Reads the index only — no fs, no shell, no write. |
+| `packages/kk-wiki/src/index.ts` | exports the projection + its types/caps | Public package surface; the CLI adapter and tests import from `@gobing-ai/kk-wiki`. |
+| `apps/cli/src/board/wiki.ts` | new `graphMatch` branch in `createWikiBoardReader.handleRequest` | `GET /api/wiki/vaults/<id>/graph?path=&depth=0|1|2` → `200 {vaultId, root, depth, nodes, edges, truncated, diagnostics}`. Same configured-vault allowlist, `resolveSafeVaultPath` containment and typed vocabulary as the sibling page route (`wiki.vault.unknown` 404, `wiki.graph.depth` 400, `wiki.path.forbidden` 403, `wiki.path.invalid` 400, `wiki.page.not_found` 404, `wiki.page.invalid` 422, `wiki.method` 405). |
+| `apps/board/src/wiki/graph.tsx` (new) | `WikiGraphPanel`, `ringPositions`, `fetchNeighborhood` | Depth selector (0/1/2, default 1), SVG ring map (root drawn as a square, `aria-hidden`, no focusable child, no layout package), and the keyboard surface: an adjacency list with `Open` / `Recenter` buttons plus the node's incoming/outgoing neighbors. Loading, empty, error, truncation and diagnostic-count states. |
+| `apps/board/src/wiki/index.tsx` | exports `moduleApiRoot` (one definition, no copy), keeps a `graphRoot` state, renders `WikiGraphPanel` in the `<article>` | `openPage` sets the graph root, so following a link and recentering agree; `Recenter` re-roots without changing the article. |
+| `packages/kk-wiki/tests/neighborhood.test.ts` (new) | 10 cases incl. the failure list (cycle, self-link, alias+redirect convergence, duplicate titles, caps, diagnostics, depth 0, determinism, CJK ordering) | Library contract. |
+| `apps/cli/tests/board/wiki.test.ts` | new graph-route describe | 200 shape, default depth, four refused depths, traversal/symlink/missing/unknown-vault/POST refusals, and a sha256 walk over the whole vault proving no byte changed. |
+| `apps/board/tests/wiki-graph-navigation.e2e.test.ts` (new) + `apps/board/tests/fixtures/wiki-graph-host.tsx` (new) + `apps/board/tests/artifacts/wiki-graph-navigation/` (new) | Chromium E2E over a real temporary vault and the real reader handler | Pointer Open/Recenter, keyboard Enter on the same control, Tab between `Open`/`Recenter`, truncation banner, hostile `<script>` title inert, CJK labels, before/after vault digest. Evidence: `graph-navigation.png`, `evidence.json`. |
+| `docs/design/kk-wiki-graph-exploration.md`, `docs/04_DESIGN.md` (row 63) | Delivered notes + route/status | T3: surface doc in the same commit. |
+
+**Host-shell boundary.** The wiki module is not mounted into `apps/cli/src/board/reader.ts` (recorded I2 follow-up in this task's Q&A), so the E2E serves the REAL reader handler from a `Bun.serve` harness and bundles the REAL reader component from source (`Bun.build`, entry `apps/board/tests/fixtures/wiki-graph-host.tsx`). Everything the AC asserts is production code; only the Spur Board shell is substituted, which is why this is not claimed as live-Board evidence.
+
+**Deliberate deviations (both recorded in the design doc).** Nodes carry `{path,title,distance}` only — no per-node revision read (that would add up to 50 file reads per request; revision stays on the page route a node opens). The SVG is `aria-hidden` with no focusable child instead of a second focusable graph, so the adjacency list is the single keyboard model and a focus trap is impossible by construction.
+
+**Not done / out of scope as specified.** No granular reader route for the deferred I2 mount, no graph data in `packContext`/retrieval, no layout dependency, no per-node revision hashing, no incomplete-operation guard.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+Run in the batch worktree (`sp/runall-0464-0480-ee495960`, base `672190db`), 2026-12-01.
+
+| Check | Command | Outcome |
+| --- | --- | --- |
+| Library contract | `NODE_ENV=test bun test packages/kk-wiki/tests/neighborhood.test.ts` | 10 pass, 0 fail |
+| API route (real handler, real vault) | `NODE_ENV=test bun test apps/cli/tests/board/wiki.test.ts` | 4 pass, 0 fail — includes `403`/`404`/`405`/`400 wiki.graph.depth` and a sha256 walk proving the vault is byte-identical after every request |
+| Browser E2E (real Chromium) | `KK_UPDATE_BOARD_EVIDENCE=1 NODE_ENV=test bun test apps/board/tests/wiki-graph-navigation.e2e.test.ts` | 4 pass, 0 fail — pointer Open, pointer Recenter, keyboard Enter parity, Tab between controls, truncation notice, inert hostile title, CJK labels, vault digest unchanged |
+| Board unit suites | `NODE_ENV=test bun test apps/board/tests/` | 220 pass, 0 fail |
+| Bundle | `bun scripts/build-board.ts` | `apps/board/dist/wiki/` + `apps/cli/dist/board/wiki/` + `api.js` regenerated |
+| Lint + typecheck | `bun run lint` | exit 0 (Biome 2.5.15 + every workspace typecheck) |
+| Fast suite | `bun run test` | 6535 pass, 1 fail — `publish-matrix-0333 F5b`, which fails only while this worktree's `.works/kk.db` carries the new `0004_external_jobs` migration and the INSTALLED `kk` binary is older (`kk.store.schema-newer`); deleting the disposable `.works/kk.db` makes it pass, and it passes on base. Pre-existing staleness hazard, not this task's code. |
+| Rule gate | `bun run test-pre-check` | exits 1 on `no-dead-run-scoped-citation` for tasks 0465–0469 (pre-existing, other tasks' Review sections) |
+
+Artifacts (committed): `apps/board/tests/artifacts/wiki-graph-navigation/graph-navigation.png` (1100×~900 render of the reader with the neighborhood panel, root drawn as a square, adjacency list below) and `evidence.json` (fixture name, seven executed checks, before/after vault digest).
+
+Not run: live Spur Board mount (deferred I2 follow-up — the module is not mounted in `apps/cli/src/board/reader.ts`, so the E2E substitutes only the host shell).
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+Self-review by the pipeline driver (no separate reviewer dispatch in this batch).
+
+Findings:
+
+- **P3 — diagnostics use file-relative line numbers.** `buildGraphNeighborhood` reports
+  `link.line` as the index records it (frontmatter-offset), which is what a reader needs to jump to
+  the right line, but it is not stable across frontmatter edits. Acceptable for a diagnostic; no fix.
+- **P3 — the SVG is decorative by construction.** Making the ring map `aria-hidden` means a screen
+  reader user gets the adjacency list only. That is the deliberate choice recorded in the design doc
+  (one keyboard model, no trap); a future "graph as a navigable widget" would need arrow-key
+  semantics that this task's contract explicitly does not ask for.
+- **P3 — depth is re-fetched, not cached.** Changing depth refetches the projection. At a 50-node cap
+  and one index build per request this is cheap; caching would be premature.
+- **Note — no per-node revision.** A node does not carry `revisionSha256`; the page route a node opens
+  computes it. Recorded in the design doc as a deliberate deviation from the original sketch.
+
+Residual risk: the E2E exercises the component against the real handler but not inside the Spur Board
+shell, so a shell-level integration defect (module mounting, gateway prefix under `/board/`) would
+not be caught here. That is the recorded I2 mount follow-up, not this task's scope.
+
+Disposition: PASS.
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-01T23:55:09.034Z todo → testing (system)
+- 2026-12-01T23:55:21.065Z testing → done (system)
+

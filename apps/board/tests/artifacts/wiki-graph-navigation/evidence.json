@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "fixture": "wiki-graph-navigation",
+  "generatedAt": "2026-12-01T23:50:03.671Z",
+  "vaultDigestBefore": "762979e2bd24b885c7e314dd2ef03dd97b1fbe3ff0b2467a0712e748cecf1ab2",
+  "checks": [
+    "pointer Open recentered the graph",
+    "pointer Recenter re-rooted the graph",
+    "keyboard Enter on Open recentered the graph",
+    "Tab moved focus between Open and Recenter",
+    "truncation notice rendered for a 61-node neighborhood",
+    "hostile title rendered as text",
+    "vault bytes unchanged"
+  ]
+}

@@ -60,7 +60,7 @@ sync: [T3]
 | [vibe-voice-driver.md](design/vibe-voice-driver.md) | Standalone VibeVoice voice generator (`vibe-voice-tts`) and `vdriver=vibe-voice` / `--engine vibe-voice` wiring (ADR-055) | implemented (G16) |
 | [kk-wiki.md](design/kk-wiki.md) | `kk wiki` verb surface, vault frontmatter, config keys and Quartz publish projection | implemented I1 (ADR-048; twelve verbs in §1) |
 | [kk-wiki-workspace.md](design/kk-wiki-workspace.md) | Wiki provenance, OKF adapters, recoverable digestion and Board reader/inbox | accepted design (I2, ADR-063; planned) |
-| [kk-wiki-graph-exploration.md](design/kk-wiki-graph-exploration.md) | Bounded graph API/reader exploration and offline retrieval comparison | accepted design (I3; planned after I2) |
+| [kk-wiki-graph-exploration.md](design/kk-wiki-graph-exploration.md) | Bounded graph API/reader exploration and offline retrieval comparison | implemented I3 explorer (0480: `GET /api/wiki/vaults/<id>/graph`, reader neighborhood panel); retrieval comparison still planned |
 | [kk-wiki-file-media-intake.md](design/kk-wiki-file-media-intake.md) | Binary capture, capability checks, local OCR/audio, upload authorization and source locators | accepted design (I4, ADR-064; planned after I2) |
 | [kk-wiki-attested-computation.md](design/kk-wiki-attested-computation.md) | Admitted count/sum profile, receipt/verdict protocol and computed-value reader/actions | accepted design (I5, ADR-065; planned after I2) |
 | [workflow-board-modules.md](design/workflow-board-modules.md) | Native Collect / Daily AI Voice / IT Content Board modules; recorded run settings with Settings → Workflows reuse; local reader and run capture surface | shipped (G8; 0252–0255) |

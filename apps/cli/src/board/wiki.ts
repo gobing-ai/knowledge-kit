@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import {
+    buildGraphNeighborhood,
     buildVaultIndex,
     rankPages,
     readWikiEvents,
@@ -226,6 +227,43 @@ export function createWikiBoardReader(options: { vaults: readonly WikiBoardVault
                     trust,
                     revisionSha256: sha256Hex(rawBytes),
                 });
+            }
+
+            // 0480 R1/R3: a bounded, read-only neighborhood projection. Same vault allowlist, same
+            // containment and the same typed error vocabulary as the page route; the library never
+            // touches the vault, so this route cannot modify a byte.
+            const graphMatch = /^\/api\/wiki\/vaults\/([^/]+)\/graph$/.exec(path);
+            if (graphMatch !== null) {
+                const vault = vaultMap.get(decodeURIComponent(graphMatch[1] ?? ''));
+                if (vault === undefined) return jsonRes({ code: 'wiki.vault.unknown', message: 'Unknown vault' }, 404);
+                const depthParam = url.searchParams.get('depth');
+                if (depthParam !== null && depthParam !== '0' && depthParam !== '1' && depthParam !== '2') {
+                    return jsonRes(
+                        { code: 'wiki.graph.depth', message: `depth must be 0, 1 or 2 (got '${depthParam}')` },
+                        400,
+                    );
+                }
+                const relPath = (url.searchParams.get('path') ?? '').trim();
+                let safeFull: string;
+                try {
+                    safeFull = resolveSafeVaultPath(vault.contentDir, relPath, fs);
+                } catch (error) {
+                    if (error instanceof VaultPathEscapeError) {
+                        return jsonRes({ code: 'wiki.path.forbidden', message: error.message }, 403);
+                    }
+                    return jsonRes({ code: 'wiki.path.invalid', message: 'Invalid page path' }, 400);
+                }
+                if (!(await fs.exists(safeFull))) {
+                    return jsonRes({ code: 'wiki.page.not_found', message: `Page '${relPath}' not found` }, 404);
+                }
+                const index = await buildVaultIndex(vault.contentDir, fs);
+                const neighborhood = buildGraphNeighborhood(index, relPath, {
+                    depth: depthParam === null ? 1 : Number(depthParam),
+                });
+                if (neighborhood === undefined) {
+                    return jsonRes({ code: 'wiki.page.invalid', message: `Page '${relPath}' failed validation` }, 422);
+                }
+                return jsonRes({ vaultId: vault.id, ...neighborhood });
             }
 
             const inputsMatch = /^\/api\/wiki\/vaults\/([^/]+)\/inputs$/.exec(path);

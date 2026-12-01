@@ -1,5 +1,15 @@
 import { afterAll, describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    realpathSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { captureWikiInput, validateWikiProposal } from '@gobing-ai/kk-wiki';
@@ -148,5 +158,115 @@ describe('Board wiki reader API', () => {
         expect(
             (await reader.handleRequest(new Request('http://localhost/api/wiki/vaults/nope/proposals/prop-1')))?.status,
         ).toBe(404);
+    });
+});
+
+describe('Board wiki graph route (0480 R1/R3)', () => {
+    /** sha256 of every file under the vault root — the read-only proof. */
+    function vaultDigest(root: string): string {
+        const hash = createHash('sha256');
+        const walk = (dir: string): void => {
+            for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+                a.name.localeCompare(b.name),
+            )) {
+                const full = join(dir, entry.name);
+                if (entry.isDirectory()) walk(full);
+                else hash.update(`${full}\u0000`).update(readFileSync(full));
+            }
+        };
+        walk(root);
+        return hash.digest('hex');
+    }
+
+    it('serves a bounded neighborhood, refuses bad depth/paths, and modifies no vault byte', async () => {
+        const { root, contentDir } = tempVault();
+        writeFileSync(
+            join(contentDir, 'concepts/a.md'),
+            '---\ntitle: 甲\ntype: concept\nupdated_at: 2026-11-30\n---\n\n[[beta]] [[missing-target]]\n',
+        );
+        writeFileSync(
+            join(contentDir, 'concepts/beta.md'),
+            '---\ntitle: Beta\ntype: concept\nupdated_at: 2026-11-30\n---\n\n[[concepts/a]]\n',
+        );
+        writeFileSync(join(root, 'secret.md'), 'SECRET');
+        symlinkSync(join(root, 'secret.md'), join(contentDir, 'escape.md'));
+        const reader = createWikiBoardReader({ vaults: [{ id: 'main', name: 'Main Vault', root, contentDir }] });
+        const before = vaultDigest(root);
+
+        const graphRes = await reader.handleRequest(
+            new Request('http://localhost/api/wiki/vaults/main/graph?path=concepts/a.md&depth=1'),
+        );
+        expect(graphRes?.status).toBe(200);
+        const body = (await graphRes?.json()) as {
+            vaultId: string;
+            root: string;
+            depth: number;
+            nodes: { path: string; title: string; distance: number }[];
+            edges: { from: string; to: string }[];
+            truncated: { nodes: boolean; edges: boolean };
+            diagnostics: { from: string; target: string; code: string }[];
+        };
+        expect(body.vaultId).toBe('main');
+        expect(body.root).toBe('concepts/a.md');
+        expect(body.depth).toBe(1);
+        expect(body.nodes).toEqual([
+            { path: 'concepts/a.md', title: '甲', distance: 0 },
+            { path: 'concepts/beta.md', title: 'Beta', distance: 1 },
+        ]);
+        expect(body.edges).toEqual([
+            { from: 'concepts/a.md', to: 'concepts/beta.md' },
+            { from: 'concepts/beta.md', to: 'concepts/a.md' },
+        ]);
+        // The unresolved link on a selected page is reported, not dropped.
+        expect(body.diagnostics).toEqual([
+            { from: 'concepts/a.md', target: 'missing-target', line: expect.any(Number), code: 'unresolved' },
+        ]);
+        expect(body.truncated).toEqual({ nodes: false, edges: false });
+
+        // Depth defaults to 1 and accepts the documented range only.
+        const defaultDepth = await reader.handleRequest(
+            new Request('http://localhost/api/wiki/vaults/main/graph?path=concepts/a.md'),
+        );
+        if (defaultDepth === null) throw new Error('graph route answered nothing');
+        expect(((await defaultDepth.json()) as { depth: number }).depth).toBe(1);
+        for (const bad of ['3', 'x', '-1', '1.5']) {
+            const refused = await reader.handleRequest(
+                new Request(`http://localhost/api/wiki/vaults/main/graph?path=concepts/a.md&depth=${bad}`),
+            );
+            if (refused === null) throw new Error('graph route answered nothing');
+            expect(refused.status).toBe(400);
+            expect(((await refused.json()) as { code: string }).code).toBe('wiki.graph.depth');
+        }
+
+        // The page route's containment and vocabulary apply unchanged.
+        expect(
+            (await reader.handleRequest(new Request('http://localhost/api/wiki/vaults/main/graph?path=../secret.md')))
+                ?.status,
+        ).toBe(403);
+        expect(
+            (await reader.handleRequest(new Request('http://localhost/api/wiki/vaults/main/graph?path=escape.md')))
+                ?.status,
+        ).toBe(403);
+        expect(
+            (
+                await reader.handleRequest(
+                    new Request('http://localhost/api/wiki/vaults/main/graph?path=concepts/missing.md'),
+                )
+            )?.status,
+        ).toBe(404);
+        expect(
+            (await reader.handleRequest(new Request('http://localhost/api/wiki/vaults/nope/graph?path=concepts/a.md')))
+                ?.status,
+        ).toBe(404);
+        expect(
+            (
+                await reader.handleRequest(
+                    new Request('http://localhost/api/wiki/vaults/main/graph?path=concepts/a.md', { method: 'POST' }),
+                )
+            )?.status,
+        ).toBe(405);
+
+        // Read-only: every file under the vault root is byte-identical afterwards.
+        expect(vaultDigest(root)).toBe(before);
     });
 });

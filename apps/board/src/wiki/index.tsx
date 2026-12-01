@@ -1,5 +1,6 @@
 import { type ChangeEvent, type ComponentType, useCallback, useEffect, useState } from 'react';
 import { boardBasePath } from '../shared/api';
+import { WikiGraphPanel } from './graph';
 
 /**
  * Native Spur Board Wiki Reader module (`kk-wiki`, feature I2 / task 0477).
@@ -73,7 +74,7 @@ interface ProposalView {
     changes: { path: string; content: string }[];
 }
 
-function moduleApiRoot(): string {
+export function moduleApiRoot(): string {
     if (typeof window === 'undefined') return '/api/modules/kk-wiki';
     const base = boardBasePath(window.location.pathname);
     return `${window.location.origin}${base}/api/modules/kk-wiki`;
@@ -85,6 +86,9 @@ export function WikiBoardPage() {
     const [query, setQuery] = useState<string>('');
     const [pages, setPages] = useState<PageSummary[]>([]);
     const [selectedPath, setSelectedPath] = useState<string>('');
+    // 0480 R2: the graph's root follows the open page, and `Recenter` re-roots it without changing
+    // what the article below shows.
+    const [graphRoot, setGraphRoot] = useState<string | null>(null);
     const [detail, setDetail] = useState<PageDetail | null>(null);
     const [loading, setLoading] = useState<boolean>(true);
     const [error, setError] = useState<string | null>(null);
@@ -258,6 +262,7 @@ export function WikiBoardPage() {
         async (path: string) => {
             if (!vaultId || !path) return;
             setSelectedPath(path);
+            setGraphRoot(path);
             setError(null);
             try {
                 const url = `${moduleApiRoot()}/api/wiki/vaults/${encodeURIComponent(vaultId)}/page?path=${encodeURIComponent(path)}`;
@@ -481,6 +486,12 @@ export function WikiBoardPage() {
                                 </aside>
                             )}
                             <pre className="kk-wiki-body">{detail.safeHtml.replace(/<[^>]+>/g, '')}</pre>
+                            <WikiGraphPanel
+                                source={{ vaultId, moduleApiRoot: moduleApiRoot() }}
+                                rootPath={graphRoot}
+                                onOpen={(path) => void openPage(path)}
+                                onRecenter={(path) => setGraphRoot(path)}
+                            />
                             <section aria-label="Sources">
                                 <h3>Sources</h3>
                                 <ul>
