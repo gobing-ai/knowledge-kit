@@ -719,6 +719,30 @@ describe('bundle-plugins staleness detection and --if-stale (0430 R2)', () => {
         }
     });
 
+    it('reports stale after a manifest-only edit to kk/mcp-tools.yaml (0428 follow-up)', async () => {
+        const root = makeScratch('if-stale-mcp');
+        try {
+            const sourcePlugins = join(root, 'plugins');
+            const sourceMarketplace = join(root, '.claude-plugin');
+            const stagedPlugins = join(root, 'staged-plugins');
+            const stagedMarketplace = join(root, 'staged-marketplace');
+            mkdirSync(join(sourcePlugins, 'kk', 'scripts'), { recursive: true });
+            mkdirSync(join(sourcePlugins, 'kk', 'workflows'), { recursive: true });
+            mkdirSync(sourceMarketplace, { recursive: true });
+            writeFileSync(join(sourcePlugins, 'kk', 'mcp-tools.yaml'), 'schema_version: 1\ntools: []\n');
+            writeFileSync(join(sourceMarketplace, 'marketplace.json'), '{"name":"kk"}\n');
+            writePluginSource(sourcePlugins, 'publishings', 'demo-pub');
+
+            await bundlePlugins(stagedPlugins, stagedMarketplace, sourcePlugins, sourceMarketplace);
+            expect(isStagedPluginsStale(stagedPlugins, sourcePlugins)).toBe(false);
+
+            writeFileSync(join(sourcePlugins, 'kk', 'mcp-tools.yaml'), 'schema_version: 1\ntools: [{name: x}]\n');
+            expect(isStagedPluginsStale(stagedPlugins, sourcePlugins)).toBe(true);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
     it('exits 0 without rewriting staged files when invoked with --if-stale against a fresh staged tree', () => {
         const stagedRoot = join(REPO_ROOT, 'apps', 'cli', 'plugins');
         expect(existsSync(stagedRoot)).toBe(true);

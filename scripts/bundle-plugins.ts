@@ -12,7 +12,7 @@
  * `apps/cli/{plugins,.claude-plugin}`.
  */
 
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { treeDiffs } from './check-tool-freshness';
@@ -226,9 +226,17 @@ export async function bundlePlugins(
 /** Subtrees the launch preflight compares between checkout and staged `apps/cli/plugins` (0430 R2). */
 const STALE_CHECK_TREES = ['kk/workflows', 'kk/scripts'] as const;
 
+/** Single files outside those trees whose edit alone must restage — the MCP manifest (0428). */
+const STALE_CHECK_FILES = ['kk/mcp-tools.yaml'] as const;
+
+function fileDiffers(a: string, b: string): boolean {
+    if (existsSync(a) !== existsSync(b)) return true;
+    return existsSync(a) && !readFileSync(a).equals(readFileSync(b));
+}
+
 /**
  * True when `pluginTarget` (default `apps/cli/plugins`) is absent, its `kk/{workflows,scripts}`
- * trees diverge in bytes from `pluginSource`, or a product manifest was added, removed or updated.
+ * trees or `kk/mcp-tools.yaml` diverge in bytes from `pluginSource`, or a product manifest was added, removed or updated.
  */
 export function isStagedPluginsStale(
     pluginTarget: string = PLUGIN_TARGET,
@@ -237,6 +245,9 @@ export function isStagedPluginsStale(
     if (!existsSync(pluginTarget)) return true;
     for (const subtree of STALE_CHECK_TREES) {
         if (treeDiffs(join(pluginSource, subtree), join(pluginTarget, subtree)).length > 0) return true;
+    }
+    for (const file of STALE_CHECK_FILES) {
+        if (fileDiffers(join(pluginSource, file), join(pluginTarget, file))) return true;
     }
     for (const collection of KIND_COLLECTIONS) {
         const srcCol = join(pluginSource, collection);
@@ -259,7 +270,7 @@ export function isStagedPluginsStale(
 if (import.meta.main) {
     // `bun scripts/bundle-plugins.ts [--if-stale] [<plugin-target> <marketplace-target>]`:
     // with no args it restages `apps/cli/` (prepack). `--if-stale` skips rebuilding when
-    // `apps/cli/plugins/` is already in sync with `plugins/kk/{scripts,workflows}` and product
+    // `apps/cli/plugins/` is already in sync with `plugins/kk/{scripts,workflows}`, `mcp-tools.yaml` and product
     // manifests (0430 R2). Overrides let tests stage a scratch tree in a subprocess — bun test
     // cannot run Bun.build in-process for the plugins' workspace symlinks (0111).
     const args = process.argv.slice(2);
