@@ -18,16 +18,19 @@ authorization boundary; no new ADR is warranted. Graph-only UI misses evaluation
 service adds infrastructure before evidence. Production retrieval defaults remain unchanged.
 
 I2 tasks 0473 (canonical multilingual graph), 0477 (reader/API containment) and 0479 (bilingual
-retrieval baseline/evaluator) are planned prerequisites. Current graph.ts/query.ts/context.ts still
-contain I1 mechanics. Recheck upstream contracts before implementation; conflicting upstream
-outcomes require a spec revision, not an invented adapter.
+retrieval baseline/evaluator) are done (merged cf14a6c4). The contracts below were re-pointed at
+the shipped code on 2026-12-01 (tasks 0480/0481 Refine corrections). Known upstream gap: the wiki
+reader/actions handlers in `apps/cli/src/board/wiki*.ts` are not mounted in
+`apps/cli/src/board/reader.ts` (the `api.js` entry), so live Board wiki routes cannot answer until an
+I2 follow-up mounts them; 0480 is blocked on that, 0481 is not.
 
 ## Explorer contract (planned)
 
 Library: buildGraphNeighborhood(index, rootPath, { depth?: number }), exported by kk-wiki.
 Default depth 1, allowed 0–2. Hard caps 50 nodes and 200 unique directed edges. Response:
-{ root, nodes, edges, truncated, diagnostics }. Nodes carry canonical path/title and the revision
-and advisory fields already exposed by I2; edges are {from,to} canonical selected paths.
+{ root, depth, nodes, edges, truncated: { nodes, edges }, diagnostics }. Nodes carry canonical
+{ path, title, distance }; revision stays on the page route. Edges are {from,to} canonical selected
+paths. Frozen types: task 0480 Design.
 A link means reference, not an inferred fact. Missing targets are diagnostics, not verified nodes.
 
 Resolve via 0473's resolver, traverse outgoing links and backlinks breadth-first with canonical
@@ -36,14 +39,16 @@ redirects and self-links; select induced directed edges in sorted path order. Re
 edge truncation. Depth zero returns root. Index building can still scan the whole vault; report
 index time separately and do not claim end-to-end bounded indexing cost.
 
-Read endpoint relative to existing module API:
-GET /api/wiki/graph?vault=<configuredId>&page=<canonicalPath>&depth=<0|1|2>.
-Reuse 0477's configured-vault IDs, path/symlink containment, incomplete-operation guard and typed
-errors: invalid parameters 400, missing root 404, incomplete apply 409, unavailable vault 503.
+Read endpoint relative to existing module API, beside the shipped page route:
+GET /api/wiki/vaults/<vaultId>/graph?path=<canonicalPath>&depth=<0|1|2>.
+Reuse 0477's configured-vault IDs, resolveSafeVaultPath containment and typed errors: 400
+wiki.path.invalid / wiki.graph.depth, 403 wiki.path.forbidden, 404 wiki.vault.unknown /
+wiki.page.not_found, 405 wiki.method, 422 wiki.page.invalid. The reader has no incomplete-operation
+guard or 503; none is added here.
 No arbitrary filesystem root, shell, network request, raw-source body fetch or vault write.
 
-Extend the I2 reader's CLI adapter, apps/board/src/shared/api.ts, contracts and planned wiki module.
-Follow 0477's actual internal file split at implementation. Reuse host UI primitives as in
+Extend createWikiBoardReader (apps/cli/src/board/wiki.ts) and the wiki module
+(apps/board/src/wiki/, which fetches via its own moduleApiRoot(), not BoardClient/contracts). Reuse host UI primitives as in
 apps/board/src/daily-voice/index.tsx:1; add no module registration/server/dependency.
 Use native React/SVG with stable layered/radial positions at this cap. Root and selection use more
 than color. Node actions open the existing canonical reader or recenter, preserving gateway/vault
@@ -57,9 +62,11 @@ Evidence: screenshots plus wiki-graph-navigation.json and fixture API transcript
 
 ## Offline retrieval experiment (planned)
 
-Reuse 0479's evaluator, fixture format, baseline code and source/revision identities. Do not replace
+Reuse 0479's evaluator (evaluateBilingualRetrieval) unchanged, its RetrievalEvalQuery type and baseline
+code. 0479 left no fixture file or baseline artifact (6 inline queries in tests/eval.test.ts), so this
+experiment authors a new fixture and regenerates baseline measurements on it. Do not replace
 the evaluator or modify baseline behavior to favor a candidate. Extend fixtures only if needed for
-at least 30 questions: five per direct/two-hop/correction/conflict/stale-verification/no-answer
+at least 30 questions: five per direct/multi-hop/correction/conflict/stale-verification/unanswerable (shipped names)
 category, covering Chinese and English. Freeze development and held-out partitions with both
 languages; record exact query/corpus/code hashes and split counts before held-out execution.
 Small samples remain a limitation, not a universal quality claim.
@@ -82,7 +89,7 @@ pages, p95, parameters, fixture/revision hashes and every failure. Citation corr
 actual source/revision locators, not just returned page presence. Retain replay command and outputs
 from a standalone Bun runner over temporary vaults.
 
-Closed recommendation rule (engineering budget): held-out two-hop evidence recall must improve
+Closed recommendation rule (engineering budget): held-out multi-hop evidence recall must improve
 >=5 percentage points over the strongest baseline, with no other category recall/citation
 regression, no no-answer leakage increase, identical context cap and warm-query p95 <=2x baseline.
 Show denominators and sample limitations. Any failed metric means reject; missing measurements,
@@ -109,4 +116,4 @@ Planning has no runtime verification PASS. Existing baseline failures remain sep
 
 [Research and alternatives](../plans/2026-12-01-wiki-graph-exploration-brainstorm.md) cites primary
 GraphRAG-Bench, HippoRAG 2 and Microsoft DRIFT evidence rechecked 2026-12-01. These motivate an
-experiment, not promised KK gains. I2 is not yet implemented; no I3 timings/browser results exist.
+experiment, not promised KK gains. I2 is implemented (reader unmounted, see above); no I3 timings/browser results exist yet.
