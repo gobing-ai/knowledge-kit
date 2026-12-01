@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { captureWikiInput } from '@gobing-ai/kk-wiki';
+import { captureWikiInput, validateWikiProposal } from '@gobing-ai/kk-wiki';
 import { createWikiBoardReader, extractOutline, renderSafeInertHtml } from '../../src/board/wiki';
 
 const dirs: string[] = [];
@@ -105,5 +105,48 @@ describe('Board wiki reader API', () => {
             (await reader.handleRequest(new Request('http://localhost/api/wiki/vaults/unknown/pages')))?.status,
         ).toBe(404);
         expect((await reader.handleRequest(new Request('http://localhost/api/wiki/unknown')))?.status).toBe(404);
+    });
+
+    it('serves a stored proposal as a read-only reviewable diff and refuses unknown, malformed or traversal ids', async () => {
+        const { root, contentDir } = tempVault();
+        const reader = createWikiBoardReader({ vaults: [{ id: 'main', name: 'Main', root, contentDir }] });
+        const content =
+            '---\ntitle: New\ntype: concept\nsources:\n  - raw/url/s1\nupdated_at: 2026-11-30\n---\n\n# New\n';
+        const stored = await validateWikiProposal({
+            vaultRoot: root,
+            contentDir,
+            proposal: {
+                version: 1,
+                proposalId: 'prop-1',
+                inputId: 'in_1',
+                snapshotId: 'snap_1',
+                attemptId: 'att_1',
+                createdAt: '2026-11-30T00:00:00Z',
+                changes: [{ path: 'concepts/new.md', preimageSha256: null, content, sourceLocators: ['snap_1#L1'] }],
+            },
+        });
+        expect(stored.valid).toBe(true);
+        const get = (id: string) =>
+            reader.handleRequest(new Request(`http://localhost/api/wiki/vaults/main/proposals/${id}`));
+
+        const res = await get('prop-1');
+        expect(res?.status).toBe(200);
+        const body = (await res?.json()) as {
+            valid: boolean;
+            diffs: { path: string; action: string }[];
+            changes: unknown[];
+        };
+        expect(body.valid).toBe(true);
+        expect(body.diffs).toEqual([expect.objectContaining({ path: 'concepts/new.md', action: 'create' })]);
+        expect(body.changes).toHaveLength(1);
+
+        expect((await get('missing'))?.status).toBe(404);
+        expect((await get('..'))?.status).toBe(404);
+        expect((await get('%2e%2e%2fsecret'))?.status).toBe(404);
+        writeFileSync(join(root, '.kk', 'wiki', 'proposals', 'broken.json'), '{not json');
+        expect((await get('broken'))?.status).toBe(422);
+        expect(
+            (await reader.handleRequest(new Request('http://localhost/api/wiki/vaults/nope/proposals/prop-1')))?.status,
+        ).toBe(404);
     });
 });

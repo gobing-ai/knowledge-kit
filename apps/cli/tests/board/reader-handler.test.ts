@@ -83,4 +83,37 @@ describe('createBoardHandler (native module API)', () => {
         expect(response.status).toBe(403);
         expect(((await response.json()) as { code: string }).code).toBe('board.origin.refused');
     });
+
+    it('mounts the kk-wiki reader and inbox on the project vault (I2 0477/0478)', async () => {
+        const root = project();
+        mkdirSync(join(root, 'content', 'concepts'), { recursive: true });
+        writeFileSync(
+            join(root, 'content', 'concepts', 'alpha.md'),
+            '---\ntitle: Alpha\ntype: concept\nsources:\n  - raw/url/s1\nupdated_at: 2026-11-30\n---\n\n# Alpha\n\nBody.\n',
+        );
+        const handler = createBoardHandler({ projectPath: root });
+        const vaults = await handler.fetch(request('/api/wiki/vaults'));
+        expect(vaults.status).toBe(200);
+        expect(((await vaults.json()) as { vaults: { id: string }[] }).vaults.map((v) => v.id)).toEqual(['default']);
+        const page = await handler.fetch(request('/api/wiki/vaults/default/page?path=concepts/alpha.md'));
+        expect(page.status).toBe(200);
+        // The inbox POST reaches the wiki action gate (accepted or action-disabled), never the GET-only refusal.
+        const capture = await handler.fetch(
+            new Request('http://127.0.0.1:4310/api/wiki/vaults/default/inbox/capture', {
+                method: 'POST',
+                headers: { host: '127.0.0.1:4310', 'content-type': 'application/json' },
+                body: JSON.stringify({ type: 'text', source: 'note' }),
+            }),
+        );
+        expect([202, 403]).toContain(capture.status);
+        if (capture.status === 403) {
+            expect(((await capture.json()) as { code: string }).code).toBe('wiki.action.disabled');
+        }
+    });
+
+    it('lists no wiki vault when the project has no content directory', async () => {
+        const handler = createBoardHandler({ projectPath: project() });
+        const vaults = await handler.fetch(request('/api/wiki/vaults'));
+        expect(((await vaults.json()) as { vaults: unknown[] }).vaults).toEqual([]);
+    });
 });

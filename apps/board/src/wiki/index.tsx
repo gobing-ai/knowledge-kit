@@ -41,6 +41,38 @@ interface PageDetail {
     revisionSha256: string;
 }
 
+interface InputAttempt {
+    attemptId: string;
+    status: string;
+    proposalId?: string;
+    error?: string;
+}
+
+interface InputRecord {
+    inputId: string;
+    originType: 'url' | 'text';
+    originSummary: string;
+    status: string;
+    attempts: InputAttempt[];
+    affectedPages: { path: string; sha256: string }[];
+    staleReviewFlagged: boolean;
+}
+
+interface ProposalView {
+    proposalId: string;
+    inputId: string;
+    valid: boolean;
+    errors: string[];
+    diffs: {
+        path: string;
+        action: string;
+        preimageSha256: string | null;
+        plannedSha256: string;
+        sourceLocators: string[];
+    }[];
+    changes: { path: string; content: string }[];
+}
+
 function moduleApiRoot(): string {
     if (typeof window === 'undefined') return '/api/modules/kk-wiki';
     const base = boardBasePath(window.location.pathname);
@@ -62,8 +94,98 @@ export function WikiBoardPage() {
         null,
     );
 
+    const [inputs, setInputs] = useState<InputRecord[]>([]);
+    const [proposal, setProposal] = useState<ProposalView | null>(null);
+    // One in-flight write at a time: the disabled controls are the UI half of no-duplicate-submission.
+    const [busy, setBusy] = useState<boolean>(false);
+    const [actionStatus, setActionStatus] = useState<string | null>(null);
+
+    const vaultApi = useCallback(
+        (suffix: string) => `${moduleApiRoot()}/api/wiki/vaults/${encodeURIComponent(vaultId)}${suffix}`,
+        [vaultId],
+    );
+
+    const loadInputs = useCallback(async () => {
+        if (!vaultId) return;
+        try {
+            const res = await fetch(vaultApi('/inputs'), { headers: { accept: 'application/json' } });
+            if (!res.ok) throw new Error(`Failed to load inputs (${res.status})`);
+            setInputs(((await res.json()) as { inputs?: InputRecord[] }).inputs ?? []);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+        }
+    }, [vaultId, vaultApi]);
+
+    useEffect(() => {
+        void loadInputs();
+    }, [loadInputs]);
+
+    const postAction = useCallback(
+        async (suffix: string, body: unknown): Promise<Record<string, unknown> | null> => {
+            setBusy(true);
+            setError(null);
+            try {
+                const res = await fetch(vaultApi(suffix), {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json', accept: 'application/json' },
+                    body: JSON.stringify(body),
+                });
+                const data = (await res.json()) as Record<string, unknown>;
+                if (!res.ok)
+                    throw new Error(typeof data.message === 'string' ? data.message : `Action failed (${res.status})`);
+                return data;
+            } catch (err) {
+                setError(err instanceof Error ? err.message : String(err));
+                return null;
+            } finally {
+                setBusy(false);
+                void loadInputs();
+            }
+        },
+        [vaultApi, loadInputs],
+    );
+
+    const retryInput = useCallback(
+        async (inputId: string) => {
+            const data = await postAction(`/inputs/${encodeURIComponent(inputId)}/retry`, {});
+            if (data !== null) setActionStatus(`Retry queued: ${String(data.attemptId)} for ${inputId}`);
+        },
+        [postAction],
+    );
+
+    const openProposal = useCallback(
+        async (proposalId: string) => {
+            setError(null);
+            try {
+                const res = await fetch(vaultApi(`/proposals/${encodeURIComponent(proposalId)}`), {
+                    headers: { accept: 'application/json' },
+                });
+                const data = (await res.json()) as ProposalView & { message?: string };
+                if (!res.ok) throw new Error(data.message ?? `Failed to load proposal (${res.status})`);
+                setProposal(data);
+            } catch (err) {
+                setProposal(null);
+                setError(err instanceof Error ? err.message : String(err));
+            }
+        },
+        [vaultApi],
+    );
+
+    const reviewProposal = useCallback(
+        async (decision: 'accept' | 'reject') => {
+            if (proposal === null) return;
+            const data = await postAction(`/proposals/${encodeURIComponent(proposal.proposalId)}/review`, { decision });
+            if (data !== null) {
+                setActionStatus(`Proposal ${proposal.proposalId}: ${String(data.status)}`);
+                setProposal(null);
+            }
+        },
+        [proposal, postAction],
+    );
+
     const submitInbox = useCallback(async () => {
         if (!vaultId || inboxSource.trim() === '') return;
+        setBusy(true);
         setError(null);
         try {
             const res = await fetch(`${moduleApiRoot()}/api/wiki/vaults/${encodeURIComponent(vaultId)}/inbox/capture`, {
@@ -84,8 +206,11 @@ export function WikiBoardPage() {
             }
         } catch (err) {
             setError(err instanceof Error ? err.message : String(err));
+        } finally {
+            setBusy(false);
+            void loadInputs();
         }
-    }, [vaultId, inboxType, inboxSource]);
+    }, [vaultId, inboxType, inboxSource, loadInputs]);
 
     useEffect(() => {
         let active = true;
@@ -205,7 +330,7 @@ export function WikiBoardPage() {
                 <button
                     type="button"
                     onClick={() => void submitInbox()}
-                    disabled={!vaultId || inboxSource.trim() === ''}
+                    disabled={busy || !vaultId || inboxSource.trim() === ''}
                 >
                     Capture
                 </button>
@@ -214,6 +339,103 @@ export function WikiBoardPage() {
                         Accepted: <code>{inboxReceipt.inputId}</code> (attempt <code>{inboxReceipt.attemptId}</code> ·{' '}
                         {inboxReceipt.status})
                     </p>
+                )}
+                {actionStatus !== null && <p role="status">{actionStatus}</p>}
+                <h3>Inputs</h3>
+                {inputs.length === 0 ? (
+                    <p>No captured inputs yet.</p>
+                ) : (
+                    <ul aria-label="Captured inputs">
+                        {inputs.map((input) => {
+                            const latest = input.attempts[input.attempts.length - 1];
+                            const proposalId = [...input.attempts].reverse().find((a) => a.proposalId)?.proposalId;
+                            const lastError = [...input.attempts].reverse().find((a) => a.error !== undefined)?.error;
+                            return (
+                                <li key={input.inputId} data-input-id={input.inputId}>
+                                    <code>{input.inputId}</code> · {input.originType} · {input.originSummary} ·{' '}
+                                    <strong>{input.status}</strong>
+                                    {latest !== undefined && (
+                                        <>
+                                            {' '}
+                                            (attempt <code>{latest.attemptId}</code>)
+                                        </>
+                                    )}
+                                    {input.staleReviewFlagged && <> · stale review</>}
+                                    {lastError !== undefined && <p role="alert">Error: {lastError}</p>}
+                                    <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() => void retryInput(input.inputId)}
+                                    >
+                                        Retry
+                                    </button>
+                                    {proposalId !== undefined && (
+                                        <button
+                                            type="button"
+                                            disabled={busy}
+                                            onClick={() => void openProposal(proposalId)}
+                                        >
+                                            Review proposal
+                                        </button>
+                                    )}
+                                    {input.affectedPages.map((page) => (
+                                        <button key={page.path} type="button" onClick={() => void openPage(page.path)}>
+                                            Open {page.path}
+                                        </button>
+                                    ))}
+                                </li>
+                            );
+                        })}
+                    </ul>
+                )}
+                {proposal !== null && (
+                    <section aria-label="Proposal review">
+                        <h3>Proposal {proposal.proposalId}</h3>
+                        {proposal.errors.map((e) => (
+                            <p key={e} role="alert">
+                                {e}
+                            </p>
+                        ))}
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th scope="col">Path</th>
+                                    <th scope="col">Action</th>
+                                    <th scope="col">Preimage → planned</th>
+                                    <th scope="col">Sources</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {proposal.diffs.map((d) => (
+                                    <tr key={d.path}>
+                                        <td>{d.path}</td>
+                                        <td>{d.action}</td>
+                                        <td>
+                                            <code>{(d.preimageSha256 ?? 'none').slice(0, 12)}</code> →{' '}
+                                            <code>{d.plannedSha256.slice(0, 12)}</code>
+                                        </td>
+                                        <td>{d.sourceLocators.join(', ')}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                        {proposal.changes.map((c) => (
+                            <figure key={c.path}>
+                                <figcaption>Planned content for {c.path}</figcaption>
+                                <pre className="kk-wiki-body">{c.content}</pre>
+                            </figure>
+                        ))}
+                        <button
+                            type="button"
+                            disabled={busy || !proposal.valid}
+                            onClick={() => void reviewProposal('accept')}
+                        >
+                            Accept
+                        </button>
+                        <button type="button" disabled={busy} onClick={() => void reviewProposal('reject')}>
+                            Reject
+                        </button>
+                    </section>
                 )}
             </section>
             {loading && <div aria-busy="true">Loading wiki pages…</div>}
@@ -264,6 +486,25 @@ export function WikiBoardPage() {
                                 <ul>
                                     {detail.sources.map((s) => (
                                         <li key={s}>{s}</li>
+                                    ))}
+                                </ul>
+                            </section>
+                            <section aria-label="Outgoing links">
+                                <h3>Links</h3>
+                                <ul>
+                                    {detail.outgoingLinks.map((link) => (
+                                        <li key={`${link.target}-${link.surface ?? ''}`}>
+                                            {link.resolvedPath === null ? (
+                                                <span>{link.surface ?? link.target} (unresolved)</span>
+                                            ) : (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => void openPage(link.resolvedPath ?? '')}
+                                                >
+                                                    {link.surface ?? link.target}
+                                                </button>
+                                            )}
+                                        </li>
                                     ))}
                                 </ul>
                             </section>

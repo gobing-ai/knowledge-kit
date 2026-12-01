@@ -5,7 +5,7 @@ related: [I2, I3, I4, I5]
 status: accepted
 version: 1.0.0
 created_at: 2026-11-30
-updated_at: 2026-11-30
+updated_at: 2026-12-01
 derived_from: [00_ADR, 01_PRD, 03_ARCHITECTURE]
 ---
 
@@ -187,6 +187,26 @@ revision history, conflicts and unverified state. Inbox shows accepted ID, progr
 accept/reject, failed stage/retry and resulting page links. Include keyboard focus, loading, empty,
 missing-page and unavailable-action states. Read-only Quartz export and Obsidian remain supported;
 no WYSIWYG editor or graph canvas belongs in this increment.
+
+**Shipped surface (I2 0477/0478).** `createBoardHandler` (`apps/cli/src/board/reader.ts`) mounts the
+wiki reader and inbox under the module API (`/api/modules/kk-wiki/api/wiki/...`) after the Board
+origin guard. The vault list is the project's resolved `kk.config.json` vault (id `default`), or empty
+when no content directory exists; inbox writes require `board.actions.enabled` like every other Board
+action.
+
+| Method | Route (module-relative) | Answer |
+| --- | --- | --- |
+| GET | `/api/wiki/vaults` | configured vault ids/names |
+| GET | `/api/wiki/vaults/:id/pages?q=` | page summaries (bounded search) |
+| GET | `/api/wiki/vaults/:id/page?path=` | inert HTML, outline, links, backlinks, sources, trust, revision hash |
+| GET | `/api/wiki/vaults/:id/inputs` | reduced input/attempt/proposal history |
+| GET | `/api/wiki/vaults/:id/proposals/:proposalId` | stored proposal re-validated read-only: diffs, errors, planned content |
+| POST | `/api/wiki/vaults/:id/inbox/capture` | `{type, source}` → 202 `{inputId, captureId, attemptId, status}` |
+| POST | `/api/wiki/vaults/:id/inputs/:inputId/retry` | 202 new attempt on the same `inputId` |
+| POST | `/api/wiki/vaults/:id/proposals/:proposalId/review` | `{decision}` → applied / already-applied / rejected / 409 conflicted |
+
+Capture records the durable input only; it does not launch `kk-wiki-digest`, whose
+`validate_proposal` node needs an authored `proposal_file` that no automated I2 stage produces.
 
 ## 8. Retrieval, validation and rollout
 

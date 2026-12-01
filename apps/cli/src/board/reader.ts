@@ -1,3 +1,5 @@
+import { lookup } from 'node:dns/promises';
+import { basename } from 'node:path';
 import type {
     BoardDiagnostic,
     RunCapture,
@@ -9,6 +11,7 @@ import type {
 import { ITEM_DECISION_IDS } from '@gobing-ai/kk-store';
 import type { BoardModuleApiHandler } from '@gobing-ai/spur/board';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
+import { resolveVaultConfig } from '../wiki/config';
 import { type ActionPlane, actionsEnabledFromConfig, defaultActionPlane } from './action-plane';
 import { captureRecordPath, markerPath, readCaptureRecord, readOwnerMarker } from './capture';
 import {
@@ -45,6 +48,8 @@ import {
     workflowFamily,
 } from './manifest';
 import { projectNewsResults } from './news';
+import { createWikiBoardReader, type WikiBoardVaultConfig } from './wiki';
+import { createWikiBoardActions } from './wiki-actions';
 
 export { MAX_PREVIEW_BYTES };
 
@@ -159,6 +164,8 @@ export interface BoardRoutingOptions {
     fs?: FileSystem;
     fetchImpl?: FetchLike;
     actionPlane?: (deps: { projectPath: string; fs: FileSystem; boardOrigin: string }) => Promise<ActionPlane>;
+    /** Wiki vaults the `kk-wiki` module may select; omitted, the project's resolved vault (or none). */
+    wikiVaults?: readonly WikiBoardVaultConfig[];
 }
 
 /** Build the module-relative Web Fetch handler mounted by Spur. */
@@ -723,12 +730,39 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
         return Response.json(answer.body, { status: answer.status });
     }
 
+    // The `kk-wiki` module (I2 0477/0478): vaults are server-resolved, never browser paths, and inbox
+    // writes stay behind the same `board.actions.enabled` switch as every other Board action.
+    let wikiHandlers: Promise<{
+        reader: ReturnType<typeof createWikiBoardReader>;
+        actions: ReturnType<typeof createWikiBoardActions>;
+    }> | null = null;
+    const wikiFor = () => {
+        wikiHandlers ??= (async () => {
+            const vaults = options.wikiVaults ?? (await projectWikiVaults(projectPath, fs));
+            return {
+                reader: createWikiBoardReader({ vaults, fileSystem: fs }),
+                actions: createWikiBoardActions({
+                    vaults,
+                    fileSystem: fs,
+                    allowActions: await actionsEnabledFromConfig(fs),
+                    resolveDns: resolveHostAddresses,
+                }),
+            };
+        })();
+        return wikiHandlers;
+    };
+
     const handle = async (request: Request): Promise<Response> => {
         const url = new URL(request.url);
         const selfOrigin = options.boardOrigin ?? url.origin;
         const origin = request.headers.get('origin');
         if (origin !== null && origin !== selfOrigin) {
             return jsonResponse({ code: 'board.origin.refused', message: 'Origin is not the Board origin.' }, 403);
+        }
+        if (url.pathname.startsWith('/api/wiki/')) {
+            const wiki = await wikiFor();
+            const answer = (await wiki.actions.handleRequest(request)) ?? (await wiki.reader.handleRequest(request));
+            if (answer !== null) return answer;
         }
         if (pathIsAction(request)) {
             if (request.method === 'OPTIONS')
@@ -888,6 +922,27 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
     };
 
     return { fetch: handle };
+}
+
+/** The project's one configured vault as a Board selection; no usable vault is an empty list. */
+export async function projectWikiVaults(projectPath: string, fs: FileSystem): Promise<WikiBoardVaultConfig[]> {
+    try {
+        const config = await resolveVaultConfig({ cwd: projectPath, fileSystem: fs });
+        return [
+            { id: 'default', name: basename(config.root) || 'wiki', root: config.root, contentDir: config.content },
+        ];
+    } catch {
+        return [];
+    }
+}
+
+/** DNS answers for the inbox SSRF check; an unresolvable host yields none (the fetch fails later). */
+async function resolveHostAddresses(host: string): Promise<string[]> {
+    try {
+        return (await lookup(host, { all: true })).map((entry) => entry.address);
+    } catch {
+        return [];
+    }
 }
 
 const handlers = new Map<string, ReturnType<typeof createBoardHandler>>();

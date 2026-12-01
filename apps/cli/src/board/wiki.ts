@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import {
     buildVaultIndex,
     rankPages,
@@ -7,6 +8,9 @@ import {
     resolveSafeVaultPath,
     sha256Hex,
     VaultPathEscapeError,
+    validateWikiProposal,
+    vaultMetaDir,
+    type WikiProposal,
 } from '@gobing-ai/kk-wiki';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 
@@ -230,6 +234,44 @@ export function createWikiBoardReader(options: { vaults: readonly WikiBoardVault
                 if (vault === undefined) return jsonRes({ code: 'wiki.vault.unknown', message: 'Unknown vault' }, 404);
                 const { events, warnings } = await readWikiEvents(vault.root, fs);
                 return jsonRes({ vaultId: vault.id, inputs: [...reduceWikiInputs(events).values()], warnings });
+            }
+
+            // Read-only review view: the stored proposal re-validated against the live vault (no persist),
+            // so the diff shows current preimages and any stale/invalid change before accept/reject.
+            const proposalMatch = /^\/api\/wiki\/vaults\/([^/]+)\/proposals\/([A-Za-z0-9._-]+)$/.exec(path);
+            if (proposalMatch !== null) {
+                const vault = vaultMap.get(decodeURIComponent(proposalMatch[1] ?? ''));
+                if (vault === undefined) return jsonRes({ code: 'wiki.vault.unknown', message: 'Unknown vault' }, 404);
+                const proposalId = proposalMatch[2] ?? '';
+                const file = join(vaultMetaDir(vault.root), 'proposals', `${proposalId}.json`);
+                if (proposalId.startsWith('.') || !(await fs.exists(file))) {
+                    return jsonRes({ code: 'wiki.proposal.not_found', message: `No proposal '${proposalId}'` }, 404);
+                }
+                let proposal: WikiProposal;
+                try {
+                    proposal = JSON.parse(await fs.readFile(file)) as WikiProposal;
+                } catch {
+                    return jsonRes(
+                        { code: 'wiki.proposal.invalid', message: `Proposal '${proposalId}' is malformed` },
+                        422,
+                    );
+                }
+                const validation = await validateWikiProposal({
+                    vaultRoot: vault.root,
+                    contentDir: vault.contentDir,
+                    proposal,
+                    persist: false,
+                    fileSystem: fs,
+                });
+                return jsonRes({
+                    vaultId: vault.id,
+                    proposalId: proposal.proposalId,
+                    inputId: proposal.inputId,
+                    valid: validation.valid,
+                    errors: validation.errors,
+                    diffs: validation.diffs,
+                    changes: proposal.changes.map((c) => ({ path: c.path, content: c.content })),
+                });
             }
 
             return jsonRes({ code: 'wiki.route.unknown', message: 'Unknown wiki Board route' }, 404);
