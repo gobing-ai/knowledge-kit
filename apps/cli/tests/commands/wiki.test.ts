@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'bun:test';
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { main } from '../../src/main';
@@ -125,5 +125,45 @@ describe('kk wiki ingest (CLI)', () => {
             ok: false,
             error: expect.stringContaining('unsupported key wiki.nope'),
         });
+    });
+
+    it('dispatches capture, inputs, input, import-okf, export-okf, proposal-validate, and proposal-apply through main()', async () => {
+        const vault = tempVault();
+        const bundle = tempVault();
+        const exportOut = tempVault();
+        mkdirSync(join(vault, 'content'), { recursive: true });
+        writeFileSync(join(bundle, 'okf.md'), '---\ntitle: OKF\ntype: custom\n---\n\nBody.\n');
+
+        const cap = await run(['wiki', 'capture', 'hello wiki', '--type', 'text', '--json'], vault);
+        expect(cap.code).toBe(0);
+        const capPayload = JSON.parse(cap.out) as { inputId: string; attemptId: string };
+
+        expect((await run(['wiki', 'inputs', '--json'], vault)).code).toBe(0);
+        expect((await run(['wiki', 'input', capPayload.inputId, '--json'], vault)).code).toBe(0);
+        expect((await run(['wiki', 'import-okf', bundle, '--apply', '--json'], vault)).code).toBe(0);
+        expect((await run(['wiki', 'export-okf', '--target', exportOut, '--json'], vault)).code).toBe(0);
+
+        const propPath = join(vault, 'prop.json');
+        writeFileSync(
+            propPath,
+            JSON.stringify({
+                version: 1,
+                proposalId: 'prop-main-1',
+                inputId: capPayload.inputId,
+                snapshotId: 'snap-m1',
+                attemptId: capPayload.attemptId,
+                createdAt: '2026-11-30T00:00:00Z',
+                changes: [
+                    {
+                        path: 'concepts/main-note.md',
+                        preimageSha256: null,
+                        content: '---\ntitle: Main Note\ntype: concept\nupdated_at: 2026-11-30\n---\n\nNote.\n',
+                        sourceLocators: ['snap-m1#L1'],
+                    },
+                ],
+            }),
+        );
+        expect((await run(['wiki', 'proposal-validate', propPath, '--json'], vault)).code).toBe(0);
+        expect((await run(['wiki', 'proposal-apply', 'prop-main-1', '--json'], vault)).code).toBe(0);
     });
 });

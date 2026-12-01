@@ -193,9 +193,42 @@ Original body.
         const missing = await run(['wiki', 'recover', 'op-does-not-exist', '--json'], dir);
         expect(missing.code).toBe(1);
 
-        const { runRecover } = await import('../../src/wiki/maintenance');
+        const b1 = readFileSync(join(dir, 'content/b.md'), 'utf8');
+        await expect(
+            applyManagedWrites({
+                vaultRoot: dir,
+                contentDir: join(dir, 'content'),
+                kind: 'merge',
+                operationId: 'op-cli-conflict',
+                writes: [
+                    { path: 'a.md', content: page('Alpha', 'a2'), preimageSha256: sha256Hex(page('Alpha', 'a1')) },
+                    { path: 'b.md', content: page('Beta', 'b2'), preimageSha256: sha256Hex(b1) },
+                ],
+                onAfterFileWrite: (idx) => {
+                    if (idx === 0) throw new Error('crash-2');
+                },
+            }),
+        ).rejects.toThrow('crash-2');
+        writeFileSync(join(dir, 'content/b.md'), page('Beta', 'human-edit'));
+        const conflicted = await run(['wiki', 'recover', 'op-cli-conflict', '--json'], dir);
+        expect(conflicted.code).toBe(1);
+        expect(JSON.parse(conflicted.out)).toMatchObject({ ok: false, status: 'conflicted' });
+
+        const { printMaintenanceOutcome, runRecover } = await import('../../src/wiki/maintenance');
         expect((await runRecover({ cwd: dir, env: {}, operationId: '' })).code).toBe(2);
         writeFileSync(join(dir, 'content/broken.md'), '---\ntitle: [bad\n---\nx\n');
-        expect((await runGc({ cwd: dir, env: {}, yes: true })).code).toBe(1);
+        const blockedGc = await runGc({ cwd: dir, env: {}, yes: true });
+        expect(blockedGc.code).toBe(1);
+        printMaintenanceOutcome(blockedGc, false);
+        printMaintenanceOutcome({ ok: true, code: 0, payload: { written: ['index.md'] } }, false);
+        printMaintenanceOutcome({ ok: true, code: 0, payload: { written: [] } }, false);
+        printMaintenanceOutcome(
+            { ok: true, code: 0, payload: { path: 'b.md', redirects: 1, rewritten: ['c.md'] } },
+            false,
+        );
+        printMaintenanceOutcome(
+            { ok: true, code: 0, payload: { plan: { delete: ['a'], keep: [], skippedMirrors: ['m'] }, deleted: [] } },
+            false,
+        );
     });
 });
