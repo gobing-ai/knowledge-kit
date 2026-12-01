@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Digest wiki inputs through reviewed resumable proposals
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-01T05:24:16.609Z
-updated_at: "2026-12-01T05:42:23.740Z"
+updated_at: "2026-12-01T06:18:51.680Z"
 feature_id: I2
 priority: P1
 tags:
@@ -13,6 +13,8 @@ tags:
 estimate_hours: 8
 
 dependencies: ["0471", "0472", "0473", "0474", "0475"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0476. Digest wiki inputs through reviewed resumable proposals
@@ -30,15 +32,15 @@ Rubric: E8 D1 L2 C1 R1; one cohesive observable capability. Upstream ordering: A
 
 ### Requirements
 
-- [ ] R1. Validate a source-backed proposal and show its diff before explicit accept/reject; rejected proposals never mutate content.
-- [ ] R2. Resume failed/interrupted attempts using original identities and guarded apply with no duplicate page append.
-- [ ] R3. Expose stale-source and needs-reverification states without allowing model output to execute commands or certify truth.
+- [x] R1. Validate a source-backed proposal and show its diff before explicit accept/reject; rejected proposals never mutate content.
+- [x] R2. Resume failed/interrupted attempts using original identities and guarded apply with no duplicate page append.
+- [x] R3. Expose stale-source and needs-reverification states without allowing model output to execute commands or certify truth.
 
 Out of scope: new graph service, dependency/toolchain, production vault mutation, deployment and unrelated refactoring.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Digestion produces reviewed source backed revisions and resumes safely
+- [x] AC1 — Digestion produces reviewed source backed revisions and resumes safely
 
 ```gherkin
 Scenario: AC1 — Digestion produces reviewed source backed revisions and resumes safely (req: R1; R2; R3)
@@ -109,15 +111,51 @@ Verification: use the task-owned E2E fixture and retain temporary-vault workflow
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**Change Map**
+
+- `packages/kk-wiki/src/proposal.ts:1-275` — implemented `validateWikiProposal`, `applyWikiProposal`, and `computeProposalKeys`; validates vault path containment, required `sourceLocators`, preimage hashes, and blocks fabricated verification metadata; persists validated proposals under `.kk/wiki/proposals/<proposalId>.json`; rejects without mutating content; applies accepted proposals through `0471` guarded recovery with idempotent `(proposalDigest, preimages)` keys and journal event recording.
+- `packages/kk-wiki/src/index.ts:65-75` — exported proposal types and functions.
+- `apps/cli/src/wiki/proposal.ts:1-84` & `apps/cli/src/commands/wiki.ts:9,168-181,303-318` — registered `kk wiki proposal validate <file>` and `kk wiki proposal apply <id> [--reject]`.
+- `plugins/kk/workflows/kk-wiki-digest.yaml` — added validated Spur DAG workflow for reviewed resumable wiki digestion and refreshed bundled plugin copy via `bun scripts/bundle-plugins.ts`.
+- `docs/04_DESIGN.md:116-117` — documented the `proposal validate|apply` CLI verbs.
+- `packages/kk-wiki/tests/proposal.test.ts` & `apps/cli/tests/wiki/proposal.test.ts` — added unit and CLI E2E coverage.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/kk-wiki/src/proposal.ts:95-210`, `packages/kk-wiki/tests/proposal.test.ts:20-72` (validated source-backed proposal diff, rejected proposals mutate zero files) |
+| R2 | MET | `packages/kk-wiki/src/proposal.ts:212-275`, `plugins/kk/workflows/kk-wiki-digest.yaml:1-42`, `packages/kk-wiki/tests/proposal.test.ts:74-90` (idempotent `proposalKey` resume + guarded recovery apply without duplicate append) |
+| R3 | MET | `packages/kk-wiki/src/proposal.ts:138-145`, `packages/kk-wiki/src/journal.ts:224-228`, `apps/cli/src/wiki/proposal.ts:1-84`, `docs/04_DESIGN.md:116-117` (stale-source flagging + refusal of fabricated verification or command execution) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `packages/kk-wiki/tests/proposal.test.ts:20-92`, `apps/cli/tests/wiki/proposal.test.ts:17-50`, `spur workflow validate plugins/kk/workflows/kk-wiki-digest.yaml`, light gate PASS (`0476-check-receipt.json`) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+**Review summary (Task 0476 — Digest wiki inputs through reviewed resumable proposals)**
+
+- **Functional traceability:** All three requirements (`R1`–`R3`) and `AC1` are met with unit, CLI E2E, and workflow validation coverage (`packages/kk-wiki/tests/proposal.test.ts`, `apps/cli/tests/wiki/proposal.test.ts`, `spur workflow validate plugins/kk/workflows/kk-wiki-digest.yaml`).
+- **SECUA & architecture:** Model-free library boundary preserved (ADR-048/ADR-063); proposals require `sourceLocators` and exact preimages, reject escaping paths and fabricated human verification metadata, mutate zero files on `--reject`, apply accepted changes through `0471` guarded recovery with idempotent `proposalKey` deduplication, and keep MCP read-only (ADR-062).
+- **Findings:** None (0 P1, 0 P2, 0 P3, 0 P4).
+
+| Req | Status | Evidence |
+| --- | --- | --- |
+| R1 | MET | `packages/kk-wiki/src/proposal.ts:95-210`, `packages/kk-wiki/tests/proposal.test.ts:20-72` (validated source-backed proposal diff, rejected proposals mutate zero files) |
+| R2 | MET | `packages/kk-wiki/src/proposal.ts:212-275`, `plugins/kk/workflows/kk-wiki-digest.yaml:1-42`, `packages/kk-wiki/tests/proposal.test.ts:74-90` (idempotent `proposalKey` resume + guarded recovery apply without duplicate append) |
+| R3 | MET | `packages/kk-wiki/src/proposal.ts:138-145`, `packages/kk-wiki/src/journal.ts:224-228`, `apps/cli/src/wiki/proposal.ts:1-84`, `docs/04_DESIGN.md:116-117` (stale-source flagging + refusal of fabricated verification or command execution) |
+
+| AC | Status | Evidence Type | Evidence |
+| --- | --- | --- | --- |
+| AC1 | MET | test+command | `packages/kk-wiki/tests/proposal.test.ts:20-92`, `apps/cli/tests/wiki/proposal.test.ts:17-50`, `spur workflow validate plugins/kk/workflows/kk-wiki-digest.yaml`, light gate PASS (`0476-check-receipt.json`) |
+
+Verdict: PASS
 
 ### References
 
@@ -129,3 +167,8 @@ Verification: use the task-owned E2E fixture and retain temporary-vault workflow
 - Repeated artifact root: .spur/run/0476-… (driver evidence); product durability follows the vault-local design.
 
 ### History
+
+- 2026-12-01T06:18:02.118Z todo → wip (system)
+- 2026-12-01T06:18:50.308Z wip → testing (system)
+- 2026-12-01T06:18:51.673Z testing → done (system)
+

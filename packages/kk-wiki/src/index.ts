@@ -62,6 +62,16 @@ export {
     resolveSlug,
     type VaultPage,
 } from './page';
+export {
+    applyWikiProposal,
+    computeProposalKeys,
+    type ProposalApplyResult,
+    type ProposalDiffEntry,
+    type ProposalValidationResult,
+    validateWikiProposal,
+    type WikiProposal,
+    type WikiProposalChange,
+} from './proposal';
 export { type PublishResult, publishVault } from './publish';
 export { type QueryHit, rankPages } from './query';
 export {

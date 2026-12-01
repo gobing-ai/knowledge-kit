@@ -6,6 +6,7 @@ import { printLinkOutcome, runLink } from '../wiki/link';
 import { printLintOutcome, runLint } from '../wiki/lint';
 import { printMaintenanceOutcome, runCompile, runGc, runMerge, runRecover } from '../wiki/maintenance';
 import { printOkfOutcome, runExportOkf, runImportOkf } from '../wiki/okf';
+import { printProposalOutcome, runProposalApply, runProposalValidate } from '../wiki/proposal';
 import { printRetrievalOutcome, runContext, runPublish, runQuery, runSync } from '../wiki/retrieval';
 import { printWriteOutcome, runSummarize, runSynthesize } from '../wiki/write-verbs';
 
@@ -170,6 +171,24 @@ async function inputShowAction(id: string, options: { json?: boolean }): Promise
     if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.input', 'kk.wiki.input failed');
 }
 
+/** `kk wiki proposal validate <file>`. */
+async function proposalValidateAction(file: string, options: { json?: boolean }): Promise<void> {
+    const outcome = await runProposalValidate({ file, json: options.json === true });
+    printProposalOutcome(outcome, options.json === true);
+    if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.proposal', 'kk.wiki.proposal validate failed');
+}
+
+/** `kk wiki proposal apply <id> [--reject]`. */
+async function proposalApplyAction(id: string, options: { reject?: boolean; json?: boolean }): Promise<void> {
+    const outcome = await runProposalApply({
+        proposalId: id,
+        reject: options.reject === true,
+        json: options.json === true,
+    });
+    printProposalOutcome(outcome, options.json === true);
+    if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.proposal', 'kk.wiki.proposal apply failed');
+}
+
 /** Register the `wiki` noun. One subcommand module per verb (docs/design/kk-wiki.md §1). */
 export function registerWikiCommand(parent: Command): void {
     const wiki = parent.command('wiki').description('Deterministic Markdown vault mechanics (ADR-048)');
@@ -289,4 +308,19 @@ export function registerWikiCommand(parent: Command): void {
         .argument('<id>', 'Input identifier (in_...)')
         .option('--json', 'Print one JSON document')
         .action(inputShowAction);
+
+    const proposal = wiki.command('proposal').description('Validate and apply reviewed source-backed wiki proposals');
+    proposal
+        .command('validate')
+        .description('Validate proposal paths, provenance, and preimages without mutating content')
+        .argument('<file>', 'Path to proposal JSON file')
+        .option('--json', 'Print one JSON document')
+        .action(proposalValidateAction);
+    proposal
+        .command('apply')
+        .description('Apply an accepted proposal through guarded recovery, or record rejection with --reject')
+        .argument('<id>', 'Validated proposal identifier')
+        .option('--reject', 'Record rejection without mutating canonical pages')
+        .option('--json', 'Print one JSON document')
+        .action(proposalApplyAction);
 }
