@@ -1,5 +1,13 @@
 export { type CompiledVault, compileIndex, needsWrite } from './compile';
 export { type PackedContext, packContext } from './context';
+export {
+    type EvalCaseResult,
+    type EvalCategory,
+    type EvalStrategySummary,
+    evaluateBilingualRetrieval,
+    type RetrievalEvalQuery,
+    type RetrievalEvalReport,
+} from './eval';
 export type { FindingCode, FindingRecord } from './findings';
 export { applyGc, type GcPlan, planGc } from './gc';
 export {
@@ -73,7 +81,7 @@ export {
     type WikiProposalChange,
 } from './proposal';
 export { type PublishResult, publishVault } from './publish';
-export { type QueryHit, rankPages } from './query';
+export { type QueryHit, rankPages, tokenizeQuery } from './query';
 export {
     deriveTitle,
     RAW_SOURCE_TYPES,
