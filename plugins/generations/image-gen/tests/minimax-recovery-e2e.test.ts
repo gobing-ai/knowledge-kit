@@ -27,7 +27,9 @@ test('MiniMax system failures recover through the real image-gen entry; permanen
     ];
     const evidence: Record<string, unknown>[] = [];
     try {
-        for (const scenario of cases) {
+        // Scenarios are independent (own server, counter and files) and dominated by real 1-2 s retry
+        // backoff, so running them concurrently keeps the test well inside its budget under suite load.
+        const runScenario = async (scenario: (typeof cases)[number]) => {
             let calls = 0;
             const server = Bun.serve({
                 hostname: '127.0.0.1',
@@ -118,7 +120,9 @@ test('MiniMax system failures recover through the real image-gen entry; permanen
             } finally {
                 server.stop(true);
             }
-        }
+        };
+        await Promise.all(cases.map(runScenario));
+        evidence.sort((x, y) => cases.findIndex((c) => c.name === x.name) - cases.findIndex((c) => c.name === y.name));
         const artifact = resolve(import.meta.dir, '../../../../.works/tmp/test-minimax-recovery/summary.json');
         await Bun.write(artifact, `${JSON.stringify({ version: 1, cases: evidence }, null, 2)}\n`);
     } finally {

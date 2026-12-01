@@ -356,5 +356,7 @@ describe('kk stage resolver — installed vs checkout identity (0178)', () => {
             rmSync(root, { recursive: true, force: true });
             rmSync(unrelatedCwd, { recursive: true, force: true });
         }
-    }, 30000);
+        // WHY 60s: a full CLI Bun.build plus four compiled-CLI spawns takes ~8s alone but exceeded 30s
+        // under full-suite CPU contention (`bun run gate`, 2026-11-30, twice); the assertions are unchanged.
+    }, 60000);
 });

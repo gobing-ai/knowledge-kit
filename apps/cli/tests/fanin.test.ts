@@ -806,7 +806,9 @@ describe('runFanin source-runner mode (--source)', () => {
         await withTempDir(async (root) => {
             const pluginsRoot = join(root, 'plugins');
             writeFixtureIngestionPlugin(pluginsRoot, 'fanin-ovr-ok', { docId: 'ok1' });
-            writeFixtureIngestionPlugin(pluginsRoot, 'fanin-ovr-stuck', { sleepMs: 10_000 });
+            // WHY 30s/15s (was 10s/5s): same 2x margin between bound and stuck sleep, but the bound no
+            // longer trips on subprocess start-up under full-suite load (5085ms seen 2026-11-30).
+            writeFixtureIngestionPlugin(pluginsRoot, 'fanin-ovr-stuck', { sleepMs: 30_000 });
             const outFile = join(root, 'merged.json');
             const inOk = join(root, 'ok-in.json');
             const inStuck = join(root, 'stuck-in.json');
@@ -830,7 +832,7 @@ describe('runFanin source-runner mode (--source)', () => {
             const elapsed = Date.now() - started;
 
             expect(code).toBe(0);
-            expect(elapsed).toBeLessThan(5000);
+            expect(elapsed).toBeLessThan(15_000);
             const outData = JSON.parse(await Bun.file(outFile).text());
             expect(outData.map((d: { id: string }) => d.id)).toEqual(['ok1']);
             const errors = outData[0].metadata.sourceErrors;
