@@ -93,6 +93,7 @@ Read the curated plan `Doc[]` (`--in`) and the curate exclusions (`--excluded`).
 - `lead`: one spoken bridge into the item (≤80 chars). It is not the title and not a rhetorical question.
 - `insight` (optional; omitting it and writing `""` are the same thing — both validate, and the builder and the
   renderer skip only the comment sentence, never the item): 2–4 sentences (≤380 chars) anchored to the doc's named actors, saying why it matters or what to watch. At most one sentence of commentary is required for a short item — leave the field as a single sentence, or omit the comment entirely when the item needs no judgement. Never restate the doc's facts, numbers or phrasing (the listener has just heard them), give no generic advice or methodology, and add no new facts. The cap is a ceiling, not a target.
+  - **Duration floor (13 min):** the rendered VoiceScript (`intro` + `items[].lead` + `body` + `items[].insight` + `outro`) must total at least **4,500 chars** (~13.4 min at 5.6 chars/s) or the pre-TTS gate refuses the run. When `--in` has ≤9 items, write substantive 150–260 char `insight`s (within the 380-char cap) and full `intro`/`outro` (within 150 chars) rather than one-line stubs.
 - `card`: optional per-item card slot `{ "copy": "≤12字标题", "points": ["要点1", "要点2"], "subject": "English visual scene" }` (2–4 points). `subject` is composed per `../daily-news-illustrations/SKILL.md` mode `card` — the card series' artwork direction is that skill's, while `copy`/`points` and the episode `cards.title`/`body` stay here.
 
 At the episode level, write:
@@ -171,7 +172,7 @@ reject a plan, so they are written to `24-script/<date>_08_script-write_advisori
 ## Mode: curate / curate --fix
 
 See `references/selection.md`. Reads QC candidates (`--in`) and writes two JSON files:
-1. `--out-plan` (`21-plan/<date>_03_plan_plan.json`): bare `Doc[]` of **kept** items only, in editorial order (lead first), with `title`, `body` and `metadata.brief` adapted into spoken simplified Chinese.
+1. `--out-plan` (`21-plan/<date>_03_plan_plan.json`): bare `Doc[]` of **kept** items only, in editorial order (lead first), with `title`, `body` and `metadata.brief` adapted into spoken simplified Chinese. Keep total `body` chars across kept items ≥4,600 chars when enough valid items exist; when ≤10 items are kept, preserve full factual detail from the source rather than over-condensing into short stubs.
 2. `--out-excluded` (`21-plan/<date>_03_curate_excluded.json`): `[{"id":"<Doc.id>","reason":"<具体中文原因>"}]` for every dropped candidate (`[]` when none dropped). Every candidate id must land in **exactly one** of the two files.
 
 With `--fix <errors.json>` (`missing-plan`, `invalid-json`, `unknown-id`, `missing-item`, `conflict-id`, `empty-plan`, `cn-lead:XY-02`), repair the partition so every candidate id is accounted for exactly once and at least one in-scope item is kept. `cn-lead:XY-02` (its `detail` carries the matched terms and the message) is not an inventory problem: move that item out of the lead position and rewrite its title/`metadata.brief` into a neutral headline that names the AI-industry fact, keeping every fact and number — see `references/selection.md` § CN lead.
