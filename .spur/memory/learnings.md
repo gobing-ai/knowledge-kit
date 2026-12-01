@@ -2985,3 +2985,102 @@ Wrap complete. Drift repaired inside `docs/` only; nothing in `docs/tasks*`/`doc
 - Scope discipline: these satellites intentionally have no row in 04 §0; do not "fix" the absence by re-adding a row.
 
 Skipped: no `bun run gate` (docs-only change; code was gated per task). Risk: the three satellites still carry their old draft bodies below the banner — a reader who skips the banner can still implement the stale shapes.
+**Wrap 0428 — drift repaired inside `docs/` only** (no `docs/tasks*` / `docs/features*` writes; `git status` shows three modified paths).
+
+| Doc | Finding | Repair |
+| --- | --- | --- |
+| `docs/00_ADR.md:2250` | The MCP exposure policy (read-only only; no publishing/HITL workflows) existed only in the task file — T1 debt | + ADR-062; frontmatter `1.49.0` → `1.50.0` |
+| `docs/03_ARCHITECTURE.md:8` | 0428 added the mechanism paragraph but bumped no frontmatter (§4.3.3) | `2.48.0` → `2.49.0` (body untouched) |
+| `docs/04_DESIGN.md:2869` | T3 row missing: `plugins/kk/mcp-tools.yaml` is a new strict-schema config surface, plus the `metadata.mcp` keys | + `## MCP tool registration surface` (key table, four shipped tools, workflow opt-in table, argv/exit rules) |
+| `docs/04_DESIGN.md:9` | Body edited through 0465–0469/ITC/video-gen on 2026-11-27…30 while `updated_at` stayed `2026-11-24`, version unchanged | `2.68.0`/`2026-11-24` → `2.69.0`/`2026-11-30` |
+
+`docs/design/*`: no edit owed — nothing there documents the MCP seam, no draft satellite was superseded by the shipped shape, and §0 rows for superseded satellites were left absent as intended.
+
+Verification: `bun run lint` exit 0 (all workspaces typecheck 0); `spur rule run --json` → 60 rules, `findings: []`; frontmatter of all three docs re-parsed with `Bun.YAML` (`1.50.0`, `2.49.0`, `2.69.0`). T3's `AGENTS.md` half is untouched by design — this run's write scope is `docs/` only; AGENTS.md carries no MCP surface block to sync.
+
+Artifact: `/Users/robin/xprojects/knowledge-kit/.spur/run/wrap-0428-wrapup-learnings.md` (gitignored run plane).
+
+Skipped: no full `bun run gate` (docs-only diff; build/tests can't observe it) and no re-probe of the live MCP serve. Risk: ADR-062 asserts upstream's frozen write+non-idempotent workflow annotations from the 0428 evidence, not a fresh read of `spur-new`.
+
+# Working learnings — task 0428 (feature B8), 2026-11-30
+
+## 2026-11-30 — 0428 Register kk_* CLI and workflow MCP tools
+
+### The upstream contract is strict; read the schema, never guess it
+
+- The registry seam is `plugins/kk/mcp-tools.yaml` with `schema_version: 1` and a fixed key set
+  (`name`, `description`, `annotations`, `params`, `command`, `args`, `output`, `timeoutMs`).
+  Unknown keys are rejected outright — `inputSchema` and `shell` are not "extra optional keys",
+  they are errors. Mirroring an older/guessed shape would have failed at load with no partial
+  grace, which is exactly why the task's plan step 0 blocked until spur-new 1447 landed.
+- Defaults that bite: `output` defaults to `text` (not `json`), `timeoutMs` is 1000–120000 with a
+  30000 default, and `name` must match `^[a-z][a-z0-9_]{0,47}$` because it is prefixed into
+  `kk_<name>`. Annotations require all three booleans, not just the ones the client reads.
+- argv is built in **params declaration order**, and a `{value}` must be one whole element:
+  `['--days', '{value}']` works, `['--days={value}']` does not. Free-form strings starting with
+  `-` and strings over 1024 chars are refused upstream, so a `prompt`/`topic` param is safe but a
+  "pass arbitrary flags through" param would not be.
+
+### Choosing which verbs may become tools is an authorization decision, not a convenience one
+
+- Spur's MCP surface has no per-tool confirmation hook, so **any** write tool lets a connected
+  client mutate `.works/kk.db` or the vault with no operator in the loop. That is why the manifest
+  ships four read-only verbs and nothing else (now ADR-062).
+- Two verbs that look read-only are not: `kk plugin check` can launch browsers, and `kk wiki lint`
+  exits 1 to report findings — 1447 turns a non-zero exit into a tool error carrying only the
+  stderr tail, so the JSON findings are destroyed. "Exits non-zero on findings" disqualifies a
+  verb from the manifest regardless of whether it writes anything.
+- Workflow opt-in has the same character. HITL workflows (`pause: true` on
+  `kk-solo-podcast`/`kk-article-generate`) cannot be advanced by a `tools/call`, and `kk-publish`
+  performs external multi-channel publishing, so all three stay unexposed. Only
+  `kk-storm-research`, `kk-smart-seo` and `kk-collect` opt in.
+- Workflow tool annotations are fixed upstream at write + non-idempotent and cannot be overridden
+  per workflow; the params schema accepts only `type`, `description`, `enum`, `required` — there
+  is **no** `default`. Undeclared vars keep their YAML defaults, so the allowlist is the only
+  control. Tool names derive from the workflow name, which makes the `kk_kk_storm_research`
+  stutter unavoidable without renaming workflows (schedules, ledgers and the Board reference them).
+
+### Test the real spawn, mirror the builder
+
+- `spur` is a global tool with no dependency entry here, so importing its argv builder into a test
+  would be a fiction anyway. Mirroring it in ~10 lines (fragments in declaration order, one whole
+  `{value}` element) and then **spawning** each tool is the assertion that cannot be faked: it
+  proves the CLI accepts the fragment layout, which no schema check does.
+- A manifest tool test needs a real project shape or it tests nothing: `kk store migrate` for an
+  empty `.works/kk.db`, two Markdown pages under `KK_WIKI_ROOT`, and `HOME` redirected at a temp
+  dir. Without the redirect a tool silently reads the operator's real config.
+- Per-file exposure validation exists: `spur workflow validate <file>` reports `invalid-params`
+  for that workflow, so each opt-in gets a real gate. Manifest-level issues have no such surface —
+  they appear only in `tools/list` and `catalog().exposureIssues`, so the manifest's gate is the
+  bundler/schema check plus the spawn test.
+
+### Live-surface facts worth remembering
+
+- There is no `spur serve`. It is `spur self serve` (project) and `spur self serve --gateway`
+  (root `/mcp`); MCP is off by default (`server.mcp.enabled` / `SPUR_MCP_ENABLED`) and needs
+  `server.mcp.authEnv` or `allowUnauthenticated`. The gateway enumerates tools from disk but
+  forwards `tools/call` to the project serve.
+- A project registered twice does not create a namespace collision: the non-local row is filtered
+  by `localEntries` before namespacing.
+- The observed surface carries an eighth `kk_*` tool (`kk_history_anatomy`) from the shared
+  workflow layer. Project-namespace breadth is not a manifest defect; the manifest's own guard can
+  only assert that no *other workflow under `plugins/kk/workflows/`* opts in.
+- `kk wiki query|context` still die with an uncaught `ENOENT` stack trace when no vault is
+  configured (`packages/kk-wiki/src/graph.ts`), so on a serve without a vault those two tools
+  return a stack-trace tail as the error text. Accepted here; CLI hygiene is a separate task.
+
+### Doc-wrap lessons (this batch's actual drift)
+
+- **A "no docs change needed" design claim still owes a T3 row.** The task declared no
+  `docs/04_DESIGN.md` change because "MCP names derive from existing verbs", but 0428 added a new
+  declarative config file with a strict schema — that IS a 04 surface. The row landed at wrap
+  (`## MCP tool registration surface`), not in the feature commit.
+- **`docs/03_ARCHITECTURE.md` took the mechanism paragraph but not the frontmatter bump** — the
+  0428 commit touched only the body, leaving `version: 2.48.0` on a substantive edit. Check
+  `git show --stat` for a body hunk with no frontmatter hunk; that is the mechanical signature.
+- **`docs/04_DESIGN.md` had accumulated five body edits (0465–0469, ITC, video-gen) while its
+  `updated_at` stayed at `2026-11-24`.** Frontmatter recency is the first cheap check at wrap:
+  compare `updated_at` against `git log -1 -- docs/<file>` and bump minor version + date.
+- Deleting a stale §0 row is not the same repair as adding a missing one: satellites marked
+  `status: superseded` stay out of the table on purpose. Nothing under `docs/design/*` needed a
+  status change for 0428 — no draft doc was superseded by the shipped shape.

@@ -3,9 +3,9 @@ name: Design
 doc: 04_DESIGN
 owns: "SURFACE — concrete shapes: every CLI command, flag, config key, env var, table, DTO"
 authority: derived
-version: 2.68.0
+version: 2.69.0
 created_at: 2026-07-22
-updated_at: 2026-11-24
+updated_at: 2026-11-30
 derived_from: [00_ADR, 01_PRD, 03_ARCHITECTURE]
 edit_rules: 99 §6.5
 sync: [T3]
@@ -2865,6 +2865,57 @@ feature verification runs through the bundled `feature-lifecycle` FSM — enteri
 `spur feature verify <id>`, resolving SDLC action `check-feature` → `bun run spur-check-feature`
 (fast `spur-check` gate plus `test:heavy`) — and records a receipt bound to `feature-lifecycle`, never to
 a project workflow of that name.
+
+## MCP tool registration surface — shipped (B8; task 0428)
+
+Spur's embedded MCP server reads two declarative surfaces here; `kk` owns neither the transport nor
+the schemas (upstream `spur-new` 1447). An exposed name is `<namespace>_<name>`, where the namespace
+comes from `plugins/kk/plugin.json` (`kk`). Read-only verbs only (ADR-062).
+
+### `plugins/kk/mcp-tools.yaml`
+
+Strict `schema_version: 1` manifest; unknown keys are rejected upstream, so `inputSchema`/`shell`
+do not exist.
+
+| Key | Type | Required | Description |
+| ----- | ------ | ---------- | ------------- |
+| `schema_version` | `1` | yes | Only accepted value |
+| `tools[].name` | string (`^[a-z][a-z0-9_]{0,47}$`) | yes | Exposed as `kk_<name>` |
+| `tools[].description` | string | yes | Shown in `tools/list` |
+| `tools[].annotations` | `{readOnlyHint, destructiveHint, idempotentHint}`, all three booleans | yes | Meets the client's confirmation heuristics |
+| `tools[].params` | `Record<param, {type: string\|number\|boolean, description?, enum?, default?, required?}>` | no | Typed allowlist; arguments are stringified before spawn |
+| `tools[].command` | string[] | yes | Fixed argv prefix |
+| `tools[].args` | `Record<param, string[]>` | no | Per-param argv fragments, appended in declaration order; a `{value}` must be a whole element (`--days={value}` is invalid) |
+| `tools[].output` | `json` \| `text` (default `text`) | no | `json` parses stdout; a non-zero exit becomes a tool error carrying the stderr tail |
+| `tools[].timeoutMs` | number (1000–120000, default 30000) | no | Per-call timeout |
+
+Shipped tools — all `readOnlyHint: true`, `output: json`, `command` on checkout source
+(`bun apps/cli/src/index.ts … --json`), so this is a checkout-only surface:
+
+| Tool | CLI verb | Params |
+| ------ | ---------- | -------- |
+| `kk_plugin_status` | `kk plugin status` | `kind` (enum `ingestion\|generator\|publish`) |
+| `kk_store_stats` | `kk store stats` | `days` (number) |
+| `kk_wiki_query` | `kk wiki query` | `prompt` (string, required), `limit` (number) |
+| `kk_wiki_context` | `kk wiki context` | `topic` (string, required), `depth` (number) |
+
+A verb that exits 1 to report a finding (`kk wiki lint`) cannot be a manifest tool: the finding
+list is lost to the stderr-tail error. With no configured vault the two wiki tools return an
+uncaught `ENOENT` stack-trace tail.
+
+### Workflow opt-in (`metadata.mcp`)
+
+| Key | Type | Description |
+| ----- | ------ | ------------- |
+| `metadata.mcp.expose` | `true` | Exposes the workflow as a tool named from the workflow name: `kk-storm-research` → `kk_kk_storm_research` |
+| `metadata.mcp.params` | `Record<var, {type, description?, enum?, required?}>` | Typed var allowlist; no `default` key exists, and undeclared vars keep their YAML defaults |
+
+Workflow annotations are fixed upstream at write + non-idempotent and are not overridable per
+workflow. Shipped opt-ins: `kk-storm-research` (`topic` required, `maxResults`, `fixture`),
+`kk-smart-seo` (`options_file` required), `kk-collect` (`limit`, `last30days_topic`,
+`horizon_hours`). Path, plugin-selection and engine vars (`work_dir`, `input_file`,
+`plugins_path`, `render_script`, `ingestion_plugin`, `generator_plugin`, `stamp`, `__*`) are never
+declared.
 
 ## publish-matrix stages: plan | check | send | classify | bundle | rss-gate | wait-until (2026-10-22, tasks 0321–0327, ADR-043)
 

@@ -3,7 +3,7 @@ name: Architecture
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants, rationale-in-depth
 authority: derived
-version: 2.48.0
+version: 2.49.0
 created_at: 2026-07-22
 updated_at: 2026-11-30
 derived_from: [00_ADR, 01_PRD]

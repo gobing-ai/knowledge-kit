@@ -3,7 +3,7 @@ name: Architecture Decision Record
 doc: 00_ADR
 owns: WHY — which cross-cutting decision was made, and the one-line reason
 authority: authoritative
-version: 1.49.0
+version: 1.50.0
 created_at: 2026-05-28
 updated_at: 2026-11-30
 edit_rules: 99 §6.1
@@ -2245,3 +2245,15 @@ in-process coverage, so every small task paid the full e2e cost; the split cut t
 **Why.** Standalone workflows and Daily AI can share validation, rendering, and compute accounting while evolving their own input and presentation defaults.
 
 **Detail:** [Reusable video generation](design/reusable-video-generation.md) (D91).
+
+---
+
+## ADR-062: The agent-facing MCP surface exposes read-only tools only
+
+**Status:** Accepted (implemented — B8) · **Date:** 2026-11-30
+
+**Decision.** `kk` registers its MCP surface declaratively and read-only: `plugins/kk/mcp-tools.yaml` names side-effect-free CLI verbs, three workflows opt in through `metadata.mcp.expose` plus a typed `metadata.mcp.params` allowlist, and no mutating verb, publishing channel or HITL-pausing workflow is exposed. Workflow tools are write + non-idempotent (upstream-fixed), so a workflow opts in only when an MCP client can satisfy it unattended.
+
+**Why.** Spur's MCP surface has no per-tool confirmation hook, so a write tool would let any connected client mutate the store or vault, or publish externally, with no operator authorization.
+
+**Detail:** 03 "Repository workflow discovery"; 04 "MCP tool registration surface"; feature B8, task 0428.
