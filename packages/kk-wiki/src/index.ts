@@ -12,6 +12,22 @@ export {
     type VaultIndex,
     type VaultPageEntry,
 } from './graph';
+export {
+    appendWikiEvent,
+    type CaptureInputResult,
+    captureWikiInput,
+    deriveInputId,
+    type InputAttemptRecord,
+    type InputRecord,
+    type InputStatus,
+    journalPath,
+    type PageRevisionRef,
+    type ReadJournalResult,
+    readWikiEvents,
+    reduceWikiInputs,
+    renderLogProjection,
+    type WikiEvent,
+} from './journal';
 export { findMentions, fixLinks, type LinkFixResult, linkTitlesInText, type Mention } from './link';
 export { lintExitCode, lintPages } from './lint';
 export {

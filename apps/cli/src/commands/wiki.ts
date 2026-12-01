@@ -1,6 +1,7 @@
 import { type Command, CommanderError } from 'commander';
 import { consoleOutput, toJson } from '../output';
 import { runIngest } from '../wiki/ingest';
+import { printInputOutcome, runCapture, runInputShow, runInputsList } from '../wiki/inputs';
 import { printLinkOutcome, runLink } from '../wiki/link';
 import { printLintOutcome, runLint } from '../wiki/lint';
 import { printMaintenanceOutcome, runCompile, runGc, runMerge, runRecover } from '../wiki/maintenance';
@@ -148,6 +149,27 @@ async function exportOkfAction(options: { target: string; json?: boolean }): Pro
     if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.export-okf', 'kk.wiki.export-okf failed');
 }
 
+/** `kk wiki capture <source|-> --type <url|text>`. */
+async function captureAction(source: string, options: { type: string; json?: boolean }): Promise<void> {
+    const outcome = await runCapture({ source, type: options.type, json: options.json === true });
+    printInputOutcome(outcome, options.json === true);
+    if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.capture', 'kk.wiki.capture failed');
+}
+
+/** `kk wiki inputs`. */
+async function inputsAction(options: { json?: boolean }): Promise<void> {
+    const outcome = await runInputsList({ json: options.json === true });
+    printInputOutcome(outcome, options.json === true);
+    if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.inputs', 'kk.wiki.inputs failed');
+}
+
+/** `kk wiki input <id>`. */
+async function inputShowAction(id: string, options: { json?: boolean }): Promise<void> {
+    const outcome = await runInputShow({ inputId: id, json: options.json === true });
+    printInputOutcome(outcome, options.json === true);
+    if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.input', 'kk.wiki.input failed');
+}
+
 /** Register the `wiki` noun. One subcommand module per verb (docs/design/kk-wiki.md §1). */
 export function registerWikiCommand(parent: Command): void {
     const wiki = parent.command('wiki').description('Deterministic Markdown vault mechanics (ADR-048)');
@@ -249,4 +271,22 @@ export function registerWikiCommand(parent: Command): void {
         .requiredOption('--target <dir>', 'Destination directory (must sit outside vault content/)')
         .option('--json', 'Print one JSON document')
         .action(exportOkfAction);
+
+    wiki.command('capture')
+        .description('Durably capture a URL or text input into .kk/wiki/inputs and append received to the journal')
+        .argument('<source>', 'URL, text, or - for stdin')
+        .requiredOption('--type <type>', 'Input type: url | text')
+        .option('--json', 'Print one JSON document')
+        .action(captureAction);
+
+    wiki.command('inputs')
+        .description('List reduced wiki input history, attempts, and affected page revisions')
+        .option('--json', 'Print one JSON document')
+        .action(inputsAction);
+
+    wiki.command('input')
+        .description('Inspect one wiki input record and its attempt history')
+        .argument('<id>', 'Input identifier (in_...)')
+        .option('--json', 'Print one JSON document')
+        .action(inputShowAction);
 }
