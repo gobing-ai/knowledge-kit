@@ -45,14 +45,22 @@ describe('parseFrontmatter', () => {
         expect(parseFrontmatter('---\ntitle: x\n').errors).toEqual(['unterminated-frontmatter']);
     });
 
-    it('rejects a nested map line (flat-only contract)', () => {
-        const parsed = parseFrontmatter('---\ntitle: x\nmeta:\n  child: 1\n---\nbody\n');
-        expect(parsed.errors.some((entry) => entry.includes('nested or malformed'))).toBe(true);
+    it('parses nested maps and preserves unknown extension fields via Bun.YAML', () => {
+        const parsed = parseFrontmatter(
+            '---\ntitle: x\ntype: concept\nupdated_at: 2026-11-10\nmeta:\n  child: 1\n  nested:\n    - a\n    - b\n---\nbody\n',
+        );
+        expect(parsed.errors).toEqual([]);
+        expect(parsed.data.meta).toEqual({ child: 1, nested: ['a', 'b'] });
     });
 
-    it('reports an array item with no key above it', () => {
+    it('reports malformed YAML syntax with line/diagnostic info', () => {
+        const parsed = parseFrontmatter('---\ntitle: [unterminated\n---\nbody\n');
+        expect(parsed.errors.length).toBeGreaterThan(0);
+    });
+
+    it('reports a non-mapping YAML root (e.g. orphan array)', () => {
         const parsed = parseFrontmatter('---\n  - orphan\n---\nbody\n');
-        expect(parsed.errors.some((entry) => entry.includes('array item without a key'))).toBe(true);
+        expect(parsed.errors.length).toBeGreaterThan(0);
     });
 
     it('unquotes scalars and coerces booleans', () => {
@@ -128,6 +136,49 @@ describe('renderPage', () => {
         });
         expect(rendered).toContain('title: "a: b"');
         expect(parsePage(rendered, 'a.md').frontmatter.title).toBe('a: b');
+    });
+
+    it('preserves unknown nested extension metadata semantically across parse and render', () => {
+        const raw = `---
+title: Semantic Cache
+type: concept
+tags:
+  - retrieval
+sources:
+  - raw/url/s1
+updated_at: 2026-11-10
+okf_version: "0.2"
+provenance:
+  generator: wiki-authoring
+  confidence: 0.92
+  claims:
+    - id: c1
+      locator: "p.4"
+---
+
+# Semantic Cache
+
+Body content stays intact.
+`;
+        const parsed = parsePage(raw, 'content/concepts/semantic-cache.md');
+        expect(parsed.extensions).toEqual({
+            okf_version: '0.2',
+            provenance: {
+                generator: 'wiki-authoring',
+                confidence: 0.92,
+                claims: [{ id: 'c1', locator: 'p.4' }],
+            },
+        });
+        const rendered = renderPage(parsed);
+        const roundTripped = parsePage(rendered, parsed.path);
+        expect(roundTripped.frontmatter).toEqual(parsed.frontmatter);
+        expect(roundTripped.extensions).toEqual(parsed.extensions);
+        expect(roundTripped.body).toContain('Body content stays intact.');
+    });
+
+    it('throws FrontmatterError on malformed YAML without allowing silent rewrite', () => {
+        const malformed = '---\ntitle: Broken\ntype: concept\nupdated_at: 2026-11-10\nbad: [1, 2\n---\nbody\n';
+        expect(() => parsePage(malformed, 'content/broken.md')).toThrow(FrontmatterError);
     });
 });
 

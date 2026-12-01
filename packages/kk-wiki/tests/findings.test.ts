@@ -11,6 +11,6 @@ describe('finding vocabulary', () => {
         const record: FindingRecord = { code: CODES[0] as FindingCode, path: 'a.md', line: 1, message: 'x' };
         expect(record.code).toBe('broken-link');
         expect(CODES).toHaveLength(5);
-        expect(lintPages({ contentDir: '.', pages: [], bySlug: new Map(), findings: [] })).toEqual([]);
+        expect(lintPages({ contentDir: '.', pages: [], reserved: [], bySlug: new Map(), findings: [] })).toEqual([]);
     });
 });

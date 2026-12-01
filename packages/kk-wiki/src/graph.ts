@@ -1,7 +1,15 @@
 import { relative } from 'node:path';
 import { createNodeFileSystem, type FileSystem, walkDir } from '@gobing-ai/ts-runtime';
 import type { FindingCode, FindingRecord } from './findings';
-import { type PageFrontmatter, PageFrontmatterSchema, parseFrontmatter, resolveSlug } from './page';
+import {
+    classifyDocumentKind,
+    type DocumentKind,
+    extractExtensions,
+    type PageFrontmatter,
+    PageFrontmatterSchema,
+    parseFrontmatter,
+    resolveSlug,
+} from './page';
 
 /**
  * Vault index: every page parsed once, its wikilinks resolved, its inbound links counted
@@ -25,7 +33,9 @@ export interface LinkRef {
 export interface VaultPageEntry {
     path: string;
     slug: string;
+    kind?: DocumentKind;
     frontmatter: PageFrontmatter;
+    extensions?: Record<string, unknown>;
     body: string;
     /** 1-based line where the body starts in the file (frontmatter offset for file-relative lines). */
     bodyStartLine: number;
@@ -33,10 +43,20 @@ export interface VaultPageEntry {
     inbound: number;
 }
 
-/** A parsed vault: pages keyed by path and by slug, plus the defects found while building it. */
+/** One reserved navigation or log document (`index.md`, `MAP.md`, `log.md`). */
+export interface ReservedDocument {
+    path: string;
+    kind: Exclude<DocumentKind, 'page'>;
+    body: string;
+    bodyStartLine: number;
+    links: LinkRef[];
+}
+
+/** A parsed vault: pages keyed by path and by slug, reserved docs, plus defects found while building it. */
 export interface VaultIndex {
     contentDir: string;
     pages: VaultPageEntry[];
+    reserved: ReservedDocument[];
     bySlug: Map<string, VaultPageEntry>;
     findings: FindingRecord[];
 }
@@ -120,32 +140,53 @@ export async function buildVaultIndex(
     fileSystem: FileSystem = createNodeFileSystem(),
 ): Promise<VaultIndex> {
     const pages: VaultPageEntry[] = [];
+    const reserved: ReservedDocument[] = [];
     const findings: FindingRecord[] = [];
     for (const file of await listMarkdown(contentDir, fileSystem)) {
         const path = relative(contentDir, file);
+        const kind = classifyDocumentKind(path);
         const text = await fileSystem.readFile(file);
         const parsed = parseFrontmatter(text);
+
+        if (kind !== 'page' && parsed.errors.includes('missing-frontmatter')) {
+            reserved.push({
+                path,
+                kind,
+                body: parsed.body,
+                bodyStartLine: parsed.bodyStartLine,
+                links: extractLinks(parsed.body).map((link) => ({
+                    ...link,
+                    line: link.line + parsed.bodyStartLine - 1,
+                })),
+            });
+            continue;
+        }
+
         const validated = PageFrontmatterSchema.safeParse(parsed.data);
-        if (!validated.success) {
+        if (parsed.errors.length > 0 || !validated.success) {
             const code: FindingCode = parsed.errors.includes('missing-frontmatter')
                 ? 'missing-frontmatter'
                 : 'invalid-frontmatter';
+            const schemaMessage = validated.success
+                ? ''
+                : validated.error.issues
+                      .map((issue) => `${issue.path.join('.') || 'frontmatter'}: ${issue.message}`)
+                      .join('; ');
             findings.push({
                 code,
                 path,
                 line: 1,
-                message:
-                    parsed.errors[0] ??
-                    validated.error.issues
-                        .map((issue) => `${issue.path.join('.') || 'frontmatter'}: ${issue.message}`)
-                        .join('; '),
+                message: parsed.errors[0] ?? schemaMessage,
             });
             continue;
         }
+        const extensions = extractExtensions(parsed.data);
         const page: VaultPageEntry = {
             path,
             slug: pageSlug(validated.data.title),
+            kind,
             frontmatter: validated.data,
+            ...(extensions !== undefined ? { extensions } : {}),
             body: parsed.body,
             bodyStartLine: parsed.bodyStartLine,
             links: extractLinks(parsed.body).map((link) => ({
@@ -164,8 +205,14 @@ export async function buildVaultIndex(
             if (target !== undefined && target !== page) target.inbound += 1;
         }
     }
+    for (const doc of reserved) {
+        for (const link of doc.links) {
+            const target = bySlug.get(resolveSlug(link.target));
+            if (target !== undefined) target.inbound += 1;
+        }
+    }
     findings.push(...duplicateSlugFindings(pages));
-    return { contentDir, pages, bySlug, findings };
+    return { contentDir, pages, reserved, bySlug, findings };
 }
 
 /** Resolve one link target against the index (slug-first, then raw title). */

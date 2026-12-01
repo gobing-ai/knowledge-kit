@@ -55,4 +55,22 @@ describe('compileIndex', () => {
         expect(needsWrite('same', 'same')).toBe(false);
         expect(needsWrite(null, 'x')).toBe(true);
     });
+
+    it('produces index.md and MAP.md that lint cleanly alongside log.md without fake page frontmatter', async () => {
+        const { lintExitCode, lintPages } = await import('../src/lint');
+        const contentDir = vault({
+            'concepts/a.md': page('Alpha', 'concept', 'Alpha summary'),
+            'log.md': '# Operation Log\n\n- 2026-11-30 captured source\n',
+        });
+        const initial = await buildVaultIndex(contentDir);
+        const compiled = compileIndex(initial.pages, { date: '2026-11-30' });
+        writeFileSync(join(contentDir, 'index.md'), compiled.index);
+        writeFileSync(join(contentDir, 'MAP.md'), compiled.map);
+
+        const afterCompile = await buildVaultIndex(contentDir);
+        expect(afterCompile.reserved.map((doc) => doc.kind).sort()).toEqual(['index', 'log', 'map']);
+        const findings = lintPages(afterCompile);
+        expect(findings).toEqual([]);
+        expect(lintExitCode(findings)).toBe(0);
+    });
 });

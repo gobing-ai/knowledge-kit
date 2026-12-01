@@ -6,6 +6,7 @@ export {
     buildVaultIndex,
     extractLinks,
     type LinkRef,
+    type ReservedDocument,
     resolveLink,
     scanLines,
     type VaultIndex,
@@ -23,6 +24,9 @@ export {
 } from './markitdown';
 export { type MergeResult, mergePages } from './merge';
 export {
+    classifyDocumentKind,
+    type DocumentKind,
+    extractExtensions,
     FrontmatterError,
     type PageFrontmatter,
     PageFrontmatterSchema,

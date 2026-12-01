@@ -110,4 +110,51 @@ describe('kk wiki gc (CLI)', () => {
         writeFileSync(join(dir, 'kk.config.json'), '{ bad');
         expect((await runGc({ cwd: dir, env: {} })).code).toBe(1);
     });
+
+    it('preserves nested extension metadata through summarize and passes compile then lint with log.md', async () => {
+        const extended = `---
+title: Alpha
+type: concept
+tags:
+  - retrieval
+sources:
+  - raw/url/s1
+updated_at: 2026-11-10
+okf_version: "0.2"
+provenance:
+  generator: wiki-authoring
+  claims:
+    - id: c1
+      locator: "sec-1"
+---
+
+# Alpha
+
+Original body.
+`;
+        const malformed = '---\ntitle: Broken\ntype: concept\nupdated_at: 2026-11-10\nbad: [1, 2\n---\nkeep bytes\n';
+        const dir = vault({
+            'content/concepts/alpha.md': extended,
+            'content/log.md': '# Operation Log\n\n- 2026-11-30 init\n',
+        });
+        const summaryPath = join(dir, 'summary.txt');
+        writeFileSync(summaryPath, 'Refined summary.');
+        const sumResult = await run(['wiki', 'summarize', 'concepts/alpha.md', '--from', summaryPath, '--json'], dir);
+        expect(sumResult.code).toBe(0);
+        const rewritten = readFileSync(join(dir, 'content/concepts/alpha.md'), 'utf8');
+        expect(rewritten).toContain('okf_version: "0.2"');
+        expect(rewritten).toContain('generator: wiki-authoring');
+        expect(rewritten).toContain('locator: sec-1');
+
+        const compileResult = await run(['wiki', 'compile', '--json'], dir);
+        expect(compileResult.code).toBe(0);
+        const lintResult = await run(['wiki', 'lint', '--json'], dir);
+        expect(lintResult.code).toBe(0);
+
+        // Malformed frontmatter reports diagnostic without rewriting original bytes
+        writeFileSync(join(dir, 'content/broken.md'), malformed);
+        const badLint = await run(['wiki', 'lint', '--json'], dir);
+        expect(badLint.code).toBe(1);
+        expect(readFileSync(join(dir, 'content/broken.md'), 'utf8')).toBe(malformed);
+    });
 });
