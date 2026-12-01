@@ -3,7 +3,7 @@ name: Architecture
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants, rationale-in-depth
 authority: derived
-version: 2.49.0
+version: 2.50.0
 created_at: 2026-07-22
 updated_at: 2026-11-30
 derived_from: [00_ADR, 01_PRD]
@@ -19,7 +19,7 @@ sync: [T1]
 
 G9 adds native KK audit stages, typed Spur decision catalogs and one `smart-seo` skill. Observed facts, assessments, semantic judgments and report claims remain separate run-bound artifacts; `spur workflow` owns sequencing and KK owns bounded deterministic work. The [design satellite](design/kk-smart-seo.md) owns collection limits, network policy, evidence contracts, fallback semantics and distribution. `vendors/jev-seo` remains reference-only.
 
-## kk wiki vault (accepted design — ADR-048; not yet built)
+## kk wiki vault (implemented I1 — ADR-048)
 
 `kk wiki` turns raw snapshots into a persistent, interlinked Markdown vault and a Quartz-compatible
 projection of it. `@gobing-ai/kk-wiki` holds every deterministic mechanic (page model + frontmatter
@@ -41,6 +41,12 @@ the vault root and Quartz content root) → `<target>/content/**` (layer 3, publ
 
 Shapes (verb signatures, frontmatter keys, config keys, projection layout) live in
 `docs/design/kk-wiki.md`.
+
+## Planned wiki workspace (I2 — ADR-063)
+
+I2 extends the implemented vault with a vault-local durable event journal, source-to-page revision provenance, explicit OKF adapters and recoverable guarded write application. Canonical pages and raw snapshots remain portable files; workflow scratch is disposable. The model-free package plans and validates writes, the authoring skill supplies proposals, Spur orchestrates review/resume, and a native Board module consumes constrained read/action adapters. No mutating MCP tool is added (ADR-062).
+
+The [workspace design](design/kk-wiki-workspace.md) owns journal/recovery mechanisms, concurrency, trust and freshness, compatibility mappings and the UI/API boundary. These additions are planned, not shipped. The dated audit records known gaps between I1 intended invariants above and current behavior.
 
 ## System shape
 
@@ -460,7 +466,7 @@ Full spec: `docs/design/storm-evidence-cache.md`.
 | -------- | -------------- | ---------------- | --------------- |
 | `apps/cli` | `@gobing-ai/knowledge-kit` | Commander surface (`executor`, `plugin`; hidden aliases `invoke`/`fanin`/`fanout`/`plugins *`), arg coercion, wiring | `@gobing-ai/kk-core`, `@gobing-ai/ts-utils`, `@gobing-ai/ts-infra`, `commander` |
 | `packages/kk-core` | `@gobing-ai/kk-core` | Doc/Content/Result + fan-out aggregate schemas (`TargetOutcomeSchema` / `AggregateResultSchema`, 0157 R11), `PluginKind` / `kindContract`, filesystem plugin discovery | `zod` + `node:fs` / `node:path` (discovery only) |
-| `packages/kk-wiki` | `@gobing-ai/kk-wiki` | Accepted design (ADR-048, feature I1 — not yet built): vault page model, wikilink graph, link/lint, merge with redirect, index/MAP compile, gc, `user_edited` guard, raw snapshot writer, Quartz publish projection | `@gobing-ai/kk-core`, `zod`, `node:fs` / `node:path` |
+| `packages/kk-wiki` | `@gobing-ai/kk-wiki` | Implemented I1 (ADR-048): vault page model, wikilink graph, link/lint, merge with redirect, index/MAP compile, gc, `user_edited` guard, raw snapshot writer, Quartz publish projection | `@gobing-ai/kk-core`, `zod`, `node:fs` / `node:path` |
 | `packages/publish-harness` | `@gobing-ai/publish-harness` | Publish transport abstraction; `FakeFileCliTransport` / `FakeBrowserTransport`; browser session helpers (`resolveBrowserProfileDir`, `trySelectors`; browser launch moved upstream to `@gobing-ai/ts-browser-automation`, task 0177); shared `./browser` command library — channel profile-dir precedence, `login\|check` profile CLI, poll/editor-input/observed-outcome helpers (E91, ADR-027) | `@gobing-ai/kk-core`, `@gobing-ai/ts-browser-automation`, `@gobing-ai/ts-utils` |
 | `plugins/ingestions/aihot-ingest` | `@gobing-ai/aihot-ingest` | Aihot selected snapshot/changes → attributed `Doc[]`; atomic cursor state (F6) | `@gobing-ai/kk-core`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `zod` |
 | `plugins/ingestions/karakeep-local` | `@gobing-ai/karakeep-local` | Ingestion plugin: rclone-synced folder → `Doc[]` | `@gobing-ai/kk-core`, `@gobing-ai/ts-utils`, `@gobing-ai/ts-infra` |

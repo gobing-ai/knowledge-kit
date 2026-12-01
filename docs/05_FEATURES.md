@@ -3,9 +3,9 @@ name: Features
 doc: 05_FEATURES
 owns: STATUS — feature decomposition + state
 authority: derived
-version: 2.35.0
+version: 2.36.0
 created_at: 2026-07-22
-updated_at: 2026-11-26
+updated_at: 2026-11-30
 derived_from: [01_PRD, 02_ROADMAP]
 edit_rules: 99 §6.6
 sync: [T4]
@@ -120,8 +120,12 @@ sync: [T4]
 | G85 | Daily AI Voice digest push: `kk news digest --push` webhook, per-trigger receipts, launch wiring | ✅ done | P2 | task `0446` **done** (`notify.digest {enabled|url_env|body|min_status}`, `--push`/`--trigger`/`--dry-run`; one generic HTTPS webhook, host-only logging, per-trigger `notify-receipt.<trigger>.json` with sha256 dedupe and `update: true`; the launch supervisor pushes best-effort after its terminal receipt for every generate and every publish window, never changing the launch outcome). ADR-035 amendment 2026-11-25; [design](design/daily-voice-ops-console.md) |
 | G9 | kk-smart-seo: evidence-grounded SEO and GEO audits | ⏳ planned | P2 | tasks `0281`–`0286` implemented: bounded public-site audit stages, typed decision provenance (22 catalog decisions in four catalogs), JSON/Markdown report and validated narrative, one `kk:smart-seo` skill with its references, and the separately-packed installed acceptance (`apps/cli/tests/smart-seo-installed.test.ts`: real fixture workflow offline, `decision status/show` under an offline maker, documented `decisions.paths` append that preserves existing paths and makers); surface and evidence limits in `docs/04_DESIGN.md`; status unchanged pending feature-level verification, and an operator-run live-site audit remains; [design](design/kk-smart-seo.md), ADR-039 |
 | **H** | Real STORM + wt generator harvest | ❌ cancelled | — | split into **D4** plus former D5, now **F2** |
-| **I** | LLM wiki (umbrella) | ⏳ planned | 3 | Committed 2026-11-10 by the operator specs; implementation lives in child **I1**; the treasury Quartz repository is a follow-on run |
-| **I1** | kk wiki vault CLI | ⏳ planned | 1 | `kk wiki` verb family over `@gobing-ai/kk-wiki` (ADR-048): raw snapshots, wikilink graph, link/lint, merge with redirect, index/MAP compile, gc, `user_edited` guard, Quartz publish projection; model-bearing summarize/synthesize/query authoring in a `kk` skill; 24 AC scenarios; [design](design/kk-wiki.md) |
+| **I** | LLM wiki (umbrella) | 🔧 active | 3 | Implemented I1 plus planned I2 workspace; treasury Quartz deployment remains a separate run |
+| **I1** | kk wiki vault CLI | ✅ done | 1 | Twelve implemented `kk wiki` verbs over `@gobing-ai/kk-wiki` (ADR-048); [design](design/kk-wiki.md). I2 tracks observed integrity gaps and additive workspace capabilities. |
+| **I2** | Wiki evidence-preserving workspace and OKF interoperability | ⏳ planned | 3 | Durable input history, reviewed recoverable digestion, OKF adapters, bilingual retrieval and Board reader/inbox; [design](design/kk-wiki-workspace.md) |
+| **I3** | Wiki graph exploration and measured advanced retrieval | 💤 backlog | 3 | Follow-up: graph canvas and measured advanced retrieval |
+| **I4** | Wiki file and multimodal inbox intake | 💤 backlog | 3 | Follow-up: file uploads and OCR/audio intake |
+| **I5** | Wiki attested computation execution | 💤 backlog | 3 | Follow-up: safe deterministic computation/attestation |
 | **J** | Reposition knowledge-kit as an ingest-create-publish platform (wayfinder map) | ✅ done | 2 | ADR-007, PRD v3, contract designs (0032–0034), tree realignment (0035), doc sync (0036) — feature verified done |
 | **K** | kk image pipeline — TypeScript image-gen + agent surface | ✅ done | 3 | Completed wayfinder map: provider matrix, format × style presets, image skills and slash command; see the [feature record](features/K_kk-image-pipeline-migrate-wt-image-skills-to-a-typescript-generator-plugin-wayfinder-map.md) |
 | K1 | image-gen preset sample gallery README | ✅ done | 3 | Task `0340` done; repeatable real-provider preset gallery and README generator; see the [feature record](features/K1_image-gen-preset-sample-gallery-readme.md) |

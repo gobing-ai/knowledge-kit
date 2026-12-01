@@ -3,7 +3,7 @@ name: Architecture Decision Record
 doc: 00_ADR
 owns: WHY — which cross-cutting decision was made, and the one-line reason
 authority: authoritative
-version: 1.50.0
+version: 1.51.0
 created_at: 2026-05-28
 updated_at: 2026-11-30
 edit_rules: 99 §6.1
@@ -2257,3 +2257,15 @@ in-process coverage, so every small task paid the full e2e cost; the split cut t
 **Why.** Spur's MCP surface has no per-tool confirmation hook, so a write tool would let any connected client mutate the store or vault, or publish externally, with no operator authorization.
 
 **Detail:** 03 "Repository workflow discovery"; 04 "MCP tool registration surface"; feature B8, task 0428.
+
+## ADR-063: Wiki provenance and recovery stay with the portable vault
+
+**Status:** Accepted (design — I2 not implemented) · **Date:** 2026-11-30
+
+**Decision.** Extend ADR-048 with a vault-local durable input/attempt journal and guarded recoverable writes, explicit additive OKF interoperability, and a native Board reader/inbox. The library remains deterministic; the authoring skill proposes content and Spur owns digestion orchestration. The existing twelve verbs and legacy vaults remain supported; imported code and computation metadata remain inert.
+
+**Why.** Traceability and recoverability must survive workflow scratch deletion and vault movement without coupling canonical knowledge to a global store or new graph service.
+
+**Rejected.** A second kk-store source catalog duplicates ownership; a graph-memory stack adds infrastructure before measured need.
+
+**Detail:** [Wiki workspace](design/kk-wiki-workspace.md); feature I2.
