@@ -58,7 +58,7 @@ export interface InputAttemptRecord {
 /** Reduced durable history for one `inputId`. */
 export interface InputRecord {
     inputId: string;
-    originType: 'url' | 'text';
+    originType: 'url' | 'text' | 'file';
     originSummary: string;
     status: InputStatus;
     captureIds: string[];
@@ -88,13 +88,20 @@ export interface ReadJournalResult {
 }
 
 /** Canonicalize origin and derive a stable `inputId` (preserving meaningful URL query params). */
-export function deriveInputId(type: 'url' | 'text', source: string): { inputId: string; originSummary: string } {
+export function deriveInputId(
+    type: 'url' | 'text' | 'file',
+    source: string,
+): { inputId: string; originSummary: string } {
     if (type === 'url') {
         const parsed = new URL(source.trim());
         parsed.hash = '';
         // URL constructor lowercases scheme and host while preserving path and query parameters.
         const canonical = parsed.toString();
         return { inputId: `in_${sha256Hex(`url:${canonical}`).slice(0, 16)}`, originSummary: canonical };
+    }
+    if (type === 'file') {
+        const digest = sha256Hex(`file:${source.trim()}`).slice(0, 16);
+        return { inputId: `in_${digest}`, originSummary: `file:${source.trim().slice(0, 12)}` };
     }
     const normalized = source.replace(/\r\n/g, '\n');
     const digest = sha256Hex(`text:${normalized}`).slice(0, 16);
@@ -238,7 +245,8 @@ export function reduceWikiInputs(events: WikiEvent[]): Map<string, InputRecord> 
         if (record === undefined) {
             record = {
                 inputId: event.inputId,
-                originType: event.data.originType === 'url' ? 'url' : 'text',
+                originType:
+                    event.data.originType === 'url' ? 'url' : event.data.originType === 'file' ? 'file' : 'text',
                 originSummary: typeof event.data.originSummary === 'string' ? event.data.originSummary : event.inputId,
                 status: 'received',
                 captureIds: [],

@@ -8,6 +8,21 @@ export {
     type RetrievalEvalQuery,
     type RetrievalEvalReport,
 } from './eval';
+export {
+    captureWikiFile,
+    detectMediaKind,
+    type FileCaptureManifest,
+    type FileNormalization,
+    type FileNormalizationSegment,
+    locatorString,
+    type SourceLocator,
+    validateFileNormalization,
+    WIKI_FILE_MAX_BYTES,
+    WIKI_TEXT_MAX_BYTES,
+    type WikiMediaFormat,
+    type WikiMediaKind,
+    writeFileNormalization,
+} from './file-capture';
 export type { FindingCode, FindingRecord } from './findings';
 export { applyGc, type GcPlan, planGc } from './gc';
 export {

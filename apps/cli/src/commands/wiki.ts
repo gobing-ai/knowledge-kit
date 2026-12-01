@@ -292,9 +292,11 @@ export function registerWikiCommand(parent: Command): void {
         .action(exportOkfAction);
 
     wiki.command('capture')
-        .description('Durably capture a URL or text input into .kk/wiki/inputs and append received to the journal')
-        .argument('<source>', 'URL, text, or - for stdin')
-        .requiredOption('--type <type>', 'Input type: url | text')
+        .description(
+            'Durably capture a URL, text, or local file into .kk/wiki/inputs and append received to the journal',
+        )
+        .argument('<source>', 'URL, text, local file path, or - for stdin (text/url only)')
+        .requiredOption('--type <type>', 'Input type: url | text | file')
         .option('--json', 'Print one JSON document')
         .action(captureAction);
 

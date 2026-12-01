@@ -2459,6 +2459,15 @@ if (import.meta.main)
             }
             break;
         }
+        case 'wiki-normalize': {
+            const { runWikiNormalizeStage } = await import(join(SCRIPTS_DIR, 'wiki-normalize-stages.ts'));
+            try {
+                await runWikiNormalizeStage(rest);
+            } catch (err: unknown) {
+                fail(err instanceof Error ? err.message : String(err));
+            }
+            break;
+        }
         default:
             fail(
                 `unknown stage: ${stage ?? '(none)'} (expected prepare-itc|prepare-solo|prepare-storm|validate|wrap|duration|render-storm|itc-*|daily-*|seo-*|music-*|video-*)`,

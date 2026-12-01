@@ -1,4 +1,7 @@
-import { captureWikiInput, readWikiEvents, reduceWikiInputs } from '@gobing-ai/kk-wiki';
+import { constants as fsConstants } from 'node:fs';
+import { lstat, open } from 'node:fs/promises';
+import { basename, resolve } from 'node:path';
+import { captureWikiFile, captureWikiInput, readWikiEvents, reduceWikiInputs } from '@gobing-ai/kk-wiki';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { consoleOutput, toJson } from '../output';
 import { resolveVaultConfig, WikiConfigError } from './config';
@@ -36,17 +39,60 @@ async function readSourceText(options: WikiCaptureOptions): Promise<string> {
     return Buffer.concat(chunks).toString('utf8');
 }
 
-/** `kk wiki capture <source|-> --type <url|text> [--json]`. */
+async function captureLocalFile(vaultRoot: string, filePath: string, cwd: string): Promise<unknown> {
+    const absPath = resolve(cwd, filePath);
+    const pre = await lstat(absPath);
+    if (pre.isSymbolicLink() || !pre.isFile()) {
+        throw new Error(`wiki.capture.invalid_file: '${filePath}' must be a regular non-symlink file`);
+    }
+    const handle = await open(absPath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+    try {
+        async function* readChunks(): AsyncIterable<Uint8Array> {
+            const buf = Buffer.allocUnsafe(64 * 1024);
+            while (true) {
+                const { bytesRead } = await handle.read(buf, 0, buf.length, null);
+                if (bytesRead === 0) break;
+                yield buf.subarray(0, bytesRead);
+            }
+            const post = await handle.stat();
+            if (post.size !== pre.size || Math.trunc(post.mtimeMs) !== Math.trunc(pre.mtimeMs)) {
+                throw new Error(`wiki.capture.mutated: '${filePath}' changed during read`);
+            }
+        }
+        return await captureWikiFile({
+            vaultRoot,
+            bytes: readChunks(),
+            displayName: basename(absPath),
+            declared: { byteLength: pre.size },
+            fileSystem: createNodeFileSystem(),
+        });
+    } finally {
+        await handle.close();
+    }
+}
+
+/** `kk wiki capture <source|-> --type <url|text|file> [--json]`. */
 export async function runCapture(options: WikiCaptureOptions): Promise<WikiInputOutcome> {
-    if (options.type !== 'url' && options.type !== 'text') {
+    if (options.type !== 'url' && options.type !== 'text' && options.type !== 'file') {
         return {
             ok: false,
             code: 2,
-            payload: { error: `unsupported capture type '${options.type}'; use url or text` },
+            payload: { error: `unsupported capture type '${options.type}'; use url, text, or file` },
+        };
+    }
+    if (options.type === 'file' && options.source === '-') {
+        return {
+            ok: false,
+            code: 2,
+            payload: { error: 'binary stdin (-) is not supported for --type file; pass a local file path' },
         };
     }
     try {
         const config = await resolveVaultConfig({ cwd: options.cwd, env: options.env });
+        if (options.type === 'file') {
+            const result = await captureLocalFile(config.root, options.source, options.cwd ?? process.cwd());
+            return { ok: true, code: 0, payload: { ok: true, ...(result as Record<string, unknown>) } };
+        }
         const source = await readSourceText(options);
         const result = await captureWikiInput({
             vaultRoot: config.root,

@@ -1,0 +1,22 @@
+{
+  "task": "0482",
+  "replay": "bun test packages/kk-wiki/tests/file-capture.test.ts apps/cli/tests/wiki-capture-file.test.ts",
+  "supportedFormats": ["txt", "md", "pdf", "png", "jpeg", "wav", "mp3"],
+  "maxBytes": 26214400,
+  "rejectionCodes": [
+    "wiki.capture.oversize",
+    "wiki.capture.empty",
+    "wiki.capture.size_mismatch",
+    "wiki.capture.hash_mismatch",
+    "wiki.capture.unsupported",
+    "wiki.capture.invalid_utf8",
+    "wiki.capture.kind_mismatch",
+    "wiki.capture.invalid_name",
+    "wiki.capture.invalid_file",
+    "wiki.capture.mutated",
+    "capability.unavailable"
+  ],
+  "custodyLayout": ".kk/wiki/inputs/<inputId>/<captureId>/{original.bin,manifest.json}",
+  "normalizationLayout": "raw/file/<normalizationId>.{md,json}",
+  "workflowNodePendingApproval": "plugins/kk/workflows/kk-wiki-digest.yaml#normalize_input"
+}

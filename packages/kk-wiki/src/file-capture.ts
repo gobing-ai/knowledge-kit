@@ -1,0 +1,468 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, open, rename, rm } from 'node:fs/promises';
+import { extname, join } from 'node:path';
+import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
+import { appendWikiEvent, type CaptureInputResult, readWikiEvents, reduceWikiInputs } from './journal';
+import { applyManagedWrites, vaultMetaDir } from './recovery';
+
+export type WikiMediaKind = 'text' | 'pdf' | 'image' | 'audio';
+export type WikiMediaFormat = 'txt' | 'md' | 'pdf' | 'png' | 'jpeg' | 'wav' | 'mp3';
+
+export const WIKI_FILE_MAX_BYTES = 25 * 1024 * 1024;
+export const WIKI_TEXT_MAX_BYTES = 2 * 1024 * 1024;
+
+export interface FileCaptureManifest {
+    version: 1;
+    inputId: string;
+    captureId: string;
+    mediaKind: WikiMediaKind;
+    format: WikiMediaFormat;
+    displayName: string;
+    byteLength: number;
+    sha256: string;
+    capturedAt: string;
+}
+
+export type SourceLocator =
+    | { type: 'line'; startLine: number; endLine: number }
+    | { type: 'page'; page: number }
+    | {
+          type: 'box';
+          page: number;
+          x: number;
+          y: number;
+          width: number;
+          height: number;
+          imageWidth: number;
+          imageHeight: number;
+      }
+    | { type: 'time'; startSec: number; endSec: number };
+
+export interface FileNormalizationSegment {
+    text: string;
+    locator: SourceLocator;
+    confidence?: number;
+}
+
+export interface FileNormalization {
+    version: 1;
+    inputId: string;
+    captureId: string;
+    originalSha256: string;
+    mediaKind: WikiMediaKind;
+    normalizer: { name: string; version: string; parametersHash: string };
+    text: string;
+    segments: FileNormalizationSegment[];
+    warnings: string[];
+}
+
+function isPng(head: Uint8Array): boolean {
+    return (
+        head.length >= 8 &&
+        head[0] === 0x89 &&
+        head[1] === 0x50 &&
+        head[2] === 0x4e &&
+        head[3] === 0x47 &&
+        head[4] === 0x0d &&
+        head[5] === 0x0a &&
+        head[6] === 0x1a &&
+        head[7] === 0x0a
+    );
+}
+
+function isJpeg(head: Uint8Array): boolean {
+    return head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
+}
+
+function isPdf(head: Uint8Array): boolean {
+    return (
+        head.length >= 5 &&
+        head[0] === 0x25 &&
+        head[1] === 0x50 &&
+        head[2] === 0x44 &&
+        head[3] === 0x46 &&
+        head[4] === 0x2d
+    );
+}
+
+function isWav(head: Uint8Array): boolean {
+    return (
+        head.length >= 12 &&
+        head[0] === 0x52 &&
+        head[1] === 0x49 &&
+        head[2] === 0x46 &&
+        head[3] === 0x46 &&
+        head[8] === 0x57 &&
+        head[9] === 0x41 &&
+        head[10] === 0x56 &&
+        head[11] === 0x45
+    );
+}
+
+function isMp3(head: Uint8Array): boolean {
+    if (head.length >= 3 && head[0] === 0x49 && head[1] === 0x44 && head[2] === 0x33) return true;
+    return head.length >= 2 && head[0] === 0xff && ((head[1] ?? 0) & 0xe0) === 0xe0;
+}
+
+function isStrictUtf8(bytes: Uint8Array): boolean {
+    try {
+        new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Independently detect media kind and format from magic bytes + file extension.
+ * Returns `undefined` when signature, extension, or UTF-8 validity do not match.
+ */
+export function detectMediaKind(
+    head: Uint8Array,
+    name: string,
+): { kind: WikiMediaKind; format: WikiMediaFormat } | undefined {
+    const ext = extname(name).toLowerCase();
+    if (ext === '.pdf') return isPdf(head) ? { kind: 'pdf', format: 'pdf' } : undefined;
+    if (ext === '.png') return isPng(head) ? { kind: 'image', format: 'png' } : undefined;
+    if (ext === '.jpg' || ext === '.jpeg') return isJpeg(head) ? { kind: 'image', format: 'jpeg' } : undefined;
+    if (ext === '.wav') return isWav(head) ? { kind: 'audio', format: 'wav' } : undefined;
+    if (ext === '.mp3') return isMp3(head) ? { kind: 'audio', format: 'mp3' } : undefined;
+    if (ext === '.md' || ext === '.markdown') {
+        return isStrictUtf8(head) ? { kind: 'text', format: 'md' } : undefined;
+    }
+    if (ext === '.txt') {
+        return isStrictUtf8(head) ? { kind: 'text', format: 'txt' } : undefined;
+    }
+    return undefined;
+}
+
+function sanitizeDisplayName(raw: string): string {
+    if (raw.includes('/') || raw.includes('\\') || raw.includes('\0')) {
+        throw new Error('wiki.capture.invalid_name: displayName cannot contain path separators or NUL');
+    }
+    for (let i = 0; i < raw.length; i += 1) {
+        const code = raw.charCodeAt(i);
+        if (code < 0x20 || code === 0x7f) {
+            throw new Error('wiki.capture.invalid_name: displayName cannot contain control characters');
+        }
+    }
+    const trimmed = raw.trim();
+    if (trimmed === '' || Buffer.byteLength(trimmed, 'utf8') > 255) {
+        throw new Error('wiki.capture.invalid_name: displayName must be 1..255 UTF-8 bytes');
+    }
+    return trimmed;
+}
+
+async function fsyncDir(dirPath: string): Promise<void> {
+    try {
+        const handle = await open(dirPath, 'r');
+        try {
+            await handle.sync();
+        } finally {
+            await handle.close();
+        }
+    } catch {
+        // Directory fsync is best-effort on platforms/filesystems that forbid O_RDONLY dir sync.
+    }
+}
+
+/**
+ * Durably persist an immutable `original.bin` + `manifest.json` (both fsynced) before appending `received`.
+ */
+export async function captureWikiFile(options: {
+    vaultRoot: string;
+    bytes: AsyncIterable<Uint8Array>;
+    displayName: string;
+    declared?: { kind?: WikiMediaKind; byteLength?: number; sha256?: string };
+    fileSystem?: FileSystem;
+}): Promise<CaptureInputResult & { manifest: FileCaptureManifest }> {
+    const displayName = sanitizeDisplayName(options.displayName);
+    const fs = options.fileSystem ?? createNodeFileSystem();
+    const captureId = `cap_${randomUUID().slice(0, 12)}`;
+    const attemptId = `att_${randomUUID().slice(0, 12)}`;
+    const inputsRoot = join(vaultMetaDir(options.vaultRoot), 'inputs');
+    await mkdir(inputsRoot, { recursive: true });
+
+    const stagingDir = join(inputsRoot, `.staging-${captureId}`);
+    await mkdir(stagingDir, { recursive: true });
+    const stagingBinPath = join(stagingDir, 'original.bin');
+    const stagingManifestPath = join(stagingDir, 'manifest.json');
+
+    let byteLength = 0;
+    const hash = createHash('sha256');
+    const headChunks: Uint8Array[] = [];
+    let headLen = 0;
+    const textChunks: Uint8Array[] = [];
+
+    try {
+        const binHandle = await open(stagingBinPath, 'wx');
+        try {
+            for await (const chunk of options.bytes) {
+                if (chunk.byteLength === 0) continue;
+                byteLength += chunk.byteLength;
+                if (byteLength > WIKI_FILE_MAX_BYTES) {
+                    throw new Error(`wiki.capture.oversize: file exceeds ${WIKI_FILE_MAX_BYTES} bytes`);
+                }
+                hash.update(chunk);
+                if (headLen < 64) {
+                    const take = chunk.subarray(0, Math.min(chunk.byteLength, 64 - headLen));
+                    headChunks.push(take);
+                    headLen += take.byteLength;
+                }
+                const ext = extname(displayName).toLowerCase();
+                if (ext === '.txt' || ext === '.md' || ext === '.markdown') {
+                    textChunks.push(Buffer.from(chunk));
+                }
+                await binHandle.write(chunk);
+            }
+            await binHandle.sync();
+        } finally {
+            await binHandle.close();
+        }
+
+        if (byteLength === 0) {
+            throw new Error('wiki.capture.empty: cannot capture an empty file');
+        }
+        if (options.declared?.byteLength !== undefined && options.declared.byteLength !== byteLength) {
+            throw new Error(
+                `wiki.capture.size_mismatch: declared ${options.declared.byteLength} bytes, read ${byteLength} bytes`,
+            );
+        }
+
+        const sha256 = hash.digest('hex');
+        if (options.declared?.sha256 !== undefined && options.declared.sha256.toLowerCase() !== sha256) {
+            throw new Error('wiki.capture.hash_mismatch: declared sha256 does not match read bytes');
+        }
+
+        const head = Buffer.concat(headChunks);
+        const detected = detectMediaKind(head, displayName);
+        if (detected === undefined) {
+            throw new Error(`wiki.capture.unsupported: signature or format invalid for '${displayName}'`);
+        }
+        if (detected.kind === 'text' && !isStrictUtf8(Buffer.concat(textChunks))) {
+            throw new Error('wiki.capture.invalid_utf8: text file is not valid UTF-8');
+        }
+        if (options.declared?.kind !== undefined && options.declared.kind !== detected.kind) {
+            throw new Error(
+                `wiki.capture.kind_mismatch: declared '${options.declared.kind}' but detected '${detected.kind}'`,
+            );
+        }
+
+        const inputId = `in_${createHash('sha256').update(`file:${sha256}`).digest('hex').slice(0, 16)}`;
+        const manifest: FileCaptureManifest = {
+            version: 1,
+            inputId,
+            captureId,
+            mediaKind: detected.kind,
+            format: detected.format,
+            displayName,
+            byteLength,
+            sha256,
+            capturedAt: new Date().toISOString(),
+        };
+
+        const manHandle = await open(stagingManifestPath, 'wx');
+        try {
+            await manHandle.write(`${JSON.stringify(manifest, null, 2)}\n`);
+            await manHandle.sync();
+        } finally {
+            await manHandle.close();
+        }
+        await fsyncDir(stagingDir);
+
+        const existing = reduceWikiInputs((await readWikiEvents(options.vaultRoot, fs)).events);
+        const duplicateOrigin = existing.has(inputId);
+
+        const inputDir = join(inputsRoot, inputId);
+        await mkdir(inputDir, { recursive: true });
+        const finalCapDir = join(inputDir, captureId);
+        await rename(stagingDir, finalCapDir);
+        await fsyncDir(inputDir);
+
+        const payloadPath = join(finalCapDir, 'original.bin');
+        await appendWikiEvent({
+            vaultRoot: options.vaultRoot,
+            owner: 'kk:capture',
+            fileSystem: fs,
+            event: {
+                inputId,
+                attemptId,
+                kind: 'received',
+                data: {
+                    captureId,
+                    originType: 'file',
+                    originSummary: `file:${sha256.slice(0, 12)} ${displayName} (${byteLength} B)`,
+                    payloadDigest: sha256,
+                    mediaKind: detected.kind,
+                },
+            },
+        });
+
+        return { inputId, captureId, attemptId, status: 'received', payloadPath, duplicateOrigin, manifest };
+    } catch (error) {
+        await rm(stagingDir, { recursive: true, force: true });
+        throw error;
+    }
+}
+
+export function locatorString(l: SourceLocator): string {
+    switch (l.type) {
+        case 'line':
+            return `line=${l.startLine}-${l.endLine}`;
+        case 'page':
+            return `page=${l.page}`;
+        case 'box':
+            return `box=${l.page}:${l.x},${l.y},${l.width},${l.height}@${l.imageWidth}x${l.imageHeight}`;
+        case 'time':
+            return `time=${l.startSec.toFixed(3)}-${l.endSec.toFixed(3)}`;
+    }
+}
+
+function isFiniteInt(v: unknown): v is number {
+    return typeof v === 'number' && Number.isFinite(v) && Number.isInteger(v);
+}
+
+function isFiniteNum(v: unknown): v is number {
+    return typeof v === 'number' && Number.isFinite(v);
+}
+
+/**
+ * Validate a `FileNormalization` payload against its `FileCaptureManifest` and media bounds.
+ */
+export function validateFileNormalization(
+    raw: unknown,
+    manifest: FileCaptureManifest,
+    bounds?: { pages?: number; durationSec?: number },
+): { ok: true; value: FileNormalization } | { ok: false; error: string } {
+    if (typeof raw !== 'object' || raw === null) return { ok: false, error: 'normalization must be an object' };
+    const n = raw as Partial<FileNormalization>;
+    if (n.version !== 1) return { ok: false, error: 'unsupported normalization version' };
+    if (n.inputId !== manifest.inputId || n.captureId !== manifest.captureId) {
+        return { ok: false, error: 'inputId/captureId mismatch with manifest' };
+    }
+    if (n.originalSha256 !== manifest.sha256) {
+        return { ok: false, error: 'originalSha256 does not match manifest.sha256' };
+    }
+    if (n.mediaKind !== manifest.mediaKind) {
+        return { ok: false, error: 'mediaKind mismatch with manifest' };
+    }
+    if (typeof n.text !== 'string' || n.text.trim() === '') {
+        return { ok: false, error: 'normalized text must be non-empty' };
+    }
+    if (Buffer.byteLength(n.text, 'utf8') > WIKI_TEXT_MAX_BYTES) {
+        return { ok: false, error: `normalized text exceeds ${WIKI_TEXT_MAX_BYTES} bytes` };
+    }
+    if (!Array.isArray(n.segments) || n.segments.length === 0) {
+        return { ok: false, error: 'segments must be a non-empty array' };
+    }
+
+    let lastTimeStart = -1;
+    for (const seg of n.segments) {
+        if (typeof seg?.text !== 'string' || seg.locator === undefined) {
+            return { ok: false, error: 'segment missing text or locator' };
+        }
+        const loc = seg.locator;
+        if (loc.type === 'line') {
+            if (
+                !isFiniteInt(loc.startLine) ||
+                !isFiniteInt(loc.endLine) ||
+                loc.startLine < 1 ||
+                loc.endLine < loc.startLine
+            ) {
+                return { ok: false, error: 'invalid line locator bounds' };
+            }
+        } else if (loc.type === 'page') {
+            if (!isFiniteInt(loc.page) || loc.page < 1 || (bounds?.pages !== undefined && loc.page > bounds.pages)) {
+                return { ok: false, error: 'invalid page locator bounds' };
+            }
+        } else if (loc.type === 'box') {
+            if (
+                !isFiniteInt(loc.page) ||
+                loc.page < 1 ||
+                (bounds?.pages !== undefined && loc.page > bounds.pages) ||
+                !isFiniteNum(loc.x) ||
+                !isFiniteNum(loc.y) ||
+                !isFiniteNum(loc.width) ||
+                !isFiniteNum(loc.height) ||
+                !isFiniteNum(loc.imageWidth) ||
+                !isFiniteNum(loc.imageHeight) ||
+                loc.imageWidth <= 0 ||
+                loc.imageHeight <= 0 ||
+                loc.x < 0 ||
+                loc.y < 0 ||
+                loc.width <= 0 ||
+                loc.height <= 0 ||
+                loc.x + loc.width > loc.imageWidth ||
+                loc.y + loc.height > loc.imageHeight
+            ) {
+                return { ok: false, error: 'invalid box locator bounds' };
+            }
+        } else if (loc.type === 'time') {
+            if (
+                !isFiniteNum(loc.startSec) ||
+                !isFiniteNum(loc.endSec) ||
+                loc.startSec < 0 ||
+                loc.endSec < loc.startSec ||
+                (bounds?.durationSec !== undefined && loc.endSec > bounds.durationSec) ||
+                loc.startSec < lastTimeStart
+            ) {
+                return { ok: false, error: 'invalid time locator bounds' };
+            }
+            lastTimeStart = loc.startSec;
+        } else {
+            return { ok: false, error: 'unknown locator type' };
+        }
+    }
+
+    return { ok: true, value: n as FileNormalization };
+}
+
+/**
+ * Write immutable normalization evidence (`raw/file/<normalizationId>.{md,json}`) via guarded recovery.
+ */
+export async function writeFileNormalization(
+    vaultRoot: string,
+    n: FileNormalization,
+    fs: FileSystem = createNodeFileSystem(),
+): Promise<{ normalizationId: string; mdPath: string; jsonPath: string }> {
+    const jsonBytes = `${JSON.stringify(n, null, 2)}\n`;
+    const hashInput = `${n.originalSha256}${n.normalizer.name}${n.normalizer.version}${n.normalizer.parametersHash}${jsonBytes}`;
+    const normalizationId = `nrm_${createHash('sha256').update(hashInput).digest('hex').slice(0, 16)}`;
+
+    const mdRel = join('raw', 'file', `${normalizationId}.md`);
+    const jsonRel = join('raw', 'file', `${normalizationId}.json`);
+    const mdPath = join(vaultRoot, mdRel);
+    const jsonPath = join(vaultRoot, jsonRel);
+
+    if ((await fs.exists(mdPath)) && (await fs.exists(jsonPath))) {
+        return { normalizationId, mdPath, jsonPath };
+    }
+
+    const segmentLines = n.segments.map((s) => `<!-- ${locatorString(s.locator)} -->\n${s.text}`).join('\n\n');
+    const mdContent = [
+        '---',
+        `source: inputs/${n.inputId}/${n.captureId}`,
+        `original_sha256: ${n.originalSha256}`,
+        `normalization_id: ${normalizationId}`,
+        `media_kind: ${n.mediaKind}`,
+        '---',
+        '',
+        segmentLines,
+        '',
+    ].join('\n');
+
+    await applyManagedWrites({
+        vaultRoot,
+        contentDir: vaultRoot,
+        kind: 'wiki-normalize',
+        owner: 'kk:wiki-normalize',
+        operationId: `norm_${normalizationId}`,
+        fileSystem: fs,
+        writes: [
+            { path: mdRel, preimageSha256: null, content: mdContent },
+            { path: jsonRel, preimageSha256: null, content: jsonBytes },
+        ],
+    });
+
+    return { normalizationId, mdPath, jsonPath };
+}
