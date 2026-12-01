@@ -1,5 +1,5 @@
 import type { VaultIndex } from './graph';
-import { renderPage } from './page';
+import { renderPage, resolveSlug } from './page';
 import { applyWriteToPage } from './write';
 
 /**
@@ -65,11 +65,7 @@ export function mergePages(index: VaultIndex, from: string, to: string, options:
         const linked = page.body.replace(
             /\[\[([^\]|]+)(\|[^\]]+)?\]\]/g,
             (whole, rawTarget: string, surface?: string) => {
-                const slug = rawTarget
-                    .trim()
-                    .toLowerCase()
-                    .replace(/[^a-z0-9]+/g, '-')
-                    .replace(/^-+|-+$/g, '');
+                const slug = resolveSlug(rawTarget);
                 if (slug !== source.slug) return whole;
                 matched += 1;
                 return surface === undefined ? `[[${target.slug}]]` : `[[${target.slug}${surface}]]`;

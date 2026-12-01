@@ -1,5 +1,11 @@
-/** The closed set of vault defect classes (docs/design/kk-wiki.md §3, task 0356). */
-export type FindingCode = 'broken-link' | 'orphan' | 'missing-frontmatter' | 'invalid-frontmatter' | 'duplicate-slug';
+/** The closed set of vault defect classes (docs/design/kk-wiki.md §3, ADR-063). */
+export type FindingCode =
+    | 'broken-link'
+    | 'orphan'
+    | 'missing-frontmatter'
+    | 'invalid-frontmatter'
+    | 'duplicate-slug'
+    | 'redirect-cycle';
 
 /** One defect with the page that carries it. */
 export interface FindingRecord {

@@ -194,10 +194,11 @@ export function renderPage(page: VaultPage): string {
     return `${lines.join('\n')}\n${page.body.replace(/\s+$/, '')}\n`;
 }
 
-/** Slug rule (frozen in docs/design/kk-wiki.md §3): lowercase, non-alphanumerics collapsed to `-`. */
+/** Slug rule (ADR-048 / ADR-063): NFKC lowercase, preserving Unicode letters/digits and collapsing separators to `-`. */
 export function resolveSlug(title: string): string {
     return title
+        .normalize('NFKC')
         .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/[^\p{L}\p{N}]+/gu, '-')
         .replace(/^-+|-+$/g, '');
 }

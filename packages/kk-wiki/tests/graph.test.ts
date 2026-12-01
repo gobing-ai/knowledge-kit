@@ -80,4 +80,31 @@ describe('buildVaultIndex', () => {
         expect(index.bySlug.has('my-page')).toBe(true);
         expect(index.bySlug.has('file-name')).toBe(false);
     });
+
+    it('resolves Chinese identities, Markdown relative/root links, aliases, anchors, redirects and backlinks', async () => {
+        const dir = vault({
+            'concepts/zh-graph.md': page(
+                '知识图谱 检索',
+                'See [Vector](../entities/vec.md#hnsw) and [Root](/concepts/en-note.md) and [[Legacy Alias]] and [Ext](https://example.com)',
+            ),
+            'entities/vec.md': page('Vector Index', 'Links back to [[知识图谱 检索]] and `[[ignored-code]]`'),
+            'concepts/en-note.md': page('English Note', 'Points to [[old-stub]]', 'aliases:\n  - Legacy Alias\n'),
+            'concepts/old-stub.md': page('Old Stub', 'redirect', 'redirect_to: vector-index\n'),
+        });
+        const index = await buildVaultIndex(dir);
+        expect(index.bySlug.has('知识图谱-检索')).toBe(true);
+        expect(index.findings).toEqual([]);
+        expect(index.backlinks?.get('entities/vec.md')).toEqual(['concepts/en-note.md', 'concepts/zh-graph.md']);
+        expect(index.backlinks?.get('concepts/zh-graph.md')).toEqual(['entities/vec.md']);
+        expect(index.backlinks?.get('concepts/en-note.md')).toEqual(['concepts/zh-graph.md']);
+    });
+
+    it('detects redirect cycles without looping indefinitely', async () => {
+        const dir = vault({
+            'a.md': page('Alpha', 'loop', 'redirect_to: beta\n'),
+            'b.md': page('Beta', 'loop', 'redirect_to: alpha\n'),
+        });
+        const index = await buildVaultIndex(dir);
+        expect(index.findings.filter((f) => f.code === 'redirect-cycle')).toHaveLength(2);
+    });
 });

@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Resolve bilingual wiki identities and Markdown graph edges
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-01T05:24:16.607Z
-updated_at: "2026-12-01T05:40:15.216Z"
+updated_at: "2026-12-01T06:08:09.287Z"
 feature_id: I2
 priority: P1
 tags:
@@ -13,6 +13,8 @@ tags:
 estimate_hours: 6
 
 dependencies: ["0470", "0471"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0473. Resolve bilingual wiki identities and Markdown graph edges
@@ -30,15 +32,15 @@ Rubric: E6 D1 L2 C1 R1; one cohesive observable capability. Upstream ordering: P
 
 ### Requirements
 
-- [ ] R1. Chinese titles produce stable nonempty identities and collision diagnostics without renaming existing ASCII pages.
-- [ ] R2. Markdown/wikilink relative and bundle-root paths, anchors and redirects resolve consistently in link/lint/context/merge.
-- [ ] R3. Bound redirect traversal and preserve protected content while exposing backlinks from the same graph.
+- [x] R1. Chinese titles produce stable nonempty identities and collision diagnostics without renaming existing ASCII pages.
+- [x] R2. Markdown/wikilink relative and bundle-root paths, anchors and redirects resolve consistently in link/lint/context/merge.
+- [x] R3. Bound redirect traversal and preserve protected content while exposing backlinks from the same graph.
 
 Out of scope: new graph service, dependency/toolchain, production vault mutation, deployment and unrelated refactoring.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Bilingual page identity and Markdown edges resolve consistently
+- [x] AC1 — Bilingual page identity and Markdown edges resolve consistently
 
 ```gherkin
 Scenario: AC1 — Bilingual page identity and Markdown edges resolve consistently (req: R1; R2; R3)
@@ -107,15 +109,50 @@ Verification: use the task-owned E2E fixture and retain bilingual-graph.json wit
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**Change Map**
+
+- `packages/kk-wiki/src/page.ts:197-205` — upgraded `resolveSlug` to NFKC lowercase preserving Unicode letters/digits (`\p{L}\p{N}`) while keeping ASCII slug output byte-identical.
+- `packages/kk-wiki/src/findings.ts:1-8` — added `'redirect-cycle'` to `FindingCode`.
+- `packages/kk-wiki/src/graph.ts:1-340` — extended `extractLinks` to parse standard Markdown links (excluding images, external URLs, and code spans/fences) alongside wikilinks; unified `resolveLink` precedence (vault-relative/bundle-root path → `aliases[]` → slug) with bounded redirect traversal (`MAX_REDIRECT_HOPS = 8`) and cycle detection; populated `byPath`, `byAlias`, and `backlinks` from the single resolver.
+- `packages/kk-wiki/src/lint.ts:16` & `packages/kk-wiki/src/merge.ts:2,65` — wired `resolveLink(index, link, page.path)` and Unicode `resolveSlug` into lint and merge callers.
+- `packages/kk-wiki/tests/{graph,findings}.test.ts` — added bilingual identity, Markdown link, alias, anchor, redirect-cycle, and backlinks coverage.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/kk-wiki/src/page.ts:197-205`, `packages/kk-wiki/tests/graph.test.ts:84-99` (nonempty Chinese slugs, ASCII compatibility, duplicate-slug collision findings) |
+| R2 | MET | `packages/kk-wiki/src/graph.ts:84-215`, `packages/kk-wiki/src/lint.ts:16`, `packages/kk-wiki/src/merge.ts:65`, `packages/kk-wiki/tests/graph.test.ts:84-99` (relative & root Markdown links, wikilinks, aliases, anchors, redirects resolved consistently) |
+| R3 | MET | `packages/kk-wiki/src/graph.ts:186-205,280-325`, `packages/kk-wiki/src/findings.ts:2-8`, `packages/kk-wiki/tests/graph.test.ts:101-108` (bounded redirect traversal with `redirect-cycle` finding and `backlinks` map) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `packages/kk-wiki/tests/graph.test.ts:84-108`, `packages/kk-wiki/tests/findings.test.ts:10-20`, light gate PASS (`0473-check-receipt.json`) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+**Review summary (Task 0473 — Resolve bilingual wiki identities and Markdown graph edges)**
+
+- **Functional traceability:** All three requirements (`R1`–`R3`) and `AC1` are met with unit and graph E2E coverage (`packages/kk-wiki/tests/{graph,page,lint,merge,findings}.test.ts`).
+- **SECUA & architecture:** Unicode NFKC `resolveSlug` preserves ASCII slugs byte-for-byte while generating nonempty deterministic CJK slugs; `extractLinks` ignores external URLs, images, and code fences/inline spans; `resolveLink` unifies path, alias, anchor, slug, and bounded redirect traversal (`MAX_REDIRECT_HOPS = 8`); outgoing edges and `backlinks` are built from the single resolver.
+- **Findings:** None (0 P1, 0 P2, 0 P3, 0 P4).
+
+| Req | Status | Evidence |
+| --- | --- | --- |
+| R1 | MET | `packages/kk-wiki/src/page.ts:197-205`, `packages/kk-wiki/tests/graph.test.ts:84-99` (nonempty Chinese slugs, ASCII compatibility, duplicate-slug collision findings) |
+| R2 | MET | `packages/kk-wiki/src/graph.ts:84-215`, `packages/kk-wiki/src/lint.ts:16`, `packages/kk-wiki/src/merge.ts:65`, `packages/kk-wiki/tests/graph.test.ts:84-99` (relative & root Markdown links, wikilinks, aliases, anchors, redirects resolved consistently) |
+| R3 | MET | `packages/kk-wiki/src/graph.ts:186-205,280-325`, `packages/kk-wiki/src/findings.ts:2-8`, `packages/kk-wiki/tests/graph.test.ts:101-108` (bounded redirect traversal with `redirect-cycle` finding and `backlinks` map) |
+
+| AC | Status | Evidence Type | Evidence |
+| --- | --- | --- | --- |
+| AC1 | MET | test+command | `packages/kk-wiki/tests/graph.test.ts:84-108`, `packages/kk-wiki/tests/findings.test.ts:10-20`, light gate PASS (`0473-check-receipt.json`) |
+
+Verdict: PASS
 
 ### References
 
@@ -127,3 +164,8 @@ Verification: use the task-owned E2E fixture and retain bilingual-graph.json wit
 - Repeated artifact root: .spur/run/0473-… (driver evidence); product durability follows the vault-local design.
 
 ### History
+
+- 2026-12-01T06:07:17.237Z todo → wip (system)
+- 2026-12-01T06:08:07.936Z wip → testing (system)
+- 2026-12-01T06:08:09.280Z testing → done (system)
+
