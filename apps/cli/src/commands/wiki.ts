@@ -4,6 +4,7 @@ import { runIngest } from '../wiki/ingest';
 import { printLinkOutcome, runLink } from '../wiki/link';
 import { printLintOutcome, runLint } from '../wiki/lint';
 import { printMaintenanceOutcome, runCompile, runGc, runMerge, runRecover } from '../wiki/maintenance';
+import { printOkfOutcome, runExportOkf, runImportOkf } from '../wiki/okf';
 import { printRetrievalOutcome, runContext, runPublish, runQuery, runSync } from '../wiki/retrieval';
 import { printWriteOutcome, runSummarize, runSynthesize } from '../wiki/write-verbs';
 
@@ -133,6 +134,20 @@ async function recoverAction(operationId: string, options: { json?: boolean }): 
     if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.recover', 'kk.wiki.recover failed');
 }
 
+/** `kk wiki import-okf <bundle> [--apply]`. */
+async function importOkfAction(bundle: string, options: { apply?: boolean; json?: boolean }): Promise<void> {
+    const outcome = await runImportOkf({ bundle, apply: options.apply === true, json: options.json === true });
+    printOkfOutcome(outcome, options.json === true);
+    if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.import-okf', 'kk.wiki.import-okf failed');
+}
+
+/** `kk wiki export-okf --target <dir>`. */
+async function exportOkfAction(options: { target: string; json?: boolean }): Promise<void> {
+    const outcome = await runExportOkf({ target: options.target, json: options.json === true });
+    printOkfOutcome(outcome, options.json === true);
+    if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.export-okf', 'kk.wiki.export-okf failed');
+}
+
 /** Register the `wiki` noun. One subcommand module per verb (docs/design/kk-wiki.md §1). */
 export function registerWikiCommand(parent: Command): void {
     const wiki = parent.command('wiki').description('Deterministic Markdown vault mechanics (ADR-048)');
@@ -221,4 +236,17 @@ export function registerWikiCommand(parent: Command): void {
         .argument('<operationId>', 'Operation identifier under .kk/wiki/operations/<operationId>')
         .option('--json', 'Print one JSON document')
         .action(recoverAction);
+
+    wiki.command('import-okf')
+        .description('Validate and stage (or apply) an external OKF bundle with compatibility diagnostics')
+        .argument('<bundle>', 'Path to the external OKF directory')
+        .option('--apply', 'Apply staged changes through the guarded recovery seam')
+        .option('--json', 'Print one JSON document')
+        .action(importOkfAction);
+
+    wiki.command('export-okf')
+        .description('Non-destructively export the vault into an OKF-compatible Markdown directory')
+        .requiredOption('--target <dir>', 'Destination directory (must sit outside vault content/)')
+        .option('--json', 'Print one JSON document')
+        .action(exportOkfAction);
 }

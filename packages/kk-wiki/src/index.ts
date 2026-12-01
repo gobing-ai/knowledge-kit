@@ -24,6 +24,13 @@ export {
 } from './markitdown';
 export { type MergeResult, mergePages } from './merge';
 export {
+    exportOkfBundle,
+    importOkfBundle,
+    type OkfCompatibilityReport,
+    type OkfExportResult,
+    type SourceRef,
+} from './okf';
+export {
     classifyDocumentKind,
     type DocumentKind,
     extractExtensions,
