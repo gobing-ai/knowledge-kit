@@ -25,8 +25,12 @@ Reuse video-gen's existing caption worker through its argv interface and resolve
 not deep imports or duplicated model code. This is an explicit capability dependency; absent or
 incompatible worker/model means unavailable, never a silent fallback.
 
-I2 0475 durable capture, 0476 reviewed digestion, 0477 reader and 0478 inbox are upstream planned
-work. I4 does not reimplement them. Recheck actual completed interfaces before implementing.
+I2 0475 durable capture, 0476 reviewed digestion, 0477 reader and 0478 inbox are shipped; I4 does
+not reimplement them. Refine 2026-12-01 findings: kk-wiki-digest has no normalization node (task 1
+adds the single wiki-normalize stage + normalize_input node; tasks 2–3 add branches); the house
+FileSystem is string-only without fsync, so binary custody uses Bun/node fs directly and the journal
+append stays un-fsynced (inherited I2 limit); the wiki reader/actions are not mounted in
+apps/cli/src/board/reader.ts and onLaunchDigest is unwired, which blocks task 4's E2E.
 No I3 dependency exists. No installation, model provisioning or real conversion occurs in planning.
 
 ## 2. Initial formats and budgets
@@ -39,8 +43,8 @@ paths never contain that name. Do not treat MIME/extension as proof that content
 
 Hard product budgets: 25 MiB original bytes, 25 PDF pages, 20 megapixels for source images,
 300 seconds of audio, 2 MiB accepted normalized text, upload deadline 120s, normalization job
-deadline 900s. One in-flight upload and one normalization slot per vault; reuse the I2 lock
-mechanism under distinct scopes, not the canonical-write lock across network/model work.
+deadline 900s. One in-flight upload and one normalization slot per vault; the I2 vault lock has no
+scopes, so uploads/normalization stage outside it and only journal appends take it.
 Overflow, corrupt/encrypted media, empty text/silence or any page failure is explicit; never
 silently truncate content and claim complete normalization. These are engineering budgets,
 not measured performance promises or claims of an OS sandbox.
@@ -63,7 +67,7 @@ Shared planned helper captureFile receives bounded bytes/metadata, expected size
 provided, and the configured vault. Compute SHA-256 independently; retain original bytes under
 the I2 .kk/wiki/inputs/<inputId>/<captureId> convention using generated identifiers, original.bin
 and manifest.json inside the owned capture. Flush original + manifest, append received through
-I2 lock/journal + fsync, then acknowledge. A normalized snapshotId does not exist yet.
+the existing I2 vault lock/journal (no journal fsync), then acknowledge. A normalized snapshotId does not exist yet.
 inputId binds vault namespace and original-byte hash; duplicate bytes share identity and record
 distinct captures/attempts without replaying an accepted proposal. Different bytes never replace
 an original, and filename equality is not enough to infer source supersession.
@@ -83,8 +87,8 @@ stable locator strings for I2 SourceRef and claim footnotes. Confidence, when su
 is a backend diagnostic, not truth probability or human verification. No fabricated ASR confidence.
 
 Retain originals and normalized sidecars for received/failed/pending/proposed/referenced/recovery
-states. Extend the I2 GC/reference resolver for raw/file and binary evidence; corrupt/incomplete
-indexes block deletion. Preview/publish still projects content only: original binaries are never
+states. planGc scans only raw/<RAW_SOURCE_TYPES> and raw/tmp, so .kk/wiki/inputs and raw/file are
+never candidates; no GC change, a test pins this. Preview/publish still projects content only: original binaries are never
 automatically published or synced to new services. No automatic original retention pruning.
 
 ## 4. Page-aware document and image normalization
@@ -141,22 +145,23 @@ download/remote calls; reuse the existing worker rather than modifying unrelated
 ## 6. Guarded inbox transport and source review
 
 Extend the planned 0478 inbox and its existing configured-vault API:
-- GET /api/vaults/:vaultId/inbox/capabilities: per-kind available/reason and budgets. Availability
+- GET /api/wiki/vaults/:vaultId/inbox/capabilities (via `kk stage run wiki-normalize-probe`; apps/cli
+  cannot import stage scripts): per-kind available/reason and budgets. Availability
   means preflight satisfied, not certified recognition quality; refresh on attempt failure.
-- POST /api/vaults/:vaultId/inbox/files: raw application/octet-stream, never unbounded formData.
+- POST /api/wiki/vaults/:vaultId/inbox/files (matched before the generic 256 KiB body read): raw application/octet-stream, never unbounded formData.
   Metadata includes ASCII percent-encoded display filename, declared kind/size and SHA-256.
   Bound metadata lengths and decode strictly. Same-origin/host/action header checks and actions
   enabled guard precede stream handling.
-- Extend the existing action preview to issue a one-use token bound to vault, filename, kind,
-  byte count and hash. Consume it for that attempt; independently streamed size/hash must match.
-  Invalid/expired/replayed token or hash mismatch launches no normalizer. Cancel requires a new
-  preview/token; retry can deduplicate immutable bytes and cannot replay applied page material.
+- The wiki inbox has no preview/token (action-plane tokens are argv-bound executor launches).
+  Upload requires an exact, present Origin plus X-KK-Action: 1; declared name/kind/size/SHA-256
+  headers must match independently streamed bytes. Mismatch launches no normalizer; identical
+  bytes deduplicate by inputId and cannot replay applied page material.
 - After durable capture return 202 with existing input/capture/attempt IDs. Launch the same I2
   digest job asynchronously. If launch fails, preserve received input and an actionable failed
   attempt/retry action; no false completed state.
 
-Existing URL/text transport and FetchLike remain unchanged. Add one specialized upload method
-inside the shared Board API client, using native XMLHttpRequest for real byte progress/cancel
+Existing URL/text transport and FetchLike remain unchanged. Add one upload helper in the wiki
+module (apps/board/src/wiki/upload.ts, reusing moduleApiRoot; the wiki module does not use BoardClient), using native XMLHttpRequest for real byte progress/cancel
 and the same gateway-aware module URL construction; components do not issue their own requests.
 Client checks 25 MiB before hashing for preview; server rechecks all values and stream bytes.
 

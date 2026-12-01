@@ -4,7 +4,7 @@ name: Normalize wiki documents and images with local source locators
 status: todo
 template: feature-impl
 created_at: 2026-12-01T16:56:53.208Z
-updated_at: "2026-12-01T16:58:27.176Z"
+updated_at: "2026-12-01T18:45:44.262Z"
 feature_id: I4
 priority: P2
 tags:
@@ -20,13 +20,29 @@ dependencies: ["0482"]
 
 ### Background
 
-Implements R2 — Extract document and image evidence with page aware local OCR. packages/kk-wiki/src/markitdown.ts:76 has a bounded converter seam but no page-aware OCR guarantee. plugins/kk/skills/wiki-authoring/SKILL.md:17 supplies prose after source intake, not recognition. I2 0476 owns the planned normalization stage. Local probes found pdfinfo/pdftotext/pdftoppm but no Tesseract; language data and real OCR are unverified. Depend on Capture wiki files with immutable original evidence, inheriting I2 0475/0476/0478. E8 D1 L2 C1 R1.
+Implements R2 — Extract document and image evidence with page aware local OCR. This task adds the text, PDF and image branches to the `wiki-normalize` stage that 0482 introduces. It depends on 0482, which inherits the shipped I2 0475/0476/0478. E8 D1 L2 C1 R1.
+
+Current-tree premises (verified 2026-12-01 at a03b3a17):
+- `createMarkitdownRunner` (`packages/kk-wiki/src/markitdown.ts:65`) runs `markitdown <file>` and returns one markdown string. It has no page boundaries, no OCR guarantee and no locators, so this task does not use it.
+- I2 0476 shipped review and apply, but `kk-wiki-digest.yaml` has no normalization node. 0482 adds the single `normalize_input` node and the branch map; this task only fills branches.
+- Host probe on 2026-12-01: `pdfinfo`, `pdftoppm` and `ffprobe` are under `/opt/homebrew/bin`. **`tesseract` is missing**, so OCR language data (`eng`, `chi_sim`) is absent too.
+- The installed `markitdown` (`~/.local/bin/markitdown`) is irrelevant to OCR readiness.
+
+**Refine corrections (2026-12-01)**
+1. The "existing I2 normalization stage" does not exist. The branches plug into 0482's `wiki-normalize` dispatcher, in their own module, so they do not conflict with sibling 0484.
+2. Dropped the `markitdown.ts:76` premise: the line is inside the runner body and the seam cannot give page accounting. Dropped the `wiki-authoring/SKILL.md:17` premise, since prose authoring is unrelated to recognition.
+3. The planned `plugins/kk/scripts/wiki-media-normalize.ts` is renamed `wiki-normalize-document.ts`, registered into 0482's branch map.
+4. Image dimension probing reads the PNG IHDR and JPEG SOF headers in about 30 lines. It adds no image dependency.
+5. Real OCR acceptance stays blocked until an operator provisions Tesseract with `eng` and `chi_sim`, which needs approval for a host toolchain change. Without them the branch must report `capability.unavailable`.
 
 ### Requirements
 
-- [ ] R1. Normalize supported text/PDF/image inputs with complete page accounting and validated line/page/box locators tied to the captured original hash.
-- [ ] R2. Probe local tools/language data and enforce page/pixel/output/deadline limits; corrupt/encrypted/empty or unsupported extraction fails explicitly without losing the source.
-- [ ] R3. Feed unverified normalization through the existing I2 review flow with no cloud fallback, auto install, silent truncation or direct page application.
+- [ ] R1. Normalize the supported kinds into a `FileNormalization` whose `originalSha256` equals the manifest hash:
+  - txt/md: strict UTF-8 with `line` locators.
+  - PDF: every page accounted for, with `page` locators for embedded text and `box` locators for OCR'd pages.
+  - PNG/JPEG: `box` locators on page 1.
+- [ ] R2. Probe the concrete binaries and language data before work, and enforce the limits: at most 25 pages, at most 20 MP, at most 2 MiB of output text, and a 900 s job deadline. Encrypted, corrupt, empty or over-budget sources, and any failed page, end in `failed` with a reason, and the original stays.
+- [ ] R3. Recognition is local and unverified, and enters I2 proposal review only. There is no MarkItDown or cloud fallback, no automatic install, no silent truncation and no direct page write.
 
 ### Acceptance Criteria
 
@@ -60,24 +76,70 @@ Verification: task-owned temporary-vault E2E replay and concrete retained artifa
 
 ### Design
 
-WHAT/WHERE: bounded helper/dispatch in plugins/kk/scripts/wiki-media-normalize.ts (planned), reuse 0476 normalization node/stage conventions; deterministic validation/custody via preceding task. New real media fixtures under plugins/kk/tests/fixtures and E2E tests. No new provider/ML imports in kk-wiki and no parallel workflow.
-Algorithm: strictUTF8 text ->line locators. pdfinfo validates encryption/pagecount<=25; pdftotext -f/-l extracts each page. Rasterize text-empty pages with pdftoppm -scale-to2048; Tesseract eng+chi_sim TSV yields text/page/word boxes and confidence. PNG/JPEG dimension probe before OCR, original<=20MP. Validate boxes against actual raster, page accounting, all finite values, normalized output<=2MiB; totaljob<=900s.
-Text-bearing PDF pages use embedded text; visual/image text on them is not automatically OCRed. Record that coverage limit/warnings and the required shortcut comment from design §4. Any OCR-needed page failing extraction fails the attempt, not a silent partial success.
-Capabilities: require provisioned Poppler/Tesseract/languages on verification host. Missing backend ->existing I2 failed state with capability.unavailable, preserving source for retry. No MarkItDown-presence assumption, remote OCR or implicit fallback. Host tool installation/data provisioning needs separate policy authorization at execution; this task cannot claim real OCR PASS without it.
-All subprocesses use controlled argv, house executor, owned scratch/output and process-group deadlines. Record backend version/params and diagnostic confidence; never invent human verification. New media normalized snapshot and segmentlocators go through predecessor's shared validation/writer and I2 proposal review.
-Evidence: document-image-normalization.json with original/normalized hashes, per-page locators, real EN/ZH image and scanned/mixed PDF outputs and a replay command. Fakes may cover refusal branches only. Estimate8h.
-Authority: ADR-048/063/064, docs/design/kk-wiki-file-media-intake.md. No new runtime/package/ML service, provider call, automatic install/model download, deployment or canonical prose write. Preserve existing URL/text/legacy CLI contracts. Future backend provisioning or workflow/config edits remain subject to project authorization rules; none occurs in planning. requireDiff=true, scoped source/tests/docs; retain partial artifacts after 90 minutes. Actual I2 names/interfaces must be checked after upstream completion; incompatible outcomes require spec revision, not invented adapters.
+**Files**
+- New `plugins/kk/scripts/wiki-normalize-document.ts`, which exports `normalizeText`, `normalizePdf` and `normalizeImage`.
+- Map `text | pdf | image` to these functions in the 0482 branch map in `wiki-normalize-stages.ts`.
+- Tests and fixtures in `apps/cli/tests/wiki-normalize-document.e2e.test.ts` and `apps/cli/tests/fixtures/wiki-media/`.
 
+**Process rules**
+- Every external call goes through `NodeProcessExecutor` with argv arrays and a per-tool timeout (60 s per page) inside the 900 s job deadline.
+- Outputs go to `os.tmpdir()/kk-wiki-norm-<captureId>/`, which is removed in `finally`.
+- Each result file's size is checked before it is read.
 
+**Readiness**
+`probeDocumentCapabilities()` resolves `pdfinfo`, `pdftotext`, `pdftoppm` and `tesseract` on PATH, and runs `tesseract --list-langs` to require `eng` and `chi_sim`. If anything is missing, fail with `capability.unavailable: <tool|lang>`. Tool versions are recorded in `normalizer.version`, for example `pdftotext 24.x; tesseract 5.x`.
 
-Real fixtures must assert independently annotated EN/ZH expected keywords plus correct page/box/line locators; zero exit or arbitrary nonempty text is insufficient.
+**Text and Markdown**
+- Strict UTF-8 is already validated at capture.
+- Split into paragraph segments with 1-based `line` locators.
+- Frontmatter and scripts are treated as inert text and never evaluated.
+
+**PDF**
+- Run `pdfinfo <original>` and parse `Pages:` and `Encrypted:`. Encrypted → `media.invalid: encrypted`. More than 25 pages → `budget.exceeded`. If the command fails or the output does not parse, the file is corrupt → `media.invalid`.
+- For each page p, run `pdftotext -f p -l p -layout -enc UTF-8 <orig> -`:
+  - Non-whitespace text becomes a segment `{ page: p }`.
+  - Otherwise run `pdftoppm -f p -l p -r 200 -scale-to 2048 -png`, then the OCR step.
+- Fail if the number of segments does not equal the page count.
+- Add the warning `ocr-only-empty-pages`. Mark the shortcut with a comment: `ponytail: OCR only text-empty pages; OCR inline images on text pages when required`.
+
+**Image**
+- Parse the PNG IHDR or the JPEG SOF0/SOF2 header for dimensions. More than 20 MP → `budget.exceeded`. A header that cannot be parsed → `media.invalid`.
+- Run OCR directly on the original.
+
+**OCR**
+- Command: `tesseract <png> stdout -l eng+chi_sim --psm 3 tsv`.
+- Parse rows with `level=5` (word). Group words by `block, par, line` into line segments with a `box` locator. The box is the union of the word boxes, `imageWidth`/`imageHeight` come from the probed raster, and `confidence` is the mean word `conf` (a backend diagnostic only).
+- Drop words with `conf < 0` or empty text. A page with no remaining words → `recognition.empty` (the page fails, so the attempt fails).
+
+**Validation**
+Every result goes through 0482's `validateFileNormalization(n, manifest, { pages })` before it is written. Text over 2 MiB → `budget.exceeded`, never truncated.
+
+**Not in scope**
+Chart, table or image semantics; OCR of images inside text-bearing PDF pages; office documents and HTML; and any provisioning.
+
+**Evidence**
+Retain `apps/cli/tests/artifacts/wiki-normalize-document/normalization-replay.json`: per-fixture original hash, normalizationId, page/box locators, matched expected keywords and tool versions.
+
+Fixtures, each with an independently annotated `expected.json` that lists keywords and their page/box bands:
+- bilingual EN/ZH `.md`
+- a text PDF
+- a mixed PDF (one scanned page)
+- a scanned PDF
+- a PNG and a JPEG with EN+ZH text
+- corrupt, encrypted and blank-page PDFs
+
+**Authority**
+ADR-064 and I4 design §4. No new dependency.
+
+**Run budget**
+`requireDiff=true`. Budget 8h. Retain partial artifacts after 90 minutes. Real OCR assertions must fail, not skip, when Tesseract is absent. Record that as a provisioning blocker and leave acceptance open.
 
 ### Plan
 
-1. Verify custody task and completed 0476 stage contract; author failing E2E fixtures for UTF8 lines, multi-page text/scanned/mixed PDF, PNG/JPEG boxes, missing language packs, encrypted/corrupt/empty inputs and pixel/page/output limits before code.
-2. Extend normalization dispatch with explicit local capability probes and controlled Poppler/Tesseract processing; retain per-page methods, coverage warnings and source-locator diagnostics.
-3. Exercise real provisioned local backends on bilingual fixtures, plus cancellation/deadline/missing-tool paths; preserve originals and never accept incomplete outputs. Report provisioning blockers instead of skipping acceptance.
-4. Capture hashes/locators/replay evidence, update surface docs; refresh bundle after future stage edits and verify executed runtime identity, then focused/full gates.
+1. Confirm that 0482's branch map, `validateFileNormalization` and the stage contract exist at HEAD. If the shape differs, revise this spec rather than adapting around it.
+2. Author the fixtures with an independent `expected.json`. Write failing E2E tests: text/md line locators; text, mixed and scanned PDFs (page accounting, keyword and box bands); PNG/JPEG; and the encrypted, corrupt, blank, over-25-page, over-20-MP, over-2-MiB and missing-tesseract/lang cases (each yields `failed` with a reason, the original is intact and no snapshot is written).
+3. Implement `wiki-normalize-document.ts` and register it in the branch map. Run `bun scripts/bundle-plugins.ts`, then the installed-package sync.
+4. Run the real OCR E2E on a host with Tesseract `eng` and `chi_sim`, or record the provisioning blocker. Write `normalization-replay.json`, update I4 design §4, then run lint, test, build and `spur rule run`.
 
 ### Solution
 

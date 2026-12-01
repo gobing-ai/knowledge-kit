@@ -4,7 +4,7 @@ name: Transcribe wiki audio through the offline caption worker
 status: todo
 template: feature-impl
 created_at: 2026-12-01T16:56:53.791Z
-updated_at: "2026-12-01T16:58:27.925Z"
+updated_at: "2026-12-01T18:45:44.957Z"
 feature_id: I4
 priority: P2
 tags:
@@ -20,13 +20,26 @@ dependencies: ["0482"]
 
 ### Background
 
-Implements R3 — Transcribe audio offline with source bound timestamps. plugins/generations/video-gen/src/captions.ts:16 supplies offline locked uv worker argv; python/align_captions.py:79 transcribes and emits word timestamps. packages/kk-core/src/registry.ts:193 supplies multi-root discovery. The video-gen environment exists, but local model cache readiness is not proven. Depend on Capture wiki files with immutable original evidence, inheriting I2 0475/0476/0478. E6 D1 L2 C1 R1.
+Implements R3 — Transcribe audio offline with source bound timestamps. This task adds the audio branch to 0482's `wiki-normalize` stage. It depends on 0482, which inherits the shipped I2 0475/0476/0478. E6 D1 L2 C1 R1.
+
+Current-tree premises (verified 2026-12-01 at a03b3a17):
+- `resolveAlignCommand(pluginRoot)` (`plugins/generations/video-gen/src/captions.ts:17`) returns `uv run --project <root> --locked --offline --no-dev python <root>/python/align_captions.py`. It has no `--no-sync`.
+- `align_captions.py` takes `--audio`, `--out`, `--model` (default env `KK_CAPTION_MODEL` or `small`) and `--language` (lines 28–43). It loads `WhisperModel(model_name, device="cpu", compute_type="int8")` (line 87), and a bare size name is fetched through HF unless an offline env is set. Its output is `{ model, language, words: [{ word, startSec, endSec }], waveform }` (lines 96–111).
+- `discoverAllPlugins` (`packages/kk-core/src/registry.ts:192`) resolves the video-gen `PluginRecord.dir` across the multi-root.
+- Host: `uv`, `ffmpeg` and `ffprobe` are present, and `plugins/generations/video-gen/.venv` exists. `~/.cache/huggingface/hub` already holds `Systran/faster-whisper-tiny` and `-small` snapshots, so a provisioned local model dir is likely available. A real offline run has not been proven.
+- I2 has no normalization stage; 0482 introduces it.
+
+**Refine corrections (2026-12-01)**
+1. "Invoked from the existing I2 normalization stage" was wrong. The audio branch plugs into 0482's branch map in its own module, `wiki-normalize-audio.ts` (renamed from `wiki-media-audio.ts`).
+2. The worker's word fields are `startSec`/`endSec`, not `start`/`end`. Validation is written against the real shape.
+3. The argv reuses `resolveAlignCommand` semantics but cannot import that sibling-plugin TypeScript. It rebuilds the same argv from the resolved `PluginRecord.dir` and inserts `--no-sync`. This is the single documented divergence from video-gen.
+4. A model cache does exist on this host, but acceptance still needs `KK_WIKI_ASR_MODEL_DIR` to point at a concrete snapshot directory. A size name is never passed.
 
 ### Requirements
 
-- [ ] R1. Reuse the resolved local caption worker for bounded WAV/MP3 and preserve valid word/segment timestamps tied to original binary evidence.
-- [ ] R2. Refuse missing worker/model, unsupported audio, silence, invalid time spans, cancellation and deadline failures while retaining the captured input and actionable attempt error.
-- [ ] R3. Prevent cloud recognition, automatic model/environment provisioning and false human-verification events.
+- [ ] R1. Run the discovered video-gen caption worker offline on bounded WAV/MP3 (at most 300 s of decoded samples), and produce a `FileNormalization` with validated `time` locators, the detected language and the original hash.
+- [ ] R2. Missing worker, missing model or missing uv environment, unsupported or deceptive audio, silence, malformed output, invalid time spans and the deadline each end in `failed` with a reason, and the original stays.
+- [ ] R3. No cloud recognition, model download, environment sync or fabricated confidence. Browser or request input never selects the backend, model or path.
 
 ### Acceptance Criteria
 
@@ -60,24 +73,62 @@ Verification: task-owned temporary-vault E2E replay and concrete retained artifa
 
 ### Design
 
-WHAT/WHERE: audio helper and dispatch in the new plugins/kk/scripts/wiki-media-audio.ts, invoked from the existing I2 normalization stage; deterministic result storage through custody task. Reuse video-gen/python/align_captions.py CLI; do not deep-import sibling TypeScript or duplicate Whisper code.
-Readiness: discover video-gen PluginRecord.dir via normal multi-root registry; check required worker/locked environment and an existing host-only KK_WIKI_ASR_MODEL_DIR. No browser selected backend/model/path and no bare model name triggering download.
-Frozen invocation: uv run --project<resolvedDir> --locked --offline --no-sync --no-dev python<resolvedDir>/python/align_captions.py --audio<ownedPath> --out<ownedJson> --model<existingLocalDir>; HF_HUB_OFFLINE=1/TRANSFORMERS_OFFLINE=1. Existing faster-whisper dependency stays in its already-owned environment.
-Probe WAV/MP3 via local ffprobe, protocols file,pipe only, duration<=300s. Existing worker decodes16kHzmono via ffmpeg; jobdeadline900s under house process executor. No generic MarkItDown audio route (installed helper calls Google speech).
-Validate output: nonempty words, finite0<=start<=end<=duration, startsnondecreasing, preserve language; store stable time locators, no fabricated ASR confidence. Silence/invalidJSON/modelmissing/timeout produce existing failedattempt, source retained, no snapshot success. Offline/missing-model tests must prove zero remote calls/downloads.
-Evidence: audio-normalization.json, original/transcript hashes and timestamps, sanitized command/backend/modelidentity and replay using real short EN/ZH samples on provisioned model. Missing model blocks acceptance, never skips it. Estimate6h.
-Authority: ADR-048/063/064, docs/design/kk-wiki-file-media-intake.md. No new runtime/package/ML service, provider call, automatic install/model download, deployment or canonical prose write. Preserve existing URL/text/legacy CLI contracts. Future backend provisioning or workflow/config edits remain subject to project authorization rules; none occurs in planning. requireDiff=true, scoped source/tests/docs; retain partial artifacts after 90 minutes. Actual I2 names/interfaces must be checked after upstream completion; incompatible outcomes require spec revision, not invented adapters.
+**Files**
+- New `plugins/kk/scripts/wiki-normalize-audio.ts`, which exports `normalizeAudio`.
+- Map `audio` to it in 0482's branch map.
+- Tests and fixtures in `apps/cli/tests/wiki-normalize-audio.e2e.test.ts` and `apps/cli/tests/fixtures/wiki-media/audio/`.
 
+**Readiness**
+`probeAudioCapabilities()` checks, in order:
+- `discoverAllPlugins()` finds `video-gen`, and `<dir>/pyproject.toml`, `<dir>/uv.lock` and `<dir>/python/align_captions.py` all exist.
+- `uv`, `ffmpeg` and `ffprobe` are on PATH.
+- The host-only env var `KK_WIKI_ASR_MODEL_DIR` is an existing directory that contains `model.bin`.
 
+Any miss → `capability.unavailable: <item>`. The browser and the request never supply any of these.
 
-Real fixtures must assert independently annotated EN/ZH spoken keywords and valid locator time bands against original audio, not merely JSON shape or nonempty transcript.
+**Bounding**
+- Run `ffprobe -v error -protocol_whitelist file,pipe -show_entries format=format_name:stream=codec_type,sample_rate -of json <original>`. It must show exactly one audio stream, with format `wav` or `mp3`.
+- Run `ffmpeg -nostdin -protocol_whitelist file,pipe -i <orig> -t 301 -ac 1 -ar 16000 -f wav <tmp>/pcm.wav`.
+- Count the samples from the data chunk size. More than 300 s → `budget.exceeded`. Zero samples → `media.invalid`. Metadata duration is never trusted.
+
+**Invocation**
+`uv run --project <dir> --locked --offline --no-sync --no-dev python <dir>/python/align_captions.py --audio <tmp>/pcm.wav --out <tmp>/words.json --model <KK_WIKI_ASR_MODEL_DIR>`
+- Env: inherited, plus `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, `KK_CAPTION_MODEL=<dir>`.
+- Run through `NodeProcessExecutor` with the 900 s job deadline, killing the process group on timeout (→ `deadline`).
+- Cap `words.json` at 4 MiB before parsing.
+
+**Validation**
+- `words` must be non-empty; empty → `recognition.empty` (silence).
+- Each word has a non-empty `word` and finite `0 ≤ startSec ≤ endSec ≤ decodedDurationSec`.
+- Starts must be nondecreasing; otherwise → `recognition.invalid`.
+- Group words into segments at gaps of at least 0.8 s or every 30 words, with locator `{ type: 'time', startSec, endSec }`.
+- No `confidence`, and `warnings` include `language:<code>`.
+- `normalizer` is `{ name: 'faster-whisper/align_captions', version: '<uv.lock sha12>', parametersHash: sha256(model dir basename + model.bin sha + language) }`.
+- The result goes through `validateFileNormalization(n, manifest, { durationSec })`.
+
+**No-network proof**
+The missing-model E2E runs with `KK_WIKI_ASR_MODEL_DIR` unset and pointing at an empty dir. It asserts that preflight fails before spawning anything (zero worker invocations through a spy executor), and that `~/.cache/huggingface` is unchanged when compared by mtime and listing.
+
+**Evidence**
+Retain `apps/cli/tests/artifacts/wiki-normalize-audio/audio-normalization.json`: original and transcript hashes, time locators, the sanitized argv, the model identity and the keyword/time-band matches.
+
+Fixtures: short real EN and ZH speech clips with an independently annotated `expected.json` (keywords and time bands); silence; a 301 s file; a WAV with a lying header; a truncated MP3.
+
+**Not in scope**
+Modifying video-gen; new ML dependencies; diarization; any MarkItDown audio path (it calls Google speech).
+
+**Authority**
+ADR-064 and I4 design §5.
+
+**Run budget**
+`requireDiff=true`. Budget 6h. Retain partial artifacts after 90 minutes. Real recognition assertions fail, never skip, when the model is not provisioned.
 
 ### Plan
 
-1. Verify custody and I2 stage contracts plus resolved worker argv; write failing E2E checks for short EN/ZH speech, silence, bad signatures/duration, missing model/worker, invalid timestamps, duplicate/retry and deadline cancellation before implementation.
-2. Implement host-only readiness and controlled offline invocation of the existing worker, with strict timestamp/source validation and no model package import into kk-wiki.
-3. Run actual provisioned model on bilingual short fixtures with outbound access disabled; verify missing-model paths make no download/network attempt and preserve originals. Record any provisioning blocker.
-4. Retain transcript/source/timestamp replay evidence, update docs, refresh future stage bundle/runtime identity and run focused/full gates without changing unrelated video behavior.
+1. Confirm at HEAD that 0482's branch map and validator exist, along with the worker argv and output shape. Write failing E2E tests: EN and ZH speech (keyword and time band), silence, over 300 s, deceptive header, corrupt MP3, missing worker/uv/model (preflight fails, no spawn), malformed or non-monotonic words.json (worker stub through the executor seam, refusal branches only), deadline kill, and duplicate retry.
+2. Implement `wiki-normalize-audio.ts` and register it. Run `bun scripts/bundle-plugins.ts`, then the installed-package sync.
+3. Run the real offline worker with `KK_WIKI_ASR_MODEL_DIR` set to a local faster-whisper snapshot, with outbound access unavailable. Record the result in `audio-normalization.json`, or record the provisioning blocker.
+4. Update I4 design §5, then run lint, test, build and `spur rule run`. Video-gen tests must stay unchanged and green.
 
 ### Solution
 
