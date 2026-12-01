@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, open, rename, rm } from 'node:fs/promises';
-import { extname, join } from 'node:path';
+import { constants as fsConstants } from 'node:fs';
+import { lstat, mkdir, open, rename, rm } from 'node:fs/promises';
+import { basename, extname, join } from 'node:path';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import { appendWikiEvent, type CaptureInputResult, readWikiEvents, reduceWikiInputs } from './journal';
 import { applyManagedWrites, vaultMetaDir } from './recovery';
@@ -302,6 +303,48 @@ export async function captureWikiFile(options: {
     } catch (error) {
         await rm(stagingDir, { recursive: true, force: true });
         throw error;
+    }
+}
+
+/**
+ * Capture a local regular file without following symlinks: lstat refuses links/non-files, the
+ * O_NOFOLLOW open closes the lstat→open swap race, and a post-read stat rejects a file mutated
+ * mid-read so the stored bytes match the declared size.
+ */
+export async function captureWikiLocalFile(options: {
+    vaultRoot: string;
+    filePath: string;
+    displayPath: string;
+    fileSystem?: FileSystem;
+}): Promise<Awaited<ReturnType<typeof captureWikiFile>>> {
+    const { filePath, displayPath } = options;
+    const pre = await lstat(filePath);
+    if (pre.isSymbolicLink() || !pre.isFile()) {
+        throw new Error(`wiki.capture.invalid_file: '${displayPath}' must be a regular non-symlink file`);
+    }
+    const handle = await open(filePath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+    try {
+        async function* readChunks(): AsyncIterable<Uint8Array> {
+            const buf = Buffer.allocUnsafe(64 * 1024);
+            while (true) {
+                const { bytesRead } = await handle.read(buf, 0, buf.length, null);
+                if (bytesRead === 0) break;
+                yield buf.subarray(0, bytesRead);
+            }
+            const post = await handle.stat();
+            if (post.size !== pre.size || Math.trunc(post.mtimeMs) !== Math.trunc(pre.mtimeMs)) {
+                throw new Error(`wiki.capture.mutated: '${displayPath}' changed during read`);
+            }
+        }
+        return await captureWikiFile({
+            vaultRoot: options.vaultRoot,
+            bytes: readChunks(),
+            displayName: basename(filePath),
+            declared: { byteLength: pre.size },
+            fileSystem: options.fileSystem ?? createNodeFileSystem(),
+        });
+    } finally {
+        await handle.close();
     }
 }
 

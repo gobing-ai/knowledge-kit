@@ -213,3 +213,10 @@ rules:
             # body cannot route through it — same binary-bytes class as image-gen/bytes.ts and
             # voice-gen. Exempts only this file's byte IO; it does not widen the rule for any other CLI file.
             - "apps/cli/src/byte-output.ts"
+            # kk-wiki file capture (0482): immutable binary evidence (`original.bin`) written through
+            # exclusive `wx` handles + fsync + atomic staging rename, and the source read through a
+            # no-follow lstat/O_NOFOLLOW handle with a post-read mutation check. The seam is text-only
+            # and follows symlinks — same binary/no-follow class as bot-fs.ts and byte-output.ts. This
+            # ONE file holds the package's node:fs surface; the CLI (`kk wiki capture --type file`)
+            # calls `captureWikiLocalFile` and keeps no node:fs import of its own.
+            - "packages/kk-wiki/src/file-capture.ts"

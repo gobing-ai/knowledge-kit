@@ -10,6 +10,7 @@ export {
 } from './eval';
 export {
     captureWikiFile,
+    captureWikiLocalFile,
     detectMediaKind,
     type FileCaptureManifest,
     type FileNormalization,
