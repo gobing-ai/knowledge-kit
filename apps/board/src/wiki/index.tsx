@@ -56,6 +56,36 @@ export function WikiBoardPage() {
     const [detail, setDetail] = useState<PageDetail | null>(null);
     const [loading, setLoading] = useState<boolean>(true);
     const [error, setError] = useState<string | null>(null);
+    const [inboxType, setInboxType] = useState<'url' | 'text'>('url');
+    const [inboxSource, setInboxSource] = useState<string>('');
+    const [inboxReceipt, setInboxReceipt] = useState<{ inputId: string; attemptId: string; status: string } | null>(
+        null,
+    );
+
+    const submitInbox = useCallback(async () => {
+        if (!vaultId || inboxSource.trim() === '') return;
+        setError(null);
+        try {
+            const res = await fetch(`${moduleApiRoot()}/api/wiki/vaults/${encodeURIComponent(vaultId)}/inbox/capture`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json', accept: 'application/json' },
+                body: JSON.stringify({ type: inboxType, source: inboxSource }),
+            });
+            const data = (await res.json()) as {
+                inputId?: string;
+                attemptId?: string;
+                status?: string;
+                message?: string;
+            };
+            if (!res.ok) throw new Error(data.message ?? `Capture failed (${res.status})`);
+            if (data.inputId !== undefined && data.attemptId !== undefined && data.status !== undefined) {
+                setInboxReceipt({ inputId: data.inputId, attemptId: data.attemptId, status: data.status });
+                setInboxSource('');
+            }
+        } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+        }
+    }, [vaultId, inboxType, inboxSource]);
 
     useEffect(() => {
         let active = true;
@@ -155,6 +185,37 @@ export function WikiBoardPage() {
                     {error}
                 </div>
             )}
+            <section className="kk-board-wiki-inbox" aria-label="Wiki Digestion Inbox">
+                <h2>Inbox</h2>
+                <select
+                    aria-label="Inbox input type"
+                    value={inboxType}
+                    onChange={(e) => setInboxType(e.target.value === 'text' ? 'text' : 'url')}
+                >
+                    <option value="url">URL</option>
+                    <option value="text">Text</option>
+                </select>
+                <input
+                    type="text"
+                    aria-label="URL or text to capture"
+                    placeholder={inboxType === 'url' ? 'https://...' : 'Paste text...'}
+                    value={inboxSource}
+                    onChange={(e) => setInboxSource(e.target.value)}
+                />
+                <button
+                    type="button"
+                    onClick={() => void submitInbox()}
+                    disabled={!vaultId || inboxSource.trim() === ''}
+                >
+                    Capture
+                </button>
+                {inboxReceipt !== null && (
+                    <p role="status">
+                        Accepted: <code>{inboxReceipt.inputId}</code> (attempt <code>{inboxReceipt.attemptId}</code> ·{' '}
+                        {inboxReceipt.status})
+                    </p>
+                )}
+            </section>
             {loading && <div aria-busy="true">Loading wiki pages…</div>}
 
             <div className="kk-board-wiki-layout">
