@@ -88,6 +88,16 @@ no-execution on import/read. Use real temporary-vault CLI/browser E2E, not mocke
 No actual computation, configuration-policy change, install, remote data query, deployment or
 publish occurs during planning. Existing I2/I3/I4 changes remain intact.
 
+## Current-tree correction after continuation
+
+At continuation, HEAD ea75e202 contains completed I2 work: CLI task records 0474/0475/0478 are
+done, and page.ts now has YAML extension preservation. Existing okf.ts, journal.ts, recovery.ts,
+board/wiki.ts, board/wiki-actions.ts and the native wiki UI are present. I5 computation itself is
+still absent. Earlier observations above record discovery time; they are superseded for current
+readiness by this correction. Reuse the current helpers and actual /api/wiki/vaults route prefix.
+The inbox action handler is not identical to the stronger action-plane token pattern; I5 must
+implement/test its declared stricter action controls. No unrelated implementation is overwritten.
+
 ## Self-review
 
 PASS: restricted profile and limitations are explicit, source and definition verification are
