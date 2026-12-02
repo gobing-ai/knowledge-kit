@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chunkCaptions, VIDEO, type WordTimestamp } from '../src/layout';
 import { runtimeRunProcess } from '../src/process';
 import { buildEditorialProps } from '../src/props';
 import { remotionRender } from '../src/remotion/engine';
-import { renderReel, stageAssets } from '../src/render';
+import { describeRenderFailure, refuseBrowserDownload, renderReel, stageAssets } from '../src/render';
 
 /**
  * AC2 (R2, R3) — the real thing: a true Remotion render of the 9:16 shell, then `ffprobe` on the
@@ -119,38 +119,21 @@ describe('editorial reel render (heavy)', () => {
 
 /**
  * The designed missing-cache path: engine.ts's `onBrowserDownload` refuses to download Chromium and
- * names the provisioning command. Remotion resolves its browser cache from the cwd's nearest
- * `package.json` (@remotion/renderer's get-download-destination), so an empty temp cwd has no cache
- * on any machine — the branch a CI runner with no browser takes.
+ * names the provisioning command. Asserted on the hook itself, never through a real render:
+ * @remotion/renderer's `internalEnsureBrowser` serialises calls on one module-level promise, so a
+ * refused render leaves that chain rejected and every later render in the process then reports a
+ * missing browser despite a provisioned cache (run 46727472651 — the Wan clip render failed directly
+ * after this probe, and passed once the probe stopped driving the renderer).
  */
 describe('render failure mapping', () => {
-    it('names the browser provisioning command when the Chromium cache is missing', async () => {
-        const dir = mkdtempSync(join(tmpdir(), 'kk-video-nocache-'));
-        const publicDir = join(dir, 'public');
-        mkdirSync(publicDir);
-        const cwd = process.cwd();
-        process.chdir(dir);
+    it('names the browser provisioning command when the Chromium cache is missing', () => {
+        expect(() => refuseBrowserDownload()).toThrow(/Chromium cache is missing/);
+        let mapped = '';
         try {
-            await expect(
-                remotionRender({
-                    compositionId: 'EditorialReel',
-                    props: buildEditorialProps({
-                        layer: { kind: 'stills', images: ['still-0.png'] },
-                        captions: chunkCaptions(WORDS),
-                        headline: '每日 AI 日报',
-                        audioName: 'teaser.wav',
-                        durationSec: CLIP_SEC,
-                        width: VIDEO.width,
-                        height: VIDEO.height,
-                        fps: VIDEO.fps,
-                    }),
-                    publicDir,
-                    outputPath: join(dir, 'reel.mp4'),
-                    entryPoint: join(import.meta.dir, '..', 'src', 'remotion', 'index.tsx'),
-                }),
-            ).rejects.toThrow(/Chromium cache is missing/);
-        } finally {
-            process.chdir(cwd);
+            refuseBrowserDownload();
+        } catch (error: unknown) {
+            mapped = describeRenderFailure(error);
         }
-    }, 600_000);
+        expect(mapped).toContain('await ensureBrowser()');
+    });
 });
