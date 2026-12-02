@@ -204,7 +204,7 @@ describe('Board wiki graph route (0480 R1/R3)', () => {
             nodes: { path: string; title: string; distance: number }[];
             edges: { from: string; to: string }[];
             truncated: { nodes: boolean; edges: boolean };
-            diagnostics: { from: string; target: string; code: string }[];
+            diagnostics: { from: string; target: string; line: number; code: string }[];
         };
         expect(body.vaultId).toBe('main');
         expect(body.root).toBe('concepts/a.md');

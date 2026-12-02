@@ -5,11 +5,13 @@ import { join } from 'node:path';
 import { openStore } from '@gobing-ai/kk-store';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import {
+    CANCEL_SETTLE_WAIT_MS,
     cancelVideoJob,
     JobUsageError,
     reconcile,
     requestHash,
     resolveJobWorkspace,
+    SUPERVISOR_STALE_MS,
     statusVideoJob,
     submitVideoJob,
     VIDEO_JOB_PROVIDER,
@@ -277,14 +279,14 @@ describe('kk job — submitter election', () => {
 
 describe('kk job — status and cancellation', () => {
     /** Seed a running job whose supervisor is this test process (alive, so no reconciliation). */
-    async function seedRunning(works: string, key: string): Promise<string> {
+    async function seedRunning(works: string, key: string, supervisorPid = process.pid): Promise<string> {
         const request = writeRequest(works);
         const { jobId } = await submitVideoJob({
             requestPath: request,
             outputPath: join(works, 'content.json'),
             worksDir: works,
             key,
-            deps: { spawnSupervisor: () => process.pid },
+            deps: { spawnSupervisor: () => supervisorPid },
         });
         return jobId;
     }
@@ -384,6 +386,56 @@ describe('kk job — status and cancellation', () => {
         expect(stopCalls.some((argv) => argv.includes('stop') && argv.includes('kk-video-session-a'))).toBe(true);
     });
 
+    it('signals an owned supervisor, then reconciles when it never settles', async () => {
+        const works = tempWorks();
+        const jobId = await seedRunning(works, 'k-signalled');
+        const signals: { pid: number; signal: string }[] = [];
+        const result = await cancelVideoJob({
+            jobId,
+            worksDir: works,
+            deps: {
+                // `ps` answers with this job's id AND token, so the pid is provably ours.
+                processExecutor: {
+                    run: async (options: { command: string; args?: string[] }) => ({
+                        command: options.command,
+                        args: options.args ?? [],
+                        exitCode: 0,
+                        stdout: `${options.command} job __supervise video-gen ${jobId} --token ${(await tokenOf(works, jobId)) ?? ''}`,
+                        stderr: '',
+                        durationMs: 0,
+                    }),
+                    runStreaming: () => {
+                        throw new Error('not used');
+                    },
+                },
+                signal: (pid, signal) => signals.push({ pid, signal }),
+                // A clock that jumps past the settle budget: the supervisor never writes a state.
+                now: (() => {
+                    let tick = Date.now();
+                    return () => (tick += CANCEL_SETTLE_WAIT_MS);
+                })(),
+                sleep: async () => undefined,
+            },
+        });
+        expect(result.cancelled).toBe(true);
+        expect(signals).toEqual([{ pid: process.pid, signal: 'SIGTERM' }]);
+    });
+
+    it('reconciles a job whose supervisor is gone instead of reporting it as running', async () => {
+        const works = tempWorks();
+        // A pid that cannot be alive: the supervisor died without writing a terminal state.
+        const jobId = await seedRunning(works, 'k-lost', 999_999);
+        // Far past the startup grace, with no live supervisor and a stale heartbeat.
+        const later = Date.now() + SUPERVISOR_STALE_MS * 10;
+        const status = await statusVideoJob({
+            jobId,
+            worksDir: works,
+            deps: { now: () => later, processExecutor: quietExecutor(), sleep: async () => undefined },
+        });
+        expect(status.state).toBe('failed');
+        expect(status.error).toContain('supervisor lost');
+    });
+
     it('treats a terminal job cancel as a JSON no-op', async () => {
         const works = tempWorks();
         const jobId = await seedRunning(works, 'k-terminal');
@@ -435,4 +487,14 @@ function quietExecutor() {
             throw new Error('not used');
         },
     };
+}
+
+/** The ownership token the submitter recorded for `jobId` (the supervisor's argv carries it). */
+async function tokenOf(works: string, jobId: string): Promise<string | undefined> {
+    const store = await openStore({ path: resolveJobWorkspace(works, 'video-gen').storePath });
+    try {
+        return (await store.externalJobs.findByJobId(jobId))?.supervisorToken;
+    } finally {
+        await store.close();
+    }
 }

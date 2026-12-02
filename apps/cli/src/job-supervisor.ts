@@ -17,6 +17,7 @@ import {
     SUPERVISOR_HEARTBEAT_MS,
     stopOpenSessions,
 } from './job';
+import { consoleOutput } from './output';
 
 /**
  * `kk job __supervise video-gen <jobId>` — the detached owner of one video render (task 0464 R3).
@@ -39,6 +40,8 @@ export const SUPERVISOR_NOT_OWNER = 3;
 /** Injectable seams for the supervisor's own tests (an E2E drives the real subprocesses). */
 export interface SuperviseDeps extends JobDeps {
     processExecutor?: ProcessExecutor;
+    /** Heartbeat cadence; defaults to {@link SUPERVISOR_HEARTBEAT_MS}. */
+    heartbeatMs?: number;
     /** Resolve the CLI entry the executor child runs; defaults to this process's entry. */
     cliEntry?: string;
     /** The runtime that executes the entry; defaults to this process's runtime. */
@@ -58,6 +61,9 @@ export async function superviseVideoJob(options: {
     const timers: ReturnType<typeof setTimeout>[] = [];
     let child: PipeProcess | undefined;
     let cancelled = false;
+    // The SIGTERM/deadline handlers start cleanup as a floating promise; the run must not close the
+    // store out from under it (2026-12-01: `cccc` — "Cannot use a closed database" on SIGTERM).
+    let stopping: Promise<void> | undefined;
     try {
         const row = await store.externalJobs.findByJobId(options.jobId);
         if (row === undefined || row.kind !== 'video-gen') return 2;
@@ -73,17 +79,27 @@ export async function superviseVideoJob(options: {
             return 0;
         }
 
+        const clock = deps.now ?? Date.now;
         timers.push(
             setInterval(() => {
-                void store.externalJobs.heartbeat(options.jobId, Date.now());
-            }, SUPERVISOR_HEARTBEAT_MS),
+                void store.externalJobs.heartbeat(options.jobId, clock());
+            }, deps.heartbeatMs ?? SUPERVISOR_HEARTBEAT_MS),
         );
 
         // A cancelled job's supervisor is signalled, never killed outright: it must reap its own
         // child tree and stop remote sessions before the terminal state lands (R6/D7).
+        // Cleanup failures are reported, never left as an unhandled rejection: a supervisor that
+        // cannot tear its job down must still exit with a visible reason.
+        const startStop = (reason?: string): void => {
+            stopping ??= shutdown(reason).catch((thrown: unknown) => {
+                consoleOutput.error(
+                    `kk.job.supervise.cleanup-failed: ${thrown instanceof Error ? thrown.message : String(thrown)}`,
+                );
+            });
+        };
         const onTerm = (): void => {
             cancelled = true;
-            void shutdown();
+            startStop();
         };
         process.on('SIGTERM', onTerm);
 
@@ -123,9 +139,9 @@ export async function superviseVideoJob(options: {
         const deadlineTimer = setTimeout(
             () => {
                 cancelled = true;
-                void shutdown('deadline exceeded');
+                startStop('deadline exceeded');
             },
-            Math.max(0, deadline - Date.now()),
+            Math.max(0, deadline - clock()),
         );
         timers.push(deadlineTimer);
 
@@ -173,6 +189,8 @@ export async function superviseVideoJob(options: {
         return 0;
     } finally {
         for (const timer of timers) clearTimeout(timer);
+        // Drain an in-flight cleanup before releasing the store it writes to.
+        await stopping?.catch(() => undefined);
         await store.close();
     }
 }

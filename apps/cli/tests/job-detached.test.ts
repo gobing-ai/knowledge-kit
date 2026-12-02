@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'bun:test';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { type DetachedSupervisorArgs, launchDetachedSupervisor, supervisorArgv } from '../src/job-detached';
 
 /**
@@ -43,4 +46,33 @@ describe('supervisor argv (no shell string)', () => {
             process.argv[1] = original;
         }
     });
+});
+
+describe('detached launch (real child)', () => {
+    it('starts an unreferenced child with stdin closed and its output redirected to the run log', async () => {
+        const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kk-detached-')));
+        // A stand-in CLI entry: it prints one line and exits, so the launch is proven without running
+        // a supervisor. `process.argv[1]` is how the launcher finds the entry.
+        const entry = join(dir, 'entry.ts');
+        writeFileSync(entry, "process.stdout.write('supervisor-booted\\n');\n");
+        const logPath = join(dir, 'executor.log');
+        const original = process.argv[1] ?? '';
+        let pid: number | undefined;
+        try {
+            process.argv[1] = entry;
+            pid = launchDetachedSupervisor({ ...ARGS, logPath });
+        } finally {
+            process.argv[1] = original;
+        }
+        expect(pid).toBeGreaterThan(0);
+
+        // The log is the child's stdout, written by the child, not by this process.
+        const deadline = Date.now() + 10_000;
+        while (Date.now() < deadline) {
+            if (existsSync(logPath) && readFileSync(logPath, 'utf-8').includes('supervisor-booted')) break;
+            await Bun.sleep(50);
+        }
+        expect(readFileSync(logPath, 'utf-8')).toContain('supervisor-booted');
+        rmSync(dir, { recursive: true, force: true });
+    }, 20_000);
 });

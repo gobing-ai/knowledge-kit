@@ -207,7 +207,8 @@ export async function submitVideoJob(options: SubmitVideoJobOptions): Promise<Su
         const logPath = join(snapshotDir, JOB_LOG_NAME);
         const token = row.supervisorToken;
         try {
-            const spawn = deps.spawnSupervisor ?? spawnDetachedSupervisor;
+            // The detached launcher is the default; tests inject a recorder instead of spawning.
+            const spawn = deps.spawnSupervisor ?? launchDetachedSupervisor;
             const pid = spawn({ jobId: row.jobId, worksDir: workspace.worksDir, token, logPath });
             await store.externalJobs.claimSupervisor(row.jobId, pid, now());
         } catch (thrown) {
@@ -225,11 +226,6 @@ export async function submitVideoJob(options: SubmitVideoJobOptions): Promise<Su
     } finally {
         await store.close();
     }
-}
-
-/** The detached launcher; replaced (never bypassed) in tests. */
-function spawnDetachedSupervisor(args: { jobId: string; worksDir: string; token: string; logPath: string }): number {
-    return launchDetachedSupervisor(args);
 }
 
 /**
