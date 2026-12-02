@@ -94,4 +94,22 @@ describe('SelectionsDao', () => {
         expect(rows.find((row) => row.itemId === 'i1')?.status).toBe('published');
         expect(rows.find((row) => row.itemId === 'i2')?.status).toBe('dropped');
     });
+
+    it('restores dropped rows to selected when explicit itemIds are provided, while never touching published', async () => {
+        const { store } = await openTempStore(makeTempDir(), 'selections-restore.db');
+        await store.selections.insertMany([
+            { topic: 'ai-news', itemId: 'i1', runId: 'run-1', storyId: 'i1' },
+            { topic: 'ai-news', itemId: 'i2', runId: 'run-1', storyId: 'i2' },
+            { topic: 'ai-news', itemId: 'i3', runId: 'run-1', storyId: 'i3' },
+        ]);
+
+        expect(await store.selections.updateStatus('run-1', 'ai-news', 'published', ['i1'])).toBe(1);
+        expect(await store.selections.updateStatus('run-1', 'ai-news', 'dropped')).toBe(2);
+        expect(await store.selections.updateStatus('run-1', 'ai-news', 'selected', ['i1', 'i2'])).toBe(1);
+
+        const rows = await store.selections.listByRun('run-1');
+        expect(rows.find((row) => row.itemId === 'i1')?.status).toBe('published');
+        expect(rows.find((row) => row.itemId === 'i2')?.status).toBe('selected');
+        expect(rows.find((row) => row.itemId === 'i3')?.status).toBe('dropped');
+    });
 });

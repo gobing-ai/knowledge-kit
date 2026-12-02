@@ -18,6 +18,42 @@ export interface GcPlan {
     skippedMirrors: string[];
     /** Set when index integrity defects block destructive deletion. */
     blockedReason?: string;
+    /** Page `sources[]` entries that resolve to no snapshot; deleting mode refuses while non-empty. */
+    unresolved: { page: string; entry: string }[];
+}
+
+/** Enumerate the snapshot paths gc may reclaim: `raw/<type>/*.md` plus the `raw/tmp/` tree. */
+export async function listRawSnapshotPaths(rawDir: string, fileSystem: FileSystem): Promise<string[]> {
+    const fs = fileSystem;
+    const paths: string[] = [];
+    for (const type of ['url', 'pdf', 'html', 'rss']) {
+        const dir = join(rawDir, type);
+        if (!(await fs.exists(dir))) continue;
+        for (const name of await fs.readDir(dir)) paths.push(join(dir, name));
+    }
+    const tmpDir = join(rawDir, 'tmp');
+    if (await fs.exists(tmpDir)) {
+        for (const name of await fs.readDir(tmpDir)) paths.push(join(tmpDir, name));
+    }
+    return paths;
+}
+
+/**
+ * The `sources[]` tokens that resolve to one of `paths`: the bare snapshot id, the absolute path
+ * and the vault-relative path. Shared by `gc` keep/refuse decisions and `lint` dead-source checks.
+ */
+export function snapshotTokens(paths: string[], root?: string): Set<string> {
+    const tokens = new Set<string>();
+    for (const path of paths) {
+        tokens.add(path);
+        tokens.add(path.split('/').pop()?.replace(/\.md$/, '') ?? path);
+        if (root !== undefined) {
+            const rel = relative(root, path);
+            tokens.add(rel);
+            tokens.add(rel.replace(/\.md$/, ''));
+        }
+    }
+    return tokens;
 }
 
 function addReferenceTokens(referenced: Set<string>, rawRef: string, root: string): void {
@@ -131,10 +167,17 @@ export async function planGc(
     const fs = options.fileSystem;
     const root = options.vaultRoot ?? dirname(options.rawDir);
     const mirrorPaths = (options.mirrors ?? []).map((mirror) => (isAbsolute(mirror) ? mirror : join(root, mirror)));
+    const candidates = await listRawSnapshotPaths(options.rawDir, fs);
+    const tokens = snapshotTokens(candidates, root);
     const referenced = new Set<string>();
+    const unresolved: { page: string; entry: string }[] = [];
 
     for (const page of index.pages) {
-        for (const source of page.frontmatter.sources) addReferenceTokens(referenced, source, root);
+        for (const source of page.frontmatter.sources) {
+            const entry = source.trim();
+            addReferenceTokens(referenced, entry, root);
+            if (!tokens.has(entry)) unresolved.push({ page: page.path, entry: source });
+        }
         if (page.extensions !== undefined) {
             collectStructuredRefs(page.extensions.source_refs, referenced, root);
             collectStructuredRefs(page.extensions.sources, referenced, root);
@@ -150,22 +193,10 @@ export async function planGc(
     }
 
     const computationDefect = await collectComputationRefs(root, fs, referenced);
-
-    const candidates: string[] = [];
-    for (const type of ['url', 'pdf', 'html', 'rss']) {
-        const dir = join(options.rawDir, type);
-        if (!(await fs.exists(dir))) continue;
-        for (const name of await fs.readDir(dir)) candidates.push(join(dir, name));
-    }
-    const tmpDir = join(options.rawDir, 'tmp');
-    if (await fs.exists(tmpDir)) {
-        for (const name of await fs.readDir(tmpDir)) candidates.push(join(tmpDir, name));
-    }
     const skippedMirrors = (options.mirrors ?? []).filter((_, idx) => {
         const path = mirrorPaths[idx];
         return path !== undefined && (fs.exists(path) as boolean);
     });
-
     const hasIndexDefect = index.findings.some(
         (finding) => finding.code === 'invalid-frontmatter' || finding.code === 'missing-frontmatter',
     );
@@ -177,6 +208,7 @@ export async function planGc(
         delete: [],
         keep: [],
         skippedMirrors,
+        unresolved,
         ...(blockedReason !== undefined ? { blockedReason } : {}),
     };
 
@@ -200,10 +232,20 @@ export async function planGc(
     return plan;
 }
 
-/** Delete the planned files (callers gate this behind an explicit `--yes` and clean index integrity). */
+/**
+ * Delete the planned files (callers gate this behind an explicit `--yes` and clean index integrity).
+ *
+ * Refuses while the index/computation state is malformed or any page's `sources[]` entry resolves
+ * to no snapshot: an unresolvable reference means provenance cannot be trusted and a wrong delete
+ * is unrecoverable.
+ */
 export async function applyGc(plan: GcPlan, fileSystem: FileSystem): Promise<{ deleted: string[] }> {
     if (plan.blockedReason !== undefined) {
         throw new Error(plan.blockedReason);
+    }
+    const [first] = plan.unresolved;
+    if (first !== undefined) {
+        throw new Error(`gc refused: ${first.page} sources entry '${first.entry}' matches no raw snapshot`);
     }
     for (const path of plan.delete) await fileSystem.deleteFile(path);
     return { deleted: [...plan.delete] };

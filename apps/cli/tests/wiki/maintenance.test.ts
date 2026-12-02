@@ -61,6 +61,7 @@ describe('kk wiki merge (CLI)', () => {
         const result = await run(['wiki', 'merge', 'a.md', 'b.md', '--json'], dir);
         expect(result.code).toBe(0);
         expect(readFileSync(join(dir, 'content/b.md'), 'utf8')).toContain('alpha body');
+        expect(readFileSync(join(dir, 'content/b.md'), 'utf8')).toContain('merged_from:');
         expect(readFileSync(join(dir, 'content/a.md'), 'utf8')).toContain('redirect_to: beta');
         expect(readFileSync(join(dir, 'content/c.md'), 'utf8')).toContain('[[beta]]');
     });
@@ -102,6 +103,20 @@ describe('kk wiki gc (CLI)', () => {
         expect(readFileSync(join(dir, 'raw/karakeep/item.md'), 'utf8')).toBe('mirror');
     });
 
+    it('refuses --yes while a sources entry matches no raw snapshot, deleting nothing', async () => {
+        const dir = vault({
+            'content/a.md': page('Alpha', 'x', 'sources:\n  - nosuchsnapshot\n'),
+            'raw/html/orphan.md': 'y',
+        });
+        const result = await run(['wiki', 'gc', '--yes', '--json'], dir);
+        expect(result.code).toBe(1);
+        const payload = JSON.parse(result.out) as { ok: boolean; error: string; deleted: string[] };
+        expect(payload.ok).toBe(false);
+        expect(payload.error).toContain('nosuchsnapshot');
+        expect(payload.deleted).toEqual([]);
+        expect(readFileSync(join(dir, 'raw/html/orphan.md'), 'utf8')).toBe('y');
+    });
+
     it('exposes outcomes to direct callers and reports config defects', async () => {
         const dir = vault({ 'content/a.md': page('Alpha', 'x') });
         expect((await runMerge({ cwd: dir, env: {}, from: 'a.md', to: 'a.md' })).code).toBe(0);
@@ -136,6 +151,7 @@ Original body.
         const dir = vault({
             'content/concepts/alpha.md': extended,
             'content/log.md': '# Operation Log\n\n- 2026-11-30 init\n',
+            'raw/url/s1.md': 'snapshot s1\n',
         });
         const summaryPath = join(dir, 'summary.txt');
         writeFileSync(summaryPath, 'Refined summary.');

@@ -98,6 +98,11 @@ export async function renderReel(
  * Remotion's `onBrowserDownload` hook: refuse to download Chromium at render time and fail closed.
  * A cold cache is an operator provisioning step, not something a scheduled run may spend minutes on —
  * and the message routes through {@link describeRenderFailure} to the exact command to run.
+ *
+ * Exported so the missing-cache branch can be asserted directly: driving it through a real render
+ * leaves @remotion/renderer's module-level `internalEnsureBrowser` promise chain rejected, and every
+ * later render in that process then reports a missing browser even though the cache is present
+ * (run 46727472651 — the Wan clip render failed after render-e2e's probe).
  */
 export function refuseBrowserDownload(): never {
     throw new Error('video-gen: Chromium cache is missing');

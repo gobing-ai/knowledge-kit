@@ -90,7 +90,7 @@ export {
     writeFileNormalization,
 } from './file-capture';
 export type { FindingCode, FindingRecord } from './findings';
-export { applyGc, type GcPlan, planGc } from './gc';
+export { applyGc, type GcPlan, listRawSnapshotPaths, planGc, snapshotTokens } from './gc';
 export {
     buildVaultIndex,
     extractLinks,
@@ -202,7 +202,7 @@ export {
 } from './recovery';
 export { SUMMARY_HEADING, type SummarizeResult, summarizePage } from './summarize';
 export { type ResolvedRemote, resolveRemote, UnknownRemoteError } from './sync';
-export { type SynthesizeInput, type SynthesizeResult, synthesizePage } from './synthesize';
+export { type SynthesizeInput, type SynthesizeResult, SynthesizeTargetError, synthesizePage } from './synthesize';
 export {
     applyWrite,
     applyWriteToPage,

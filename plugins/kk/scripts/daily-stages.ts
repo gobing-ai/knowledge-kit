@@ -179,6 +179,7 @@ export function dailyQcContent(args: string[]): void {
         minMinutes,
         vdriver,
         qcMinChars,
+        backfillAfterShrink: true,
     });
     let recomputed = false;
     timed(workDir, 'quality-control-content', () => {
@@ -277,34 +278,112 @@ export function dailyQcContent(args: string[]): void {
         sted('write', candidates, () => writeJsonText(candidates, dedupedContent));
         console.error(`qc: dropped ${dropped.length} near-duplicate candidate(s): ${dropped.join(', ')}`);
     }
+    let keptDocs = dropped.length > 0 ? deduped : currentDocs;
+    const backfillIds = new Set<string>();
+    if (minMinutes !== '' && Number.isFinite(floorMinutes) && floorMinutes > 0) {
+        const keptRatio = readSpokenCalibration(workDir).keptRatio;
+        const rejectedPath = candidates.replace(/\.json$/, '.rejected.json');
+        const rejectedEnvelope = isFile(rejectedPath)
+            ? (readJson(rejectedPath) as Record<string, unknown> | null)
+            : null;
+        const rejectedList = Array.isArray(rejectedEnvelope?.rejected)
+            ? (rejectedEnvelope.rejected as Array<{ doc?: Record<string, unknown>; reasons?: unknown[] }>)
+            : [];
+        if (
+            rejectedList.length > 0 &&
+            estimateSpokenMinutes(keptDocs, vdriver, keptRatio).seconds < floorMinutes * 60
+        ) {
+            const spec = readTopicBoundary();
+            const remainingRejected: typeof rejectedList = [];
+            for (const entry of rejectedList) {
+                const doc = entry?.doc;
+                const reasons = Array.isArray(entry?.reasons) ? entry.reasons : [];
+                const importanceOnly =
+                    doc !== null &&
+                    typeof doc === 'object' &&
+                    reasons.length > 0 &&
+                    reasons.every((r) => String(r).startsWith('importance:'));
+                if (
+                    !importanceOnly ||
+                    estimateSpokenMinutes(keptDocs, vdriver, keptRatio).seconds >= floorMinutes * 60
+                ) {
+                    remainingRejected.push(entry);
+                    continue;
+                }
+                const { excluded: bExcl } = applyTopicBoundary([doc], runDate, spec);
+                if (bExcl.length > 0) {
+                    remainingRejected.push(entry);
+                    continue;
+                }
+                const { dropped: dDrop } = dedupPlanByTitle([...keptDocs, doc] as Array<{
+                    id?: unknown;
+                    title?: unknown;
+                }>);
+                const docId = String(doc.id ?? '');
+                if (dDrop.includes(docId)) {
+                    remainingRejected.push(entry);
+                    continue;
+                }
+                const docMeta =
+                    doc.metadata !== null && typeof doc.metadata === 'object'
+                        ? (doc.metadata as Record<string, unknown>)
+                        : {};
+                const admittedDoc = { ...doc, metadata: { ...docMeta, backfilled: true } };
+                keptDocs = [...keptDocs, admittedDoc];
+                backfillIds.add(docId);
+            }
+            if (backfillIds.size > 0) {
+                const cContent = requireJson(candidates, 'qc-backfill');
+                const cMeta = cContent.metadata;
+                if (cMeta === null || typeof cMeta !== 'object') {
+                    failWith(1, 'qc-backfill: candidates content carries no metadata object');
+                }
+                (cMeta as Record<string, unknown>).docs = keptDocs;
+                sted('write', candidates, () => writeJsonText(candidates, cContent));
+                sted('write', rejectedPath, () =>
+                    writeJsonText(rejectedPath, { ...rejectedEnvelope, rejected: remainingRejected }),
+                );
+                console.error(
+                    `qc: backfilled ${backfillIds.size} importance-only reject(s) after boundary/dedup shrink`,
+                );
+            }
+        }
+    }
     // Task 0392 R2: the raw pool entering QC, captured OUTSIDE the timed block so a cached rerun
     // still records it (`10-collect/pool.json` is a different artifact — this is the plan snapshot
     // the QC filter actually reads). The QC drops are named by ID difference, so the stage's own
     // arithmetic holds instead of being inferred.
     const poolDocs = metadataOf(readJson(planContent)).docs;
     const poolIds = (Array.isArray(poolDocs) ? poolDocs : []).map((doc) => String((doc as { id?: unknown }).id ?? ''));
-    const boundaryIds = new Set(boundaryDocs.map((doc) => String((doc as { id?: unknown }).id ?? '')));
+    const boundaryIds = new Set([
+        ...boundaryDocs.map((doc) => String((doc as { id?: unknown }).id ?? '')),
+        ...backfillIds,
+    ]);
     const qcDropped = poolIds.filter((id) => !boundaryIds.has(id));
     // Task 0392 R2: one record per stage that ran, so each stage is provable on its own
     // (`input === kept + dropped`) instead of being inferred from one cross-stage sum.
     const selectionPath = selectionAttemptsPath(workDir);
     sted('write', selectionPath, () => {
         const attemptOrdinal = (readSelectionAttempts(workDir)?.attempts.length ?? 0) + 1;
-        const keptDocs = dropped.length > 0 ? deduped : currentDocs;
         recordSelectionAttempt(workDir, {
             runDate,
             attemptId: `${runDate}#${attemptOrdinal}`,
             spec: readTopicBoundary(),
             stages: [
-                { stage: 'qc', input: poolIds.length, kept: boundaryDocs.length, dropped: qcDropped },
+                {
+                    stage: 'qc',
+                    input: poolIds.length,
+                    kept: boundaryDocs.length + backfillIds.size,
+                    dropped: qcDropped,
+                },
                 // The boundary's drops are rule-tagged, not just counted: the exclusions carry them.
                 {
                     stage: 'topicBoundary',
-                    input: boundaryDocs.length,
-                    kept: currentDocs.length,
+                    input: boundaryDocs.length + backfillIds.size,
+                    kept: currentDocs.length + backfillIds.size,
                     dropped: excluded.map((entry) => entry.id),
                 },
-                { stage: 'dedup', input: currentDocs.length, kept: keptDocs.length, dropped },
+                { stage: 'dedup', input: currentDocs.length + backfillIds.size, kept: keptDocs.length, dropped },
             ],
             // Post-dedup survivors, so the recorded kept set is what later stages actually receive.
             keptIds: keptDocs.map((doc) => String((doc as { id?: unknown }).id ?? '')),
@@ -2398,6 +2477,7 @@ export function dailyPlan(args: string[]): void {
         runDate,
         planMaxItems,
         perSourceCap,
+        backfillCapped: 'true',
         deferPlanDocs,
     });
     timed(workDir, 'plan', () => {
@@ -2426,6 +2506,7 @@ export function dailyPlan(args: string[]): void {
                 env: {
                     EPISODE_PLAN_MAX_ITEMS: planMaxItems,
                     EPISODE_PLAN_PER_SOURCE_CAP: perSourceCap,
+                    EPISODE_PLAN_BACKFILL_CAPPED: 'true',
                     EPISODE_PLAN_DATE: runDate,
                 },
             },

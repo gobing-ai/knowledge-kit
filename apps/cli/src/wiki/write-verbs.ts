@@ -3,6 +3,8 @@ import {
     applyManagedWrites,
     buildVaultIndex,
     type PageType,
+    type SynthesizeResult,
+    SynthesizeTargetError,
     sha256Hex,
     summarizePage,
     synthesizePage,
@@ -36,6 +38,8 @@ export interface WikiWriteOptions {
     /** Text source: `-` for stdin, or a file path. */
     from: string;
     type?: string;
+    /** Heading text (without `#`s) to place the material under (`synthesize` only). */
+    section?: string;
     json?: boolean;
     date?: string;
     readStdin?: () => Promise<string>;
@@ -111,14 +115,28 @@ export async function runSummarize(options: WikiWriteOptions): Promise<WikiWrite
     };
 }
 
-/** `kk wiki synthesize <topic|file> --from <stdin|path> [--type <pageType>] [--json]`. */
+/** `kk wiki synthesize <topic|path> --from <stdin|path> [--type <pageType>] [--section <heading>] [--json]`. */
 export async function runSynthesize(options: WikiWriteOptions): Promise<WikiWriteOutcome> {
     const context = await resolveContext(options);
     if ('error' in context) return { ok: false, code: 1, payload: { error: context.error } };
     const material = await readMaterial(options);
     const date = options.date ?? new Date().toISOString().slice(0, 10);
     const type = options.type as PageType | undefined;
-    const result = synthesizePage(context.index, { target: options.target, material, type, date });
+    let result: SynthesizeResult;
+    try {
+        result = synthesizePage(context.index, {
+            target: options.target,
+            material,
+            type,
+            section: options.section,
+            date,
+        });
+    } catch (error) {
+        if (error instanceof SynthesizeTargetError) {
+            return { ok: false, code: 2, payload: { error: error.message } };
+        }
+        throw error;
+    }
     const fs = createNodeFileSystem();
     const applied = await applyManagedWrites({
         vaultRoot: context.vaultRoot,
@@ -145,6 +163,7 @@ export async function runSynthesize(options: WikiWriteOptions): Promise<WikiWrit
             slug: result.slug,
             guard: result.guard,
             created: result.created,
+            section: result.section,
         },
     };
 }

@@ -31,14 +31,22 @@ const fixture = {
 };
 
 describe('mergePages', () => {
-    it('unions both bodies and sources into the target', async () => {
+    it('unions both bodies and sources into the target, moving the slug to merged_from', async () => {
         const index = await buildVaultIndex(vault(fixture));
         const result = mergePages(index, 'a.md', 'b.md', { date: '2026-11-10' });
         expect(result.guard).toBe('clean');
         const merged = parsePage(result.targetText, 'b.md');
         expect(merged.body).toContain('alpha body');
         expect(merged.body).toContain('beta body');
-        expect(merged.frontmatter.sources).toContain('alpha');
+        // sources[] means raw snapshot ids only; the merged page's slug belongs in merged_from.
+        expect(merged.frontmatter.sources).not.toContain('alpha');
+        expect(merged.frontmatter.merged_from).toEqual(['alpha']);
+    });
+
+    it('round-trips merged_from through the rendered page text', async () => {
+        const index = await buildVaultIndex(vault(fixture));
+        const result = mergePages(index, 'a.md', 'b.md', { date: '2026-11-10' });
+        expect(result.targetText).toContain('merged_from:');
     });
 
     it('rewrites inbound links and leaves a redirect stub', async () => {

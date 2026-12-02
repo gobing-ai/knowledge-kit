@@ -2,7 +2,6 @@ import { join } from 'node:path';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import { scanLines, type VaultIndex } from './graph';
 import { parseFrontmatter, parsePage, type VaultPage } from './page';
-import type { GuardDecision } from './write';
 import { applyWriteToPage } from './write';
 
 /**
@@ -79,7 +78,13 @@ function rewriteBody(body: string, pageMentions: Mention[], lineOffset: number):
     return lines.join('\n');
 }
 
-/** Apply the reported mentions to their pages through the guard. */
+/**
+ * Apply the reported mentions to their pages through the guard.
+ *
+ * A `user_edited` page is never written here: `link --fix` rewrites the whole body, and routing
+ * that through the guard's append would duplicate the entire page under `## AI Updates`. Guarded
+ * pages are reported in `refused` (also in dry-run) and keep their original bytes.
+ */
 export async function fixLinks(
     index: VaultIndex,
     options: { date: string; dryRun?: boolean; contentDir?: string; fileSystem?: FileSystem } = { date: '' },
@@ -98,18 +103,18 @@ export async function fixLinks(
     for (const [path, pageMentions] of grouped) {
         const raw = await fs.readFile(join(contentDir, path));
         const page: VaultPage = parsePage(raw, path);
+        if (page.frontmatter.user_edited === true) {
+            refused.push(path);
+            continue;
+        }
         const rewritten = rewriteBody(page.body, pageMentions, parseFrontmatter(raw).bodyStartLine);
-        const { text, guard }: { text: string; guard: GuardDecision } = applyWriteToPage(page, rewritten, {
-            mode: 'full',
-            date: options.date,
-        });
+        const { text } = applyWriteToPage(page, rewritten, { mode: 'full', date: options.date });
         if (options.dryRun === true) {
             changed.push(path);
             continue;
         }
         await fs.writeFile(join(contentDir, path), text);
-        if (guard === 'appended') refused.push(path);
-        else changed.push(path);
+        changed.push(path);
     }
     return { changed, refused, mentions };
 }

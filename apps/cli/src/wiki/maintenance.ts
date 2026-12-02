@@ -183,7 +183,11 @@ export async function runRecover(options: WikiMaintenanceOptions): Promise<WikiM
     return { ok: true, code: 0, payload: { ok: true, ...result } };
 }
 
-/** `kk wiki gc [--yes] [--json]`. */
+/** `kk wiki gc [--yes] [--json]`.
+ *
+ * Deleting mode refuses while any page's `sources[]` entry resolves to no raw snapshot: the plan
+ * is still returned, but nothing is deleted and the outcome is a failure naming page and entry.
+ */
 export async function runGc(options: WikiMaintenanceOptions): Promise<WikiMaintenanceOutcome> {
     const result = await withConfig(options, async ({ vaultRoot, contentDir, rawDir, mirrors }) => {
         const fs = createNodeFileSystem();
@@ -191,10 +195,27 @@ export async function runGc(options: WikiMaintenanceOptions): Promise<WikiMainte
         const plan = await planGc(index, { rawDir, mirrors, vaultRoot, fileSystem: fs });
         if (options.yes !== true) return { plan, deleted: [] as string[] };
         if (plan.blockedReason !== undefined) return { error: plan.blockedReason, plan, deleted: [] as string[] };
+        const [first] = plan.unresolved;
+        if (first !== undefined) {
+            return { plan, deleted: [], refused: { page: first.page, entry: first.entry } as const };
+        }
         const { deleted } = await applyGc(plan, fs);
         return { plan, deleted };
     });
     if ('error' in result) return { ok: false, code: 1, payload: result };
+    if ('refused' in result && result.refused !== undefined) {
+        const refused = result.refused;
+        return {
+            ok: false,
+            code: 1,
+            payload: {
+                ok: false,
+                error: `gc refused: ${refused.page} sources entry '${refused.entry}' matches no raw snapshot`,
+                plan: result.plan,
+                deleted: [],
+            },
+        };
+    }
     return { ok: true, code: 0, payload: { ok: true, ...result } };
 }
 
@@ -215,12 +236,14 @@ export function printMaintenanceOutcome(outcome: WikiMaintenanceOutcome, json: b
     };
     if (payload.error !== undefined) {
         consoleOutput.error(`kk.wiki: ${payload.error}`);
-        return;
+        if (payload.plan === undefined) return;
     }
     if (payload.plan !== undefined) {
         for (const path of payload.plan.delete) consoleOutput.write(`delete: ${path}`);
         for (const path of payload.plan.skippedMirrors) consoleOutput.write(`skip (mirror): ${path}`);
-        if ((payload.deleted ?? []).length === 0) consoleOutput.write('dry run — pass --yes to delete');
+        if ((payload.deleted ?? []).length === 0 && payload.error === undefined) {
+            consoleOutput.write('dry run — pass --yes to delete');
+        }
         return;
     }
     if (payload.rewritten !== undefined) {

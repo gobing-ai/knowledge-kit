@@ -14,6 +14,7 @@ import {
     filterConfigFromEnv,
     main,
     normalizeUrl,
+    type PlanAuditRow,
     planEpisode,
     planScore,
     processGeneratorIO,
@@ -199,6 +200,11 @@ describe('episode-plan-gen', () => {
 
         const widened = planEpisode(docs, { maxItems: 10, perSourceCap: 7, date: '2026-09-06' });
         expect(widened).toHaveLength(7);
+
+        const audit: PlanAuditRow[] = [];
+        const backfilled = planEpisode(docs, { maxItems: 10, backfillCapped: true, date: '2026-09-06', audit });
+        expect(backfilled).toHaveLength(7);
+        expect(audit.every((r) => r.disposition === 'selected')).toBe(true);
     });
     test('maxItems truncates and preserves score order', () => {
         const docs = [1, 2, 3, 4, 5].map((n) =>

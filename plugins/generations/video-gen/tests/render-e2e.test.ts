@@ -6,7 +6,7 @@ import { chunkCaptions, VIDEO, type WordTimestamp } from '../src/layout';
 import { runtimeRunProcess } from '../src/process';
 import { buildEditorialProps } from '../src/props';
 import { remotionRender } from '../src/remotion/engine';
-import { renderReel, stageAssets } from '../src/render';
+import { describeRenderFailure, refuseBrowserDownload, renderReel, stageAssets } from '../src/render';
 
 /**
  * AC2 (R2, R3) — the real thing: a true Remotion render of the 9:16 shell, then `ffprobe` on the
@@ -115,4 +115,24 @@ describe('editorial reel render (heavy)', () => {
         expect(info.streams.some((stream) => stream.codec_type === 'audio' && stream.codec_name === 'aac')).toBe(true);
         expect(Number.parseFloat(info.format.duration)).toBeGreaterThan(CLIP_SEC - 0.5);
     }, 600_000);
+});
+/**
+ * The designed missing-cache path: engine.ts's `onBrowserDownload` refuses to download Chromium and
+ * names the provisioning command. Asserted on the hook itself, never through a real render:
+ * @remotion/renderer's `internalEnsureBrowser` serialises calls on one module-level promise, so a
+ * refused render leaves that chain rejected and every later render in the process then reports a
+ * missing browser despite a provisioned cache (run 46727472651 — the Wan clip render failed directly
+ * after this probe, and passed once the probe stopped driving the renderer).
+ */
+describe('render failure mapping', () => {
+    it('names the browser provisioning command when the Chromium cache is missing', () => {
+        expect(() => refuseBrowserDownload()).toThrow(/Chromium cache is missing/);
+        let mapped = '';
+        try {
+            refuseBrowserDownload();
+        } catch (error: unknown) {
+            mapped = describeRenderFailure(error);
+        }
+        expect(mapped).toContain('await ensureBrowser()');
+    });
 });

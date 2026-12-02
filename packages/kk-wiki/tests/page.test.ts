@@ -105,6 +105,7 @@ describe('renderPage', () => {
                 type: 'concept',
                 tags: ['retrieval', 'ann'],
                 sources: ['raw/html/a1'],
+                merged_from: ['older-page'],
                 updated_at: '2026-11-10',
                 user_edited: true,
                 redirect_to: 'ann-index',
@@ -120,7 +121,14 @@ describe('renderPage', () => {
     it('renders empty arrays explicitly so a re-parse is stable', () => {
         const rendered = renderPage({
             path: 'content/index.md',
-            frontmatter: { title: 'Home', type: 'index', tags: [], sources: [], updated_at: '2026-11-10' },
+            frontmatter: {
+                title: 'Home',
+                type: 'index',
+                tags: [],
+                sources: [],
+                merged_from: [],
+                updated_at: '2026-11-10',
+            },
             body: 'Home.',
         });
         expect(rendered).toContain('tags: []');
@@ -131,7 +139,14 @@ describe('renderPage', () => {
     it('quotes values that would otherwise break the flat format', () => {
         const rendered = renderPage({
             path: 'a.md',
-            frontmatter: { title: 'a: b', type: 'concept', tags: ['x: y'], sources: [], updated_at: '2026-11-10' },
+            frontmatter: {
+                title: 'a: b',
+                type: 'concept',
+                tags: ['x: y'],
+                sources: [],
+                merged_from: [],
+                updated_at: '2026-11-10',
+            },
             body: 'x',
         });
         expect(rendered).toContain('title: "a: b"');
@@ -187,6 +202,7 @@ describe('PageFrontmatterSchema', () => {
         const parsed = PageFrontmatterSchema.parse({ title: 'x', type: 'entity', updated_at: '2026-11-10' });
         expect(parsed.tags).toEqual([]);
         expect(parsed.sources).toEqual([]);
+        expect(parsed.merged_from).toEqual([]);
     });
 });
 

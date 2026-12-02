@@ -5,7 +5,7 @@ import { applyWrite, applyWriteToPage, guardHeading } from '../src/write';
 
 const base: VaultPage = {
     path: 'a.md',
-    frontmatter: { title: 'A', type: 'concept', tags: [], sources: [], updated_at: '2026-11-10' },
+    frontmatter: { title: 'A', type: 'concept', tags: [], sources: [], merged_from: [], updated_at: '2026-11-10' },
     body: '# A\n\nOriginal prose.\n',
 };
 const guarded: VaultPage = { ...base, frontmatter: { ...base.frontmatter, user_edited: true } };
@@ -85,5 +85,51 @@ describe('applyWrite append mode on an unguarded page', () => {
     it('trailing blank lines collapse so repeated appends stay stable', () => {
         const once = applyWrite(base, 'first\n\n', { mode: 'append', date: '2026-11-10' });
         expect(once.body.includes('\n\n\n')).toBe(false);
+    });
+});
+
+describe('applyWrite with a section target', () => {
+    const sectioned: VaultPage = {
+        ...base,
+        body: '# A\n\nintro\n\n## Mechanism\n\nkept\n\n### Details\n\nnested\n\n## Later\n\ntail\n',
+    };
+
+    it('inserts at the end of the target section, before the next same-or-higher heading', () => {
+        const result = applyWrite(sectioned, 'material', { mode: 'append', date: '2026-11-10', section: 'Mechanism' });
+        expect(result.guard).toBe('clean');
+        expect(result.section).toBe('Mechanism');
+        const mechanism = result.body.indexOf('## Mechanism');
+        expect(result.body.indexOf('material')).toBeGreaterThan(mechanism);
+        expect(result.body.indexOf('material')).toBeLessThan(result.body.indexOf('## Later'));
+        expect(result.body).toContain('kept');
+        expect(result.body).toContain('tail');
+    });
+
+    it('keeps nested subheadings inside the section above the inserted material', () => {
+        const result = applyWrite(sectioned, 'material', { mode: 'append', date: '2026-11-10', section: 'Mechanism' });
+        expect(result.body.indexOf('### Details')).toBeLessThan(result.body.indexOf('material'));
+        expect(result.body.indexOf('material')).toBeLessThan(result.body.indexOf('## Later'));
+    });
+
+    it('appends a new heading at the end when the section does not exist', () => {
+        const result = applyWrite(base, 'material', { mode: 'append', date: '2026-11-10', section: 'Mechanism' });
+        expect(result.section).toBe('Mechanism');
+        expect(result.body.trimEnd()).toBe(
+            ['# A', '', 'Original prose.', '', '## Mechanism', '', 'material'].join('\n'),
+        );
+    });
+
+    it('a guarded page ignores the section and lands under the dated AI Updates heading', () => {
+        const result = applyWrite(guarded, 'note', { mode: 'append', date: '2026-11-10', section: 'Mechanism' });
+        expect(result.guard).toBe('appended');
+        expect(result.section).toBe('AI Updates (2026-11-10)');
+        expect(result.body).toContain(guardHeading('2026-11-10'));
+        expect(result.body).not.toContain('## Mechanism');
+    });
+
+    it('appending without a section keeps the byte-identical dated-section placement', () => {
+        const plain = applyWrite(sectioned, 'material', { mode: 'append', date: '2026-11-10' });
+        expect(plain.section).toBe('AI Updates (2026-11-10)');
+        expect(plain.body).toBe(`${sectioned.body.replace(/\s+$/, '')}\n\n${guardHeading('2026-11-10')}\n\nmaterial\n`);
     });
 });

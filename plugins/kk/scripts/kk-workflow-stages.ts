@@ -52,6 +52,7 @@ import {
     copyFileSync,
     existsSync,
     mkdirSync,
+    readdirSync,
     readFileSync,
     realpathSync,
     renameSync,
@@ -1583,6 +1584,21 @@ function coverPatchWarning(metadata: Record<string, unknown>, fallbackPageUrl = 
  * fabricated link. `KK_SURFDASH_PATCH_OFFLINE=1` keeps rehearsal runs hermetic the same way the
  * legacy voice2 stage does.
  */
+function findMatrixRowId(
+    publishDir: string,
+    outcome: { rows?: Array<{ id?: string }> } | null,
+    prefix: string,
+): string | undefined {
+    const fromOutcome = (outcome?.rows ?? []).map((row) => row.id ?? '').find((id) => id.startsWith(prefix));
+    if (fromOutcome !== undefined) return fromOutcome;
+    const receiptsDir = join(publishDir, 'receipts');
+    if (!existsSync(receiptsDir)) return undefined;
+    const match = readdirSync(receiptsDir)
+        .filter((name) => name.startsWith(prefix) && name.endsWith('.json'))
+        .sort()[0];
+    return match !== undefined ? match.slice(0, -'.json'.length) : undefined;
+}
+
 function publishMatrixPatchSurfdash(args: string[]): void {
     const flag = (name: string): string | undefined => {
         const i = args.indexOf(name);
@@ -1612,10 +1628,8 @@ function publishMatrixPatchSurfdash(args: string[]): void {
         const outcome = readJson(join(publishDir, `outcome.${window}.json`)) as {
             rows?: Array<{ id?: string }>;
         } | null;
-        const rowId = (prefix: string): string | undefined =>
-            (outcome?.rows ?? []).map((row) => row.id ?? '').find((id) => id.startsWith(prefix));
-        const sdId = rowId('surfdash-pub');
-        const podId = rowId('podcast-pub');
+        const sdId = findMatrixRowId(publishDir, outcome, 'surfdash-pub');
+        const podId = findMatrixRowId(publishDir, outcome, 'podcast-pub');
         if (sdId === undefined) {
             const error = 'skipped: no surfdash target in this window — nothing to patch';
             writeResult({ ok: false, target: 'surfdash-pub', error });
@@ -1777,10 +1791,8 @@ function publishMatrixPatchPodcast(args: string[]): void {
         const outcome = readJson(join(publishDir, `outcome.${window}.json`)) as {
             rows?: Array<{ id?: string }>;
         } | null;
-        const rowId = (prefix: string): string | undefined =>
-            (outcome?.rows ?? []).map((row) => row.id ?? '').find((id) => id.startsWith(prefix));
-        const podId = rowId('podcast-pub');
-        const sdId = rowId('surfdash-pub');
+        const podId = findMatrixRowId(publishDir, outcome, 'podcast-pub');
+        const sdId = findMatrixRowId(publishDir, outcome, 'surfdash-pub');
         if (podId === undefined || sdId === undefined) {
             const error = 'skipped: requires both podcast-pub and surfdash-pub targets in this window';
             writeResult({ ok: false, target: 'podcast-pub', error });

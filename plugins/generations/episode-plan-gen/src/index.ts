@@ -189,6 +189,8 @@ export interface PlanOptions {
     date?: string; // episode date (YYYY-MM-DD); freshness is judged against it, default today
     /** Per-source slot cap (default PER_SOURCE_CAP = 5). */
     perSourceCap?: number;
+    /** When true, backfill unused `maxItems` slots from `cap`-ped items in score order if other sources cannot fill the plan. */
+    backfillCapped?: boolean;
     /** Out-collector: when provided, receives one audit row per input doc (input order via rowsOf). */
     audit?: PlanAuditRow[];
 }
@@ -599,12 +601,15 @@ export function planEpisode(docs: Doc[], options: PlanOptions): Doc[] {
     const candidates = scored.filter((r) => !absorbed.has(r)).sort((a, b) => b.score - a.score);
     // Per-source cap, applied in score order: one feed's flood stops at perSourceCap.
     const perSourceCap = Math.max(1, options.perSourceCap ?? PER_SOURCE_CAP);
+    const maxItems = Math.max(1, options.maxItems);
     const perSource = new Map<string, number>();
     const selected: ScoredDoc[] = [];
+    const capped: ScoredDoc[] = [];
     for (const record of candidates) {
         const source = sourceOf(record.doc);
         const count = perSource.get(source) ?? 0;
         if (count >= perSourceCap) {
+            capped.push(record);
             const row = rows?.get(record.doc);
             if (row) row.disposition = 'cap';
             continue;
@@ -613,7 +618,15 @@ export function planEpisode(docs: Doc[], options: PlanOptions): Doc[] {
         selected.push(record);
         const row = rows?.get(record.doc);
         if (row) row.disposition = 'selected';
-        if (selected.length >= Math.max(1, options.maxItems)) break;
+        if (selected.length >= maxItems) break;
+    }
+    if (options.backfillCapped === true && selected.length < maxItems) {
+        for (const record of capped) {
+            selected.push(record);
+            const row = rows?.get(record.doc);
+            if (row) row.disposition = 'selected';
+            if (selected.length >= maxItems) break;
+        }
     }
 
     if (rows) options.audit?.push(...rows.values());
@@ -666,6 +679,7 @@ export function docsToContent(docs: Doc[], date: string, audit?: PlanAuditRow[])
     const planned = planEpisode(docs, {
         maxItems: maxItemsFromEnv(),
         perSourceCap: perSourceCapFromEnv(),
+        backfillCapped: backfillCappedFromEnv(),
         date,
         audit,
     });
@@ -699,6 +713,10 @@ function perSourceCapFromEnv(): number {
     if (raw === undefined || raw.trim() === '') return PER_SOURCE_CAP;
     const n = Number.parseInt(raw, 10);
     return Number.isFinite(n) && n > 0 ? n : PER_SOURCE_CAP;
+}
+
+function backfillCappedFromEnv(): boolean {
+    return process.env.EPISODE_PLAN_BACKFILL_CAPPED === 'true';
 }
 
 /** Plan date shared by both modes: `EPISODE_PLAN_DATE` (YYYYMMDD or ISO) else today UTC. */

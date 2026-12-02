@@ -57,17 +57,30 @@ describe('fixLinks', () => {
         expect(readFileSync(join(dir, 'b.md'), 'utf8')).toContain('[[karakeep|Karakeep]] stores captures.');
     });
 
-    it('never rewrites a guarded page body; the change lands under the dated section', async () => {
+    it('never writes a guarded page; it is refused with its bytes untouched', async () => {
         const dir = vault({
             'k.md': page('Karakeep', 'x'),
             'b.md': page('Beta', 'Karakeep stores captures.', 'user_edited: true\n'),
         });
         const index = await buildVaultIndex(dir);
+        const before = readFileSync(join(dir, 'b.md'));
         const result = await fixLinks(index, { date: '2026-11-10', contentDir: dir });
         expect(result.refused).toEqual(['b.md']);
-        const text = readFileSync(join(dir, 'b.md'), 'utf8');
-        expect(text).toContain('Karakeep stores captures.');
-        expect(text).toContain('## AI Updates (2026-11-10)');
+        expect(result.changed).toEqual([]);
+        expect(readFileSync(join(dir, 'b.md'))).toEqual(before);
+    });
+
+    it('reports a guarded page as refused in dry-run without writing', async () => {
+        const dir = vault({
+            'k.md': page('Karakeep', 'x'),
+            'b.md': page('Beta', 'Karakeep stores captures.', 'user_edited: true\n'),
+        });
+        const index = await buildVaultIndex(dir);
+        const before = readFileSync(join(dir, 'b.md'));
+        const result = await fixLinks(index, { date: '2026-11-10', dryRun: true, contentDir: dir });
+        expect(result.refused).toEqual(['b.md']);
+        expect(result.changed).toEqual([]);
+        expect(readFileSync(join(dir, 'b.md'))).toEqual(before);
     });
 
     it('reports the plan without writing in dry-run mode', async () => {

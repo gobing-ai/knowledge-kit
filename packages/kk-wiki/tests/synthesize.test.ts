@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildVaultIndex } from '../src/graph';
 import { parsePage } from '../src/page';
-import { synthesizePage } from '../src/synthesize';
+import { SynthesizeTargetError, synthesizePage } from '../src/synthesize';
 
 const dirs: string[] = [];
 function vault(files: Record<string, string>): string {
@@ -59,6 +59,54 @@ describe('synthesizePage', () => {
         expect(result.text).toContain('more');
     });
 
+    it('extends an existing page addressed as a content/-prefixed path', async () => {
+        const dir = vault({ 'concepts/existing-page.md': page('Existing', 'intro') });
+        const index = await buildVaultIndex(dir);
+        const result = synthesizePage(index, {
+            target: 'content/concepts/existing-page.md',
+            material: 'more',
+            date: '2026-11-10',
+        });
+        expect(result.created).toBe(false);
+        expect(result.path).toBe('concepts/existing-page.md');
+    });
+
+    it('extends an existing page addressed with a ./-prefixed path', async () => {
+        const dir = vault({ 'concepts/existing-page.md': page('Existing', 'intro') });
+        const index = await buildVaultIndex(dir);
+        const result = synthesizePage(index, {
+            target: './concepts/existing-page.md',
+            material: 'more',
+            date: '2026-11-10',
+        });
+        expect(result.created).toBe(false);
+        expect(result.path).toBe('concepts/existing-page.md');
+    });
+
+    it('extends an existing page addressed with an absolute path inside the content dir', async () => {
+        const dir = vault({ 'concepts/existing-page.md': page('Existing', 'intro') });
+        const index = await buildVaultIndex(dir);
+        const result = synthesizePage(index, {
+            target: join(dir, 'concepts/existing-page.md'),
+            material: 'more',
+            date: '2026-11-10',
+        });
+        expect(result.created).toBe(false);
+        expect(result.path).toBe('concepts/existing-page.md');
+    });
+
+    it('throws instead of creating a page for a path-shaped target with no page', async () => {
+        const dir = vault({ 'index.md': page('Home', 'x') });
+        const index = await buildVaultIndex(dir);
+        expect(() =>
+            synthesizePage(index, { target: 'concepts/missing-page.md', material: 'x', date: '2026-11-10' }),
+        ).toThrow(SynthesizeTargetError);
+        expect(() =>
+            synthesizePage(index, { target: 'concepts/missing-page.md', material: 'x', date: '2026-11-10' }),
+        ).toThrow("no page at 'concepts/missing-page.md'");
+        expect(index.pages.find((p) => p.path === 'concepts/missing-page.md')).toBeUndefined();
+    });
+
     it('yields identical bytes for identical input', async () => {
         const dir = vault({ 'index.md': page('Home', 'x') });
         const index = await buildVaultIndex(dir);
@@ -75,5 +123,43 @@ describe('synthesizePage', () => {
             date: '2026-11-10',
         });
         expect(result.text).toContain('[[karakeep|Karakeep]]');
+    });
+
+    it('places appended material under the requested section and reports it', async () => {
+        const dir = vault({ 'a.md': page('Alpha', 'intro\n\n## Mechanism\n\nkept\n\n## Later\n\ntail') });
+        const index = await buildVaultIndex(dir);
+        const result = synthesizePage(index, {
+            target: 'Alpha',
+            material: 'more',
+            section: 'Mechanism',
+            date: '2026-11-10',
+        });
+        expect(result.created).toBe(false);
+        expect(result.section).toBe('Mechanism');
+        expect(result.text.indexOf('more')).toBeGreaterThan(result.text.indexOf('## Mechanism'));
+        expect(result.text.indexOf('more')).toBeLessThan(result.text.indexOf('## Later'));
+        expect(result.text).not.toContain('## AI Updates');
+    });
+
+    it('reports the dated AI Updates section when no section is requested', async () => {
+        const dir = vault({ 'a.md': page('Alpha', 'intro') });
+        const index = await buildVaultIndex(dir);
+        const result = synthesizePage(index, { target: 'Alpha', material: 'more', date: '2026-11-10' });
+        expect(result.section).toBe('AI Updates (2026-11-10)');
+    });
+
+    it('a guarded page reports the dated section even when a section is requested', async () => {
+        const dir = vault({ 'a.md': page('Alpha', 'operator prose', 'user_edited: true\n') });
+        const index = await buildVaultIndex(dir);
+        const result = synthesizePage(index, {
+            target: 'Alpha',
+            material: 'agent note',
+            section: 'Mechanism',
+            date: '2026-11-10',
+        });
+        expect(result.guard).toBe('appended');
+        expect(result.section).toBe('AI Updates (2026-11-10)');
+        expect(result.text).toContain('## AI Updates (2026-11-10)');
+        expect(result.text).not.toContain('## Mechanism');
     });
 });
