@@ -1,5 +1,306 @@
 ## [Unreleased]
 
+## [0.1.30] - 2026-12-02
+
+### Added
+
+- feat(job): declare the standalone `kk job submit video-gen` call site as a `kind: job.await` state, so an operator render no longer needs the engine's own tick (19399174)
+<!-- src: plugins/kk/workflows/kk-video-generate.yaml:74 · confidence: HIGH -->
+
+- feat(wiki): implement I5 attested computations — definition review, execution admission, replay verification and per-run attestation — with the Board reader actions and exact-decimal result formatting (f31766f3)
+<!-- src: apps/cli/src/board/wiki-computations.ts:170 · confidence: HIGH -->
+
+- feat(wiki): implement I4 — Board-uploaded file capture, local OCR/audio normalization and the guarded inbox upload path (0482-0485) (667a33c0)
+<!-- src: apps/cli/src/board/wiki-actions.ts:156 · confidence: HIGH -->
+
+- feat(wiki): project a root page's two-hop neighborhood for the native reader, with hard node/edge caps, deterministic order and unresolved-reference diagnostics (2dc9ea00)
+<!-- src: packages/kk-wiki/src/neighborhood.ts:61 · confidence: HIGH -->
+
+- feat(job): run the daily video render as a durable Spur external job under an out-of-process supervisor, so a CLI exit no longer kills the render (f1afaa76)
+<!-- src: apps/cli/src/job-supervisor.ts:52 · confidence: HIGH -->
+
+- feat(kk-wiki): capture wiki files with immutable original evidence and add the normalize stage that derives text and media from them (ea75e202)
+<!-- src: packages/kk-wiki/src/file-capture.ts:182 · confidence: HIGH -->
+
+- feat(wiki): serve pages, inbox and proposal review from the Board reader, re-validating a stored proposal against the live vault before accept or reject (5ca6ae3d)
+<!-- src: apps/cli/src/board/wiki.ts:216 · confidence: HIGH -->
+
+- feat(wiki): tokenize bilingual queries as Latin words plus CJK bigrams and rank pages deterministically, with a bounded context packer and a repeatable retrieval eval (c69e9ba1)
+<!-- src: packages/kk-wiki/src/query.ts:22 · confidence: HIGH -->
+
+- feat(board): add the wiki inbox capture, retry and proposal-review endpoints behind an allowlisted vault, same-origin gate, size caps and SSRF-safe URL checks (485c0584)
+<!-- src: apps/cli/src/board/wiki-actions.ts:374 · confidence: HIGH -->
+
+- feat(board): add the native kk-wiki Board reader module and its read-only adapter, with realpath containment and inert HTML rendering (0478593d)
+<!-- src: apps/cli/src/board/wiki.ts:72 · confidence: HIGH -->
+
+- feat(wiki): add reviewed, resumable proposals with `proposal-validate` / `proposal-apply` and the kk-wiki-digest workflow (0476) (0e39bc5c)
+<!-- src: packages/kk-wiki/src/proposal.ts:95 · confidence: HIGH -->
+
+- feat(wiki): journal every vault input capture with attempt history and expose the `inputs` / `input` history verbs (0475) (f683a6ef)
+<!-- src: packages/kk-wiki/src/journal.ts:91 · confidence: HIGH -->
+
+- feat(wiki): add explicit `import-okf` / `export-okf` adapters that preserve unknown external types and fabricate no dates or verifications (0474) (41d9daeb)
+<!-- src: packages/kk-wiki/src/okf.ts:46 · confidence: HIGH -->
+
+- feat(wiki): resolve bilingual page identities, Markdown links, bounded redirects and backlinks through one canonical resolver (0473) (0e4ec01f)
+<!-- src: packages/kk-wiki/src/graph.ts:206 · confidence: HIGH -->
+
+- feat(wiki): keep raw snapshots immutable and fail destructive GC closed when an unparseable page's references cannot be established (0472) (bd937edb)
+<!-- src: packages/kk-wiki/src/gc.ts:157 · confidence: HIGH -->
+
+- feat(wiki): add the vault lock, durable operation/recovery manifests and the guarded inbound merge (0471) (056df9c0)
+<!-- src: packages/kk-wiki/src/recovery.ts:13 · confidence: HIGH -->
+
+- feat(wiki): preserve unknown nested frontmatter extensions across a parse-to-render round trip and classify reserved documents (0470) (0b4a780e)
+<!-- src: packages/kk-wiki/src/page.ts:30 · confidence: HIGH -->
+
+- feat(mcp): register the read-only kk CLI tools and the workflow `mcp` opt-ins in `plugins/kk/mcp-tools.yaml` (0a01b40a)
+<!-- src: plugins/kk/mcp-tools.yaml:7 · confidence: HIGH -->
+
+- feat(bot): add profile refresh, in-page exec, structured snapshot refs and learned per-site context (8bd56a0f)
+<!-- src: apps/cli/src/commands/bot.ts:203 · confidence: HIGH -->
+
+- feat(wiki): add `--section` to `synthesize` for a section-targeted append instead of a whole-page write (#15) (d07a3447)
+<!-- src: apps/cli/src/wiki/write-verbs.ts:119 · confidence: HIGH -->
+
+- feat(video-gen): stage the H3 worker's support files into the Colab runtime and document the runbook (d69128fb)
+<!-- src: plugins/generations/video-gen/python/colab_comfyui_h3.py:2 · confidence: HIGH -->
+
+- feat(video-gen): pin the H3 provider to the real ComfyUI graph and publish its provenance (44c71fd6)
+<!-- src: plugins/generations/video-gen/python/colab_comfyui_h3.py:60 · confidence: HIGH -->
+
+- feat(surfdash-pub): add per-locale profiles with `metadata.locale` precedence (c4cd0551)
+<!-- src: plugins/publishings/surfdash-pub/src/index.ts:53 · confidence: HIGH -->
+
+- feat(cli): key ITC publish targets by the plan row rather than the plugin, so one plugin can carry several profiles (9376744e)
+<!-- src: apps/cli/src/itc-plan.ts:438 · confidence: HIGH -->
+
+- feat(video-gen): resolve authored briefs (format, then style, then brief presentation) beside one shared GPU budget and a standalone video workflow (ea84f695)
+<!-- src: plugins/generations/video-gen/src/brief.ts:64 · confidence: HIGH -->
+
+- feat(cli): resolve the managed works root at the plugin invocation boundary instead of the process cwd (fd158935)
+<!-- src: apps/cli/src/works-dir.ts:17 · confidence: HIGH -->
+
+
+### Fixed
+
+- fix(job): keep the job active when the remote stop fails instead of landing a terminal state over a live render (4a2f63f0)
+<!-- src: apps/cli/src/job-supervisor.ts:90 · confidence: HIGH -->
+
+- fix(wiki): refuse an empty or oversized inbox upload before the write and survive an aborted request (af499cc5)
+<!-- src: apps/board/src/wiki/upload.ts:64 · confidence: HIGH -->
+
+- fix(wiki): list unresolved references even when the neighborhood is root-only (f8122d0f)
+<!-- src: apps/board/src/wiki/graph.tsx:180 · confidence: HIGH -->
+
+- fix(video-gen): assert the missing-browser refusal without driving the renderer (#16) (28c8b2e3)
+<!-- src: plugins/generations/video-gen/src/render.ts:98 · confidence: HIGH -->
+
+- fix(cli): resolve the restored plan path through `ctx.fs.exists` so `storeRestore` works under the injected filesystem (7aa446b9)
+<!-- src: apps/cli/src/commands/content-generate.ts:693 · confidence: HIGH -->
+
+- fix(kk): harden the resume selections, the show-notes card URL and the matrix cross-links — an unparseable store route no longer reads as a filled selection (5203232a)
+<!-- src: apps/cli/src/commands/content-generate.ts:509 · confidence: HIGH -->
+
+- fix(wiki): align the proposal verbs to the A22 two-word surface and clear the gate coverage (f5fd4405)
+<!-- src: apps/cli/src/commands/wiki.ts:331 · confidence: HIGH -->
+
+- fix(bundle): restage the bundled plugin copy when `kk/mcp-tools.yaml` alone changes (b86944e9)
+<!-- src: scripts/bundle-plugins.ts:230 · confidence: HIGH -->
+
+- fix(wiki): exit 1 when the vault content directory is missing instead of indexing an empty vault (d97f1d49)
+<!-- src: apps/cli/src/wiki/config.ts:187 · confidence: HIGH -->
+
+- fix(kk): enforce the 13-minute script floor guidance and localize the title and date rules (05dd7aa0)
+<!-- src: plugins/kk/skills/news-editorial/SKILL.md:96 · confidence: HIGH -->
+
+- fix(bot): count the snapshot caps in bytes of the rendered text rather than in characters (96f0e8b4)
+<!-- src: packages/publish-harness/src/bot-snapshot.ts:460 · confidence: HIGH -->
+
+- fix(wiki): pass an http(s) source to markitdown as a URL instead of joining it onto the cwd (#11) (63823e97)
+<!-- src: apps/cli/src/wiki/ingest.ts:51 · confidence: HIGH -->
+
+- fix(wiki): give frontmatter `sources` one meaning and report dead entries as findings (#13) (cbee14f9)
+<!-- src: packages/kk-wiki/src/findings.ts:9 · confidence: HIGH -->
+
+- fix(wiki): never rewrite a `user_edited` page from `link --fix` (#14) (cf211547)
+<!-- src: packages/kk-wiki/src/link.ts:106 · confidence: HIGH -->
+
+- fix(wiki): resolve `content/`-prefixed and absolute synthesize targets to the existing page (#12) (02bd2398)
+<!-- src: packages/kk-wiki/src/synthesize.ts:78 · confidence: HIGH -->
+
+- fix(kk): backfill importance-only rejects after the shrink and re-enable the capped backfill (463ad479)
+<!-- src: plugins/kk/scripts/daily-stages.ts:301 · confidence: HIGH -->
+
+- fix(episode-plan-gen): backfill unused `maxItems` slots from capped items when the other sources cannot fill the plan (2328afa0)
+<!-- src: plugins/generations/episode-plan-gen/src/index.ts:192 · confidence: HIGH -->
+
+
+### Changed
+
+- refactor(wiki): route the installed stage scripts through the owning CLI runtime instead of a checkout-relative import (3a280fe5)
+<!-- src: apps/cli/src/index.ts:5 · confidence: HIGH -->
+
+- refactor(wiki): move `moduleApiRoot` into the upload module (4a442706)
+<!-- src: apps/board/src/wiki/upload.ts:4 · confidence: HIGH -->
+
+- refactor(kk-wiki): move the local file-capture seam into the package (8af38876)
+<!-- src: packages/kk-wiki/src/file-capture.ts:323 · confidence: HIGH -->
+
+
+### Other
+
+- docs(features): mark I4 done with its completion verification (e9e57cfc)
+
+- docs(tasks): update the I4 task verification evidence (664f177c)
+
+- test(cli): capture the stdout body bytes in the bot exec browser-context test (486221dd)
+<!-- src: apps/cli/tests/commands/bot.test.ts:627 · confidence: HIGH -->
+
+- chore: merge 28c8b2e3 into main (5cc7839e)
+
+- docs(wiki): record I4 as implemented with its verification repairs (19daa5ff)
+
+- docs(features): mark I3 done with its completion verification (c8881eb7)
+
+- test(wiki): keep the evidence suites from rewriting checked-in snapshots unless the update flag is set (31243a2a)
+<!-- src: apps/cli/tests/wiki-computation-attestation-dogfood.test.ts:178 · confidence: HIGH -->
+
+- docs(job): wrap 0464 with the ADR-066 amendment and the surface index entry (8595f45b)
+
+- test(wiki): refresh the I5 computation and normalize evidence artifacts (4c1f89ec)
+<!-- src: apps/cli/tests/artifacts/wiki-normalize-document/normalization-replay.json:3 · confidence: HIGH -->
+
+- test(wiki): cover the computation dispatch and the normalize probe stage (6ec567ce)
+<!-- src: plugins/kk/scripts/wiki-normalize-stages.ts:4 · confidence: HIGH -->
+
+- test(wiki): reject a per-category citation regression even when the aggregate citation score improves (e06a8ac3)
+<!-- src: packages/kk-wiki/tests/graph-retrieval-eval.test.ts:189 · confidence: HIGH -->
+
+- test(job): cover the hidden `__supervise` failure path (0464) (83a02830)
+<!-- src: apps/cli/tests/commands/job.test.ts:90 · confidence: HIGH -->
+
+- chore: merge 40a35f50 into main (982b6ec9)
+
+- test: widen the packaged-replay budget to 480s for the news e2e (20d95498)
+<!-- src: apps/cli/tests/kk-news-generate.e2e.test.ts:1003 · confidence: HIGH -->
+
+- test(job): cover the supervision loop and the detached launch (0464) (40a35f50)
+<!-- src: apps/cli/tests/job-supervise-loop.test.ts:11 · confidence: HIGH -->
+
+- docs(kk-wiki): document the file-capture types and helpers (672190db)
+
+- docs(wiki): plan I5 attested computation at ready depth (4007f399)
+
+- docs(tasks): record the I2 Board evidence for 0470-0479 (e3e850d5)
+
+- docs(features): update I3 feature status after 0481 close (f15c7218)
+
+- docs(wiki): refine the I4 media-intake design and the 0482-0485 tasks (e9ed0337)
+
+- docs(tasks): update the wiki tasks after refinement (a03b3a17)
+
+- chore: merge sp/runall-i2-i201 (feature I2) into main (cf14a6c4)
+
+- docs(wiki): plan I3, I4 and I5 with accepted designs and ready tasks (af361ee9)
+
+- test(store): widen the locker child's startup wait under 8x parallel workers (f2d75bc9)
+<!-- src: packages/kk-store/tests/kk-store.test.ts:132 · confidence: HIGH -->
+
+- test(cli): widen the fanout R2/AC2 sibling budget for 8x parallel workers (828ba0c1)
+<!-- src: apps/cli/tests/fanout.test.ts:1491 · confidence: HIGH -->
+
+- docs(wiki): add TSDoc comments on the eval report exports (dec98a25)
+
+- test(wiki): cover the CLI dispatch and the recovery-conflict output (c27bf0e3)
+<!-- src: apps/cli/tests/commands/wiki.test.ts:130 · confidence: HIGH -->
+
+- docs(tasks): refine the I2 tasks 0470-0479 to implement-ready depth (5941d5d9)
+
+- docs(wiki): plan the evidence-preserving workspace and tasks 0470-0479 (7cccbad5)
+
+- docs(tasks): record the 0428 residual fixes and close feature B8 (b0267c82)
+
+- test: raise the subprocess bounds and run the MiniMax scenarios concurrently (287f6dad)
+<!-- src: plugins/generations/image-gen/tests/minimax-recovery-e2e.test.ts:31 · confidence: HIGH -->
+
+- docs(wrap): sync 0428 docs — ADR-062 and the MCP surface section (832565eb)
+
+- docs(features): sync B8 status for 0428 (80a00d2c)
+
+- docs(tasks): retarget the 0428 MCP transcript citation at the run plane (7395655b)
+
+- docs(tasks): add new tasks (3e7209ee)
+
+- chore(wrap): capture the 0465-0469 learnings (3f7b18d3)
+
+- chore(wrap): close out the 0465-0469 batch (ba8ebd67)
+
+- docs(features): plan A24-A26 bot refresh, snapshot refs and site context (35c37070)
+
+- docs(tasks): refine the Colab tasks 0453/0463 and file 0464 for Spur external jobs (3f10e824)
+
+- chore: add the gemini-api-cli skill and document the shared GEMINI_API_KEY (8ab9a40b)
+<!-- src: plugins/kk/config.example.yaml:47 · confidence: HIGH -->
+
+- docs(tasks): close 0459 and defer the live H3 rehearsal to 0463 (924dd56f)
+
+- docs(tasks): record partial verification evidence for 0459 (43a01d72)
+
+- docs(features): close the verified features F, G1, G211, G33 and M (5a8f241a)
+
+- docs(features): project the refreshed task and feature statuses (a41a16b3)
+
+- docs(tasks): cite test anchors in the 0448-0452 verify tables (e13715ed)
+
+- test(cli): define the repo-root anchor in cutover.test.ts (7c2ec3da)
+<!-- src: apps/cli/tests/cutover.test.ts:29 · confidence: HIGH -->
+
+- docs(context): record the G211 batch learnings (315ef2e7)
+
+- docs(context): record the G211 batch pitfalls (ef021492)
+
+- docs(tasks): refine the G211 multi-profile publish tasks 0460-0462 (6cacd60d)
+
+- test(cli): write repeatable evidence under the repo root (a581e11c)
+<!-- src: apps/cli/tests/cutover.test.ts:302 · confidence: HIGH -->
+
+- style(video-gen): apply biome's formatting to the lock-client test (09641448)
+
+- chore(tests): give the fast tier a realistic per-test budget (3fdce75e)
+<!-- src: scripts/test-suites.ts:123 · confidence: HIGH -->
+
+- docs(features): home the standalone video workflow in the feature tree (02c316b6)
+
+- docs(context): record the D91 batch learnings and pitfalls (f4e11bf8)
+
+- docs(tasks): record the D91 batch evidence (70393eb3)
+
+- docs: sync the feature statuses and index after the closed tasks (badc8e2a)
+
+- docs(tasks): plan G211 multi-profile publish and add 0460-0462 (16d87c07)
+
+- docs(video-gen): plan reusable briefs and the MiniMax H3 provider (7e2a2c3d)
+
+- docs(wiki): record Tesseract provisioning in the file-intake design (fe6b0237)
+
+- refactor(README): update the project README.md (a679b540)
+
+- test(kk-wiki): evaluate the seeded graph ranking against the bilingual baseline (0481) (c6b1480a)
+<!-- src: packages/kk-wiki/tests/fixtures/graph-ranking.ts:50 · confidence: HIGH -->
+
+- chore(deps): update bun.lock (612aefc4)
+
+- test(cli): prove multi-profile fan-out and ship the multi-locale preset example (f7c85843)
+<!-- src: apps/cli/tests/itc-multi-profile-publish.e2e.test.ts:20 · confidence: HIGH -->
+
+- test(video-gen): cover the kk lock client behind the shared budget claim (99f877c0)
+<!-- src: plugins/generations/video-gen/tests/colab-runner.test.ts:82 · confidence: HIGH -->
+
+- test(fanin): give the timeout-degradation case a leash a loaded machine can hold (5915d1d5)
+<!-- src: apps/cli/tests/fanin.test.ts:641 · confidence: HIGH -->
+
 ## [0.1.29] - 2026-11-27
 
 ### Added
