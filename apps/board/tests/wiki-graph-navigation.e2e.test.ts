@@ -78,6 +78,7 @@ function stageVault(root: string): string {
         'concepts/乙.md': page('乙', '[[concepts/甲]]'),
         // The hostile title is rendered as React text, never as HTML.
         'concepts/hostile.md': page('<script>alert(1)</script>', '[[hub]]'),
+        'concepts/unresolved.md': page('Unresolved only', '[[missing-target]]'),
     };
     // A hub with 60 leaves exceeds the 50-node cap, so the truncation banner must appear.
     for (let i = 0; i < 60; i += 1) {
@@ -312,6 +313,21 @@ describe('wiki graph navigation (AC1)', () => {
             );
 
             expect(vaultDigest(vaultRoot)).toBe(before);
+        },
+        TEST_TIMEOUT,
+    );
+
+    it(
+        'shows unresolved references even when no neighbor resolves',
+        async () => {
+            await browserPage().goto(origin, { waitUntil: 'networkidle' });
+            await browserPage().getByLabel('Vault').selectOption('main');
+            await openFixturePage('Unresolved only', 'Unresolved only', 'concepts/unresolved.md');
+            await browserPage().getByTestId('wiki-graph-empty').waitFor();
+            await browserPage().getByTestId('wiki-graph-diagnostics').waitFor({ timeout: 2000 });
+            expect(await browserPage().getByTestId('wiki-graph-diagnostics').innerText()).toContain(
+                '1 unresolved reference',
+            );
         },
         TEST_TIMEOUT,
     );

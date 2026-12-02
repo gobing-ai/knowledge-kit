@@ -4,7 +4,7 @@ name: Explore bounded wiki neighborhoods in the native reader
 status: done
 template: feature-impl
 created_at: 2026-12-01T16:40:20.024Z
-updated_at: "2026-12-01T23:55:21.071Z"
+updated_at: "2026-12-02T07:24:51.301Z"
 feature_id: I3
 priority: P2
 tags:
@@ -151,24 +151,24 @@ Change map (all paths repo-root-relative):
 
 **Not done / out of scope as specified.** No granular reader route for the deferred I2 mount, no graph data in `packContext`/retrieval, no layout dependency, no per-node revision hashing, no incomplete-operation guard.
 
+**Re-verification correction (2026-12-01):** Moved unresolved-reference diagnostics outside the multi-node graph condition (`apps/board/src/wiki/graph.tsx:178`), so a root with only dangling links shows its diagnostics alongside the empty state. Added a Chromium regression (`apps/board/tests/wiki-graph-navigation.e2e.test.ts:320`), observed its timeout before the fix, then passed all 29 focused checks. Refreshed browser evidence. The historical I2 mount deferral above is closed in the current `apps/cli/src/board/reader.ts:734`; this fixture still substitutes the host shell.
+
 ### Testing
 
-Run in the batch worktree (`sp/runall-0464-0480-ee495960`, base `672190db`), 2026-12-01.
+**Pipeline verify results**
 
-| Check | Command | Outcome |
-| --- | --- | --- |
-| Library contract | `NODE_ENV=test bun test packages/kk-wiki/tests/neighborhood.test.ts` | 10 pass, 0 fail |
-| API route (real handler, real vault) | `NODE_ENV=test bun test apps/cli/tests/board/wiki.test.ts` | 4 pass, 0 fail — includes `403`/`404`/`405`/`400 wiki.graph.depth` and a sha256 walk proving the vault is byte-identical after every request |
-| Browser E2E (real Chromium) | `KK_UPDATE_BOARD_EVIDENCE=1 NODE_ENV=test bun test apps/board/tests/wiki-graph-navigation.e2e.test.ts` | 4 pass, 0 fail — pointer Open, pointer Recenter, keyboard Enter parity, Tab between controls, truncation notice, inert hostile title, CJK labels, vault digest unchanged |
-| Board unit suites | `NODE_ENV=test bun test apps/board/tests/` | 220 pass, 0 fail |
-| Bundle | `bun scripts/build-board.ts` | `apps/board/dist/wiki/` + `apps/cli/dist/board/wiki/` + `api.js` regenerated |
-| Lint + typecheck | `bun run lint` | exit 0 (Biome 2.5.15 + every workspace typecheck) |
-| Fast suite | `bun run test` | 6535 pass, 1 fail — `publish-matrix-0333 F5b`, which fails only while this worktree's `.works/kk.db` carries the new `0004_external_jobs` migration and the INSTALLED `kk` binary is older (`kk.store.schema-newer`); deleting the disposable `.works/kk.db` makes it pass, and it passes on base. Pre-existing staleness hazard, not this task's code. |
-| Rule gate | `bun run test-pre-check` | exits 1 on `no-dead-run-scoped-citation` for tasks 0465–0469 (pre-existing, other tasks' Review sections) |
+- Verdict: PASS (from verdict artifact)
 
-Artifacts (committed): `apps/board/tests/artifacts/wiki-graph-navigation/graph-navigation.png` (1100×~900 render of the reader with the neighborhood panel, root drawn as a square, adjacency list below) and `evidence.json` (fixture name, seven executed checks, before/after vault digest).
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | packages/kk-wiki/src/neighborhood.ts:61; packages/kk-wiki/tests/neighborhood.test.ts:45 — deterministic depth 0–2, 50/200 caps, directed links, cycles and unresolved diagnostics |
+| R2 | MET | apps/board/src/wiki/graph.tsx:178; apps/board/tests/wiki-graph-navigation.e2e.test.ts:204 — Chromium pointer/keyboard parity, CJK, hostile titles, root-only unresolved diagnostics; regression failed before fix |
+| R3 | MET | apps/cli/src/board/wiki.ts:422; apps/cli/tests/board/wiki.test.ts:164 — configured vaults, depth/path/symlink refusals and unchanged vault bytes |
 
-Not run: live Spur Board mount (deferred I2 follow-up — the module is not mounted in `apps/cli/src/board/reader.ts`, so the E2E substitutes only the host shell).
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| R1 — Explore a bounded wiki neighborhood without changing vault content | MET | test | packages/kk-wiki/tests/neighborhood.test.ts:45; apps/cli/tests/board/wiki.test.ts:164; apps/board/tests/wiki-graph-navigation.e2e.test.ts:204; focused command: 29 pass, 0 fail; .spur/run/I3-focused-tests.log; refreshed browser evidence at apps/board/tests/artifacts/wiki-graph-navigation/evidence.json:1 |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 

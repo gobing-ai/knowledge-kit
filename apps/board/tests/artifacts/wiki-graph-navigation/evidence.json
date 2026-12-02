@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "fixture": "wiki-graph-navigation",
-  "generatedAt": "2026-12-01T23:50:03.671Z",
-  "vaultDigestBefore": "762979e2bd24b885c7e314dd2ef03dd97b1fbe3ff0b2467a0712e748cecf1ab2",
+  "generatedAt": "2026-12-02T07:15:02.847Z",
+  "vaultDigestBefore": "e275a1649b0edaf836be6b81ec3c91848d5f67e48a41283d6f3609e47416dc62",
   "checks": [
     "pointer Open recentered the graph",
     "pointer Recenter re-rooted the graph",

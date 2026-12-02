@@ -175,6 +175,13 @@ export function WikiGraphPanel({
                 <p data-testid="wiki-graph-empty">This page has no resolved neighbors at this depth.</p>
             )}
 
+            {neighborhood !== null && neighborhood.diagnostics.length > 0 && (
+                <p className="kk-board-state" data-testid="wiki-graph-diagnostics">
+                    {neighborhood.diagnostics.length} unresolved reference
+                    {neighborhood.diagnostics.length === 1 ? '' : 's'}
+                </p>
+            )}
+
             {neighborhood !== null && neighborhood.nodes.length > 1 && (
                 <>
                     {(neighborhood.truncated.nodes || neighborhood.truncated.edges) && (
@@ -184,13 +191,6 @@ export function WikiGraphPanel({
                             {neighborhood.truncated.edges ? ' · edges truncated' : ''}
                         </p>
                     )}
-                    {neighborhood.diagnostics.length > 0 && (
-                        <p className="kk-board-state" data-testid="wiki-graph-diagnostics">
-                            {neighborhood.diagnostics.length} unresolved reference
-                            {neighborhood.diagnostics.length === 1 ? '' : 's'}
-                        </p>
-                    )}
-
                     <svg
                         aria-hidden="true"
                         focusable="false"
