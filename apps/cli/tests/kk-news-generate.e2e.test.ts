@@ -1000,5 +1000,8 @@ describe('0427 — packaged daily visual workflow replay and installed skill dis
         expect(sha256File(join(artifactRoot, 'inlineOptIn', '30-variants', 'article.content.json'))).toBe(
             receipt.scenarios.inlineOptIn.variantHashes.article,
         );
-    }, 240_000);
+        // WHY 480s: pack + three serial packaged-workflow replays measure ~193s on an idle machine
+        // (legs 57s/57s/74s, 2026-12-01); the old 240s left ~20% headroom and timed out the I2
+        // feature gate under ordinary host load. The budget bounds a hang, not throughput.
+    }, 480_000);
 });

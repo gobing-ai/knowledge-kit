@@ -2,11 +2,11 @@
 schema_version: 1
 id: "I2"
 name: "Wiki evidence-preserving workspace and OKF interoperability"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-01T05:18:41.567Z"
-updated_at: "2026-12-01T06:33:13.967Z"
+updated_at: "2026-12-02T03:58:09.167Z"
 ---
 
 # I2: Wiki evidence-preserving workspace and OKF interoperability
@@ -137,4 +137,5 @@ Feature: Wiki evidence-preserving workspace and OKF interoperability
 
 - 2026-12-01T05:53:58.335Z backlog → active (system)
 - 2026-12-01T06:33:13.967Z active → verifying (system)
+- 2026-12-02T03:58:09.167Z verifying → done (system)
 
