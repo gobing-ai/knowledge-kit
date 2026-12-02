@@ -4,7 +4,7 @@ name: Transcribe wiki audio through the offline caption worker
 status: done
 template: feature-impl
 created_at: 2026-12-01T16:56:53.791Z
-updated_at: "2026-12-02T16:42:43.835Z"
+updated_at: "2026-12-02T17:35:42.438Z"
 feature_id: I4
 priority: P2
 tags:
@@ -154,13 +154,13 @@ Gate-alignment clarification: deterministic normalization coordination lives in 
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `plugins/kk/scripts/wiki-normalize-audio.ts:226-392` (`normalizeAudio` using `ffprobe`, `ffmpeg` `-t 301`, `readWavDataBytes` `<= 300s`, offline `uv run ... align_captions.py`, `buildAudioSegments` with `time` locators and `language:<lang>` warning) |
-| R2 | MET | `plugins/kk/scripts/wiki-normalize-audio.ts:119-136` (`probeAudioCapabilities`), `plugins/kk/scripts/wiki-normalize-audio.ts:163-222` (`buildAudioSegments` checking `recognition.empty` and `recognition.invalid`), `apps/cli/tests/wiki-normalize-audio.e2e.test.ts` |
-| R3 | MET | `plugins/kk/scripts/wiki-normalize-audio.ts:304-311` (`HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, `--locked --offline --no-sync`), `apps/cli/tests/wiki-normalize-audio.e2e.test.ts` (zero-spawn + HF cache mtime proof) |
+| R1 | MET | plugins/kk/scripts/wiki-normalize-audio.ts:64; plugins/kk/scripts/wiki-normalize-audio.ts:177; apps/cli/tests/wiki-normalize-audio.e2e.test.ts:311 — registry-resolved caption worker, preflight, actual offline EN/ZH speech and silence |
+| R2 | MET | plugins/kk/scripts/wiki-normalize-audio.ts:114; apps/cli/tests/wiki-normalize-audio.e2e.test.ts:97; apps/cli/tests/wiki/normalization.test.ts:144 — source-bound finite monotonic timestamps, measured PCM duration limits, one shared deadline and failed-attempt retention |
+| R3 | MET | plugins/kk/scripts/wiki-normalize-audio.ts:177; apps/cli/tests/wiki-normalize-audio.e2e.test.ts:54; apps/cli/tests/wiki-normalize-audio.e2e.test.ts:311 — offline worker flags and environment, zero worker spawns/cache change on missing model, no cloud fallback or verification event |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `bun test apps/cli/tests/wiki-normalize-audio.e2e.test.ts` (3 pass, 0 fail with real offline `faster-whisper-tiny`); `apps/cli/tests/artifacts/wiki-normalize-audio/audio-normalization.json` |
+| R3 — Transcribe audio offline with source bound timestamps | MET | test | plugins/kk/scripts/wiki-normalize-audio.ts:64; plugins/kk/scripts/wiki-normalize-audio.ts:177; apps/cli/tests/wiki-normalize-audio.e2e.test.ts:311 — registry-resolved caption worker, preflight, actual offline EN/ZH speech and silence; plugins/kk/scripts/wiki-normalize-audio.ts:114; apps/cli/tests/wiki-normalize-audio.e2e.test.ts:97; apps/cli/tests/wiki/normalization.test.ts:144 — source-bound finite monotonic timestamps, measured PCM duration limits, one shared deadline and failed-attempt retention; plugins/kk/scripts/wiki-normalize-audio.ts:177; apps/cli/tests/wiki-normalize-audio.e2e.test.ts:54; apps/cli/tests/wiki-normalize-audio.e2e.test.ts:311 — offline worker flags and environment, zero worker spawns/cache change on missing model, no cloud fallback or verification event |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

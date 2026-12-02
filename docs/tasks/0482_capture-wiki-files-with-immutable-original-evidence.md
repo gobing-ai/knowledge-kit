@@ -4,7 +4,7 @@ name: Capture wiki files with immutable original evidence
 status: done
 template: feature-impl
 created_at: 2026-12-01T16:56:53.193Z
-updated_at: "2026-12-02T16:42:42.720Z"
+updated_at: "2026-12-02T17:35:40.554Z"
 feature_id: I4
 priority: P1
 tags:
@@ -180,13 +180,13 @@ Gate-alignment clarification: deterministic normalization coordination lives in 
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/kk-wiki/src/file-capture.ts:129-383` (`detectMediaKind`, `captureWikiFile`, `captureWikiLocalFile` with `O_NOFOLLOW`, `lstat`/`fstat` mutation guard, 25 MiB cap), `apps/cli/src/wiki/inputs.ts:41-66` (`--type file`), `apps/cli/tests/wiki-capture-file.test.ts` |
-| R2 | MET | `packages/kk-wiki/src/file-capture.ts:181-320` (staging `original.bin` + `manifest.json` with `fsync` before `appendWikiEvent` `received`), `packages/kk-wiki/src/journal.ts:91-109,240-261` (`file` originType), `packages/kk-wiki/tests/file-capture.test.ts` |
-| R3 | MET | `packages/kk-wiki/src/file-capture.ts:384-510` (`validateFileNormalization`, `writeFileNormalization`), `plugins/kk/scripts/wiki-normalize-stages.ts:38-136` (`wiki-normalize` stage emitting `normalizing`/`failed` with `capability.unavailable`), `plugins/kk/scripts/kk-workflow-stages.ts:2462-2463`, `plugins/kk/workflows/kk-wiki-digest.yaml:22-30` (`normalize_input` node) |
+| R1 | MET | packages/kk-wiki/src/file-capture.ts:323; apps/cli/src/wiki/inputs.ts:53; apps/cli/tests/wiki-capture-file.test.ts:33; apps/cli/tests/wiki/normalization.test.ts:43 — bounded local file intake, symlink/directory/stdin refusals and concurrent mutation refusal |
+| R2 | MET | packages/kk-wiki/src/file-capture.ts:182; packages/kk-wiki/tests/file-capture.test.ts:115; apps/cli/tests/board/wiki-upload.test.ts:179 — original and manifest fsync precede received, independent hash/size, duplicate identity and immutable retained bytes |
+| R3 | MET | packages/kk-wiki/src/file-capture.ts:385; packages/kk-wiki/src/file-capture.ts:488; packages/kk-wiki/src/file-capture.ts:536; apps/cli/tests/wiki/normalization.test.ts:66; apps/cli/tests/wiki-normalize-installed.test.ts:18 — validate original/normalization, guarded immutable paired evidence, serialized conversion and safe failure/retry |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `bun test packages/kk-wiki/tests/file-capture.test.ts apps/cli/tests/wiki-capture-file.test.ts` (10 pass, 0 fail); `spur workflow validate plugins/kk/workflows/kk-wiki-digest.yaml --json` (valid: true); `packages/kk-wiki/tests/artifacts/wiki-file-capture/capture-replay.json` |
+| R1 — Capture original file bytes durably before acknowledging intake | MET | test | packages/kk-wiki/src/file-capture.ts:323; apps/cli/src/wiki/inputs.ts:53; apps/cli/tests/wiki-capture-file.test.ts:33; apps/cli/tests/wiki/normalization.test.ts:43 — bounded local file intake, symlink/directory/stdin refusals and concurrent mutation refusal; packages/kk-wiki/src/file-capture.ts:182; packages/kk-wiki/tests/file-capture.test.ts:115; apps/cli/tests/board/wiki-upload.test.ts:179 — original and manifest fsync precede received, independent hash/size, duplicate identity and immutable retained bytes; packages/kk-wiki/src/file-capture.ts:385; packages/kk-wiki/src/file-capture.ts:488; packages/kk-wiki/src/file-capture.ts:536; apps/cli/tests/wiki/normalization.test.ts:66; apps/cli/tests/wiki-normalize-installed.test.ts:18 — validate original/normalization, guarded immutable paired evidence, serialized conversion and safe failure/retry |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

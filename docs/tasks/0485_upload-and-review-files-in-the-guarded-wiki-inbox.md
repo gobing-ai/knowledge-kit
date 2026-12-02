@@ -4,7 +4,7 @@ name: Upload and review files in the guarded wiki inbox
 status: done
 template: feature-impl
 created_at: 2026-12-01T16:56:53.792Z
-updated_at: "2026-12-02T16:42:44.388Z"
+updated_at: "2026-12-02T17:35:43.664Z"
 feature_id: I4
 priority: P2
 tags:
@@ -168,13 +168,13 @@ Gate-alignment clarification: deterministic normalization coordination lives in 
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `apps/cli/src/board/wiki-actions.ts:156-306` (`POST /api/wiki/vaults/:vaultId/inbox/files` matched before generic 256 KiB read, enforcing `allowActions`, exact `Origin`, `X-KK-Action: 1`, strict `X-KK-File-*` headers, per-vault lock, `captureWikiFile`), `apps/cli/src/board/wiki.ts:319-350` (`GET .../inbox/capabilities`, `GET .../original`), `apps/cli/src/board/reader.ts:744-759` (`onLaunchDigest`) |
-| R2 | MET | `apps/board/src/wiki/upload.ts:41-106` (`uploadWikiFile` with progress/abort), `apps/board/src/wiki/index.tsx:414-465` (file input, capability status, `<progress>`, Cancel, original download link, `unverified` proposal badge), `plugins/kk/scripts/wiki-normalize-stages.ts:200-226` (`wiki-normalize-probe`) |
-| R3 | MET | `apps/cli/tests/board/wiki-upload.test.ts` (3 pass, 0 fail: origin/action/header/hash/signature refusals with zero journal writes, duplicate deduplication, attachment + `nosniff`, `launch.failed` retry), `apps/board/tests/wiki/upload.test.ts` |
+| R1 | MET | apps/cli/src/board/wiki-actions.ts:201; apps/cli/src/board/wiki.ts:458; apps/cli/tests/board/wiki-upload.test.ts:64; apps/cli/tests/board/wiki-upload.test.ts:179 — explicitly enabled actions, exact Origin/action headers, strict metadata and independent streamed byte/hash checks |
+| R2 | MET | apps/board/src/wiki/upload.ts:63; apps/board/src/wiki/index.tsx:260; apps/cli/tests/wiki-upload.e2e.test.ts:14; apps/board/tests/wiki/upload-xhr.test.ts:4 — real XHR byte progress/cancel, capability disabled states, async status/retry, original download and source-locator review in Chromium |
+| R3 | MET | apps/cli/src/board/wiki-actions.ts:167; apps/cli/tests/board/wiki-upload.test.ts:179; apps/cli/tests/board/wiki-upload.test.ts:275; apps/cli/tests/wiki-upload.e2e.test.ts:14 — refusals launch no normalization, launch failures remain retryable, original retained, canonical content applies only after Accept |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `bun test apps/cli/tests/board/wiki-upload.test.ts apps/board/tests/wiki/upload.test.ts` (4 pass, 0 fail); `bun run lint` + `bun run test-pre-check` (All 60 rules passed); `bun scripts/build-board.ts` (18 assets emitted) |
+| R4 — Upload and review files through the existing guarded wiki inbox | MET | test | apps/cli/src/board/wiki-actions.ts:201; apps/cli/src/board/wiki.ts:458; apps/cli/tests/board/wiki-upload.test.ts:64; apps/cli/tests/board/wiki-upload.test.ts:179 — explicitly enabled actions, exact Origin/action headers, strict metadata and independent streamed byte/hash checks; apps/board/src/wiki/upload.ts:63; apps/board/src/wiki/index.tsx:260; apps/cli/tests/wiki-upload.e2e.test.ts:14; apps/board/tests/wiki/upload-xhr.test.ts:4 — real XHR byte progress/cancel, capability disabled states, async status/retry, original download and source-locator review in Chromium; apps/cli/src/board/wiki-actions.ts:167; apps/cli/tests/board/wiki-upload.test.ts:179; apps/cli/tests/board/wiki-upload.test.ts:275; apps/cli/tests/wiki-upload.e2e.test.ts:14 — refusals launch no normalization, launch failures remain retryable, original retained, canonical content applies only after Accept |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

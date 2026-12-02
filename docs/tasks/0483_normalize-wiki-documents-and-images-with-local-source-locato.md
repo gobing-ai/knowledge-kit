@@ -4,7 +4,7 @@ name: Normalize wiki documents and images with local source locators
 status: done
 template: feature-impl
 created_at: 2026-12-01T16:56:53.208Z
-updated_at: "2026-12-02T16:42:43.285Z"
+updated_at: "2026-12-02T17:35:41.514Z"
 feature_id: I4
 priority: P2
 tags:
@@ -163,13 +163,13 @@ Gate-alignment clarification: deterministic normalization coordination lives in 
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `plugins/kk/scripts/wiki-normalize-document.ts:242-298` (`normalizeText` with `line` locators), `plugins/kk/scripts/wiki-normalize-document.ts:395-498` (`normalizePdf` with `page` and `box` locators), `plugins/kk/scripts/wiki-normalize-document.ts:500-526` (`normalizeImage` with `box` locators), `plugins/kk/scripts/wiki-normalize-stages.ts:48-102` |
-| R2 | MET | `plugins/kk/scripts/wiki-normalize-document.ts:116-160` (`probeDocumentCapabilities` requiring `pdfinfo`, `pdftotext`, `pdftoppm`, `tesseract` + `eng`/`chi_sim`), `plugins/kk/scripts/wiki-normalize-document.ts:162-227` (`probeImageDimensions` 20 MP cap), `plugins/kk/scripts/wiki-normalize-document.ts:404-420` (encrypted/25-page bounds), `apps/cli/tests/wiki-normalize-document.e2e.test.ts` |
-| R3 | MET | `plugins/kk/scripts/wiki-normalize-stages.ts:62-102` (writes immutable `raw/file/<normalizationId>.{md,json}` and emits `queued`, no direct wiki prose writes or MarkItDown/cloud fallback) |
+| R1 | MET | plugins/kk/scripts/wiki-normalize-document.ts:195; plugins/kk/scripts/wiki-normalize-document.ts:358; plugins/kk/scripts/wiki-normalize-document.ts:468; apps/cli/tests/wiki-normalize-document.e2e.test.ts:77 — real bilingual text, native/mixed/scanned PDF and PNG/JPEG locators |
+| R2 | MET | plugins/kk/scripts/wiki-normalize-document.ts:358; apps/cli/tests/wiki-normalize-document.e2e.test.ts:188; apps/cli/tests/wiki-normalize-document.e2e.test.ts:210; apps/cli/tests/wiki/normalization.test.ts:127 — preflight, encryption/corrupt/empty/budget refusals, byte bounded owned processes, deadline and original preservation |
+| R3 | MET | plugins/kk/scripts/wiki-normalize-document.ts:280; packages/kk-wiki/src/file-capture.ts:536; apps/cli/tests/wiki-upload.e2e.test.ts:14 — local-only deterministic evidence, no direct canonical write; explicit proposal validation/review required |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `bun test apps/cli/tests/wiki-normalize-document.e2e.test.ts` (5 pass, 0 fail including real Tesseract `eng+chi_sim` OCR on PNG, JPEG, and scanned PDF); `apps/cli/tests/artifacts/wiki-normalize-document/normalization-replay.json` |
+| R2 — Extract document and image evidence with page aware local OCR | MET | test | plugins/kk/scripts/wiki-normalize-document.ts:195; plugins/kk/scripts/wiki-normalize-document.ts:358; plugins/kk/scripts/wiki-normalize-document.ts:468; apps/cli/tests/wiki-normalize-document.e2e.test.ts:77 — real bilingual text, native/mixed/scanned PDF and PNG/JPEG locators; plugins/kk/scripts/wiki-normalize-document.ts:358; apps/cli/tests/wiki-normalize-document.e2e.test.ts:188; apps/cli/tests/wiki-normalize-document.e2e.test.ts:210; apps/cli/tests/wiki/normalization.test.ts:127 — preflight, encryption/corrupt/empty/budget refusals, byte bounded owned processes, deadline and original preservation; plugins/kk/scripts/wiki-normalize-document.ts:280; packages/kk-wiki/src/file-capture.ts:536; apps/cli/tests/wiki-upload.e2e.test.ts:14 — local-only deterministic evidence, no direct canonical write; explicit proposal validation/review required |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
