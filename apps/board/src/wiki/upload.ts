@@ -1,9 +1,19 @@
-import { moduleApiRoot } from './index';
+import { boardBasePath } from '../shared/api';
 
+/** Resolve the gateway-aware API root URL for the native `kk-wiki` Board module. */
+export function moduleApiRoot(): string {
+    if (typeof window === 'undefined') return '/api/modules/kk-wiki';
+    const base = boardBasePath(window.location.pathname);
+    return `${window.location.origin}${base}/api/modules/kk-wiki`;
+}
+
+/** Maximum accepted file upload size in bytes (25 MiB). */
 export const WIKI_UPLOAD_MAX_BYTES = 25 * 1024 * 1024;
 
+/** Supported wiki inbox file upload media kinds. */
 export type WikiUploadKind = 'text' | 'pdf' | 'image' | 'audio';
 
+/** Structured error thrown when a wiki file upload fails validation, transport, or server checks. */
 export class WikiUploadError extends Error {
     readonly code: string;
     readonly status: number;
@@ -15,6 +25,7 @@ export class WikiUploadError extends Error {
     }
 }
 
+/** Receipt returned by the wiki inbox upload endpoint after capturing a file. */
 export interface WikiUploadReceipt {
     inputId: string;
     captureId: string;
@@ -23,6 +34,7 @@ export interface WikiUploadReceipt {
     duplicateOrigin: boolean;
 }
 
+/** Infer the supported wiki upload media kind from a filename extension. */
 export function inferUploadKind(filename: string): WikiUploadKind | undefined {
     const lower = filename.toLowerCase();
     if (lower.endsWith('.txt') || lower.endsWith('.md') || lower.endsWith('.markdown')) return 'text';
@@ -32,12 +44,14 @@ export function inferUploadKind(filename: string): WikiUploadKind | undefined {
     return undefined;
 }
 
+/** Compute the lowercase hexadecimal SHA-256 digest of a browser `File`. */
 export async function sha256HexFile(file: File): Promise<string> {
     const buf = await file.arrayBuffer();
     const digest = await crypto.subtle.digest('SHA-256', buf);
     return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** Validate, hash, and POST a file to a vault's wiki inbox upload endpoint. */
 export async function uploadWikiFile(
     vaultId: string,
     file: File,

@@ -1,9 +1,9 @@
 import { type ChangeEvent, type ComponentType, useCallback, useEffect, useRef, useState } from 'react';
 import type { WikiComputationPreviewResponse, WikiComputationRunSummary } from '../contracts';
-import { boardBasePath, createBoardClient } from '../shared/api';
+import { createBoardClient } from '../shared/api';
 import { parseComputationParams, type WikiComputationMetadata, WikiComputationView } from './computation-panel';
 import { WikiGraphPanel } from './graph';
-import { inferUploadKind, uploadWikiFile, type WikiUploadKind } from './upload';
+import { inferUploadKind, moduleApiRoot, uploadWikiFile, type WikiUploadKind } from './upload';
 
 /**
  * Native Spur Board Wiki Reader module (`kk-wiki`, feature I2 / task 0477).
@@ -81,11 +81,7 @@ interface ProposalView {
     changes: { path: string; content: string }[];
 }
 
-export function moduleApiRoot(): string {
-    if (typeof window === 'undefined') return '/api/modules/kk-wiki';
-    const base = boardBasePath(window.location.pathname);
-    return `${window.location.origin}${base}/api/modules/kk-wiki`;
-}
+export { moduleApiRoot } from './upload';
 
 function WikiComputationContainer(props: {
     vaultId: string;
