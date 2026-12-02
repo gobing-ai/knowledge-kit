@@ -87,6 +87,24 @@ describe('kk job — argv surface', () => {
         expect(result.err).toContain('kk.job.submit.failed');
     });
 
+    it('exits nonzero and names the reason when __supervise cannot find the job', async () => {
+        const works = tempWorks();
+        // Supervision normally runs as a spawned child, so this is the only in-process proof that
+        // the hidden verb reports a supervisor failure instead of exiting 0 (R6).
+        const result = await run([
+            'job',
+            '__supervise',
+            'video-gen',
+            'missing-job',
+            '--works-dir',
+            works,
+            '--token',
+            'nonce',
+        ]);
+        expect(result.code).toBe(1);
+        expect(result.err).toContain('kk.job.supervise.failed');
+    });
+
     it('hashes the request payload deterministically', () => {
         const hash = (text: string) => `sha256:${createHash('sha256').update(text).digest('hex')}`;
         expect(requestHash('{"a":1}')).toBe(hash('{"a":1}'));
