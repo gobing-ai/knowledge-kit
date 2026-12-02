@@ -4,7 +4,7 @@ name: Evaluate seeded graph ranking against the bilingual wiki baseline
 status: done
 template: feature-impl
 created_at: 2026-12-01T16:40:20.035Z
-updated_at: "2026-12-01T18:47:37.809Z"
+updated_at: "2026-12-02T07:24:52.135Z"
 feature_id: I3
 priority: P2
 tags:
@@ -129,6 +129,8 @@ Authority: ADR-048/063, `docs/design/kk-wiki-graph-exploration.md`. Budget 8h; p
 | `packages/kk-wiki/tests/graph-retrieval-eval.test.ts` | Added 8 unit tests (dangling mass, cycles, 200-cap, `packRanked`, `evaluateRecommendation`) + 1 E2E runner spawn test | Verifies ranking invariants, recommendation rule, and artifact schema end-to-end |
 | `docs/design/kk-wiki-graph-exploration.md` | Appended Task 0481 measured comparison summary | Records held-out rejection evidence and replay command in the design doc |
 
+**Re-verification correction (2026-12-01):** Enforced per-category citation correctness in the frozen held-out recommendation rule (`packages/kk-wiki/tests/fixtures/graph-ranking.ts:304`), passed measurements from the runner, and retained the replayed rejection artifact. A category regression hidden by improved aggregate precision now rejects; a missing category measurement is inconclusive. Both checks incorrectly accepted before the fix and pass afterward (`packages/kk-wiki/tests/graph-retrieval-eval.test.ts:189`). Fixture queries, splits and ranking parameters remain frozen; only the decision-rule defect was repaired.
+
 ### Testing
 
 **Pipeline verify results**
@@ -137,13 +139,13 @@ Authority: ADR-048/063, `docs/design/kk-wiki-graph-exploration.md`. Budget 8h; p
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/kk-wiki/tests/fixtures/graph-retrieval-fixture.ts:1-460`, `packages/kk-wiki/tests/fixtures/graph-ranking.ts:52-207`, `packages/kk-wiki/tests/fixtures/graph-retrieval-eval-runner.ts:173-178` (unchanged I2 evaluator + test-only seeded PPR over 46-page bilingual vault and 30-query `dev`/`heldout` fixture, packed at 6 pages / 16 KiB) |
-| R2 | MET | `packages/kk-wiki/tests/artifacts/wiki-graph-retrieval/wiki-graph-retrieval-comparison.json:1-1200`, `packages/kk-wiki/tests/artifacts/wiki-graph-retrieval/interpretation.md:1-35` (per-query/category recall, citation correctness denominators, leakage, warm p95, index build time, context bytes/pages, sha256 hashes, parameters, regressions) |
-| R3 | MET | `packages/kk-wiki/tests/fixtures/graph-ranking.ts:246-336`, `docs/design/kk-wiki-graph-exploration.md:121-130` (frozen held-out rule applied with `verdict: reject`, zero `src/` or dependency changes, `observableCost: null`) |
+| R1 | MET | packages/kk-wiki/tests/fixtures/graph-retrieval-eval-runner.ts:259; packages/kk-wiki/tests/fixtures/graph-ranking.ts:52 — unchanged I2 evaluator, frozen 30-query bilingual dev/heldout fixture and bounded seeded ranker |
+| R2 | MET | packages/kk-wiki/tests/fixtures/graph-retrieval-eval-runner.ts:557; packages/kk-wiki/tests/artifacts/wiki-graph-retrieval/wiki-graph-retrieval-comparison.json:1 — replayed JSON with hashes, parameters, per-query/category metrics, regressions and timing |
+| R3 | MET | packages/kk-wiki/tests/fixtures/graph-ranking.ts:271; packages/kk-wiki/tests/graph-retrieval-eval.test.ts:189 — per-category citation regression rejects despite aggregate improvement; missing measurement inconclusive; fresh comparison rejects; no production retrieval/dependency changes |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/kk-wiki/tests/graph-retrieval-eval.test.ts:44-224`, `packages/kk-wiki/tests/artifacts/wiki-graph-retrieval/wiki-graph-retrieval-comparison.json`, `spur task gate 0481 recheck` PASS |
+| R2 — Compare graph retrieval against a frozen bilingual baseline and retain rejection evidence | MET | test | packages/kk-wiki/tests/graph-retrieval-eval.test.ts:214 — standalone runner E2E passes; bun packages/kk-wiki/tests/fixtures/graph-retrieval-eval-runner.ts --out packages/kk-wiki/tests/artifacts/wiki-graph-retrieval exited 0, decision reject, 46 pages, 12 heldout queries; focused command: 29 pass, 0 fail; .spur/run/I3-focused-tests.log |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

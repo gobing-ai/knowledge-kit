@@ -124,6 +124,7 @@ describe('evaluateRecommendation (frozen held-out rule)', () => {
             unanswerable: 2,
         },
         baselineStrongest: {
+            otherCategoryCitationCorrectness: { direct: 1, correction: 1, conflict: 1, 'stale-verification': 1 },
             multiHopRecall: 0.5,
             otherCategoryRecall: {
                 direct: 1.0,
@@ -136,6 +137,7 @@ describe('evaluateRecommendation (frozen held-out rule)', () => {
             warmP95Ms: 1.5,
         },
         candidate: {
+            otherCategoryCitationCorrectness: { direct: 1, correction: 1, conflict: 1, 'stale-verification': 1 },
             multiHopRecall: 0.8,
             otherCategoryRecall: {
                 direct: 1.0,
@@ -184,6 +186,14 @@ describe('evaluateRecommendation (frozen held-out rule)', () => {
         expect(res.reasons.some((r) => r.includes('cap'))).toBe(true);
     });
 
+    test('rejects category citation regression even when aggregate citation improves', () => {
+        const input = structuredClone(passingInput);
+        input.candidate.otherCategoryCitationCorrectness.conflict = 0.5;
+        const result = evaluateRecommendation(input);
+        expect(result.decision).toBe('reject');
+        expect(result.reasons.some((reason) => reason.includes('conflict citation'))).toBe(true);
+    });
+
     test('returns inconclusive when a held-out category has <2 cases or metric is missing', () => {
         const thin = evaluateRecommendation({
             ...passingInput,
@@ -196,6 +206,9 @@ describe('evaluateRecommendation (frozen held-out rule)', () => {
             candidate: { ...passingInput.candidate, citationCorrectness: null },
         });
         expect(missingMetric.decision).toBe('inconclusive');
+        const missingCategory = structuredClone(passingInput);
+        missingCategory.candidate.otherCategoryCitationCorrectness.conflict = null;
+        expect(evaluateRecommendation(missingCategory).decision).toBe('inconclusive');
     });
 
     test('E2E: spawns standalone runner into temp dir and emits valid JSON and Markdown artifacts', async () => {

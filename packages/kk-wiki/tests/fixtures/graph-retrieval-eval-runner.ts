@@ -379,6 +379,18 @@ function buildStrongestBaseline(
             ),
         },
         citationCorrectness: Math.max(citLex, citBnd),
+        otherCategoryCitationCorrectness: Object.fromEntries(
+            (['direct', 'correction', 'conflict', 'stale-verification'] as const).map((category) => [
+                category,
+                lexical.byCategory[category].citationCorrectness === null ||
+                bounded.byCategory[category].citationCorrectness === null
+                    ? null
+                    : Math.max(
+                          lexical.byCategory[category].citationCorrectness,
+                          bounded.byCategory[category].citationCorrectness,
+                      ),
+            ]),
+        ),
         noAnswerLeakage: Math.min(lexical.noAnswerLeakage, bounded.noAnswerLeakage),
         warmP95Ms: Math.min(lexical.warmP95Ms, bounded.warmP95Ms),
     };
@@ -474,6 +486,11 @@ export async function runComparison(outDir: string): Promise<ComparisonArtifact>
             baselineStrongest: strongestBaseline,
             candidate: {
                 multiHopRecall: ppr.byCategory['multi-hop'].meanSourceRecall,
+                otherCategoryCitationCorrectness: Object.fromEntries(
+                    (['direct', 'correction', 'conflict', 'stale-verification'] as const).map((category) => [
+                        category, ppr.byCategory[category].citationCorrectness,
+                    ]),
+                ),
                 otherCategoryRecall: {
                     direct: ppr.byCategory.direct.meanSourceRecall,
                     correction: ppr.byCategory.correction.meanSourceRecall,

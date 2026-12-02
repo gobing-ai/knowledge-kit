@@ -1,18 +1,18 @@
 {
-  "evaluatedAt": "2026-12-01T18:44:09.332Z",
+  "evaluatedAt": "2026-12-02T07:14:59.664Z",
   "task": "0481",
   "environment": {
     "bunVersion": "1.4.3",
     "platform": "darwin",
     "arch": "arm64",
-    "gitHead": "a03b3a17c75e1dcd898e73c616236d4204cd888b"
+    "gitHead": "f31766f3855962e387d82c142488fb844f076cd2"
   },
   "hashes": {
     "fixtureModuleSha256": "b7038bc37a15455a5a7c86841a23e0ca9dac3ee4a95d34f521205ef50458aadc",
     "devSplitSha256": "49ba928b1d1bd1b232bff97703b017371ec9f6afcef00d9fb86622aec6a34cce",
     "heldoutSplitSha256": "c1fb0f083fa586cc188b2b6d0e2369df69ed9c7c17a3355512ec7a1fc85451b5",
     "corpusSha256": "4123b70f4626d485bf7cde0ef0559f71b95ebbc4508b93e20e164ca9dc876813",
-    "rankingModuleSha256": "bd19ecd1dbc4c217780de48babd797f3f323c1e218c0548dc8dbd366d0ff114c"
+    "rankingModuleSha256": "0d045e3ef96bdf170b4a3346dd6bc15bae3b8062b981933b15d0cfa84a726b7f"
   },
   "parameters": {
     "baselineLexical": {
@@ -41,7 +41,7 @@
     }
   },
   "corpusSize": 46,
-  "indexBuildTimeMs": 6.889125000000007,
+  "indexBuildTimeMs": 3.367166999999995,
   "splits": {
     "dev": {
       "queryCount": 18,
@@ -56,7 +56,7 @@
           "citationNumerator": 15,
           "citationDenominator": 33,
           "noAnswerLeakage": 0,
-          "warmP95Ms": 0.05220800000000736,
+          "warmP95Ms": 0.01812500000000483,
           "meanContextBytes": 113.5,
           "meanContextPages": 1.8333333333333333,
           "observableCost": null,
@@ -69,7 +69,7 @@
               "citationNumerator": 3,
               "citationDenominator": 7,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.07574999999999932,
+              "warmP95Ms": 0.019750000000001933,
               "meanContextBytes": 149.66666666666666,
               "meanContextPages": 2.3333333333333335
             },
@@ -81,7 +81,7 @@
               "citationNumerator": 0,
               "citationDenominator": 3,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.053415999999998576,
+              "warmP95Ms": 0.0249160000000046,
               "meanContextBytes": 54.333333333333336,
               "meanContextPages": 1
             },
@@ -93,7 +93,7 @@
               "citationNumerator": 3,
               "citationDenominator": 7,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.0589999999999975,
+              "warmP95Ms": 0.016417000000004123,
               "meanContextBytes": 149,
               "meanContextPages": 2.3333333333333335
             },
@@ -105,7 +105,7 @@
               "citationNumerator": 6,
               "citationDenominator": 8,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.049624999999991815,
+              "warmP95Ms": 0.024666999999993777,
               "meanContextBytes": 160,
               "meanContextPages": 2.6666666666666665
             },
@@ -117,7 +117,7 @@
               "citationNumerator": 3,
               "citationDenominator": 8,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.04670799999999531,
+              "warmP95Ms": 0.017082999999999515,
               "meanContextBytes": 168,
               "meanContextPages": 2.6666666666666665
             },
@@ -129,7 +129,7 @@
               "citationNumerator": 0,
               "citationDenominator": 0,
               "noAnswerLeakage": 0,
-              "warmP95Ms": 0.05158299999999372,
+              "warmP95Ms": 0.021083000000004404,
               "meanContextBytes": 0,
               "meanContextPages": 0
             }
@@ -157,7 +157,7 @@
               "passed": true,
               "contextBytes": 202,
               "contextPages": 3,
-              "warmP95Ms": 0.07304199999998673,
+              "warmP95Ms": 0.01812500000000483,
               "observableCost": null
             },
             {
@@ -182,7 +182,7 @@
               "passed": true,
               "contextBytes": 190,
               "contextPages": 3,
-              "warmP95Ms": 0.07574999999999932,
+              "warmP95Ms": 0.019750000000001933,
               "observableCost": null
             },
             {
@@ -203,7 +203,7 @@
               "passed": true,
               "contextBytes": 57,
               "contextPages": 1,
-              "warmP95Ms": 0.041457999999977346,
+              "warmP95Ms": 0.018415999999987775,
               "observableCost": null
             },
             {
@@ -224,7 +224,7 @@
               "passed": false,
               "contextBytes": 49,
               "contextPages": 1,
-              "warmP95Ms": 0.053415999999998576,
+              "warmP95Ms": 0.0249160000000046,
               "observableCost": null
             },
             {
@@ -245,7 +245,7 @@
               "passed": false,
               "contextBytes": 54,
               "contextPages": 1,
-              "warmP95Ms": 0.04762500000001069,
+              "warmP95Ms": 0.015041999999994005,
               "observableCost": null
             },
             {
@@ -266,7 +266,7 @@
               "passed": false,
               "contextBytes": 60,
               "contextPages": 1,
-              "warmP95Ms": 0.04262499999998681,
+              "warmP95Ms": 0.01650000000000773,
               "observableCost": null
             },
             {
@@ -289,7 +289,7 @@
               "passed": true,
               "contextBytes": 156,
               "contextPages": 2,
-              "warmP95Ms": 0.03341700000001424,
+              "warmP95Ms": 0.01404200000000344,
               "observableCost": null
             },
             {
@@ -312,7 +312,7 @@
               "passed": true,
               "contextBytes": 98,
               "contextPages": 2,
-              "warmP95Ms": 0.01779199999998582,
+              "warmP95Ms": 0.015292000000002304,
               "observableCost": null
             },
             {
@@ -337,7 +337,7 @@
               "passed": true,
               "contextBytes": 193,
               "contextPages": 3,
-              "warmP95Ms": 0.0589999999999975,
+              "warmP95Ms": 0.016417000000004123,
               "observableCost": null
             },
             {
@@ -362,7 +362,7 @@
               "passed": true,
               "contextBytes": 202,
               "contextPages": 3,
-              "warmP95Ms": 0.03654199999999719,
+              "warmP95Ms": 0.01779200000000003,
               "observableCost": null
             },
             {
@@ -387,7 +387,7 @@
               "passed": true,
               "contextBytes": 159,
               "contextPages": 3,
-              "warmP95Ms": 0.049624999999991815,
+              "warmP95Ms": 0.013666000000000622,
               "observableCost": null
             },
             {
@@ -410,7 +410,7 @@
               "passed": true,
               "contextBytes": 119,
               "contextPages": 2,
-              "warmP95Ms": 0.0448340000000087,
+              "warmP95Ms": 0.024666999999993777,
               "observableCost": null
             },
             {
@@ -433,7 +433,7 @@
               "passed": true,
               "contextBytes": 143,
               "contextPages": 2,
-              "warmP95Ms": 0.014166999999986274,
+              "warmP95Ms": 0.01229200000000219,
               "observableCost": null
             },
             {
@@ -458,7 +458,7 @@
               "passed": true,
               "contextBytes": 192,
               "contextPages": 3,
-              "warmP95Ms": 0.04670799999999531,
+              "warmP95Ms": 0.01274999999999693,
               "observableCost": null
             },
             {
@@ -483,7 +483,7 @@
               "passed": true,
               "contextBytes": 169,
               "contextPages": 3,
-              "warmP95Ms": 0.03591600000001449,
+              "warmP95Ms": 0.017082999999999515,
               "observableCost": null
             },
             {
@@ -500,7 +500,7 @@
               "passed": true,
               "contextBytes": 0,
               "contextPages": 0,
-              "warmP95Ms": 0.017040999999977657,
+              "warmP95Ms": 0.018124999999997726,
               "observableCost": null
             },
             {
@@ -517,7 +517,7 @@
               "passed": true,
               "contextBytes": 0,
               "contextPages": 0,
-              "warmP95Ms": 0.03466699999998468,
+              "warmP95Ms": 0.01645899999999756,
               "observableCost": null
             },
             {
@@ -534,7 +534,7 @@
               "passed": true,
               "contextBytes": 0,
               "contextPages": 0,
-              "warmP95Ms": 0.05158299999999372,
+              "warmP95Ms": 0.021083000000004404,
               "observableCost": null
             }
           ],
@@ -557,7 +557,7 @@
               "passed": false,
               "contextBytes": 49,
               "contextPages": 1,
-              "warmP95Ms": 0.053415999999998576,
+              "warmP95Ms": 0.0249160000000046,
               "observableCost": null
             },
             {
@@ -578,7 +578,7 @@
               "passed": false,
               "contextBytes": 54,
               "contextPages": 1,
-              "warmP95Ms": 0.04762500000001069,
+              "warmP95Ms": 0.015041999999994005,
               "observableCost": null
             },
             {
@@ -599,7 +599,7 @@
               "passed": false,
               "contextBytes": 60,
               "contextPages": 1,
-              "warmP95Ms": 0.04262499999998681,
+              "warmP95Ms": 0.01650000000000773,
               "observableCost": null
             }
           ]
@@ -614,7 +614,7 @@
           "citationNumerator": 18,
           "citationDenominator": 28,
           "noAnswerLeakage": 0,
-          "warmP95Ms": 0.06541599999999903,
+          "warmP95Ms": 0.019958000000002585,
           "meanContextBytes": 138.66666666666666,
           "meanContextPages": 1.5555555555555556,
           "observableCost": null,
@@ -627,7 +627,7 @@
               "citationNumerator": 3,
               "citationDenominator": 4,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.10954199999999048,
+              "warmP95Ms": 0.023208000000003892,
               "meanContextBytes": 129.66666666666666,
               "meanContextPages": 1.3333333333333333
             },
@@ -639,7 +639,7 @@
               "citationNumerator": 3,
               "citationDenominator": 9,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.15470899999999688,
+              "warmP95Ms": 0.035750000000007276,
               "meanContextBytes": 259.6666666666667,
               "meanContextPages": 3
             },
@@ -651,7 +651,7 @@
               "citationNumerator": 3,
               "citationDenominator": 6,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.06541599999999903,
+              "warmP95Ms": 0.01825000000000898,
               "meanContextBytes": 183,
               "meanContextPages": 2
             },
@@ -663,7 +663,7 @@
               "citationNumerator": 6,
               "citationDenominator": 6,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.05699999999998795,
+              "warmP95Ms": 0.01841699999999946,
               "meanContextBytes": 166.33333333333334,
               "meanContextPages": 2
             },
@@ -675,7 +675,7 @@
               "citationNumerator": 3,
               "citationDenominator": 3,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.039208999999999605,
+              "warmP95Ms": 0.017957999999993035,
               "meanContextBytes": 93.33333333333333,
               "meanContextPages": 1
             },
@@ -687,7 +687,7 @@
               "citationNumerator": 0,
               "citationDenominator": 0,
               "noAnswerLeakage": 0,
-              "warmP95Ms": 0.04712499999999409,
+              "warmP95Ms": 0.0201669999999865,
               "meanContextBytes": 0,
               "meanContextPages": 0
             }
@@ -713,7 +713,7 @@
               "passed": true,
               "contextBytes": 213,
               "contextPages": 2,
-              "warmP95Ms": 0.07004099999998914,
+              "warmP95Ms": 0.023208000000003892,
               "observableCost": null
             },
             {
@@ -734,7 +734,7 @@
               "passed": true,
               "contextBytes": 89,
               "contextPages": 1,
-              "warmP95Ms": 0.10954199999999048,
+              "warmP95Ms": 0.019458000000000197,
               "observableCost": null
             },
             {
@@ -755,7 +755,7 @@
               "passed": true,
               "contextBytes": 87,
               "contextPages": 1,
-              "warmP95Ms": 0.072749999999985,
+              "warmP95Ms": 0.01795900000000472,
               "observableCost": null
             },
             {
@@ -780,7 +780,7 @@
               "passed": true,
               "contextBytes": 274,
               "contextPages": 3,
-              "warmP95Ms": 0.15470899999999688,
+              "warmP95Ms": 0.035750000000007276,
               "observableCost": null
             },
             {
@@ -805,7 +805,7 @@
               "passed": true,
               "contextBytes": 245,
               "contextPages": 3,
-              "warmP95Ms": 0.04724999999999113,
+              "warmP95Ms": 0.01808300000000429,
               "observableCost": null
             },
             {
@@ -830,7 +830,7 @@
               "passed": true,
               "contextBytes": 260,
               "contextPages": 3,
-              "warmP95Ms": 0.07216700000000742,
+              "warmP95Ms": 0.021166000000008012,
               "observableCost": null
             },
             {
@@ -853,7 +853,7 @@
               "passed": true,
               "contextBytes": 213,
               "contextPages": 2,
-              "warmP95Ms": 0.06541599999999903,
+              "warmP95Ms": 0.015749999999997044,
               "observableCost": null
             },
             {
@@ -876,7 +876,7 @@
               "passed": true,
               "contextBytes": 149,
               "contextPages": 2,
-              "warmP95Ms": 0.017332999999979393,
+              "warmP95Ms": 0.015291000000004829,
               "observableCost": null
             },
             {
@@ -899,7 +899,7 @@
               "passed": true,
               "contextBytes": 187,
               "contextPages": 2,
-              "warmP95Ms": 0.03562500000001023,
+              "warmP95Ms": 0.01825000000000898,
               "observableCost": null
             },
             {
@@ -922,7 +922,7 @@
               "passed": true,
               "contextBytes": 177,
               "contextPages": 2,
-              "warmP95Ms": 0.05699999999998795,
+              "warmP95Ms": 0.016874999999998863,
               "observableCost": null
             },
             {
@@ -945,7 +945,7 @@
               "passed": true,
               "contextBytes": 154,
               "contextPages": 2,
-              "warmP95Ms": 0.038375000000002046,
+              "warmP95Ms": 0.015540999999998917,
               "observableCost": null
             },
             {
@@ -968,7 +968,7 @@
               "passed": true,
               "contextBytes": 168,
               "contextPages": 2,
-              "warmP95Ms": 0.04429099999998698,
+              "warmP95Ms": 0.01841699999999946,
               "observableCost": null
             },
             {
@@ -989,7 +989,7 @@
               "passed": true,
               "contextBytes": 102,
               "contextPages": 1,
-              "warmP95Ms": 0.015542000000010603,
+              "warmP95Ms": 0.01316699999999571,
               "observableCost": null
             },
             {
@@ -1010,7 +1010,7 @@
               "passed": true,
               "contextBytes": 91,
               "contextPages": 1,
-              "warmP95Ms": 0.039208999999999605,
+              "warmP95Ms": 0.013374999999996362,
               "observableCost": null
             },
             {
@@ -1031,7 +1031,7 @@
               "passed": true,
               "contextBytes": 87,
               "contextPages": 1,
-              "warmP95Ms": 0.03595899999999119,
+              "warmP95Ms": 0.017957999999993035,
               "observableCost": null
             },
             {
@@ -1048,7 +1048,7 @@
               "passed": true,
               "contextBytes": 0,
               "contextPages": 0,
-              "warmP95Ms": 0.014290999999985843,
+              "warmP95Ms": 0.01475000000000648,
               "observableCost": null
             },
             {
@@ -1065,7 +1065,7 @@
               "passed": true,
               "contextBytes": 0,
               "contextPages": 0,
-              "warmP95Ms": 0.020583000000016227,
+              "warmP95Ms": 0.017000000000010118,
               "observableCost": null
             },
             {
@@ -1082,7 +1082,7 @@
               "passed": true,
               "contextBytes": 0,
               "contextPages": 0,
-              "warmP95Ms": 0.04712499999999409,
+              "warmP95Ms": 0.0201669999999865,
               "observableCost": null
             }
           ],
@@ -1098,7 +1098,7 @@
           "citationNumerator": 18,
           "citationDenominator": 48,
           "noAnswerLeakage": 0,
-          "warmP95Ms": 0.096416999999974,
+          "warmP95Ms": 0.02983399999999392,
           "meanContextBytes": 236.33333333333334,
           "meanContextPages": 2.6666666666666665,
           "observableCost": null,
@@ -1111,7 +1111,7 @@
               "citationNumerator": 3,
               "citationDenominator": 10,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.13033299999999315,
+              "warmP95Ms": 0.04333299999999696,
               "meanContextBytes": 306.6666666666667,
               "meanContextPages": 3.3333333333333335
             },
@@ -1123,7 +1123,7 @@
               "citationNumerator": 3,
               "citationDenominator": 9,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.1597500000000025,
+              "warmP95Ms": 0.03712499999998897,
               "meanContextBytes": 259.6666666666667,
               "meanContextPages": 3
             },
@@ -1135,7 +1135,7 @@
               "citationNumerator": 3,
               "citationDenominator": 8,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.06775000000001796,
+              "warmP95Ms": 0.0264580000000052,
               "meanContextBytes": 232.66666666666666,
               "meanContextPages": 2.6666666666666665
             },
@@ -1147,7 +1147,7 @@
               "citationNumerator": 6,
               "citationDenominator": 10,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.096416999999974,
+              "warmP95Ms": 0.02487499999999443,
               "meanContextBytes": 289.3333333333333,
               "meanContextPages": 3.3333333333333335
             },
@@ -1159,7 +1159,7 @@
               "citationNumerator": 3,
               "citationDenominator": 11,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.08987500000000637,
+              "warmP95Ms": 0.028916999999992754,
               "meanContextBytes": 329.6666666666667,
               "meanContextPages": 3.6666666666666665
             },
@@ -1171,7 +1171,7 @@
               "citationNumerator": 0,
               "citationDenominator": 0,
               "noAnswerLeakage": 0,
-              "warmP95Ms": 0.041957999999993945,
+              "warmP95Ms": 0.02174999999999727,
               "meanContextBytes": 0,
               "meanContextPages": 0
             }
@@ -1201,7 +1201,7 @@
               "passed": true,
               "contextBytes": 391,
               "contextPages": 4,
-              "warmP95Ms": 0.12129199999999685,
+              "warmP95Ms": 0.04333299999999696,
               "observableCost": null
             },
             {
@@ -1230,7 +1230,7 @@
               "passed": true,
               "contextBytes": 442,
               "contextPages": 5,
-              "warmP95Ms": 0.13033299999999315,
+              "warmP95Ms": 0.031041999999999348,
               "observableCost": null
             },
             {
@@ -1251,7 +1251,7 @@
               "passed": true,
               "contextBytes": 87,
               "contextPages": 1,
-              "warmP95Ms": 0.09254200000000878,
+              "warmP95Ms": 0.02183300000000088,
               "observableCost": null
             },
             {
@@ -1276,7 +1276,7 @@
               "passed": true,
               "contextBytes": 274,
               "contextPages": 3,
-              "warmP95Ms": 0.1597500000000025,
+              "warmP95Ms": 0.03712499999998897,
               "observableCost": null
             },
             {
@@ -1301,7 +1301,7 @@
               "passed": true,
               "contextBytes": 245,
               "contextPages": 3,
-              "warmP95Ms": 0.06608300000002032,
+              "warmP95Ms": 0.025249999999999773,
               "observableCost": null
             },
             {
@@ -1326,7 +1326,7 @@
               "passed": true,
               "contextBytes": 260,
               "contextPages": 3,
-              "warmP95Ms": 0.0827080000000251,
+              "warmP95Ms": 0.02558299999999747,
               "observableCost": null
             },
             {
@@ -1349,7 +1349,7 @@
               "passed": true,
               "contextBytes": 213,
               "contextPages": 2,
-              "warmP95Ms": 0.06520799999998417,
+              "warmP95Ms": 0.01745800000000486,
               "observableCost": null
             },
             {
@@ -1372,7 +1372,7 @@
               "passed": true,
               "contextBytes": 149,
               "contextPages": 2,
-              "warmP95Ms": 0.02637500000000159,
+              "warmP95Ms": 0.019458999999997673,
               "observableCost": null
             },
             {
@@ -1399,7 +1399,7 @@
               "passed": true,
               "contextBytes": 336,
               "contextPages": 4,
-              "warmP95Ms": 0.06775000000001796,
+              "warmP95Ms": 0.0264580000000052,
               "observableCost": null
             },
             {
@@ -1426,7 +1426,7 @@
               "passed": true,
               "contextBytes": 391,
               "contextPages": 4,
-              "warmP95Ms": 0.096416999999974,
+              "warmP95Ms": 0.02420800000000156,
               "observableCost": null
             },
             {
@@ -1453,7 +1453,7 @@
               "passed": true,
               "contextBytes": 309,
               "contextPages": 4,
-              "warmP95Ms": 0.0786250000000166,
+              "warmP95Ms": 0.02487499999999443,
               "observableCost": null
             },
             {
@@ -1476,7 +1476,7 @@
               "passed": true,
               "contextBytes": 168,
               "contextPages": 2,
-              "warmP95Ms": 0.08799999999999386,
+              "warmP95Ms": 0.023583999999999605,
               "observableCost": null
             },
             {
@@ -1499,7 +1499,7 @@
               "passed": true,
               "contextBytes": 194,
               "contextPages": 2,
-              "warmP95Ms": 0.016667000000012422,
+              "warmP95Ms": 0.013958000000002357,
               "observableCost": null
             },
             {
@@ -1528,7 +1528,7 @@
               "passed": true,
               "contextBytes": 469,
               "contextPages": 5,
-              "warmP95Ms": 0.07241700000000151,
+              "warmP95Ms": 0.023499999999998522,
               "observableCost": null
             },
             {
@@ -1555,7 +1555,7 @@
               "passed": true,
               "contextBytes": 326,
               "contextPages": 4,
-              "warmP95Ms": 0.08987500000000637,
+              "warmP95Ms": 0.028916999999992754,
               "observableCost": null
             },
             {
@@ -1572,7 +1572,7 @@
               "passed": true,
               "contextBytes": 0,
               "contextPages": 0,
-              "warmP95Ms": 0.016041000000001304,
+              "warmP95Ms": 0.01620900000000347,
               "observableCost": null
             },
             {
@@ -1589,7 +1589,7 @@
               "passed": true,
               "contextBytes": 0,
               "contextPages": 0,
-              "warmP95Ms": 0.036041000000011536,
+              "warmP95Ms": 0.01783299999999599,
               "observableCost": null
             },
             {
@@ -1606,7 +1606,7 @@
               "passed": true,
               "contextBytes": 0,
               "contextPages": 0,
-              "warmP95Ms": 0.041957999999993945,
+              "warmP95Ms": 0.02174999999999727,
               "observableCost": null
             }
           ],
@@ -1627,7 +1627,7 @@
           "citationNumerator": 10,
           "citationDenominator": 20,
           "noAnswerLeakage": 0,
-          "warmP95Ms": 0.039667000000008557,
+          "warmP95Ms": 0.017749999999992383,
           "meanContextBytes": 92.16666666666667,
           "meanContextPages": 1.6666666666666667,
           "observableCost": null,
@@ -1640,7 +1640,7 @@
               "citationNumerator": 2,
               "citationDenominator": 3,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.05558300000001282,
+              "warmP95Ms": 0.01824999999999477,
               "meanContextBytes": 84.5,
               "meanContextPages": 1.5
             },
@@ -1652,7 +1652,7 @@
               "citationNumerator": 0,
               "citationDenominator": 4,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.05025000000000546,
+              "warmP95Ms": 0.017707999999998947,
               "meanContextBytes": 100.5,
               "meanContextPages": 2
             },
@@ -1664,7 +1664,7 @@
               "citationNumerator": 2,
               "citationDenominator": 5,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.03579200000001492,
+              "warmP95Ms": 0.01566599999999596,
               "meanContextBytes": 143.5,
               "meanContextPages": 2.5
             },
@@ -1676,7 +1676,7 @@
               "citationNumerator": 4,
               "citationDenominator": 5,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.025958000000002812,
+              "warmP95Ms": 0.019000000000005457,
               "meanContextBytes": 129.5,
               "meanContextPages": 2.5
             },
@@ -1688,7 +1688,7 @@
               "citationNumerator": 2,
               "citationDenominator": 3,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.03545800000000554,
+              "warmP95Ms": 0.017540999999994256,
               "meanContextBytes": 95,
               "meanContextPages": 1.5
             },
@@ -1700,7 +1700,7 @@
               "citationNumerator": 0,
               "citationDenominator": 0,
               "noAnswerLeakage": 0,
-              "warmP95Ms": 0.05370800000000031,
+              "warmP95Ms": 0.018875000000008413,
               "meanContextBytes": 0,
               "meanContextPages": 0
             }
@@ -1726,7 +1726,7 @@
               "passed": true,
               "contextBytes": 103,
               "contextPages": 2,
-              "warmP95Ms": 0.040625000000005684,
+              "warmP95Ms": 0.016374999999996476,
               "observableCost": null
             },
             {
@@ -1747,7 +1747,7 @@
               "passed": true,
               "contextBytes": 66,
               "contextPages": 1,
-              "warmP95Ms": 0.05558300000001282,
+              "warmP95Ms": 0.01824999999999477,
               "observableCost": null
             },
             {
@@ -1772,7 +1772,7 @@
               "passed": false,
               "contextBytes": 154,
               "contextPages": 3,
-              "warmP95Ms": 0.05025000000000546,
+              "warmP95Ms": 0.017707999999998947,
               "observableCost": null
             },
             {
@@ -1793,7 +1793,7 @@
               "passed": false,
               "contextBytes": 47,
               "contextPages": 1,
-              "warmP95Ms": 0.03841699999998127,
+              "warmP95Ms": 0.017417000000008898,
               "observableCost": null
             },
             {
@@ -1818,7 +1818,7 @@
               "passed": true,
               "contextBytes": 168,
               "contextPages": 3,
-              "warmP95Ms": 0.024999999999977263,
+              "warmP95Ms": 0.015250000000008868,
               "observableCost": null
             },
             {
@@ -1841,7 +1841,7 @@
               "passed": true,
               "contextBytes": 119,
               "contextPages": 2,
-              "warmP95Ms": 0.03579200000001492,
+              "warmP95Ms": 0.01566599999999596,
               "observableCost": null
             },
             {
@@ -1864,7 +1864,7 @@
               "passed": true,
               "contextBytes": 110,
               "contextPages": 2,
-              "warmP95Ms": 0.025958000000002812,
+              "warmP95Ms": 0.015707999999989397,
               "observableCost": null
             },
             {
@@ -1889,7 +1889,7 @@
               "passed": true,
               "contextBytes": 149,
               "contextPages": 3,
-              "warmP95Ms": 0.02199999999999136,
+              "warmP95Ms": 0.019000000000005457,
               "observableCost": null
             },
             {
@@ -1910,7 +1910,7 @@
               "passed": true,
               "contextBytes": 60,
               "contextPages": 1,
-              "warmP95Ms": 0.016374999999982265,
+              "warmP95Ms": 0.014959000000004608,
               "observableCost": null
             },
             {
@@ -1933,7 +1933,7 @@
               "passed": true,
               "contextBytes": 130,
               "contextPages": 2,
-              "warmP95Ms": 0.03545800000000554,
+              "warmP95Ms": 0.017540999999994256,
               "observableCost": null
             },
             {
@@ -1950,7 +1950,7 @@
               "passed": true,
               "contextBytes": 0,
               "contextPages": 0,
-              "warmP95Ms": 0.028583999999995058,
+              "warmP95Ms": 0.01270900000000097,
               "observableCost": null
             },
             {
@@ -1967,7 +1967,7 @@
               "passed": true,
               "contextBytes": 0,
               "contextPages": 0,
-              "warmP95Ms": 0.05370800000000031,
+              "warmP95Ms": 0.018875000000008413,
               "observableCost": null
             }
           ],
@@ -1994,7 +1994,7 @@
               "passed": false,
               "contextBytes": 154,
               "contextPages": 3,
-              "warmP95Ms": 0.05025000000000546,
+              "warmP95Ms": 0.017707999999998947,
               "observableCost": null
             },
             {
@@ -2015,7 +2015,7 @@
               "passed": false,
               "contextBytes": 47,
               "contextPages": 1,
-              "warmP95Ms": 0.03841699999998127,
+              "warmP95Ms": 0.017417000000008898,
               "observableCost": null
             }
           ]
@@ -2030,7 +2030,7 @@
           "citationNumerator": 12,
           "citationDenominator": 18,
           "noAnswerLeakage": 0,
-          "warmP95Ms": 0.04266700000002288,
+          "warmP95Ms": 0.019500000000007844,
           "meanContextBytes": 121.41666666666667,
           "meanContextPages": 1.5,
           "observableCost": null,
@@ -2043,7 +2043,7 @@
               "citationNumerator": 2,
               "citationDenominator": 2,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.04716600000000426,
+              "warmP95Ms": 0.01850000000000307,
               "meanContextBytes": 86,
               "meanContextPages": 1
             },
@@ -2055,7 +2055,7 @@
               "citationNumerator": 2,
               "citationDenominator": 6,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.05016700000001606,
+              "warmP95Ms": 0.019875000000013188,
               "meanContextBytes": 237.5,
               "meanContextPages": 3
             },
@@ -2067,7 +2067,7 @@
               "citationNumerator": 2,
               "citationDenominator": 4,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.046582999999998265,
+              "warmP95Ms": 0.018207999999987123,
               "meanContextBytes": 164,
               "meanContextPages": 2
             },
@@ -2079,7 +2079,7 @@
               "citationNumerator": 4,
               "citationDenominator": 4,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.04166599999999221,
+              "warmP95Ms": 0.019790999999997894,
               "meanContextBytes": 154.5,
               "meanContextPages": 2
             },
@@ -2091,7 +2091,7 @@
               "citationNumerator": 2,
               "citationDenominator": 2,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.03899999999998727,
+              "warmP95Ms": 0.017583000000001903,
               "meanContextBytes": 86.5,
               "meanContextPages": 1
             },
@@ -2103,7 +2103,7 @@
               "citationNumerator": 0,
               "citationDenominator": 0,
               "noAnswerLeakage": 0,
-              "warmP95Ms": 0.04179200000001515,
+              "warmP95Ms": 0.019541000000003805,
               "meanContextBytes": 0,
               "meanContextPages": 0
             }
@@ -2127,7 +2127,7 @@
               "passed": true,
               "contextBytes": 76,
               "contextPages": 1,
-              "warmP95Ms": 0.035124999999993634,
+              "warmP95Ms": 0.01850000000000307,
               "observableCost": null
             },
             {
@@ -2148,7 +2148,7 @@
               "passed": true,
               "contextBytes": 96,
               "contextPages": 1,
-              "warmP95Ms": 0.04716600000000426,
+              "warmP95Ms": 0.01825000000000898,
               "observableCost": null
             },
             {
@@ -2173,7 +2173,7 @@
               "passed": true,
               "contextBytes": 237,
               "contextPages": 3,
-              "warmP95Ms": 0.05016700000001606,
+              "warmP95Ms": 0.019875000000013188,
               "observableCost": null
             },
             {
@@ -2198,7 +2198,7 @@
               "passed": true,
               "contextBytes": 238,
               "contextPages": 3,
-              "warmP95Ms": 0.0397920000000056,
+              "warmP95Ms": 0.019000000000005457,
               "observableCost": null
             },
             {
@@ -2221,7 +2221,7 @@
               "passed": true,
               "contextBytes": 154,
               "contextPages": 2,
-              "warmP95Ms": 0.028707999999994627,
+              "warmP95Ms": 0.018207999999987123,
               "observableCost": null
             },
             {
@@ -2244,7 +2244,7 @@
               "passed": true,
               "contextBytes": 174,
               "contextPages": 2,
-              "warmP95Ms": 0.046582999999998265,
+              "warmP95Ms": 0.016583999999994603,
               "observableCost": null
             },
             {
@@ -2267,7 +2267,7 @@
               "passed": true,
               "contextBytes": 161,
               "contextPages": 2,
-              "warmP95Ms": 0.04166599999999221,
+              "warmP95Ms": 0.016291000000009603,
               "observableCost": null
             },
             {
@@ -2290,7 +2290,7 @@
               "passed": true,
               "contextBytes": 148,
               "contextPages": 2,
-              "warmP95Ms": 0.024124999999997954,
+              "warmP95Ms": 0.019790999999997894,
               "observableCost": null
             },
             {
@@ -2311,7 +2311,7 @@
               "passed": true,
               "contextBytes": 85,
               "contextPages": 1,
-              "warmP95Ms": 0.01691699999997809,
+              "warmP95Ms": 0.015833000000000652,
               "observableCost": null
             },
             {
@@ -2332,7 +2332,7 @@
               "passed": true,
               "contextBytes": 88,
               "contextPages": 1,
-              "warmP95Ms": 0.03899999999998727,
+              "warmP95Ms": 0.017583000000001903,
               "observableCost": null
             },
             {
@@ -2349,7 +2349,7 @@
               "passed": true,
               "contextBytes": 0,
               "contextPages": 0,
-              "warmP95Ms": 0.04179200000001515,
+              "warmP95Ms": 0.012874999999993975,
               "observableCost": null
             },
             {
@@ -2366,7 +2366,7 @@
               "passed": true,
               "contextBytes": 0,
               "contextPages": 0,
-              "warmP95Ms": 0.03420800000000668,
+              "warmP95Ms": 0.019541000000003805,
               "observableCost": null
             }
           ],
@@ -2382,7 +2382,7 @@
           "citationNumerator": 12,
           "citationDenominator": 28,
           "noAnswerLeakage": 0,
-          "warmP95Ms": 0.08262500000000728,
+          "warmP95Ms": 0.034291000000010285,
           "meanContextBytes": 191.91666666666666,
           "meanContextPages": 2.3333333333333335,
           "observableCost": null,
@@ -2395,7 +2395,7 @@
               "citationNumerator": 2,
               "citationDenominator": 4,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.04566600000001131,
+              "warmP95Ms": 0.01979199999999537,
               "meanContextBytes": 175,
               "meanContextPages": 2
             },
@@ -2407,7 +2407,7 @@
               "citationNumerator": 2,
               "citationDenominator": 9,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.09862499999999841,
+              "warmP95Ms": 0.036874999999994884,
               "meanContextBytes": 356,
               "meanContextPages": 4.5
             },
@@ -2419,7 +2419,7 @@
               "citationNumerator": 2,
               "citationDenominator": 6,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.058875000000000455,
+              "warmP95Ms": 0.068916999999999,
               "meanContextBytes": 241.5,
               "meanContextPages": 3
             },
@@ -2431,7 +2431,7 @@
               "citationNumerator": 4,
               "citationDenominator": 6,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.04025000000001455,
+              "warmP95Ms": 0.02358300000000213,
               "meanContextBytes": 248.5,
               "meanContextPages": 3
             },
@@ -2443,7 +2443,7 @@
               "citationNumerator": 2,
               "citationDenominator": 3,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.052333000000004404,
+              "warmP95Ms": 0.01929199999999298,
               "meanContextBytes": 130.5,
               "meanContextPages": 1.5
             },
@@ -2455,7 +2455,7 @@
               "citationNumerator": 0,
               "citationDenominator": 0,
               "noAnswerLeakage": 0,
-              "warmP95Ms": 0.046582999999998265,
+              "warmP95Ms": 0.023207999999996787,
               "meanContextBytes": 0,
               "meanContextPages": 0
             }
@@ -2483,7 +2483,7 @@
               "passed": true,
               "contextBytes": 254,
               "contextPages": 3,
-              "warmP95Ms": 0.04504200000002356,
+              "warmP95Ms": 0.01979199999999537,
               "observableCost": null
             },
             {
@@ -2504,7 +2504,7 @@
               "passed": true,
               "contextBytes": 96,
               "contextPages": 1,
-              "warmP95Ms": 0.04566600000001131,
+              "warmP95Ms": 0.018749999999997158,
               "observableCost": null
             },
             {
@@ -2535,7 +2535,7 @@
               "passed": true,
               "contextBytes": 474,
               "contextPages": 6,
-              "warmP95Ms": 0.09862499999999841,
+              "warmP95Ms": 0.036874999999994884,
               "observableCost": null
             },
             {
@@ -2560,7 +2560,7 @@
               "passed": true,
               "contextBytes": 238,
               "contextPages": 3,
-              "warmP95Ms": 0.05483299999997371,
+              "warmP95Ms": 0.022084000000006654,
               "observableCost": null
             },
             {
@@ -2587,7 +2587,7 @@
               "passed": true,
               "contextBytes": 309,
               "contextPages": 4,
-              "warmP95Ms": 0.058875000000000455,
+              "warmP95Ms": 0.068916999999999,
               "observableCost": null
             },
             {
@@ -2610,7 +2610,7 @@
               "passed": true,
               "contextBytes": 174,
               "contextPages": 2,
-              "warmP95Ms": 0.04537499999997863,
+              "warmP95Ms": 0.01983299999999133,
               "observableCost": null
             },
             {
@@ -2633,7 +2633,7 @@
               "passed": true,
               "contextBytes": 161,
               "contextPages": 2,
-              "warmP95Ms": 0.04025000000001455,
+              "warmP95Ms": 0.020375000000001364,
               "observableCost": null
             },
             {
@@ -2660,7 +2660,7 @@
               "passed": true,
               "contextBytes": 336,
               "contextPages": 4,
-              "warmP95Ms": 0.02841599999999289,
+              "warmP95Ms": 0.02358300000000213,
               "observableCost": null
             },
             {
@@ -2681,7 +2681,7 @@
               "passed": true,
               "contextBytes": 85,
               "contextPages": 1,
-              "warmP95Ms": 0.019249999999999545,
+              "warmP95Ms": 0.016374999999996476,
               "observableCost": null
             },
             {
@@ -2704,7 +2704,7 @@
               "passed": true,
               "contextBytes": 176,
               "contextPages": 2,
-              "warmP95Ms": 0.052333000000004404,
+              "warmP95Ms": 0.01929199999999298,
               "observableCost": null
             },
             {
@@ -2721,7 +2721,7 @@
               "passed": true,
               "contextBytes": 0,
               "contextPages": 0,
-              "warmP95Ms": 0.03037499999999227,
+              "warmP95Ms": 0.01258299999999224,
               "observableCost": null
             },
             {
@@ -2738,7 +2738,7 @@
               "passed": true,
               "contextBytes": 0,
               "contextPages": 0,
-              "warmP95Ms": 0.046582999999998265,
+              "warmP95Ms": 0.023207999999996787,
               "observableCost": null
             }
           ],
@@ -2803,8 +2803,11 @@
     "decision": "reject",
     "reasons": [
       "multi-hop recall 100.0% < strongest baseline 100.0% + 5.0pp",
-      "citation correctness regression: 42.9% < 66.7%",
-      "warm p95 latency 0.083ms > 2x baseline 0.079ms"
+      "direct citation correctness regression: 50.0% < 100.0%",
+      "correction citation correctness regression: 33.3% < 50.0%",
+      "conflict citation correctness regression: 66.7% < 100.0%",
+      "stale-verification citation correctness regression: 66.7% < 100.0%",
+      "citation correctness regression: 42.9% < 66.7%"
     ]
   }
 }

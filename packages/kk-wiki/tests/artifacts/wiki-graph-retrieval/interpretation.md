@@ -1,8 +1,8 @@
 # Wiki Seeded Graph Ranking Comparison (Task 0481)
 
-- **Evaluated at:** 2026-12-01T18:44:09.332Z
-- **Git HEAD:** `a03b3a17c75e1dcd898e73c616236d4204cd888b`
-- **Corpus size:** 46 pages (index build: 6.89 ms)
+- **Evaluated at:** 2026-12-02T07:14:59.664Z
+- **Git HEAD:** `f31766f3855962e387d82c142488fb844f076cd2`
+- **Corpus size:** 46 pages (index build: 3.37 ms)
 - **Verdict:** **REJECT**
 
 ## Replay Command
@@ -15,15 +15,18 @@ bun packages/kk-wiki/tests/fixtures/graph-retrieval-eval-runner.ts --out package
 
 | Strategy | Multi-hop Recall | Direct | Correction | Conflict | Stale | Citation Correctness | No-Answer Leakage | Warm p95 (ms) | Mean Bytes |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| baseline-lexical | 0.0% | 100.0% | 100.0% | 100.0% | 100.0% | 50.0% (10/20) | 0.0% | 0.040 | 92 |
-| bounded-graph-context | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | 66.7% (12/18) | 0.0% | 0.043 | 121 |
-| seeded-ppr (candidate) | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | 42.9% (12/28) | 0.0% | 0.083 | 192 |
+| baseline-lexical | 0.0% | 100.0% | 100.0% | 100.0% | 100.0% | 50.0% (10/20) | 0.0% | 0.018 | 92 |
+| bounded-graph-context | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | 66.7% (12/18) | 0.0% | 0.020 | 121 |
+| seeded-ppr (candidate) | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | 42.9% (12/28) | 0.0% | 0.034 | 192 |
 
 ## Verdict Details
 
 - multi-hop recall 100.0% < strongest baseline 100.0% + 5.0pp
+- direct citation correctness regression: 50.0% < 100.0%
+- correction citation correctness regression: 33.3% < 50.0%
+- conflict citation correctness regression: 66.7% < 100.0%
+- stale-verification citation correctness regression: 66.7% < 100.0%
 - citation correctness regression: 42.9% < 66.7%
-- warm p95 latency 0.083ms > 2x baseline 0.079ms
 
 ## Caveats and Asymmetries
 

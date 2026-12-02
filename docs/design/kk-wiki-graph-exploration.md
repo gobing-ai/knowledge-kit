@@ -20,9 +20,9 @@ service adds infrastructure before evidence. Production retrieval defaults remai
 I2 tasks 0473 (canonical multilingual graph), 0477 (reader/API containment) and 0479 (bilingual
 retrieval baseline/evaluator) are done (merged cf14a6c4). The contracts below were re-pointed at
 the shipped code on 2026-12-01 (tasks 0480/0481 Refine corrections). Known upstream gap: the wiki
-reader/actions handlers in `apps/cli/src/board/wiki*.ts` are not mounted in
-`apps/cli/src/board/reader.ts` (the `api.js` entry), so live Board wiki routes cannot answer until an
-I2 follow-up mounts them; 0480 is blocked on that, 0481 is not.
+reader/actions handlers in `apps/cli/src/board/wiki*.ts` were initially unmounted.
+The current `apps/cli/src/board/reader.ts` mounts reader, actions and computations via `wikiFor`;
+that upstream gap is closed. The graph browser fixture still isolates the reader from the host shell.
 
 ## Explorer contract (planned)
 
@@ -65,8 +65,7 @@ Evidence: screenshots plus wiki-graph-navigation.json and fixture API transcript
 below); the route above in `apps/cli/src/board/wiki.ts`; `apps/board/src/wiki/graph.tsx` wired into
 the reader's `<article>`; evidence at `apps/board/tests/artifacts/wiki-graph-navigation/`
 (`graph-navigation.png`, `evidence.json`). The browser E2E drives the REAL reader handler and the
-REAL component (`apps/board/tests/wiki-graph-navigation.e2e.test.ts`), because the wiki module is not
-mounted into `apps/cli/src/board/reader.ts` yet — that mount is the recorded I2 follow-up, so the
+REAL component (`apps/board/tests/wiki-graph-navigation.e2e.test.ts`); the
 Spur Board shell is the only part of the stack the fixture substitutes. Two deviations from the text
 above, both deliberate: nodes carry `{path,title,distance}` only (no per-node revision read), and the
 SVG is `aria-hidden` with no focusable child, so the adjacency list is the only keyboard surface.
@@ -127,7 +126,8 @@ Planning has no runtime verification PASS. Existing baseline failures remain sep
 
 [Research and alternatives](../plans/2026-12-01-wiki-graph-exploration-brainstorm.md) cites primary
 GraphRAG-Bench, HippoRAG 2 and Microsoft DRIFT evidence rechecked 2026-12-01. These motivate an
-experiment, not promised KK gains. I2 is implemented (reader unmounted, see above); no I3 timings/browser results exist yet.
+experiment, not promised KK gains. I2 is implemented and mounted; I3 browser and timing results are
+retained at the artifact paths below and in the explorer's delivered notes.
 
 ## Task 0481 measured comparison summary (2026-12-01)
 
@@ -135,6 +135,13 @@ experiment, not promised KK gains. I2 is implemented (reader unmounted, see abov
 - **Replay:** `bun packages/kk-wiki/tests/fixtures/graph-retrieval-eval-runner.ts --out packages/kk-wiki/tests/artifacts/wiki-graph-retrieval`.
 - **Outcome:** **REJECT** on the frozen 12-query held-out split (46-page bilingual vault, 30 queries total):
   - `seeded-ppr` did not improve held-out `multi-hop` recall over the strongest baseline (`100.0%` vs `100.0%`, below the required `+5.0pp` threshold).
-  - `seeded-ppr` regressed citation correctness (`42.9%` vs `66.7%` for `baseline-lexical`, because PPR packs up to 6 neighbor pages).
-  - `seeded-ppr` exceeded the `2x` warm p95 latency budget (`0.083ms` vs `2 * 0.039ms = 0.079ms`).
+  - `seeded-ppr` regressed citation correctness (`42.9%` vs `66.7%` for `bounded-graph-context`, because PPR packs up to 6 neighbor pages).
+  - Re-verification measures warm p95 separately on each replay; the current timings and latency threshold outcome are in the comparison artifact.
   - `observableCost` is `null` (zero provider/model calls); production retrieval defaults remain unchanged.
+
+**Re-verification fixes (2026-12-01):** root-only neighborhoods now display unresolved-reference
+diagnostics. The frozen recommendation rule now rejects citation regressions within each other
+answerable category, even when aggregate precision improves; missing category measurements yield
+inconclusive. Regression checks failed before these fixes and passed afterward. Fixture queries,
+partitions and ranking parameters are unchanged; the retained comparison was replayed with the
+corrected decision rule and still rejects the candidate.

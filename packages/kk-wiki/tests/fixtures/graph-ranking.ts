@@ -227,6 +227,7 @@ export function packRanked(
 export interface StrategyHeldoutSummary {
     multiHopRecall: number | null;
     otherCategoryRecall: Partial<Record<Exclude<EvalCategory, 'multi-hop' | 'unanswerable'>, number | null>>;
+    otherCategoryCitationCorrectness: Partial<Record<Exclude<EvalCategory, 'multi-hop' | 'unanswerable'>, number | null>>;
     citationCorrectness: number | null;
     noAnswerLeakage: number | null;
     warmP95Ms: number | null;
@@ -301,6 +302,12 @@ export function evaluateRecommendation(input: RecommendationInput): Recommendati
     }
     for (const cat of OTHER_ANSWERABLE_CATEGORIES) {
         if (
+            !isFiniteNumber(input.baselineStrongest.otherCategoryCitationCorrectness[cat]) ||
+            !isFiniteNumber(input.candidate.otherCategoryCitationCorrectness[cat])
+        ) {
+            inconclusiveReasons.push(`missing ${cat} citation correctness metric`);
+        }
+        if (
             !isFiniteNumber(input.baselineStrongest.otherCategoryRecall[cat]) ||
             !isFiniteNumber(input.candidate.otherCategoryRecall[cat])
         ) {
@@ -324,6 +331,13 @@ export function evaluateRecommendation(input: RecommendationInput): Recommendati
     for (const cat of OTHER_ANSWERABLE_CATEGORIES) {
         const baseVal = input.baselineStrongest.otherCategoryRecall[cat] as number;
         const candVal = input.candidate.otherCategoryRecall[cat] as number;
+        const baseCitation = input.baselineStrongest.otherCategoryCitationCorrectness[cat] as number;
+        const candidateCitation = input.candidate.otherCategoryCitationCorrectness[cat] as number;
+        if (candidateCitation < baseCitation - 1e-12) {
+            rejectReasons.push(
+                `${cat} citation correctness regression: ${(candidateCitation * 100).toFixed(1)}% < ${(baseCitation * 100).toFixed(1)}%`,
+            );
+        }
         if (candVal < baseVal - 1e-12) {
             rejectReasons.push(
                 `${cat} recall regression: ${(candVal * 100).toFixed(1)}% < ${(baseVal * 100).toFixed(1)}%`,
