@@ -543,10 +543,18 @@ describe('kk bot exec (0306 R1/R3/R4)', () => {
             },
         });
 
-        await runInjected(['bot', 'exec', 'alice', 'https://x.example.com/a', '--browser-context'], harness);
+        const withContext = await withStdoutBytes(() =>
+            runInjected(['bot', 'exec', 'alice', 'https://x.example.com/a', '--browser-context'], harness),
+        );
+        expect(withContext.result.code).toBe(0);
+        expect(withContext.stdout.toString()).toBe('ok');
         expect(seen[0]?.browserContext).toBe(true);
 
-        await runInjected(['bot', 'exec', 'alice', 'https://x.example.com/a'], harness);
+        const withoutContext = await withStdoutBytes(() =>
+            runInjected(['bot', 'exec', 'alice', 'https://x.example.com/a'], harness),
+        );
+        expect(withoutContext.result.code).toBe(0);
+        expect(withoutContext.stdout.toString()).toBe('ok');
         // The default path must stay byte-identical: no field appears that was not asked for.
         expect(seen[1]).not.toHaveProperty('browserContext');
     });
