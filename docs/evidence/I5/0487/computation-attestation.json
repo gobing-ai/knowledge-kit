@@ -4,7 +4,7 @@
     "runtime": "kk-builtin-v1",
     "passVerdict": true,
     "passStatus": {
-        "runId": "run_da0c6ac3-d38",
+        "runId": "run_bacf6df1-78e",
         "historicalProof": "pass",
         "eligible": true,
         "reasons": [],
@@ -15,7 +15,7 @@
         },
         "admission": {
             "active": true,
-            "admissionId": "adm_74623741-d6a",
+            "admissionId": "adm_a2931fd0-472",
             "approvalEpoch": 1
         },
         "computedValue": {

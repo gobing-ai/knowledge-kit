@@ -1,27 +1,27 @@
 {
-    "planSha": "f91feff83b14df31d422aa96b7369e10ad1ef2f5c3ba0e1ace2470753333879f",
-    "receiptSha": "1a556d491efbc40fb7bcc98020305d38b6469d359032baa1c14e6a612bbf5527",
+    "planSha": "69f9e23dc6949e71bf9ee891442aa9e10d37a3840b4d5f370be474f3fc462734",
+    "receiptSha": "2fc1bbe7e32c3f238e20a4802bb13697180ecd346637aa984f413847516668bc",
     "receipt": {
         "schemaVersion": 1,
-        "runId": "run_de2e15cc-568",
-        "admissionId": "adm_7baf62f2-f56",
+        "runId": "run_9aa456d0-723",
+        "admissionId": "adm_317cb02a-a39",
         "approvalEpoch": 1,
-        "vaultId": "1daf86f0-4365-46c6-b418-69cc7f94055c",
+        "vaultId": "98f0bce2-3206-4a32-b83a-fe95f6bc19f7",
         "pagePath": "us-sum.md",
         "definitionSha": "8ca28c200de48c88ddc45d3c932ff831a3e1e22d37bb3747ae4255fd744858c9",
         "programSha": "c6a6ab71acc808a04341fe0b931259d8ae6caa4ab0e3b2ad295065b976d67679",
         "schemaSha": "e966f89281e42ce0644fc8972b836c14e23584a7d9fab844f231b6fa9e877c25",
         "parametersSha": "604869644f2d2e655546acb06c25d00a5b5889fbfa6e5c8552d6ee1252765db2",
-        "planSha": "f91feff83b14df31d422aa96b7369e10ad1ef2f5c3ba0e1ace2470753333879f",
+        "planSha": "69f9e23dc6949e71bf9ee891442aa9e10d37a3840b4d5f370be474f3fc462734",
         "implementationSha": "9aac4299187fc584c1179bdde0751cec9b7ce5d3560dc5ff098c6441d7e3ff5a",
         "profile": "kk-builtin-v1",
         "sources": [
             {
                 "id": "sales",
                 "inputId": "in_0911adf99fd22a9a",
-                "captureId": "cap_46482d4b-dd7",
+                "captureId": "cap_1d4c0931-a23",
                 "payloadSha256": "4af697c44fdb53e0c21cd832f83ecb00c236cf8cb0a5e5e22b3e71e302eaa024",
-                "envelopeSha256": "7c82aa461a284abcb9501eef4f29aefd6b282507973681729e1361f607092acf"
+                "envelopeSha256": "869147b0844fc7e175ec2f0115e6de2877ae89a5aac4e19b130036375e790652"
             }
         ],
         "result": {
@@ -29,8 +29,8 @@
             "scale": 2,
             "unit": "USD"
         },
-        "startedAt": "2026-12-02T07:22:26.621Z",
-        "finishedAt": "2026-12-02T07:22:26.625Z",
+        "startedAt": "2026-12-02T07:46:02.181Z",
+        "finishedAt": "2026-12-02T07:46:02.184Z",
         "state": "executed-unattested"
     }
 }
