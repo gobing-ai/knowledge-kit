@@ -195,7 +195,11 @@ async function openFixturePage(term: string, title: string, expectedRoot: string
     const button = pageHandle?.locator('nav[aria-label="Wiki pages"] button', { hasText: title }).first();
     await button?.click();
     await browserPage().waitForFunction(
-        (expected) => (document.querySelector('[data-testid="wiki-graph-root"]')?.textContent ?? '').includes(expected),
+        (expected) => {
+            const root = document.querySelector('[data-testid="wiki-graph-root"]')?.textContent ?? '';
+            const graph = document.querySelector('[data-testid="wiki-graph"]')?.textContent ?? '';
+            return root.includes(expected) && !graph.includes('Loading neighborhood');
+        },
         expectedRoot,
         { timeout: 15_000 },
     );
