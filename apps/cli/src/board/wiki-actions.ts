@@ -9,6 +9,7 @@ import {
     WIKI_FILE_MAX_BYTES,
     type WikiMediaKind,
 } from '@gobing-ai/kk-wiki';
+import { getLogger } from '@gobing-ai/ts-infra';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import type { WikiBoardVaultConfig } from './wiki';
 
@@ -163,6 +164,32 @@ export function createWikiBoardActions(options: {
     const fs = options.fileSystem ?? createNodeFileSystem();
     const vaultMap = new Map(options.vaults.map((v) => [v.id, v]));
     const inFlightUploads = new Set<string>();
+    function launchDigest(inputId: string, attemptId: string, vault: WikiBoardVaultConfig): void {
+        if (!options.onLaunchDigest) return;
+        void Promise.resolve()
+            .then(() => options.onLaunchDigest?.(inputId, vault.id))
+            .catch(async (error) => {
+                await appendWikiEvent({
+                    vaultRoot: vault.root,
+                    owner: 'kk:board-launch',
+                    fileSystem: fs,
+                    event: {
+                        inputId,
+                        attemptId,
+                        kind: 'failed',
+                        data: {
+                            error: `launch.failed: ${error instanceof Error ? error.message : String(error)}`,
+                        },
+                    },
+                });
+            })
+            .catch((error) =>
+                getLogger('kk.board.wiki').error('Wiki launch failure could not be journaled', {
+                    inputId,
+                    error: error instanceof Error ? error.message : String(error),
+                }),
+            );
+    }
 
     return {
         async handleRequest(req: Request): Promise<Response | null> {
@@ -173,7 +200,7 @@ export function createWikiBoardActions(options: {
 
             const fileUploadMatch = /^\/api\/wiki\/vaults\/([^/]+)\/inbox\/files$/.exec(path);
             if (fileUploadMatch !== null) {
-                if (options.allowActions === false) {
+                if (options.allowActions !== true) {
                     return jsonRes({ code: 'wiki.action.disabled', message: 'Wiki inbox actions are disabled' }, 403);
                 }
                 if (!isExactOriginAllowed(req, options.allowedOrigins)) {
@@ -199,6 +226,18 @@ export function createWikiBoardActions(options: {
                 try {
                     const deadline = AbortSignal.timeout(120_000);
                     const reader = req.body.getReader();
+                    async function cancelReader(): Promise<void> {
+                        try {
+                            await reader.cancel();
+                        } catch {
+                            /* A failed stream is already unusable; preserve the original upload error. */
+                        }
+                    }
+                    const cancel = () => {
+                        void cancelReader();
+                    };
+                    req.signal.addEventListener('abort', cancel, { once: true });
+                    deadline.addEventListener('abort', cancel, { once: true });
                     async function* streamBytes(): AsyncIterable<Uint8Array> {
                         try {
                             while (true) {
@@ -206,10 +245,16 @@ export function createWikiBoardActions(options: {
                                     throw new DOMException('Upload aborted or timed out', 'AbortError');
                                 }
                                 const { done, value } = await reader.read();
+                                if (req.signal.aborted || deadline.aborted) {
+                                    throw new DOMException('Upload aborted or timed out', 'AbortError');
+                                }
                                 if (done) break;
                                 if (value && value.byteLength > 0) yield value;
                             }
                         } finally {
+                            req.signal.removeEventListener('abort', cancel);
+                            deadline.removeEventListener('abort', cancel);
+                            await cancelReader();
                             reader.releaseLock();
                         }
                     }
@@ -226,24 +271,7 @@ export function createWikiBoardActions(options: {
                         fileSystem: fs,
                     });
 
-                    if (options.onLaunchDigest !== undefined) {
-                        void Promise.resolve()
-                            .then(() => options.onLaunchDigest?.(cap.inputId, vault.id))
-                            .catch(async (err) => {
-                                const msg = err instanceof Error ? err.message : String(err);
-                                await appendWikiEvent({
-                                    vaultRoot: vault.root,
-                                    owner: 'kk:board-launch',
-                                    fileSystem: fs,
-                                    event: {
-                                        inputId: cap.inputId,
-                                        attemptId: cap.attemptId,
-                                        kind: 'failed',
-                                        data: { error: `launch.failed: ${msg}` },
-                                    },
-                                });
-                            });
-                    }
+                    launchDigest(cap.inputId, cap.attemptId, vault);
 
                     return jsonRes(
                         {
@@ -329,9 +357,7 @@ export function createWikiBoardActions(options: {
                     if (!check.ok) return jsonRes({ code: 'wiki.url.blocked', message: check.error }, 400);
                 }
                 const cap = await captureWikiInput({ vaultRoot: vault.root, type, source, fileSystem: fs });
-                if (options.onLaunchDigest !== undefined) {
-                    void Promise.resolve(options.onLaunchDigest(cap.inputId, vault.id));
-                }
+                launchDigest(cap.inputId, cap.attemptId, vault);
                 return jsonRes(
                     {
                         inputId: cap.inputId,
@@ -367,9 +393,7 @@ export function createWikiBoardActions(options: {
                         data: { retry: true },
                     },
                 });
-                if (options.onLaunchDigest !== undefined) {
-                    void Promise.resolve(options.onLaunchDigest(inputId, vault.id));
-                }
+                launchDigest(inputId, attemptId, vault);
                 return jsonRes({ inputId, attemptId, status: 'queued' }, 202);
             }
 

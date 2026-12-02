@@ -105,19 +105,21 @@ rules:
       - "packages/**/tests/**/*.tsx"
       - "plugins/*/*/tests/**/*.ts"
   - id: no-xml-http-request
-    description: "Do not use XMLHttpRequest in a Bun/Node codebase."
+    description: "Do not use XMLHttpRequest in Bun/Node; the dedicated browser upload transport owns byte progress."
     severity: error
     evaluator:
       type: rg
       config:
         pattern: "new\\s+XMLHttpRequest\\("
-    # Correctness rule (not a seam rule): XHR is never valid under Bun, so it
-    # applies to scripts/ tooling too — override the file-level apps+packages scope.
+    # XHR is invalid under Bun/Node. ADR-064 explicitly requires the browser's
+    # upload progress API; fetch cannot report bytes uploaded by that UI transport.
     include:
       - "apps/**/src/**/*.ts"
       - "packages/**/src/**/*.ts"
       - "plugins/*/*/src/**/*.ts"
       - "scripts/**/*.ts"
+    exclude:
+      - "apps/board/src/wiki/upload.ts" # ADR-064 browser-only transport; real Chromium progress/cancel E2E.
 
   - id: no-third-party-http-clients
     description: "Use the platform fetch / a project client instead of ad-hoc HTTP client libraries (axios/got/ky/ofetch/undici)."

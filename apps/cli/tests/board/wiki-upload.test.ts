@@ -61,6 +61,78 @@ afterEach(() => {
 });
 
 describe('wiki guarded file upload and capabilities (task 0485)', () => {
+    test('file upload requires explicitly enabled actions before reading or launching', async () => {
+        const { vault } = setupVault();
+        for (const allowActions of [undefined, false]) {
+            let launches = 0;
+            const disabled = createWikiBoardActions({
+                vaults: [vault],
+                allowActions,
+                onLaunchDigest: () => {
+                    launches += 1;
+                },
+            });
+            const response = await disabled.handleRequest(makeUploadReq('main', Buffer.from('private source'), {}));
+            expect(response?.status).toBe(403);
+            expect(launches).toBe(0);
+            expect(existsSync(join(vault.root, '.kk/wiki/events.jsonl'))).toBe(false);
+        }
+    });
+    test('aborting a stalled stream cancels its pending read and never acknowledges custody', async () => {
+        const { vault } = setupVault();
+        let launches = 0;
+        let reads = 0;
+        let cancelled = false;
+        let streamController: ReadableStreamDefaultController<Uint8Array> | undefined;
+        const abort = new AbortController();
+        const bytes = Buffer.from('a valid complete file');
+        const body = new ReadableStream<Uint8Array>(
+            {
+                start(controller) {
+                    streamController = controller;
+                },
+                pull(controller) {
+                    if (reads++ === 0) controller.enqueue(bytes.subarray(0, 2));
+                    else setTimeout(() => abort.abort(), 0);
+                },
+                cancel() {
+                    cancelled = true;
+                },
+            },
+            { highWaterMark: 0 },
+        );
+        const actions = createWikiBoardActions({
+            vaults: [vault],
+            allowActions: true,
+            onLaunchDigest: () => {
+                launches += 1;
+            },
+        });
+        const template = makeUploadReq('main', bytes, {});
+        const pending = actions.handleRequest(
+            new Request(template.url, {
+                method: 'POST',
+                headers: template.headers,
+                body,
+                signal: abort.signal,
+            }),
+        );
+        try {
+            const response = await Promise.race([pending, Bun.sleep(500).then(() => null)]);
+            expect(response?.status).toBe(408);
+            expect(cancelled).toBe(true);
+            expect(launches).toBe(0);
+            expect(existsSync(join(vault.root, '.kk', 'wiki', 'events.jsonl'))).toBe(false);
+        } finally {
+            try {
+                streamController?.close();
+            } catch {
+                /* Already cancelled. */
+            }
+            await pending;
+        }
+    });
+
     test('GET capabilities returns per-kind status and budgets and caches probe', async () => {
         const { vault } = setupVault();
         let calls = 0;
@@ -91,6 +163,17 @@ describe('wiki guarded file upload and capabilities (task 0485)', () => {
 
         await reader.handleRequest(new Request('http://127.0.0.1:4321/api/wiki/vaults/main/inbox/capabilities'));
         expect(calls).toBe(1);
+        const { appendWikiEvent } = await import('@gobing-ai/kk-wiki');
+        await appendWikiEvent({
+            vaultRoot: vault.root,
+            event: {
+                inputId: 'in_probe',
+                kind: 'failed',
+                data: { error: 'capability.unavailable: tesseract disappeared' },
+            },
+        });
+        await reader.handleRequest(new Request('http://127.0.0.1:4321/api/wiki/vaults/main/inbox/capabilities'));
+        expect(calls).toBe(2);
     });
 
     test('POST /inbox/files enforces guards, captures durable bytes, deduplicates, and serves attachment', async () => {
@@ -98,6 +181,7 @@ describe('wiki guarded file upload and capabilities (task 0485)', () => {
         let launches = 0;
         const actions = createWikiBoardActions({
             vaults: [vault],
+            allowActions: true,
             onLaunchDigest: async () => {
                 launches += 1;
             },
@@ -193,6 +277,7 @@ describe('wiki guarded file upload and capabilities (task 0485)', () => {
         let shouldFail = true;
         const actions = createWikiBoardActions({
             vaults: [vault],
+            allowActions: true,
             onLaunchDigest: async () => {
                 if (shouldFail) throw new Error('worker offline');
             },

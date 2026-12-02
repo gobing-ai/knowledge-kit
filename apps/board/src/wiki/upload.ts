@@ -72,38 +72,63 @@ export async function uploadWikiFile(
         throw new WikiUploadError('wiki.upload.aborted', 'Upload cancelled');
     }
 
-    const doFetch = options.transport ?? (typeof window !== 'undefined' ? window.fetch.bind(window) : undefined);
-    if (!doFetch) {
-        throw new WikiUploadError('wiki.upload.network', 'No fetch transport available', 0);
-    }
-
     const sha256 = await sha256HexFile(file);
+    if (options.signal?.aborted) throw new WikiUploadError('wiki.upload.aborted', 'Upload cancelled');
     const url = `${moduleApiRoot()}/api/wiki/vaults/${encodeURIComponent(vaultId)}/inbox/files`;
     options.onProgress?.(0, file.size);
 
     let res: Response;
     try {
-        res = await doFetch(url, {
-            method: 'POST',
-            signal: options.signal,
-            headers: {
-                'Content-Type': 'application/octet-stream',
-                'X-KK-Action': '1',
-                'X-KK-File-Name': encodeURIComponent(file.name),
-                'X-KK-File-Kind': kind,
-                'X-KK-File-Size': String(file.size),
-                'X-KK-File-Sha256': sha256,
-            },
-            body: file,
-        });
+        const headers = {
+            'Content-Type': 'application/octet-stream',
+            'X-KK-Action': '1',
+            'X-KK-File-Name': encodeURIComponent(file.name),
+            'X-KK-File-Kind': kind,
+            'X-KK-File-Size': String(file.size),
+            'X-KK-File-Sha256': sha256,
+        };
+        res = options.transport
+            ? await options.transport(url, {
+                  method: 'POST',
+                  signal: options.signal,
+                  headers,
+                  body: file,
+              })
+            : await new Promise<Response>((resolve, reject) => {
+                  const xhr = new XMLHttpRequest();
+                  const cancel = () => xhr.abort();
+                  const finish = (error?: WikiUploadError) => {
+                      options.signal?.removeEventListener('abort', cancel);
+                      if (error) reject(error);
+                      else resolve(new Response(xhr.responseText || null, { status: xhr.status }));
+                  };
+                  xhr.open('POST', url);
+                  xhr.timeout = 120_000;
+                  for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
+                  xhr.upload.addEventListener('progress', (event) => {
+                      if (event.lengthComputable) options.onProgress?.(event.loaded, event.total);
+                  });
+                  xhr.addEventListener('load', () => finish());
+                  xhr.addEventListener('error', () =>
+                      finish(new WikiUploadError('wiki.upload.network', 'Upload connection failed')),
+                  );
+                  xhr.addEventListener('timeout', () =>
+                      finish(new WikiUploadError('wiki.upload.deadline', 'Upload timed out')),
+                  );
+                  xhr.addEventListener('abort', () =>
+                      finish(new WikiUploadError('wiki.upload.aborted', 'Upload cancelled')),
+                  );
+                  options.signal?.addEventListener('abort', cancel, { once: true });
+                  xhr.send(file);
+              });
     } catch (err) {
+        if (err instanceof WikiUploadError) throw err;
         if (err instanceof DOMException && err.name === 'AbortError') {
             throw new WikiUploadError('wiki.upload.aborted', 'Upload cancelled', 0);
         }
         throw new WikiUploadError('wiki.upload.network', err instanceof Error ? err.message : String(err), 0);
     }
 
-    options.onProgress?.(file.size, file.size);
     let body: { code?: string; message?: string } & Partial<WikiUploadReceipt> = {};
     try {
         body = (await res.json()) as typeof body;
@@ -111,6 +136,7 @@ export async function uploadWikiFile(
         // Non-JSON response.
     }
     if (res.ok && body.inputId && body.captureId && body.attemptId) {
+        options.onProgress?.(file.size, file.size);
         return {
             inputId: body.inputId,
             captureId: body.captureId,

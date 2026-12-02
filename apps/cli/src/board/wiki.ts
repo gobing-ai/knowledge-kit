@@ -223,7 +223,7 @@ export function createWikiBoardReader(options: {
 } {
     const fs = options.fileSystem ?? createNodeFileSystem();
     const vaultMap = new Map(options.vaults.map((v) => [v.id, v]));
-    let cachedCaps: { at: number; value: WikiCapabilitiesMap } | null = null;
+    let cachedCaps: { at: number; value: WikiCapabilitiesMap; failureEventId?: string } | null = null;
 
     return {
         invalidateCapabilitiesCache() {
@@ -460,9 +460,16 @@ export function createWikiBoardReader(options: {
                 const vault = vaultMap.get(decodeURIComponent(capsMatch[1] ?? ''));
                 if (vault === undefined) return jsonRes({ code: 'wiki.vault.unknown', message: 'Unknown vault' }, 404);
                 const now = Date.now();
-                if (cachedCaps === null || now - cachedCaps.at > 60_000) {
+                const failureEventId = (await readWikiEvents(vault.root, fs)).events.findLast(
+                    (event) => event.kind === 'failed' && String(event.data.error).includes('capability.unavailable'),
+                )?.eventId;
+                if (
+                    cachedCaps === null ||
+                    now - cachedCaps.at > 60_000 ||
+                    cachedCaps.failureEventId !== failureEventId
+                ) {
                     const value = await (options.probeCapabilities ?? defaultProbeCapabilities)();
-                    cachedCaps = { at: now, value };
+                    cachedCaps = { at: now, value, failureEventId };
                 }
                 return jsonRes({ vaultId: vault.id, kinds: cachedCaps.value, budgets: CAPABILITIES_BUDGETS });
             }

@@ -1,6 +1,7 @@
 import { type ChangeEvent, type ComponentType, useCallback, useEffect, useRef, useState } from 'react';
 import type { WikiComputationPreviewResponse, WikiComputationRunSummary } from '../contracts';
 import { createBoardClient } from '../shared/api';
+import { ACTIVE_POLL_MS } from '../shared/refresh';
 import { parseComputationParams, type WikiComputationMetadata, WikiComputationView } from './computation-panel';
 import { WikiGraphPanel } from './graph';
 import { inferUploadKind, moduleApiRoot, uploadWikiFile, type WikiUploadKind } from './upload';
@@ -253,6 +254,17 @@ export function WikiBoardPage() {
         void loadInputs();
         void loadCapabilities();
     }, [loadInputs, loadCapabilities]);
+
+    useEffect(() => {
+        if (
+            !inputs.some((input) =>
+                ['received', 'normalizing', 'queued', 'proposing', 'applying'].includes(input.status),
+            )
+        )
+            return;
+        const timer = setTimeout(() => void loadInputs(), ACTIVE_POLL_MS);
+        return () => clearTimeout(timer);
+    }, [inputs, loadInputs]);
 
     const submitFileUpload = async () => {
         if (!vaultId || !selectedFile) return;
@@ -517,7 +529,7 @@ export function WikiBoardPage() {
                             selectedFile === null ||
                             (() => {
                                 const k = inferUploadKind(selectedFile.name);
-                                return k !== undefined && capabilities?.[k]?.available === false;
+                                return k === undefined || capabilities?.[k]?.available !== true;
                             })()
                         }
                         onClick={() => void submitFileUpload()}
@@ -548,6 +560,7 @@ export function WikiBoardPage() {
                                 .join(' · ')}
                         </p>
                     )}
+                    {capabilities === null && <p role="status">Checking file capabilities…</p>}
                 </div>
                 {inboxReceipt !== null && (
                     <p role="status">
