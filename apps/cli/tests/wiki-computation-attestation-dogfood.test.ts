@@ -174,9 +174,13 @@ describe('built-CLI dogfood: kk wiki computation attest + status (0487)', () => 
         expect(statusFailJson.status.historicalProof).toBe('fail');
         expect(statusFailJson.status.eligible).toBe(false);
 
-        mkdirSync(dirname(EVIDENCE_PATH), { recursive: true });
+        const evidencePath =
+            process.env.KK_UPDATE_WIKI_EVIDENCE === '1'
+                ? EVIDENCE_PATH
+                : join(vaultRoot, 'evidence', 'computation-attestation.json');
+        mkdirSync(dirname(evidencePath), { recursive: true });
         writeFileSync(
-            EVIDENCE_PATH,
+            evidencePath,
             `${JSON.stringify(
                 {
                     task: '0487',

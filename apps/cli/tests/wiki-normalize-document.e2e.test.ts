@@ -107,7 +107,10 @@ describe('wiki-normalize-document (task 0483)', () => {
             expected.segments,
         );
 
-        const artifactDir = join(import.meta.dir, 'artifacts', 'wiki-normalize-document');
+        const artifactDir =
+            process.env.KK_UPDATE_WIKI_EVIDENCE === '1'
+                ? join(import.meta.dir, 'artifacts', 'wiki-normalize-document')
+                : join(cwd, 'evidence');
         mkdirSync(artifactDir, { recursive: true });
         writeFileSync(
             join(artifactDir, 'normalization-replay.json'),

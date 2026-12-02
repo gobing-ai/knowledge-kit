@@ -154,7 +154,10 @@ describe('wiki computation execution built-CLI dogfood (task 0486)', () => {
         expect(runJson.receipt.result).toEqual({ value: '0.30', scale: 2, unit: 'USD' });
         expect(readFileSync(join(contentDir, 'us-sum.md'), 'utf8')).toBe(pageMd);
 
-        const evidenceDir = join(import.meta.dir, '..', '..', '..', 'docs', 'evidence', 'I5', '0486');
+        const evidenceDir =
+            process.env.KK_UPDATE_WIKI_EVIDENCE === '1'
+                ? join(import.meta.dir, '..', '..', '..', 'docs', 'evidence', 'I5', '0486')
+                : join(cwd, 'evidence');
         mkdirSync(evidenceDir, { recursive: true });
         writeFileSync(
             join(evidenceDir, 'computation-execution.json'),

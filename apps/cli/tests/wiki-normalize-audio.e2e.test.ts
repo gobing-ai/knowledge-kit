@@ -364,7 +364,10 @@ describe('wiki-normalize-audio (task 0484)', () => {
             expect(jsonDoc.text.toLowerCase()).toContain('audio');
             expect(jsonDoc.segments[0]?.locator.type).toBe('time');
 
-            const artifactDir = join(import.meta.dir, 'artifacts', 'wiki-normalize-audio');
+            const artifactDir =
+                process.env.KK_UPDATE_WIKI_EVIDENCE === '1'
+                    ? join(import.meta.dir, 'artifacts', 'wiki-normalize-audio')
+                    : join(cwd, 'evidence');
             mkdirSync(artifactDir, { recursive: true });
             writeFileSync(
                 join(artifactDir, 'audio-normalization.json'),

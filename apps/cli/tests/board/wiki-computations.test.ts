@@ -401,9 +401,13 @@ describe('board wiki computations read + guarded preview/confirm (task 0488)', (
         // Canonical page hash unchanged throughout all operations
         expect(sha256Hex(await fs.readFile(join(vault1Content, v1.pagePath)))).toBe(v1.defSha);
 
-        mkdirSync(dirname(EVIDENCE_PATH), { recursive: true });
+        const evidencePath =
+            process.env.KK_UPDATE_WIKI_EVIDENCE === '1'
+                ? EVIDENCE_PATH
+                : join(vault1Root, 'evidence', 'computation-reader-flow.json');
+        mkdirSync(dirname(evidencePath), { recursive: true });
         writeFileSync(
-            EVIDENCE_PATH,
+            evidencePath,
             `${JSON.stringify(
                 {
                     task: '0488',
