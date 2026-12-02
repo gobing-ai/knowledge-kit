@@ -2272,13 +2272,15 @@ in-process coverage, so every small task paid the full e2e cost; the split cut t
 
 ## ADR-064: Wiki media retains originals and invokes explicit local recognition capabilities
 
-**Status:** Accepted (design — I4 not implemented) · **Date:** 2026-12-01
+**Status:** Accepted (implemented — I4) · **Date:** 2026-12-01
 
 **Decision.** Extend ADR-048/063 with immutable binary custody and source-located normalization. The wiki library remains deterministic; bounded agent-plugin stages invoke local OCR and the discovered existing caption-worker CLI under explicit capability/model preflight. No cloud fallback, automatic provisioning or model import into the vault library is permitted. The existing inbox and reviewed digestion own the user flow.
 
 **Why.** Original evidence must survive extraction failure, and generic conversion cannot establish local-only OCR/transcription or source-locator coverage.
 
 **Detail:** [File and media intake](design/kk-wiki-file-media-intake.md); feature I4.
+
+**Implementation amendment (2026-12-02).** Raw installed stage scripts load internal runtime exports from their owning CLI entry (recognized source checkout or packaged `dist/index.js`). That bridge reuses deterministic core validation, journal locking and guarded normalization writes, plus the house process executor and plugin registry; it introduces no public command or private workspace dependency for installed scripts. Recognition remains in agent-plugin stages. A separate per-vault normalization slot serializes converters without holding the canonical write lock during recognition.
 
 ## ADR-065: Wiki computation executes a bounded admitted data profile and attests each run
 

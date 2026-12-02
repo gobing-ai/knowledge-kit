@@ -4,7 +4,7 @@ name: Capture wiki files with immutable original evidence
 status: done
 template: feature-impl
 created_at: 2026-12-01T16:56:53.193Z
-updated_at: "2026-12-02T04:48:18.100Z"
+updated_at: "2026-12-02T16:42:42.720Z"
 feature_id: I4
 priority: P1
 tags:
@@ -167,6 +167,10 @@ Core file custody, CLI `--type file` route, `FileNormalization` contract, `wiki-
 
 - `plugins/kk/workflows/kk-wiki-digest.yaml:16-30`: added the `normalize_input` DAG node (`dependsOn: [inspect_input]`) running `kk stage run wiki-normalize "${vars.vault}" "${vars.input_id}"`, and updated `validate_proposal` to depend on `normalize_input` (after explicit operator approval).
 - Refreshed bundled plugins via `bun scripts/bundle-plugins.ts` and validated the workflow with `spur workflow validate plugins/kk/workflows/kk-wiki-digest.yaml --json`.
+
+Verification repair (2026-12-02): UTF-8 signature prefixes may end within a multibyte code point; complete capture still uses fatal UTF-8 validation. Normalization validates malformed metadata without throwing. The stage now delegates original-byte rehashing, normalization validation, journal writes and guarded recovery to internal owning-CLI runtime exports (ADR-064 implementation amendment). A separate exclusive per-vault normalization slot prevents overlapping converters and releases on failure. Evidence: apps/cli/tests/wiki-normalization-boundary.e2e.test.ts and wiki-normalize-installed.test.ts. A crash-held slot requires inspection of its recorded PID before removal; no canonical write lock spans recognition.
+
+Gate-alignment clarification: deterministic normalization coordination lives in packages/kk-wiki/src/file-capture.ts and is re-exported by the owning CLI; the CLI process/registry adapter has no direct filesystem import. Source boundary E2E is apps/cli/tests/wiki/normalization.test.ts. The browser-only XHR transport is the sole ADR-064 exception to no-xml-http-request; actual rule falsification at .spur/run/I4-xhr-negative.json proves backend XHR is still refused.
 
 ### Testing
 

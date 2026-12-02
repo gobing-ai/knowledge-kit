@@ -4,7 +4,7 @@ name: Upload and review files in the guarded wiki inbox
 status: done
 template: feature-impl
 created_at: 2026-12-01T16:56:53.792Z
-updated_at: "2026-12-02T05:23:55.515Z"
+updated_at: "2026-12-02T16:42:44.388Z"
 feature_id: I4
 priority: P2
 tags:
@@ -155,6 +155,10 @@ Implemented guarded wiki file upload, capabilities probe, original attachment do
 - `apps/cli/src/board/reader.ts:744-759`: wired `onLaunchDigest` to `kk stage run wiki-normalize <vaultRoot> <inputId>`.
 - `apps/board/src/wiki/upload.ts` & `apps/board/src/wiki/index.tsx`: added `uploadWikiFile` (`XMLHttpRequest` progress + `AbortSignal`), file picker, capability status, `<progress>` + Cancel, original download link, and `unverified` badge on proposal review.
 - `apps/cli/tests/board/wiki-upload.test.ts` & `docs/04_DESIGN.md`: verified all routes/guards (`3 pass, 0 fail`) and updated surface index.
+
+Verification repair (2026-12-02): file uploads require explicit allowActions=true. Abort/deadline signals cancel pending stream reads. Shared asynchronous launch handling records thrown/rejected failures for capture and retry; capability failures invalidate the reader cache. Browser uploads now use actual XHR byte progress and preserve typed transport/server failures, including cancellation during hashing. Unknown/unavailable capabilities disable submission, and active inputs poll to review. Real Chromium E2E is apps/cli/tests/wiki-upload.e2e.test.ts (uses CLI-owned server dependencies while mounting the real Board component), with retained apps/board/tests/artifacts/wiki-upload/{intake.json,review.png}; it verifies gateway prefix, unavailable state, progress/cancel, immutable download, retry, locator review and apply only after Accept. Design clarification: the authoring step supplies a source-bound proposal through the existing core validator; this is explicit authoring, not automatic prose generation by the upload handler. The native callback normalizes asynchronously; existing proposal-authoring/review APIs own the subsequent prose step.
+
+Gate-alignment clarification: deterministic normalization coordination lives in packages/kk-wiki/src/file-capture.ts and is re-exported by the owning CLI; the CLI process/registry adapter has no direct filesystem import. Source boundary E2E is apps/cli/tests/wiki/normalization.test.ts. The browser-only XHR transport is the sole ADR-064 exception to no-xml-http-request; actual rule falsification at .spur/run/I4-xhr-negative.json proves backend XHR is still refused.
 
 ### Testing
 

@@ -1,10 +1,10 @@
 ---
 kind: design
 tags: [I4, wiki, files, media]
-status: accepted-design
+status: implemented
 version: 1.0.0
 created_at: 2026-12-01
-updated_at: 2026-12-01
+updated_at: 2026-12-02
 derived_from: [00_ADR, 01_PRD, 03_ARCHITECTURE]
 ---
 
@@ -25,13 +25,23 @@ Reuse video-gen's existing caption worker through its argv interface and resolve
 not deep imports or duplicated model code. This is an explicit capability dependency; absent or
 incompatible worker/model means unavailable, never a silent fallback.
 
-I2 0475 durable capture, 0476 reviewed digestion, 0477 reader and 0478 inbox are shipped; I4 does
-not reimplement them. Refine 2026-12-01 findings: kk-wiki-digest has no normalization node (task 1
-adds the single wiki-normalize stage + normalize_input node; tasks 2–3 add branches); the house
-FileSystem is string-only without fsync, so binary custody uses Bun/node fs directly and the journal
-append stays un-fsynced (inherited I2 limit); the wiki reader/actions are not mounted in
-apps/cli/src/board/reader.ts and onLaunchDigest is unwired, which blocks task 4's E2E.
-No I3 dependency exists. No installation, model provisioning or real conversion occurs in planning.
+I2 0475 durable capture, 0476 reviewed digestion, 0477 reader and 0478 inbox are shipped. I4
+adds the `wiki-normalize` stage before proposal generation, mounts the reader/actions in the native
+Board, and wires asynchronous digestion/retry. The string-only FileSystem lacks fsync, so binary
+custody uses direct filesystem APIs; journal append remains un-fsynced (inherited I2 limit).
+
+Implementation amendment (2026-12-02): installed raw stage scripts resolve their owning CLI's
+internal runtime exports, with a recognized checkout fallback. The coordinator lives in kk-wiki and reuses its
+validation, journal locking and recovery writes; recognition remains in scripts. Registry discovery
+selects the existing caption worker. One exclusive normalization slot per vault spans recognition;
+a crash leaves `normalization.lock` with its owner PID for operator inspection/removal. Converter
+output is bounded to 16 MiB, accepted text to 2 MiB. Audio phases share one 900s deadline. Browser
+uploads use XHR byte progress, cancellation during hashing/transfer, and pending-input polling.
+The native callback normalizes asynchronously; explicit proposal authoring uses the existing
+validator and reviewed apply API. The upload handler never generates prose.
+The real-browser upload E2E lives under `apps/cli/tests/wiki-upload.e2e.test.ts` so server-side vault
+mechanics resolve through the CLI's existing dependencies; it mounts the real Board component.
+No I3 dependency exists. Backend/model provisioning is still explicit and outside intake.
 
 ## 2. Initial formats and budgets
 

@@ -57,14 +57,14 @@ retrieval defaults and canonical vault files remain unchanged. The [design](desi
 owns graph/DTO limits, accessibility and measured recommendation criteria. No new architectural
 boundary beyond ADR-048/063 is introduced; I2 tasks 0473/0477/0479 remain upstream prerequisites.
 
-## Planned wiki file and media intake (I4 — ADR-064)
+## Wiki file and media intake (I4 — ADR-064)
 
 I4 adds deterministic original-byte custody and normalization-result validation in kk-wiki;
 local OCR and caption-worker execution stay in bounded agent-plugin stages of the existing digest
 workflow. The existing configured-vault inbox binds upload authorization to streamed file hashes,
 then uses the same journal, review and recovery contracts. Backend/model readiness is explicit;
 no cloud fallback or automatic tool/model provisioning is introduced. The [design](design/kk-wiki-file-media-intake.md)
-owns accepted formats, budgets, source locators and upload/capability surfaces. I2 remains upstream.
+owns accepted formats, budgets, source locators and upload/capability surfaces. Raw stage scripts load internal runtime exports from their owning CLI entry, keeping private workspace dependencies bundled. The deterministic core coordinator verifies original bytes and validates/writes normalization through recovery; a separate per-vault slot serializes recognition while journal writes hold only the short canonical lock. A crashed slot owner requires operator inspection of its recorded PID before slot removal. I2 remains upstream.
 
 ## Planned wiki attested computation (I5 — ADR-065)
 

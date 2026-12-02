@@ -4,7 +4,7 @@ name: Normalize wiki documents and images with local source locators
 status: done
 template: feature-impl
 created_at: 2026-12-01T16:56:53.208Z
-updated_at: "2026-12-02T05:02:01.362Z"
+updated_at: "2026-12-02T16:42:43.285Z"
 feature_id: I4
 priority: P2
 tags:
@@ -150,6 +150,10 @@ Implemented document and image normalization for `wiki-normalize` in Node/Bun bu
 - `plugins/kk/scripts/wiki-normalize-document.ts`: added `probeDocumentCapabilities` (`pdfinfo`, `pdftotext`, `pdftoppm`, `tesseract` + `eng`/`chi_sim`), `probeImageDimensions` (PNG IHDR / JPEG SOF, 20 MP cap), `normalizeText` (strict UTF-8, 1-based `line` locators), `parseTesseractTsv`, `normalizePdf` (`pdfinfo` encrypted/25-page bounds, `pdftotext` per page, `pdftoppm` + `tesseract` fallback for text-empty pages), and `normalizeImage`.
 - `plugins/kk/scripts/wiki-normalize-stages.ts`: registered `text`, `pdf`, and `image` branches in `MEDIA_BRANCHES`, and added `writeNormalizationEvidence` writing immutable `raw/file/<normalizationId>.{md,json}` and emitting `queued` with `snapshotId`.
 - `apps/cli/tests/wiki-normalize-document.e2e.test.ts` and `apps/cli/tests/fixtures/wiki-media/`: verified bilingual markdown line locators, PNG/JPEG dimension probing, `capability.unavailable` when `tesseract`/`chi_sim` is absent, TSV box locators, encrypted/over-budget PDF rejection, and real Tesseract `eng+chi_sim` OCR on `ocr-bilingual.png`, `ocr-bilingual.jpg`, and `scanned-sample.pdf`.
+
+Verification repair (2026-12-02): process execution now uses the house executor through the owning-CLI bridge with a 16 MiB output bound, process-group termination and remaining-job deadlines. Core validates and writes every result through recovery. Real native/mixed/blank/corrupt PDF fixtures complement scanned PDF, PNG/JPEG and exact UTF-8 line fixtures; OCR checks independently annotated Chinese and English keywords and image box bands. Retained document-media.json records real hashes, tools and locators. Design clarification: page coverage counts distinct pages, since one OCR page can have many box segments; fixture annotations are shared in ocr.expected.json where identical image content is reused. Encrypted refusal remains a deterministic pdfinfo-envelope test.
+
+Gate-alignment clarification: deterministic normalization coordination lives in packages/kk-wiki/src/file-capture.ts and is re-exported by the owning CLI; the CLI process/registry adapter has no direct filesystem import. Source boundary E2E is apps/cli/tests/wiki/normalization.test.ts. The browser-only XHR transport is the sole ADR-064 exception to no-xml-http-request; actual rule falsification at .spur/run/I4-xhr-negative.json proves backend XHR is still refused.
 
 ### Testing
 

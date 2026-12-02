@@ -4,7 +4,7 @@ name: Transcribe wiki audio through the offline caption worker
 status: done
 template: feature-impl
 created_at: 2026-12-01T16:56:53.791Z
-updated_at: "2026-12-02T05:04:04.655Z"
+updated_at: "2026-12-02T16:42:43.835Z"
 feature_id: I4
 priority: P2
 tags:
@@ -141,6 +141,10 @@ Implemented offline audio normalization for `wiki-normalize` in `plugins/kk/scri
 - `plugins/kk/scripts/wiki-normalize-stages.ts`: registered `audio` branch in `MEDIA_BRANCHES` and added `time` locator formatting.
 - `packages/kk-wiki/src/file-capture.ts:218`: fixed `headChunks` aliasing the reused 64 KiB read buffer in `captureWikiLocalFile` by copying `Buffer.from(take)`.
 - `apps/cli/tests/wiki-normalize-audio.e2e.test.ts` and `apps/cli/tests/artifacts/wiki-normalize-audio/audio-normalization.json`: verified real offline `faster-whisper-tiny` transcription, silence `recognition.empty`, missing model zero-spawn, and WAV/word validation.
+
+Verification repair (2026-12-02): caption-worker resolution uses the product multi-root registry; preflight requires an existing Python environment and local model. Probe/decode/recognition share one job deadline and use the bounded house executor; decoded PCM is size-checked before read and duration bounds reach core validation. Real offline EN/ZH speech and silence checks produce bilingual-audio.json with source hashes, model identity, keywords and source-bound timestamp spans. Chinese fixture transcript was annotated independently before recognition. Design clarification: a fake decoded 301s PCM fixture exercises the duration budget without retaining a multi-megabyte silent source; corrupt-format/word checks use deterministic process envelopes alongside real speech acceptance.
+
+Gate-alignment clarification: deterministic normalization coordination lives in packages/kk-wiki/src/file-capture.ts and is re-exported by the owning CLI; the CLI process/registry adapter has no direct filesystem import. Source boundary E2E is apps/cli/tests/wiki/normalization.test.ts. The browser-only XHR transport is the sole ADR-064 exception to no-xml-http-request; actual rule falsification at .spur/run/I4-xhr-negative.json proves backend XHR is still refused.
 
 ### Testing
 
