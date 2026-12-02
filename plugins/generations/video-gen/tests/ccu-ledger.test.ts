@@ -12,6 +12,7 @@ import {
     LEDGER_FILE_NAME,
     LEDGER_WINDOW_DAYS,
     readRolling30d,
+    reservationCost,
     resolveLedgerPath,
 } from '../src/ccu-ledger';
 
@@ -117,5 +118,72 @@ describe('ledger append', () => {
         expect(JSON.parse(lines[0] as string)).toMatchObject({ gpu: 'A100', status: 'ok' });
         expect(JSON.parse(lines[1] as string)).toMatchObject({ status: 'failed' });
         writeFileSync(join(tmpdir(), 'kk-ccu-touch'), 'ok');
+    });
+});
+
+describe('typed reserve/settle accounting (0464 R5)', () => {
+    const NOW = Date.parse('2026-11-27T12:00:00.000Z');
+    const cutoff = NOW - LEDGER_WINDOW_DAYS * DAY_MS;
+    const line = (overrides: Record<string, unknown> = {}) => ({
+        timestamp: new Date(NOW - DAY_MS).toISOString(),
+        gpu: 'A100' as const,
+        durationSec: 0,
+        estimatedCcu: 14,
+        jobType: 'wan21-i2v',
+        status: 'ok' as const,
+        kind: 'reserve' as const,
+        ref: 'session-a',
+        ...overrides,
+    });
+
+    it('accounts a reservation plus its single settle delta, not the sum of both lines', () => {
+        const entries = [line(), line({ estimatedCcu: -12, kind: 'settle', status: 'ok' })];
+        expect(reservationCost(entries, cutoff)).toBe(2);
+    });
+
+    it('ignores an orphan settle so a corrupted line can never create headroom', () => {
+        expect(reservationCost([line({ estimatedCcu: -50, kind: 'settle' })], cutoff)).toBe(0);
+    });
+
+    it('counts only the first settle per reservation', () => {
+        const entries = [
+            line(),
+            line({ estimatedCcu: -12, kind: 'settle' }),
+            line({ estimatedCcu: -12, kind: 'settle' }),
+        ];
+        expect(reservationCost(entries, cutoff)).toBe(2);
+    });
+
+    it('contributes nothing once the reservation itself has aged out of the window', () => {
+        const aged = line({ timestamp: new Date(NOW - (LEDGER_WINDOW_DAYS + 2) * DAY_MS).toISOString() });
+        const recentSettle = line({ estimatedCcu: -14, kind: 'settle' });
+        expect(reservationCost([aged, recentSettle], cutoff)).toBe(0);
+    });
+
+    it('clamps one reservation at zero so a bad settle cannot credit the budget', () => {
+        const entries = [
+            line({ estimatedCcu: 3 }),
+            line({ estimatedCcu: -30, kind: 'settle' }),
+            line({ ref: 'session-b', estimatedCcu: 5 }),
+        ];
+        // session-a is clamped to 0, session-b still counts its full reservation.
+        expect(reservationCost(entries, cutoff)).toBe(5);
+    });
+
+    it('sums legacy untyped lines exactly as before, alongside typed pairs', async () => {
+        const path = ledgerPath();
+        const now = NOW;
+        const legacy = JSON.stringify({
+            timestamp: new Date(now - DAY_MS).toISOString(),
+            gpu: 'A100',
+            durationSec: 600,
+            estimatedCcu: 1.5,
+            jobType: 'wan21-i2v',
+            status: 'ok',
+        });
+        await appendLedger(path, JSON.parse(legacy), fs);
+        await appendLedger(path, line({ estimatedCcu: 4, ref: 'session-today' }), fs);
+        await appendLedger(path, line({ estimatedCcu: -1, kind: 'settle', ref: 'session-today' }), fs);
+        expect(await readRolling30d(path, now, fs)).toEqual({ totalCcu: 4.5, entries: 3 });
     });
 });

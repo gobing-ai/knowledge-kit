@@ -2289,3 +2289,17 @@ in-process coverage, so every small task paid the full e2e cost; the split cut t
 **Why.** A data-only profile proves the sanctioned-computation loop without pretending a deadline is an arbitrary-code sandbox or a receipt hash is a cryptographic trust guarantee.
 
 **Detail:** [Attested computation](design/kk-wiki-attested-computation.md); feature I5.
+
+## ADR-066: Long Colab renders are durable Spur external jobs owned by a detached kk supervisor
+
+**Status:** Accepted (design — implemented by task 0464) · **Date:** 2026-12-01
+
+**Decision.** Colab video rendering (`kk-video-generate` render, `kk-news-generate` daily teaser) becomes a Spur `job.await` external job. `kk job submit|status|cancel video-gen` implements the `spur.job/v1` argv contract and prints exactly one JSON object per call; a hidden `kk job __supervise` child spawns the existing `kk executor run video-gen` CLI asynchronously, heartbeats, owns its child tree, and persists terminal state. Durable identity, idempotency, supervisor ownership, per-session reservation and cleanup claims live in two additive `kk-store` tables (`external_jobs`, `external_job_sessions`), which makes `@gobing-ai/kk-store` a workspace dependency of the `video-gen` plugin. GPU admission moves from one whole-job budget claim to two short claims (reserve, settle) plus a Spur resource lease, and `ccu-ledger` gains typed `reserve`/`settle` lines paired by session ref.
+
+**Why.** A blocking ~30-minute Colab run currently holds a Spur worker for its whole duration and loses its remote session identity if the process dies. Spur ships the durable lifecycle (job id recorded before polling, recovery re-polls and never resubmits, daemon wait with no worker held, TTL resource leases), so kk only has to expose durable submit/status/cancel and stop being the scheduler. The store is the only correct home for cross-process identity: the submit election, the supervisor token, heartbeats and per-session reservations all outlive the process that created them.
+
+**Rejected.** A worker-held poll wrapper (does not release the worker); a provider-native detach assumption (the `colab` CLI 0.8.0 has no detach or job-status verb); a one-provider `JobProvider` interface (speculative — only video-gen qualifies); whole-render budget locking (duplicates Spur admission and needlessly serializes direct callers); unlocked settlement (double refund); a second kk job API for the Board (the upstream `/api/runs/external-jobs` projection is authoritative); importing plugin source from `apps/cli` (breaks distribution).
+
+**Consequences.** `plugins/generations/video-gen` gains a public-package edge to `@gobing-ai/kk-store` (bundled by the existing packaging path). Direct `runColabJob` callers keep the budget check but get no Spur admission. Crash before settle overcounts rather than undercounts. The Board-launched action plane keeps its own process tracking (deferred follow-up); this ADR displays upstream external-job state only.
+
+**Detail:** 03 "External job lifecycle"; 04 §1 job noun; [video-gen README](../../plugins/generations/video-gen/README.md); task 0464.

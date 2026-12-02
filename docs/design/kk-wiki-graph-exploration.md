@@ -60,6 +60,17 @@ Render hostile titles as inert text; Chinese/English labels remain usable. Brows
 pointer/keyboard navigation parity, limits, errors and before/after canonical vault hashes.
 Evidence: screenshots plus wiki-graph-navigation.json and fixture API transcript.
 
+**Delivered (2026-12-01, task 0480):** `packages/kk-wiki/src/neighborhood.ts`
+(`buildGraphNeighborhood`, caps 50/200, deduped `unresolved` diagnostics, per-ref clamping noted
+below); the route above in `apps/cli/src/board/wiki.ts`; `apps/board/src/wiki/graph.tsx` wired into
+the reader's `<article>`; evidence at `apps/board/tests/artifacts/wiki-graph-navigation/`
+(`graph-navigation.png`, `evidence.json`). The browser E2E drives the REAL reader handler and the
+REAL component (`apps/board/tests/wiki-graph-navigation.e2e.test.ts`), because the wiki module is not
+mounted into `apps/cli/src/board/reader.ts` yet — that mount is the recorded I2 follow-up, so the
+Spur Board shell is the only part of the stack the fixture substitutes. Two deviations from the text
+above, both deliberate: nodes carry `{path,title,distance}` only (no per-node revision read), and the
+SVG is `aria-hidden` with no focusable child, so the adjacency list is the only keyboard surface.
+
 ## Offline retrieval experiment (planned)
 
 Reuse 0479's evaluator (evaluateBilingualRetrieval) unchanged, its RetrievalEvalQuery type and baseline

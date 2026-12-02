@@ -182,8 +182,16 @@ describe('runColabJob', () => {
         expect(harness.calls[0]?.timeoutMs).toBe(COLAB_ALLOCATE_TIMEOUT_MS);
         expect(COLAB_ALLOCATE_TIMEOUT_MS).toBeGreaterThan(165_000);
 
-        const ledger = await fs.readFile(join(harness.outputs(), 'works', 'colab-ccu-ledger.jsonl'));
-        expect(JSON.parse(ledger.trim())).toMatchObject({ gpu: 'A100', jobType: 'wan21-i2v', status: 'ok' });
+        const lines = await ledgerLines(join(harness.outputs(), 'works', 'colab-ccu-ledger.jsonl'));
+        // Task 0464 R5: one reservation before allocation and one settlement after teardown, both
+        // keyed by the session the render actually used.
+        expect(lines).toHaveLength(2);
+        expect(lines[0]).toMatchObject({ gpu: 'A100', jobType: 'wan21-i2v', kind: 'reserve' });
+        expect(lines[1]).toMatchObject({ kind: 'settle', status: 'ok' });
+        expect(lines[0]?.ref).toBe(lines[1]?.ref);
+        // The settle line is the DELTA against the reservation, so the pair cannot double-charge.
+        expect(Number(lines[0]?.estimatedCcu)).toBeGreaterThan(0);
+        expect(Number(lines[1]?.estimatedCcu)).toBeCloseTo(-Number(lines[0]?.estimatedCcu), 4);
     });
 
     it('uploads input media before executing the worker with VM-local arguments', async () => {
@@ -266,8 +274,9 @@ describe('runColabJob', () => {
         const result = await runColabJob(job(), { ...deps(harness), runProcess });
         expect(result.ok).toBe(false);
         expect(harness.calls.map((call) => call.argv[1])).toContain('stop');
-        const ledger = await fs.readFile(join(harness.outputs(), 'works', 'colab-ccu-ledger.jsonl'));
-        expect(JSON.parse(ledger.trim())).toMatchObject({ status: 'timeout' });
+        const lines = await ledgerLines(join(harness.outputs(), 'works', 'colab-ccu-ledger.jsonl'));
+        // The settlement line keeps the attempt's own class, so a timeout is still auditable.
+        expect(lines.at(-1)).toMatchObject({ kind: 'settle', status: 'timeout' });
     });
 
     it('refuses before launching when the rolling 30-day total is at the cap', async () => {
@@ -391,19 +400,24 @@ describe('budget claim (R2)', () => {
         expect(await ledgerLines(join(harness.outputs(), 'works', 'colab-ccu-ledger.jsonl'))).toEqual([]);
     });
 
-    it('lets exactly one of two concurrent runs allocate, and records one attempt each', async () => {
+    it('serializes the reserve/settle critical sections without holding the claim for the render', async () => {
+        // 0464 R5 changed the contract: the claim is held only for reserve and settle, so two
+        // concurrent renders each reserve their own session instead of one being refused. The
+        // ORDER is still serialized — a reservation is written before the next reader looks.
         const harness = scratch();
         const shared = fakeBudgetLock().lock;
         const first = runColabJob(job(), { ...deps(harness), budgetLock: shared });
         const second = runColabJob(job(), { ...deps(harness), budgetLock: shared });
         const results = await Promise.all([first, second]);
 
-        expect(results.filter((result) => result.ok)).toHaveLength(1);
-        expect(results.filter((result) => !result.ok && /budget claim/.test(result.error ?? ''))).toHaveLength(1);
-        expect(harness.calls.filter((call) => call.argv[1] === 'new')).toHaveLength(1);
-        // One allocation, one ledger line: the refused attempt is not a job.
-        expect(await ledgerLines(join(harness.outputs(), 'works', 'colab-ccu-ledger.jsonl'))).toHaveLength(1);
-        // The successful run released the claim.
+        expect(results.filter((result) => result.ok)).toHaveLength(2);
+        expect(harness.calls.filter((call) => call.argv[1] === 'new')).toHaveLength(2);
+        const lines = await ledgerLines(join(harness.outputs(), 'works', 'colab-ccu-ledger.jsonl'));
+        // Two sessions → two reservations and two settlements, never a shared or doubled one.
+        expect(lines.filter((line) => line.kind === 'reserve')).toHaveLength(2);
+        expect(lines.filter((line) => line.kind === 'settle')).toHaveLength(2);
+        expect(new Set(lines.map((line) => line.ref)).size).toBe(2);
+        // The claim is free again once both renders settle.
         expect(shared.release({ name: BUDGET_LOCK_NAME, owner: 'nobody' })).resolves.toBe(false);
     });
 
@@ -430,8 +444,11 @@ describe('budget claim (R2)', () => {
             const result = await runColabJob(job(), { ...deps(harness), runProcess, budgetLock: lock.lock });
             expect(`${entry.label}:${result.ok}`).toBe(`${entry.label}:${entry.ok}`);
             const lines = await ledgerLines(join(harness.outputs(), 'works', 'colab-ccu-ledger.jsonl'));
-            expect(lines).toHaveLength(1);
-            expect(await ledgerLines(join(harness.outputs(), 'works', 'colab-ccu-ledger.jsonl'))).toHaveLength(1);
+            // One reservation + one settlement per attempt, whatever the outcome was.
+            expect(lines.map((line) => line.kind)).toEqual(['reserve', 'settle']);
+            // The settlement line records the attempt's class: `ok` on success, `failed` for a
+            // worker error (this case only REPORTS a timeout in stderr, it is not one).
+            expect(lines[1]?.status).toBe(entry.label === 'ok' ? 'ok' : 'failed');
             // The claim is free again whatever the outcome was.
             expect(lock.store.has(BUDGET_LOCK_NAME)).toBe(false);
         }
@@ -451,6 +468,8 @@ describe('budget claim (R2)', () => {
         expect(result.ok).toBe(false);
         expect(result.error).toContain('could not be released');
         expect(result.error).toContain('db locked');
+        // Nothing launched: the refusal is before allocation.
+        expect(harness.calls.some((call) => call.argv[1] === 'new')).toBe(false);
     });
 
     it('drives the real kk lock client: acquire/release over argv, with refusals for failures', async () => {

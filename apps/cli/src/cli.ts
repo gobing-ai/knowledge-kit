@@ -5,6 +5,7 @@ import { registerContentVerbs } from './commands/content';
 import { registerDailyCommand } from './commands/daily';
 import { registerExecutorCommand } from './commands/executor';
 import { registerItcCommand } from './commands/itc';
+import { registerJobCommand } from './commands/job';
 import { registerLedgerCommand } from './commands/ledger';
 import { registerLockCommand } from './commands/lock';
 import { registerMusicCommand } from './commands/music';
@@ -35,6 +36,7 @@ export function createProgram(): Command {
     registerContentVerbs(program, 'news', 'news');
     registerDailyCommand(program);
     registerExecutorCommand(program);
+    registerJobCommand(program);
     registerItcCommand(program);
     registerLedgerCommand(program);
     registerLockCommand(program);

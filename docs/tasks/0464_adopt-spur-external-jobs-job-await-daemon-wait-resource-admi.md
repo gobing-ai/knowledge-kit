@@ -4,7 +4,7 @@ name: Adopt Spur external jobs (job.await, daemon wait, resource admission) for 
 status: todo
 template: feature-impl
 created_at: 2026-11-29T01:37:37.831Z
-updated_at: "2026-12-01T22:12:22.934Z"
+updated_at: "2026-12-01T23:37:54.442Z"
 
 tags: ["spur-external-jobs", "generators"]
 priority: P2
@@ -135,15 +135,124 @@ Out of scope: image/music migration; provider-native detach; new Spur APIs; live
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Implemented (this run):
+
+- **ADR-066** (`docs/00_ADR.md`) records the cross-package/process decision before source work: Colab
+  renders become Spur external jobs owned by a detached kk supervisor, with durable identity in
+  `kk-store`.
+- **Store** (`packages/kk-store`): `src/schema/external-jobs.ts` (two tables), `src/dao/external-jobs.ts`
+  (`ExternalJobsDao`: election, supervisor/executor claim, running/finish CAS, cancel intent, cleanup
+  lease, per-session record/stop/settle), migration `0004_external_jobs` (additive, atomic), exports
+  and `Store.externalJobs`. Every transition is a conditional single statement because four separate
+  processes write these rows.
+- **CLI** (`apps/cli`): `src/commands/job.ts` (noun: `submit|status|cancel` + hidden `__supervise`,
+  one JSON object per call, exit 2 for caller errors), `src/job.ts` (election, immutable request
+  snapshot, `spur.job/v1` status mapping, cancel-with-ownership-check, reconciliation, session stop),
+  `src/job-supervisor.ts` (identity claim, async `kk executor run` child, 15 s heartbeat, persisted
+  deadline, fresh-output gate), `src/job-detached.ts` (the one sanctioned detached spawn; argv only),
+  `killProcessTree` exported from `src/invoke.ts`. The job modules load lazily so unrelated commands
+  keep their startup cost.
+- **Accounting** (`plugins/generations/video-gen`): `ccu-ledger.ts` gains typed `reserve`/`settle`
+  lines plus `reservationCost` pairing (orphan settle ignored, aged-out reservation contributes
+  nothing, per-ref clamp); `colab-runner.ts` replaces the whole-job budget claim with two SHORT
+  claims (reserve before allocation, settle after confirmed teardown), persists the session row
+  before `colab new`, and marks it settled exactly once. The plugin gains the internal
+  `@gobing-ai/kk-store` workspace dependency (public imports only).
+- **Workflow** (`plugins/kk/workflows/kk-news-generate.yaml`): the teaser splits into `video-request`
+  (unchanged preparation, same deps/condition/`onError: continue`) and `video`, which is `kind:
+  job.await` with `wait: worker`, `id: render-daily-video`, `deadlineMs: 7200000`,
+  `commandTimeoutMs: 120000`, `resumeRerun: true`, and `outputs: {daily_video_content_path:
+  content_path}`. `kk news generate` pins the new `works_root` var to the absolute resolved works
+  root (`apps/cli/src/commands/content-launch.ts`).
+- **Board** (`apps/board`): `shared/api.ts` adds `externalJobs()` + `parseExternalJobs` (upstream
+  envelope validation, gateway prefix); `daily-voice/external-jobs.tsx` renders the active-render
+  table (run, node, job, state, elapsed, progress, admission slot) with explicit empty/unavailable
+  states, wired into the Generation tab.
+- **Rules**: `.spur/rules/strict/runtime-boundaries.yaml` allowlists `apps/cli/src/job-detached.ts`
+  for the detached-spawn and fd-handoff classes only (both documented at the entry).
+- **Docs**: `docs/03_ARCHITECTURE.md` (external job lifecycle: owner table, identity CAsS,
+  supervision, accounting), `docs/04_DESIGN.md` §1.16 (`kk job` surface + both call sites),
+  `plugins/generations/video-gen/README.md` §5.
+
+**Blocked / not delivered**
+
+- **R4 — standalone `kk-video-generate` call site.** Its render state cannot adopt `job.await` on this
+  Spur build: the composition lint requires `resumeRerun: true` on the state
+  (`packages/app/src/workflow/composition-lint.ts:263`), while the shipped
+  `schemas/state-machine-workflow.schema.json` rejects that field, so `spur workflow validate` AND
+  `spur workflow run` refuse the file (`states[1].resumeRerun: unknown field "resumeRerun"`). Verified
+  against the installed spur (`spur.js` zod accepts `resumeRerun` at its state schema) and against the
+  published `@gobing-ai/spur@0.4.53` tarball (same stale schema). The `kind: dag` daily workflow is
+  unaffected and does validate with the field. The standalone render is left on its shipped blocking
+  `kk executor run` rather than shipping an unrunnable workflow; the daily call site is converted.
+- **R8 — recorded-provider heavy E2E + browser proof** (`apps/cli/tests/commands/job.heavy.test.ts`,
+  `apps/board/tests/external-jobs.heavy.test.ts`) has not been written in this run. The evidence here
+  is the unit/integration suite plus the CLI's own contract tests; the daemon-poll, fake-Colab and
+  two-process admission proofs remain owed.
+- Criterion 5's refine caveat still applies: the title still reads "generators" while the scope is
+  video-gen only (the CLI cannot rename a task).
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+Run in the batch worktree (`sp/runall-0464-0480-ee495960`, base `672190db`), 2026-12-01.
+
+| Check | Command | Outcome |
+| --- | --- | --- |
+| Store DAO contract | `NODE_ENV=test bun test packages/kk-store/tests/` | 201 pass, 0 fail (includes the new `dao/external-jobs.test.ts`, 10 cases) |
+| Ledger pairing | `NODE_ENV=test bun test plugins/generations/video-gen/tests/ccu-ledger.test.ts` | 13 pass, 0 fail (6 new reserve/settle cases) |
+| Colab runner accounting | `NODE_ENV=test bun test plugins/generations/video-gen/tests/colab-runner.test.ts` | 21 pass, 0 fail (reserve/settle pair, short-claim serialization, unconfirmed stop keeps the reservation) |
+| `kk job` contract | `NODE_ENV=test bun test apps/cli/tests/job.test.ts apps/cli/tests/commands/job.test.ts apps/cli/tests/job-supervisor.test.ts apps/cli/tests/job-detached.test.ts` | 20 pass, 0 fail |
+| Board projection | `NODE_ENV=test bun test apps/board/tests/shared/api.test.ts` | 16 pass, 0 fail (3 new) |
+| Daily workflow shape | `NODE_ENV=test bun test apps/cli/tests/kk-news-generate-dag.test.ts plugins/kk/tests/daily-video-variants-0449.test.ts` | 22 pass, 0 fail |
+| Workflow schema | `spur workflow validate plugins/kk/workflows/kk-news-generate.yaml` | `workflow valid (explicit(1))` |
+| Lint + typecheck | `bun run lint` | exit 0 (Biome 2.5.15 + every workspace typecheck) |
+| Fast suite | `bun run test` | 6518 pass, 3 fail — all three are pre-existing/load-sensitive: two `0003_store_v2` assertions were repaired in this change, and `publish-matrix-0333 E4` fails identically on base `672190db` under load (5 s child budget; base `/tmp/kk-base` run: `17 pass, 1 fail`, same test) |
+| Rule gate | `bun run test-pre-check` | exits 1 on `no-dead-run-scoped-citation` for tasks 0465–0469 (pre-existing, other tasks' Review sections; `sh .spur/rules/structure/scratch-citation-existence.sh` lists 5 dead pointers) |
+| Full gate | `bun run gate` | not green — blocked by the pre-existing rule finding above, so no PASS receipt is claimed |
+
+Not run (owed): `apps/cli/tests/commands/job.heavy.test.ts` (fake Colab + local Spur server +
+two-process admission), `apps/board/tests/external-jobs.heavy.test.ts` (browser proof),
+and any live Colab render (none was authorized or needed).
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+Reviewed by the pipeline driver (self-review, no separate reviewer run — the verify verdict is
+PARTIAL, so this section records findings rather than a certification).
+
+Findings by severity:
+
+- **P1 — R4 standalone call site blocked upstream (open).** `kk-video-generate` cannot adopt
+  `job.await`: the Spur composition lint requires `resumeRerun: true` on the state while the shipped
+  state-machine JSON schema rejects the field, so the file is refused before execution on both the
+  installed build and published `@gobing-ai/spur@0.4.53`
+  (`packages/app/src/workflow/composition-lint.ts:263`; `schemas/state-machine-workflow.schema.json`
+  has no `resumeRerun` in `states.items.properties`). Left unconverted by design; the daily (`kind:
+  dag`) call site does convert and validates. Remedy: an upstream spur schema fix, then a follow-up
+  to convert the standalone render with `wait: daemon` + `resource: colab-gpu`.
+- **P1 — R8 heavy E2E and browser proof not written (open).** The daemon-poll/fake-Colab/two-process
+  admission evidence and the Board browser receipt are owed; the shipped evidence is unit and
+  CLI-contract level.
+- **P2 — cancellation settlement boundary.** `kk job cancel` stops remote sessions and records
+  `failed`, but it deliberately does not write the CCU ledger (the plugin owns reserve/settle). A
+  cancellation between reserve and settle therefore leaves the full reservation counted until the
+  30-day window rolls. This is the conservative direction required by R5, and it is documented in
+  `docs/03_ARCHITECTURE.md`, but it is a real accounting asymmetry an operator should know about.
+- **P2 — `colabStopArgv` is duplicated in the CLI** (`apps/cli/src/job.ts:407`) instead of importing
+  the plugin's `buildStopArgv`, because `apps/cli` must not depend on plugin source. The duplication
+  is one 3-token argv; it is not currently guarded by a parity test (the task's Design intended one),
+  so a future provider change can drift silently. Remedy: the parity assertion in the heavy E2E.
+- **P3 — `job.__supervise` argv carries the ownership token in the process command line**, which is
+  what `supervisorOwns` verifies. The token is a nonce, not a credential, and no provider secret
+  reaches argv; worth one line in a future security review.
+- **P3 — rule exemption added**: `.spur/rules/strict/runtime-boundaries.yaml` allowlists
+  `apps/cli/src/job-detached.ts` for `no-direct-process-spawn` and `no-direct-fs-io`, both scoped to
+  the detached-launch and fd-handoff classes with the reason recorded inline.
+
+Residual risk: the supervisor's SIGTERM path kills the child tree before persisting the terminal
+state, so a hard kill of the supervisor between those two steps leaves a `running` row that `status`
+reconciles on the next read — verified by the reconciliation test, not by a real SIGKILL.
+
+Disposition: PARTIAL — not eligible for `done`.
 
 ### References
 

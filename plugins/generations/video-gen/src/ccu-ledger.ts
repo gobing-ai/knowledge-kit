@@ -25,6 +25,14 @@ export interface CcuLedgerEntry {
     estimatedCcu: number;
     jobType: string;
     status: 'ok' | 'failed' | 'timeout';
+    /**
+     * Typed accounting (task 0464 R5). Omitted on every legacy line, which is summed exactly as
+     * before. `reserve` is the full projected budget window written BEFORE allocation; `settle` is
+     * the once-only delta between what the render actually spent and that reservation.
+     */
+    kind?: 'reserve' | 'settle';
+    /** Session reservation this line belongs to; the pairing key of the rolling window. */
+    ref?: string;
 }
 
 /** Ledger file name under the works root. */
@@ -65,6 +73,8 @@ function asEntry(raw: unknown): CcuLedgerEntry | null {
     if (typeof estimated !== 'number' || !Number.isFinite(estimated)) return null;
     const timestamp = typeof record.timestamp === 'string' ? record.timestamp : '';
     if (Number.isNaN(Date.parse(timestamp))) return null;
+    const kind = record.kind === 'reserve' || record.kind === 'settle' ? record.kind : undefined;
+    const ref = typeof record.ref === 'string' && record.ref !== '' ? record.ref : undefined;
     return {
         timestamp,
         gpu: (typeof record.gpu === 'string' ? record.gpu : 'T4') as ColabGpu,
@@ -72,7 +82,45 @@ function asEntry(raw: unknown): CcuLedgerEntry | null {
         estimatedCcu: estimated,
         jobType: typeof record.jobType === 'string' ? record.jobType : 'unknown',
         status: record.status === 'ok' || record.status === 'timeout' ? record.status : 'failed',
+        ...(kind === undefined || ref === undefined ? {} : { kind, ref }),
     };
+}
+
+/**
+ * What one reservation actually costs the window.
+ *
+ * A reservation is accounted at the moment it was TAKEN, and its settle line only corrects that
+ * same reservation — never the current window. That is what stops an expired reservation from
+ * turning into a negative credit months later: an orphan `settle` (no visible `reserve`) is
+ * ignored, and a pair whose reserve is outside the window contributes nothing at all.
+ */
+export function reservationCost(entries: readonly CcuLedgerEntry[], cutoff: number): number {
+    const reserves = new Map<string, CcuLedgerEntry>();
+    const settles = new Map<string, CcuLedgerEntry>();
+    for (const entry of entries) {
+        if (entry.kind === undefined || entry.ref === undefined) continue;
+        if (entry.kind === 'reserve') {
+            const existing = reserves.get(entry.ref);
+            // The earliest reserve is the one that guarded admission; later replays are noise.
+            if (existing === undefined || Date.parse(entry.timestamp) < Date.parse(existing.timestamp)) {
+                reserves.set(entry.ref, entry);
+            }
+            continue;
+        }
+        // At most one settle per reservation: the first one wins.
+        if (!settles.has(entry.ref)) settles.set(entry.ref, entry);
+    }
+    let total = 0;
+    for (const [ref, reserve] of reserves) {
+        const reserveAt = Date.parse(reserve.timestamp);
+        // An aged-out reservation is out of the window entirely — no reserve, no settle credit.
+        if (reserveAt < cutoff) continue;
+        const settle = settles.get(ref);
+        const settleDelta = settle === undefined ? 0 : settle.estimatedCcu;
+        // Clamp per reservation so a corrupted settle can never create budget headroom.
+        total += Math.max(reserve.estimatedCcu + settleDelta, 0);
+    }
+    return Number(total.toFixed(4));
 }
 
 /**
@@ -87,8 +135,9 @@ export async function readRolling30d(
     if (!(await fs.exists(path))) return { totalCcu: 0, entries: 0 };
     const text = await fs.readFile(path);
     const cutoff = now - LEDGER_WINDOW_DAYS * 24 * 60 * 60 * 1000;
-    let totalCcu = 0;
+    let legacyCcu = 0;
     let entries = 0;
+    const typed: CcuLedgerEntry[] = [];
     for (const line of text.split('\n')) {
         const trimmed = line.trim();
         if (trimmed === '') continue;
@@ -100,10 +149,19 @@ export async function readRolling30d(
         }
         const entry = asEntry(parsed);
         if (entry === null) continue;
-        if (Date.parse(entry.timestamp) < cutoff) continue;
-        totalCcu += entry.estimatedCcu;
+        if (entry.kind === undefined || entry.ref === undefined) {
+            // `entries` keeps its pre-0464 meaning: ledger LINES inside the window.
+            if (Date.parse(entry.timestamp) < cutoff) continue;
+            legacyCcu += entry.estimatedCcu;
+            entries += 1;
+            continue;
+        }
         entries += 1;
+        typed.push(entry);
     }
+    // Typed lines are paired (reserve + its one settle) instead of summed; legacy lines keep the
+    // pre-0464 behaviour so an existing ledger reads identically.
+    const totalCcu = legacyCcu + reservationCost(typed, cutoff);
     return { totalCcu: Number(totalCcu.toFixed(4)), entries };
 }
 

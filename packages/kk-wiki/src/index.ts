@@ -64,6 +64,15 @@ export {
 } from './markitdown';
 export { type MergeResult, mergePages } from './merge';
 export {
+    buildGraphNeighborhood,
+    GRAPH_NEIGHBORHOOD_MAX_EDGES,
+    GRAPH_NEIGHBORHOOD_MAX_NODES,
+    type GraphNeighborhood,
+    type GraphNeighborhoodDiagnostic,
+    type GraphNeighborhoodEdge,
+    type GraphNeighborhoodNode,
+} from './neighborhood';
+export {
     exportOkfBundle,
     importOkfBundle,
     type OkfCompatibilityReport,

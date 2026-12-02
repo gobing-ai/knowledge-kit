@@ -8,6 +8,12 @@
  * `selections.status` CHECK a two-argument `defineTable` cannot express.
  */
 export { collectRuns, collectRunsTable } from './collect-runs';
+export {
+    externalJobSessions,
+    externalJobSessionsTable,
+    externalJobs,
+    externalJobsTable,
+} from './external-jobs';
 export { items, itemsTable } from './items';
 export { labels, labelsTable } from './labels';
 export { locks, locksTable } from './locks';

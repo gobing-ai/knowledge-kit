@@ -3,6 +3,7 @@ import { afterAll, describe, expect, it } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { KK_MIGRATIONS } from '@gobing-ai/kk-store';
 import { createProgram } from '../../src/cli';
 import { main } from '../../src/main';
 import { captureOutput } from '../capture';
@@ -279,7 +280,7 @@ describe('kk store migrate', () => {
 
         const first = await run(['store', 'migrate', '--db', dbPath]);
         expect(first.code).toBe(0);
-        expect(JSON.parse(first.out)).toEqual({ db: dbPath, applied: 3 });
+        expect(JSON.parse(first.out)).toEqual({ db: dbPath, applied: KK_MIGRATIONS.length });
 
         const second = await run(['store', 'migrate', '--db', dbPath]);
         expect(second.code).toBe(0);
@@ -288,11 +289,7 @@ describe('kk store migrate', () => {
         const raw = new Database(dbPath, { readonly: true });
         const journal = raw.query('SELECT id FROM __kk_store_migrations ORDER BY id').all() as Array<{ id: string }>;
         raw.close();
-        expect(journal.map((row) => row.id)).toEqual([
-            '0001_kk_store_init',
-            '0002_labels_confidence_run_id',
-            '0003_store_v2',
-        ]);
+        expect(journal.map((row) => row.id)).toEqual(KK_MIGRATIONS.map((migration) => migration.id));
 
         mkdirSync(ARTIFACT_DIR, { recursive: true });
         writeFileSync(join(ARTIFACT_DIR, 'kk-store-cli.db'), readFileSync(dbPath));
@@ -312,7 +309,10 @@ describe('kk store migrate', () => {
         try {
             const result = await run(['store', 'migrate']);
             expect(result.code).toBe(0);
-            expect(JSON.parse(result.out)).toEqual({ db: join(dir, 'configured/kk.db'), applied: 3 });
+            expect(JSON.parse(result.out)).toEqual({
+                db: join(dir, 'configured/kk.db'),
+                applied: KK_MIGRATIONS.length,
+            });
             expect(existsSync(join(dir, 'configured/kk.db'))).toBe(true);
         } finally {
             delete process.env.KK_CONFIG;

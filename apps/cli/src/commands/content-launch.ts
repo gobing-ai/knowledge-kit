@@ -33,6 +33,7 @@ import { resolvePackageRoot } from '../package-root';
 import { PublishWindowSchema } from '../publish-core';
 import { resolveFrozenRunDate } from '../publish-dispatch';
 import { resolveBundlePath } from '../publish-matrix';
+import { resolveAbsoluteWorksDir } from '../works-dir';
 import { type ContentConfigDocument, configPath, expandHome, readConfig, resolveWorksDir } from './content';
 import { DEFAULT_MAX_REVISIONS, runArticleBundle } from './content-generate-article';
 
@@ -368,6 +369,9 @@ async function generateAction(noun: string, defaultType: string, options: Genera
     // 0424 R2: the daily visual skills ship inside the package, so the news cover nodes read them in
     // place from this root — a scheduled run then never depends on the agent's skill discovery.
     if (type === 'news') vars.visual_skill_root = join(packageRoot, 'plugins', 'kk', 'skills');
+    // 0464 R4: the video node submits a Spur external job whose root must be ABSOLUTE and identical
+    // for submit/status/cancel — the daemon polling it runs from a different cwd than this launch.
+    if (type === 'news') vars.works_root = resolveAbsoluteWorksDir();
     // 0426 R1: inline figures are opt-in, news-only, and admitted only when this run will really
     // publish the WeChat article that can carry them — refused before the launch spends anything.
     if (options.inlineIllustrations === true) {
@@ -550,7 +554,11 @@ async function publishRun(settings: PublishRunSettings): Promise<LaunchReceipt> 
                 worksDir,
                 harnessRoot: await resolvePackageRoot(fs),
                 identityVar: type === 'news' ? 'run_date' : 'slug',
-                vars: { skill_dir: resolved.skillDir, preset: resolved.publish_preset },
+                vars: {
+                    skill_dir: resolved.skillDir,
+                    preset: resolved.publish_preset,
+                    ...(type === 'news' ? { works_root: resolveAbsoluteWorksDir() } : {}),
+                },
                 writerSkill: { dir: resolved.skillDir, sha256: resolved.skillSha256 },
                 ...(settings.agent === undefined ? {} : { agent: settings.agent }),
                 ...(settings.timeoutMs === undefined ? {} : { timeoutMs: settings.timeoutMs }),
