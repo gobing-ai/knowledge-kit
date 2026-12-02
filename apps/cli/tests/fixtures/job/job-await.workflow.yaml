@@ -36,8 +36,12 @@ states:
           provider: colab
           wait: daemon
           deadlineMs: 7200000
-          commandTimeoutMs: 120000
+          # The lease TTL is 2 × (maxIntervalMs + commandTimeoutMs). Spur 0.4.54's `continue --wait`
+          # settles a run without releasing its lease, so the AC3 scenario's parked run is admitted
+          # only at expiry: keep it ~34 s, not the production 244 s. Both still bound every kk call.
+          commandTimeoutMs: 15000
           intervalMs: 1000
+          maxIntervalMs: 2000
           resource: colab-gpu
           submit:
             - kk

@@ -369,11 +369,13 @@ export async function reconcile(
         // Stop remote sessions AFTER the local tree is dead: a late allocation from a live child
         // would otherwise escape cancellation.
         failures.push(...(await stopOpenSessions(jobId, store, deps)));
-        const error =
-            failures.length === 0
-                ? reason
-                : `${reason}; cleanup incomplete — ${failures.join('; ')} (reservation retained)`;
-        await store.externalJobs.finishCancelled(jobId, error, now());
+        if (failures.length > 0) {
+            // R6: an unconfirmed stop is a command failure, not a terminal row. Writing `failed`
+            // here would turn every retry into an "already terminal" no-op and leak the session;
+            // left active, the next cancel/status re-runs this cleanup.
+            throw new Error(`${reason}; cleanup incomplete — ${failures.join('; ')} (reservation retained)`);
+        }
+        await store.externalJobs.finishCancelled(jobId, reason, now());
         return await store.externalJobs.findByJobId(jobId);
     } finally {
         await store.externalJobs.releaseCleanup(jobId, owner, now());

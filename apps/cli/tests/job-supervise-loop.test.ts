@@ -238,9 +238,10 @@ describe('superviseVideoJob', () => {
         }
     }, 20_000);
 
-    it('settles as cancelled when the job was cancelled while the child ran', async () => {
+    it('settles a job cancelled before start without ever spawning the executor (AC4: before allocation)', async () => {
         const works = tempDir();
         const { jobId } = await seed(works, 'k-cancel-during');
+        let spawned = 0;
         const store = await openStore({ path: resolveJobWorkspace(works, 'video-gen').storePath });
         try {
             await store.externalJobs.requestCancel(jobId, Date.now());
@@ -251,14 +252,25 @@ describe('superviseVideoJob', () => {
             jobId,
             worksDir: works,
             token: (await tokenOf(works, jobId)) ?? '',
-            deps: { processExecutor: executorThat(fakeChild({ content: '{"body":"late"}' })) },
+            deps: {
+                processExecutor: {
+                    ...executorThat(fakeChild({ content: '{"body":"late"}' })),
+                    runStreaming: () => {
+                        spawned += 1;
+                        return fakeChild({ content: '{"body":"late"}' });
+                    },
+                },
+            },
         });
         expect(code).toBe(0);
+        // No executor child means no `colab new`: nothing was allocated, so nothing needs a stop.
+        expect(spawned).toBe(0);
         const verify = await openStore({ path: resolveJobWorkspace(works, 'video-gen').storePath });
         try {
             const row = await verify.externalJobs.findByJobId(jobId);
             expect(row?.state).toBe('failed');
-            expect(row?.error).toContain('cancelled');
+            expect(row?.error).toBe('cancelled before start');
+            expect(row?.executorPid).toBeNull();
         } finally {
             await verify.close();
         }

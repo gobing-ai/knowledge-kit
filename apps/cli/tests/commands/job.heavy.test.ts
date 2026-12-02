@@ -189,6 +189,8 @@ function verbs(h: Harness, verb: string): number {
 
 /** One store row, read through a real SQLite connection (never a mocked DAO). */
 function jobRows(h: Harness): Record<string, unknown>[] {
+    // No store yet means nothing was ever submitted.
+    if (!existsSync(join(h.works, 'kk.db'))) return [];
     const db = new Database(join(h.works, 'kk.db'), { readonly: true });
     try {
         return db.query('SELECT * FROM external_jobs').all() as Record<string, unknown>[];
@@ -518,6 +520,253 @@ describe('kk job — recorded-provider heavy E2E', () => {
             stops: verbs(h, 'stop'),
             executorReaped: !pidAlive(row.executor_pid),
             secondCancel: JSON.parse(again.stdout),
+        });
+    });
+
+    it('a failed remote stop fails the cancel, keeps the reservation, and a retry finishes it', async () => {
+        const h = harness('stop-fail');
+        slowExec(h, 30_000);
+        const job = submit(h, 'key-stop-fail', join(h.works, 'content.json'));
+        await waitForState(h, job.jobId, 'running');
+        await waitForEvent(h, 'exec');
+        const row = jobRows(h).find((entry) => entry.job_id === job.jobId) as { executor_pid: number };
+        writeFileSync(join(h.fake, 'fail-stop'), '1\n');
+
+        const failed = kk(h, ['job', 'cancel', 'video-gen', job.jobId, '--works-dir', h.works]);
+        // AC4/AC6: a cleanup failure is a nonzero command with one JSON error, never `{cancelled:true}`.
+        expect(failed.code).toBe(1);
+        expect(String((JSON.parse(failed.stdout) as { error: string }).error)).toContain('reservation retained');
+        expect(status(h, job.jobId).state).not.toBe('failed');
+        expect(await waitForDead(row.executor_pid)).toBe(true);
+        const openSession = sessionRows(h)[0] as { stopped_at: number | null; settled_at: number | null };
+        expect(openSession.stopped_at).toBeNull();
+        expect(openSession.settled_at).toBeNull();
+
+        rmSync(join(h.fake, 'fail-stop'), { force: true });
+        const retried = kk(h, ['job', 'cancel', 'video-gen', job.jobId, '--works-dir', h.works]);
+        expect(retried.code).toBe(0);
+        expect(JSON.parse(retried.stdout)).toEqual({ cancelled: true });
+        expect(status(h, job.jobId).state).toBe('failed');
+        expect((sessionRows(h)[0] as { stopped_at: number | null }).stopped_at).not.toBeNull();
+        expect(verbs(h, 'new')).toBe(1);
+        clearSlowExec(h);
+
+        record(h, 'stop-failure-cancel', {
+            jobId: job.jobId,
+            firstCancelExit: failed.code,
+            retryCancel: JSON.parse(retried.stdout),
+            stopAttempts: verbs(h, 'stop'),
+            allocates: verbs(h, 'new'),
+        });
+    });
+
+    it('admits one colab-gpu job at a time across two separate Spur runs', async () => {
+        const h = harness('admission');
+        const project = join(h.root, 'spur-project');
+        mkdirSync(join(project, '.spur'), { recursive: true });
+        writeFileSync(
+            join(project, '.spur/config.yaml'),
+            [
+                '$schema: "@gobing-ai/spur/schemas/spur-config.schema.json"',
+                'version: "1.2"',
+                'name: kk-job-admission-fixture',
+                'externalJobs:',
+                '  resources:',
+                '    colab-gpu: 1',
+                '',
+            ].join('\n'),
+        );
+        slowExec(h, 3_000);
+        const runArgv = (name: string) => [
+            'spur',
+            '--no-logo',
+            'workflow',
+            'run',
+            join(FIXTURE, 'job-await.workflow.yaml'),
+            '--vars',
+            JSON.stringify({
+                works_dir: h.works,
+                request_path: requestFile(h, `${name}-request.json`),
+                output_path: join(h.works, `${name}-content.json`),
+                bound_path: join(h.root, `${name}-bound.txt`),
+            }),
+        ];
+        const runIdOf = (output: string): string => {
+            const runId = /Run: ([0-9a-f-]{36})/.exec(output)?.[1];
+            expect(runId).toBeDefined();
+            return runId as string;
+        };
+        const resume = (runId: string): string => {
+            const proc = Bun.spawnSync({
+                cmd: ['spur', '--no-logo', 'workflow', 'continue', runId, '--wait', '--answer', 'yes'],
+                cwd: project,
+                env: spawnEnv(h, {}),
+                stdout: 'pipe',
+                stderr: 'pipe',
+                timeout: 90_000,
+            });
+            return `${proc.stdout.toString()}${proc.stderr.toString()}`;
+        };
+
+        // Run A takes the one slot, submits, and pauses on its daemon wait (lease still held).
+        const firstRun = Bun.spawnSync({
+            cmd: runArgv('first'),
+            cwd: project,
+            env: spawnEnv(h, {}),
+            stdout: 'pipe',
+            stderr: 'pipe',
+            timeout: 60_000,
+        });
+        const firstOutput = `${firstRun.stdout.toString()}${firstRun.stderr.toString()}`;
+        expect(firstOutput).toContain('paused');
+        const firstRunId = runIdOf(firstOutput);
+
+        // Run B is a separate process asking for the same slot: Spur parks it on admission.
+        const secondProc = Bun.spawn({
+            cmd: runArgv('second'),
+            cwd: project,
+            env: spawnEnv(h, {}),
+            stdout: 'pipe',
+            stderr: 'pipe',
+        });
+        const secondText = new Response(secondProc.stdout).text();
+        const secondErr = new Response(secondProc.stderr).text();
+        await Bun.sleep(5_000);
+        expect(jobRows(h)).toHaveLength(1);
+        expect(verbs(h, 'new')).toBe(1);
+        const parkedWhileHeld = jobRows(h).length === 1;
+
+        // Settling A (continue --wait) releases the lease; only then may B submit its own render.
+        const firstResumed = resume(firstRunId);
+        // Recorded, not asserted: Spur 0.4.54 leaves A's lease until TTL expiry after `continue --wait`.
+        const spurDb = new Database(join(project, '.spur/spur.db'), { readonly: true });
+        const leaseHeldAfterDone =
+            (spurDb.query('SELECT COUNT(*) AS n FROM resource_leases').get() as { n: number }).n > 0;
+        spurDb.close();
+        expect(firstResumed).toContain('workflow done');
+        clearSlowExec(h);
+        const secondExit = await Promise.race([secondProc.exited, Bun.sleep(90_000).then(() => 'timeout' as const)]);
+        if (secondExit === 'timeout') secondProc.kill();
+        const secondOutput = `${await secondText}${await secondErr}`;
+        expect(secondExit).not.toBe('timeout');
+        const secondRunId = runIdOf(secondOutput);
+        if (!secondOutput.includes('workflow done')) expect(resume(secondRunId)).toContain('workflow done');
+
+        expect(jobRows(h)).toHaveLength(2);
+        expect(readFileSync(join(h.root, 'second-bound.txt'), 'utf-8')).toBe(join(h.works, 'second-content.json'));
+        // Intervals from the fake Colab event log: session B is allocated only after session A stopped.
+        const log = events(h);
+        const sessions = [...new Set(log.filter((e) => e.verb === 'new').map((e) => e.session))];
+        expect(sessions).toHaveLength(2);
+        const span = (session: string) => {
+            const own = log.filter((e) => e.session === session).map((e) => e.at);
+            return { from: Math.min(...own), to: Math.max(...own) };
+        };
+        const [a, b] = sessions.map((session) => span(session as string)).sort((x, y) => x.from - y.from);
+        expect((b as { from: number }).from).toBeGreaterThanOrEqual((a as { to: number }).to);
+
+        record(h, 'admission', {
+            runs: [firstRunId, secondRunId],
+            parkedWhileHeld,
+            leaseHeldAfterDone,
+            intervals: [a, b],
+            overlapMs: Math.max(0, (a as { to: number }).to - (b as { from: number }).from),
+        });
+    });
+
+    it('the daily video pair stays optional: off, a failed preparation and a failed render keep the episode', () => {
+        const h = harness('daily');
+        const project = join(h.root, 'spur-project');
+        mkdirSync(join(project, '.spur'), { recursive: true });
+        writeFileSync(join(project, '.spur/config.yaml'), 'version: "1.2"\nname: kk-job-daily-fixture\n');
+        // The REAL `video-request` + `video` nodes, lifted from the shipped daily workflow; only the
+        // upstream edges are cut to one stand-in `cards`, and a stand-in `variants` records that the
+        // episode carried on. Like the shipped `variants`, it also depends on a done node: a node whose
+        // dependencies were ALL skipped is skipped, a done+skipped mix still runs.
+        const daily = Bun.YAML.parse(
+            readFileSync(join(REPO, 'plugins/kk/workflows/kk-news-generate.yaml'), 'utf-8'),
+        ) as {
+            vars: Record<string, string>;
+            nodes: { id: string; dependsOn?: string[] }[];
+        };
+        const pick = (id: string) => structuredClone(daily.nodes.find((node) => node.id === id));
+        const request = { ...pick('video-request'), dependsOn: ['cards'] };
+        const video = pick('video');
+        const fixture = {
+            name: 'kk-news-generate-video-fixture',
+            kind: 'dag',
+            version: '1',
+            description: '0464 AC2 — the shipped daily video pair under a real Spur run.',
+            vars: { work_dir: '', run_date: '20260101', video: 'off', works_root: '', daily_video_content_path: '' },
+            nodes: [
+                { id: 'cards', action: { kind: 'shell', options: { command: 'true' } } },
+                request,
+                video,
+                {
+                    id: 'variants',
+                    dependsOn: ['cards', 'video'],
+                    action: {
+                        kind: 'shell',
+                        options: { command: `printf episode > "\${vars.work_dir}/variants.marker"` },
+                    },
+                },
+            ],
+        };
+        const workflowPath = join(h.root, 'daily-video.workflow.yaml');
+        writeFileSync(workflowPath, Bun.YAML.stringify(fixture));
+
+        const runDaily = (label: string, videoMode: string, prepare: (workDir: string) => void) => {
+            const workDir = join(h.root, `run-${label}`);
+            mkdirSync(workDir, { recursive: true });
+            writeFileSync(join(workDir, 'pool-gate.json'), '{"status":"PASS"}\n');
+            prepare(workDir);
+            const proc = Bun.spawnSync({
+                cmd: [
+                    'spur',
+                    '--no-logo',
+                    'workflow',
+                    'run',
+                    workflowPath,
+                    '--vars',
+                    JSON.stringify({ work_dir: workDir, run_date: '20260101', video: videoMode, works_root: h.works }),
+                ],
+                cwd: project,
+                env: spawnEnv(h, {}),
+                stdout: 'pipe',
+                stderr: 'pipe',
+                timeout: 120_000,
+            });
+            return {
+                exit: proc.exitCode,
+                output: `${proc.stdout.toString()}${proc.stderr.toString()}`,
+                episode: existsSync(join(workDir, 'variants.marker')),
+            };
+        };
+
+        // 1. Default day: video off — nothing is prepared or submitted, the episode continues.
+        const off = runDaily('off', 'off', () => undefined);
+        expect(off.episode).toBe(true);
+        expect(jobRows(h)).toHaveLength(0);
+
+        // 2. Preparation fails for real (a file squats on `32-video/`, so the stage's mkdir throws):
+        //    no request is written and the render node is never entered.
+        const prepFail = runDaily('prep-fail', 'on', (workDir) => writeFileSync(join(workDir, '32-video'), 'x'));
+        expect(prepFail.episode).toBe(true);
+        expect(jobRows(h)).toHaveLength(0);
+
+        // 3. The provider fails: a real job is submitted and fails; the episode still continues.
+        writeFileSync(join(h.fake, 'fail-new'), '1\n');
+        const providerFail = runDaily('provider-fail', 'on', () => undefined);
+        rmSync(join(h.fake, 'fail-new'), { force: true });
+        expect(providerFail.episode).toBe(true);
+        const rows = jobRows(h);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]?.state).toBe('failed');
+
+        record(h, 'daily-optional-video', {
+            off: { exit: off.exit, episode: off.episode },
+            preparationFailure: { exit: prepFail.exit, episode: prepFail.episode },
+            providerFailure: { exit: providerFail.exit, episode: providerFail.episode, jobState: rows[0]?.state },
         });
     });
 

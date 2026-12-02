@@ -4,7 +4,7 @@ name: Adopt Spur external jobs (job.await, daemon wait, resource admission) for 
 status: done
 template: feature-impl
 created_at: 2026-11-29T01:37:37.831Z
-updated_at: "2026-12-02T09:15:42.158Z"
+updated_at: "2026-12-02T18:38:14.393Z"
 
 tags: ["spur-external-jobs", "generators"]
 priority: P2
@@ -188,47 +188,24 @@ the rule's own guidance. No requirement, AC or finding text changed.
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | apps/cli/src/commands/job.ts:1-148 (submit/status/cancel + hidden __supervise, exit 2 usage errors); contract proven by apps/cli/tests/commands/job.heavy.test.ts 'exposes the active job as an exit-0 status and a clean 2 for caller errors' |
-| R2 | MET | packages/kk-store/src/dao/external-jobs.ts:58-96 (unique-key election, CAS transitions); heavy E2E 'a repeated key, including two concurrent submitters, launches exactly one render' and 'reconciles a killed supervisor without resubmitting' |
-| R3 | MET | apps/cli/src/job-supervisor.ts:1-213 + apps/cli/src/job-detached.ts:1-58; heavy E2E kills the real supervisor (SIGKILL), observes the reaped executor tree and the reconciliation |
-| R4 | MET | plugins/kk/workflows/kk-video-generate.yaml render state (job.await, resumeRerun, wait: daemon, resource: colab-gpu, outputs video_content_path + bound-path assertion) validates and dry-runs to done; kk-news-generate.yaml video node keeps wait: worker; apps/cli/tests/commands/job.heavy.test.ts 'daemon wait releases the Spur worker and binds the settled output into the run' |
-| R5 | MET | .spur/config.yaml externalJobs.resources.colab-gpu: 1; plugins/generations/video-gen/src/colab-runner.ts reserve/settle short claims; heavy E2E 'a budget refusal never allocates a GPU session' and 'a direct executor run reserves, settles and records a null job id' |
-| R6 | MET | apps/cli/src/job.ts cancel/reconcile/stopOpenSessions; heavy E2E 'cancellation reaps the owned tree, stops the session, and never starts a fallback' and 'cancels a job whose supervisor is already dead' |
-| R7 | MET | apps/board/src/daily-voice/external-jobs.tsx + apps/board/src/shared/api.ts externalJobs(); apps/board/tests/external-jobs.heavy.test.ts drives real Chromium against a real spur self serve |
-| R8 | MET | apps/cli/tests/commands/job.heavy.test.ts (9 scenarios, fake Colab only) + apps/board/tests/external-jobs.heavy.test.ts (3 scenarios) with receipts under .spur/run/0464-evidence/ |
+| R1 | MET | `apps/cli/src/commands/job.ts:117` registers the job group; heavy E2E `apps/cli/tests/commands/job.heavy.test.ts:849` (exit 0 status, clean exit 2 for unknown kind/job, missing key, relative --works-dir); a cleanup failure is now one JSON error with exit 1 (`apps/cli/tests/commands/job.heavy.test.ts:526`) |
+| R2 | MET | `packages/kk-store/src/dao/external-jobs.ts:47` unique-key election + CAS transitions; `apps/cli/tests/commands/job.heavy.test.ts:294` two concurrent submitters → one jobId, one fake new/exec; `apps/cli/tests/commands/job.heavy.test.ts:347` killed supervisor never respawned |
+| R3 | MET | `apps/cli/src/job-supervisor.ts:52` detached supervisor (heartbeat, persisted deadline, fresh-output gate at `apps/cli/src/job-supervisor.ts:202`); `apps/cli/tests/job-supervise-loop.test.ts:126` deadline; `apps/cli/tests/commands/job.heavy.test.ts:347` lost supervisor reconciles via status |
+| R4 | MET | `plugins/kk/workflows/kk-video-generate.yaml:81` id render-video, `wait: daemon` (:83), `resource: colab-gpu` (:86); `plugins/kk/workflows/kk-news-generate.yaml:555` render-daily-video, `wait: worker` (:557); `apps/cli/tests/commands/job.heavy.test.ts:411` daemon settle binds content_path; `apps/cli/tests/commands/job.heavy.test.ts:677` runs the shipped daily pair under real Spur |
+| R5 | MET | `.spur/config.yaml:291` `colab-gpu: 1`; `plugins/generations/video-gen/src/colab-runner.ts:258` reserve = estimateCcu(gpu, budgetWindowMs); `apps/cli/tests/commands/job.heavy.test.ts:563` two Spur runs, second parked while held, event overlap 0 ms; `apps/cli/tests/commands/job.heavy.test.ts:802` and `:819` refusal/direct-call accounting; `plugins/generations/video-gen/tests/ccu-ledger.test.ts:124` ledger window/legacy/once-only settle |
+| R6 | MET | FIXED this pass: `apps/cli/src/job.ts:376` an unconfirmed stop now throws and keeps the row active (was: terminal `failed` + cancel success, leaking the session); `apps/cli/src/job-supervisor.ts:176` no-fresh-Content path takes the same reconcile; regression `apps/cli/tests/job.test.ts:389` (failed before the fix) and heavy `apps/cli/tests/commands/job.heavy.test.ts:526`; cancel during exec `apps/cli/tests/commands/job.heavy.test.ts:490`; dead supervisor `apps/cli/tests/commands/job.heavy.test.ts:773` |
+| R7 | MET | `apps/board/src/shared/api.ts:364` gateway-aware GET /api/runs/external-jobs; `apps/board/tests/external-jobs.heavy.test.ts:340`, `:350`, `:395` (empty, active row, upstream failure) |
+| R8 | MET | `apps/cli/tests/commands/job.heavy.test.ts` 12 real-CLI scenarios (added this pass: stop-failure cancel :526, two-process admission :563, daily optional video :677); receipts under `.spur/run/0464-evidence/` |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — Recovery or a repeated key submits exactly once; a failed retry with a new attempt key may submit once more (req: R2, R3, R8). | MET | test | heavy E2E: two concurrent submits return one jobId and record one fake-Colab new/exec; killed supervisor reconciles to failed with zero resubmits; a fresh attempt key records exactly one more allocation |
-| AC2 — Standalone daemon wait releases its worker and settles with its output bound; daily rendering retains worker wait and optional soft failure (req: R4, R8). | MET | test | kk-video-generate.yaml validates + dry-runs to done with the daemon wait and the bound-path assertion; heavy E2E pauses a real Spur run with no worker and settles it through continue --wait, binding content_path into the run; kk-news-generate.yaml keeps wait: worker + onError: continue |
-| AC3 — Admission never exceeds one managed GPU job and accounting stays conservative across direct calls, retries and window boundaries (req: R5, R8). | MET | test | externalJobs.resources.colab-gpu: 1 declared; heavy E2E: budget refusal allocates no session and writes no ledger line, a successful attempt pairs exactly one reserve with one settle, a direct executor run writes a null job id with one pair |
-| AC4 — Cancellation stops owned sessions and child processes, settles once, and never starts a fallback; lost supervisors reconcile safely (req: R6, R2, R3, R8). | MET | test | heavy E2E: cancel during exec reaps the executor tree, records a real fake-Colab stop, marks failed, and a second cancel answers {cancelled:false,message:'already terminal'}; a dead supervisor is cancelled the same way |
-| AC5 — Active renders and admission state appear through Spur's endpoint in the KK Generation view under root and gateway routes (req: R7, R8). | MET | test | apps/board/tests/external-jobs.heavy.test.ts: real upstream empty state, real active row (run/node/job/state/elapsed/admission), every job request observed at <board>/api/runs/external-jobs, and an inline diagnostic when the upstream fails while the tab stays mounted |
-| AC6 — Every public job call emits one valid JSON object with contract-correct exit status (req: R1, R8). | MET | test | heavy E2E 'exposes the active job as an exit-0 status and a clean 2 for caller errors' covers unknown kind, missing key, unknown job and a relative --works-dir; apps/cli/tests/commands/job.test.ts keeps the argv/exit matrix |
+| AC1 — Recovery or a repeated key submits exactly once; a failed retry with a new attempt key may submit once more (req: R2, R3, R8). | MET | test | `apps/cli/tests/commands/job.heavy.test.ts:294` concurrent submits → one jobId, one new/exec; `apps/cli/tests/commands/job.heavy.test.ts:347` killed supervisor, zero resubmits; `apps/cli/tests/commands/job.heavy.test.ts:387` new attempt key → exactly one more allocation; `apps/cli/tests/commands/job.heavy.test.ts:411` paused run (no worker) continued with bound fresh content_path |
+| AC2 — Standalone daemon wait releases its worker and settles with its output bound; daily rendering retains worker wait and optional soft failure (req: R4, R8). | MET | test | `apps/cli/tests/commands/job.heavy.test.ts:411` daemon pause + continue --wait binds output; `apps/cli/tests/commands/job.heavy.test.ts:677` lifts the shipped `video-request` + `video` nodes into a real Spur run: video off, real preparation failure (mkdir on a squatted 32-video), and provider failure (job state failed) all reach the downstream episode node (`.spur/run/0464-evidence/cli-daily-optional-video.json`) |
+| AC3 — Admission never exceeds one managed GPU job and accounting stays conservative across direct calls, retries and window boundaries (req: R5, R8). | MET | test | `apps/cli/tests/commands/job.heavy.test.ts:563` two separate Spur run processes: second run parked with one job row while the first held colab-gpu, fake event intervals overlap 0 ms (`.spur/run/0464-evidence/cli-admission.json`); `apps/cli/tests/commands/job.heavy.test.ts:802`, `:819`; `plugins/generations/video-gen/tests/ccu-ledger.test.ts:124` full-window reserve, single settle, legacy lines, no negative orphan delta |
+| AC4 — Cancellation stops owned sessions and child processes, settles once, and never starts a fallback; lost supervisors reconcile safely (req: R6, R2, R3, R8). | MET | test | before allocation `apps/cli/tests/job-supervise-loop.test.ts:241` (no executor spawned, `cancelled before start`); during exec `apps/cli/tests/commands/job.heavy.test.ts:490`; after success `apps/cli/tests/commands/job.heavy.test.ts:490` second cancel → already-terminal no-op; dead supervisor `apps/cli/tests/commands/job.heavy.test.ts:773`; stop failure visible with reservation retained `apps/cli/tests/commands/job.heavy.test.ts:526` + `apps/cli/tests/job.test.ts:389` |
+| AC5 — Active renders and admission state appear through Spur's endpoint in the KK Generation view under root and gateway routes (req: R7, R8). | MET | test | `apps/board/tests/external-jobs.heavy.test.ts:340`, `:350`, `:395` re-run this pass (3 pass, screenshots `.spur/run/0464-evidence/board-external-jobs-*.png`); gateway URL unit `apps/board/tests/shared/api.test.ts:255` |
+| AC6 — Every public job call emits one valid JSON object with contract-correct exit status (req: R1, R8). | MET | test | `apps/cli/tests/commands/job.heavy.test.ts:849` caller errors exit 2 with one JSON object; cleanup failure exit 1 with one JSON error `apps/cli/tests/commands/job.heavy.test.ts:526`; provider failure reported as status failed (`apps/cli/tests/commands/job.heavy.test.ts:677`) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
-
-**Commands run directly (worktree `sp/run-0464-e0fb58ac`, base `4c1f89ec`, 2026-12-02).**
-
-| Check | Command | Outcome |
-| --- | --- | --- |
-| Recorded-provider heavy E2E | `bun test apps/cli/tests/commands/job.heavy.test.ts` | 9 pass, 0 fail |
-| Board browser proof | `bun test apps/board/tests/external-jobs.heavy.test.ts` | 3 pass, 0 fail |
-| Standalone video stages + workflow shape | `bun test plugins/kk/tests/video-stages.test.ts` | 13 pass, 0 fail (includes the new R4 assertions) |
-| Stop-argv parity | `bun test apps/cli/tests/job.test.ts` | 17 pass, 0 fail |
-| Workflow schema | `spur workflow validate` on `kk-video-generate.yaml` and `kk-news-generate.yaml` | `workflow valid (explicit(1))` for both |
-| Standalone dry run | `spur workflow run …/kk-video-generate.yaml --dry-run` | prepare → render → verify → done |
-| Rules | `bun run test-pre-check` / `bun run test-post-check` | 60/60 and 3/3 pass |
-
-**Load-sensitive flakes seen and cleared.** Two earlier gate attempts were red on unrelated,
-budget-sensitive suites under full-suite load (`daily-extract-ladder` 0434 AC1 timed out at 60 s;
-`fanin`/`fanout` child budgets at 5 s and 17 s; `content-publish` 0364 at 60 s; `stage-resolver` 0178
-at 60 s; `job-detached` real-child at 10 s). Every one passes alone (`fanin` 34/34,
-`daily-extract-ladder` 6/6, `fanout` 53/54 with the one timeout only under load), and the final gate
-run was fully green with no source change in between. No test was skipped, weakened or retried inside
-the suite.
-
-Not run (owed, and outside this task): a live Colab render (no GPU spend was authorized) and the
-installed-package sync (`rsync` of `plugins/kk/scripts` + `dist`) that only matters after a release.
 
 ### Review
 

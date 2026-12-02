@@ -171,12 +171,15 @@ export async function superviseVideoJob(options: {
 
         const fresh = await outputIsFresh(fs, row);
         if (!fresh) {
-            const failures = await stopOpenSessions(options.jobId, store, deps);
-            const error =
-                failures.length === 0
-                    ? `executor exited without fresh Content at ${row.outputPath}`
-                    : `executor exited without fresh Content at ${row.outputPath}; cleanup incomplete — ${failures.join('; ')}`;
-            await store.externalJobs.finish(options.jobId, 'failed', { error });
+            // Same teardown as cancel: a stop that cannot be confirmed keeps the row active (and
+            // this supervisor exits nonzero) so `status` reconciles it instead of leaking the session.
+            await reconcile(
+                options.jobId,
+                workspace,
+                store,
+                deps,
+                `executor exited without fresh Content at ${row.outputPath}`,
+            );
             return 0;
         }
         // Output verification is the only licence to store terminal success.

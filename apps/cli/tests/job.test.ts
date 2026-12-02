@@ -386,6 +386,68 @@ describe('kk job — status and cancellation', () => {
         expect(stopCalls.some((argv) => argv.includes('stop') && argv.includes('kk-video-session-a'))).toBe(true);
     });
 
+    it('fails a cancel whose remote stop fails, keeps the job open, and finishes it on retry (R6/AC4)', async () => {
+        const works = tempWorks();
+        const jobId = await seedRunning(works, 'k-stop-fail');
+        const storePath = resolveJobWorkspace(works, 'video-gen').storePath;
+        const seed = await openStore({ path: storePath });
+        try {
+            await seed.externalJobs.recordSession({
+                ref: 'session-f',
+                jobId,
+                session: 'kk-video-session-f',
+                gpu: 'A100',
+                startedAt: Date.now(),
+                reservedCcu: 14,
+                ledgerPath: join(works, 'colab-ccu-ledger.jsonl'),
+            });
+        } finally {
+            await seed.close();
+        }
+        const stopWith = (exitCode: number) => ({
+            processExecutor: {
+                run: async (options: { command: string; args?: string[] }) => ({
+                    command: options.command,
+                    args: options.args ?? [],
+                    exitCode,
+                    stdout: '',
+                    stderr: exitCode === 0 ? '' : 'quota service unavailable',
+                    durationMs: 0,
+                }),
+                runStreaming: () => {
+                    throw new Error('not used');
+                },
+            },
+            now: () => Date.now(),
+            sleep: async () => undefined,
+        });
+
+        // A failed stop is a command failure, never `{cancelled:true}` — and never a terminal row,
+        // or the next cancel would answer "already terminal" and the session would leak for good.
+        await expect(cancelVideoJob({ jobId, worksDir: works, deps: stopWith(1) })).rejects.toThrow(
+            /kk-video-session-f.*quota service unavailable.*reservation retained/,
+        );
+        const mid = await openStore({ path: storePath });
+        try {
+            const row = await mid.externalJobs.findByJobId(jobId);
+            expect(row?.state).not.toBe('failed');
+            expect(row?.cancelRequested).toBe(1);
+            expect(row?.cleanupOwner).toBeNull();
+            expect((await mid.externalJobs.findSession('session-f'))?.stoppedAt).toBeNull();
+        } finally {
+            await mid.close();
+        }
+
+        expect(await cancelVideoJob({ jobId, worksDir: works, deps: stopWith(0) })).toEqual({ cancelled: true });
+        const after = await openStore({ path: storePath });
+        try {
+            expect((await after.externalJobs.findByJobId(jobId))?.state).toBe('failed');
+            expect((await after.externalJobs.findSession('session-f'))?.stoppedAt).not.toBeNull();
+        } finally {
+            await after.close();
+        }
+    });
+
     it('signals an owned supervisor, then reconciles when it never settles', async () => {
         const works = tempWorks();
         const jobId = await seedRunning(works, 'k-signalled');

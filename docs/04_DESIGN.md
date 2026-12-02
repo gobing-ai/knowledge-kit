@@ -3378,7 +3378,9 @@ stderr redirected to the job's `executor.log`), which spawns the ordinary
 enforces the persisted 2 h deadline, and stores a terminal state only after fresh Content validation.
 `cancel` persists the intent first, verifies the pid's argv carries this job's id AND token before
 signalling it, then reaps the owned child tree and stops every unclosed remote session before
-recording `failed`. `status` reconciles a lost supervisor (dead pid, or a heartbeat older than 30 s
+recording `failed`. A stop that cannot be confirmed fails the call (exit 1, one JSON error naming
+the session) and leaves the job active with its reservation retained, so the next `cancel`/`status`
+re-runs the cleanup instead of answering "already terminal". `status` reconciles a lost supervisor (dead pid, or a heartbeat older than 30 s
 after the 30 s startup grace) through the same cleanup path, and never resubmits.
 
 **Budget.** `kk job` itself never writes the CCU ledger. The video-gen runner reserves the full
