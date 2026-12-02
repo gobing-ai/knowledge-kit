@@ -66,7 +66,7 @@ then uses the same journal, review and recovery contracts. Backend/model readine
 no cloud fallback or automatic tool/model provisioning is introduced. The [design](design/kk-wiki-file-media-intake.md)
 owns accepted formats, budgets, source locators and upload/capability surfaces. Raw stage scripts load internal runtime exports from their owning CLI entry, keeping private workspace dependencies bundled. The deterministic core coordinator verifies original bytes and validates/writes normalization through recovery; a separate per-vault slot serializes recognition while journal writes hold only the short canonical lock. A crashed slot owner requires operator inspection of its recorded PID before slot removal. I2 remains upstream.
 
-## Planned wiki attested computation (I5 — ADR-065)
+## Wiki attested computation (I5 — ADR-065)
 
 I5 extends deterministic vault mechanics with an admitted data-only count/sum profile and independent
 source-bound run checks. CLI coordinates immutable captured inputs and durable local evidence;
@@ -74,7 +74,9 @@ the existing reader/action boundary shows computed values only when proof remain
 Admission and run attestation never imply human definition verification. Imported code/resources
 remain inert; no provider, generic sandbox service or mutating MCP tool is introduced. The
 [design](design/kk-wiki-attested-computation.md) owns the profile, exact arithmetic, receipt/verdict
-protocol, revocation/freshness and API/CLI surfaces. I2 remains upstream; this is not implemented.
+protocol, revocation/freshness and API/CLI surfaces. Board preview/confirm actions launch only the server-pinned built CLI
+bundle with server-owned vault roots; the reader renders computation pages without a graph neighborhood because they sit
+outside the validated page index. I2 remains upstream.
 
 ## System shape
 

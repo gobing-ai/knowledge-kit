@@ -4,7 +4,7 @@ name: Show admitted computation runs and proof state in the wiki reader
 status: done
 template: feature-impl
 created_at: 2026-12-01T22:00:56.637Z
-updated_at: "2026-12-02T06:53:31.528Z"
+updated_at: "2026-12-02T22:01:52.997Z"
 feature_id: I5
 priority: P2
 tags:
@@ -117,11 +117,19 @@ Dependencies remain 0487; 0487 supplies proof/current eligibility and transitive
 - `apps/board/src/contracts.ts` & `apps/board/src/shared/api.ts`: added I5 computation DTOs and gateway-aware `BoardClient` methods (`wikiComputationRuns`, `wikiComputationRunDetail`, `wikiComputationPreview`, `wikiComputationConfirm`).
 - `apps/board/src/wiki/computation-panel.tsx` & `apps/board/src/wiki/index.tsx`: added `WikiComputationView` / `WikiComputationContainer` displaying definition review, execution admission, and per-run proof/eligibility separately, formatting exact decimal strings (`> 2^53`) without float conversion only when eligible and passing, and withholding authoritative numbers on failed/stale/unattested proof.
 - `docs/04_DESIGN.md`: updated I5 surface status row in the same commit.
-- `apps/cli/tests/board/wiki-computations.test.ts`, `apps/board/tests/wiki/computation-panel.test.tsx`, `docs/evidence/I5/0488/computation-reader-flow.json`: full API, guard, built-CLI >2^53 precision, multi-vault isolation, and UI view tests + retained evidence.
+- `apps/cli/tests/board/wiki-computations.test.ts`, `apps/board/tests/wiki/computation-panel.test.ts`, `docs/evidence/I5/0488/computation-reader-flow.json`: full API, guard, built-CLI >2^53 precision, multi-vault isolation, and UI view tests + retained evidence.
 
 **Verification**
 - `bun run format && bun run build && bun run lint && bun run test-pre-check`: exit 0 (60/60 rules).
-- `bun test apps/cli/tests/board/wiki-computations.test.ts apps/board/tests/wiki/computation-panel.test.tsx`: 5 pass, 0 fail (`computation-panel.tsx`: 100%/100%; `wiki-computations.ts`: 92.86% funcs / 95.31% lines).
+- `bun test apps/cli/tests/board/wiki-computations.test.ts apps/board/tests/wiki/computation-panel.test.ts`: 5 pass, 0 fail (`computation-panel.tsx`: 100%/100%; `wiki-computations.ts`: 92.86% funcs / 95.31% lines).
+
+
+**Verify fix pass (2026-12-02, `/sp:dev-verify --all --feature I5 --fix all`)**
+- Added the design §8.6 Chromium observation `apps/board/tests/wiki-computation-dom.test.ts` (heavy `*-dom.test.ts` suite). It covers a real Board host plus the built `apps/cli/dist/index.js`: zero autorun on read, keyboard admit, run-and-check showing exact `9007199254740993.25 USD`, wrong-vault/replay 409, missing header 403, missing Origin 403, oversized 413, revocation withholding the value, vault-two isolation under the `/proj-gw` gateway prefix, and unchanged canonical page bytes. Committed evidence: `apps/board/tests/artifacts/wiki-computation/{evidence.json,computation-eligible.png,computation-revoked.png}`.
+- That E2E exposed a product defect: `WikiComputationContainer` created a new `BoardClient` on every render, and `loadRuns` depends on it, so `GET …/computations/runs` re-fired without end until Chromium returned `net::ERR_INSUFFICIENT_RESOURCES` and every later action failed with "Failed to fetch". Fixed by memoizing the client at `apps/board/src/wiki/index.tsx:104`.
+- The E2E also showed the reader requesting `GET …/graph` for computation pages, which returns 422 because they sit outside the validated page index. The graph panel is now rendered only for non-computation pages (`apps/board/src/wiki/index.tsx:737`). The E2E asserts that no reader GET fails (`apps/board/tests/wiki-computation-dom.test.ts:427`); without the fix the assertion fails.
+- The design §8.6 preview body is aligned to the implemented `action`/`pagePath`/`params` keys in `docs/design/kk-wiki-attested-computation.md`.
+- Documented deviation (now reconciled in the design): the design §8.6 preview body names `kind`/`parameters`, but the implementation accepts `action`/`pagePath`/`params` (`apps/cli/src/board/wiki-computations.ts:34`). The behavior is the same and the strict-key check still applies.
 
 ### Testing
 
@@ -131,13 +139,13 @@ Dependencies remain 0487; 0487 supplies proof/current eligibility and transitive
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `apps/cli/src/board/wiki-computations.ts:154-617` (`createWikiBoardComputations` preview/confirm/read routes with single-use 5-min plan/runtime/vault-bound tokens and server-pinned built CLI execution), `apps/cli/src/board/reader.ts:736-788` (dispatched before generic wiki POST), `apps/cli/tests/board/wiki-computations.test.ts:105-679` |
-| R2 | MET | `apps/cli/src/board/wiki.ts:171-390` (contained `Attested Computation` list/detail projection distinguishing recorded metadata, admission, and proof), `apps/board/src/contracts.ts:652-720`, `apps/board/src/shared/api.ts:158-406`, `apps/board/src/wiki/computation-panel.tsx:1-190` (`formatExactComputedValue` string-only >2^53 formatting, withheld on non-eligible/failing proof), `apps/board/tests/wiki/computation-panel.test.tsx:1-225` |
-| R3 | MET | `apps/cli/src/board/wiki-computations.ts:94-150` (`checkActionGuards` enforcing `allowActions`, exact `Origin`, matching `Host`, `X-KK-Action: 1`, 8 KiB strict-key body), `apps/cli/tests/board/wiki-computations.test.ts:144-679` (zero CLI launches on disabled/unauthorized/stale/replayed/expired/wrong-vault attempts; unchanged canonical page hash), `docs/evidence/I5/0488/computation-reader-flow.json`, `docs/04_DESIGN.md:65` |
+| R1 | MET | `apps/cli/src/board/wiki-computations.ts:290` (strict-key preview), `apps/cli/src/board/wiki-computations.ts:439` (expired token 410), `apps/cli/tests/board/wiki-computations.test.ts:105`, `apps/board/tests/wiki-computation-dom.test.ts:300` (keyboard admit + run-and-check through built CLI) |
+| R2 | MET | `apps/board/src/wiki/computation-panel.tsx:1-190` (separate definition/admission/proof, string-only exact value), `apps/board/tests/wiki/computation-panel.test.ts:1`, `apps/board/tests/wiki-computation-dom.test.ts:300` (exact `9007199254740993.25 USD`), `apps/board/tests/wiki-computation-dom.test.ts:389` (revoked → value withheld with diagnostics) |
+| R3 | MET | `apps/board/src/wiki/index.tsx:737` (old reader behavior preserved; no failing graph read on computation pages), `apps/cli/src/board/wiki-computations.ts:94-130` (allowActions, Origin, Host, `X-KK-Action`, 8 KiB), `apps/board/tests/wiki-computation-dom.test.ts:276` (zero autorun on list/search/detail), `apps/board/tests/wiki-computation-dom.test.ts:334` (wrong-vault/replay 409, no header 403, no Origin 403, oversized 413, no evidence written), `apps/board/tests/wiki-computation-dom.test.ts:416` (vault two isolated under `/proj-gw`, canonical bytes unchanged) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `apps/cli/tests/board/wiki-computations.test.ts:1-679`, `apps/board/tests/wiki/computation-panel.test.tsx:1-225`, `docs/evidence/I5/0488/computation-reader-flow.json`, `bun run build && bun run lint && bun run test-pre-check` (0 errors, 60/60 rules) |
+| R3 — Inspect computation results with truthful proof state in the wiki reader | MET | test | `bun test apps/board/tests/wiki-computation-dom.test.ts` 6 pass / 0 fail (Chromium + Board host + built `apps/cli/dist/index.js`), `apps/board/tests/artifacts/wiki-computation/evidence.json`, `apps/board/tests/wiki-computation-dom.test.ts:438`, `docs/evidence/I5/0488/computation-reader-flow.json` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

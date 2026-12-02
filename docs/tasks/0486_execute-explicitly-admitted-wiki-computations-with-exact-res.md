@@ -4,7 +4,7 @@ name: Execute explicitly admitted wiki computations with exact results
 status: done
 template: feature-impl
 created_at: 2026-12-01T22:00:56.626Z
-updated_at: "2026-12-02T06:27:40.199Z"
+updated_at: "2026-12-02T20:30:02.292Z"
 feature_id: I5
 priority: P2
 tags:
@@ -129,13 +129,13 @@ Implemented explicit admitted computation planning, admission/revocation, and ex
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/kk-wiki/src/computation-contract.ts:273-415` (`readComputationDefinition` strict `kk-builtin-v1` profile), `packages/kk-wiki/src/computation.ts:174-212` (`validateComputationParameters`), `packages/kk-wiki/src/computation-evidence.ts:132-273` (`admitComputation`, `revokeComputation`), `apps/cli/src/commands/wiki.ts:327-387` (`kk wiki computation plan |
-| R2 | MET | `packages/kk-wiki/src/computation-contract.ts:198-250` (`parseCanonicalInteger`, `parseScaledDecimal`, `formatScaledDecimal` BigInt arithmetic), `packages/kk-wiki/src/computation.ts:49-170,216-282` (`resolveCapturedSource` & `evaluateComputationProgram` bounds/budget), `packages/kk-wiki/tests/computation-execution.test.ts` |
-| R3 | MET | `packages/kk-wiki/src/computation-io.ts:1-120` (exclusive lock & fsync boundary allowlisted in `.spur/rules/strict/runtime-boundaries.yaml:146-148`), `packages/kk-wiki/src/computation-evidence.ts:278-465` (`runComputation` persisting `pending.json`/`definition.json`/`parameters.json`/`receipt.json`/`registration.json` + `computation.run.registered` event), `packages/kk-wiki/src/journal.ts:244` (`reduceWikiInputs` ignoring `computation.*`) |
+| R1 | MET | `packages/kk-wiki/src/computation-contract.ts:273-415` (strict `kk-builtin-v1` definition), `packages/kk-wiki/src/computation.ts:174-212` (typed parameter-only binding), `packages/kk-wiki/src/computation-evidence.ts:132-273` (admit/revoke), `packages/kk-wiki/tests/computation-execution.test.ts:102` (unsupported profile, prototype keys, unadmitted/revoked refused) |
+| R2 | MET | `packages/kk-wiki/src/computation-contract.ts:198-250` (BigInt scaled decimals), `packages/kk-wiki/src/computation.ts:120-170` (row/field/value bounds), `packages/kk-wiki/tests/computation-execution.test.ts:77` (exact arithmetic + parameter validation), `packages/kk-wiki/tests/computation-execution.test.ts:194` (lock contention, source/plan validation errors) |
+| R3 | MET | `packages/kk-wiki/src/computation-evidence.ts:380-440` (receipt → journal `computation.run.registered` → `registration.json`, exclusive synced writes; concurrent drift refused), `packages/kk-wiki/tests/attestation.test.ts:403` (run interrupted before registration cannot be attested and is ineligible), `apps/cli/tests/wiki-computation-execution-dogfood.test.ts:34` (built CLI, canonical bytes preserved) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `bun test packages/kk-wiki/tests/computation-execution.test.ts apps/cli/tests/wiki-computation-execution-dogfood.test.ts` (4 pass, 0 fail; built `dist/index.js` sum `0.10 + 0.20 = 0.30`, source TS refused); `docs/evidence/I5/0486/computation-execution.json`; `bun run lint` + `bun run test-pre-check` (60/60 rules passed) |
+| R1 — Execute only admitted bounded computations over captured data | MET | test | `apps/cli/tests/wiki-computation-execution-dogfood.test.ts:34` (built `dist/index.js` sum 0.10+0.20=0.30, source TS entry refused), `packages/kk-wiki/tests/computation-execution.test.ts:102`, `docs/evidence/I5/0486/computation-execution.json`; `bun run test` 6633 pass / 0 fail exit 0 (2026-12-02) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

@@ -370,6 +370,58 @@ describe('wiki computation attestation, status, listing, and GC retention', () =
         expect(status.eligible).toBe(false);
     });
 
+    test('marks a run ineligible only when its own input is recaptured (same-input-only supersession)', async () => {
+        const { exec } = await setupExecutedRun({ staleAfter: '2099-01-01T00:00:00Z' });
+        await attestComputationRun({
+            vaultRoot: root,
+            runId: exec.receipt.runId,
+            implementationSha: IMPL_SHA,
+            fileSystem: fs,
+        });
+        const statusOf = () =>
+            getComputationRunStatus({
+                vaultRoot: root,
+                contentDir,
+                runId: exec.receipt.runId,
+                implementationSha: IMPL_SHA,
+                fileSystem: fs,
+            });
+
+        // A capture of a different input never supersedes this run's source.
+        await captureWikiInput({ vaultRoot: root, type: 'text', source: '{"rows":[]}', fileSystem: fs });
+        expect((await statusOf()).eligible).toBe(true);
+
+        // Recapturing the same text yields the same inputId with a newer captureId.
+        await captureWikiInput({ vaultRoot: root, type: 'text', source: DATASET_JSON, fileSystem: fs });
+        const superseded = await statusOf();
+        expect(superseded.historicalProof).toBe('pass');
+        expect(superseded.eligible).toBe(false);
+        expect(superseded.reasons).toContain('source.superseded');
+        expect(superseded.computedValue).toBeUndefined();
+    });
+
+    test('refuses to attest a run interrupted before registration (fail-closed persistence)', async () => {
+        const { exec } = await setupExecutedRun();
+        const runDir = join(root, '.kk', 'wiki', 'computations', 'runs', exec.receipt.runId);
+        rmSync(join(runDir, 'registration.json'));
+        await expect(
+            attestComputationRun({
+                vaultRoot: root,
+                runId: exec.receipt.runId,
+                implementationSha: IMPL_SHA,
+                fileSystem: fs,
+            }),
+        ).rejects.toThrow(/no complete registered receipt/);
+        const status = await getComputationRunStatus({
+            vaultRoot: root,
+            contentDir,
+            runId: exec.receipt.runId,
+            implementationSha: IMPL_SHA,
+            fileSystem: fs,
+        });
+        expect(status.eligible).toBe(false);
+    });
+
     test('rejects invalid runId and reports invalid status for missing run directory', async () => {
         await expect(
             attestComputationRun({

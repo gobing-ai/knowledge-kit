@@ -1,4 +1,4 @@
-import { type ChangeEvent, type ComponentType, useCallback, useEffect, useRef, useState } from 'react';
+import { type ChangeEvent, type ComponentType, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { WikiComputationPreviewResponse, WikiComputationRunSummary } from '../contracts';
 import { createBoardClient } from '../shared/api';
 import { ACTIVE_POLL_MS } from '../shared/refresh';
@@ -99,11 +99,17 @@ function WikiComputationContainer(props: {
     const [actionError, setActionError] = useState<string | null>(null);
     const [busy, setBusy] = useState<boolean>(false);
 
-    const api = createBoardClient({
-        boardOrigin: typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1',
-        moduleId: 'kk-wiki',
-        pathname: typeof window !== 'undefined' ? window.location.pathname : '/',
-    });
+    // Memoized: `loadRuns` depends on `api`, so a per-render client re-fires the runs effect on every
+    // render and floods the reader with GET .../computations/runs (seen in the 0488 Chromium E2E).
+    const api = useMemo(
+        () =>
+            createBoardClient({
+                boardOrigin: typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1',
+                moduleId: 'kk-wiki',
+                pathname: typeof window !== 'undefined' ? window.location.pathname : '/',
+            }),
+        [],
+    );
 
     const loadRuns = useCallback(async () => {
         if (!props.vaultId || !props.pagePath) return;
@@ -727,12 +733,15 @@ export function WikiBoardPage() {
                                     onMutated={() => void openPage(detail.path)}
                                 />
                             )}
-                            <WikiGraphPanel
-                                source={{ vaultId, moduleApiRoot: moduleApiRoot() }}
-                                rootPath={graphRoot}
-                                onOpen={(path) => void openPage(path)}
-                                onRecenter={(path) => setGraphRoot(path)}
-                            />
+                            {/* Computation pages sit outside the validated page index, so they have no graph neighborhood. */}
+                            {detail.computation === undefined && (
+                                <WikiGraphPanel
+                                    source={{ vaultId, moduleApiRoot: moduleApiRoot() }}
+                                    rootPath={graphRoot}
+                                    onOpen={(path) => void openPage(path)}
+                                    onRecenter={(path) => setGraphRoot(path)}
+                                />
+                            )}
                             <section aria-label="Sources">
                                 <h3>Sources</h3>
                                 <ul>

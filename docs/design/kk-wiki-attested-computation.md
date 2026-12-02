@@ -389,8 +389,8 @@ Replace the path-segment page shorthand with:
 - POST /api/wiki/vaults/:vaultId/computations/actions/confirm
 
 Unknown path fields, extra keys and oversized bodies refuse. Preview body:
-{kind:admit|revoke|run-and-check,pagePath,parameters:{<declared-name>:string}}; parameters={} for
-admit/revoke. Confirm accepts only {token}. Preview is non-mutating (apart from in-memory token
+{action:admit|revoke|run-and-check,pagePath,params?:{<declared-name>:string}}; params is omitted or {}
+for admit/revoke (implemented key names, 0488; the planning draft said kind/parameters). Confirm accepts only {token}. Preview is non-mutating (apart from in-memory token
 issuance) and returns canonical plan/admission summary and a random one-use5-minute token.
 Token binds action kind, configured vault/root/content identity, pagePath, definition/source hashes,
 approvalEpoch and resolved CLI realpath/bundle hash; run-and-check also binds canonical parameters/

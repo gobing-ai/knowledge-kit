@@ -4,7 +4,7 @@ name: Attest wiki computation receipts against registered source evidence
 status: done
 template: feature-impl
 created_at: 2026-12-01T22:00:56.637Z
-updated_at: "2026-12-02T06:39:24.094Z"
+updated_at: "2026-12-02T20:30:02.623Z"
 feature_id: I5
 priority: P2
 tags:
@@ -124,13 +124,13 @@ Dependencies remain 0486; 0486 supplies admitted execution/registered receipts; 
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/kk-wiki/src/attestation.ts:41-258` (`replayComputationIndependent`, `attestComputationRun`), `apps/cli/src/wiki/computation.ts:171-196`, `apps/cli/src/commands/wiki.ts:389-400`, `apps/cli/tests/wiki-computation-attestation-dogfood.test.ts:1-197`, `docs/evidence/I5/0487/computation-attestation.json` |
-| R2 | MET | `packages/kk-wiki/src/attestation.ts:263-452` (`getComputationRunStatus`, `listPageComputationRuns` separating `historicalProof`, `eligible`, `freshness`, `admission`, `definitionReview`), `packages/kk-wiki/tests/attestation.test.ts:135-397` |
-| R3 | MET | `packages/kk-wiki/src/gc.ts:54-126` (`collectComputationRefs` retains computation-referenced tokens and fails destructive GC closed on corrupt manifests), `packages/kk-wiki/tests/attestation.test.ts:399-424` |
+| R1 | MET | `packages/kk-wiki/src/attestation.ts:90-140` (registration/journal/receipt-sha binding checks before independent replay), `packages/kk-wiki/tests/attestation.test.ts:135` (independent sum/count attestation), `packages/kk-wiki/tests/attestation.test.ts:171` (tampered receipt fails, latest FAIL masks earlier PASS) |
+| R2 | MET | `packages/kk-wiki/src/attestation.ts:340-400` (freshness, admission, `source.digest_changed`, `source.superseded`), `packages/kk-wiki/tests/attestation.test.ts:207` (revoked, drift, stale, runtime mismatch), `packages/kk-wiki/tests/attestation.test.ts:373` (recapture of the same input supersedes; another input does not) |
+| R3 | MET | `packages/kk-wiki/src/gc.ts:54-126` (computation-referenced retention, fail-closed GC), `packages/kk-wiki/tests/attestation.test.ts:321` (mutated source payload fails), `packages/kk-wiki/tests/attestation.test.ts:342` (tampered verdict fails closed), `packages/kk-wiki/tests/attestation.test.ts:403` (crash before registration fails closed) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/kk-wiki/tests/attestation.test.ts:1-424`, `apps/cli/tests/wiki-computation-attestation-dogfood.test.ts:1-197`, `apps/cli/tests/wiki/computation.test.ts:1-147`, `bun run lint && bun run test-pre-check` (0 errors, 60/60 rules) |
+| R2 — Independently attest receipts and invalidate stale or altered evidence | MET | test | `apps/cli/tests/wiki-computation-attestation-dogfood.test.ts:44` (built CLI: PASS, tamper → FAIL, evidence recorded), `packages/kk-wiki/tests/attestation.test.ts:207`, `packages/kk-wiki/tests/attestation.test.ts:373`, `docs/evidence/I5/0487/computation-attestation.json`; kk-wiki suite 178 pass / 0 fail |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
