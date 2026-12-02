@@ -3084,3 +3084,140 @@ Skipped: no full `bun run gate` (docs-only diff; build/tests can't observe it) a
 - Deleting a stale §0 row is not the same repair as adding a missing one: satellites marked
   `status: superseded` stay out of the table on purpose. Nothing under `docs/design/*` needed a
   status change for 0428 — no draft doc was superseded by the shipped shape.
+**Drift repaired in `docs/` only** (task batch from `.spur/run/d070640b…-wrapup-tasks.json`: **0464**).
+
+## Drift report
+
+| Doc | Code says | Doc said | Authority | Repair |
+|---|---|---|---|---|
+| `docs/00_ADR.md:2295` | ADR-066 shipped in `19399174` | `Status: Accepted (design — implemented by task 0464)` | §6.1 r5 + §8 lesson (ADR-012/013 recurrence) | Status → `Accepted`; dated `**Amendment (2026-12-02)**` recording what shipped and the two accepted consequences; Detail pointer `04 §1 job noun` → `04 §1.16` |
+| `docs/03_ARCHITECTURE.md:7-9` | edited by `19399174` on 2026-12-02 | `updated_at: 2026-12-01` | §4.3 r3 | `updated_at: 2026-12-02`, version `2.53.0 → 2.54.0` (mechanism text already matched: constants 15 s / 2 h / 30 s grace, migration `0004`, typed ledger lines all verified against `apps/cli/src/job.ts:37-43`, `packages/kk-store/src/migrations.ts:253`, `ccu-ledger.ts:92-119`) |
+| `docs/04_DESIGN.md:96-98` | `registerJobCommand` at `apps/cli/src/cli.ts:39` | §1 block and command table had no `kk job` line (only §1.16) | §5 T3 / §6.5 r1+r4 | added `kk job submit\|status\|cancel` block lines + table row → §1.16 |
+| `docs/04_DESIGN.md:2571` | `.spur/config.yaml:289-291` | §5 config table listed only `name` + `bootstrap.database.*` | §5 T3 | added `externalJobs.resources.colab-gpu` row |
+| `docs/04_DESIGN.md:6-9` | edited 2026-12-02 | `updated_at: 2026-12-01` | §4.3 r3 | bumped to `2026-12-02`, version `2.73.0 → 2.74.0` |
+
+`docs/design/*` — **no drift**: nothing there claims the render is worker-held or non-durable; `short-form-video-promotion.md:122` still describes the runner's own `colab new → exec → download → stop`, which is exactly what the supervisor now wraps. No satellite row re-added (the absent `reusable-video-generation.md` row is intentional).
+
+**Findings NOT fixed (out of the authorized repair set / a live writer owns them):** `docs/01_PRD.md` has **zero** occurrences of "video" — the whole ADR-060/061 short-form surface shipped with no §6.2 r2 scope row; `AGENTS.md` and 04 §1 still omit the registered `kk daily` / `kk itc` nouns (`cli.ts:33-48`). The wiki computation verbs belong to uncommitted `0486`–`0488` work in this tree.
+
+## Verification
+
+- `bun run test-pre-check` → **60/60 rules pass**; `bun run test-post-check` → **3/3 pass**.
+- `git diff --name-only` for my edits: `docs/00_ADR.md`, `docs/03_ARCHITECTURE.md`, `docs/04_DESIGN.md` only. Pre-existing dirty paths (`apps/cli/tests/wiki-*`, `docs/05_FEATURES.md`, `scripts/tests/wiki-evidence-dogfood.test.ts`) were untouched by me.
+- No task/feature corpus written; artifact at `.spur/run/d070640b-7955-4d74-a815-46ed98a25bcf-wrapup-learnings.md` (gitignored).
+
+# Working learnings — 0464 (batch d070640b)
+
+Task: **0464 — Adopt Spur external jobs (`job.await`, daemon wait, resource admission) for kk long-running generators**
+(ship commit `19399174`, preceded by round 1 `f1afaa76`; ADR-066, 03 "External job lifecycle", 04 §1.16)
+
+## 2026-12-01 — 0464 refinement and round 1
+
+- **A ready-task audit must re-read the upstream gate, not trust its own history.** The
+  "D93/D94/D95 are done" claim was true on one pass and false on the next; the refine pass flipped
+  `todo → backlog` on evidence (feature PASS receipts missing), then flipped it back once
+  `npm view @gobing-ai/spur version` and the Spur feature verifies both said done. Check both the
+  installed binary and the published version before promoting a task that depends on an upstream API.
+- **Scope shrank twice before any code was written, and every cut was an evidence call.** MiniMax is
+  a single synchronous `POST /v1/image_generation` (`providers/minimax.ts:177`), image renders are
+  short in-stage `kk executor run` calls, and music blocks with no job id or status route — so
+  "long-running generators" (plural, in the title) became video-gen only. The CLI cannot rename a
+  task, so the mismatch is recorded in the body instead of silently retitled.
+- **A named call site is not the call-site list.** `kk-video-generate.yaml` was named; the daily
+  teaser at `kk-news-generate.yaml:527` was the second one. Grep the verb (`kk executor run video-gen`)
+  across `plugins/kk/workflows/` before freezing a surface decision.
+- **"Hand-rolled GPU admission" was half true.** The budget claim (`ccu-ledger.ts:147`
+  `BUDGET_LOCK_NAME`) guards both admission and ledger consistency, so moving it wholesale to a Spur
+  lease would have opened a double-spend path for direct callers who never touch Spur. That is why the
+  design keeps two SHORT claims (reserve, settle) and adds the lease beside them.
+- **ADR before code is not paperwork here.** ADR-066 landed in round 1 (`f1afaa76`) so round 2 could
+  diverge from the draft (whole-render claim → short claims, one session column → per-session rows)
+  as an amendment-backed implementation rather than a silent reversal.
+
+## 2026-12-02 — 0464 implementation (round 2)
+
+- **A stale declared `$schema` refuses a valid workflow.** `@gobing-ai/spur` 0.4.54's shipped
+  `state-machine-workflow.schema.json` has no `resumeRerun` on a state while the engine's own schema
+  and `composition-lint` require it for `job.await`; declaring the shipped schema made
+  `spur workflow validate` reject `kk-video-generate.yaml`. Declaring **no** `$schema` validates
+  against the runtime schema the engine actually enforces. The absence is pinned by
+  `plugins/kk/tests/video-stages.test.ts` and annotated in 03/04, because the first tidy-minded reader
+  would otherwise add the schema back and break the file. Remove both once upstream ships the field.
+- **A one-shot `ProcessExecutor` cannot host a supervisor.** It is synchronous by contract, so it
+  cannot heartbeat or handle signals through a 30-minute child. `apps/cli/src/job-detached.ts` is now
+  the one sanctioned direct `Bun.spawn` for detaching (stdin closed, logs redirected, `unref`), and the
+  supervisor spawns the executor through the normal `ProcessExecutor.runStreaming` seam.
+- **Spawn the current process, not `kk` on PATH.** The supervisor re-invokes the CLI via
+  `process.execPath` + the current entry path; a PATH `kk` can be a stale global install (this repo
+  has carried two before), which would run an old executor under a new job row.
+- **One mutable session column is structurally wrong.** A single render can allocate several Colab
+  sessions in sequence, so `external_job_sessions` is keyed by session `ref` with a nullable `job_id`
+  (null = direct `kk executor run`), and the row is written BEFORE `colab new` so an uncertain
+  allocation is still stoppable.
+- **The election is the unique-key insert, not a read-then-write.** `SPUR_JOB_KEY` is the primary key;
+  the insert elects exactly one submitter, and a duplicate key with a different request hash or output
+  path is refused before anything is spawned or rewritten. A crash between insert and spawn must stay a
+  non-respawning row, so the 30 s startup grace exists to tell "starting" from "dead".
+- **Signal the verified supervisor, never the group.** `SIGTERM` to a process group cannot reap
+  detached executor/plugin descendants nor stop remote Colab sessions; cancel persists the intent,
+  checks the pid's argv carries both this job id and the ownership token, reaps the owned tree, then
+  stops every unclosed session before recording `failed`.
+- **Rolling-window accounting must pair lines by ref.** Raw signed sums let an aged-out reservation
+  become a later negative credit; grouping one `reserve` with at most one `settle` per ref, accounting
+  them at the reservation timestamp and quarantining orphan settles, is what keeps a retry from buying
+  headroom (`ccu-ledger.ts:92-119`). Settlement is idempotent under the same short claim, and a ledger
+  line appended before a crashed DB update is detected by its ref instead of being written twice.
+- **Cancellation deliberately leaves the reservation counted.** `kk job cancel` stops sessions and
+  marks `failed` but writes no ledger line — the plugin owns settle — so a cancel between reserve and
+  settle overcounts until the 30-day window rolls. A CLI-side refund would be a second settlement, so
+  the conservative overcount is the accepted shape, documented in 03 and ADR-066's amendment.
+- **Heavy evidence is a tier, not a gate.** `job.heavy.test.ts` (9 scenarios) and
+  `external-jobs.heavy.test.ts` (3 scenarios) are registered in `HEAVY_TEST_PATTERNS`, so they never
+  run in `bun run gate`; they must be invoked by name. Only the Colab boundary is fake — the runner,
+  store, admission claim, ledger, supervisor and Spur run are real.
+- **Under full-suite load, budget-tight child timeouts flake; alone they pass.** Gate attempts went red
+  on `daily-extract-ladder`, `fanin`/`fanout`, `content-publish`, `stage-resolver` and `job-detached`
+  at 5–60 s child budgets, each green in isolation, and the final gate went green with no source
+  change. Judge those by a solo re-run before "fixing" a test that is really a load artifact — and
+  never by skipping or widening the budget.
+- **`@gobing-ai/spur` schemas resolve from the catalog's directory, so a new key needs both sides.**
+  `externalJobs.resources.colab-gpu: 1` is a project config fact; the workflow's `resource:` string is
+  a surface fact. Both were declared, but only the workflow half reached docs 03/04 in the ship commit
+  — see the wrap findings below.
+- **Editing a workflow YAML owes a bundle regen.** `apps/cli/plugins/` is a generated copy and the
+  launch preflight compares it against `plugins/kk/{workflows,scripts}`; a stale bundle refuses every
+  `kk … generate` with `checkout diverges from installed kk`, which reads like a logic bug.
+
+## 2026-12-02 — 0464 wrap (doc drift audit, constitution §5/§7)
+
+- **An ADR status flip belongs in the ship commit, not the wrap.** ADR-066 still read
+  `Accepted (design — implemented by task 0464)` one commit after shipping. This is the third
+  occurrence of the same §8 lesson (ADR-012, ADR-013, now ADR-066): flip `Accepted (design)` →
+  `Accepted` in the same change that ships, and grep derived docs for "accepted design"/"not yet
+  built" framing at the same time.
+- **`updated_at` is the cheapest drift signal and it is regularly missed.** 03 and 04 were both
+  edited by `19399174` (2026-12-02) while their frontmatter still said `updated_at: 2026-12-01`.
+  A doc's `git log -1 --format=%ci` vs its `updated_at` gives this answer in one command.
+- **04's §1 command block and table are a hand-maintained index — grep the registrations instead.**
+  `kk job submit|status|cancel` shipped with a full §1.16 section yet was absent from both the block
+  and the table. `apps/cli/src/cli.ts:33-48` (the `register*Command` calls) is the authoritative noun
+  list; diffing it against `^kk ` lines in 04-§1 is a two-command audit.
+- **A new config key needs a §5 row, not just a mention in a prose section.** `.spur/config.yaml`
+  gained `externalJobs.resources.colab-gpu`; 04's §5 "Spur project config" table (the surface doc for
+  that file) did not list it, even though §1.16 explained the lease. The table is the discoverable
+  place; prose is not.
+- **Repair set stayed inside `docs/` and inside the authority order.** `00` (status + dated amendment,
+  append-only respected) → `03` (frontmatter only; the mechanism section was already accurate) → `04`
+  (surface block, table row, config row). Verification: `bun run test-pre-check` 60/60 and
+  `bun run test-post-check` 3/3.
+- **Two drifts found and deliberately NOT fixed (out of this task's authorized scope):**
+  `docs/01_PRD.md` has zero occurrences of "video" — the whole short-form video surface (ADR-060/061,
+  D9) shipped with no §6.2 rule 2 scope row; and `AGENTS.md`'s surface block and 04's §1 block still
+  omit the `kk daily` and `kk itc` nouns that `cli.ts:33-48` registers. Both are site-wide index
+  debt, not 0464 drift, and the wiki computation verbs (`0486`–`0488`) were in flight in the same
+  worktree as uncommitted changes — adding their rows from here would have stepped on a live writer.
+- **A satellite row absent from 04 §0 is not automatically drift.** `reusable-video-generation.md`
+  has no §0 row on purpose; re-adding "missing" satellites on sight is how a superseded brief gets
+  resurrected into the authority chain.
+
+Skipped: a live Colab render and the installed-package sync (no GPU spend authorized, no release yet); `bun run gate` was not run — docs-only change, so I ran the rule tiers (60/60, 3/3) instead of the full suite. Risk: the pre-existing `01_PRD`/`AGENTS.md` index gaps remain until whoever owns D9 and the wiki batch closes them.

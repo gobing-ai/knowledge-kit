@@ -3,9 +3,9 @@ name: Architecture Decision Record
 doc: 00_ADR
 owns: WHY — which cross-cutting decision was made, and the one-line reason
 authority: authoritative
-version: 1.53.0
+version: 1.54.0
 created_at: 2026-05-28
-updated_at: 2026-12-01
+updated_at: 2026-12-02
 edit_rules: 99 §6.1
 sync: [T1, T2]
 ---
@@ -2292,7 +2292,7 @@ in-process coverage, so every small task paid the full e2e cost; the split cut t
 
 ## ADR-066: Long Colab renders are durable Spur external jobs owned by a detached kk supervisor
 
-**Status:** Accepted (design — implemented by task 0464) · **Date:** 2026-12-01
+**Status:** Accepted · **Date:** 2026-12-01
 
 **Decision.** Colab video rendering (`kk-video-generate` render, `kk-news-generate` daily teaser) becomes a Spur `job.await` external job. `kk job submit|status|cancel video-gen` implements the `spur.job/v1` argv contract and prints exactly one JSON object per call; a hidden `kk job __supervise` child spawns the existing `kk executor run video-gen` CLI asynchronously, heartbeats, owns its child tree, and persists terminal state. Durable identity, idempotency, supervisor ownership, per-session reservation and cleanup claims live in two additive `kk-store` tables (`external_jobs`, `external_job_sessions`), which makes `@gobing-ai/kk-store` a workspace dependency of the `video-gen` plugin. GPU admission moves from one whole-job budget claim to two short claims (reserve, settle) plus a Spur resource lease, and `ccu-ledger` gains typed `reserve`/`settle` lines paired by session ref.
 
@@ -2302,4 +2302,6 @@ in-process coverage, so every small task paid the full e2e cost; the split cut t
 
 **Consequences.** `plugins/generations/video-gen` gains a public-package edge to `@gobing-ai/kk-store` (bundled by the existing packaging path). Direct `runColabJob` callers keep the budget check but get no Spur admission. Crash before settle overcounts rather than undercounts. The Board-launched action plane keeps its own process tracking (deferred follow-up); this ADR displays upstream external-job state only.
 
-**Detail:** 03 "External job lifecycle"; 04 §1 job noun; [video-gen README](../../plugins/generations/video-gen/README.md); task 0464.
+**Amendment (2026-12-02).** Built as written by task 0464: `kk job submit|status|cancel video-gen`, the detached supervisor, both `kk-store` tables (migration `0004`), the reserve/settle ledger pairs and the `colab-gpu` admission lease ship; both render call sites are `kind: job.await`. Two consequences are accepted, not fixed: a cancel between reserve and settle keeps the reservation until the window rolls, and `kk-video-generate.yaml` declares no `$schema` until upstream ships `resumeRerun` in its shipped schema.
+
+**Detail:** 03 "External job lifecycle"; 04 §1.16 `job`; [video-gen README](../../plugins/generations/video-gen/README.md); task 0464.

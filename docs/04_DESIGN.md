@@ -3,9 +3,9 @@ name: Design
 doc: 04_DESIGN
 owns: "SURFACE — concrete shapes: every CLI command, flag, config key, env var, table, DTO"
 authority: derived
-version: 2.73.0
+version: 2.74.0
 created_at: 2026-07-22
-updated_at: 2026-12-01
+updated_at: 2026-12-02
 derived_from: [00_ADR, 01_PRD, 03_ARCHITECTURE]
 edit_rules: 99 §6.5
 sync: [T3]
@@ -93,6 +93,9 @@ kk news    <verb> …                    # same verbs; --type fixed to news, --r
 kk stage run <stage> [args…]
 kk lock acquire --name <lock> --run <id> [--ttl <ms>] [--db <path>]
 kk lock release --name <lock> --run <id> [--db <path>]
+kk job submit <kind> --in <request.json> --out <content.json> --works-dir <abs>   # spur.job/v1, §1.16
+kk job status <kind> <jobId> --works-dir <abs>
+kk job cancel <kind> <jobId> --works-dir <abs>
 kk bot list
 kk bot login <url> --save <bot>
 kk bot logout <bot>
@@ -161,6 +164,7 @@ kk board capture --workflow <name> --run <id> --work-dir <dir> --stamp <stamp>
 | `stage run <stage> [args…]` | Run one stage of the shared workflow stage runner with positional pass-through; the legacy `kk stage <stage>` spelling is normalized into this verb in `main()` before Commander parses (A22 R1/R2) | shipped (task 0275) |
 | `lock acquire\|release` | Single-flight lock over the store for the scheduled collector; prints `{acquired}` / `{skipped, holder}` / `{released}` (§1.9). Canonical spelling; `kk store lock …` remains a hidden compatibility route on the same engines | shipped (task 0208; lifted from `store lock` by 0275) |
 | `bot list\|login\|logout\|open\|refresh\|exec\|plan\|record\|codegen\|replay` | Named local browser sessions over the fixed default profile root: tab-separated inventory (with login/expiry/identity facts recorded at login), operator-confirmed login/save through a staged transaction, idempotent containment-checked logout behind the shared lease, headed reopen with optional re-login, in-place session refresh behind the channel's own rate guard, one authenticated request through the cached cookie session with a curl option subset, declarative headless collection execution via plan, a headed operator-session transcript recorder, a rail skeleton generator whose receipt comes from the recorded submit response, and a headed replay that stops before the submit step (§1.12) | shipped (task 0276; login-time session facts 0305; `exec` 0306; `plan` 0346/ADR-038 amdt; `record`/`codegen`/`replay` 0382/ADR-038 amdt 2026-11-17; `refresh` + open-session persistence 0465) |
+| `job submit\|status\|cancel <kind>` | The `spur.job/v1` external-job contract a downstream project exposes to Spur's `job.await` action: one JSON object per call, durable submitter election on `SPUR_JOB_KEY`, a detached supervisor, and cancel that reaps the child tree and stops owned provider sessions (§1.16) | shipped (0464, ADR-066) |
 | `store ingest` | Upsert one run's collected `Doc[]` into `items` + `collect_runs` (with per-plugin `source_counts` from `metadata.sources[].file`), write `--new-ids`; prints `{inserted, updated, unchanged}` (§1.9) | shipped (task 0208) |
 | `store backfill-facts` | Recompute the typed item facts and the causal `story_id` clustering for every item (idempotent); prints `{updated}` (§1.9) | shipped (task 0227) |
 | `store label` | Label the ids `ingest` filed — one raw observation per (decision, maker) through the kk decision catalog (the `LABEL_DECISIONS` table: the heuristic's five + the three judgment decisions the heuristic cannot signal), heuristic-first for those five and in-process through `@gobing-ai/ts-ai-decision`; the four graded dimensions are consulted only in `--mode decision`; a china-politics keyword hit writes a maker `keyword` floor and the model is still consulted; `--replay` re-labels a historical pool under a `replay-<epoch>` run id. Prints `{verdict, confidence, labeled, model, fallback, consults, consultMs, refused}`, or `{replayed, labeled, consults, consultMs, refused, run}` (§1.9) | shipped (task 0209; raw observations + replay 0226; judgment decisions + china-politics gate 0229; score positions + refusals 0240; in-process hub + graded-dimension pruning 0317) |
@@ -2564,6 +2568,7 @@ File: `.spur/config.yaml`
 | `name` | `knowledge-kit` |
 | `bootstrap.database.driver` | `bun-sqlite` |
 | `bootstrap.database.url` | `.spur/spur.db` |
+| `externalJobs.resources.colab-gpu` | `1` — the Spur admission lease the two video render actions declare; a second managed render waits instead of over-subscribing the GPU (§1.16) |
 
 ## 6. Design specifications
 
