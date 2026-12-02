@@ -1,0 +1,24 @@
+{
+  "fixture": "en-sample.wav",
+  "inputId": "in_be6617c6169a2076",
+  "captureId": "cap_3434c20b-046",
+  "normalizationId": "nrm_7a1128b7e8a5b19d",
+  "normalizer": {
+    "name": "faster-whisper/align_captions",
+    "version": "97b8c850b0f2",
+    "parametersHash": "293aafdd3320c3645d5daad256ecc8990743ecc40680c99ba6be91cc273ff080"
+  },
+  "warnings": [
+    "language:en"
+  ],
+  "segments": [
+    {
+      "text": "Knowledge Kit Audio Normalization Test.",
+      "locator": {
+        "type": "time",
+        "startSec": 0,
+        "endSec": 2.36
+      }
+    }
+  ]
+}

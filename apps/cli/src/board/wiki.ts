@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import {
     buildGraphNeighborhood,
     buildVaultIndex,
+    type FileCaptureManifest,
     rankPages,
     readWikiEvents,
     reduceWikiInputs,
@@ -11,9 +12,10 @@ import {
     VaultPathEscapeError,
     validateWikiProposal,
     vaultMetaDir,
+    WIKI_FILE_MAX_BYTES,
     type WikiProposal,
 } from '@gobing-ai/kk-wiki';
-import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
+import { createNodeFileSystem, type FileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 
 /**
  * Native Spur Board wiki reader adapter (feature I2 / task 0477 / ADR-063).
@@ -128,14 +130,55 @@ function jsonRes(body: unknown, status = 200): Response {
     });
 }
 
+export type WikiCapabilitiesMap = Record<'text' | 'pdf' | 'image' | 'audio', { available: boolean; reason?: string }>;
+
+const PROBE_FAILED_CAPS: WikiCapabilitiesMap = {
+    text: { available: false, reason: 'probe.failed' },
+    pdf: { available: false, reason: 'probe.failed' },
+    image: { available: false, reason: 'probe.failed' },
+    audio: { available: false, reason: 'probe.failed' },
+};
+
+const CAPABILITIES_BUDGETS = {
+    maxBytes: WIKI_FILE_MAX_BYTES,
+    maxPages: 25,
+    maxMegapixels: 20,
+    maxAudioSec: 300,
+};
+
+async function defaultProbeCapabilities(): Promise<WikiCapabilitiesMap> {
+    try {
+        const res = await new NodeProcessExecutor().run({
+            command: 'kk',
+            args: ['stage', 'run', 'wiki-normalize-probe'],
+            timeout: 10_000,
+        });
+        if (res.exitCode !== 0) return PROBE_FAILED_CAPS;
+        const parsed = JSON.parse(res.stdout.trim()) as Partial<WikiCapabilitiesMap>;
+        if (!parsed.text || !parsed.pdf || !parsed.image || !parsed.audio) return PROBE_FAILED_CAPS;
+        return parsed as WikiCapabilitiesMap;
+    } catch {
+        return PROBE_FAILED_CAPS;
+    }
+}
+
 /** Create the read-only HTTP handler for `/api/wiki/...` Board reader routes. */
-export function createWikiBoardReader(options: { vaults: readonly WikiBoardVaultConfig[]; fileSystem?: FileSystem }): {
+export function createWikiBoardReader(options: {
+    vaults: readonly WikiBoardVaultConfig[];
+    fileSystem?: FileSystem;
+    probeCapabilities?: () => Promise<WikiCapabilitiesMap>;
+}): {
     handleRequest(req: Request): Promise<Response | null>;
+    invalidateCapabilitiesCache(): void;
 } {
     const fs = options.fileSystem ?? createNodeFileSystem();
     const vaultMap = new Map(options.vaults.map((v) => [v.id, v]));
+    let cachedCaps: { at: number; value: WikiCapabilitiesMap } | null = null;
 
     return {
+        invalidateCapabilitiesCache() {
+            cachedCaps = null;
+        },
         async handleRequest(req: Request): Promise<Response | null> {
             const url = new URL(req.url);
             const path = url.pathname;
@@ -264,6 +307,46 @@ export function createWikiBoardReader(options: { vaults: readonly WikiBoardVault
                     return jsonRes({ code: 'wiki.page.invalid', message: `Page '${relPath}' failed validation` }, 422);
                 }
                 return jsonRes({ vaultId: vault.id, ...neighborhood });
+            }
+
+            const capsMatch = /^\/api\/wiki\/vaults\/([^/]+)\/inbox\/capabilities$/.exec(path);
+            if (capsMatch !== null) {
+                const vault = vaultMap.get(decodeURIComponent(capsMatch[1] ?? ''));
+                if (vault === undefined) return jsonRes({ code: 'wiki.vault.unknown', message: 'Unknown vault' }, 404);
+                const now = Date.now();
+                if (cachedCaps === null || now - cachedCaps.at > 60_000) {
+                    const value = await (options.probeCapabilities ?? defaultProbeCapabilities)();
+                    cachedCaps = { at: now, value };
+                }
+                return jsonRes({ vaultId: vault.id, kinds: cachedCaps.value, budgets: CAPABILITIES_BUDGETS });
+            }
+
+            const origMatch = /^\/api\/wiki\/vaults\/([^/]+)\/inputs\/([^/]+)\/captures\/([^/]+)\/original$/.exec(path);
+            if (origMatch !== null) {
+                const vault = vaultMap.get(decodeURIComponent(origMatch[1] ?? ''));
+                if (vault === undefined) return jsonRes({ code: 'wiki.vault.unknown', message: 'Unknown vault' }, 404);
+                const inputId = origMatch[2] ?? '';
+                const captureId = origMatch[3] ?? '';
+                if (!/^in_[0-9a-z]+$/.test(inputId) || !/^cap_[0-9a-z-]+$/.test(captureId)) {
+                    return jsonRes({ code: 'wiki.capture.invalid', message: 'Invalid input or capture ID' }, 400);
+                }
+                const capDir = join(vaultMetaDir(vault.root), 'inputs', inputId, captureId);
+                const manifestPath = join(capDir, 'manifest.json');
+                const binPath = join(capDir, 'original.bin');
+                if (!(await fs.exists(manifestPath)) || !(await fs.exists(binPath))) {
+                    return jsonRes({ code: 'wiki.capture.not_found', message: 'Capture original not found' }, 404);
+                }
+                const manifest = JSON.parse(await fs.readFile(manifestPath)) as FileCaptureManifest;
+                const encodedName = encodeURIComponent(manifest.displayName);
+                const bytes = await Bun.file(binPath).arrayBuffer();
+                return new Response(bytes, {
+                    status: 200,
+                    headers: {
+                        'content-type': 'application/octet-stream',
+                        'content-disposition': `attachment; filename*=UTF-8''${encodedName}`,
+                        'x-content-type-options': 'nosniff',
+                    },
+                });
             }
 
             const inputsMatch = /^\/api\/wiki\/vaults\/([^/]+)\/inputs$/.exec(path);

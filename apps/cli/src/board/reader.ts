@@ -10,7 +10,7 @@ import type {
 } from '@gobing-ai/kk-board/contracts';
 import { ITEM_DECISION_IDS } from '@gobing-ai/kk-store';
 import type { BoardModuleApiHandler } from '@gobing-ai/spur/board';
-import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
+import { createNodeFileSystem, type FileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { resolveVaultConfig } from '../wiki/config';
 import { type ActionPlane, actionsEnabledFromConfig, defaultActionPlane } from './action-plane';
 import { captureRecordPath, markerPath, readCaptureRecord, readOwnerMarker } from './capture';
@@ -746,6 +746,18 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
                     fileSystem: fs,
                     allowActions: await actionsEnabledFromConfig(fs),
                     resolveDns: resolveHostAddresses,
+                    onLaunchDigest: async (inputId, vaultId) => {
+                        const vault = vaults.find((v) => v.id === vaultId);
+                        if (!vault) return;
+                        const res = await new NodeProcessExecutor().run({
+                            command: 'kk',
+                            args: ['stage', 'run', 'wiki-normalize', vault.root, inputId],
+                            timeout: 900_000,
+                        });
+                        if (res.exitCode !== 0) {
+                            throw new Error(res.stderr.trim() || `wiki-normalize exited ${res.exitCode}`);
+                        }
+                    },
                 }),
             };
         })();

@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Capture wiki files with immutable original evidence
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-01T16:56:53.193Z
-updated_at: "2026-12-01T18:45:43.636Z"
+updated_at: "2026-12-02T04:48:18.100Z"
 feature_id: I4
 priority: P1
 tags:
@@ -14,6 +14,8 @@ tags:
 estimate_hours: 8
 
 dependencies: ["0475", "0476", "0478"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0482. Capture wiki files with immutable original evidence
@@ -41,13 +43,13 @@ Current-tree premises (verified 2026-12-01 at a03b3a17):
 
 ### Requirements
 
-- [ ] R1. Capture one regular local file of at most 25 MiB through `kk wiki capture <file> --type file`. The capture independently validates magic-byte kind (txt/md strict UTF-8, PDF, PNG, JPEG, WAV, MP3), size and SHA-256. It rejects symlinks, directories, mutation during the read, mismatched declared kind and unsupported forms. The URL/text routes and the legacy ingest route stay unchanged.
-- [ ] R2. Persist `original.bin` and `manifest.json` (both fsynced) under `.kk/wiki/inputs/<inputId>/<captureId>/` before appending `received`. Duplicate bytes share an `inputId` and record a new capture. A retry never overwrites an original or replays an applied proposal.
-- [ ] R3. Define and validate the `FileNormalization` contract and its immutable `raw/file/<normalizationId>.{md,json}` evidence. Add the single `wiki-normalize` stage and digest node. The stage emits `normalizing`, then `queued` with a snapshot or `failed` with a reason, keeps originals, and reports `capability.unavailable` for kinds whose branch is not yet implemented.
+- [x] R1. Capture one regular local file of at most 25 MiB through `kk wiki capture <file> --type file`. The capture independently validates magic-byte kind (txt/md strict UTF-8, PDF, PNG, JPEG, WAV, MP3), size and SHA-256. It rejects symlinks, directories, mutation during the read, mismatched declared kind and unsupported forms. The URL/text routes and the legacy ingest route stay unchanged.
+- [x] R2. Persist `original.bin` and `manifest.json` (both fsynced) under `.kk/wiki/inputs/<inputId>/<captureId>/` before appending `received`. Duplicate bytes share an `inputId` and record a new capture. A retry never overwrites an original or replays an applied proposal.
+- [x] R3. Define and validate the `FileNormalization` contract and its immutable `raw/file/<normalizationId>.{md,json}` evidence. Add the single `wiki-normalize` stage and digest node. The stage emits `normalizing`, then `queued` with a snapshot or `failed` with a reason, keeps originals, and reports `capability.unavailable` for kinds whose branch is not yet implemented.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Capture original file bytes durably before acknowledging intake
+- [x] AC1 — Capture original file bytes durably before acknowledging intake
 
 ```gherkin
 Scenario: AC1 — Capture original file bytes durably before acknowledging intake (req: R1; R2; R3)
@@ -154,25 +156,52 @@ Retain `packages/kk-wiki/tests/artifacts/wiki-file-capture/capture-replay.json`,
 
 ### Plan
 
-1. Write failing E2E tests in `packages/kk-wiki/tests/file-capture.test.ts` and `apps/cli/tests/wiki-capture-file.test.ts`, using a temp vault and real files. Cover each supported kind, oversize (stream above 25 MiB with a lying declared size), symlink, directory, a signature that does not match its extension, invalid UTF-8, a declared hash mismatch, mutation during the read, a duplicate capture (same `inputId`, new `captureId`), a disk/rename failure leaving no `received`, the validator's out-of-range locators, the stage pass-through for URL/text, `capability.unavailable` for unimplemented kinds, and a GC non-listing.
-2. Implement `file-capture.ts` and the journal originType widening. Wire `--type file` into `runCapture` and update the help text.
-3. Implement `wiki-normalize-stages.ts` with the branch map, the stage dispatch case, and the `normalize_input` digest node (after operator approval). Then run `bun scripts/bundle-plugins.ts` and the installed-package sync.
-4. Write `capture-replay.json`. Update `docs/04_DESIGN.md` (capture surface and stage) and I4 design §3 in the same commit. Run `bun run lint`, `bun run test`, `bun run build` and `spur rule run`.
+- [x] Write failing E2E tests in `packages/kk-wiki/tests/file-capture.test.ts` and `apps/cli/tests/wiki-capture-file.test.ts`, using a temp vault and real files. Cover each supported kind, oversize (stream above 25 MiB with a lying declared size), symlink, directory, a signature that does not match its extension, invalid UTF-8, a declared hash mismatch, mutation during the read, a duplicate capture (same `inputId`, new `captureId`), a disk/rename failure leaving no `received`, the validator's out-of-range locators, the stage pass-through for URL/text, `capability.unavailable` for unimplemented kinds, and a GC non-listing.
+- [x] Implement `file-capture.ts` and the journal originType widening. Wire `--type file` into `runCapture` and update the help text.
+- [x] Implement `wiki-normalize-stages.ts` with the branch map, the stage dispatch case, and the `normalize_input` digest node (after operator approval). Then run `bun scripts/bundle-plugins.ts` and the installed-package sync.
+- [x] Write `capture-replay.json`. Update `docs/04_DESIGN.md` (capture surface and stage) and I4 design §3 in the same commit. Run `bun run lint`, `bun run test`, `bun run build` and `spur rule run`.
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Core file custody, CLI `--type file` route, `FileNormalization` contract, `wiki-normalize` stage, `04_DESIGN.md` surface docs, tests, and `capture-replay.json` were already landed on `main` (`ea75e202`, `8af38876`, `672190db`). This pass completed the remaining workflow wiring:
+
+- `plugins/kk/workflows/kk-wiki-digest.yaml:16-30`: added the `normalize_input` DAG node (`dependsOn: [inspect_input]`) running `kk stage run wiki-normalize "${vars.vault}" "${vars.input_id}"`, and updated `validate_proposal` to depend on `normalize_input` (after explicit operator approval).
+- Refreshed bundled plugins via `bun scripts/bundle-plugins.ts` and validated the workflow with `spur workflow validate plugins/kk/workflows/kk-wiki-digest.yaml --json`.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/kk-wiki/src/file-capture.ts:129-383` (`detectMediaKind`, `captureWikiFile`, `captureWikiLocalFile` with `O_NOFOLLOW`, `lstat`/`fstat` mutation guard, 25 MiB cap), `apps/cli/src/wiki/inputs.ts:41-66` (`--type file`), `apps/cli/tests/wiki-capture-file.test.ts` |
+| R2 | MET | `packages/kk-wiki/src/file-capture.ts:181-320` (staging `original.bin` + `manifest.json` with `fsync` before `appendWikiEvent` `received`), `packages/kk-wiki/src/journal.ts:91-109,240-261` (`file` originType), `packages/kk-wiki/tests/file-capture.test.ts` |
+| R3 | MET | `packages/kk-wiki/src/file-capture.ts:384-510` (`validateFileNormalization`, `writeFileNormalization`), `plugins/kk/scripts/wiki-normalize-stages.ts:38-136` (`wiki-normalize` stage emitting `normalizing`/`failed` with `capability.unavailable`), `plugins/kk/scripts/kk-workflow-stages.ts:2462-2463`, `plugins/kk/workflows/kk-wiki-digest.yaml:22-30` (`normalize_input` node) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `bun test packages/kk-wiki/tests/file-capture.test.ts apps/cli/tests/wiki-capture-file.test.ts` (10 pass, 0 fail); `spur workflow validate plugins/kk/workflows/kk-wiki-digest.yaml --json` (valid: true); `packages/kk-wiki/tests/artifacts/wiki-file-capture/capture-replay.json` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-02T04:45:48.009Z todo → wip (system)
+- 2026-12-02T04:48:16.836Z wip → testing (system)
+- 2026-12-02T04:48:18.095Z testing → done (system)
+

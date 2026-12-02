@@ -1,0 +1,8 @@
+{
+  "keywords": ["Knowledge Kit", "deterministic line locators", "第二段中文测试内容"],
+  "segments": [
+    { "startLine": 1, "endLine": 1 },
+    { "startLine": 3, "endLine": 3 },
+    { "startLine": 5, "endLine": 5 }
+  ]
+}

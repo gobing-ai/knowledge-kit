@@ -215,7 +215,7 @@ export async function captureWikiFile(options: {
                 hash.update(chunk);
                 if (headLen < 64) {
                     const take = chunk.subarray(0, Math.min(chunk.byteLength, 64 - headLen));
-                    headChunks.push(take);
+                    headChunks.push(Buffer.from(take));
                     headLen += take.byteLength;
                 }
                 const ext = extname(displayName).toLowerCase();

@@ -1,6 +1,7 @@
-import { type ChangeEvent, type ComponentType, useCallback, useEffect, useState } from 'react';
+import { type ChangeEvent, type ComponentType, useCallback, useEffect, useRef, useState } from 'react';
 import { boardBasePath } from '../shared/api';
 import { WikiGraphPanel } from './graph';
+import { inferUploadKind, uploadWikiFile, type WikiUploadKind } from './upload';
 
 /**
  * Native Spur Board Wiki Reader module (`kk-wiki`, feature I2 / task 0477).
@@ -51,13 +52,16 @@ interface InputAttempt {
 
 interface InputRecord {
     inputId: string;
-    originType: 'url' | 'text';
+    originType: 'url' | 'text' | 'file';
     originSummary: string;
     status: string;
+    captureIds?: string[];
     attempts: InputAttempt[];
     affectedPages: { path: string; sha256: string }[];
     staleReviewFlagged: boolean;
 }
+
+type CapabilitiesMap = Record<WikiUploadKind, { available: boolean; reason?: string }>;
 
 interface ProposalView {
     proposalId: string;
@@ -103,11 +107,28 @@ export function WikiBoardPage() {
     // One in-flight write at a time: the disabled controls are the UI half of no-duplicate-submission.
     const [busy, setBusy] = useState<boolean>(false);
     const [actionStatus, setActionStatus] = useState<string | null>(null);
+    const [capabilities, setCapabilities] = useState<CapabilitiesMap | null>(null);
+    const [selectedFile, setSelectedFile] = useState<File | null>(null);
+    const [uploadProgress, setUploadProgress] = useState<{ loaded: number; total: number } | null>(null);
+    const uploadAbortRef = useRef<AbortController | null>(null);
 
     const vaultApi = useCallback(
         (suffix: string) => `${moduleApiRoot()}/api/wiki/vaults/${encodeURIComponent(vaultId)}${suffix}`,
         [vaultId],
     );
+
+    const loadCapabilities = useCallback(async () => {
+        if (!vaultId) return;
+        try {
+            const res = await fetch(vaultApi('/inbox/capabilities'), { headers: { accept: 'application/json' } });
+            if (res.ok) {
+                const data = (await res.json()) as { kinds?: CapabilitiesMap };
+                setCapabilities(data.kinds ?? null);
+            }
+        } catch {
+            // Leave capabilities null if probe fails.
+        }
+    }, [vaultId, vaultApi]);
 
     const loadInputs = useCallback(async () => {
         if (!vaultId) return;
@@ -122,7 +143,39 @@ export function WikiBoardPage() {
 
     useEffect(() => {
         void loadInputs();
-    }, [loadInputs]);
+        void loadCapabilities();
+    }, [loadInputs, loadCapabilities]);
+
+    const submitFileUpload = async () => {
+        if (!vaultId || !selectedFile) return;
+        const controller = new AbortController();
+        uploadAbortRef.current = controller;
+        setBusy(true);
+        setError(null);
+        setActionStatus(`Uploading ${selectedFile.name}…`);
+        setUploadProgress({ loaded: 0, total: selectedFile.size });
+        try {
+            const receipt = await uploadWikiFile(vaultId, selectedFile, {
+                signal: controller.signal,
+                onProgress: (loaded, total) => setUploadProgress({ loaded, total }),
+            });
+            setInboxReceipt({ inputId: receipt.inputId, attemptId: receipt.attemptId, status: receipt.status });
+            setActionStatus(`Uploaded ${selectedFile.name}`);
+            setSelectedFile(null);
+            await loadInputs();
+        } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+            setActionStatus(null);
+        } finally {
+            uploadAbortRef.current = null;
+            setUploadProgress(null);
+            setBusy(false);
+        }
+    };
+
+    const cancelFileUpload = () => {
+        uploadAbortRef.current?.abort();
+    };
 
     const postAction = useCallback(
         async (suffix: string, body: unknown): Promise<Record<string, unknown> | null> => {
@@ -339,6 +392,55 @@ export function WikiBoardPage() {
                 >
                     Capture
                 </button>
+                <div className="kk-board-wiki-file-upload">
+                    <label htmlFor="kk-wiki-file-input">File</label>
+                    <input
+                        id="kk-wiki-file-input"
+                        type="file"
+                        accept=".txt,.md,.pdf,.png,.jpg,.jpeg,.wav,.mp3"
+                        disabled={busy || !vaultId}
+                        onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
+                    />
+                    <button
+                        type="button"
+                        disabled={
+                            busy ||
+                            !vaultId ||
+                            selectedFile === null ||
+                            (() => {
+                                const k = inferUploadKind(selectedFile.name);
+                                return k !== undefined && capabilities?.[k]?.available === false;
+                            })()
+                        }
+                        onClick={() => void submitFileUpload()}
+                    >
+                        Upload File
+                    </button>
+                    {uploadProgress !== null && (
+                        <>
+                            <progress
+                                aria-label="File upload progress"
+                                value={uploadProgress.loaded}
+                                max={uploadProgress.total || 1}
+                            />
+                            <button type="button" onClick={cancelFileUpload}>
+                                Cancel
+                            </button>
+                        </>
+                    )}
+                    {capabilities !== null && (
+                        <p aria-live="polite">
+                            Capabilities:{' '}
+                            {(['text', 'pdf', 'image', 'audio'] as const)
+                                .map((k) =>
+                                    capabilities[k].available
+                                        ? `${k}: ready`
+                                        : `${k}: unavailable (${capabilities[k].reason ?? 'missing'})`,
+                                )
+                                .join(' · ')}
+                        </p>
+                    )}
+                </div>
                 {inboxReceipt !== null && (
                     <p role="status">
                         Accepted: <code>{inboxReceipt.inputId}</code> (attempt <code>{inboxReceipt.attemptId}</code> ·{' '}
@@ -383,6 +485,14 @@ export function WikiBoardPage() {
                                             Review proposal
                                         </button>
                                     )}
+                                    {input.originType === 'file' && input.captureIds && input.captureIds.length > 0 && (
+                                        <a
+                                            href={`${vaultApi(`/inputs/${encodeURIComponent(input.inputId)}/captures/${encodeURIComponent(input.captureIds[input.captureIds.length - 1] ?? '')}/original`)}`}
+                                            download
+                                        >
+                                            Download original
+                                        </a>
+                                    )}
                                     {input.affectedPages.map((page) => (
                                         <button key={page.path} type="button" onClick={() => void openPage(page.path)}>
                                             Open {page.path}
@@ -395,7 +505,9 @@ export function WikiBoardPage() {
                 )}
                 {proposal !== null && (
                     <section aria-label="Proposal review">
-                        <h3>Proposal {proposal.proposalId}</h3>
+                        <h3>
+                            Proposal {proposal.proposalId} <span>unverified</span>
+                        </h3>
                         {proposal.errors.map((e) => (
                             <p key={e} role="alert">
                                 {e}

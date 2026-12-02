@@ -2,9 +2,12 @@ import { randomUUID } from 'node:crypto';
 import {
     appendWikiEvent,
     applyWikiProposal,
+    captureWikiFile,
     captureWikiInput,
     readWikiEvents,
     reduceWikiInputs,
+    WIKI_FILE_MAX_BYTES,
+    type WikiMediaKind,
 } from '@gobing-ai/kk-wiki';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import type { WikiBoardVaultConfig } from './wiki';
@@ -82,6 +85,72 @@ function isSameOriginAllowed(req: Request, allowedOrigins?: readonly string[]): 
     return allowedOrigins?.includes(origin) === true;
 }
 
+function isExactOriginAllowed(req: Request, allowedOrigins?: readonly string[]): boolean {
+    const origin = req.headers.get('origin');
+    if (origin === null) return false;
+    const reqOrigin = new URL(req.url).origin;
+    if (origin === reqOrigin) return true;
+    return allowedOrigins?.includes(origin) === true;
+}
+
+const VALID_UPLOAD_KINDS = new Set<WikiMediaKind>(['text', 'pdf', 'image', 'audio']);
+
+function parseUploadHeaders(
+    req: Request,
+):
+    | { ok: true; displayName: string; kind: WikiMediaKind; byteLength: number; sha256: string }
+    | { ok: false; message: string } {
+    const rawName = req.headers.get('x-kk-file-name');
+    const rawKind = req.headers.get('x-kk-file-kind');
+    const rawSize = req.headers.get('x-kk-file-size');
+    const rawSha = req.headers.get('x-kk-file-sha256');
+    if (!rawName || !rawKind || !rawSize || !rawSha) {
+        return { ok: false, message: 'Missing required X-KK-File-* headers' };
+    }
+    if (!/^[\x20-\x7e]+$/.test(rawName)) {
+        return { ok: false, message: 'X-KK-File-Name must be ASCII-only percent-encoded' };
+    }
+    let displayName: string;
+    try {
+        displayName = decodeURIComponent(rawName).trim();
+    } catch {
+        return { ok: false, message: 'Malformed X-KK-File-Name percent-encoding' };
+    }
+    if (
+        displayName === '' ||
+        Buffer.byteLength(displayName, 'utf8') > 255 ||
+        displayName.includes('/') ||
+        displayName.includes('\\') ||
+        displayName.includes('\0')
+    ) {
+        return { ok: false, message: 'Invalid X-KK-File-Name' };
+    }
+    for (let i = 0; i < displayName.length; i += 1) {
+        const c = displayName.charCodeAt(i);
+        if (c < 0x20 || c === 0x7f) return { ok: false, message: 'Control characters forbidden in X-KK-File-Name' };
+    }
+    if (!VALID_UPLOAD_KINDS.has(rawKind as WikiMediaKind)) {
+        return { ok: false, message: `Invalid X-KK-File-Kind '${rawKind}'` };
+    }
+    if (!/^\d+$/.test(rawSize)) {
+        return { ok: false, message: 'X-KK-File-Size must be a positive integer' };
+    }
+    const byteLength = Number(rawSize);
+    if (!Number.isSafeInteger(byteLength) || byteLength < 1 || byteLength > WIKI_FILE_MAX_BYTES) {
+        return { ok: false, message: `X-KK-File-Size must be 1..${WIKI_FILE_MAX_BYTES}` };
+    }
+    if (!/^[0-9a-f]{64}$/i.test(rawSha)) {
+        return { ok: false, message: 'X-KK-File-Sha256 must be 64 hex characters' };
+    }
+    return {
+        ok: true,
+        displayName,
+        kind: rawKind as WikiMediaKind,
+        byteLength,
+        sha256: rawSha.toLowerCase(),
+    };
+}
+
 /** Create the action-plane HTTP handler for `/api/wiki/vaults/:vaultId/inbox|inputs|proposals/...`. */
 export function createWikiBoardActions(options: {
     vaults: readonly WikiBoardVaultConfig[];
@@ -93,6 +162,7 @@ export function createWikiBoardActions(options: {
 }): { handleRequest(req: Request): Promise<Response | null> } {
     const fs = options.fileSystem ?? createNodeFileSystem();
     const vaultMap = new Map(options.vaults.map((v) => [v.id, v]));
+    const inFlightUploads = new Set<string>();
 
     return {
         async handleRequest(req: Request): Promise<Response | null> {
@@ -100,6 +170,114 @@ export function createWikiBoardActions(options: {
             const path = url.pathname;
             if (!path.startsWith('/api/wiki/vaults/')) return null;
             if (req.method !== 'POST') return null;
+
+            const fileUploadMatch = /^\/api\/wiki\/vaults\/([^/]+)\/inbox\/files$/.exec(path);
+            if (fileUploadMatch !== null) {
+                if (options.allowActions === false) {
+                    return jsonRes({ code: 'wiki.action.disabled', message: 'Wiki inbox actions are disabled' }, 403);
+                }
+                if (!isExactOriginAllowed(req, options.allowedOrigins)) {
+                    return jsonRes({ code: 'wiki.origin.forbidden', message: 'Exact Origin required for upload' }, 403);
+                }
+                if (req.headers.get('x-kk-action') !== '1') {
+                    return jsonRes({ code: 'wiki.action.header', message: 'X-KK-Action: 1 header required' }, 403);
+                }
+                const vault = vaultMap.get(decodeURIComponent(fileUploadMatch[1] ?? ''));
+                if (vault === undefined) return jsonRes({ code: 'wiki.vault.unknown', message: 'Unknown vault' }, 404);
+                const parsedHeaders = parseUploadHeaders(req);
+                if (!parsedHeaders.ok) {
+                    return jsonRes({ code: 'wiki.upload.invalid', message: parsedHeaders.message }, 400);
+                }
+                if (inFlightUploads.has(vault.id)) {
+                    return jsonRes({ code: 'wiki.upload.busy', message: 'Upload already in progress for vault' }, 409);
+                }
+                if (req.body === null) {
+                    return jsonRes({ code: 'wiki.upload.invalid', message: 'Empty upload body' }, 400);
+                }
+
+                inFlightUploads.add(vault.id);
+                try {
+                    const deadline = AbortSignal.timeout(120_000);
+                    const reader = req.body.getReader();
+                    async function* streamBytes(): AsyncIterable<Uint8Array> {
+                        try {
+                            while (true) {
+                                if (req.signal.aborted || deadline.aborted) {
+                                    throw new DOMException('Upload aborted or timed out', 'AbortError');
+                                }
+                                const { done, value } = await reader.read();
+                                if (done) break;
+                                if (value && value.byteLength > 0) yield value;
+                            }
+                        } finally {
+                            reader.releaseLock();
+                        }
+                    }
+
+                    const cap = await captureWikiFile({
+                        vaultRoot: vault.root,
+                        bytes: streamBytes(),
+                        displayName: parsedHeaders.displayName,
+                        declared: {
+                            kind: parsedHeaders.kind,
+                            byteLength: parsedHeaders.byteLength,
+                            sha256: parsedHeaders.sha256,
+                        },
+                        fileSystem: fs,
+                    });
+
+                    if (options.onLaunchDigest !== undefined) {
+                        void Promise.resolve()
+                            .then(() => options.onLaunchDigest?.(cap.inputId, vault.id))
+                            .catch(async (err) => {
+                                const msg = err instanceof Error ? err.message : String(err);
+                                await appendWikiEvent({
+                                    vaultRoot: vault.root,
+                                    owner: 'kk:board-launch',
+                                    fileSystem: fs,
+                                    event: {
+                                        inputId: cap.inputId,
+                                        attemptId: cap.attemptId,
+                                        kind: 'failed',
+                                        data: { error: `launch.failed: ${msg}` },
+                                    },
+                                });
+                            });
+                    }
+
+                    return jsonRes(
+                        {
+                            inputId: cap.inputId,
+                            captureId: cap.captureId,
+                            attemptId: cap.attemptId,
+                            status: cap.status,
+                            duplicateOrigin: cap.duplicateOrigin,
+                        },
+                        202,
+                    );
+                } catch (err) {
+                    const msg = err instanceof Error ? err.message : String(err);
+                    if (err instanceof DOMException && err.name === 'AbortError') {
+                        return jsonRes({ code: 'wiki.upload.aborted', message: msg }, 408);
+                    }
+                    if (msg.includes('wiki.capture.oversize')) {
+                        return jsonRes({ code: 'wiki.upload.too_large', message: msg }, 413);
+                    }
+                    if (msg.includes('wiki.capture.size_mismatch') || msg.includes('wiki.capture.hash_mismatch')) {
+                        return jsonRes({ code: 'wiki.upload.mismatch', message: msg }, 422);
+                    }
+                    if (
+                        msg.includes('wiki.capture.unsupported') ||
+                        msg.includes('wiki.capture.invalid_utf8') ||
+                        msg.includes('wiki.capture.kind_mismatch')
+                    ) {
+                        return jsonRes({ code: 'wiki.upload.unsupported', message: msg }, 415);
+                    }
+                    return jsonRes({ code: 'wiki.upload.invalid', message: msg }, 400);
+                } finally {
+                    inFlightUploads.delete(vault.id);
+                }
+            }
 
             if (options.allowActions === false) {
                 return jsonRes({ code: 'wiki.action.disabled', message: 'Wiki inbox actions are disabled' }, 403);

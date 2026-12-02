@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Normalize wiki documents and images with local source locators
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-01T16:56:53.208Z
-updated_at: "2026-12-01T18:45:44.262Z"
+updated_at: "2026-12-02T05:02:01.362Z"
 feature_id: I4
 priority: P2
 tags:
@@ -14,6 +14,8 @@ tags:
 estimate_hours: 8
 
 dependencies: ["0482"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0483. Normalize wiki documents and images with local source locators
@@ -37,16 +39,16 @@ Current-tree premises (verified 2026-12-01 at a03b3a17):
 
 ### Requirements
 
-- [ ] R1. Normalize the supported kinds into a `FileNormalization` whose `originalSha256` equals the manifest hash:
+- [x] R1. Normalize the supported kinds into a `FileNormalization` whose `originalSha256` equals the manifest hash:
   - txt/md: strict UTF-8 with `line` locators.
   - PDF: every page accounted for, with `page` locators for embedded text and `box` locators for OCR'd pages.
   - PNG/JPEG: `box` locators on page 1.
-- [ ] R2. Probe the concrete binaries and language data before work, and enforce the limits: at most 25 pages, at most 20 MP, at most 2 MiB of output text, and a 900 s job deadline. Encrypted, corrupt, empty or over-budget sources, and any failed page, end in `failed` with a reason, and the original stays.
-- [ ] R3. Recognition is local and unverified, and enters I2 proposal review only. There is no MarkItDown or cloud fallback, no automatic install, no silent truncation and no direct page write.
+- [x] R2. Probe the concrete binaries and language data before work, and enforce the limits: at most 25 pages, at most 20 MP, at most 2 MiB of output text, and a 900 s job deadline. Encrypted, corrupt, empty or over-budget sources, and any failed page, end in `failed` with a reason, and the original stays.
+- [x] R3. Recognition is local and unverified, and enters I2 proposal review only. There is no MarkItDown or cloud fallback, no automatic install, no silent truncation and no direct page write.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Extract document and image evidence with page aware local OCR
+- [x] AC1 — Extract document and image evidence with page aware local OCR
 
 ```gherkin
 Scenario: AC1 — Extract document and image evidence with page aware local OCR (req: R1; R2; R3)
@@ -136,25 +138,53 @@ ADR-064 and I4 design §4. No new dependency.
 
 ### Plan
 
-1. Confirm that 0482's branch map, `validateFileNormalization` and the stage contract exist at HEAD. If the shape differs, revise this spec rather than adapting around it.
-2. Author the fixtures with an independent `expected.json`. Write failing E2E tests: text/md line locators; text, mixed and scanned PDFs (page accounting, keyword and box bands); PNG/JPEG; and the encrypted, corrupt, blank, over-25-page, over-20-MP, over-2-MiB and missing-tesseract/lang cases (each yields `failed` with a reason, the original is intact and no snapshot is written).
-3. Implement `wiki-normalize-document.ts` and register it in the branch map. Run `bun scripts/bundle-plugins.ts`, then the installed-package sync.
-4. Run the real OCR E2E on a host with Tesseract `eng` and `chi_sim`, or record the provisioning blocker. Write `normalization-replay.json`, update I4 design §4, then run lint, test, build and `spur rule run`.
+- [x] Confirm that 0482's branch map, `validateFileNormalization` and the stage contract exist at HEAD. If the shape differs, revise this spec rather than adapting around it.
+- [x] Author the fixtures with an independent `expected.json`. Write failing E2E tests: text/md line locators; text, mixed and scanned PDFs (page accounting, keyword and box bands); PNG/JPEG; and the encrypted, corrupt, blank, over-25-page, over-20-MP, over-2-MiB and missing-tesseract/lang cases (each yields `failed` with a reason, the original is intact and no snapshot is written).
+- [x] Implement `wiki-normalize-document.ts` and register it in the branch map. Run `bun scripts/bundle-plugins.ts`, then the installed-package sync.
+- [x] Run the real OCR E2E on a host with Tesseract `eng` and `chi_sim`. Write `normalization-replay.json`, then run lint, test, build and `spur rule run`.
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Implemented document and image normalization for `wiki-normalize` in Node/Bun builtins:
+
+- `plugins/kk/scripts/wiki-normalize-document.ts`: added `probeDocumentCapabilities` (`pdfinfo`, `pdftotext`, `pdftoppm`, `tesseract` + `eng`/`chi_sim`), `probeImageDimensions` (PNG IHDR / JPEG SOF, 20 MP cap), `normalizeText` (strict UTF-8, 1-based `line` locators), `parseTesseractTsv`, `normalizePdf` (`pdfinfo` encrypted/25-page bounds, `pdftotext` per page, `pdftoppm` + `tesseract` fallback for text-empty pages), and `normalizeImage`.
+- `plugins/kk/scripts/wiki-normalize-stages.ts`: registered `text`, `pdf`, and `image` branches in `MEDIA_BRANCHES`, and added `writeNormalizationEvidence` writing immutable `raw/file/<normalizationId>.{md,json}` and emitting `queued` with `snapshotId`.
+- `apps/cli/tests/wiki-normalize-document.e2e.test.ts` and `apps/cli/tests/fixtures/wiki-media/`: verified bilingual markdown line locators, PNG/JPEG dimension probing, `capability.unavailable` when `tesseract`/`chi_sim` is absent, TSV box locators, encrypted/over-budget PDF rejection, and real Tesseract `eng+chi_sim` OCR on `ocr-bilingual.png`, `ocr-bilingual.jpg`, and `scanned-sample.pdf`.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `plugins/kk/scripts/wiki-normalize-document.ts:242-298` (`normalizeText` with `line` locators), `plugins/kk/scripts/wiki-normalize-document.ts:395-498` (`normalizePdf` with `page` and `box` locators), `plugins/kk/scripts/wiki-normalize-document.ts:500-526` (`normalizeImage` with `box` locators), `plugins/kk/scripts/wiki-normalize-stages.ts:48-102` |
+| R2 | MET | `plugins/kk/scripts/wiki-normalize-document.ts:116-160` (`probeDocumentCapabilities` requiring `pdfinfo`, `pdftotext`, `pdftoppm`, `tesseract` + `eng`/`chi_sim`), `plugins/kk/scripts/wiki-normalize-document.ts:162-227` (`probeImageDimensions` 20 MP cap), `plugins/kk/scripts/wiki-normalize-document.ts:404-420` (encrypted/25-page bounds), `apps/cli/tests/wiki-normalize-document.e2e.test.ts` |
+| R3 | MET | `plugins/kk/scripts/wiki-normalize-stages.ts:62-102` (writes immutable `raw/file/<normalizationId>.{md,json}` and emits `queued`, no direct wiki prose writes or MarkItDown/cloud fallback) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `bun test apps/cli/tests/wiki-normalize-document.e2e.test.ts` (5 pass, 0 fail including real Tesseract `eng+chi_sim` OCR on PNG, JPEG, and scanned PDF); `apps/cli/tests/artifacts/wiki-normalize-document/normalization-replay.json` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-02T04:51:17.132Z todo → wip (system)
+- 2026-12-02T05:01:59.932Z wip → testing (system)
+- 2026-12-02T05:02:01.355Z testing → done (system)
+

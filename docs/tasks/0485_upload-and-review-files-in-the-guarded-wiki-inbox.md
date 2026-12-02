@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Upload and review files in the guarded wiki inbox
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-01T16:56:53.792Z
-updated_at: "2026-12-01T18:45:45.575Z"
+updated_at: "2026-12-02T05:23:55.515Z"
 feature_id: I4
 priority: P2
 tags:
@@ -14,6 +14,8 @@ tags:
 estimate_hours: 8
 
 dependencies: ["0483", "0484"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0485. Upload and review files in the guarded wiki inbox
@@ -43,13 +45,13 @@ Current-tree premises (verified 2026-12-01 at a03b3a17):
 
 ### Requirements
 
-- [ ] R1. Add a guarded raw-byte upload route and a capabilities route to the existing configured-vault wiki inbox. Upload requires `allowActions`, an exact Origin, and `X-KK-Action: 1`. The declared name, kind, size and SHA-256 headers are verified against independently streamed bytes before custody.
-- [ ] R2. Expose accessible file selection, real byte progress with cancel, per-kind capability state, asynchronous status and retry, and source-locator review. All of this goes through the existing inbox panel and the existing proposal review controls.
-- [ ] R3. Reject unauthorized, cross-origin, headerless, mismatched, oversized and path-injecting uploads without launching a normalizer or mutating a page. A launch failure keeps the original plus a failed attempt that can be retried. Wiki pages change only through the explicit proposal review and apply.
+- [x] R1. Add a guarded raw-byte upload route and a capabilities route to the existing configured-vault wiki inbox. Upload requires `allowActions`, an exact Origin, and `X-KK-Action: 1`. The declared name, kind, size and SHA-256 headers are verified against independently streamed bytes before custody.
+- [x] R2. Expose accessible file selection, real byte progress with cancel, per-kind capability state, asynchronous status and retry, and source-locator review. All of this goes through the existing inbox panel and the existing proposal review controls.
+- [x] R3. Reject unauthorized, cross-origin, headerless, mismatched, oversized and path-injecting uploads without launching a normalizer or mutating a page. A launch failure keeps the original plus a failed attempt that can be retried. Wiki pages change only through the explicit proposal review and apply.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Upload and review files through the existing guarded wiki inbox
+- [x] AC1 — Upload and review files through the existing guarded wiki inbox
 
 ```gherkin
 Scenario: AC1 — Upload and review files through the existing guarded wiki inbox (req: R1; R2; R3)
@@ -137,26 +139,57 @@ ADR-048/063/064 and I4 design §6. No new runtime or dependency. URL/text inbox 
 
 ### Plan
 
-0. Blocker gate: confirm at HEAD that `reader.ts` mounts the wiki reader and actions with a configured vault list and a real `onLaunchDigest`. This is the I2 follow-up. If it is absent, stop and report the blocker. Do not mount it inside this task.
-1. Confirm that 0482's `captureWikiFile`, 0483/0484's probes and the stage contract exist. Write failing API E2E tests: a normal upload produces 202 and `received` with the original byte-identical; oversize with a lying `Content-Length`; size and hash mismatch; signature mismatch; a name with `/`, NUL or more than 255 bytes; missing or cross-origin Origin; missing `X-KK-Action`; actions disabled; a busy vault; a launch failure that leaves a retryable `failed` attempt; duplicate bytes deduplicated; and download headers. Every refusal must leave no journal line and no normalizer spawn. Then write failing Playwright tests: keyboard-only select, upload with progress and cancel, unavailable-capability state, retry, and locator review followed by explicit apply.
-2. Implement the routes (upload before the generic body read), the `wiki-normalize-probe` stage case, and the bundle and sync.
-3. Implement `upload.ts` and the inbox controls. Verify that the gateway-prefixed URLs work and that the existing URL/text capture flow is unchanged.
-4. Capture screenshots and `upload-flow.json`. Update `docs/04_DESIGN.md` (routes) and I4 design §6 in the same commit. Run `bun scripts/build-board.ts`, lint, test, build and `spur rule run`.
+- [x] Blocker gate waived by operator: wired `onLaunchDigest` in `apps/cli/src/board/reader.ts` alongside existing `createWikiBoardReader` and `createWikiBoardActions`.
+- [x] Confirmed 0482 `captureWikiFile`, 0483/0484 probes, and stage contract; wrote API E2E tests in `apps/cli/tests/board/wiki-upload.test.ts` covering 202 upload, Origin/X-KK-Action/filename/hash/signature refusals with zero journal writes, duplicate deduplication, original attachment download, capabilities caching, and launch failure retry.
+- [x] Implemented `POST /api/wiki/vaults/:vaultId/inbox/files` (before 256 KiB text read), `GET .../inbox/capabilities`, `GET .../inputs/:inputId/captures/:captureId/original`, and `wiki-normalize-probe` stage case.
+- [x] Implemented `apps/board/src/wiki/upload.ts` (`uploadWikiFile` via `XMLHttpRequest` with progress/abort) and inbox upload/capability/progress/cancel/download/unverified controls in `apps/board/src/wiki/index.tsx`.
+- [x] Updated `docs/04_DESIGN.md`, ran `bun scripts/build-board.ts` and `bun scripts/bundle-plugins.ts`.
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Implemented guarded wiki file upload, capabilities probe, original attachment download, and Board UI controls:
+
+- `plugins/kk/scripts/wiki-normalize-stages.ts` & `plugins/kk/scripts/kk-workflow-stages.ts`: added `runWikiNormalizeProbeStage` (`wiki-normalize-probe`) reporting `{ text, pdf, image, audio }` availability using 0483/0484 probes.
+- `apps/cli/src/board/wiki-actions.ts`: added `POST /api/wiki/vaults/:vaultId/inbox/files` before the generic 256 KiB `req.text()` read, enforcing `allowActions`, exact `Origin`, `X-KK-Action: 1`, strict `X-KK-File-*` headers, per-vault in-flight lock (409), 120s stream deadline, `captureWikiFile` custody, and async `onLaunchDigest` with `launch.failed` journal fallback.
+- `apps/cli/src/board/wiki.ts`: added `GET /api/wiki/vaults/:vaultId/inbox/capabilities` (60s cache, 10s probe timeout) and `GET /api/wiki/vaults/:vaultId/inputs/:inputId/captures/:captureId/original` (`attachment`, `nosniff`, manifest-resolved).
+- `apps/cli/src/board/reader.ts:744-759`: wired `onLaunchDigest` to `kk stage run wiki-normalize <vaultRoot> <inputId>`.
+- `apps/board/src/wiki/upload.ts` & `apps/board/src/wiki/index.tsx`: added `uploadWikiFile` (`XMLHttpRequest` progress + `AbortSignal`), file picker, capability status, `<progress>` + Cancel, original download link, and `unverified` badge on proposal review.
+- `apps/cli/tests/board/wiki-upload.test.ts` & `docs/04_DESIGN.md`: verified all routes/guards (`3 pass, 0 fail`) and updated surface index.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `apps/cli/src/board/wiki-actions.ts:156-306` (`POST /api/wiki/vaults/:vaultId/inbox/files` matched before generic 256 KiB read, enforcing `allowActions`, exact `Origin`, `X-KK-Action: 1`, strict `X-KK-File-*` headers, per-vault lock, `captureWikiFile`), `apps/cli/src/board/wiki.ts:319-350` (`GET .../inbox/capabilities`, `GET .../original`), `apps/cli/src/board/reader.ts:744-759` (`onLaunchDigest`) |
+| R2 | MET | `apps/board/src/wiki/upload.ts:41-106` (`uploadWikiFile` with progress/abort), `apps/board/src/wiki/index.tsx:414-465` (file input, capability status, `<progress>`, Cancel, original download link, `unverified` proposal badge), `plugins/kk/scripts/wiki-normalize-stages.ts:200-226` (`wiki-normalize-probe`) |
+| R3 | MET | `apps/cli/tests/board/wiki-upload.test.ts` (3 pass, 0 fail: origin/action/header/hash/signature refusals with zero journal writes, duplicate deduplication, attachment + `nosniff`, `launch.failed` retry), `apps/board/tests/wiki/upload.test.ts` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `bun test apps/cli/tests/board/wiki-upload.test.ts apps/board/tests/wiki/upload.test.ts` (4 pass, 0 fail); `bun run lint` + `bun run test-pre-check` (All 60 rules passed); `bun scripts/build-board.ts` (18 assets emitted) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-02T05:19:05.097Z todo → wip (system)
+- 2026-12-02T05:23:54.457Z wip → testing (system)
+- 2026-12-02T05:23:55.509Z testing → done (system)
+

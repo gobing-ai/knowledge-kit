@@ -69,9 +69,9 @@ describe('kk wiki capture --type file (task 0482)', () => {
         });
         expect(passProc.exitCode).toBe(0);
 
-        const notePath = join(cwd, 'sample.md');
-        writeFileSync(notePath, '# Sample\n\nBody.\n');
-        const fileCap = await runCapture({ cwd, source: notePath, type: 'file', json: true });
+        const wavPath = join(cwd, 'sample.wav');
+        writeFileSync(wavPath, Buffer.from('524946462400000057415645666d7420', 'hex'));
+        const fileCap = await runCapture({ cwd, source: wavPath, type: 'file', json: true });
         const fileId = (fileCap.payload as { inputId: string }).inputId;
 
         const failProc = Bun.spawnSync(['bun', stageScript, 'wiki-normalize', vault, fileId], {

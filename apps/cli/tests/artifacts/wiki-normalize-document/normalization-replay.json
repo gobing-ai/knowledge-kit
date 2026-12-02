@@ -1,0 +1,31 @@
+{
+  "fixture": "bilingual.md",
+  "originalSha256": "99930bc271bb22ed2fbaa44f7e7aba3f582598376c68c2712a130255fa2fd211",
+  "normalizationId": "nrm_12af5d0102794e92",
+  "segments": [
+    {
+      "text": "# Knowledge Kit Bilingual Fixture",
+      "locator": {
+        "type": "line",
+        "startLine": 1,
+        "endLine": 1
+      }
+    },
+    {
+      "text": "First English paragraph with deterministic line locators.",
+      "locator": {
+        "type": "line",
+        "startLine": 3,
+        "endLine": 3
+      }
+    },
+    {
+      "text": "第二段中文测试内容，用于验证双语文本规范化与行号定位。",
+      "locator": {
+        "type": "line",
+        "startLine": 5,
+        "endLine": 5
+      }
+    }
+  ]
+}

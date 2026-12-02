@@ -19,8 +19,15 @@ nodes:
       kind: shell
       options:
         command: kk wiki input "${vars.input_id}" --json
-  - id: validate_proposal
+  - id: normalize_input
     dependsOn: [inspect_input]
+    description: Normalize file captures into immutable raw/file evidence (no-op for url/text).
+    action:
+      kind: shell
+      options:
+        command: kk stage run wiki-normalize "${vars.vault}" "${vars.input_id}"
+  - id: validate_proposal
+    dependsOn: [normalize_input]
     description: Validate paths, provenance, and preimage hashes for the authored proposal.
     action:
       kind: shell
