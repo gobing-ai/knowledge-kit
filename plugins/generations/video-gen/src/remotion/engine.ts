@@ -1,10 +1,6 @@
 import { bundle } from '@remotion/bundler';
 import { renderMedia, selectComposition } from '@remotion/renderer';
-import { describeRenderFailure, type RenderVideo } from '../render';
-
-function requireCachedBrowser(): never {
-    throw new Error('video-gen: Chromium cache is missing');
-}
+import { describeRenderFailure, type RenderVideo, refuseBrowserDownload } from '../render';
 
 /**
  * The only module that touches Remotion's native side. The plugin entry loads it lazily so the fast
@@ -31,7 +27,7 @@ async function renderWith(
         serveUrl,
         id: compositionId,
         inputProps,
-        onBrowserDownload: requireCachedBrowser,
+        onBrowserDownload: refuseBrowserDownload,
     });
     await renderMedia({
         composition,
@@ -40,7 +36,7 @@ async function renderWith(
         audioCodec: 'aac',
         outputLocation: outputPath,
         inputProps,
-        onBrowserDownload: requireCachedBrowser,
+        onBrowserDownload: refuseBrowserDownload,
         chromiumOptions: { gl: 'swangle' },
         concurrency: 2,
     });
