@@ -4,7 +4,7 @@ name: Integrate snapshot extraction and ref targeting into kk bot plan and repla
 status: done
 template: feature-impl
 created_at: 2026-11-30T08:44:58.954Z
-updated_at: "2026-11-30T23:51:24.688Z"
+updated_at: "2026-12-02T08:52:41.883Z"
 feature_id: A25
 priority: P2
 tags:
@@ -94,7 +94,7 @@ Re-verification coverage evidence (2026-11-30): `packages/publish-harness/tests/
 
 ### Review
 
-Functional + SECUA review over the 0468 change set (plan/replay schema widening, docs, tests). Requirements R4.1–R4.3 are MET; acceptance criterion AC1 is MET. Full traceability tables: `.spur/run/88b1546c-d60b-43d5-9986-272a6a945426-review-cert.md`.
+Functional + SECUA review over the 0468 change set (plan/replay schema widening, docs, tests). Requirements R4.1–R4.3 are MET; acceptance criterion AC1 is MET. Full traceability tables: `.spur/memory/evidence/0468-verdict.json` (the run-scoped cert was in the disposable `.spur/run` plane, ADR-131).
 
 | # | Severity | Finding | Disposition |
 | --- | --- | --- | --- |

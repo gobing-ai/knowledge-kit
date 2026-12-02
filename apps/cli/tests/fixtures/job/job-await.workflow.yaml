@@ -1,0 +1,88 @@
+---
+# 0464 R8 fixture: one `kind: job.await` with `wait: daemon`, so the heavy E2E can prove the real
+# daemon/`--wait` settlement path against a real Spur run and real `kk job` subprocesses.
+#
+# The job is submitted by `kk` itself (never by the test): submit/status/cancel are the public
+# contract, the supervisor is the production one, and the render is the production `runColabJob`
+# seam driven through the fixture plugin. Only the remote Colab boundary is fake.
+#
+# `state-machine` (not `dag`) on purpose: a bound `outputs` entry is exported to the following
+# actions of the SAME state (`$job_output`), which is how the shipped workflows consume it.
+# Named after the standalone call site: the Board's Generation view lists active jobs by workflow
+# name, so this fixture must carry a name that view actually shows.
+name: kk-video-generate
+kind: state-machine
+version: "1"
+description: One external video job, settled by Spur's daemon wait (0464 R8).
+initialState: render
+terminalStates:
+  - done
+  - failed
+failureStates:
+  - failed
+vars:
+  works_dir: ""
+  request_path: ""
+  output_path: ""
+  bound_path: ""
+states:
+  - id: render
+    resumeRerun: true
+    description: Submit the render as a durable external job, pause for the daemon, then bind it.
+    onEnter:
+      - kind: job.await
+        options:
+          id: render-video
+          provider: colab
+          wait: daemon
+          deadlineMs: 7200000
+          commandTimeoutMs: 120000
+          intervalMs: 1000
+          resource: colab-gpu
+          submit:
+            - kk
+            - job
+            - submit
+            - video-gen
+            - --in
+            - "${vars.request_path}"
+            - --out
+            - "${vars.output_path}"
+            - --works-dir
+            - "${vars.works_dir}"
+          status:
+            - kk
+            - job
+            - status
+            - video-gen
+            - "{jobId}"
+            - --works-dir
+            - "${vars.works_dir}"
+          cancel:
+            - kk
+            - job
+            - cancel
+            - video-gen
+            - "{jobId}"
+            - --works-dir
+            - "${vars.works_dir}"
+          outputs:
+            job_output: content_path
+      # `outputs` lands as an environment variable for the rest of this state (never a ${vars.x}
+      # template), so the bound path is written where the test can read it.
+      - kind: shell
+        options:
+          command: >-
+            printf '%s' "$job_output" > "${vars.bound_path}"
+  - id: done
+    description: Terminal — the render settled and its output was bound.
+  - id: failed
+    description: Terminal — the condition refused or the job did not settle.
+transitions:
+  - from: render
+    to: done
+    guard:
+      kind: always
+  - from: render
+    to: failed
+    terminalReason: failed-check

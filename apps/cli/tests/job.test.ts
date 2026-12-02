@@ -498,3 +498,15 @@ async function tokenOf(works: string, jobId: string): Promise<string | undefined
         await store.close();
     }
 }
+
+describe('0464 R6 — the CLI stop argv cannot drift from the plugin', () => {
+    it('matches the plugin’s buildStopArgv token for token', async () => {
+        // `apps/cli` may not import plugin source (distribution boundary), so the teardown argv is
+        // duplicated by design; this is the parity guard that makes the duplication safe.
+        const { buildStopArgv } = await import('../../../plugins/generations/video-gen/src/colab-runner');
+        const { colabStopArgv } = await import('../src/job');
+        expect(colabStopArgv('kk-video-20260101-wan21-i2v-fixture')).toEqual(
+            buildStopArgv('kk-video-20260101-wan21-i2v-fixture'),
+        );
+    });
+});

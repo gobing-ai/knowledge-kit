@@ -4,7 +4,7 @@ name: Structured page snapshotter, RefMap, and OOPIF iframe traversal
 status: done
 template: feature-impl
 created_at: 2026-11-30T08:44:58.948Z
-updated_at: "2026-11-30T23:51:24.168Z"
+updated_at: "2026-12-02T08:52:41.027Z"
 feature_id: A25
 priority: P2
 tags:
@@ -96,7 +96,7 @@ Re-verification fixes (2026-11-30): `packages/publish-harness/src/bot-snapshot.t
 
 ### Review
 
-Functional + SECUA review over the 0467 change set (a new harness module, its subpath export, tests and the §1.12 note). Requirements R1.1, R2.1 and R3.1 are MET; acceptance criteria AC1–AC3 are MET. Full traceability tables: `.spur/run/0d4ef4d0-ea75-4d33-b50e-8383b0baca28-review-cert.md`.
+Functional + SECUA review over the 0467 change set (a new harness module, its subpath export, tests and the §1.12 note). Requirements R1.1, R2.1 and R3.1 are MET; acceptance criteria AC1–AC3 are MET. Full traceability tables: `.spur/memory/evidence/0467-verdict.json` (the run-scoped cert was in the disposable `.spur/run` plane, ADR-131).
 
 | # | Severity | Finding | Disposition |
 | --- | --- | --- | --- |

@@ -287,4 +287,22 @@ describe('standalone workflow contract (YAML)', () => {
         expect(yaml).toContain('provider');
         expect(yaml).not.toContain('provider: "wan21-i2v"');
     });
+
+    it('renders as a durable external job on the daemon wait (0464 R4)', () => {
+        const yaml = readFileSync(workflowPath, 'utf-8');
+        // The render state must be re-enterable, or an interrupted run skips the recorded job.
+        expect(yaml).toContain('    resumeRerun: true');
+        expect(yaml).toContain('kind: job.await');
+        expect(yaml).toContain('wait: daemon');
+        expect(yaml).toContain('resource: colab-gpu');
+        expect(yaml).toContain('id: render-video');
+        // The content path the job settles with is bound into the run.
+        expect(yaml).toContain('video_content_path: content_path');
+        // The bound path is asserted to be THIS run's content.json before video-verify runs.
+        expect(yaml).toContain('test "$video_content_path"');
+        // No `$schema` line: the shipped state-machine schema rejects `resumeRerun`, while the
+        // engine's own schema (and composition-lint) require it for job.await. Declaring the stale
+        // schema makes `spur workflow validate` and `spur workflow run` refuse this file.
+        expect(/^"\$schema"\s*:/m.test(yaml)).toBe(false);
+    });
 });

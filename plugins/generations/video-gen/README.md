@@ -128,17 +128,21 @@ Artifacts land in the brief's `outputDir` (default `<brief dir>/output`) as `hoo
 ### The standalone workflow (`kk-video-generate`)
 
 `plugins/kk/workflows/kk-video-generate.yaml` runs a brief end to end: `prepare` resolves it into
-`<run_dir>/<__runId>/request.json` (`kk stage run video-prepare`), `render` is one
-`kk executor run video-gen` call writing `content.json`, and `verify` (`kk stage run video-verify`)
+`<run_dir>/<__runId>/request.json` (`kk stage run video-prepare`), `render` submits that request as a
+durable Spur external job (`kind: job.await`, `wait: daemon`, `resource: colab-gpu`) whose
+`content_path` is bound back into the run and asserted to be this run's own `content.json`, and
+`verify` (`kk stage run video-verify`)
 proves the MP4 is this run's file — Content `videoPath` resolves to it, the media is newer than the
 request, and one bounded `ffprobe` reports H.264 1080×1920 ~30 fps + AAC with a duration within 0.25 s
 of the Content metadata — then writes `verification.json`. Any miss fails the run; the receipt only
 exists after every check passes.
 
 ```bash
-# vars: brief_file, run_dir, optional runtime_file (provider / allowEditorialFallback / colab)
+# vars: brief_file, run_dir, works_root (absolute), optional runtime_file (provider / colab)
+# The render is a daemon-wait external job: settle it with `spur self serve` or
+# `spur workflow continue <run-id> --wait`.
 spur workflow run plugins/kk/workflows/kk-video-generate.yaml \
-  --vars '{"brief_file":"/abs/brief.yaml","run_dir":"/abs/runs"}'
+  --vars '{"brief_file":"/abs/brief.yaml","run_dir":"/abs/runs","works_root":"/abs/works"}'
 
 # from a checkout, exercise the checkout's stages (the installed kk keeps its own copy):
 bun apps/cli/src/index.ts stage run video-prepare /abs/brief.yaml /abs/runs <run-id>

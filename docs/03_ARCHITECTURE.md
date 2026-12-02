@@ -852,3 +852,23 @@ recoverable through `status`, which reconciles — never resubmits.
 once, and appends one `settle` delta line. The rolling window pairs the two lines by ref and accounts
 them at the reservation's timestamp, so an aged-out reservation can never become a later credit and an
 orphan settle line can never create headroom. An unconfirmed stop keeps the reservation.
+
+**Call sites.** Both video renders reach the seam the same way now that 0464 R4 ships:
+
+| Workflow | Node | Wait | Why |
+| --- | --- | --- | --- |
+| `plugins/kk/workflows/kk-video-generate.yaml` (`render`) | `job.await`, id `render-video`, `resource: colab-gpu` | `daemon` | The operator-launched run releases its worker; an interrupted run re-enters the recorded job (`resumeRerun: true`) instead of skipping it or resubmitting. Settle with `spur self serve` or `spur workflow continue --wait`. |
+| `plugins/kk/workflows/kk-news-generate.yaml` (`video`) | `job.await`, id `render-daily-video`, `resource: colab-gpu` | `worker` | The 04:30 scheduler must not require a running Spur server; `onError: continue` keeps a failed teaser from costing the episode. |
+
+Both bind the job's `content_path` into a run var (`video_content_path` / `daily_video_content_path`)
+and the bound value is asserted to be that run's own `content.json` before `video-verify` runs. The
+absolute works root is a var (`works_root`) handed to all three job verbs unchanged, because the
+daemon polls from its own cwd; `kk news generate` pins it from the resolved config, and a standalone
+`spur workflow run` must pass it.
+
+`kk-video-generate.yaml` declares no `$schema` on purpose: `@gobing-ai/spur` 0.4.54's shipped
+`state-machine-workflow.schema.json` has no `resumeRerun` on a state while the engine's own schema and
+`composition-lint` require it for `job.await`. Declaring the stale schema makes `spur workflow
+validate` and `spur workflow run` refuse the file; without it both validate against the runtime schema
+the engine enforces. `plugins/kk/tests/video-stages.test.ts` pins that. Drop the workaround once
+upstream ships the field.

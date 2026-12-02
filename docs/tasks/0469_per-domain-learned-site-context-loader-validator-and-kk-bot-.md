@@ -4,7 +4,7 @@ name: Per-domain learned site context loader, validator, and kk bot context CLI
 status: done
 template: feature-impl
 created_at: 2026-11-30T16:07:39.494Z
-updated_at: "2026-11-30T23:51:25.195Z"
+updated_at: "2026-12-02T08:52:42.715Z"
 feature_id: A26
 priority: P2
 tags:
@@ -98,7 +98,7 @@ Re-verification fixes (2026-11-30): `packages/publish-harness/src/bot-site-conte
 
 ### Review
 
-Functional + SECUA review over the 0469 change set (browser-free site-context module, CLI verb, docs, tests). Requirements R1.1, R2.1 and R3.1 are MET; acceptance criteria AC1–AC3 are MET. Full traceability tables: `.spur/run/45b9b2ee-075c-459f-a4c8-e84b6c897825-review-cert.md`.
+Functional + SECUA review over the 0469 change set (browser-free site-context module, CLI verb, docs, tests). Requirements R1.1, R2.1 and R3.1 are MET; acceptance criteria AC1–AC3 are MET. Full traceability tables: `.spur/memory/evidence/0469-verdict.json` (the run-scoped cert was in the disposable `.spur/run` plane, ADR-131).
 
 | # | Severity | Finding | Disposition |
 | --- | --- | --- | --- |

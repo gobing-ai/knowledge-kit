@@ -829,10 +829,10 @@ resolution, and the delegated stage names, are in §7.
   `verification.json` is written only after every check passes; any miss exits nonzero.
 
 `plugins/kk/workflows/kk-video-generate.yaml` is the standalone state machine over those stages and
-the existing generator: `prepare → render → verify → done|failed`, with `render` as one
-`kk executor run video-gen` call. Vars: `brief_file`, `run_dir` (the parent of the run's own
-`<__runId>` directory) and optional `runtime_file`; all paths travel as quoted argv, never as
-templated command text. The default is local editorial — a GPU provider must be named by the runtime
+the existing generator: `prepare → render → verify → done|failed`, with `render` submitting the
+generator as a durable external job (`kind: job.await`, `wait: daemon`, §1.16). Vars: `brief_file`,
+`run_dir` (the parent of the run's own `<__runId>` directory), optional `runtime_file`, and the
+required absolute `works_root`; all paths travel as quoted argv, never as templated command text. The default is local editorial — a GPU provider must be named by the runtime
 file or the operator config *and* carry `colab.gpu`, which the brief resolver enforces before
 allocation. Outputs land under `<run_dir>/<__runId>/` (`request.json`, `content.json`, `video.mp4`,
 `verification.json`). A checkout rehearsal must exercise this source through the checkout CLI
@@ -3392,11 +3392,21 @@ progress and the `colab-gpu` slot. kk ships no second job API.
 scheduler must not require a running `spur serve`, and the node keeps its `onError: continue` plus
 its `pool-gate`/request-exists condition so a failed or skipped render still costs nothing.
 
-**`kk-video-generate` is NOT converted yet (blocked upstream).** Its render state would use
-`kind: job.await` with `wait: daemon` and `resource: colab-gpu`, but Spur 0.4.53 cannot load a
-state-machine workflow that declares it: the composition lint requires `resumeRerun: true` on the
-state, while the shipped `schemas/state-machine-workflow.schema.json` rejects that field
-(`states[1].resumeRerun: unknown field`), so both `workflow validate` and `workflow run` refuse the
-file before execution. Verified against the installed build and the published 0.4.53 tarball. The
-`kind: dag` daily workflow is unaffected (it validates with the same field). The standalone render
-stays on its shipped blocking `kk executor run` until Spur ships a schema that matches its own lint.
+`kk-video-generate` uses the same action with `wait: daemon` (node `render`, id `render-video`,
+`resource: colab-gpu`, `resumeRerun: true`, `outputs: {video_content_path: content_path}`): an
+operator-launched standalone run releases its worker and an interrupted run re-enters the recorded
+job instead of resubmitting. Settle it with `spur self serve` or `spur workflow continue --wait`; the
+bound path is asserted to equal this run's own `content.json` before `video-verify` runs. Two
+consequences of the operator-launched shape:
+
+- `works_root` is a required var of this workflow (an absolute works root). `kk news generate` pins
+  it for the daily run; a standalone `spur workflow run` must pass it. An empty root makes
+  `kk job submit` exit 2, so a misconfigured run fails visibly instead of guessing a relative root
+  the daemon could not resolve.
+- The file declares no `$schema`. `@gobing-ai/spur` 0.4.54's shipped
+  `state-machine-workflow.schema.json` has no `resumeRerun` on a state, while the engine's own schema
+  and `composition-lint` require it for `job.await`; declaring the stale schema makes both
+  `spur workflow validate` and `spur workflow run` refuse the file (`states[1].resumeRerun: unknown
+  field`). Without the declaration both validate against the runtime schema the engine enforces.
+  `plugins/kk/tests/video-stages.test.ts` pins the absence, and the note goes away once upstream
+  ships the field.

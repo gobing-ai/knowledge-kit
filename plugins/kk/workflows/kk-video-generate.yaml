@@ -21,12 +21,19 @@
 # (or config) to name it AND a `colab.gpu` class — the brief resolver refuses otherwise, before any
 # allocation. Success edges use `guard: { kind: always }` (repo convention) so `--dry-run` walks to
 # `done`; a real action failure short-circuits at its state under the default `onError: fail`.
-"$schema": "@gobing-ai/spur/schemas/state-machine-workflow.schema.json"
+#
+# No `$schema` declaration on purpose (0464 R4): the shipped
+# `schemas/state-machine-workflow.schema.json` in `@gobing-ai/spur` 0.4.54 has no `resumeRerun` on a
+# state, while the engine's own schema AND `composition-lint` require it for `job.await`. Declaring
+# the stale schema makes `spur workflow validate` and `spur workflow run` refuse this file
+# (`states[1].resumeRerun: unknown field`); without the declaration both validate against the runtime
+# schema the engine actually enforces. Drop this note once upstream ships the field.
 name: kk-video-generate
 kind: state-machine
 description: >-
   Standalone 9:16 video short from an authored brief — resolve the brief into the generator's
-  request, render through kk executor run video-gen, then prove the MP4 against the emitted Content
+  request, submit it as a durable Spur external job (daemon wait), then prove the MP4 against the
+  emitted Content
 version: "1"
 initialState: prepare
 terminalStates:
@@ -38,6 +45,13 @@ vars:
   brief_file: "" # authored brief.yaml (absolute, or relative to the invoking cwd)
   run_dir: "" # parent of the run's own `<__runId>` directory
   runtime_file: "" # optional runtime YAML: provider / allowEditorialFallback / colab
+  # 0464 R4: the ABSOLUTE works root handed to `kk job submit|status|cancel`. It must be the same
+  # string for all three verbs because the daemon that polls the job runs from its own cwd, so a
+  # relative root would resolve somewhere else. Pass it from the launching command; an empty root
+  # makes `kk job submit` exit 2, so a misconfigured run fails visibly instead of guessing.
+  works_root: ""
+  # Runtime-written by the render node: the output key `content_path` mapped into a run var.
+  video_content_path: ""
   # Runtime-written by the engine: the run id names this run's directory. Declared (empty) so the
   # static var-reference validator sees the template source.
   __runId: ""
@@ -55,16 +69,58 @@ states:
             "${vars.brief_file}" "${vars.run_dir}" "${vars.__runId}" "${vars.runtime_file}"
 
   - id: render
+    resumeRerun: true
     description: >-
-      `kk executor run video-gen` — the same generator the daily workflow uses, one bounded command,
-      request in / Content out under this run's directory
+      `kk job submit video-gen` through `kind: job.await` (0464 R4) — the standalone operator gets
+      the daemon wait, so an interrupted run re-enters the recorded job instead of skipping it and
+      no Spur worker is held while Colab renders. `resource: colab-gpu` is the one GPU slot the
+      project declares in `.spur/config.yaml`.
     onEnter:
+      - kind: job.await
+        options:
+          id: render-video
+          provider: colab
+          wait: daemon
+          deadlineMs: 7200000
+          commandTimeoutMs: 120000
+          resource: colab-gpu
+          submit:
+            - kk
+            - job
+            - submit
+            - video-gen
+            - --in
+            - "${vars.run_dir}/${vars.__runId}/request.json"
+            - --out
+            - "${vars.run_dir}/${vars.__runId}/content.json"
+            - --works-dir
+            - "${vars.works_root}"
+          status:
+            - kk
+            - job
+            - status
+            - video-gen
+            - "{jobId}"
+            - --works-dir
+            - "${vars.works_root}"
+          cancel:
+            - kk
+            - job
+            - cancel
+            - video-gen
+            - "{jobId}"
+            - --works-dir
+            - "${vars.works_root}"
+          outputs:
+            video_content_path: content_path
+      # 0464 R4: a job may only report success for THIS run's Content. `outputs` lands as `$video_content_path`
+      # for the rest of this state (an env var, not a `${vars.x}` template), so the bound path must be the
+      # exact file this workflow asked submit for — asserted before `video-verify` (CLI unchanged) proves
+      # the media against it. A mismatch fails the render state instead of verifying the wrong artifact.
       - kind: shell
         options:
           command: >-
-            kk executor run video-gen
-            --in "${vars.run_dir}/${vars.__runId}/request.json"
-            --out "${vars.run_dir}/${vars.__runId}/content.json"
+            test "$video_content_path" = "${vars.run_dir}/${vars.__runId}/content.json"
 
   - id: verify
     description: >-

@@ -281,6 +281,15 @@ rules:
   paths:
     - .spur/rules/**/*.yaml
 
+# ── External jobs (ADR-066 / task 0464 R5) ──
+# Spur owns workflow admission for durable renders; `job.await` may only name a resource declared
+# here, and one Colab GPU slot is the whole fleet budget for managed renders. kk's own budget claim
+# (reserve/settle in the CCU ledger) stays separate and also guards direct `kk executor run`
+# callers, which never take a Spur lease.
+externalJobs:
+  resources:
+    colab-gpu: 1
+
 # workflows:
 #   paths:
 #     - .spur/workflows/

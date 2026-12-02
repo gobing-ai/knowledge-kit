@@ -51,6 +51,11 @@ export const HEAVY_TEST_PATTERNS: readonly string[] = [
     'apps/cli/tests/schedule-no-scripts.e2e.test.ts',
     'apps/cli/tests/voice2-dag.test.ts',
     'apps/cli/tests/kk-collect.test.ts',
+    // 0464 R8: real `kk job` subprocesses, the detached supervisor, a real Spur daemon-wait run
+    // and the video-gen runner against a fake Colab boundary only.
+    'apps/cli/tests/commands/job.heavy.test.ts',
+    // 0464 R8/AC5: real Spur server + real Chromium over the Board's external-jobs projection.
+    'apps/board/tests/external-jobs.heavy.test.ts',
     'apps/cli/tests/kk-workflow-stages.test.ts',
     'apps/cli/tests/kk-daily-ai-voice-workflow.test.ts',
     'apps/cli/tests/kk-daily-ai-voice-content-quality.test.ts',

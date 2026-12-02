@@ -1,0 +1,6 @@
+{
+    "name": "video-gen",
+    "kind": "generator",
+    "entry": "./index.ts",
+    "version": "1.0.0"
+}

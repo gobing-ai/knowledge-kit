@@ -4,7 +4,7 @@ name: In-page browserFetch exec mode and scoped-clear/dialog guards
 status: done
 template: feature-impl
 created_at: 2026-11-30T08:14:00.866Z
-updated_at: "2026-11-30T23:51:23.610Z"
+updated_at: "2026-12-02T08:52:40.242Z"
 feature_id: A24
 priority: P2
 tags:
@@ -139,7 +139,7 @@ Design decisions worth knowing: (1) the flag is opt-in and the `context.request`
 
 ### Review
 
-Functional + SECUA review over the 0466 change set (16 files). Requirements R3.1, R3.2, R3.3, R5.1 and R5.2 are MET; acceptance criteria AC1–AC3 are MET with test evidence. Full traceability tables: `.spur/run/d5c538e4-6822-4eea-88c1-dce872f58ae2-review-cert.md`.
+Functional + SECUA review over the 0466 change set (16 files). Requirements R3.1, R3.2, R3.3, R5.1 and R5.2 are MET; acceptance criteria AC1–AC3 are MET with test evidence. Full traceability tables: `.spur/memory/evidence/0466-verdict.json` (the run-scoped cert was in the disposable `.spur/run` plane, ADR-131).
 
 | # | Severity | Finding | Disposition |
 | --- | --- | --- | --- |
