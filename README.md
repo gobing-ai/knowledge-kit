@@ -160,9 +160,15 @@ or shadowed.
 | --- | --- | --- | --- |
 | Chromium for Playwright | build 1187 (playwright `1.55.0`) | real-browser tests, publish-channel fixtures, Board modules | `(cd apps/board && bunx playwright install chromium)` |
 | ffmpeg / ffprobe | any recent build | audio segment join, `atempo` speed, WAV→MP3 (`plugins/generations/voice-gen/src/{concat,mp3}.ts`, `plugins/kk/scripts/daily-stages.ts`) | `brew install ffmpeg` → `ffmpeg -version` |
+| Poppler (`pdfinfo`, `pdftotext`, `pdftoppm`) | any recent build | wiki file intake — PDF page probe, per-page text extract, page rasterize (`plugins/kk/scripts/wiki-normalize-document.ts`, I4) | `brew install poppler` → `pdfinfo -v` |
+| Tesseract + language data | 5.x with `eng` and `chi_sim` | wiki file/intake OCR of rasterized PDF pages and PNG/JPEG (`plugins/kk/scripts/wiki-normalize-document.ts`, I4) | `brew install tesseract tesseract-lang` → `tesseract --list-langs` |
 | Python 3 | 3.x | only `plugins/ingestions/last30days-ingest`; override the interpreter with `LAST30DAYS_PYTHON` | `python3 --version` |
 | [uv](https://docs.astral.sh/uv/) | latest | only `plugins/generations/voxcpm-tts` (`uv run --project … --locked --no-dev python …/worker.py`) | `uv --version` |
 | Git + GitHub CLI | — | version control; `gh auth token` supplies `GH_TOKEN` for the private marketplace install | `git --version && gh auth status` |
+
+The wiki intake binaries are probed at run time, never installed: `kk stage run wiki-normalize` fails
+with `capability.unavailable: <tool|lang>`-shaped reasons when one is missing, keeping the original
+for retry (I4 design: `docs/design/kk-wiki-file-media-intake.md` §4).
 
 ### npm libraries (non-workspace)
 
