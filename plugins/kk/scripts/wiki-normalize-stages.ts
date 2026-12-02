@@ -53,10 +53,10 @@ export type MediaBranchHandler = (ctx: {
 }) => Promise<AnyNormalizationResult | undefined> | AnyNormalizationResult | undefined;
 
 const MEDIA_BRANCHES: Record<WikiNormalizeManifest['mediaKind'], MediaBranchHandler> = {
-    text: (ctx) => normalizeText(ctx),
-    pdf: (ctx) => normalizePdf(ctx),
-    image: (ctx) => normalizeImage(ctx),
-    audio: (ctx) => normalizeAudio(ctx),
+    text: normalizeText,
+    pdf: normalizePdf,
+    image: normalizeImage,
+    audio: normalizeAudio,
 };
 
 function formatLocator(loc: AnySourceLocator): string {

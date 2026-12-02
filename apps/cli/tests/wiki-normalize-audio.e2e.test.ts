@@ -17,9 +17,10 @@ import {
     normalizeAudio,
     probeAudioCapabilities,
     readWavDataBytes,
+    resolveVideoGenDir,
 } from '../../../plugins/kk/scripts/wiki-normalize-audio';
 import type { ProcessRunner } from '../../../plugins/kk/scripts/wiki-normalize-document';
-import { runWikiNormalizeStage } from '../../../plugins/kk/scripts/wiki-normalize-stages';
+import { runWikiNormalizeProbeStage, runWikiNormalizeStage } from '../../../plugins/kk/scripts/wiki-normalize-stages';
 import { runCapture } from '../src/wiki/inputs';
 
 const tempDirs: string[] = [];
@@ -110,6 +111,201 @@ describe('wiki-normalize-audio (task 0484)', () => {
         ).toThrow(/recognition\.invalid/);
 
         expect(() => buildAudioSegments([], 5.0)).toThrow(/recognition\.empty/);
+
+        // Splits segments across >= 0.8s pauses.
+        const multi = buildAudioSegments(
+            [
+                { word: 'first', startSec: 0.0, endSec: 0.3 },
+                { word: 'second', startSec: 1.5, endSec: 1.9 },
+            ],
+            3.0,
+        );
+        expect(multi.segments.length).toBe(2);
+        expect(multi.text).toBe('first\n\nsecond');
+
+        // Skips non-data RIFF chunks and rejects missing data chunk.
+        const makeWavWithJunk = (includeData: boolean, dataBytes = 32): Buffer => {
+            const parts: Buffer[] = [Buffer.from('RIFF', 'ascii'), Buffer.alloc(4), Buffer.from('WAVE', 'ascii')];
+            const junk = Buffer.alloc(8 + 4);
+            junk.write('JUNK', 0, 'ascii');
+            junk.writeUInt32LE(4, 4);
+            parts.push(junk);
+            if (includeData) {
+                const data = Buffer.alloc(8 + dataBytes);
+                data.write('data', 0, 'ascii');
+                data.writeUInt32LE(dataBytes, 4);
+                parts.push(data);
+            } else {
+                const pad = Buffer.alloc(24);
+                pad.write('LIST', 0, 'ascii');
+                pad.writeUInt32LE(16, 4);
+                parts.push(pad);
+            }
+            const out = Buffer.concat(parts);
+            out.writeUInt32LE(out.length - 8, 4);
+            return out;
+        };
+        const junkWav = join(cwd, 'junk.wav');
+        writeFileSync(junkWav, makeWavWithJunk(true, 64));
+        expect(readWavDataBytes(junkWav)).toBe(64);
+        const noDataWav = join(cwd, 'nodata.wav');
+        writeFileSync(noDataWav, makeWavWithJunk(false));
+        expect(() => readWavDataBytes(noDataWav)).toThrow(/missing WAV data chunk/);
+
+        // resolveVideoGenDir honors KK_PLUGIN_PATH.
+        expect(resolveVideoGenDir({ KK_PLUGIN_PATH: cwd })).toBeDefined();
+    });
+
+    test('covers normalizeAudio error paths and runWikiNormalizeProbeStage', async () => {
+        const { cwd } = setupWorkspace();
+        const modelDir = join(cwd, 'model');
+        mkdirSync(modelDir, { recursive: true });
+        writeFileSync(join(modelDir, 'model.bin'), 'stub-model');
+        const wavPath = join(import.meta.dir, 'fixtures', 'wiki-media', 'audio', 'en-sample.wav');
+        const env = { ...process.env, KK_WIKI_ASR_MODEL_DIR: modelDir };
+        const baseManifest = {
+            version: 1 as const,
+            inputId: 'in_0000000000000011',
+            captureId: 'cap_000000000011',
+            mediaKind: 'audio' as const,
+            format: 'wav',
+            displayName: 'en-sample.wav',
+            byteLength: statSync(wavPath).size,
+            sha256: createHash('sha256').update(readFileSync(wavPath)).digest('hex'),
+            capturedAt: new Date().toISOString(),
+        };
+
+        const runWith = async (runner: ProcessRunner) =>
+            normalizeAudio({ manifest: baseManifest, originalPath: wavPath }, { env, runner });
+
+        await expect(
+            runWith(async () => ({ exitCode: 1, stdout: '', stderr: 'bad probe', timedOut: false })),
+        ).rejects.toThrow(/ffprobe failed/);
+
+        await expect(
+            runWith(async () => ({ exitCode: 0, stdout: 'not-json', stderr: '', timedOut: false })),
+        ).rejects.toThrow(/not valid JSON/);
+
+        await expect(
+            runWith(async () => ({
+                exitCode: 0,
+                stdout: JSON.stringify({ format: { format_name: 'ogg' }, streams: [{ codec_type: 'audio' }] }),
+                stderr: '',
+                timedOut: false,
+            })),
+        ).rejects.toThrow(/unsupported audio format/);
+
+        await expect(
+            runWith(async () => ({
+                exitCode: 0,
+                stdout: JSON.stringify({ format: { format_name: 'wav' }, streams: [] }),
+                stderr: '',
+                timedOut: false,
+            })),
+        ).rejects.toThrow(/expected 1 audio stream/);
+
+        const validProbe = JSON.stringify({ format: { format_name: 'wav' }, streams: [{ codec_type: 'audio' }] });
+        const makeWav = (dataSize: number): Buffer => {
+            const header = Buffer.alloc(44);
+            header.write('RIFF', 0, 'ascii');
+            header.writeUInt32LE(36 + dataSize, 4);
+            header.write('WAVEfmt ', 8, 'ascii');
+            header.writeUInt32LE(16, 16);
+            header.writeUInt16LE(1, 20);
+            header.writeUInt16LE(1, 22);
+            header.writeUInt32LE(16000, 24);
+            header.writeUInt32LE(32000, 28);
+            header.writeUInt16LE(2, 32);
+            header.writeUInt16LE(16, 34);
+            header.write('data', 36, 'ascii');
+            header.writeUInt32LE(dataSize, 40);
+            return Buffer.concat([header, Buffer.alloc(dataSize)]);
+        };
+
+        let call = 0;
+        await expect(
+            runWith(async () => {
+                call += 1;
+                if (call === 1) return { exitCode: 0, stdout: validProbe, stderr: '', timedOut: false };
+                return { exitCode: 1, stdout: '', stderr: 'decode boom', timedOut: false };
+            }),
+        ).rejects.toThrow(/ffmpeg decode failed/);
+
+        call = 0;
+        await expect(
+            runWith(async (_cmd, args) => {
+                call += 1;
+                if (call === 1) return { exitCode: 0, stdout: validProbe, stderr: '', timedOut: false };
+                const pcmPath = args[args.length - 1];
+                if (pcmPath) writeFileSync(pcmPath, makeWav(0));
+                return { exitCode: 0, stdout: '', stderr: '', timedOut: false };
+            }),
+        ).rejects.toThrow(/zero samples/);
+
+        call = 0;
+        await expect(
+            runWith(async (_cmd, args) => {
+                call += 1;
+                if (call === 1) return { exitCode: 0, stdout: validProbe, stderr: '', timedOut: false };
+                const pcmPath = args[args.length - 1];
+                if (pcmPath) writeFileSync(pcmPath, makeWav(301 * 32000));
+                return { exitCode: 0, stdout: '', stderr: '', timedOut: false };
+            }),
+        ).rejects.toThrow(/budget\.exceeded/);
+
+        call = 0;
+        await expect(
+            runWith(async (_cmd, args) => {
+                call += 1;
+                if (call === 1) return { exitCode: 0, stdout: validProbe, stderr: '', timedOut: false };
+                if (call === 2) {
+                    const pcmPath = args[args.length - 1];
+                    if (pcmPath) writeFileSync(pcmPath, makeWav(32000));
+                    return { exitCode: 0, stdout: '', stderr: '', timedOut: false };
+                }
+                return { exitCode: 1, stdout: '', stderr: 'worker crash', timedOut: false };
+            }),
+        ).rejects.toThrow(/caption worker failed/);
+
+        call = 0;
+        await expect(
+            runWith(async (_cmd, args) => {
+                call += 1;
+                if (call === 1) return { exitCode: 0, stdout: validProbe, stderr: '', timedOut: false };
+                if (call === 2) {
+                    const pcmPath = args[args.length - 1];
+                    if (pcmPath) writeFileSync(pcmPath, makeWav(32000));
+                    return { exitCode: 0, stdout: '', stderr: '', timedOut: false };
+                }
+                const outIdx = args.indexOf('--out');
+                const wordsPath = outIdx >= 0 ? args[outIdx + 1] : undefined;
+                if (wordsPath) writeFileSync(wordsPath, '{broken');
+                return { exitCode: 0, stdout: '', stderr: '', timedOut: false };
+            }),
+        ).rejects.toThrow(/malformed worker words\.json/);
+
+        // runWikiNormalizeProbeStage emits capability JSON on stdout.
+        const prevModel = process.env.KK_WIKI_ASR_MODEL_DIR;
+        process.env.KK_WIKI_ASR_MODEL_DIR = '';
+        const origWrite = process.stdout.write.bind(process.stdout);
+        let probeChunks = '';
+        process.stdout.write = ((chunk: string | Uint8Array) => {
+            probeChunks += typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
+            return true;
+        }) as typeof process.stdout.write;
+        try {
+            await runWikiNormalizeProbeStage();
+            const probeOut = JSON.parse(probeChunks) as {
+                text: { available: boolean };
+                audio: { available: boolean; reason?: string };
+            };
+            expect(probeOut.text.available).toBe(true);
+            expect(probeOut.audio.available).toBe(false);
+        } finally {
+            process.stdout.write = origWrite;
+            if (prevModel === undefined) delete process.env.KK_WIKI_ASR_MODEL_DIR;
+            else process.env.KK_WIKI_ASR_MODEL_DIR = prevModel;
+        }
     });
 
     test('runs real offline caption worker on EN speech WAV and fails on silence', async () => {

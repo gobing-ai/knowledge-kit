@@ -134,6 +134,7 @@ function jsonRes(body: unknown, status = 200): Response {
     });
 }
 
+/** Per-media-kind local normalizer availability returned by the wiki capabilities probe. */
 export type WikiCapabilitiesMap = Record<'text' | 'pdf' | 'image' | 'audio', { available: boolean; reason?: string }>;
 
 const PROBE_FAILED_CAPS: WikiCapabilitiesMap = {

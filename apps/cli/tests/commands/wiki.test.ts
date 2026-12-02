@@ -166,4 +166,46 @@ describe('kk wiki ingest (CLI)', () => {
         expect((await run(['wiki', 'proposal-validate', propPath, '--json'], vault)).code).toBe(0);
         expect((await run(['wiki', 'proposal-apply', 'prop-main-1', '--json'], vault)).code).toBe(0);
     });
+
+    it('dispatches wiki computation subcommands (plan, admit, revoke, run, attest, status) through main()', async () => {
+        const vault = tempVault();
+        mkdirSync(join(vault, 'content'), { recursive: true });
+        const paramsPath = join(vault, 'params.json');
+        writeFileSync(paramsPath, '{}');
+
+        const plan = await run(['wiki', 'computation', 'plan', 'missing.md', '--params', paramsPath, '--json'], vault);
+        expect(plan.code).not.toBe(0);
+
+        const admit = await run(
+            ['wiki', 'computation', 'admit', 'missing.md', '--expected-definition', '0'.repeat(64), '--json'],
+            vault,
+        );
+        expect(admit.code).not.toBe(0);
+
+        const revoke = await run(['wiki', 'computation', 'revoke', 'missing.md', '--json'], vault);
+        expect(revoke.code).toBe(0);
+
+        const exec = await run(
+            [
+                'wiki',
+                'computation',
+                'run',
+                'missing.md',
+                '--params',
+                paramsPath,
+                '--expected-plan',
+                '0'.repeat(64),
+                '--json',
+            ],
+            vault,
+        );
+        expect(exec.code).not.toBe(0);
+
+        const attest = await run(['wiki', 'computation', 'attest', 'run_missing', '--json'], vault);
+        expect(attest.code).not.toBe(0);
+
+        const status = await run(['wiki', 'computation', 'status', 'run_missing', '--json'], vault);
+        expect(status.code).toBe(0);
+        expect(JSON.parse(status.out)).toHaveProperty('ok', true);
+    });
 });
