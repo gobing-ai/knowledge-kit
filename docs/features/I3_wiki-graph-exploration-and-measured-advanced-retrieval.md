@@ -2,11 +2,11 @@
 schema_version: 1
 id: "I3"
 name: "Wiki graph exploration and measured advanced retrieval"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-01T05:18:42.079Z"
-updated_at: "2026-12-01T23:56:29.165Z"
+updated_at: "2026-12-02T10:31:26.377Z"
 ---
 
 # I3: Wiki graph exploration and measured advanced retrieval
@@ -58,8 +58,18 @@ Feature: Wiki graph exploration and measured advanced retrieval
 
 ## Notes
 
+**I3 completion verification (2026-12-02): PASS; Shippable: PASS.**
+
+- Tasks 0480 and 0481: PASS; all six requirements and both feature scenarios MET.
+- Standard feature gate: 6,587 repository tests and 604 heavy tests passed, zero failures; coverage, lint/typecheck, build, and pre/post rule gates passed.
+- Receipt: `.spur/memory/evidence/run_803c560b-7cd1-49aa-8295-21cad6d68938-feature-verification.json`; log: `.spur/run/run_803c560b-7cd1-49aa-8295-21cad6d68938-feature-verification.log`.
+- Five evidence-producing suites now write normal-run output into temporary test directories; `KK_UPDATE_WIKI_EVIDENCE=1` explicitly refreshes checked-in evidence. `scripts/tests/wiki-evidence-dogfood.test.ts` replays those suites and asserts checked-in evidence bytes stay unchanged. The regression failed before the fix and passes afterward.
+- The frozen retrieval experiment remains REJECT, a valid completed evaluation; production retrieval defaults are unchanged.
+- Reproduce completion: `spur feature check I3 --verify`, then `spur feature check I3 --as done --strict --json`.
+
 ## History
 
 - 2026-12-01T18:47:37.287Z backlog → active (system)
 - 2026-12-01T23:56:29.165Z active → verifying (system)
+- 2026-12-02T10:30:25.003Z verifying → done (system)
 
