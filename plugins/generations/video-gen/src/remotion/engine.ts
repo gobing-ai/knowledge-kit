@@ -2,7 +2,14 @@ import { bundle } from '@remotion/bundler';
 import { renderMedia, selectComposition } from '@remotion/renderer';
 import { describeRenderFailure, type RenderVideo } from '../render';
 
-function requireCachedBrowser(): never {
+/**
+ * Refuses Remotion's Chromium auto-download and names the provisioning command instead: the render
+ * must never silently fetch a browser outside the cache the deploy step prepares. Exported so the
+ * missing-cache branch can be asserted directly in tests without an in-process refused render (a
+ * refused Remotion provisioning call poisons the module-level ensureBrowser chain for the whole
+ * process — see tests/render-e2e.test.ts).
+ */
+export function requireCachedBrowser(): never {
     throw new Error('video-gen: Chromium cache is missing');
 }
 

@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { ensureBrowser } from '@remotion/renderer';
 import { chunkCaptions, VIDEO, type WordTimestamp } from '../src/layout';
 import { runtimeRunProcess } from '../src/process';
 import { buildEditorialProps } from '../src/props';
-import { remotionRender } from '../src/remotion/engine';
+import { remotionRender, requireCachedBrowser } from '../src/remotion/engine';
 import { renderReel, stageAssets } from '../src/render';
 
 /**
@@ -122,35 +123,67 @@ describe('editorial reel render (heavy)', () => {
  * names the provisioning command. Remotion resolves its browser cache from the cwd's nearest
  * `package.json` (@remotion/renderer's get-download-destination), so an empty temp cwd has no cache
  * on any machine — the branch a CI runner with no browser takes.
+ *
+ * The refusal runs in a SUBPROCESS: a refused provisioning call poisons @remotion/renderer's
+ * module-level promise chain (`currentEnsureBrowserOperation =
+ * currentEnsureBrowserOperation.then(...)`) for the rest of this process, making every later
+ * ensureBrowser/selectComposition/renderMedia fail with the cached error — which made
+ * render-wan-e2e / render-avatar-e2e fail intermittently depending on bun's file order.
  */
 describe('render failure mapping', () => {
-    it('names the browser provisioning command when the Chromium cache is missing', async () => {
+    it('names the browser provisioning command when the Chromium cache is missing (subprocess)', () => {
         const dir = mkdtempSync(join(tmpdir(), 'kk-video-nocache-'));
-        const publicDir = join(dir, 'public');
-        mkdirSync(publicDir);
-        const cwd = process.cwd();
-        process.chdir(dir);
-        try {
-            await expect(
-                remotionRender({
-                    compositionId: 'EditorialReel',
-                    props: buildEditorialProps({
-                        layer: { kind: 'stills', images: ['still-0.png'] },
-                        captions: chunkCaptions(WORDS),
-                        headline: '每日 AI 日报',
-                        audioName: 'teaser.wav',
-                        durationSec: CLIP_SEC,
-                        width: VIDEO.width,
-                        height: VIDEO.height,
-                        fps: VIDEO.fps,
-                    }),
-                    publicDir,
-                    outputPath: join(dir, 'reel.mp4'),
-                    entryPoint: join(import.meta.dir, '..', 'src', 'remotion', 'index.tsx'),
-                }),
-            ).rejects.toThrow(/Chromium cache is missing/);
-        } finally {
-            process.chdir(cwd);
-        }
+        const runnerPath = join(import.meta.dir, 'fixtures', 'missing-cache-runner.ts');
+        const proc = Bun.spawnSync([process.execPath, runnerPath], {
+            cwd: dir,
+            stdout: 'pipe',
+            stderr: 'pipe',
+        });
+        expect(proc.exitCode).not.toBe(0);
+        const message = proc.stderr.toString();
+        expect(message).toMatch(/Chromium cache is missing/);
+        expect(message).toContain('ensureBrowser');
     }, 600_000);
+
+    /** Needle built by concatenation so this guard's own text never matches. */
+    const CHDIR_NEEDLE = 'process.' + 'chdir(';
+
+    it('never calls process.chdir in a video-gen test file (it poisons the Remotion ensureBrowser chain)', () => {
+        const offenders: string[] = [];
+        const walk = (dir: string): void => {
+            for (const entry of readdirSync(dir, { withFileTypes: true })) {
+                const path = join(dir, entry.name);
+                if (entry.isDirectory()) {
+                    walk(path);
+                } else if (readFileSync(path, 'utf8').includes(CHDIR_NEEDLE)) {
+                    offenders.push(path);
+                }
+            }
+        };
+        walk(import.meta.dir);
+        expect(
+            offenders,
+            'in-process chdir + a refused Remotion render poisons the module-level ensureBrowser chain for the whole bun test process — run refused provisioning in a subprocess (see fixtures/missing-cache-runner.ts)',
+        ).toEqual([]);
+    });
+
+    it('exported requireCachedBrowser names the missing cache directly', () => {
+        expect(() => requireCachedBrowser()).toThrow(/Chromium cache is missing/);
+    });
+
+    /**
+     * Regression: a refused provisioning attempt (in the subprocess above) must leave THIS process's
+     * Remotion usable — the module-level ensureBrowser chain still resolves to the cached browser.
+     * If the refusal ever moved back in-process, this chain would be poisoned and every later render
+     * in the `bun test` process would fail with the cached refusal error instead.
+     *
+     * No throwing onBrowserDownload guard here: public ensureBrowser sets preferRequestedVersion, so
+     * it consults the callback even when the cache is present — a throwing guard would itself poison
+     * the chain (renderer 4.0.547). A plain ensureBrowser() is the CI install command: it resolves
+     * from node_modules/.remotion without downloading.
+     */
+    it("keeps this process's Remotion usable after the subprocess refusal (regression: no poisoned chain)", async () => {
+        const browser = await ensureBrowser({ logLevel: 'error' });
+        expect(browser.type).toBe('local-puppeteer-browser');
+    }, 300_000);
 });
