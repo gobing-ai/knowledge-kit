@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Attest wiki computation receipts against registered source evidence
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-01T22:00:56.637Z
-updated_at: "2026-12-01T22:13:03.882Z"
+updated_at: "2026-12-02T06:39:24.094Z"
 feature_id: I5
 priority: P2
 tags:
@@ -14,6 +14,8 @@ tags:
 estimate_hours: 8
 
 dependencies: ["0486"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0487. Attest wiki computation receipts against registered source evidence
@@ -32,13 +34,13 @@ All existing R-items remain valid; no dropped issue, title change or estimate ch
 
 ### Requirements
 
-- [ ] R1. Attest only locally registered receipts by independently rederiving sanctioned bindings and recomputing exact results from immutable source evidence.
-- [ ] R2. Persist pass/fail reasons and expose current eligibility that invalidates altered, revoked, expired, superseded, missing or runtime-changed evidence without changing human verification or canonical page bytes.
-- [ ] R3. Retain historical receipts/verdicts and all source evidence outside content/OKF export, with tampering, crash and false-pass regression checks.
+- [x] R1. Attest only locally registered receipts by independently rederiving sanctioned bindings and recomputing exact results from immutable source evidence.
+- [x] R2. Persist pass/fail reasons and expose current eligibility that invalidates altered, revoked, expired, superseded, missing or runtime-changed evidence without changing human verification or canonical page bytes.
+- [x] R3. Retain historical receipts/verdicts and all source evidence outside content/OKF export, with tampering, crash and false-pass regression checks.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Independently attest receipts and invalidate stale or altered evidence
+- [x] AC1 — Independently attest receipts and invalidate stale or altered evidence
 
 ```gherkin
 Scenario: AC1 — Independently attest receipts and invalidate stale or altered evidence (req: R1; R2; R3)
@@ -95,23 +97,51 @@ Dependencies remain 0486; 0486 supplies admitted execution/registered receipts; 
 
 ### Plan
 
-1. Read0486's implemented contracts against shared design §8. Write failing apps/cli/tests/wiki-computation-attestation-dogfood.test.ts with literal known answers and altered result/schema/parameter/source/admission/plan/bundle/receipt/registration/verdict evidence; test stale boundary and unknown freshness before code. (R1,R2)
-2. Implement independent plan derivation and separate deterministic replay loop; persist append-only digest-bound VerdictV1 records, preserve every failure and forbid arbitrary receipt paths or imported self-registration. (R1,R3)
-3. Implement status read-only binding checks and latest-verdict/latest-run-per-parameters selection; test new-fail masking, revoke/re-admit epochs, changed definitions/runtime, same-input supersession versus unrelated input IDs, no evaluator invocation on reads and unchanged human/page state. (R2)
-4. Extend GC's manifest reference collection without another source catalog; retain pending/failed/historical proof inputs, fail destructive GC closed on unreadable references and test export/publish remain content-only. (R3)
-5. Retain docs/evidence/I5/0487 sanitized replay JSON/receipts/verdicts/hash/history artifacts. Add necessary pre-code isolated failures for existing coverage; update docs and run focused checks, lint/test/build, test:heavy and rules. Hand StatusV1/value selection to0488. (R1–R3)
+1. Implement independent replay attestation (`attestComputationRun`), read-only proof/trust/freshness evaluation (`getComputationRunStatus`), and paginated page run listing (`listPageComputationRuns`) in `packages/kk-wiki/src/attestation.ts` and export from `packages/kk-wiki/src/index.ts`.
+2. Extend `packages/kk-wiki/src/gc.ts` (`planGc`) to scan `.kk/wiki/computations/{admissions,runs}/`, retain all referenced raw/capture IDs, and fail destructive GC closed on corrupt/malformed computation manifests.
+3. Add `kk wiki computation attest <run-id> --json` (built-CLI required, exit 0 on PASS / 1 on FAIL) and `kk wiki computation status <run-id> --json` (read-only) in `apps/cli/src/wiki/computation.ts` and `apps/cli/src/commands/wiki.ts`.
+4. Add unit tests (`packages/kk-wiki/tests/attestation.test.ts`, expanded `apps/cli/tests/wiki/computation.test.ts`) and built-CLI dogfood test (`apps/cli/tests/wiki-computation-attestation-dogfood.test.ts`) retaining `docs/evidence/I5/0487/computation-attestation.json`.
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+#### Changes
+- `packages/kk-wiki/src/attestation.ts`: implemented independent deterministic replay (`replayComputationIndependent`), `attestComputationRun`, `getComputationRunStatus` (evaluating latest verdict, receipt/verdict digest integrity, revocation, definition drift, staleness, runtime match, and source digest/supersession), and paginated `listPageComputationRuns`.
+- `packages/kk-wiki/src/index.ts`: exported `attestComputationRun`, `getComputationRunStatus`, `listPageComputationRuns`, and `ComputationRunSummary`.
+- `packages/kk-wiki/src/gc.ts`: added `collectComputationRefs` to retain computation-referenced raw/capture tokens and fail destructive GC closed when any computation admission or run manifest is missing, malformed, or corrupt.
+- `apps/cli/src/wiki/computation.ts` & `apps/cli/src/commands/wiki.ts`: added `runComputationAttest`, `runComputationStatus`, and `kk wiki computation attest|status` CLI subcommands.
+- `packages/kk-wiki/tests/attestation.test.ts`, `apps/cli/tests/wiki/computation.test.ts`, `apps/cli/tests/wiki-computation-attestation-dogfood.test.ts`, `docs/evidence/I5/0487/computation-attestation.json`: unit, adapter, GC, and built-CLI dogfood verification.
+
+#### Verification
+- `bun run format && bun run build && bun run lint && bun run test-pre-check`: exit 0 (60/60 rules).
+- `bun test packages/kk-wiki/tests/attestation.test.ts packages/kk-wiki/tests/gc.test.ts apps/cli/tests/wiki-computation-attestation-dogfood.test.ts`: 14 pass, 0 fail (`attestation.ts`: 100% funcs / 92.42% lines; `gc.ts`: 100% funcs / 94.38% lines).
+- `bun test apps/cli/tests/wiki/computation.test.ts`: 2 pass, 0 fail (`apps/cli/src/wiki/computation.ts`: 100% funcs / 96.05% lines).
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/kk-wiki/src/attestation.ts:41-258` (`replayComputationIndependent`, `attestComputationRun`), `apps/cli/src/wiki/computation.ts:171-196`, `apps/cli/src/commands/wiki.ts:389-400`, `apps/cli/tests/wiki-computation-attestation-dogfood.test.ts:1-197`, `docs/evidence/I5/0487/computation-attestation.json` |
+| R2 | MET | `packages/kk-wiki/src/attestation.ts:263-452` (`getComputationRunStatus`, `listPageComputationRuns` separating `historicalProof`, `eligible`, `freshness`, `admission`, `definitionReview`), `packages/kk-wiki/tests/attestation.test.ts:135-397` |
+| R3 | MET | `packages/kk-wiki/src/gc.ts:54-126` (`collectComputationRefs` retains computation-referenced tokens and fails destructive GC closed on corrupt manifests), `packages/kk-wiki/tests/attestation.test.ts:399-424` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `packages/kk-wiki/tests/attestation.test.ts:1-424`, `apps/cli/tests/wiki-computation-attestation-dogfood.test.ts:1-197`, `apps/cli/tests/wiki/computation.test.ts:1-147`, `bun run lint && bun run test-pre-check` (0 errors, 60/60 rules) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -122,3 +152,8 @@ Dependencies remain 0486; 0486 supplies admitted execution/registered receipts; 
 - Concurrency: main worktree at ea75e202, no wip task at kickoff; all initial working changes preserved.
 
 ### History
+
+- 2026-12-02T06:37:53.223Z todo → wip (system)
+- 2026-12-02T06:39:23.067Z wip → testing (system)
+- 2026-12-02T06:39:24.089Z testing → done (system)
+

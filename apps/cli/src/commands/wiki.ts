@@ -1,5 +1,14 @@
 import { type Command, CommanderError } from 'commander';
 import { consoleOutput, toJson } from '../output';
+import {
+    printComputationOutcome,
+    runComputationAdmit,
+    runComputationAttest,
+    runComputationExec,
+    runComputationPlan,
+    runComputationRevoke,
+    runComputationStatus,
+} from '../wiki/computation';
 import { runIngest } from '../wiki/ingest';
 import { printInputOutcome, runCapture, runInputShow, runInputsList } from '../wiki/inputs';
 import { printLinkOutcome, runLink } from '../wiki/link';
@@ -323,4 +332,83 @@ export function registerWikiCommand(parent: Command): void {
         .option('--reject', 'Record rejection without mutating canonical pages')
         .option('--json', 'Print one JSON document')
         .action(proposalApplyAction);
+
+    const comp = wiki.command('computation').description('Plan, admit, revoke, and execute attested wiki computations');
+
+    comp.command('plan')
+        .description('Preview canonical computation plan and planSha without executing')
+        .argument('<page>', 'Relative path to computation page under contentDir')
+        .requiredOption('--params <file>', 'Path to JSON parameters file')
+        .option('--json', 'Print one JSON document')
+        .action(async (page: string, opts: { params: string; json?: boolean }) => {
+            const outcome = await runComputationPlan({ page, params: opts.params, json: opts.json });
+            printComputationOutcome(outcome, opts.json ?? false);
+            if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.computation', 'computation plan failed');
+        });
+
+    comp.command('admit')
+        .description('Explicitly admit a supported computation definition by expected SHA-256')
+        .argument('<page>', 'Relative path to computation page under contentDir')
+        .requiredOption('--expected-definition <sha>', 'Expected SHA-256 of raw page bytes')
+        .option('--json', 'Print one JSON document')
+        .action(async (page: string, opts: { expectedDefinition: string; json?: boolean }) => {
+            const outcome = await runComputationAdmit({
+                page,
+                expectedDefinition: opts.expectedDefinition,
+                json: opts.json,
+            });
+            printComputationOutcome(outcome, opts.json ?? false);
+            if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.computation', 'computation admit failed');
+        });
+
+    comp.command('revoke')
+        .description('Idempotently revoke prior computation admissions for a page')
+        .argument('<page>', 'Relative path to computation page under contentDir')
+        .option('--json', 'Print one JSON document')
+        .action(async (page: string, opts: { json?: boolean }) => {
+            const outcome = await runComputationRevoke({ page, json: opts.json });
+            printComputationOutcome(outcome, opts.json ?? false);
+            if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.computation', 'computation revoke failed');
+        });
+
+    comp.command('run')
+        .description('Execute an admitted computation against expected planSha (built CLI only)')
+        .argument('<page>', 'Relative path to computation page under contentDir')
+        .requiredOption('--params <file>', 'Path to JSON parameters file')
+        .requiredOption('--expected-plan <sha>', 'Expected planSha from computation plan')
+        .option('--json', 'Print one JSON document')
+        .action(async (page: string, opts: { params: string; expectedPlan: string; json?: boolean }) => {
+            const outcome = await runComputationExec({
+                page,
+                params: opts.params,
+                expectedPlan: opts.expectedPlan,
+                json: opts.json,
+            });
+            printComputationOutcome(outcome, opts.json ?? false);
+            if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.computation', 'computation run failed');
+        });
+
+    comp.command('attest')
+        .description('Independently replay a registered computation run and emit a verdict (built CLI only)')
+        .argument('<run-id>', 'Registered computation run identifier (run_...)')
+        .option('--json', 'Print one JSON document')
+        .action(async (runId: string, opts: { json?: boolean }) => {
+            const outcome = await runComputationAttest({ runId, json: opts.json });
+            printComputationOutcome(outcome, opts.json ?? false);
+            if (!outcome.ok) {
+                throw new CommanderError(outcome.code, 'kk.wiki.computation', 'computation attest failed');
+            }
+        });
+
+    comp.command('status')
+        .description('Compute current proof, trust, and freshness state for a computation run (read-only)')
+        .argument('<run-id>', 'Registered computation run identifier (run_...)')
+        .option('--json', 'Print one JSON document')
+        .action(async (runId: string, opts: { json?: boolean }) => {
+            const outcome = await runComputationStatus({ runId, json: opts.json });
+            printComputationOutcome(outcome, opts.json ?? false);
+            if (!outcome.ok) {
+                throw new CommanderError(outcome.code, 'kk.wiki.computation', 'computation status failed');
+            }
+        });
 }

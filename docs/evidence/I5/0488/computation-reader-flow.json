@@ -1,0 +1,19 @@
+{
+    "task": "0488",
+    "feature": "I5",
+    "vaultsChecked": ["v1", "v2"],
+    "definitionShaUnchanged": true,
+    "exactLargeDecimalValue": "9007199254740993.25",
+    "runId": "run_5a839b50-1d8",
+    "deniedChecks": {
+        "disabledStatus": 403,
+        "missingOriginStatus": 403,
+        "wrongHostStatus": 403,
+        "missingActionHeaderStatus": 403,
+        "unexpectedKeyStatus": 400,
+        "wrongVaultStatus": 409,
+        "replayedTokenStatus": 409,
+        "expiredTokenStatus": 410
+    },
+    "afterRevokeWithheld": true
+}

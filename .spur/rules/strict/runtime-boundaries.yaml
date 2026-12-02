@@ -143,6 +143,9 @@ rules:
             # The seam exposes no realpath, and `node:fs/promises` is forbidden by this same rule, so
             # this is the sync-structural class the list above already covers — not a new exemption
             # class. Text IO in this file (the template read) still goes through the FileSystem seam.
+            # Narrow I5 computation boundary (ADR-065): native O_EXCL lock, file/parent fsync, and
+            # synced journal appends that FileSystem (no wx/sync) cannot express.
+            - "packages/kk-wiki/src/computation-io.ts"
             - "apps/cli/src/commands/schedule.ts"
             # Binary audio WAV buffer write for voice-gen generator plugin
             - "plugins/generations/voice-gen/src/index.ts"

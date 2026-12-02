@@ -193,10 +193,14 @@ describe('kk command tree shape (0275 AC1 — A22 R1)', () => {
         const visible = nodes.filter((n) => !n.hidden);
         for (const node of visible) {
             const words = node.path.split(' ');
-            if (words.length === 1) {
-                // A first-layer noun is a group: it owns verbs and never runs data itself.
+            if (words.length === 1 || node.path === 'wiki computation') {
+                // A group owns verbs and never runs data itself (ADR-065 allows `wiki computation <verb>`).
                 expect(`${node.path}: subs=${node.subs}`).toBe(`${node.path}: subs=${Math.max(node.subs, 1)}`);
                 expect(node.hasAction).toBe(false);
+            } else if (node.path.startsWith('wiki computation ')) {
+                expect(`${node.path}: words=${words.length} action=${node.hasAction}`).toBe(
+                    `${node.path}: words=3 action=true`,
+                );
             } else {
                 // Two command words and an action handler — never a nested third word.
                 expect(`${node.path}: words=${words.length} action=${node.hasAction}`).toBe(
@@ -288,6 +292,12 @@ describe('kk command tree shape (0275 AC1 — A22 R1)', () => {
             'store stats',
             'wiki capture',
             'wiki compile',
+            'wiki computation admit',
+            'wiki computation attest',
+            'wiki computation plan',
+            'wiki computation revoke',
+            'wiki computation run',
+            'wiki computation status',
             'wiki context',
             'wiki export-okf',
             'wiki gc',

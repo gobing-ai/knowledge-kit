@@ -1,0 +1,31 @@
+{
+    "task": "0487",
+    "feature": "I5",
+    "runtime": "kk-builtin-v1",
+    "passVerdict": true,
+    "passStatus": {
+        "runId": "run_7f6823fb-c7d",
+        "historicalProof": "pass",
+        "eligible": true,
+        "reasons": [],
+        "freshness": "fresh",
+        "definitionReview": {
+            "status": "stable",
+            "verified": false
+        },
+        "admission": {
+            "active": true,
+            "admissionId": "adm_11e0c39e-52d",
+            "approvalEpoch": 1
+        },
+        "computedValue": {
+            "value": "150.00",
+            "scale": 2,
+            "unit": "USD"
+        }
+    },
+    "tamperExitCode": 1,
+    "tamperVerdict": false,
+    "tamperReasons": ["registration.receipt_sha_mismatch", "journal.registration_missing", "result.mismatch"],
+    "tamperProofState": "fail"
+}

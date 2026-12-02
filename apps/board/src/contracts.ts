@@ -648,3 +648,74 @@ export interface CollectChannelYield extends CollectStoreAvailability {
     runsByDay: CollectRunDay[];
     lastPositiveAt: Record<string, number | null>;
 }
+
+/** Exact decimal string result value (never parsed as IEEE-754 float in UI). */
+export interface WikiComputationResultValue {
+    value: string;
+    scale: number;
+    unit: string;
+}
+
+/** Current proof/trust/freshness evaluation for one attested computation run (I5 / task 0488). */
+export interface WikiComputationStatus {
+    runId: string;
+    historicalProof: 'unattested' | 'pass' | 'fail' | 'invalid';
+    eligible: boolean;
+    reasons: string[];
+    freshness: 'fresh' | 'stale' | 'unknown';
+    definitionReview: { status: string; verified: boolean };
+    admission: { active: boolean; admissionId?: string; approvalEpoch?: number };
+    computedValue?: WikiComputationResultValue;
+}
+
+/** One page-level computation run summary returned by `GET /api/wiki/vaults/:vaultId/computations/runs`. */
+export interface WikiComputationRunSummary {
+    runId: string;
+    pagePath: string;
+    parametersSha: string;
+    status: WikiComputationStatus;
+}
+
+/** Paginated response for `GET /api/wiki/vaults/:vaultId/computations/runs`. */
+export interface WikiComputationRunsResponse {
+    vaultId: string;
+    pagePath: string;
+    runs: WikiComputationRunSummary[];
+    nextCursor: number | null;
+}
+
+/** Detailed response for `GET /api/wiki/vaults/:vaultId/computation-runs/:runId`. */
+export interface WikiComputationRunDetailResponse {
+    vaultId: string;
+    runId: string;
+    status: WikiComputationStatus;
+    receipt: Record<string, unknown> | null;
+}
+
+/** Preview token response for `POST /api/wiki/vaults/:vaultId/computations/actions/preview`. */
+export interface WikiComputationPreviewResponse {
+    token: string;
+    expiresAt: string;
+    action: 'admit' | 'revoke' | 'run-and-check';
+    vaultId: string;
+    pagePath: string;
+    definitionSha: string;
+    approvalEpoch: number;
+    planSha?: string;
+    parametersSha?: string;
+    implementationSha: string;
+}
+
+/** Confirm response for `POST /api/wiki/vaults/:vaultId/computations/actions/confirm`. */
+export interface WikiComputationConfirmResponse {
+    ok: boolean;
+    action: 'admit' | 'revoke' | 'run-and-check';
+    vaultId: string;
+    pagePath: string;
+    runId?: string;
+    status?: WikiComputationStatus;
+    result?: unknown;
+    error?: string;
+    code?: string;
+    message?: string;
+}

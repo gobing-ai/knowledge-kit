@@ -12,6 +12,10 @@ import type {
     RunEvidence,
     RunResults,
     StoreChannelsQuery,
+    WikiComputationConfirmResponse,
+    WikiComputationPreviewResponse,
+    WikiComputationRunDetailResponse,
+    WikiComputationRunsResponse,
 } from '../contracts';
 import type { RunListPage } from './run-selection';
 
@@ -155,6 +159,20 @@ export interface BoardClient {
      * gateway prefix. `null` when the payload does not match the shipped contract.
      */
     externalJobs(status?: 'active' | 'all'): Promise<ExternalJobsResponse | null>;
+    /** Paginated computation runs for one wiki page (I5 / task 0488, read-only). */
+    wikiComputationRuns(vaultId: string, pagePath: string, cursor?: number): Promise<WikiComputationRunsResponse>;
+    /** Detailed run status and historical receipt for one computation run (I5 / task 0488, read-only). */
+    wikiComputationRunDetail(vaultId: string, runId: string): Promise<WikiComputationRunDetailResponse>;
+    /** Preview an explicit computation action (`admit` | `revoke` | `run-and-check`) and obtain a single-use token. */
+    wikiComputationPreview(
+        vaultId: string,
+        body: { action: 'admit' | 'revoke' | 'run-and-check'; pagePath: string; params?: Record<string, unknown> },
+    ): Promise<{ status: number; body: WikiComputationPreviewResponse | { code: string; message: string } }>;
+    /** Confirm a previously previewed single-use computation action token. */
+    wikiComputationConfirm(
+        vaultId: string,
+        token: string,
+    ): Promise<{ status: number; body: WikiComputationConfirmResponse | { code: string; message: string } }>;
 }
 
 /**
@@ -344,6 +362,45 @@ export function createBoardClient(options: BoardClientOptions): BoardClient {
         externalJobs: async (status = 'active') => {
             const params = new URLSearchParams({ status });
             return parseExternalJobs(await getJson<unknown>(`${board}/api/runs/external-jobs?${params.toString()}`));
+        },
+        wikiComputationRuns: (vaultId, pagePath, cursor) => {
+            const params = new URLSearchParams({ path: pagePath });
+            if (cursor !== undefined) params.set('cursor', String(cursor));
+            return getJson<WikiComputationRunsResponse>(
+                `${moduleApi}/api/wiki/vaults/${encodeURIComponent(vaultId)}/computations/runs?${params.toString()}`,
+            );
+        },
+        wikiComputationRunDetail: (vaultId, runId) =>
+            getJson<WikiComputationRunDetailResponse>(
+                `${moduleApi}/api/wiki/vaults/${encodeURIComponent(vaultId)}/computation-runs/${encodeURIComponent(runId)}`,
+            ),
+        wikiComputationPreview: async (vaultId, body) => {
+            const response = await doFetch(
+                `${moduleApi}/api/wiki/vaults/${encodeURIComponent(vaultId)}/computations/actions/preview`,
+                {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json', 'x-kk-action': '1' },
+                    body: JSON.stringify(body),
+                },
+            );
+            return {
+                status: response.status,
+                body: (await response.json()) as WikiComputationPreviewResponse | { code: string; message: string },
+            };
+        },
+        wikiComputationConfirm: async (vaultId, token) => {
+            const response = await doFetch(
+                `${moduleApi}/api/wiki/vaults/${encodeURIComponent(vaultId)}/computations/actions/confirm`,
+                {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json', 'x-kk-action': '1' },
+                    body: JSON.stringify({ token }),
+                },
+            );
+            return {
+                status: response.status,
+                body: (await response.json()) as WikiComputationConfirmResponse | { code: string; message: string },
+            };
         },
     };
 }

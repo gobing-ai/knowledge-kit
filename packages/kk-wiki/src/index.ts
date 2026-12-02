@@ -1,4 +1,68 @@
+export {
+    attestComputationRun,
+    type ComputationRunSummary,
+    getComputationRunStatus,
+    listPageComputationRuns,
+} from './attestation';
 export { type CompiledVault, compileIndex, needsWrite } from './compile';
+export {
+    buildComputationPlan,
+    evaluateComputationProgram,
+    parseSourceInputUri,
+    type ResolvedSourceDataset,
+    resolveCapturedSource,
+    validateComputationParameters,
+} from './computation';
+export {
+    assertValidFieldName,
+    type CapturedSourceBinding,
+    COMPUTATION_ATTESTER_RESOURCE,
+    COMPUTATION_BUDGET_MS,
+    COMPUTATION_DEF_MAX_BYTES,
+    COMPUTATION_ENVELOPE_MAX_BYTES,
+    COMPUTATION_EXECUTOR_RESOURCE,
+    COMPUTATION_MAX_DIGITS,
+    COMPUTATION_MAX_FIELDS,
+    COMPUTATION_MAX_ROWS,
+    COMPUTATION_MAX_VALUE_CHARS,
+    COMPUTATION_PARAMS_MAX_BYTES,
+    COMPUTATION_RECEIPT_MAX_BYTES,
+    COMPUTATION_RUNTIME,
+    COMPUTATION_SOURCE_MAX_BYTES,
+    COMPUTATION_TYPE,
+    ComputationError,
+    type ComputationParameterDecl,
+    type ComputationPlanV1,
+    type ComputationProgram,
+    type ComputationReceiptV1,
+    type ComputationResultValue,
+    type ComputationSourceDecl,
+    type ComputationStatusV1,
+    type ComputationVerdictV1,
+    type ComputationWhereClause,
+    canonicalComputationJson,
+    formatScaledDecimal,
+    type ParsedComputationDefinition,
+    parseCanonicalInteger,
+    parseScaledDecimal,
+    readComputationDefinition,
+} from './computation-contract';
+export {
+    admissionFilePath,
+    admissionKey,
+    admitComputation,
+    type ComputationAdmissionRecord,
+    type ComputationRunRegistration,
+    computationsDir,
+    planComputation,
+    readAdmission,
+    readPageMarkdown,
+    readVaultId,
+    revokeComputation,
+    runComputation,
+    runDirPath,
+} from './computation-evidence';
+export { type ComputationIo, type ComputationLockHandle, defaultComputationIo } from './computation-io';
 export { type PackedContext, packContext } from './context';
 export {
     type EvalCaseResult,

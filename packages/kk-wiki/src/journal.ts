@@ -241,6 +241,7 @@ export function reduceWikiInputs(events: WikiEvent[]): Map<string, InputRecord> 
     const map = new Map<string, InputRecord>();
 
     for (const event of events) {
+        if (event.kind.startsWith('computation.')) continue;
         let record = map.get(event.inputId);
         if (record === undefined) {
             record = {

@@ -50,6 +50,7 @@ import {
 import { projectNewsResults } from './news';
 import { createWikiBoardReader, type WikiBoardVaultConfig } from './wiki';
 import { createWikiBoardActions } from './wiki-actions';
+import { createWikiBoardComputations } from './wiki-computations';
 
 export { MAX_PREVIEW_BYTES };
 
@@ -735,16 +736,24 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
     let wikiHandlers: Promise<{
         reader: ReturnType<typeof createWikiBoardReader>;
         actions: ReturnType<typeof createWikiBoardActions>;
+        computations: ReturnType<typeof createWikiBoardComputations>;
     }> | null = null;
-    const wikiFor = () => {
+    const wikiFor = (selfOrigin: string) => {
         wikiHandlers ??= (async () => {
             const vaults = options.wikiVaults ?? (await projectWikiVaults(projectPath, fs));
+            const allowActions = await actionsEnabledFromConfig(fs);
             return {
                 reader: createWikiBoardReader({ vaults, fileSystem: fs }),
+                computations: createWikiBoardComputations({
+                    vaults,
+                    allowActions,
+                    boardOrigin: selfOrigin,
+                    fileSystem: fs,
+                }),
                 actions: createWikiBoardActions({
                     vaults,
                     fileSystem: fs,
-                    allowActions: await actionsEnabledFromConfig(fs),
+                    allowActions,
                     resolveDns: resolveHostAddresses,
                     onLaunchDigest: async (inputId, vaultId) => {
                         const vault = vaults.find((v) => v.id === vaultId);
@@ -772,8 +781,11 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
             return jsonResponse({ code: 'board.origin.refused', message: 'Origin is not the Board origin.' }, 403);
         }
         if (url.pathname.startsWith('/api/wiki/')) {
-            const wiki = await wikiFor();
-            const answer = (await wiki.actions.handleRequest(request)) ?? (await wiki.reader.handleRequest(request));
+            const wiki = await wikiFor(selfOrigin);
+            const answer =
+                (await wiki.computations.handleRequest(request)) ??
+                (await wiki.actions.handleRequest(request)) ??
+                (await wiki.reader.handleRequest(request));
             if (answer !== null) return answer;
         }
         if (pathIsAction(request)) {

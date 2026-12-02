@@ -1,5 +1,7 @@
 import { type ChangeEvent, type ComponentType, useCallback, useEffect, useRef, useState } from 'react';
-import { boardBasePath } from '../shared/api';
+import type { WikiComputationPreviewResponse, WikiComputationRunSummary } from '../contracts';
+import { boardBasePath, createBoardClient } from '../shared/api';
+import { parseComputationParams, type WikiComputationMetadata, WikiComputationView } from './computation-panel';
 import { WikiGraphPanel } from './graph';
 import { inferUploadKind, uploadWikiFile, type WikiUploadKind } from './upload';
 
@@ -41,6 +43,7 @@ interface PageDetail {
     backlinks: string[];
     trust: { verified: boolean; advisory: string; updatedAt: string; staleSource: boolean };
     revisionSha256: string;
+    computation?: WikiComputationMetadata;
 }
 
 interface InputAttempt {
@@ -82,6 +85,115 @@ export function moduleApiRoot(): string {
     if (typeof window === 'undefined') return '/api/modules/kk-wiki';
     const base = boardBasePath(window.location.pathname);
     return `${window.location.origin}${base}/api/modules/kk-wiki`;
+}
+
+function WikiComputationContainer(props: {
+    vaultId: string;
+    pagePath: string;
+    computation: WikiComputationMetadata;
+    onMutated: () => void;
+}) {
+    const [runs, setRuns] = useState<WikiComputationRunSummary[]>([]);
+    const [loadingRuns, setLoadingRuns] = useState<boolean>(false);
+    const [runsError, setRunsError] = useState<string | null>(null);
+    const [paramsJson, setParamsJson] = useState<string>('{}');
+    const [preview, setPreview] = useState<WikiComputationPreviewResponse | null>(null);
+    const [actionMessage, setActionMessage] = useState<string | null>(null);
+    const [actionError, setActionError] = useState<string | null>(null);
+    const [busy, setBusy] = useState<boolean>(false);
+
+    const api = createBoardClient({
+        boardOrigin: typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1',
+        moduleId: 'kk-wiki',
+        pathname: typeof window !== 'undefined' ? window.location.pathname : '/',
+    });
+
+    const loadRuns = useCallback(async () => {
+        if (!props.vaultId || !props.pagePath) return;
+        setLoadingRuns(true);
+        setRunsError(null);
+        try {
+            const res = await api.wikiComputationRuns(props.vaultId, props.pagePath);
+            setRuns(res.runs);
+        } catch (err) {
+            setRunsError(err instanceof Error ? err.message : String(err));
+        } finally {
+            setLoadingRuns(false);
+        }
+    }, [api, props.vaultId, props.pagePath]);
+
+    useEffect(() => {
+        setPreview(null);
+        setActionMessage(null);
+        setActionError(null);
+        void loadRuns();
+    }, [loadRuns]);
+
+    const onPreview = async (action: 'admit' | 'revoke' | 'run-and-check') => {
+        setBusy(true);
+        setActionError(null);
+        setActionMessage(null);
+        try {
+            const params = action === 'run-and-check' ? parseComputationParams(paramsJson) : undefined;
+            const res = await api.wikiComputationPreview(props.vaultId, {
+                action,
+                pagePath: props.pagePath,
+                ...(params !== undefined ? { params } : {}),
+            });
+            if (res.status !== 200 || !('token' in res.body)) {
+                const errBody = res.body as { message?: string };
+                throw new Error(errBody.message ?? `Preview refused (${res.status})`);
+            }
+            setPreview(res.body);
+            setActionMessage(`Preview ready for ${action}.`);
+        } catch (err) {
+            setPreview(null);
+            setActionError(err instanceof Error ? err.message : String(err));
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const onConfirm = async () => {
+        if (preview === null) return;
+        setBusy(true);
+        setActionError(null);
+        try {
+            const res = await api.wikiComputationConfirm(props.vaultId, preview.token);
+            if (res.status !== 200) {
+                const errBody = res.body as { message?: string };
+                throw new Error(errBody.message ?? `Action failed (${res.status})`);
+            }
+            setPreview(null);
+            setActionMessage(`Completed ${preview.action}.`);
+            await loadRuns();
+            props.onMutated();
+        } catch (err) {
+            setActionError(err instanceof Error ? err.message : String(err));
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    return (
+        <WikiComputationView
+            computation={props.computation}
+            runs={runs}
+            loadingRuns={loadingRuns}
+            runsError={runsError}
+            paramsJson={paramsJson}
+            preview={preview}
+            actionMessage={actionMessage}
+            actionError={actionError}
+            busy={busy}
+            onParamsChange={(e) => setParamsJson(e.target.value)}
+            onPreviewAdmit={() => void onPreview('admit')}
+            onPreviewRevoke={() => void onPreview('revoke')}
+            onPreviewRun={() => void onPreview('run-and-check')}
+            onConfirm={() => void onConfirm()}
+            onCancel={() => setPreview(null)}
+        />
+    );
 }
 
 export function WikiBoardPage() {
@@ -598,6 +710,14 @@ export function WikiBoardPage() {
                                 </aside>
                             )}
                             <pre className="kk-wiki-body">{detail.safeHtml.replace(/<[^>]+>/g, '')}</pre>
+                            {detail.computation !== undefined && (
+                                <WikiComputationContainer
+                                    vaultId={vaultId}
+                                    pagePath={detail.path}
+                                    computation={detail.computation}
+                                    onMutated={() => void openPage(detail.path)}
+                                />
+                            )}
                             <WikiGraphPanel
                                 source={{ vaultId, moduleApiRoot: moduleApiRoot() }}
                                 rootPath={graphRoot}

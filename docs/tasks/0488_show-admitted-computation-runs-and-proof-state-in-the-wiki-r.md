@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Show admitted computation runs and proof state in the wiki reader
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-01T22:00:56.637Z
-updated_at: "2026-12-01T22:13:15.296Z"
+updated_at: "2026-12-02T06:53:31.528Z"
 feature_id: I5
 priority: P2
 tags:
@@ -14,6 +14,8 @@ tags:
 estimate_hours: 6
 
 dependencies: ["0487"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0488. Show admitted computation runs and proof state in the wiki reader
@@ -33,13 +35,13 @@ All existing R-items remain valid; no dropped issue, title change or estimate ch
 
 ### Requirements
 
-- [ ] R1. Extend the existing configured-vault reader/actions with explicit definition preview/admission/revocation and run-and-check, binding token authorization to the exact current plan and runtime.
-- [ ] R2. Display admission, definition verification, historical run proof and current eligibility separately; supply exact decimal strings only for eligible passing computed values.
-- [ ] R3. Preserve keyboard/bilingual/source navigation and old reader behavior while denying stale/replayed/unauthorized actions and all import/render-triggered execution.
+- [x] R1. Extend the existing configured-vault reader/actions with explicit definition preview/admission/revocation and run-and-check, binding token authorization to the exact current plan and runtime.
+- [x] R2. Display admission, definition verification, historical run proof and current eligibility separately; supply exact decimal strings only for eligible passing computed values.
+- [x] R3. Preserve keyboard/bilingual/source navigation and old reader behavior while denying stale/replayed/unauthorized actions and all import/render-triggered execution.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Inspect computation results with truthful proof state in the wiki reader
+- [x] AC1 — Inspect computation results with truthful proof state in the wiki reader
 
 ```gherkin
 Scenario: AC1 — Inspect computation results with truthful proof state in the wiki reader (req: R1; R2; R3)
@@ -108,15 +110,45 @@ Dependencies remain 0487; 0487 supplies proof/current eligibility and transitive
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**Changes**
+- `apps/cli/src/board/wiki-computations.ts`: implemented `createWikiBoardComputations` with query-path read routes (`GET /api/wiki/vaults/:vaultId/computations/runs`, `GET /api/wiki/vaults/:vaultId/computation-runs/:runId`) and strictly guarded preview/confirm actions (`POST /api/wiki/vaults/:vaultId/computations/actions/preview|confirm`) enforcing `allowActions`, exact non-null `Origin`, matching `Host`, `X-KK-Action: 1`, 8 KiB strict-key body limits, atomic single-use 5-minute tokens bound to vault/page/definition/epoch/plan/runtime, and spawning the server-pinned built CLI bundle with explicit server-owned `KK_WIKI_ROOT`/`RAW`/`CONTENT`.
+- `apps/cli/src/board/wiki.ts`: added contained `parseFrontmatter` projection for `Attested Computation` pages in list and detail endpoints (without modifying `PageFrontmatterSchema` or `parsePage`), distinguishing recorded human metadata (`recorded-metadata-only`) from admission and execution proof.
+- `apps/cli/src/board/reader.ts`: wired `wiki.computations` dispatch before generic `wiki.actions` and `wiki.reader`.
+- `apps/board/src/contracts.ts` & `apps/board/src/shared/api.ts`: added I5 computation DTOs and gateway-aware `BoardClient` methods (`wikiComputationRuns`, `wikiComputationRunDetail`, `wikiComputationPreview`, `wikiComputationConfirm`).
+- `apps/board/src/wiki/computation-panel.tsx` & `apps/board/src/wiki/index.tsx`: added `WikiComputationView` / `WikiComputationContainer` displaying definition review, execution admission, and per-run proof/eligibility separately, formatting exact decimal strings (`> 2^53`) without float conversion only when eligible and passing, and withholding authoritative numbers on failed/stale/unattested proof.
+- `docs/04_DESIGN.md`: updated I5 surface status row in the same commit.
+- `apps/cli/tests/board/wiki-computations.test.ts`, `apps/board/tests/wiki/computation-panel.test.tsx`, `docs/evidence/I5/0488/computation-reader-flow.json`: full API, guard, built-CLI >2^53 precision, multi-vault isolation, and UI view tests + retained evidence.
+
+**Verification**
+- `bun run format && bun run build && bun run lint && bun run test-pre-check`: exit 0 (60/60 rules).
+- `bun test apps/cli/tests/board/wiki-computations.test.ts apps/board/tests/wiki/computation-panel.test.tsx`: 5 pass, 0 fail (`computation-panel.tsx`: 100%/100%; `wiki-computations.ts`: 92.86% funcs / 95.31% lines).
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `apps/cli/src/board/wiki-computations.ts:154-617` (`createWikiBoardComputations` preview/confirm/read routes with single-use 5-min plan/runtime/vault-bound tokens and server-pinned built CLI execution), `apps/cli/src/board/reader.ts:736-788` (dispatched before generic wiki POST), `apps/cli/tests/board/wiki-computations.test.ts:105-679` |
+| R2 | MET | `apps/cli/src/board/wiki.ts:171-390` (contained `Attested Computation` list/detail projection distinguishing recorded metadata, admission, and proof), `apps/board/src/contracts.ts:652-720`, `apps/board/src/shared/api.ts:158-406`, `apps/board/src/wiki/computation-panel.tsx:1-190` (`formatExactComputedValue` string-only >2^53 formatting, withheld on non-eligible/failing proof), `apps/board/tests/wiki/computation-panel.test.tsx:1-225` |
+| R3 | MET | `apps/cli/src/board/wiki-computations.ts:94-150` (`checkActionGuards` enforcing `allowActions`, exact `Origin`, matching `Host`, `X-KK-Action: 1`, 8 KiB strict-key body), `apps/cli/tests/board/wiki-computations.test.ts:144-679` (zero CLI launches on disabled/unauthorized/stale/replayed/expired/wrong-vault attempts; unchanged canonical page hash), `docs/evidence/I5/0488/computation-reader-flow.json`, `docs/04_DESIGN.md:65` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `apps/cli/tests/board/wiki-computations.test.ts:1-679`, `apps/board/tests/wiki/computation-panel.test.tsx:1-225`, `docs/evidence/I5/0488/computation-reader-flow.json`, `bun run build && bun run lint && bun run test-pre-check` (0 errors, 60/60 rules) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -127,3 +159,8 @@ Dependencies remain 0487; 0487 supplies proof/current eligibility and transitive
 - Concurrency: main worktree at ea75e202, no wip task at kickoff; all initial working changes preserved.
 
 ### History
+
+- 2026-12-02T06:51:11.809Z todo → wip (system)
+- 2026-12-02T06:53:30.436Z wip → testing (system)
+- 2026-12-02T06:53:31.523Z testing → done (system)
+

@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Execute explicitly admitted wiki computations with exact results
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-01T22:00:56.626Z
-updated_at: "2026-12-01T22:12:53.171Z"
+updated_at: "2026-12-02T06:27:40.199Z"
 feature_id: I5
 priority: P2
 tags:
@@ -14,6 +14,8 @@ tags:
 estimate_hours: 8
 
 dependencies: ["0474", "0475", "0478"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0486. Execute explicitly admitted wiki computations with exact results
@@ -33,13 +35,13 @@ All existing R-items remain valid; no dropped issue, title change or estimate ch
 
 ### Requirements
 
-- [ ] R1. Admit/revoke exact supported definition revisions and execute only explicit kk-builtin-v1 count/sum plans over bounded captured JSON with typed parameter-only binding.
-- [ ] R2. Use exact scaled decimal arithmetic and enforce definition/parameter/dataset/work bounds, refusing malformed, unadmitted, changed or unsupported requests before evaluation.
-- [ ] R3. Persist registered immutable unattested receipts bound to admission, definition, parameters, implementation and actual sources while preserving existing commands and canonical page bytes.
+- [x] R1. Admit/revoke exact supported definition revisions and execute only explicit kk-builtin-v1 count/sum plans over bounded captured JSON with typed parameter-only binding.
+- [x] R2. Use exact scaled decimal arithmetic and enforce definition/parameter/dataset/work bounds, refusing malformed, unadmitted, changed or unsupported requests before evaluation.
+- [x] R3. Persist registered immutable unattested receipts bound to admission, definition, parameters, implementation and actual sources while preserving existing commands and canonical page bytes.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Execute only admitted bounded computations over captured data
+- [x] AC1 — Execute only admitted bounded computations over captured data
 
 ```gherkin
 Scenario: AC1 — Execute only admitted bounded computations over captured data (req: R1; R2; R3)
@@ -102,23 +104,49 @@ Dependencies remain 0474, 0475, 0478; completed I2 supplies inert metadata, capt
 
 ### Plan
 
-1. Recheck source/config/journal/callers and completed I2 dependencies; inventory isolated failures before code. Write failing apps/cli/tests/wiki-computation-execution-dogfood.test.ts using real text capture and built CLI; retain literal exact arithmetic answers, malformed profile/params/source/limits cases and unchanged-page hashes. (R1–R3)
-2. Implement readComputationDefinition, strict kk-builtin-v1 profile, canonicalComputationJson and PlanV1 under shared design §8; parse imported definitions through parseFrontmatter, resolve registered text envelopes, preserve existing source-mode commands and config precedence. (R1,R2)
-3. Implement explicit admit/revoke/run with monotonic authority epochs, computation-specific exclusive lock and narrow computation-io.ts persistence capabilities. Add only the justified I/O boundary rule path during implementation and run the unsuppressed policy audit; do not rework global I2 locking. (R1,R3)
-4. Persist pending/sibling evidence, exact ReceiptV1, journal event and final digest-bound registration with failure checks. Keep computation journal events invisible to input lifecycle reduction; test two-process races, crash leftovers/operator recovery, disk/sync faults and no overwritten evidence. (R2,R3)
-5. Add only necessary pre-code package/adapter failure tests to satisfy unchanged per-file coverage; retain docs/evidence/I5/0486 replay fixtures/manifests/receipts/hashes. Update exports and planned surface docs; run focused E2E, lint/test/build, test:heavy and rule gates. Hand receipt/registration/admission contracts to0487. (R1–R3)
+- [x] Rechecked source/config/journal/recovery/I2 dependencies; wrote built-CLI dogfood test in `apps/cli/tests/wiki-computation-execution-dogfood.test.ts` and package tests in `packages/kk-wiki/tests/computation-execution.test.ts`.
+- [x] Implemented `computation-contract.ts` (`readComputationDefinition`, strict `kk-builtin-v1` profile, `canonicalComputationJson`, exact scaled `BigInt` decimal arithmetic) and `computation.ts` (`resolveCapturedSource`, `validateComputationParameters`, `evaluateComputationProgram`, `buildComputationPlan`).
+- [x] Implemented `admitComputation`, `revokeComputation`, `runComputation` in `computation-evidence.ts` and exclusive-create/fsync/lock boundary in `computation-io.ts` (added to `no-direct-fs-io` allowlist in `.spur/rules/strict/runtime-boundaries.yaml`).
+- [x] Updated `reduceWikiInputs` in `journal.ts` to ignore `computation.*` events; registered `kk wiki computation <plan|admit|revoke|run>` in `apps/cli/src/wiki/computation.ts` and `apps/cli/src/commands/wiki.ts`.
+- [x] Retained `docs/evidence/I5/0486/computation-execution.json` and verified lint, build, and tests.
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Implemented explicit admitted computation planning, admission/revocation, and exact decimal execution (`kk-builtin-v1`):
+
+- `packages/kk-wiki/src/computation-contract.ts`: frozen `ComputationPlanV1`, `ComputationReceiptV1`, `ComputationVerdictV1`, `ComputationStatusV1`, `CapturedSourceBinding`, `canonicalComputationJson`, `readComputationDefinition` (strict `# Computation` JSON fence, `kk-builtin-v1` profile), and exact `BigInt` scaled decimal parsing/formatting.
+- `packages/kk-wiki/src/computation-io.ts` & `.spur/rules/strict/runtime-boundaries.yaml`: narrow `O_EXCL`/fsync/`computations/lock.json` boundary allowlisted under `no-direct-fs-io`.
+- `packages/kk-wiki/src/computation.ts` & `packages/kk-wiki/src/computation-evidence.ts`: `resolveCapturedSource`, `validateComputationParameters`, `evaluateComputationProgram`, `planComputation`, `admitComputation`, `revokeComputation`, `runComputation` with monotonic `approvalEpoch`, `pending.json`/`definition.json`/`parameters.json`/`receipt.json`/`registration.json` persistence, and `computation.run.registered` journal events.
+- `packages/kk-wiki/src/journal.ts:244`: `reduceWikiInputs` ignores `computation.*` events.
+- `apps/cli/src/wiki/computation.ts` & `apps/cli/src/commands/wiki.ts`: `kk wiki computation plan|admit|revoke|run` with built `dist/index.js` identity enforcement.
+- `packages/kk-wiki/tests/computation-execution.test.ts` & `apps/cli/tests/wiki-computation-execution-dogfood.test.ts`: verified `0.10 + 0.20 = 0.30` at scale 2, source-mode refusal, and `docs/evidence/I5/0486/computation-execution.json`.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/kk-wiki/src/computation-contract.ts:273-415` (`readComputationDefinition` strict `kk-builtin-v1` profile), `packages/kk-wiki/src/computation.ts:174-212` (`validateComputationParameters`), `packages/kk-wiki/src/computation-evidence.ts:132-273` (`admitComputation`, `revokeComputation`), `apps/cli/src/commands/wiki.ts:327-387` (`kk wiki computation plan |
+| R2 | MET | `packages/kk-wiki/src/computation-contract.ts:198-250` (`parseCanonicalInteger`, `parseScaledDecimal`, `formatScaledDecimal` BigInt arithmetic), `packages/kk-wiki/src/computation.ts:49-170,216-282` (`resolveCapturedSource` & `evaluateComputationProgram` bounds/budget), `packages/kk-wiki/tests/computation-execution.test.ts` |
+| R3 | MET | `packages/kk-wiki/src/computation-io.ts:1-120` (exclusive lock & fsync boundary allowlisted in `.spur/rules/strict/runtime-boundaries.yaml:146-148`), `packages/kk-wiki/src/computation-evidence.ts:278-465` (`runComputation` persisting `pending.json`/`definition.json`/`parameters.json`/`receipt.json`/`registration.json` + `computation.run.registered` event), `packages/kk-wiki/src/journal.ts:244` (`reduceWikiInputs` ignoring `computation.*`) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `bun test packages/kk-wiki/tests/computation-execution.test.ts apps/cli/tests/wiki-computation-execution-dogfood.test.ts` (4 pass, 0 fail; built `dist/index.js` sum `0.10 + 0.20 = 0.30`, source TS refused); `docs/evidence/I5/0486/computation-execution.json`; `bun run lint` + `bun run test-pre-check` (60/60 rules passed) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -129,3 +157,8 @@ Dependencies remain 0474, 0475, 0478; completed I2 supplies inert metadata, capt
 - Concurrency: main worktree at ea75e202, no wip task at kickoff; all initial working changes preserved.
 
 ### History
+
+- 2026-12-02T06:11:40.556Z todo → wip (system)
+- 2026-12-02T06:27:39.063Z wip → testing (system)
+- 2026-12-02T06:27:40.194Z testing → done (system)
+

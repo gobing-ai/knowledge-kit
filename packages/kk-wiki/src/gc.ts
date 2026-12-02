@@ -44,11 +44,77 @@ function collectStructuredRefs(value: unknown, referenced: Set<string>, root: st
             addReferenceTokens(referenced, item, root);
         } else if (typeof item === 'object' && item !== null) {
             const record = item as Record<string, unknown>;
-            for (const key of ['snapshotId', 'snapshot_id', 'id', 'resource', 'path']) {
+            for (const key of ['snapshotId', 'snapshot_id', 'captureId', 'id', 'resource', 'path']) {
                 if (typeof record[key] === 'string') addReferenceTokens(referenced, record[key], root);
             }
         }
     }
+}
+
+async function collectComputationRefs(
+    root: string,
+    fs: FileSystem,
+    referenced: Set<string>,
+): Promise<string | undefined> {
+    const compRoot = join(root, '.kk', 'wiki', 'computations');
+    if (!(await fs.exists(compRoot))) return undefined;
+
+    const admissionsDir = join(compRoot, 'admissions');
+    if (await fs.exists(admissionsDir)) {
+        for (const name of await fs.readDir(admissionsDir)) {
+            if (!name.endsWith('.json')) continue;
+            try {
+                const parsed = JSON.parse(await fs.readFile(join(admissionsDir, name))) as Record<string, unknown>;
+                if (typeof parsed !== 'object' || parsed === null || typeof parsed.pagePath !== 'string') {
+                    return `computation admission manifest '${name}' is malformed; destructive GC refused`;
+                }
+            } catch {
+                return `computation admission manifest '${name}' is corrupt or unreadable; destructive GC refused`;
+            }
+        }
+    }
+
+    const runsDir = join(compRoot, 'runs');
+    if (await fs.exists(runsDir)) {
+        for (const runId of await fs.readDir(runsDir)) {
+            const runPath = join(runsDir, runId);
+            const receiptPath = join(runPath, 'receipt.json');
+            const regPath = join(runPath, 'registration.json');
+            if (!(await fs.exists(receiptPath)) || !(await fs.exists(regPath))) {
+                return `computation run '${runId}' is missing required manifest files; destructive GC refused`;
+            }
+            try {
+                const receipt = JSON.parse(await fs.readFile(receiptPath)) as Record<string, unknown>;
+                const reg = JSON.parse(await fs.readFile(regPath)) as Record<string, unknown>;
+                if (
+                    typeof receipt !== 'object' ||
+                    receipt === null ||
+                    typeof reg !== 'object' ||
+                    reg === null ||
+                    !Array.isArray(receipt.sources)
+                ) {
+                    return `computation run '${runId}' manifest is malformed; destructive GC refused`;
+                }
+                for (const src of receipt.sources) {
+                    if (typeof src !== 'object' || src === null) {
+                        return `computation run '${runId}' sources entry is malformed; destructive GC refused`;
+                    }
+                    const rec = src as Record<string, unknown>;
+                    for (const key of ['inputId', 'captureId', 'snapshotId', 'path', 'uri']) {
+                        if (typeof rec[key] === 'string') {
+                            addReferenceTokens(referenced, rec[key], root);
+                            if (key === 'uri' && rec[key].startsWith('wiki://raw/')) {
+                                addReferenceTokens(referenced, rec[key].slice('wiki://raw/'.length), root);
+                            }
+                        }
+                    }
+                }
+            } catch {
+                return `computation run '${runId}' manifest is corrupt or unreadable; destructive GC refused`;
+            }
+        }
+    }
+    return undefined;
 }
 
 /** Compute the gc plan from the index and the raw tree. */
@@ -83,6 +149,8 @@ export async function planGc(
         for (const target of op.targets) addReferenceTokens(referenced, target.path, root);
     }
 
+    const computationDefect = await collectComputationRefs(root, fs, referenced);
+
     const candidates: string[] = [];
     for (const type of ['url', 'pdf', 'html', 'rss']) {
         const dir = join(options.rawDir, type);
@@ -101,14 +169,15 @@ export async function planGc(
     const hasIndexDefect = index.findings.some(
         (finding) => finding.code === 'invalid-frontmatter' || finding.code === 'missing-frontmatter',
     );
+    const blockedReason = hasIndexDefect
+        ? 'vault index contains malformed or unparseable pages; destructive GC refused'
+        : computationDefect;
 
     const plan: GcPlan = {
         delete: [],
         keep: [],
         skippedMirrors,
-        ...(hasIndexDefect
-            ? { blockedReason: 'vault index contains malformed or unparseable pages; destructive GC refused' }
-            : {}),
+        ...(blockedReason !== undefined ? { blockedReason } : {}),
     };
 
     for (const path of candidates) {
