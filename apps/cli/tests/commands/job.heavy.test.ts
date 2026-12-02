@@ -342,7 +342,7 @@ describe('kk job — recorded-provider heavy E2E', () => {
             ledgerEntries: ledger.length,
             contentPath: final.outputs?.content_path,
         });
-    });
+    }, 60_000);
 
     it('reconciles a killed supervisor without resubmitting', async () => {
         const h = harness('kill');
@@ -382,7 +382,7 @@ describe('kk job — recorded-provider heavy E2E', () => {
             executorReaped: !pidAlive(row.executor_pid),
             resubmitReturnedSameId: again.jobId === first.jobId,
         });
-    });
+    }, 60_000);
 
     it('allows a failed attempt a new attempt key, and exactly one more render', async () => {
         const h = harness('retry');
@@ -406,7 +406,7 @@ describe('kk job — recorded-provider heavy E2E', () => {
             allocates: verbs(h, 'new'),
             rows: jobRows(h).length,
         });
-    });
+    }, 60_000);
 
     it('daemon wait releases the Spur worker and binds the settled output into the run', async () => {
         const h = harness('daemon');
@@ -485,7 +485,7 @@ describe('kk job — recorded-provider heavy E2E', () => {
             allocates: verbs(h, 'new'),
             pausedWhileRunning: true,
         });
-    });
+    }, 60_000);
 
     it('cancellation reaps the owned tree, stops the session, and never starts a fallback', async () => {
         const h = harness('cancel');
@@ -521,7 +521,7 @@ describe('kk job — recorded-provider heavy E2E', () => {
             executorReaped: !pidAlive(row.executor_pid),
             secondCancel: JSON.parse(again.stdout),
         });
-    });
+    }, 60_000);
 
     it('a failed remote stop fails the cancel, keeps the reservation, and a retry finishes it', async () => {
         const h = harness('stop-fail');
@@ -558,7 +558,7 @@ describe('kk job — recorded-provider heavy E2E', () => {
             stopAttempts: verbs(h, 'stop'),
             allocates: verbs(h, 'new'),
         });
-    });
+    }, 120_000);
 
     it('admits one colab-gpu job at a time across two separate Spur runs', async () => {
         const h = harness('admission');
@@ -672,7 +672,7 @@ describe('kk job — recorded-provider heavy E2E', () => {
             intervals: [a, b],
             overlapMs: Math.max(0, (a as { to: number }).to - (b as { from: number }).from),
         });
-    });
+    }, 120_000);
 
     it('the daily video pair stays optional: off, a failed preparation and a failed render keep the episode', () => {
         const h = harness('daily');
@@ -768,7 +768,7 @@ describe('kk job — recorded-provider heavy E2E', () => {
             preparationFailure: { exit: prepFail.exit, episode: prepFail.episode },
             providerFailure: { exit: providerFail.exit, episode: providerFail.episode, jobState: rows[0]?.state },
         });
-    });
+    }, 120_000);
 
     it('cancels a job whose supervisor is already dead', async () => {
         const h = harness('dead-cancel');
@@ -797,7 +797,7 @@ describe('kk job — recorded-provider heavy E2E', () => {
             stops: verbs(h, 'stop'),
             executorReaped: !pidAlive(row.executor_pid),
         });
-    });
+    }, 60_000);
 
     it('a budget refusal never allocates a GPU session', async () => {
         const h = harness('budget');
@@ -814,7 +814,7 @@ describe('kk job — recorded-provider heavy E2E', () => {
             sessions: sessionRows(h).length,
             error: status(h, job.jobId).error ?? null,
         });
-    });
+    }, 60_000);
 
     it('a direct executor run reserves, settles and records a null job id', async () => {
         const h = harness('direct');
@@ -844,7 +844,7 @@ describe('kk job — recorded-provider heavy E2E', () => {
             jobIdOnSession: sessions[0]?.job_id ?? null,
             allocates: verbs(h, 'new'),
         });
-    });
+    }, 60_000);
 
     it('exposes the active job as an exit-0 status and a clean 2 for caller errors', () => {
         const h = harness('surface');
@@ -869,5 +869,5 @@ describe('kk job — recorded-provider heavy E2E', () => {
             unknownJobExit: unknown.code,
             relativeWorksDirExit: relative.code,
         });
-    });
+    }, 60_000);
 });

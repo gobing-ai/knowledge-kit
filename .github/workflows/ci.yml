@@ -28,10 +28,22 @@ jobs:
         # on runners. CI never commits, so hooks are not needed here.
         run: bun install --frozen-lockfile --ignore-scripts
 
-      - name: Install ffmpeg
+      - name: Install system media and OCR tools
         # ubuntu-26 runner images dropped ffmpeg from the preinstalled set;
         # voice-gen tests (applySpeed/transcode) and the coverage gate need it.
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+        # wiki-normalize-document needs poppler-utils (pdfinfo/pdftotext/pdftoppm)
+        # and tesseract-ocr with eng + chi_sim traineddata.
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg poppler-utils tesseract-ocr tesseract-ocr-chi-sim
+
+      - name: Install uv and provision video-gen audio worker + Whisper model
+        # wiki-normalize-audio invokes the video-gen uv caption worker and asserts real
+        # EN/ZH offline recognition against Systran/faster-whisper-tiny.
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          export PATH="$HOME/.local/bin:$PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          uv sync --project plugins/generations/video-gen --frozen
+          plugins/generations/video-gen/.venv/bin/python -c 'from huggingface_hub import snapshot_download; snapshot_download("Systran/faster-whisper-tiny", revision="d90ca5fe260221311c53c58e660288d3deb8d356")'
 
       - name: Install spur
         # The kk workflow integration tests drive the real engine (`spur workflow run`),
