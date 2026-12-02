@@ -1,8 +1,7 @@
-import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, delimiter, join } from 'node:path';
+import { basename, join } from 'node:path';
 import {
     findExecutableOnPath,
     type ProcessRunner,
@@ -11,6 +10,7 @@ import {
     WIKI_NORM_TEXT_MAX_BYTES,
 } from './wiki-normalize-document';
 import { NormalizeStageError, type WikiNormalizeManifest } from './wiki-normalize-stages';
+import { wikiStageRuntime } from './wiki-stage-runtime';
 
 export const WIKI_AUDIO_MAX_SEC = 300;
 export const WIKI_AUDIO_WORDS_MAX_BYTES = 4 * 1024 * 1024;
@@ -27,6 +27,7 @@ export interface AudioNormalizationResult {
     text: string;
     segments: { text: string; locator: AudioSourceLocator }[];
     warnings: string[];
+    bounds?: { durationSec: number };
 }
 
 export interface AudioCapabilities {
@@ -47,73 +48,17 @@ function runProcessWithEnv(
     timeoutMs: number,
     env?: Record<string, string | undefined>,
 ): Promise<ProcessRunResult> {
-    return new Promise((resolve) => {
-        const child = spawn(cmd, args, {
-            detached: true,
-            stdio: ['ignore', 'pipe', 'pipe'],
-            env: env ? (env as NodeJS.ProcessEnv) : process.env,
-        });
-        const stdoutChunks: Buffer[] = [];
-        const stderrChunks: Buffer[] = [];
-        let timedOut = false;
-
-        child.stdout?.on('data', (chunk: Buffer) => stdoutChunks.push(chunk));
-        child.stderr?.on('data', (chunk: Buffer) => stderrChunks.push(chunk));
-
-        const timer = setTimeout(() => {
-            timedOut = true;
-            if (child.pid !== undefined) {
-                try {
-                    process.kill(-child.pid, 'SIGKILL');
-                } catch {
-                    try {
-                        child.kill('SIGKILL');
-                    } catch {
-                        // Ignore already-exited process.
-                    }
-                }
-            }
-        }, timeoutMs);
-
-        child.on('error', (err) => {
-            clearTimeout(timer);
-            resolve({ exitCode: 127, stdout: '', stderr: err.message, timedOut });
-        });
-
-        child.on('close', (code) => {
-            clearTimeout(timer);
-            resolve({
-                exitCode: code ?? 1,
-                stdout: Buffer.concat(stdoutChunks).toString('utf8'),
-                stderr: Buffer.concat(stderrChunks).toString('utf8'),
-                timedOut,
-            });
-        });
-    });
+    return wikiStageRuntime.runWikiNormalizerProcess(cmd, args, timeoutMs, env);
 }
 
 export function resolveVideoGenDir(env: Record<string, string | undefined> = process.env): string | undefined {
-    const candidates: string[] = [];
-    if (env.KK_VIDEO_GEN_DIR) candidates.push(env.KK_VIDEO_GEN_DIR);
-    if (env.KK_PLUGIN_PATH) {
-        for (const root of env.KK_PLUGIN_PATH.split(delimiter)) {
-            if (root) candidates.push(join(root, 'generations', 'video-gen'), root);
-        }
-    }
-    candidates.push(join(import.meta.dir, '..', '..', 'generations', 'video-gen'));
-    candidates.push(join(process.cwd(), 'plugins', 'generations', 'video-gen'));
-    candidates.push(join(process.cwd(), 'apps', 'cli', 'plugins', 'generations', 'video-gen'));
-
-    for (const dir of candidates) {
-        if (
-            existsSync(join(dir, 'pyproject.toml')) &&
-            existsSync(join(dir, 'uv.lock')) &&
-            existsSync(join(dir, 'python', 'align_captions.py'))
-        ) {
-            return dir;
-        }
-    }
-    return undefined;
+    const dir = env.KK_VIDEO_GEN_DIR ?? wikiStageRuntime.discoverWikiCaptionWorker(env);
+    return dir &&
+        existsSync(join(dir, 'pyproject.toml')) &&
+        existsSync(join(dir, 'uv.lock')) &&
+        existsSync(join(dir, 'python', 'align_captions.py'))
+        ? dir
+        : undefined;
 }
 
 export function probeAudioCapabilities(env: Record<string, string | undefined> = process.env): AudioCapabilities {
@@ -133,11 +78,17 @@ export function probeAudioCapabilities(env: Record<string, string | undefined> =
     if (!modelDir || !existsSync(modelDir) || !existsSync(join(modelDir, 'model.bin'))) {
         throw new NormalizeStageError('capability.unavailable', 'KK_WIKI_ASR_MODEL_DIR (model.bin)');
     }
+    if (!existsSync(join(env.UV_PROJECT_ENVIRONMENT ?? join(videoGenDir, '.venv'), 'bin', 'python'))) {
+        throw new NormalizeStageError('capability.unavailable', 'provisioned video-gen Python environment');
+    }
 
     return { videoGenDir, uv, ffmpeg, ffprobe, modelDir };
 }
 
 export function readWavDataBytes(wavPath: string): number {
+    if (statSync(wavPath).size > 302 * 32000 + 65536) {
+        throw new NormalizeStageError('budget.exceeded', 'decoded audio exceeds bounded PCM output');
+    }
     const buf = readFileSync(wavPath);
     if (buf.length < 44 || buf.subarray(0, 4).toString('ascii') !== 'RIFF') {
         throw new NormalizeStageError('media.invalid', 'invalid decoded WAV header');
@@ -236,6 +187,12 @@ export async function normalizeAudio(
     const runner: ProcessRunner =
         deps.runner ?? ((cmd, args, timeoutMs) => runProcessWithEnv(cmd, args, timeoutMs, env));
     const deadlineMs = deps.deadlineMs ?? WIKI_JOB_DEADLINE_MS;
+    const deadlineAt = Date.now() + deadlineMs;
+    const remaining = (limit = deadlineMs) => {
+        const ms = deadlineAt - Date.now();
+        if (ms <= 0) throw new NormalizeStageError('deadline', 'audio normalization job deadline exceeded');
+        return Math.min(limit, ms);
+    };
 
     const probeRes = await runner(
         caps.ffprobe,
@@ -250,7 +207,7 @@ export async function normalizeAudio(
             'json',
             ctx.originalPath,
         ],
-        60_000,
+        remaining(60_000),
     );
     if (probeRes.timedOut) throw new NormalizeStageError('deadline', 'ffprobe timed out');
     if (probeRes.exitCode !== 0) {
@@ -297,7 +254,7 @@ export async function normalizeAudio(
                 'wav',
                 pcmPath,
             ],
-            deadlineMs,
+            remaining(),
         );
         if (decodeRes.timedOut) throw new NormalizeStageError('deadline', 'ffmpeg decode timed out');
         if (decodeRes.exitCode !== 0 || !existsSync(pcmPath)) {
@@ -344,7 +301,7 @@ export async function normalizeAudio(
                 '--model',
                 caps.modelDir,
             ],
-            deadlineMs,
+            remaining(),
         );
         if (workerRes.timedOut) throw new NormalizeStageError('deadline', 'caption worker timed out');
         if (workerRes.exitCode !== 0 || !existsSync(wordsPath)) {
@@ -369,6 +326,7 @@ export async function normalizeAudio(
                 ? workerJson.language.trim()
                 : 'unknown';
         const { text, segments } = buildAudioSegments(workerJson.words ?? [], decodedDurationSec);
+        remaining();
 
         const uvLockSha12 = sha256Hex(readFileSync(join(caps.videoGenDir, 'uv.lock'))).slice(0, 12);
         const modelBinSha = sha256Hex(readFileSync(join(caps.modelDir, 'model.bin')));
@@ -388,6 +346,7 @@ export async function normalizeAudio(
             text,
             segments,
             warnings: [`language:${language}`],
+            bounds: { durationSec: decodedDurationSec },
         };
     } finally {
         if (existsSync(workDir)) rmSync(workDir, { recursive: true, force: true });

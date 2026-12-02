@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { constants as fsConstants } from 'node:fs';
-import { lstat, mkdir, open, rename, rm } from 'node:fs/promises';
+import { lstat, mkdir, open, readFile, rename, rm, unlink } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import { appendWikiEvent, type CaptureInputResult, readWikiEvents, reduceWikiInputs } from './journal';
@@ -113,9 +113,9 @@ function isMp3(head: Uint8Array): boolean {
     return head.length >= 2 && head[0] === 0xff && ((head[1] ?? 0) & 0xe0) === 0xe0;
 }
 
-function isStrictUtf8(bytes: Uint8Array): boolean {
+function isStrictUtf8(bytes: Uint8Array, stream = false): boolean {
     try {
-        new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream });
         return true;
     } catch {
         return false;
@@ -137,10 +137,11 @@ export function detectMediaKind(
     if (ext === '.wav') return isWav(head) ? { kind: 'audio', format: 'wav' } : undefined;
     if (ext === '.mp3') return isMp3(head) ? { kind: 'audio', format: 'mp3' } : undefined;
     if (ext === '.md' || ext === '.markdown') {
-        return isStrictUtf8(head) ? { kind: 'text', format: 'md' } : undefined;
+        // The signature prefix can end inside a code point; capture validates the complete text separately.
+        return isStrictUtf8(head, true) ? { kind: 'text', format: 'md' } : undefined;
     }
     if (ext === '.txt') {
-        return isStrictUtf8(head) ? { kind: 'text', format: 'txt' } : undefined;
+        return isStrictUtf8(head, true) ? { kind: 'text', format: 'txt' } : undefined;
     }
     return undefined;
 }
@@ -407,10 +408,22 @@ export function validateFileNormalization(
     if (!Array.isArray(n.segments) || n.segments.length === 0) {
         return { ok: false, error: 'segments must be a non-empty array' };
     }
+    if (
+        !n.normalizer ||
+        !['name', 'version', 'parametersHash'].every(
+            (key) =>
+                typeof n.normalizer?.[key as keyof FileNormalization['normalizer']] === 'string' &&
+                n.normalizer[key as keyof FileNormalization['normalizer']].trim() !== '',
+        )
+    )
+        return { ok: false, error: 'normalizer identity must contain non-empty strings' };
+    if (!Array.isArray(n.warnings) || !n.warnings.every((warning) => typeof warning === 'string')) {
+        return { ok: false, error: 'warnings must be strings' };
+    }
 
     let lastTimeStart = -1;
     for (const seg of n.segments) {
-        if (typeof seg?.text !== 'string' || seg.locator === undefined) {
+        if (typeof seg?.text !== 'string' || typeof seg.locator !== 'object' || seg.locator === null) {
             return { ok: false, error: 'segment missing text or locator' };
         }
         const loc = seg.locator;
@@ -517,4 +530,88 @@ export async function writeFileNormalization(
     });
 
     return { normalizationId, mdPath, jsonPath };
+}
+
+/** Coordinate file evidence custody and guarded writes while the caller owns recognition. */
+export async function runWikiFileNormalization(options: {
+    vaultRoot: string;
+    inputId: string;
+    normalize: (context: {
+        vaultRoot: string;
+        manifest: FileCaptureManifest;
+        originalPath: string;
+    }) =>
+        | (FileNormalization & { bounds?: { pages?: number; durationSec?: number } })
+        | Promise<(FileNormalization & { bounds?: { pages?: number; durationSec?: number } }) | undefined>
+        | undefined;
+}): Promise<void> {
+    const { vaultRoot, inputId } = options;
+    const record = reduceWikiInputs((await readWikiEvents(vaultRoot)).events).get(inputId);
+    if (!record) throw new Error(`wiki input '${inputId}' not found in ${vaultRoot}`);
+    if (record.originType !== 'file') return;
+    const captureId = record.captureIds.at(-1);
+    if (!/^in_[a-zA-Z0-9_-]+$/.test(inputId) || !captureId || !/^cap_[a-zA-Z0-9_-]+$/.test(captureId)) {
+        throw new Error('media.invalid: invalid capture identity');
+    }
+    const attemptId = `att_${randomUUID().slice(0, 12)}`;
+    const event = async (kind: string, data: Record<string, unknown>, snapshotId?: string) =>
+        appendWikiEvent({
+            vaultRoot,
+            owner: 'kk:wiki-normalize',
+            event: { inputId, attemptId, kind, data, ...(snapshotId ? { snapshotId } : {}) },
+        });
+    const slotPath = join(vaultRoot, '.kk', 'wiki', 'normalization.lock');
+    let slot: Awaited<ReturnType<typeof open>> | undefined;
+    try {
+        try {
+            slot = await open(slotPath, 'wx');
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === 'EEXIST')
+                throw new Error('capability.unavailable: normalization already running');
+            throw error;
+        }
+        // shortcut: a crashed owner leaves a slot; inspect its PID before removing it to resume normalization.
+        await slot.writeFile(JSON.stringify({ pid: process.pid, inputId }));
+        await event('normalizing', { captureId });
+        const capDir = join(vaultRoot, '.kk', 'wiki', 'inputs', inputId, captureId);
+        const manifest = JSON.parse(await readFile(join(capDir, 'manifest.json'), 'utf8')) as FileCaptureManifest;
+        const originalPath = join(capDir, 'original.bin');
+        const stat = await lstat(originalPath);
+        if (
+            !stat.isFile() ||
+            stat.isSymbolicLink() ||
+            stat.size > WIKI_FILE_MAX_BYTES ||
+            manifest.version !== 1 ||
+            manifest.inputId !== inputId ||
+            manifest.captureId !== captureId ||
+            manifest.byteLength !== stat.size ||
+            !['text', 'pdf', 'image', 'audio'].includes(manifest.mediaKind) ||
+            createHash('sha256')
+                .update(await readFile(originalPath))
+                .digest('hex') !== manifest.sha256
+        ) {
+            throw new Error('media.invalid: original bytes do not match capture manifest');
+        }
+        const result = await options.normalize({ vaultRoot, manifest, originalPath });
+        if (!result) throw new Error('recognition.empty: normalizer returned no evidence');
+        const { bounds, ...payload } = result;
+        const checked = validateFileNormalization(payload, manifest, bounds);
+        if (!checked.ok) throw new Error(`media.invalid: ${checked.error}`);
+        const { normalizationId } = await writeFileNormalization(vaultRoot, checked.value);
+        await event('queued', { captureId, mediaKind: manifest.mediaKind, normalizationId }, normalizationId);
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        const detail = /^(capability\.unavailable|media\.invalid|budget\.exceeded|deadline|recognition\.empty):/.test(
+            message,
+        )
+            ? message
+            : `media.invalid: ${message}`;
+        await event('failed', { captureId, error: detail });
+        throw new Error(detail, { cause: error });
+    } finally {
+        if (slot) {
+            await slot.close();
+            await unlink(slotPath);
+        }
+    }
 }

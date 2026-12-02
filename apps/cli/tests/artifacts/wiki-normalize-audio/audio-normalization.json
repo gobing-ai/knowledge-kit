@@ -1,8 +1,8 @@
 {
   "fixture": "en-sample.wav",
   "inputId": "in_be6617c6169a2076",
-  "captureId": "cap_c6e8a018-d5f",
-  "normalizationId": "nrm_5b45081fdc2c8700",
+  "captureId": "cap_fb553aac-350",
+  "normalizationId": "nrm_61aab225b88c51ca",
   "normalizer": {
     "name": "faster-whisper/align_captions",
     "version": "97b8c850b0f2",

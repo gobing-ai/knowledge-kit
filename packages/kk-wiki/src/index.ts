@@ -80,6 +80,7 @@ export {
     type FileNormalization,
     type FileNormalizationSegment,
     locatorString,
+    runWikiFileNormalization,
     type SourceLocator,
     validateFileNormalization,
     WIKI_FILE_MAX_BYTES,

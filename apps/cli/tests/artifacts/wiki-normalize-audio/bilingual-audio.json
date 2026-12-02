@@ -1,0 +1,54 @@
+{
+  "en": {
+    "originalSha256": "d84b75108ccb79cf0d2a95f70c5344e933433113adea64286d70d82acdf6b98c",
+    "normalizer": {
+      "name": "faster-whisper/align_captions",
+      "version": "97b8c850b0f2",
+      "parametersHash": "293aafdd3320c3645d5daad256ecc8990743ecc40680c99ba6be91cc273ff080"
+    },
+    "segments": [
+      {
+        "text": "Knowledge Kit Audio Normalization Test.",
+        "locator": {
+          "type": "time",
+          "startSec": 0,
+          "endSec": 2.36
+        }
+      }
+    ]
+  },
+  "zh": {
+    "originalSha256": "d01d7be5d1e86ded30f7e0527b389109366fed484cb022880d27136e85308237",
+    "expectedKeywords": [
+      "大家好",
+      "今天",
+      "中文"
+    ],
+    "durationSec": 5.4110625,
+    "version": 1,
+    "inputId": "in_fd17e4972f3cee11",
+    "captureId": "cap_42a1e4b4-491",
+    "mediaKind": "audio",
+    "normalizer": {
+      "name": "faster-whisper/align_captions",
+      "version": "97b8c850b0f2",
+      "parametersHash": "2dce2245429e95e4a13a1ea3c5309b4c7bbc5825a78419568c5e6706aad5797a"
+    },
+    "text": "大家好, 今天 我們 學 習 中 文, 歡迎 來到 支持 工 具",
+    "segments": [
+      {
+        "text": "大家好, 今天 我們 學 習 中 文, 歡迎 來到 支持 工 具",
+        "locator": {
+          "type": "time",
+          "startSec": 0,
+          "endSec": 5.24
+        }
+      }
+    ],
+    "warnings": [
+      "language:zh"
+    ]
+  },
+  "workerOffline": true,
+  "modelIdentity": "d90ca5fe260221311c53c58e660288d3deb8d356"
+}

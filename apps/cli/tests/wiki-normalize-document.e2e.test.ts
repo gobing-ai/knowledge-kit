@@ -68,6 +68,45 @@ afterEach(() => {
 });
 
 describe('wiki-normalize-document (task 0483)', () => {
+    test('real native/mixed PDFs preserve every page; blank/corrupt PDFs retain originals and fail explicitly', async () => {
+        const { cwd, vault } = setupWorkspace();
+        for (const name of ['native-sample.pdf', 'mixed-sample.pdf', 'blank-sample.pdf', 'corrupt-sample.pdf']) {
+            const source = join(import.meta.dir, 'fixtures/wiki-media', name);
+            const captured = await runCapture({ cwd, source, type: 'file', json: true });
+            expect(captured.ok).toBe(true);
+            const { inputId, captureId } = captured.payload as { inputId: string; captureId: string };
+            const original = join(vault, '.kk/wiki/inputs', inputId, captureId, 'original.bin');
+            if (name.startsWith('blank') || name.startsWith('corrupt')) {
+                await expect(runWikiNormalizeStage([vault, inputId])).rejects.toThrow(
+                    name.startsWith('blank') ? 'recognition.empty' : 'media.invalid',
+                );
+            } else {
+                await runWikiNormalizeStage([vault, inputId]);
+                const events = readFileSync(join(vault, '.kk/wiki/events.jsonl'), 'utf8')
+                    .trim()
+                    .split('\n')
+                    .map((line) => JSON.parse(line) as { inputId: string; kind: string; snapshotId?: string });
+                const snapshot = events.findLast(
+                    (event) => event.inputId === inputId && event.kind === 'queued',
+                )?.snapshotId;
+                const normalized = JSON.parse(readFileSync(join(vault, 'raw/file', `${snapshot}.json`), 'utf8')) as {
+                    text: string;
+                    segments: { locator: { type: string; page: number } }[];
+                };
+                expect(normalized.text).toContain('Native PDF source evidence');
+                expect(normalized.segments[0]?.locator).toEqual({ type: 'page', page: 1 });
+                if (name.startsWith('mixed')) {
+                    expect(normalized.text.replace(/\s/g, '')).toContain('测试');
+                    expect(
+                        normalized.segments.some(
+                            (segment) => segment.locator.type === 'box' && segment.locator.page === 2,
+                        ),
+                    ).toBe(true);
+                }
+            }
+            expect(readFileSync(original)).toEqual(readFileSync(source));
+        }
+    }, 30_000);
     test('normalizes bilingual EN/ZH markdown with line locators and emits queued snapshot', async () => {
         const { cwd, vault } = setupWorkspace();
         const fixturePath = join(import.meta.dir, 'fixtures', 'wiki-media', 'bilingual.md');
@@ -256,6 +295,7 @@ describe('wiki-normalize-document (task 0483)', () => {
         expect(pngRes.segments.length).toBeGreaterThan(0);
         expect(pngRes.text).toContain('Knowledge');
         expect(pngRes.text).toContain('OCR');
+        expect(pngRes.text.replace(/\s/g, '')).toContain('测试');
         expect(pngRes.segments[0]?.locator.type).toBe('box');
 
         const jpgPath = join(import.meta.dir, 'fixtures', 'wiki-media', 'ocr-bilingual.jpg');
@@ -271,6 +311,7 @@ describe('wiki-normalize-document (task 0483)', () => {
         const jpgRes = await normalizeImage({ manifest: jpgManifest, originalPath: jpgPath });
         expect(jpgRes.segments.length).toBeGreaterThan(0);
         expect(jpgRes.text).toContain('Knowledge');
+        expect(jpgRes.text.replace(/\s/g, '')).toContain('测试');
 
         const pdfPath = join(import.meta.dir, 'fixtures', 'wiki-media', 'scanned-sample.pdf');
         const pdfBytes = readFileSync(pdfPath);
@@ -289,6 +330,55 @@ describe('wiki-normalize-document (task 0483)', () => {
         expect(pdfRes.warnings).toContain('ocr-only-empty-pages');
         expect(pdfRes.segments.length).toBeGreaterThan(0);
         expect(pdfRes.text).toContain('Knowledge');
+        expect(pdfRes.text.replace(/\s/g, '')).toContain('测试');
         expect(pdfRes.segments[0]?.locator.type).toBe('box');
+        const expected = JSON.parse(
+            readFileSync(join(import.meta.dir, 'fixtures/wiki-media/ocr.expected.json'), 'utf8'),
+        ) as {
+            keywords: string[];
+            imagePage: number;
+            scannedPdfPage: number;
+            normalizedBoxBand: { left: number; top: number; right: number; bottom: number };
+        };
+        for (const result of [pngRes, jpgRes, pdfRes]) {
+            for (const keyword of expected.keywords)
+                expect(result.text.replace(/\s/g, '')).toContain(keyword.replace(/\s/g, ''));
+            for (const segment of result.segments) {
+                if (segment.locator.type !== 'box') throw new Error('OCR must retain a box locator');
+                expect(segment.locator.page).toBe(
+                    result.mediaKind === 'pdf' ? expected.scannedPdfPage : expected.imagePage,
+                );
+                if (result.mediaKind === 'image') {
+                    const box = segment.locator;
+                    const band = expected.normalizedBoxBand;
+                    expect(box.x / box.imageWidth).toBeGreaterThanOrEqual(band.left);
+                    expect(box.y / box.imageHeight).toBeGreaterThanOrEqual(band.top);
+                    expect((box.x + box.width) / box.imageWidth).toBeLessThanOrEqual(band.right);
+                    expect((box.y + box.height) / box.imageHeight).toBeLessThanOrEqual(band.bottom);
+                }
+            }
+        }
+        const { cwd } = setupWorkspace();
+        const artifactDir =
+            process.env.KK_UPDATE_WIKI_EVIDENCE === '1'
+                ? join(import.meta.dir, 'artifacts/wiki-normalize-document')
+                : join(cwd, 'evidence');
+        mkdirSync(artifactDir, { recursive: true });
+        writeFileSync(
+            join(artifactDir, 'document-media.json'),
+            `${JSON.stringify(
+                {
+                    fixtures: [pngRes, jpgRes, pdfRes].map((result) => ({
+                        originalSha256: result.originalSha256,
+                        mediaKind: result.mediaKind,
+                        normalizer: result.normalizer,
+                        matchedKeywords: expected.keywords,
+                        segments: result.segments,
+                    })),
+                },
+                null,
+                2,
+            )}\n`,
+        );
     });
 });

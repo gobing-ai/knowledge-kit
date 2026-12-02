@@ -71,6 +71,47 @@ describe('detectMediaKind (task 0482)', () => {
 });
 
 describe('captureWikiFile custody (task 0482)', () => {
+    test('captures UTF-8 whose 64-byte signature prefix ends inside a Chinese character', async () => {
+        const vault = makeVault();
+        const bytes = Buffer.from(`${'a'.repeat(63)}中文 evidence\n`);
+        const capture = await captureWikiFile({ vaultRoot: vault, bytes: chunksOf(bytes, 17), displayName: '中文.md' });
+        expect(readFileSync(capture.payloadPath)).toEqual(bytes);
+        await expect(
+            captureWikiFile({
+                vaultRoot: vault,
+                bytes: chunksOf(Buffer.concat([Buffer.from('a'.repeat(64)), Buffer.from([0xff])])),
+                displayName: 'invalid.txt',
+            }),
+        ).rejects.toThrow('invalid_utf8');
+    });
+
+    test('normalization validation refuses malformed metadata and null locators without throwing', async () => {
+        const cap = await captureWikiFile({
+            vaultRoot: makeVault(),
+            bytes: chunksOf(Buffer.from('hello')),
+            displayName: 'note.txt',
+        });
+        const valid = {
+            version: 1,
+            inputId: cap.inputId,
+            captureId: cap.captureId,
+            originalSha256: cap.manifest.sha256,
+            mediaKind: 'text',
+            normalizer: { name: 'utf8', version: '1', parametersHash: 'p' },
+            text: 'hello',
+            segments: [{ text: 'hello', locator: { type: 'line', startLine: 1, endLine: 1 } }],
+            warnings: [],
+        };
+        for (const patch of [
+            { normalizer: null },
+            { segments: [null] },
+            { segments: [{ text: 'hello', locator: null }] },
+            { warnings: [42] },
+        ]) {
+            expect(validateFileNormalization({ ...valid, ...patch }, cap.manifest).ok).toBe(false);
+        }
+    });
+
     test('persists original.bin and manifest.json before appending received, and deduplicates by sha256', async () => {
         const vault = makeVault();
         const bytes = Buffer.from('# Bilingual Note\n\n中文内容。\n', 'utf8');

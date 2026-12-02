@@ -1,9 +1,9 @@
-import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { accessSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { NormalizeStageError, type WikiNormalizeManifest } from './wiki-normalize-stages';
+import { wikiStageRuntime } from './wiki-stage-runtime';
 
 export const WIKI_DOC_MAX_PAGES = 25;
 export const WIKI_IMAGE_MAX_PIXELS = 20_000_000;
@@ -48,45 +48,7 @@ export interface ProcessRunResult {
 export type ProcessRunner = (cmd: string, args: string[], timeoutMs: number) => Promise<ProcessRunResult>;
 
 export function runProcessDefault(cmd: string, args: string[], timeoutMs: number): Promise<ProcessRunResult> {
-    return new Promise((resolve) => {
-        const child = spawn(cmd, args, { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-        const stdoutChunks: Buffer[] = [];
-        const stderrChunks: Buffer[] = [];
-        let timedOut = false;
-
-        child.stdout?.on('data', (chunk: Buffer) => stdoutChunks.push(chunk));
-        child.stderr?.on('data', (chunk: Buffer) => stderrChunks.push(chunk));
-
-        const timer = setTimeout(() => {
-            timedOut = true;
-            if (child.pid !== undefined) {
-                try {
-                    process.kill(-child.pid, 'SIGKILL');
-                } catch {
-                    try {
-                        child.kill('SIGKILL');
-                    } catch {
-                        // Ignore already-exited process.
-                    }
-                }
-            }
-        }, timeoutMs);
-
-        child.on('error', (err) => {
-            clearTimeout(timer);
-            resolve({ exitCode: 127, stdout: '', stderr: err.message, timedOut });
-        });
-
-        child.on('close', (code) => {
-            clearTimeout(timer);
-            resolve({
-                exitCode: code ?? 1,
-                stdout: Buffer.concat(stdoutChunks).toString('utf8'),
-                stderr: Buffer.concat(stderrChunks).toString('utf8'),
-                timedOut,
-            });
-        });
-    });
+    return wikiStageRuntime.runWikiNormalizerProcess(cmd, args, timeoutMs);
 }
 
 function sha256(input: string): string {
@@ -397,9 +359,14 @@ export async function normalizePdf(
     ctx: { manifest: WikiNormalizeManifest; originalPath: string },
     deps: { runner?: ProcessRunner; pathEnv?: string } = {},
 ): Promise<DocumentNormalizationResult> {
-    const runner = deps.runner ?? runProcessDefault;
-    const caps = await probeDocumentCapabilities(runner, deps.pathEnv);
     const jobStart = Date.now();
+    const baseRunner = deps.runner ?? runProcessDefault;
+    const runner: ProcessRunner = (cmd, args, timeoutMs) => {
+        const remaining = WIKI_JOB_DEADLINE_MS - (Date.now() - jobStart);
+        if (remaining <= 0) throw new NormalizeStageError('deadline', 'normalization job exceeded 900s deadline');
+        return baseRunner(cmd, args, Math.min(timeoutMs, remaining));
+    };
+    const caps = await probeDocumentCapabilities(runner, deps.pathEnv);
 
     const infoRes = await runner(caps.pdfinfo, [ctx.originalPath], WIKI_PAGE_TIMEOUT_MS);
     if (infoRes.timedOut) throw new NormalizeStageError('deadline', 'pdfinfo timed out');

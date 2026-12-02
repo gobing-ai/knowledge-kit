@@ -1,0 +1,97 @@
+{
+  "fixtures": [
+    {
+      "originalSha256": "9e59c99a31cc3bbb0502c60238403b4e5e33af759de56356460cc2b3730a8fc0",
+      "mediaKind": "image",
+      "normalizer": {
+        "name": "tesseract",
+        "version": "pdftotext version 26.07.0; tesseract 5.5.5",
+        "parametersHash": "816df1b988c0b0d3ef6840d18ffa3bfa75e9490ee9f59353d0f84f670958608d"
+      },
+      "matchedKeywords": [
+        "Knowledge",
+        "Kit",
+        "OCR",
+        "测试"
+      ],
+      "segments": [
+        {
+          "text": "Knowledge Kit OCR 测试",
+          "locator": {
+            "type": "box",
+            "page": 1,
+            "x": 42,
+            "y": 78,
+            "width": 414,
+            "height": 38,
+            "imageWidth": 900,
+            "imageHeight": 200
+          },
+          "confidence": 96.38
+        }
+      ]
+    },
+    {
+      "originalSha256": "c56683676582f2623df8bcf414abcd1524d1a493613f908d2a30dbb408191beb",
+      "mediaKind": "image",
+      "normalizer": {
+        "name": "tesseract",
+        "version": "pdftotext version 26.07.0; tesseract 5.5.5",
+        "parametersHash": "816df1b988c0b0d3ef6840d18ffa3bfa75e9490ee9f59353d0f84f670958608d"
+      },
+      "matchedKeywords": [
+        "Knowledge",
+        "Kit",
+        "OCR",
+        "测试"
+      ],
+      "segments": [
+        {
+          "text": "Knowledge Kit OCR 测试",
+          "locator": {
+            "type": "box",
+            "page": 1,
+            "x": 42,
+            "y": 78,
+            "width": 414,
+            "height": 38,
+            "imageWidth": 900,
+            "imageHeight": 200
+          },
+          "confidence": 95.38
+        }
+      ]
+    },
+    {
+      "originalSha256": "0c600060b8d220a593d50fc197cee1bb94411d431b615825bea205d57947a9e6",
+      "mediaKind": "pdf",
+      "normalizer": {
+        "name": "poppler+tesseract",
+        "version": "pdftotext version 26.07.0; tesseract 5.5.5",
+        "parametersHash": "c4a2f1824f9a69f6ea7784208a5e60bbf5fb3a444c79983f0d05348413731e20"
+      },
+      "matchedKeywords": [
+        "Knowledge",
+        "Kit",
+        "OCR",
+        "测试"
+      ],
+      "segments": [
+        {
+          "text": "Knowledge Kit OCR 测试",
+          "locator": {
+            "type": "box",
+            "page": 1,
+            "x": 95,
+            "y": 177,
+            "width": 943,
+            "height": 86,
+            "imageWidth": 2048,
+            "imageHeight": 456
+          },
+          "confidence": 94.45
+        }
+      ]
+    }
+  ]
+}

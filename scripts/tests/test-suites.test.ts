@@ -22,6 +22,7 @@ describe('scripts/test-suites (0429)', () => {
         expect(fast.length).toBeGreaterThan(0);
         expect(heavy.length).toBeGreaterThan(0);
         expect(heavy).toContain('apps/cli/tests/content-generate.e2e.test.ts');
+        expect(heavy).toContain('apps/cli/tests/wiki-upload.e2e.test.ts');
 
         const fastSet = new Set(fast);
         const heavySet = new Set(heavy);

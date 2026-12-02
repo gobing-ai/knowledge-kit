@@ -1,0 +1,8 @@
+{
+    "keywords": ["Knowledge", "Kit", "OCR", "测试"],
+    "imagePage": 1,
+    "normalizedBoxBand": { "left": 0.02, "top": 0.25, "right": 0.6, "bottom": 0.65 },
+    "scannedPdfPage": 1,
+    "mixedPdfTextPage": 1,
+    "mixedPdfOcrPage": 2
+}

@@ -44,6 +44,7 @@ export const HEAVY_TEST_PATTERNS: readonly string[] = [
     'plugins/generations/video-gen/tests/render-wan-e2e.test.ts',
     'plugins/generations/video-gen/tests/render-avatar-e2e.test.ts',
     'apps/cli/tests/content-generate.e2e.test.ts',
+    'apps/cli/tests/wiki-upload.e2e.test.ts',
     'apps/cli/tests/kk-publish.e2e.test.ts',
     'apps/cli/tests/kk-news-generate.e2e.test.ts',
     'apps/cli/tests/kk-article.e2e.test.ts',

@@ -1,0 +1,7 @@
+{
+    "source": "macOS installed Eddy zh_CN voice, 150 words/min; no network provisioning",
+    "transcript": "大家好。今天我们学习中文。欢迎来到知识工具。",
+    "keywords": ["大家好", "今天", "中文"],
+    "minDurationSec": 5,
+    "maxDurationSec": 12
+}

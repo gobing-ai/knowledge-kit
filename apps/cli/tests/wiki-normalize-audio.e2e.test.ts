@@ -308,7 +308,7 @@ describe('wiki-normalize-audio (task 0484)', () => {
         }
     });
 
-    test('runs real offline caption worker on EN speech WAV and fails on silence', async () => {
+    test('runs real offline caption worker on EN/ZH speech WAV and fails on silence', async () => {
         if (!existsSync(join(MODEL_DIR, 'model.bin'))) {
             throw new Error(
                 `provisioned model missing at ${MODEL_DIR} (real recognition assertions must fail, not skip)`,
@@ -380,6 +380,65 @@ describe('wiki-normalize-audio (task 0484)', () => {
                         normalizer: jsonDoc.normalizer,
                         warnings: jsonDoc.warnings,
                         segments: jsonDoc.segments,
+                    },
+                    null,
+                    2,
+                )}\n`,
+            );
+
+            const zhPath = join(import.meta.dir, 'fixtures/wiki-media/audio/zh-sample.wav');
+            const expected = JSON.parse(
+                readFileSync(join(import.meta.dir, 'fixtures/wiki-media/audio/zh-sample.expected.json'), 'utf8'),
+            ) as {
+                keywords: string[];
+                minDurationSec: number;
+                maxDurationSec: number;
+            };
+            const zhCap = await runCapture({ cwd, source: zhPath, type: 'file', json: true });
+            expect(zhCap.ok).toBe(true);
+            const zhInput = (zhCap.payload as { inputId: string }).inputId;
+            await runWikiNormalizeStage([vault, zhInput]);
+            const zhEvents = readFileSync(join(vault, '.kk/wiki/events.jsonl'), 'utf8')
+                .trim()
+                .split('\n')
+                .map((line) => JSON.parse(line) as { inputId: string; kind: string; snapshotId?: string });
+            const zhSnapshot = zhEvents.findLast(
+                (event) => event.inputId === zhInput && event.kind === 'queued',
+            )?.snapshotId;
+            const zhResult = JSON.parse(readFileSync(join(vault, 'raw/file', `${zhSnapshot}.json`), 'utf8')) as {
+                text: string;
+                warnings: string[];
+                segments: { locator: { startSec: number; endSec: number } }[];
+            };
+            expect(zhResult.warnings).toContain('language:zh');
+            for (const keyword of expected.keywords) expect(zhResult.text.replace(/\s/g, '')).toContain(keyword);
+            const duration = readWavDataBytes(zhPath) / 32000;
+            expect(duration).toBeGreaterThan(expected.minDurationSec);
+            expect(duration).toBeLessThan(expected.maxDurationSec);
+            for (const { locator } of zhResult.segments) {
+                expect(locator.startSec).toBeGreaterThanOrEqual(0);
+                expect(locator.endSec).toBeLessThanOrEqual(duration);
+            }
+
+            expect(zhResult.segments[0]?.locator.startSec).toBeLessThanOrEqual(1);
+            expect(zhResult.segments.at(-1)?.locator.endSec).toBeGreaterThanOrEqual(4);
+            writeFileSync(
+                join(artifactDir, 'bilingual-audio.json'),
+                `${JSON.stringify(
+                    {
+                        en: {
+                            originalSha256: jsonDoc.originalSha256,
+                            normalizer: jsonDoc.normalizer,
+                            segments: jsonDoc.segments,
+                        },
+                        zh: {
+                            originalSha256: createHash('sha256').update(readFileSync(zhPath)).digest('hex'),
+                            expectedKeywords: expected.keywords,
+                            durationSec: duration,
+                            ...zhResult,
+                        },
+                        workerOffline: true,
+                        modelIdentity: MODEL_DIR.split('/').at(-1),
                     },
                     null,
                     2,
