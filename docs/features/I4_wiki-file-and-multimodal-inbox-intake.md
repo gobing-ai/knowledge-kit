@@ -2,11 +2,11 @@
 schema_version: 1
 id: "I4"
 name: "Wiki file and multimodal inbox intake"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-01T05:18:42.682Z"
-updated_at: "2026-12-02T05:36:50.781Z"
+updated_at: "2026-12-02T19:47:33.527Z"
 ---
 
 # I4: Wiki file and multimodal inbox intake
@@ -82,4 +82,5 @@ Feature: Wiki file and multimodal inbox intake
 
 - 2026-12-02T04:48:17.642Z backlog → active (system)
 - 2026-12-02T05:36:50.781Z active → verifying (system)
+- 2026-12-02T19:47:33.527Z verifying → done (system)
 
