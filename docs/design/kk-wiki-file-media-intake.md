@@ -108,7 +108,9 @@ shortcut: OCR only text-empty PDF pages, upgrade when inline image text on text 
 If an OCR-needed page cannot be processed, fail the attempt with original and progress retained.
 
 Readiness checks concrete required binaries/language data; no OCR claim from MarkItDown presence.
-Tesseract is absent on the planning host. Missing Tesseract/language data is normalization.failed
+Tesseract was absent on the planning host and is provisioned by the operator (2026-12-01:
+`brew install tesseract tesseract-lang`, recorded in README → External Dependencies). Missing
+Tesseract/language data is normalization.failed
 with reason capability.unavailable in the existing I2 failed state. Keep originals for retry.
 Adding host binaries/data is separate operator provisioning subject to project approval policy;
 no auto install. Real OCR E2E acceptance cannot be marked passed until a provisioned host runs it.
