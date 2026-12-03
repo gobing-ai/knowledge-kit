@@ -14,7 +14,7 @@
  *  - `news-report-gen`, a one-line fixture plugin.
  *
  * What is NOT doubled: the workflow file, the node order and conditions, the step verbs and their
- * argv, the pool gate, `runPublishMatrixBundle`, and `kk daily run-report`'s body.
+ * argv, the pool gate, `runPublishMatrixBundle`, and `kk news report`'s body.
  *
  * The reference bundle is produced by running voice3's own bundle node sequence —
  * `daily-publish-prep` → `daily-bundle-variants` → `daily-safety-manifest` →

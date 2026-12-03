@@ -238,8 +238,9 @@ it every 6 h (04/10/16/22 local); DAG workflows read it. `extract` compiles a to
 `Doc[]` with the stored labels inlined under `metadata.labels`, so a new topic is a profile file
 rather than a pipeline. `select` / `mark-published` / `release` maintain that topic-scoped
 `selections` ledger — written the moment a run commits to its set, so the "never re-aired" invariant
-no longer depends on publishing — and `kk daily prepare` names any earlier run still holding
-`selected` rows. The live store is on v2, and only the global `kk` writes it; launchd resolves `kk` via
+no longer depends on publishing — and `kk store release --run <id>` frees a run's rows again (the
+`kk daily prepare` release hint that named the holders retired with that verb, 2026-12-02). The live
+store is on v2, and only the global `kk` writes it; launchd resolves `kk` via
 the plist PATH (`~/.bun/bin` first), and an interactive shell resolves the same file. **Upgrade order:**
 a schema-bumping change reaches the live tree only together with a global `kk` that carries it, and the
 schema-skew guard in `applyKkMigrations` (task 0242 R1) enforces this. Recovery paths:
@@ -414,7 +415,7 @@ Canonical paths are `kk executor run` / `kk executor fan-in` / `kk executor fan-
 [args…]` is a **third** first-layer noun that runs a `kk-workflow-stages.ts` stage for workflow
 shell steps (`docs/04_DESIGN.md` §1.8). It is a deterministic step runner, not a plugin operation.
 ADR-053 adds the content nouns `article` and `news` (the shared verbs, one registration function);
-`kk itc` / `kk daily` stay their routes until the G61 cut-over retires them.
+`kk itc` stays its hidden route; `kk daily` retired with the voice2 DAG (2026-12-02).
 
 ### Output and diagnostics foundation (ADR-014/ADR-015)
 

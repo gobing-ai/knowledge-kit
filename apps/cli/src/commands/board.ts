@@ -3,7 +3,7 @@ import { type Command, CommanderError } from 'commander';
 import { captureRun, parseSetting } from '../board/capture';
 import { WORKFLOW_NAMES, workflowFamily } from '../board/manifest';
 import { consoleOutput } from '../output';
-import { resolveWorksDir } from './daily';
+import { resolveWorksDir } from '../run-report';
 
 /** Options accepted by `kk board capture`. */
 interface CaptureOptions {

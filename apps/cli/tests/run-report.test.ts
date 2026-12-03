@@ -1,26 +1,17 @@
 /**
- * `kk daily` — the three DAG-node commands of task 0211 (R7/AC4).
+ * The daily run-report helpers behind `kk news report` (the `kk daily` routes retired 2026-12-02).
  *
  * Failure-first list (written before the code):
- * 1. `prepare` with an empty `--work-dir` must compose `<works_dir>/<workflow>/<digits>` and write
- *    BOTH fixed anchors (`.spur/runs/<workflow>/work-dir.txt`, `<work_dir>/run-date.txt`) — the read
- *    chain of the DAG projects the vars from exactly those two paths;
- * 2. a dashed `--run-date` must name the same workspace as the digits-only form (a resumed run's
- *    persisted var is the digits-only value);
- * 3. a ledger sync that fails must WARN and still exit 0 (the run must not abort before it starts);
- * 4. `run-report` on an empty pool (or on a pool QC filtered to zero items) must write the
+ * 1. `run-report` on an empty pool (or on a pool QC filtered to zero items) must write the
  *    `no-content` report + summary and exit 0 — an empty store is not a failure;
- * 5. `run-report` on a pool with items must invoke the report generator and surface its body; a
+ * 2. `run-report` on a pool with items must invoke the report generator and surface its body; a
  *    generator that fails must exit 1 with the `kk.daily.run-report.failed` contract;
- * 6. `publish-classify` must derive full / partial / none from the per-target result files, and
- *    treat a missing or malformed primary receipt as `partial` when the other primary published;
- *    the observed receipt must remain in the classified artifact;
- * 7. `--fold-tail` must record the partial marker for a partial outcome, and must skip the
- *    surfdash patch when the checkout is absent (the patch refuses to run blindly);
- * 8. an unusable `--min`/missing store must not silently pass a guard.
+ * 3. a refusal artifact (pre-spend floor, post-spend duration, script gate) must be named in the
+ *    no-content line with its counts, and its absence must keep the fallback line byte-identical;
+ * 4. `works_dir` resolution must expand `~`/`$HOME`, fall through to the compiled default on a
+ *    corrupt config, and a cached report must never be served for a run whose pool exists.
  */
 
-import { Database } from 'bun:sqlite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
 import {
     existsSync,
@@ -34,10 +25,7 @@ import {
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createProgram } from '../../src/cli';
-import { resolveWorksDir } from '../../src/commands/daily';
-import { main } from '../../src/main';
-import { captureOutput } from '../capture';
+import { generateRunReport, resolveWorksDir } from '../src/run-report';
 
 const tempDirs: string[] = [];
 function tempDir(prefix = 'kk-daily-cmd-'): string {
@@ -79,31 +67,9 @@ afterAll(() => {
 });
 
 /**
- * Run `fn` with the process cwd inside `dir`. `kk daily prepare` writes its anchor to the
- * cwd-relative `.spur/runs/<workflow>/work-dir.txt`, so a test that asserted it from the repo root
- * wrote — and then DELETED — the real file; on 2026-10-12 that clobbered a live run's anchor
- * mid-session. The corrupt-config test below already chdirs for the same isolation reason.
- *
- * `daily-publish-partial` writes its marker under the supplied `workDir` (task 0264), so the
- * fold-tail case below — whose cwd equals `--work-dir` — is a compatibility check, not the
- * root-separation regression; that lives in `kk-workflow-stages.test.ts`.
- */
-async function inCwd<T>(dir: string, fn: () => Promise<T>): Promise<T> {
-    const previous = process.cwd();
-    process.chdir(dir);
-    try {
-        return await fn();
-    } finally {
-        process.chdir(previous);
-    }
-}
-
-/**
- * Point every in-process `kk` call at a throwaway store (0242 R6). `kk daily prepare` resolves
- * `store.db_path` through `KK_CONFIG`; with no `--db` flag and no config, the store falls back to
- * the cwd-relative `.works/kk.db`, which is the operator's LIVE store when the suite runs from the
- * repo root. That is exactly how the 10:16:07 migration happened: the probe opened the live store
- * and `openStore` migrated it. Each test now gets its own config and its own store path.
+ * Point every in-process `kk` call at a throwaway store (0242 R6): with no `--db` flag and no
+ * config, a store read falls back to the cwd-relative `.works/kk.db` — the operator's LIVE store.
+ * Each test gets its own config and store path.
  */
 let prevKkConfig: string | undefined;
 beforeEach(() => {
@@ -119,93 +85,27 @@ afterEach(() => {
     prevKkConfig = undefined;
 });
 
-/** Run `kk …` in-process, returning the exit code plus the captured echo/echoError output. */
-async function run(args: string[]): Promise<{ code: number; out: string; err: string }> {
-    const capture = captureOutput();
+/** Call `generateRunReport` with the retired `kk daily run-report` flag spelling the cases below use. */
+async function runReport(args: string[]): Promise<{ code: number; out: string }> {
+    const flag = (name: string): string | undefined => {
+        const i = args.indexOf(`--${name}`);
+        return i < 0 ? undefined : args[i + 1];
+    };
     try {
-        const code = await main(['node', 'kk', ...args]);
-        return { code, out: capture.read(), err: capture.readErr() };
-    } finally {
-        capture.restore();
+        const result = await generateRunReport({
+            workDir: flag('work-dir') ?? '',
+            runDate: flag('run-date') ?? '',
+            pool: flag('pool'),
+            candidates: flag('candidates'),
+            qcMinQuality: flag('qc-min-quality'),
+        });
+        return { code: 0, out: JSON.stringify(result) };
+    } catch {
+        return { code: 1, out: '' };
     }
 }
 
-describe('registerDailyCommand', () => {
-    it('registers the daily noun with prepare and run-report', () => {
-        const program = createProgram();
-        const daily = program.commands.find((command) => command.name() === 'daily');
-        expect(daily?.commands.map((command) => command.name())).toEqual(['prepare', 'run-report']);
-    });
-});
-
-describe('kk daily prepare', () => {
-    it('composes the workspace from the run date and writes both fixed anchors', async () => {
-        const dir = tempDir();
-        process.env.KK_WORKS_DIR = join(dir, 'works');
-        const result = await inCwd(dir, () =>
-            run(['daily', 'prepare', '--workflow', 'kk-daily-ai-voice2', '--run-date', '2026-10-07']),
-        );
-        expect(result.code).toBe(0);
-        const workDir = join(dir, 'works/kk-daily-ai-voice2/20261007');
-        expect(JSON.parse(result.out).workDir).toBe(workDir);
-        expect(readFileSync(join(workDir, 'run-date.txt'), 'utf-8')).toBe('20261007\n');
-        expect(readFileSync(join(workDir, '.safety-revise-count'), 'utf-8')).toBe('0\n');
-        expect(existsSync(join(workDir, '10-ingest/source.json'))).toBe(true);
-        // The anchor the DAG's file.read.into-var node reads, cwd-relative to the run.
-        const anchor = join(dir, '.spur', 'runs', 'kk-daily-ai-voice2', 'work-dir.txt');
-        expect(readFileSync(anchor, 'utf-8')).toBe(`${workDir}\n`);
-    });
-
-    it('a digits-only run date re-derives the directory a dashed date named', async () => {
-        const dir = tempDir();
-        process.env.KK_WORKS_DIR = join(dir, 'works');
-        const { dashed, digits } = await inCwd(dir, async () => ({
-            dashed: JSON.parse(
-                (await run(['daily', 'prepare', '--workflow', 'kk-daily-ai-voice2', '--run-date', '2026-10-07'])).out,
-            ).workDir as string,
-            digits: JSON.parse(
-                (await run(['daily', 'prepare', '--workflow', 'kk-daily-ai-voice2', '--run-date', '20261007'])).out,
-            ).workDir as string,
-        }));
-        expect(digits).toBe(dashed);
-    });
-
-    it('warns instead of failing when the ledger sync cannot run', async () => {
-        const dir = tempDir();
-        process.env.KK_WORKS_DIR = join(dir, 'works');
-        // A `spur` that is not there at all: the sync must degrade to a warning, never abort the run.
-        process.env.KK_SPUR_BIN = join(dir, 'no-such-spur');
-        try {
-            const result = await inCwd(dir, () =>
-                run([
-                    'daily',
-                    'prepare',
-                    '--workflow',
-                    'kk-daily-ai-voice2',
-                    '--run-date',
-                    '2026-10-07',
-                    '--ledger-sync',
-                    '--work-dir',
-                    join(dir, 'w'),
-                ]),
-            );
-            expect(result.code).toBe(0);
-            expect(result.err).toContain('kk.daily.prepare.ledger-sync-failed');
-            expect(existsSync(join(dir, 'w/run-date.txt'))).toBe(true);
-        } finally {
-            delete process.env.KK_SPUR_BIN;
-        }
-    });
-
-    it('prepare uses default run-date formatRunDate() when omitted', async () => {
-        const dir = tempDir();
-        process.env.KK_WORKS_DIR = join(dir, 'works');
-        const result = await inCwd(dir, () => run(['daily', 'prepare', '--workflow', 'kk-daily-ai-voice2']));
-        expect(result.code).toBe(0);
-    });
-});
-
-describe('kk daily run-report', () => {
+describe('generateRunReport (kk news report)', () => {
     /**
      * The 0392 R14 counts artifact a QC day leaves behind. Written here so the no-content lines can
      * be asserted for carrying the selection counts, not just the refusal arithmetic.
@@ -241,9 +141,7 @@ describe('kk daily run-report', () => {
         const dir = tempDir();
         const pool = join(dir, 'pool.json');
         writeFileSync(pool, '[]');
-        const result = await run([
-            'daily',
-            'run-report',
+        const result = await runReport([
             '--work-dir',
             dir,
             '--run-date',
@@ -267,9 +165,7 @@ describe('kk daily run-report', () => {
         const candidates = join(dir, 'candidates.json');
         writeFileSync(pool, JSON.stringify([{ id: 'a' }]));
         writeFileSync(candidates, JSON.stringify({ metadata: { docs: [] } }));
-        const result = await run([
-            'daily',
-            'run-report',
+        const result = await runReport([
             '--work-dir',
             dir,
             '--run-date',
@@ -289,9 +185,7 @@ describe('kk daily run-report', () => {
         const candidates = join(dir, 'candidates.json');
         writeFileSync(pool, JSON.stringify([{ id: 'a' }]));
         writeFileSync(candidates, JSON.stringify({ metadata: { docs: [] } }));
-        const result = await run([
-            'daily',
-            'run-report',
+        const result = await runReport([
             '--work-dir',
             dir,
             '--run-date',
@@ -345,9 +239,7 @@ describe('kk daily run-report', () => {
                 ],
             }),
         );
-        const result = await run([
-            'daily',
-            'run-report',
+        const result = await runReport([
             '--work-dir',
             dir,
             '--run-date',
@@ -410,9 +302,7 @@ describe('kk daily run-report', () => {
         // 0392 R14: this is the motivating shape — a duration refusal must carry the selection
         // counts, or the report cannot say how a 4-item pool became 3.
         writeSelectionEvidence(dir);
-        const result = await run([
-            'daily',
-            'run-report',
+        const result = await runReport([
             '--work-dir',
             dir,
             '--run-date',
@@ -447,9 +337,7 @@ describe('kk daily run-report', () => {
             JSON.stringify({ stage: 'script', estimatedMinutes: 8.9, minMinutes: 15, keptCount: 3, reason: 'fixture' }),
         );
         writeSelectionEvidence(dir);
-        const result = await run([
-            'daily',
-            'run-report',
+        const result = await runReport([
             '--work-dir',
             dir,
             '--run-date',
@@ -493,9 +381,7 @@ describe('kk daily run-report', () => {
         );
         process.env.KK_PLUGIN_PATH = plugins;
         try {
-            const result = await run([
-                'daily',
-                'run-report',
+            const result = await runReport([
                 '--work-dir',
                 dir,
                 '--run-date',
@@ -533,22 +419,6 @@ describe('kk daily works-dir resolution and report edges', () => {
             expect(resolveWorksDir()).toBe(join(homedir(), 'works-from-config'));
             writeFileSync(config, `works_dir: $HOME/works-home-prefix\nstore:\n  db_path: ${join(dir, 'kk.db')}\n`);
             expect(resolveWorksDir()).toBe(join(homedir(), 'works-home-prefix'));
-            // The command still parses the config-carried works_dir end to end; composition is
-            // pinned into the temp dir.
-            const result = await inCwd(dir, () =>
-                run([
-                    'daily',
-                    'prepare',
-                    '--workflow',
-                    'kk-daily-ai-voice2',
-                    '--run-date',
-                    '2026-10-07',
-                    '--work-dir',
-                    join(dir, 'w'),
-                ]),
-            );
-            expect(result.code).toBe(0);
-            expect(JSON.parse(result.out).workDir).toBe(join(dir, 'w'));
         } finally {
             if (prevConfig === undefined) delete process.env.KK_CONFIG;
             else process.env.KK_CONFIG = prevConfig;
@@ -577,18 +447,6 @@ describe('kk daily works-dir resolution and report edges', () => {
             // fallback is asserted against the read-only resolver inside the temp dir; the run is
             // pinned with `--work-dir` and writes nothing outside `dir`.
             expect(resolveWorksDir()).toBe(join(dir, '.works'));
-            const result = await run([
-                'daily',
-                'prepare',
-                '--workflow',
-                'kk-daily-ai-voice2',
-                '--run-date',
-                '2026-10-07',
-                '--work-dir',
-                join(dir, 'w'),
-            ]);
-            expect(result.code).toBe(0);
-            expect(JSON.parse(result.out).workDir).toBe(join(dir, 'w'));
         } finally {
             process.chdir(prevCwd);
             if (prevConfig === undefined) delete process.env.KK_CONFIG;
@@ -602,7 +460,7 @@ describe('kk daily works-dir resolution and report edges', () => {
         const dir = tempDir();
         const pool = join(dir, 'pool.json');
         writeFileSync(pool, JSON.stringify([{ id: 'a' }]));
-        const result = await run(['daily', 'run-report', '--work-dir', dir, '--run-date', '20261007', '--pool', pool]);
+        const result = await runReport(['--work-dir', dir, '--run-date', '20261007', '--pool', pool]);
         expect(result.code).toBe(0);
         expect(JSON.parse(result.out).noContent).toBe(true);
         expect(readFileSync(join(dir, 'run-report.summary.txt'), 'utf-8')).toContain('no candidates.json');
@@ -615,9 +473,7 @@ describe('kk daily works-dir resolution and report edges', () => {
         writeFileSync(pool, JSON.stringify([{ id: 'a' }]));
         writeFileSync(candidates, JSON.stringify({ metadata: { docs: [{ id: 'a' }] } }));
         writeFileSync(join(dir, '20261007_19_run-report_report.md'), '# cached body\n');
-        const result = await run([
-            'daily',
-            'run-report',
+        const result = await runReport([
             '--work-dir',
             dir,
             '--run-date',
@@ -664,9 +520,7 @@ describe('kk daily works-dir resolution and report edges', () => {
         );
         process.env.KK_PLUGIN_PATH = plugins;
         try {
-            const result = await run([
-                'daily',
-                'run-report',
+            const result = await runReport([
                 '--work-dir',
                 dir,
                 '--run-date',
@@ -683,53 +537,5 @@ describe('kk daily works-dir resolution and report edges', () => {
         } finally {
             delete process.env.KK_PLUGIN_PATH;
         }
-    });
-});
-
-describe('kk daily prepare never migrates the store it only reads (0242 R6/AC6)', () => {
-    function behindStore(dbPath: string): void {
-        const db = new Database(dbPath);
-        try {
-            db.run('CREATE TABLE __kk_store_migrations (id TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)');
-            db.run("INSERT INTO __kk_store_migrations (id, applied_at) VALUES ('0001_kk_store_init', 1)");
-        } finally {
-            db.close();
-        }
-    }
-
-    function journal(dbPath: string): string[] {
-        const db = new Database(dbPath, { readonly: true });
-        try {
-            return (db.query('SELECT id FROM __kk_store_migrations ORDER BY id').all() as Array<{ id: string }>).map(
-                (row) => row.id,
-            );
-        } finally {
-            db.close();
-        }
-    }
-
-    it('leaves a behind store’s journal untouched end to end, and still exits 0', async () => {
-        const dir = tempDir('kk-behind-store-');
-        const dbPath = join(dir, 'kk.db');
-        // A journal that is BEHIND this binary, in SQLite's own terms: a real `0001_kk_store_init`
-        // and no `0003_store_v2`. The load-bearing control for `migrate: false` — the same journal
-        // advancing under a DEFAULT open — is in `packages/kk-store/tests/migrations.test.ts`
-        // ('openStore({ migrate: false }) reads a behind store without upgrading it'), which has the
-        // real v1 fixture; this test pins the USER-FACING path (`kk daily prepare`) to that rule.
-        behindStore(dbPath);
-        const before = journal(dbPath);
-        expect(before).toEqual(['0001_kk_store_init']);
-
-        const config = join(dir, 'kk.yaml');
-        writeFileSync(config, `works_dir: ${dir}\nstore:\n  db_path: ${dbPath}\n`);
-        process.env.KK_CONFIG = config;
-
-        const result = await inCwd(dir, () =>
-            run(['daily', 'prepare', '--workflow', 'kk-daily-ai-voice2', '--run-date', '2026-10-07']),
-        );
-        // The probe is best-effort: the behind store's missing `selections` table is swallowed, so
-        // `prepare` still succeeds — but it must NOT have upgraded the store to make itself work.
-        expect(result.code).toBe(0);
-        expect(journal(dbPath)).toEqual(before);
     });
 });

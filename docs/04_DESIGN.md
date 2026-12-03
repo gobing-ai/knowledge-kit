@@ -420,7 +420,7 @@ ownership marker `<work-dir>/.kk-board-owner.json` atomically, revoking the prev
 | -------- | --------- |
 | `--workflow <name>` | one of `kk-collect`, `kk-daily-ai-voice2`, `kk-itc`, `kk-news-generate`, `kk-article-generate`; the two G61 successors share their predecessor's artifact set and settings (`workflowFamily`, 0369 R8) |
 | `--run <id>` | single safe path segment |
-| `--work-dir <dir>` | run workspace below a works root (`.works/` or `works/`), or a canonical child of the configured works root when the caller passes it as a trusted binding (`kk daily prepare`); a relative path resolves against the project. `/`, the home tree, the project root, an ancestor of the project, the config tree and a works root itself are refused |
+| `--work-dir <dir>` | run workspace below a works root (`.works/` or `works/`), or a canonical child of the configured works root when the caller passes it as a trusted binding (`kk news prepare`); a relative path resolves against the project. `/`, the home tree, the project root, an ancestor of the project, the config tree and a works root itself are refused |
 | `--stamp <stamp>` | alphanumerics, dash, underscore, `T`/`Z` |
 | `--definition-digest <sha256:…>` | optional; topology is recorded only on exact `spur workflow list --json` agreement, else a diagnostic and no topology |
 | `--trusted-root <dir>` | optional; a configured works root whose canonical CHILD may be captured (an external ITC workspace). The root itself, the home/config tree and the project are refused; the ITC path defaults to the configured works dir |
@@ -618,13 +618,14 @@ remain MEDIUM for a future host: the ABI is read from the installed Spur (kept a
 the observation date's) and exercised end-to-end by
 the installed-package test, but no forward-compatibility promise is made.
 
-### `kk daily prepare` Board capture + the Daily AI Voice module (G8, task 0253)
+### Launch Board capture + the Daily AI Voice module (G8, task 0253)
 
-`kk daily prepare` gains the capture seam when the launch injects a run identity: `--run <id>` (the
-engine `vars.__runId`), `--definition-digest <sha256:…>` (`vars.__definitionDigest`) and repeatable
-`--setting <key=value>` for the §9 daily allowlist. Without `--run` — voice1 and direct callers —
-prepare is unchanged. The capture runs after the workspace is composed and before any result
-producer, so a refused revocation stops the run before it writes results. The daily workspace lives
+The launch (`kk news generate`) binds the run through the shared capture seam before any result
+producer runs: the engine injects the run identity (`vars.__runId`), its definition digest
+(`vars.__definitionDigest`) and the allowlisted effective settings, and a refused revocation stops
+the launch before it writes results. The retired `kk daily prepare --run/--definition-digest/
+--setting` seam did the same from inside the workflow (2026-12-02). The capture runs after the
+workspace is composed; the daily workspace lives
 under the configured works root (``KK_WORKS_DIR`` > config `works_dir` > `<cwd>/.works`, ADR-042), which
 is usually OUTSIDE the project: `captureRun` accepts a path outside a `.works`/`works` tree only when
 the caller passes that exact configured root as a trusted binding, and then only its canonical CHILD
@@ -1203,10 +1204,10 @@ missing key, not a number. One SELECT through `CollectViewDao.channelYield`; day
 are SQLite's `localtime`. An empty window prints `no items in the window` and exits 0; a
 non-positive `--days` exits 1 with `kk.store.stats.failed: <cause>`.
 
-`kk daily prepare --workflow <w>` additionally names, on stderr, every other run still holding
+The retired `kk daily prepare --workflow <w>` named, on stderr, every other run still holding
 `selected` rows for that workflow, each with the `kk store release --run <id>` that frees it (R7).
-The check is read-only, and a store that is missing or fails to open prints nothing and never fails
-`prepare`.
+That hint went with the verb (2026-12-02); `kk store release` remains the operator's tool and
+nothing checks the held rows automatically.
 
 ### 1.10 `ledger` — shipped (task 0207)
 
@@ -1818,10 +1819,10 @@ is accepted design, not surface: do not invoke it as if it exists.
   `4-safety-variants/warnings.json`, and writes `4-safety-variants/safety.json` for `freeze`
   (replacing the post-TTS LLM judge loop while keeping the `variants` → `safety-variants` → `freeze`
   digest contract intact).
-- Hidden compatible routes (ADR-037, 0369 R5): `kk itc …` and `kk daily prepare|run-report` are
-  registered `hidden: true` — absent from `--help`, still answering for existing callers. `kk daily
-  publish-classify` retired with the voice1/v2 publish tail (2026-12-02, design §8). Still planned:
-  the `kk stage run` names listed in the design's stage migration table.
+- Hidden compatible routes (ADR-037, 0369 R5): `kk itc …` is registered `hidden: true` — absent
+  from `--help`, still answering for existing callers. `kk daily` retired with the voice1/v2 publish
+  tail (2026-12-02, design §8); its run-report body is `kk news report`'s. Still planned: the
+  `kk stage run` names listed in the design's stage migration table.
 - **Scheduler lines (0369 R1/R2).** The three daily jobs in `.spur/config.yaml` call the verbs
   directly — `kk news generate --publish`, `kk news publish --window overseas-rss --unattended`,
   `kk news publish --window cn-peak --unattended` — and start no entry script

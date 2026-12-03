@@ -51,14 +51,16 @@ function visibleCommandNames(out: string): string[] {
 }
 
 describe('kk main exit seam', () => {
-    it('0369 R5 — `itc` and `daily` are hidden from help and still answer', async () => {
+    it('0369 R5 — `itc` stays hidden and still answers; `daily` retired with the voice2 DAG', async () => {
         const names = visibleCommandNames((await run(['--help'])).out);
         expect(names).toContain('article');
         expect(names).toContain('news');
         expect(names).not.toContain('itc');
         expect(names).not.toContain('daily');
         expect((await run(['itc', 'candidates', '--help'])).code).toBe(0);
-        expect((await run(['daily', 'prepare', '--help'])).code).toBe(0);
+        // 2026-12-02: the noun is gone, not merely hidden, so it no longer answers at all.
+        // (`--help` alone prints the ROOT help and still exits 0, so the bare spelling is the probe.)
+        expect((await run(['daily', 'prepare'])).code).toBe(1);
     });
 
     it('R1 — bare invocation and --help/-h exit 0 and list every first-layer noun as a visible command', async () => {
@@ -325,9 +327,6 @@ describe('kk command tree shape (0275 AC1 — A22 R1)', () => {
             .map((n) => n.path)
             .sort();
         expect(hidden).toEqual([
-            'daily',
-            'daily prepare',
-            'daily run-report',
             'fanin',
             'fanout',
             'invoke',

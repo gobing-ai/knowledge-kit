@@ -186,10 +186,11 @@ rules:
             # path resolution — same class as config.ts/plugin.ts (seam would force an
             # async API change for no gain).
             - "apps/cli/src/stage.ts"
-            # daily.ts: sync-structural fs probes/read/writes in the deterministic daily command
-            # bodies (task 0211 R7) — every caller is a synchronous commander action helper, so
-            # the seam would force an async API change for no gain (same class as stage.ts).
-            - "apps/cli/src/commands/daily.ts"
+            # run-report.ts: sync-structural fs probes/read/writes in the daily run-report body
+            # (task 0211 R7; the module moved out of commands/ when the `kk daily` noun retired,
+            # 2026-12-02) — every caller is the synchronous `kk news report` step helper, so the
+            # seam would force an async API change for no gain (same class as stage.ts).
+            - "apps/cli/src/run-report.ts"
             # works-dir.ts: the works-root resolver moved out of daily.ts (D91 0456) and is called
             # from the synchronous plugin invocation boundary, so it carries daily.ts's sync-fs
             # class with it — not a new exemption class.

@@ -134,7 +134,7 @@ export interface CaptureDeps {
     projectPath?: string;
     now?: () => Date;
     /**
-     * The exact configured works root a caller resolved (e.g. `kk daily prepare`'s `works_dir`).
+     * The exact configured works root a caller resolved (e.g. the `kk news generate` launch's `works_dir`).
      * When set, the workspace guard accepts only this root's canonical CHILD — never the root, home,
      * the config tree or the project — so a workspace outside the project can be captured (§9).
      */
@@ -364,7 +364,7 @@ export async function captureRun(input: RunCaptureInput, deps: CaptureDeps = {})
     }
     const insideNamedWorksRoot = worksRootIndex !== -1 && worksRootIndex !== segments.length - 1;
     // §9: a configured works root may sit outside the project and not be named `.works`/`works`.
-    // `kk daily prepare` passes its resolved configured root explicitly; accept only that root's
+    // The launch passes its resolved configured root explicitly; accept only that root's
     // canonical CHILD workspace — never the root, home, the config tree or the project itself.
     const configRoot = deps.configRoot ?? dirname(resolveKkConfigPath());
     const insideTrustedWorksRoot =

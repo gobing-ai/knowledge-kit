@@ -6,7 +6,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readSelectionAttempts, selectionAttemptsPath } from '../src/commands/daily';
+import { readSelectionAttempts, selectionAttemptsPath } from '../src/run-report';
 import {
     appendSelectionAttempts,
     parseSelectionAttempts,

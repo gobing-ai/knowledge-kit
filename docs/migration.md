@@ -515,7 +515,7 @@ ssh homelab 'launchctl bootout gui/$(id -u)/ai.gobing.spur-serve'
 ```
 
 The store fork is the only asymmetric state: whichever machine ran the tick owns that day's ledger
-row. If the target publishes and the source later re-runs the same date, `kk daily prepare` sees the
+row. If the target publishes and the source later re-runs the same date, `kk news prepare` sees the
 ledger row and skips — verify with `kk ledger show --date <date>` before re-enabling.
 
 ---

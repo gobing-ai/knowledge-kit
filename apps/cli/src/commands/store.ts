@@ -1517,7 +1517,7 @@ async function markPublishedAction(options: MarkPublishedOptions): Promise<void>
  * `kk store release --run <id> [--topic <t>] [--db <path>]` — move that run's `selected` rows to
  * `dropped`, returning its items to the pool (R3).
  *
- * The operator's tool for a failed run (R7 names it in `kk daily prepare`). `published` rows are
+ * The operator's tool for a failed run (R7 named it in the retired `kk daily prepare`). `published` rows are
  * never touched: an aired episode must not silently re-admit. Without `--topic` every topic the run
  * selected for is released.
  */

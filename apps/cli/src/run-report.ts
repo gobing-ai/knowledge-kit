@@ -1,67 +1,29 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import type { WorkflowName } from '@gobing-ai/kk-board/contracts';
-import { openStore, resolveStorePath } from '@gobing-ai/kk-store';
-import { type Command, CommanderError } from 'commander';
-import { captureRun, parseSetting } from '../board/capture';
-import { WORKFLOW_NAMES } from '../board/manifest';
-import { resolveKkConfigPath, runInvoke } from '../invoke';
-import { consoleOutput } from '../output';
+import { runInvoke } from './invoke';
 import {
     appendSelectionAttempts,
     parseSelectionAttempts,
     type SelectionAttemptsView,
     selectionAttemptsNote,
-} from '../topic-attempts';
+} from './topic-attempts';
 
 /** JSON parse bound locally: `cli-no-parse-at-module-scope` cannot tell a JSON parse from commander's
  * program parse (same rationale as `store.ts`); `parseJson` keeps the contract readable. */
 const parseJson: (raw: string) => unknown = JSON.parse;
 
 /**
- * The `daily` command group — the deterministic body of the daily AI-voice pipeline, owned by the
- * CLI instead of the shared stage runner (task 0211 R7).
- *
- * The two steps a DAG node needs as ONE `kk` command live here: `prepare` (ledger sync + workspace
- * composition + the fixed anchor files the read chain projects into vars) and `run-report` (the run
- * report, plus the `no-content` record an empty store pool produces). Both bodies are shared with
- * the visible `kk news` verbs (`apps/cli/src/commands/content-generate.ts`); the retired
- * `publish-classify` verb went with the voice1/v2 publish tail (2026-12-02, design §8) — the live
- * classification is `publish-matrix`'s, reached through `kk news publish`.
+ * Daily-news run-report helpers shared by the `kk news` verbs (`content-generate.ts`): the run report
+ * plus the `no-content` record an empty store pool produces, and the topic-selection attempt ledger.
+ * The hidden `kk daily prepare|publish-classify|run-report` routes that once wrapped them were the
+ * voice2 DAG's node commands and retired with it (2026-12-02); `kk news prepare|report` are the
+ * live entrypoints.
  */
 
-/** Artifact directories of a daily run workspace (the same layout the stage runner composes). */
-const DAILY_DIRS = [
-    '10-ingest',
-    '20-facts',
-    '21-plan',
-    '22-article',
-    '23-cover',
-    '25-xhs',
-    '24-script',
-    '30-audio',
-    '31-publish',
-] as const;
-
-/** Report/QC thresholds `kk daily run-report` forwards to news-report-gen as env. */
+/** Report/QC thresholds the run report forwards to news-report-gen as env. */
 const NEWS_REPORT_PLUGIN = 'news-report-gen';
 
-/** Options accepted by `kk daily prepare`. */
-interface DailyPrepareOptions {
-    workflow: string;
-    workDir?: string;
-    runDate?: string;
-    ledgerSync?: boolean;
-    worksDir?: string;
-    /** Engine-injected run id; its presence enables Board capture (no flag = current behaviour). */
-    run?: string;
-    /** Engine-injected definition digest, forwarded to the capture when present. */
-    definitionDigest?: string;
-    /** Repeatable allowlisted `key=value` effective settings. */
-    setting?: string[];
-}
-
-/** Options accepted by `kk daily run-report`. */
+/** Inputs of `generateRunReport` (resolved by `kk news report`). */
 interface RunReportOptions {
     workDir: string;
     runDate: string;
@@ -74,173 +36,11 @@ interface RunReportOptions {
     candidates?: string;
 }
 
-/**
- * Fail loud: print the `kk.daily.<reason>` contract line and throw a `CommanderError` that
- * `main()` maps to exit code 1 (command modules never terminate the process directly).
- */
-function failLoud(code: string, error: unknown): never {
-    const cause = error instanceof Error ? error.message : String(error);
-    const message = `${code}: ${cause}`;
-    consoleOutput.error(message);
-    throw new CommanderError(1, code, message);
-}
-
 // The works-root resolver lives in `src/works-dir.ts` (shared with the plugin invocation boundary);
-// re-exported so existing `daily` callers keep their import.
-import { resolveWorksDir } from '../works-dir';
+// re-exported for callers that import it from here.
+import { resolveWorksDir } from './works-dir';
 
 export { resolveWorksDir };
-
-/** `date +%Y%m%d` — the digits-only run-date stamp the artifact names carry. */
-function formatRunDate(now: Date = new Date()): string {
-    const month = `${now.getMonth() + 1}`.padStart(2, '0');
-    const day = `${now.getDate()}`.padStart(2, '0');
-    return `${now.getFullYear()}${month}${day}`;
-}
-
-/**
- * Name every OTHER run that still holds `selected` rows for `workflow` (R7) — one stderr line per
- * run, each carrying the exact `kk store release --run <id>` that frees it.
- *
- * A run that promoted its rows with `kk store mark-published` did publish; any run still holding
- * `selected` rows did not, so no spur-trace reading is needed. `prepare` runs before this run's own
- * `select`, so it never names itself. Best-effort and read-only: a store that is missing or fails to
- * open prints nothing and never fails `prepare`.
- *
- * It opens with `migrate: false` so the probe cannot upgrade the store it is only reading (0242 R6).
- * A store whose journal is behind therefore fails its query instead of being migrated, which the
- * catch below already treats as "nothing to warn about".
- */
-async function warnUnreleasedRuns(workflow: string): Promise<void> {
-    try {
-        const dbPath = await resolveStorePath(resolveKkConfigPath());
-        if (!existsSync(dbPath)) return;
-        const store = await openStore({ path: dbPath, migrate: false });
-        try {
-            for (const runId of await store.selections.selectedRuns(workflow)) {
-                consoleOutput.error(
-                    `kk.daily.prepare.unreleased-run: run '${runId}' still holds selected items for '${workflow}' — free them with: kk store release --run ${runId}`,
-                );
-            }
-        } finally {
-            await store.close();
-        }
-    } catch {
-        // R7: an unopenable store is not a prepare failure — the workspace is already composed.
-    }
-}
-
-/**
- * Bind the composing run to its workspace + sanitized settings through the shared `captureRun`
- * seam (§9). Skipped entirely without a run id, so voice1 and direct callers keep their behaviour.
- *
- * A refused revocation or an invalid input THROWS (the caller must not overwrite results); the
- * optional record write after revocation only warns.
- */
-async function captureForBoard(
-    input: Pick<DailyPrepareOptions, 'workflow' | 'run' | 'definitionDigest' | 'setting'>,
-    workDir: string,
-    stamp: string,
-    worksRoot: string,
-): Promise<void> {
-    const runId = input.run;
-    if (runId === undefined || runId === '') return;
-    const settings: Record<string, string> = {};
-    if (WORKFLOW_NAMES.includes(input.workflow as WorkflowName)) {
-        for (const raw of input.setting ?? []) {
-            const parsed = parseSetting(input.workflow as WorkflowName, raw);
-            if (parsed !== null) settings[parsed.key] = parsed.value;
-        }
-    }
-    try {
-        const outcome = await captureRun(
-            {
-                workflow: input.workflow as WorkflowName,
-                runId,
-                workDir,
-                stamp,
-                settings,
-                ...(input.definitionDigest === undefined || input.definitionDigest === ''
-                    ? {}
-                    : { definitionDigest: input.definitionDigest }),
-            },
-            { trustedWorksRoot: worksRoot },
-        );
-        for (const diagnostic of outcome.diagnostics) {
-            consoleOutput.error(`kk.daily.prepare.${diagnostic.code}: ${diagnostic.message}`);
-        }
-    } catch (error) {
-        // §9: refuse to mutate results when the workspace cannot be bound to this run.
-        failLoud('kk.daily.prepare.capture-failed', error);
-    }
-}
-
-/**
- * `kk daily prepare --workflow <w> [--work-dir <dir>] [--run-date <stamp>] [--ledger-sync]` —
- * compose the run workspace and anchor it for the workflow's read chain.
- *
- * A dashed or digits-only `--run-date` names the workspace the same way (dashes stripped), so a
- * resumed run whose persisted `run_date` var already carries the digits-only `run-date.txt` value
- * re-derives the same directory. Writes `<work_dir>/run-date.txt`, the safety revise budget,
- * the `kk --version` stamp, `.spur/runs/<workflow>/work-dir.txt` (the cwd-relative anchor the
- * workflow's `file.read.into-var` node reads — shell actions cannot set vars) and voice1's
- * `10-ingest/*` source configs. It also names, on stderr, every other run still holding `selected`
- * rows for the workflow and the `kk store release --run <id>` that frees it (R7). `--ledger-sync`
- * additionally appends every finished run of the workflow that the ledger does not record yet; a
- * failed sync is a warning, never an aborted run.
- */
-async function prepareAction(options: DailyPrepareOptions): Promise<void> {
-    try {
-        const dirDate = options.runDate ? options.runDate.replaceAll('-', '') : formatRunDate();
-        const workDir = resolve(
-            options.workDir || join(options.worksDir ?? resolveWorksDir(), options.workflow, dirDate),
-        );
-        for (const dir of DAILY_DIRS) mkdirSync(join(workDir, dir), { recursive: true });
-        writeFileSync(join(workDir, 'run-date.txt'), `${dirDate}\n`);
-        // The remediation budget belongs to the attempt, not to the day: a fresh run (or a
-        // same-day retry) starts with the full revise allowance.
-        writeFileSync(join(workDir, '.safety-revise-count'), '0\n');
-        const anchorDir = join('.spur', 'runs', options.workflow);
-        mkdirSync(anchorDir, { recursive: true });
-        writeFileSync(join(anchorDir, 'work-dir.txt'), `${workDir}\n`);
-        // Voice1's collect inputs: the flat workflow's prepare state still composes them here.
-        writeFileSync(join(workDir, '10-ingest/source.json'), `${JSON.stringify({})}\n`);
-        writeFileSync(join(workDir, '10-ingest/last30days.json'), `${JSON.stringify({})}\n`);
-        writeFileSync(join(workDir, '10-ingest/horizon.json'), `${JSON.stringify({})}\n`);
-        consoleOutput.write(JSON.stringify({ workDir, runDate: dirDate, workflow: options.workflow }));
-
-        // §9: bind this run to its canonical workspace and sanitized settings BEFORE any result
-        // producer runs. No `--run` flag (voice1 and direct callers) keeps the current behaviour.
-        await captureForBoard(
-            {
-                workflow: options.workflow,
-                run: options.run,
-                definitionDigest: options.definitionDigest,
-                setting: options.setting,
-            },
-            workDir,
-            dirDate,
-            options.worksDir ?? resolveWorksDir(),
-        );
-
-        // R7: name the earlier runs whose planned items are still held, before this run selects.
-        await warnUnreleasedRuns(options.workflow);
-
-        if (options.ledgerSync === true) {
-            try {
-                const { syncLedger } = await import('./ledger');
-                await syncLedger({ workflow: options.workflow, worksDir: '.works', workDir });
-            } catch (error) {
-                // Reporting only: a ledger failure must never abort a run before it has started.
-                consoleOutput.error(
-                    `kk.daily.prepare.ledger-sync-failed: ${error instanceof Error ? error.message : String(error)}`,
-                );
-            }
-        }
-    } catch (error) {
-        failLoud('kk.daily.prepare.failed', error);
-    }
-}
 
 /**
  * Whether the summary beside a report is the empty-pool branch's `no-content` line. The two branches
@@ -351,7 +151,7 @@ export function noContentReason(workDir: string, runDate: string, poolCount: num
     return fallback;
 }
 
-/** `kk daily run-report`'s outcome: what it wrote, and whether the day had content at all. */
+/** The run report's outcome: what it wrote, and whether the day had content at all. */
 export interface GenerationReportResult {
     /** The report markdown path ('' when there was nothing to report on). */
     report: string;
@@ -360,24 +160,6 @@ export interface GenerationReportResult {
     reason?: string;
     /** The report already existed and was reused. */
     cached?: boolean;
-}
-
-async function runReportAction(options: RunReportOptions): Promise<void> {
-    try {
-        const result = await generateRunReport(options);
-        consoleOutput.write(
-            JSON.stringify({
-                runDate: options.runDate,
-                noContent: result.noContent,
-                ...(result.reason === undefined ? {} : { reason: result.reason }),
-                report: result.report,
-                ...(result.cached === true ? { cached: true } : {}),
-            }),
-        );
-    } catch (error) {
-        if (error instanceof CommanderError) throw error;
-        failLoud('kk.daily.run-report.failed', error);
-    }
 }
 
 /** Append the ladder's own measure and per-rung estimates (0377 R3) without disturbing report-free runs. */
@@ -428,7 +210,7 @@ function appendLadderReport(body: string, workDir: string): string {
 }
 
 /**
- * `kk daily run-report --work-dir <dir> --run-date <stamp> …` — assemble the per-run report from the
+ * Assemble the per-run report (the `report` step of `kk news generate`) from the
  * artifacts that exist, and record the pool outcome next to it.
  *
  * An empty store pool (or a pool that content-QC filtered to zero items) is not a failure: the run
@@ -436,8 +218,7 @@ function appendLadderReport(body: string, workDir: string): string {
  * the ledger's Result cell reads. The report itself is `news-report-gen`'s output, invoked through
  * the same plugin-entry seam every other kk command uses.
  *
- * Exported (task 0367) so `kk news report` calls this same function instead of keeping a second
- * implementation (design §1.4); the hidden `kk daily run-report` route is a thin printer over it.
+ * Exported (task 0367) so `kk news report` calls this one implementation (design §1.4).
  */
 export async function generateRunReport(options: RunReportOptions): Promise<GenerationReportResult> {
     const { workDir, runDate } = options;
@@ -520,50 +301,4 @@ export async function generateRunReport(options: RunReportOptions): Promise<Gene
     );
     writeFileSync(summary, `${candidateCount} items planned\n`);
     return { noContent: false, report: reportMd };
-}
-
-/**
- * Register the `daily` command group: the two deterministic daily steps a voice DAG node needs as a
- * single `kk` command (R7/AC4).
- */
-export function registerDailyCommand(program: Command): void {
-    const daily = program
-        // Hidden compatibility route (ADR-037, task 0369 R5): `kk news` is the visible noun.
-        .command('daily', { hidden: true })
-        .description('Run the daily AI-voice pipeline steps');
-
-    daily
-        .command('prepare')
-        .description('Compose the run workspace, write its anchor files, and optionally sync the ledger')
-        .requiredOption('--workflow <name>', 'Workflow the workspace and anchor belong to')
-        .option('--work-dir <dir>', 'Explicit work dir (default: <works_dir>/<workflow>/<run-date>)')
-        .option('--run-date <stamp>', 'Run date (dashed or digits; default: today, UTC-independent)')
-        .option('--ledger-sync', 'Also append finished runs the workflow ledger is missing (warn-only on failure)')
-        .option('--run <id>', 'Engine run id; its presence captures the run for the Board')
-        .option('--definition-digest <digest>', 'Executed definition digest sha256:<64 hex> (Board capture)')
-        .option(
-            '--setting <key=value>',
-            'Allowlisted effective setting (Board capture; repeatable)',
-            collectSetting,
-            [],
-        )
-        .action(prepareAction);
-    daily
-        .command('run-report')
-        .description('Assemble the run report; records no-content when the pool/QC produced nothing')
-        .requiredOption('--work-dir <dir>', 'Run work dir')
-        .requiredOption('--run-date <stamp>', 'Digits-only run-date stamp')
-        .option('--plugins-path <dir>', 'Additive plugin root for the report generator')
-        .option('--pool <path>', 'Pool Doc[] the run extracted (the no-content signal)')
-        .option('--candidates <path>', 'QC candidates file (the report input)')
-        .option('--qc-min-quality <n>', 'QC quality threshold forwarded to the report generator')
-        .option('--qc-min-importance <n>', 'QC importance threshold forwarded to the report generator')
-        .option('--qc-min-urgency <n>', 'QC urgency threshold forwarded to the report generator')
-        .option('--qc-min-impact <n>', 'QC impact threshold forwarded to the report generator')
-        .action(runReportAction);
-}
-
-/** Collect repeated `--setting key=value` values in order. */
-function collectSetting(value: string, previous: string[]): string[] {
-    return [...previous, value];
 }
