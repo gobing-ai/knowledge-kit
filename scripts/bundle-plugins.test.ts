@@ -744,12 +744,27 @@ describe('bundle-plugins staleness detection and --if-stale (0430 R2)', () => {
     });
 
     it('exits 0 without rewriting staged files when invoked with --if-stale against a fresh staged tree', () => {
-        const stagedRoot = join(REPO_ROOT, 'apps', 'cli', 'plugins');
-        expect(existsSync(stagedRoot)).toBe(true);
-        const beforeMtime = statSync(join(stagedRoot, 'kk', 'scripts', 'daily-stages.ts')).mtimeMs;
-        const result = spawnSync('bun', [STAGING_SCRIPT, '--if-stale'], { cwd: REPO_ROOT, encoding: 'utf8' });
-        expect(result.status).toBe(0);
-        const afterMtime = statSync(join(stagedRoot, 'kk', 'scripts', 'daily-stages.ts')).mtimeMs;
-        expect(afterMtime).toBe(beforeMtime);
-    });
+        const root = makeScratch('if-stale-cli');
+        try {
+            const stagedRoot = join(root, 'plugins');
+            const stagedMarketplace = join(root, '.claude-plugin');
+            const first = spawnSync('bun', [STAGING_SCRIPT, '--if-stale', stagedRoot, stagedMarketplace], {
+                cwd: REPO_ROOT,
+                encoding: 'utf8',
+            });
+            expect(first.status, first.stderr ?? first.stdout).toBe(0);
+            expect(existsSync(stagedRoot)).toBe(true);
+            const probeFile = join(stagedRoot, 'kk', 'scripts', 'daily-stages.ts');
+            const beforeMtime = statSync(probeFile).mtimeMs;
+            const second = spawnSync('bun', [STAGING_SCRIPT, '--if-stale', stagedRoot, stagedMarketplace], {
+                cwd: REPO_ROOT,
+                encoding: 'utf8',
+            });
+            expect(second.status, second.stderr ?? second.stdout).toBe(0);
+            const afterMtime = statSync(probeFile).mtimeMs;
+            expect(afterMtime).toBe(beforeMtime);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    }, 120_000);
 });
