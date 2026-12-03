@@ -204,6 +204,11 @@ describe('runStageCancellable — host cancellation reaches the stage and its ch
         // Await the exit event itself: a `let exited` holder narrows to `null` under TypeScript's
         // control-flow analysis because the assignment happens in a callback.
         const closed = new Promise<number | null>((resolvePromise) => cli.on('close', resolvePromise));
+        // Captured so a wrong status reports why the stage left with it instead of only the number.
+        let cliStderr = '';
+        cli.stderr?.on('data', (chunk: Buffer) => {
+            cliStderr += chunk.toString();
+        });
         try {
             const deadline = Date.now() + 20_000;
             while (!existsSync(stubPidFile) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
@@ -211,7 +216,7 @@ describe('runStageCancellable — host cancellation reaches the stage and its ch
             const stubPid = Number(readFileSync(stubPidFile, 'utf-8').trim());
 
             cli.kill('SIGTERM');
-            expect(await closed).toBe(143);
+            expect(await closed, `stage stderr:\n${cliStderr}`).toBe(143);
             expect(alive(stubPid)).toBe(false);
         } finally {
             try {
@@ -300,8 +305,9 @@ describe('runStageCancellable — escalation of a stage that ignores the signal 
             while (!existsSync(ready) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
             expect(existsSync(ready)).toBe(true);
             process.emit('SIGTERM');
-            // The child is SIGKILLed, which is not one of the forwarded signals: exit status falls to 1.
-            await expect(pending).resolves.toBe(1);
+            // The escalation SIGKILL is the runner enforcing the forwarded SIGTERM, so the cancelled run
+            // still ends with SIGTERM's conventional status rather than the generic failure 1.
+            await expect(pending).resolves.toBe(143);
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }
