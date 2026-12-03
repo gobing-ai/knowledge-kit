@@ -799,3 +799,22 @@ the same text with one hedge adverb restored in the WeChat row → `{"ok":false,
 - **Never run two full gates in one tree.** A `bun run gate` racing `spur feature verify` produced 7
   cross-contaminated failures, 2 errors and one transient `ENOSPC`; each number was meaningless. One
   gate at a time, and re-read the log for `ENOSPC` before diagnosing a logic failure.
+
+## I6 batch (2026-12-03) — wiki OKF-compatible default
+
+- **A format switch has more surfaces than the writer it names.** 0490's "writers emit Markdown links"
+  needed the same grammar in five places (`extractLinks`, `mergePages`' inbound rewrite,
+  `PROTECTED_SPANS`' mask, the exporter, the migration). Two review rounds were spent re-discovering
+  copies the previous round had not grepped for; the fix that ended it was one exported
+  `markdownLinkPattern()` / `wikilinkPattern()` / `decodeHref()` and deleting every private copy.
+- **YAML block boundaries need YAML semantics, not a key-shaped regex.** `/^\S[^:]*:/` reads a
+  column-0 `- https://…` sequence item as a new key, so splicing a `sources:` block left the old tail
+  behind as unparseable YAML while reporting success (0491 P1). A block continues for indented, blank,
+  comment and column-0 `- ` lines; only a real key ends it.
+- **The per-task gate cannot see cross-app consumers.** Each task's gate ran the deferred/light tier,
+  so `apps/board` was never exercised; the integrated `bun run gate` caught the Board graph E2E
+  indexing zero links from wikilink fixtures. Run the integrated gate per batch, not per task, and
+  expect fixture conversion work in the app that consumes the changed grammar.
+- **An LLM reviewer's probe is evidence, not a formality.** Every P1/P2 in this batch (type quoting,
+  escaped-label round-trip, merge inbound rewrite, export anchor encoding, the splice corruption) came
+  from a reviewer that reproduced the case in a temp vault instead of reading the diff.
