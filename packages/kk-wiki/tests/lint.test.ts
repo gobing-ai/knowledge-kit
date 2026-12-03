@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { snapshotTokens } from '../src/gc';
@@ -23,6 +23,10 @@ afterAll(() => {
 
 const page = (title: string, body: string, extra = '') =>
     `---\ntitle: ${title}\ntype: concept\nupdated_at: 2026-11-10\n${extra}---\n\n${body}\n`;
+
+/** A structured `sources` block: one ref per id (id === snapshot id, uri is its raw path). */
+const refs = (...ids: string[]) =>
+    `sources:\n${ids.map((id) => `  - id: ${id}\n    uri: raw/html/${id}.md`).join('\n')}\n`;
 
 describe('lintPages', () => {
     it('reports a broken link with its line', async () => {
@@ -54,15 +58,15 @@ describe('lintPages', () => {
     });
 
     it('skips the dead-source check when no raw snapshots are supplied', async () => {
-        const dir = vault({ 'a.md': page('A', 'x', 'sources:\n  - nosuchsnapshot\n') });
+        const dir = vault({ 'a.md': page('A', 'x', refs('nosuchsnapshot')) });
         const findings = lintPages(await buildVaultIndex(dir));
         expect(findings.filter((finding) => finding.code === 'dead-source')).toEqual([]);
     });
 
-    it('flags a sources entry matching no raw snapshot and hints for legacy page slugs', async () => {
+    it('flags a snapshot claim matching no raw snapshot and hints for legacy page slugs', async () => {
         const dir = vault({
             'legacy-page.md': page('Legacy Page', 'x'),
-            'a.md': page('A', 'x', 'sources:\n  - nosuchsnapshot\n  - legacy-page\n  - valid123\n'),
+            'a.md': page('A', 'x', refs('nosuchsnapshot', 'legacy-page', 'valid123')),
         });
         const snapshots = snapshotTokens(['/vault/raw/html/valid123.md']);
         const findings = lintPages(await buildVaultIndex(dir), snapshots);
@@ -70,5 +74,30 @@ describe('lintPages', () => {
         expect(dead).toHaveLength(2);
         expect(dead[0]).toMatchObject({ path: 'a.md', line: 1, message: expect.stringContaining('nosuchsnapshot') });
         expect(dead[1]?.message).toContain('move it to merged_from');
+    });
+
+    it('never reports an external-uri ref without a snapshotId as dead', async () => {
+        const dir = vault({
+            'a.md': page('A', 'x', 'sources:\n  - id: spec\n    uri: https://example.com/spec\n'),
+        });
+        const findings = lintPages(await buildVaultIndex(dir), snapshotTokens(['/vault/raw/html/other.md']));
+        expect(findings.filter((finding) => finding.code === 'dead-source')).toEqual([]);
+    });
+
+    it('excludes a legacy flat-sources page with a legacy-format finding and leaves its bytes alone', async () => {
+        const raw = '---\ntitle: Legacy\ntype: concept\nsources:\n  - snap-1\n---\n\nbody\n';
+        const dir = vault({ 'legacy.md': raw, 'a.md': page('A', 'x') });
+        const index = await buildVaultIndex(dir);
+        expect(index.pages.map((p) => p.path)).toEqual(['a.md']);
+        expect(index.findings).toEqual([
+            {
+                code: 'legacy-format',
+                path: 'legacy.md',
+                line: 1,
+                message: "legacy flat 'sources' entries; run `kk wiki migrate-okf`",
+            },
+        ]);
+        expect(readFileSync(join(dir, 'legacy.md'), 'utf8')).toBe(raw);
+        expect(lintPages(index).filter((finding) => finding.code === 'dead-source')).toEqual([]);
     });
 });

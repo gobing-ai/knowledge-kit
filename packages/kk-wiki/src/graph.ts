@@ -238,6 +238,18 @@ export async function buildVaultIndex(
             continue;
         }
 
+        // A page still carrying flat `sources` strings is single-format-incompatible: excluded with a
+        // migration hint instead of being normalized on read (ADR-067).
+        if (Array.isArray(parsed.data.sources) && parsed.data.sources.some((source) => typeof source === 'string')) {
+            findings.push({
+                code: 'legacy-format',
+                path,
+                line: 1,
+                message: "legacy flat 'sources' entries; run `kk wiki migrate-okf`",
+            });
+            continue;
+        }
+
         const validated = PageFrontmatterSchema.safeParse(parsed.data);
         if (parsed.errors.length > 0 || !validated.success) {
             const code: FindingCode = parsed.errors.includes('missing-frontmatter')

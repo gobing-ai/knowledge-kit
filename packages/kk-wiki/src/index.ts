@@ -90,7 +90,14 @@ export {
     writeFileNormalization,
 } from './file-capture';
 export type { FindingCode, FindingRecord } from './findings';
-export { applyGc, type GcPlan, listRawSnapshotPaths, planGc, snapshotTokens } from './gc';
+export {
+    applyGc,
+    type GcPlan,
+    listRawSnapshotPaths,
+    planGc,
+    snapshotTokenMap,
+    snapshotTokens,
+} from './gc';
 export {
     buildVaultIndex,
     extractLinks,
@@ -148,7 +155,9 @@ export {
     classifyDocumentKind,
     type DocumentKind,
     extractExtensions,
+    extractSourceTokens,
     FrontmatterError,
+    isSnapshotClaim,
     type PageFrontmatter,
     PageFrontmatterSchema,
     type PageType,
@@ -159,6 +168,8 @@ export {
     renderPage,
     resolveSlug,
     type VaultPage,
+    type WikiSourceRef,
+    WikiSourceRefSchema,
 } from './page';
 export {
     applyWikiProposal,

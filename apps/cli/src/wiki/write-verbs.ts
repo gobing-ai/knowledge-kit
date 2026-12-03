@@ -1,4 +1,4 @@
-import { dirname, isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join, relative } from 'node:path';
 import {
     applyManagedWrites,
     buildVaultIndex,
@@ -7,10 +7,11 @@ import {
     type SynthesizeResult,
     SynthesizeTargetError,
     sha256Hex,
-    snapshotTokens,
+    snapshotTokenMap,
     summarizePage,
     synthesizePage,
     type VaultIndex,
+    type WikiSourceRef,
 } from '@gobing-ai/kk-wiki';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import { consoleOutput, toJson } from '../output';
@@ -42,7 +43,7 @@ export interface WikiWriteOptions {
     type?: string;
     /** Heading text (without `#`s) to place the material under (`synthesize` only). */
     section?: string;
-    /** Raw snapshot ids/paths recorded in frontmatter `sources` (`synthesize` only). */
+    /** `--source` tokens (raw snapshot ids/paths) resolved to structured refs (`synthesize` only). */
     sources?: string[];
     json?: boolean;
     date?: string;
@@ -123,12 +124,24 @@ export async function runSummarize(options: WikiWriteOptions): Promise<WikiWrite
 export async function runSynthesize(options: WikiWriteOptions): Promise<WikiWriteOutcome> {
     const context = await resolveContext(options);
     if ('error' in context) return { ok: false, code: 1, payload: { error: context.error } };
-    const sources = (options.sources ?? []).map((source) => source.trim()).filter((source) => source !== '');
-    if (sources.length > 0) {
+    const sourceTokens = (options.sources ?? []).map((source) => source.trim()).filter((source) => source !== '');
+    const sources: WikiSourceRef[] = [];
+    if (sourceTokens.length > 0) {
         // Same token set lint's dead-source check uses, so a recorded source can never lint dead.
         const fs = createNodeFileSystem();
-        const tokens = snapshotTokens(await listRawSnapshotPaths(context.rawDir, fs), dirname(context.rawDir));
-        const unresolved = sources.filter((source) => !tokens.has(source));
+        const vaultRoot = dirname(context.rawDir);
+        const known = snapshotTokenMap(await listRawSnapshotPaths(context.rawDir, fs), vaultRoot);
+        const unresolved: string[] = [];
+        for (const token of sourceTokens) {
+            const path = known.get(token);
+            if (path === undefined) {
+                unresolved.push(token);
+                continue;
+            }
+            const id = path.split('/').pop()?.replace(/\.md$/, '') ?? path;
+            if (sources.some((ref) => ref.snapshotId === id)) continue;
+            sources.push({ id, uri: relative(vaultRoot, path).replace(/\\/g, '/'), snapshotId: id });
+        }
         if (unresolved.length > 0) {
             const list = unresolved.map((source) => `'${source}'`).join(', ');
             return { ok: false, code: 2, payload: { error: `--source matches no raw snapshot: ${list}` } };

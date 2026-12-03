@@ -1,7 +1,7 @@
 import { basename, isAbsolute, relative } from 'node:path';
 import type { VaultIndex } from './graph';
 import { linkTitlesInText } from './link';
-import { type PageType, renderPage, resolveSlug } from './page';
+import { type PageType, renderPage, resolveSlug, unionSourceRefs, type WikiSourceRef } from './page';
 import { applyWrite, type GuardDecision } from './write';
 
 /**
@@ -44,15 +44,11 @@ export interface SynthesizeInput {
     /** Target heading text (without `#`s); ignored on a guarded page. */
     section?: string;
     /**
-     * Raw snapshot ids/paths the material was built from; unioned into frontmatter `sources`
-     * (existing order kept, duplicates dropped). Resolution against `raw/` is the caller's job.
+     * Structured source references the material was built from; unioned into frontmatter `sources`
+     * by `snapshotId ?? uri` (existing order kept). Resolution against `raw/` is the caller's job.
      */
-    sources?: string[];
+    sources?: WikiSourceRef[];
     date: string;
-}
-
-function unionSources(existing: string[], added: string[] = []): string[] {
-    return [...new Set([...existing, ...added].map((source) => source.trim()).filter((source) => source !== ''))];
 }
 
 function folderFor(type: PageType): string {
@@ -100,7 +96,7 @@ export function synthesizePage(index: VaultIndex, input: SynthesizeInput): Synth
                 title: input.target,
                 type,
                 tags: [],
-                sources: unionSources([], input.sources),
+                sources: unionSourceRefs([], input.sources),
                 merged_from: [],
                 updated_at: input.date,
             },
@@ -123,7 +119,7 @@ export function synthesizePage(index: VaultIndex, input: SynthesizeInput): Synth
             ...existing,
             frontmatter: {
                 ...existing.frontmatter,
-                sources: unionSources(existing.frontmatter.sources, input.sources),
+                sources: unionSourceRefs(existing.frontmatter.sources, input.sources),
                 updated_at: input.date,
             },
             body: written.body,

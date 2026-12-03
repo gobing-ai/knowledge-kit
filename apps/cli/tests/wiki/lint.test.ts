@@ -81,7 +81,7 @@ describe('kk wiki lint (CLI)', () => {
 
     it('reports a sources entry matching no raw snapshot as dead-source (R: bug C)', async () => {
         const dir = vault({
-            'a.md': '---\ntitle: A\ntype: concept\nupdated_at: 2026-11-10\nsources:\n  - nosuchsnapshot\n---\n\nx\n',
+            'a.md': '---\ntitle: A\ntype: concept\nupdated_at: 2026-11-10\nsources:\n  - id: nosuchsnapshot\n    uri: raw/html/nosuchsnapshot.md\n---\n\nx\n',
         });
         mkdirSync(join(dir, 'raw/html'), { recursive: true });
         writeFileSync(join(dir, 'raw/html/real123.md'), 'x');
@@ -94,7 +94,7 @@ describe('kk wiki lint (CLI)', () => {
     it('passes a page whose sources reference an existing snapshot id', async () => {
         const dir = vault({
             'index.md': page('Home', 'see [[A]]'),
-            'a.md': '---\ntitle: A\ntype: concept\nupdated_at: 2026-11-10\nsources:\n  - real123\n---\n\n[[Home]]\n',
+            'a.md': '---\ntitle: A\ntype: concept\nupdated_at: 2026-11-10\nsources:\n  - id: real123\n    uri: raw/html/real123.md\n---\n\n[[Home]]\n',
         });
         mkdirSync(join(dir, 'raw/html'), { recursive: true });
         writeFileSync(join(dir, 'raw/html/real123.md'), 'x');

@@ -107,36 +107,59 @@ describe('synthesizePage', () => {
         expect(index.pages.find((p) => p.path === 'concepts/missing-page.md')).toBeUndefined();
     });
 
-    it('records the given raw sources on a created page', async () => {
+    it('records the given structured sources on a created page', async () => {
         const index = await buildVaultIndex(vault({ 'index.md': page('Home', 'x') }));
         const result = synthesizePage(index, {
             target: 'Vector index',
             material: 'HNSW notes.',
-            sources: ['raw/html/abc.md', 'def'],
+            sources: [
+                { id: 'abc', uri: 'raw/html/abc.md', snapshotId: 'abc' },
+                { id: 'def', uri: 'raw/html/def.md' },
+            ],
             date: '2026-11-10',
         });
-        expect(parsePage(result.text, result.path).frontmatter.sources).toEqual(['raw/html/abc.md', 'def']);
+        expect(parsePage(result.text, result.path).frontmatter.sources).toEqual([
+            { id: 'abc', uri: 'raw/html/abc.md', snapshotId: 'abc' },
+            { id: 'def', uri: 'raw/html/def.md' },
+        ]);
     });
 
-    it('unions sources into an existing page, keeping order and dropping duplicates', async () => {
-        const dir = vault({ 'concepts/a.md': page('Alpha', 'old', 'sources:\n  - abc\n') });
+    it('unions sources into an existing page by snapshotId ?? uri, keeping order and dropping duplicates', async () => {
+        const dir = vault({
+            'concepts/a.md': page(
+                'Alpha',
+                'old',
+                'sources:\n  - id: abc\n    uri: raw/html/abc.md\n    snapshotId: abc\n',
+            ),
+        });
         const result = synthesizePage(await buildVaultIndex(dir), {
             target: 'concepts/a.md',
             material: 'new',
-            sources: ['def', 'abc', ' def '],
+            sources: [
+                { id: 'def', uri: 'raw/html/def.md' },
+                { id: 'abc', uri: 'raw/html/abc.md', snapshotId: 'abc' },
+                { id: 'abc-again', uri: 'raw/html/abc.md', snapshotId: 'abc' },
+            ],
             date: '2026-11-11',
         });
-        expect(parsePage(result.text, result.path).frontmatter.sources).toEqual(['abc', 'def']);
+        expect(parsePage(result.text, result.path).frontmatter.sources).toEqual([
+            { id: 'abc', uri: 'raw/html/abc.md', snapshotId: 'abc' },
+            { id: 'def', uri: 'raw/html/def.md' },
+        ]);
     });
 
     it('keeps existing sources when none are given', async () => {
-        const dir = vault({ 'concepts/a.md': page('Alpha', 'old', 'sources:\n  - abc\n') });
+        const dir = vault({
+            'concepts/a.md': page('Alpha', 'old', 'sources:\n  - id: abc\n    uri: raw/html/abc.md\n'),
+        });
         const result = synthesizePage(await buildVaultIndex(dir), {
             target: 'concepts/a.md',
             material: 'new',
             date: '2026-11-11',
         });
-        expect(parsePage(result.text, result.path).frontmatter.sources).toEqual(['abc']);
+        expect(parsePage(result.text, result.path).frontmatter.sources).toEqual([
+            { id: 'abc', uri: 'raw/html/abc.md' },
+        ]);
     });
 
     it('yields identical bytes for identical input', async () => {

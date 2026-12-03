@@ -72,7 +72,9 @@ export function rankPages(index: VaultIndex, prompt: string, options: { limit?: 
             title: page.frontmatter.title,
             excerpt: excerptOf(page, terms_),
             score,
-            ...(page.frontmatter.sources.length > 0 ? { sources: [...page.frontmatter.sources] } : {}),
+            ...(page.frontmatter.sources.length > 0
+                ? { sources: page.frontmatter.sources.map((ref) => ref.snapshotId ?? ref.uri) }
+                : {}),
         });
     }
     return hits.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path)).slice(0, options.limit ?? 10);

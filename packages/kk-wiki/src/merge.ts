@@ -1,5 +1,5 @@
 import type { VaultIndex } from './graph';
-import { renderPage, resolveSlug } from './page';
+import { renderPage, resolveSlug, unionSourceRefs } from './page';
 import { applyWriteToPage } from './write';
 
 /**
@@ -48,7 +48,7 @@ export function mergePages(index: VaultIndex, from: string, to: string, options:
         };
     }
 
-    const mergedSources = [...new Set([...target.frontmatter.sources, ...source.frontmatter.sources])];
+    const mergedSources = unionSourceRefs(target.frontmatter.sources, source.frontmatter.sources);
     const mergedFrom = [...new Set([...target.frontmatter.merged_from, source.slug])];
     const unitedBody = `${target.body.replace(/\s+$/, '')}\n\n${source.body.replace(/^\s+/, '')}`;
     const written = applyWriteToPage(

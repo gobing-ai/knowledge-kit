@@ -25,8 +25,8 @@ const page = (title: string, body: string, extra = '') =>
     `---\ntitle: ${title}\ntype: concept\nupdated_at: 2026-11-10\n${extra}---\n\n${body}\n`;
 
 const fixture = {
-    'a.md': page('Alpha', 'alpha body'),
-    'b.md': page('Beta', 'beta body'),
+    'a.md': page('Alpha', 'alpha body', 'sources:\n  - id: a-snap\n    uri: raw/html/a-snap.md\n'),
+    'b.md': page('Beta', 'beta body', 'sources:\n  - id: b-snap\n    uri: raw/html/b-snap.md\n'),
     'c.md': page('Gamma', 'links to [[Alpha]] and [[Alpha|the alpha page]]'),
 };
 
@@ -38,8 +38,11 @@ describe('mergePages', () => {
         const merged = parsePage(result.targetText, 'b.md');
         expect(merged.body).toContain('alpha body');
         expect(merged.body).toContain('beta body');
-        // sources[] means raw snapshot ids only; the merged page's slug belongs in merged_from.
-        expect(merged.frontmatter.sources).not.toContain('alpha');
+        // sources[] holds snapshot refs only; the merged page's slug belongs in merged_from.
+        expect(merged.frontmatter.sources).toEqual([
+            { id: 'b-snap', uri: 'raw/html/b-snap.md' },
+            { id: 'a-snap', uri: 'raw/html/a-snap.md' },
+        ]);
         expect(merged.frontmatter.merged_from).toEqual(['alpha']);
     });
 

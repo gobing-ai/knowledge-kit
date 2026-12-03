@@ -5,6 +5,7 @@ export type FindingCode =
     | 'missing-frontmatter'
     | 'invalid-frontmatter'
     | 'duplicate-slug'
+    | 'legacy-format'
     | 'redirect-cycle'
     | 'dead-source';
 

@@ -117,7 +117,11 @@ describe('kk wiki gc (CLI)', () => {
 
     it('refuses --yes while a sources entry matches no raw snapshot, deleting nothing', async () => {
         const dir = vault({
-            'content/a.md': page('Alpha', 'x', 'sources:\n  - nosuchsnapshot\n'),
+            'content/a.md': page(
+                'Alpha',
+                'x',
+                'sources:\n  - id: nosuchsnapshot\n    uri: raw/html/nosuchsnapshot.md\n',
+            ),
             'raw/html/orphan.md': 'y',
         });
         const result = await run(['wiki', 'gc', '--yes', '--json'], dir);
@@ -145,7 +149,8 @@ type: concept
 tags:
   - retrieval
 sources:
-  - raw/url/s1
+  - id: s1
+    uri: raw/url/s1.md
 updated_at: 2026-11-10
 okf_version: "0.2"
 provenance:

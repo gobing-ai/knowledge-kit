@@ -26,17 +26,17 @@ describe('bilingual retrieval and evaluation harness (0479)', () => {
     it('retrieves Chinese and English pages, expands two-hop context with byte/page caps, and abstains on unanswerable queries', async () => {
         const contentDir = vault({
             'concepts/zh-graph.md':
-                '---\ntitle: 知识图谱检索\ntype: concept\nsources:\n  - raw/url/s-zh1\nupdated_at: 2026-11-30\n---\n\n知识图谱检索依赖 [[hop-mid]] 进行证据关联。\n',
+                '---\ntitle: 知识图谱检索\ntype: concept\nsources:\n  - id: raw/url/s-zh1\n    uri: raw/url/s-zh1\nupdated_at: 2026-11-30\n---\n\n知识图谱检索依赖 [[hop-mid]] 进行证据关联。\n',
             'concepts/hop-mid.md':
-                '---\ntitle: Hop Mid\ntype: concept\nsources:\n  - raw/url/s-mid\nupdated_at: 2026-11-30\n---\n\nBridges to [[hop-leaf]].\n',
+                '---\ntitle: Hop Mid\ntype: concept\nsources:\n  - id: raw/url/s-mid\n    uri: raw/url/s-mid\nupdated_at: 2026-11-30\n---\n\nBridges to [[hop-leaf]].\n',
             'concepts/hop-leaf.md':
-                '---\ntitle: Hop Leaf\ntype: concept\nsources:\n  - raw/url/s-leaf\nupdated_at: 2026-11-30\n---\n\nFinal primary evidence.\n',
+                '---\ntitle: Hop Leaf\ntype: concept\nsources:\n  - id: raw/url/s-leaf\n    uri: raw/url/s-leaf\nupdated_at: 2026-11-30\n---\n\nFinal primary evidence.\n',
             'concepts/correction.md':
-                '---\ntitle: Cache Policy\ntype: concept\nsources:\n  - raw/url/s-v2\nupdated_at: 2026-11-30\n---\n\nSupersedes earlier TTL assumption; current TTL is 60s.\n',
+                '---\ntitle: Cache Policy\ntype: concept\nsources:\n  - id: raw/url/s-v2\n    uri: raw/url/s-v2\nupdated_at: 2026-11-30\n---\n\nSupersedes earlier TTL assumption; current TTL is 60s.\n',
             'concepts/conflict.md':
-                '---\ntitle: Rate Limit Conflict\ntype: concept\nsources:\n  - raw/url/s-c1\n  - raw/url/s-c2\nupdated_at: 2026-11-30\n---\n\nSource C1 says 100 rpm; Source C2 says 60 rpm (unresolved conflict).\n',
+                '---\ntitle: Rate Limit Conflict\ntype: concept\nsources:\n  - id: raw/url/s-c1\n    uri: raw/url/s-c1\n  - id: raw/url/s-c2\n    uri: raw/url/s-c2\nupdated_at: 2026-11-30\n---\n\nSource C1 says 100 rpm; Source C2 says 60 rpm (unresolved conflict).\n',
             'concepts/stale.md':
-                '---\ntitle: Legacy Auth\ntype: concept\nsources:\n  - raw/url/s-old\nupdated_at: 2026-01-01\n---\n\nNeeds reverification after OAuth update.\n',
+                '---\ntitle: Legacy Auth\ntype: concept\nsources:\n  - id: raw/url/s-old\n    uri: raw/url/s-old\nupdated_at: 2026-01-01\n---\n\nNeeds reverification after OAuth update.\n',
         });
 
         const index = await buildVaultIndex(contentDir);

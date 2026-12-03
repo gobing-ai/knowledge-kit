@@ -42,6 +42,25 @@ function renderPreservedMarkdown(data: Record<string, unknown>, body: string): s
     return `---\n${yaml}\n---\n\n${body.replace(/\s+$/, '')}\n`;
 }
 
+/**
+ * Rename one structured source key on every ref, leaving the other per-ref keys untouched. Returns
+ * the input array unchanged when there is nothing to rename. `resource`↔`uri` is the only OKF/KK
+ * spelling difference (ADR-067).
+ */
+function renameSourceKey(sources: unknown, from: string, to: string): unknown {
+    if (!Array.isArray(sources)) return sources;
+    let renamed = false;
+    const out = sources.map((entry) => {
+        if (typeof entry !== 'object' || entry === null) return entry;
+        const record = entry as Record<string, unknown>;
+        if (record[from] === undefined || record[to] !== undefined) return entry;
+        const { [from]: value, ...rest } = record;
+        renamed = true;
+        return { ...rest, [to]: value };
+    });
+    return renamed ? out : sources;
+}
+
 /** Validate and stage (or apply via guarded recovery) an external OKF bundle into a KK vault. */
 export async function importOkfBundle(options: {
     bundleDir: string;
@@ -105,10 +124,14 @@ export async function importOkfBundle(options: {
             }
         }
 
+        const data =
+            parsed.data.sources === undefined
+                ? parsed.data
+                : { ...parsed.data, sources: renameSourceKey(parsed.data.sources, 'resource', 'uri') };
         const outContent =
             kind !== 'page' && parsed.errors.includes('missing-frontmatter')
                 ? text
-                : renderPreservedMarkdown(parsed.data, parsed.body);
+                : renderPreservedMarkdown(data, parsed.body);
 
         const destFull = join(options.contentDir, relPath);
         const preimageSha256 = (await fs.exists(destFull)) ? sha256Hex(await fs.readFile(destFull)) : null;
@@ -181,9 +204,16 @@ export async function exportOkfBundle(options: {
                 return `[${label}](${href.startsWith('.') ? href : `./${href}`})`;
             },
         );
+        // OKF spells a source target `resource`; KK stores it canonically as `uri`.
+        const canonical = parseFrontmatter(rewritten);
+        const okfSources = renameSourceKey(canonical.data.sources, 'uri', 'resource');
+        const outText =
+            canonical.errors.length > 0 || okfSources === canonical.data.sources
+                ? rewritten
+                : renderPreservedMarkdown({ ...canonical.data, sources: okfSources }, canonical.body);
         const dest = join(options.targetDir, relPath);
         await fs.ensureDir(dirname(dest));
-        await fs.writeFile(dest, rewritten);
+        await fs.writeFile(dest, outText);
         exported.push(relPath);
     }
 

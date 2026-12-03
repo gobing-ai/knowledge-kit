@@ -74,7 +74,7 @@ describe('kk wiki synthesize (CLI)', () => {
         expect(result.code).toBe(0);
         const payload = JSON.parse(result.out) as { path: string };
         expect(readFileSync(join(dir, 'content', payload.path), 'utf8')).toContain(
-            'sources:\n  - abc\n  - raw/html/def.md\n',
+            'sources:\n  - id: abc\n    uri: raw/html/abc.md\n    snapshotId: abc\n  - id: def\n    uri: raw/html/def.md\n    snapshotId: def\n',
         );
     });
 

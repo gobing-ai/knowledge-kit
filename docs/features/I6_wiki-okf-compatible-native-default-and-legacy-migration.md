@@ -2,11 +2,11 @@
 schema_version: 1
 id: "I6"
 name: "Wiki OKF-compatible native default and legacy migration"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-03T05:13:30.252Z"
-updated_at: "2026-12-03T05:14:28.828Z"
+updated_at: "2026-12-03T07:29:38.454Z"
 ---
 
 # I6: Wiki OKF-compatible native default and legacy migration
@@ -85,10 +85,13 @@ Feature: Wiki OKF-compatible native default and legacy migration
 | WBS | Task | Status |
 | --- | ---- | ------ |
 | 0491 | Add recoverable kk wiki migrate-okf command and hot-path benchmark E2E | todo |
-| 0489 | Unify kk-wiki canonical OKF-compatible schema, hot paths, and Board reader | todo |
+| 0489 | Unify kk-wiki canonical OKF-compatible schema, hot paths, and Board reader | testing |
 | 0490 | Switch kk-wiki writers and authoring skill to OKF-compatible default output | todo |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
 
 ## History
+
+- 2026-12-03T07:29:38.454Z backlog → active (system)
+

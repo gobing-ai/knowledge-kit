@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'bun:test';
 import {
+    extractSourceTokens,
     FrontmatterError,
+    isSnapshotClaim,
     PageFrontmatterSchema,
     parseFrontmatter,
     parsePage,
     renderPage,
     resolveSlug,
     type VaultPage,
+    type WikiSourceRef,
 } from '../src/page';
 
 const VALID = `---
@@ -15,7 +18,8 @@ type: concept
 tags:
   - retrieval
 sources:
-  - raw/html/a1
+  - id: raw/html/a1
+    uri: raw/html/a1
 updated_at: 2026-11-10
 ---
 
@@ -31,7 +35,7 @@ describe('parseFrontmatter', () => {
         expect(parsed.data.title).toBe('Vector index');
         expect(parsed.data.type).toBe('concept');
         expect(parsed.data.tags).toEqual(['retrieval']);
-        expect(parsed.data.sources).toEqual(['raw/html/a1']);
+        expect(parsed.data.sources).toEqual([{ id: 'raw/html/a1', uri: 'raw/html/a1' }]);
         expect(parsed.body).toStartWith('# Vector index');
     });
 
@@ -97,14 +101,17 @@ describe('parsePage', () => {
 });
 
 describe('renderPage', () => {
-    it('round-trips tags, sources, user_edited and redirect_to', () => {
+    it('round-trips tags, structured sources, user_edited and redirect_to', () => {
         const page: VaultPage = {
             path: 'content/concepts/vector-index.md',
             frontmatter: {
                 title: 'Vector index',
                 type: 'concept',
                 tags: ['retrieval', 'ann'],
-                sources: ['raw/html/a1'],
+                sources: [
+                    { id: 'a1', uri: 'raw/html/a1', snapshotId: 'a1', locator: 'sec-2' },
+                    { id: 'spec', uri: 'https://example.com/spec' },
+                ],
                 merged_from: ['older-page'],
                 updated_at: '2026-11-10',
                 user_edited: true,
@@ -160,7 +167,8 @@ type: concept
 tags:
   - retrieval
 sources:
-  - raw/url/s1
+  - id: s1
+    uri: raw/url/s1
 updated_at: 2026-11-10
 okf_version: "0.2"
 provenance:
@@ -191,6 +199,64 @@ Body content stays intact.
         expect(roundTripped.body).toContain('Body content stays intact.');
     });
 
+    it('accepts an open type, no updated_at, an unknown nested extension and emits no invented date', () => {
+        const raw = `---
+title: Trust Policy
+type: governance-rule
+sources:
+  - id: s1
+    uri: https://example.com/spec
+computation:
+  engine: deterministic-check
+---
+
+Body.
+`;
+        const page = parsePage(raw, 'concepts/policy.md');
+        expect(page.frontmatter.type).toBe('governance-rule');
+        expect(page.frontmatter.updated_at).toBeUndefined();
+        expect(page.extensions).toEqual({ computation: { engine: 'deterministic-check' } });
+        const rendered = renderPage(page);
+        expect(rendered).not.toContain('updated_at:');
+        const back = parsePage(rendered, page.path);
+        expect(back.frontmatter).toEqual(page.frontmatter);
+        expect(back.extensions).toEqual(page.extensions);
+    });
+
+    it('round-trips an open type that needs YAML quoting', () => {
+        // The open `type` (ADR-067) reaches renderPage from any OKF producer: a colon, a leading
+        // indicator and a numeric-looking value must all come back as the same string.
+        for (const type of ['Rule: Governance', '2024', '- dash', 'true']) {
+            const page: VaultPage = {
+                path: 'a.md',
+                frontmatter: { title: 'A', type, tags: [], sources: [], merged_from: [] },
+                body: 'x',
+            };
+            const parsed = parsePage(renderPage(page), 'a.md');
+            expect(parsed.frontmatter.type).toBe(type);
+        }
+    });
+
+    it('renders merged_from once now that it is a canonical key', () => {
+        const page = parsePage('---\ntitle: A\ntype: concept\nmerged_from:\n  - old-a\n---\n\nbody\n', 'a.md');
+        expect(page.extensions).toBeUndefined();
+        const rendered = renderPage(page);
+        expect(rendered.split('merged_from:')).toHaveLength(2);
+        expect(parsePage(rendered, 'a.md').frontmatter.merged_from).toEqual(['old-a']);
+    });
+
+    it('omits updated_at when unset but renders it when present', () => {
+        const base: VaultPage = {
+            path: 'a.md',
+            frontmatter: { title: 'A', type: 'concept', tags: [], sources: [], merged_from: [] },
+            body: 'x',
+        };
+        expect(renderPage(base)).not.toContain('updated_at:');
+        expect(renderPage({ ...base, frontmatter: { ...base.frontmatter, updated_at: '2026-11-10' } })).toContain(
+            'updated_at: 2026-11-10',
+        );
+    });
+
     it('throws FrontmatterError on malformed YAML without allowing silent rewrite', () => {
         const malformed = '---\ntitle: Broken\ntype: concept\nupdated_at: 2026-11-10\nbad: [1, 2\n---\nbody\n';
         expect(() => parsePage(malformed, 'content/broken.md')).toThrow(FrontmatterError);
@@ -203,6 +269,24 @@ describe('PageFrontmatterSchema', () => {
         expect(parsed.tags).toEqual([]);
         expect(parsed.sources).toEqual([]);
         expect(parsed.merged_from).toEqual([]);
+    });
+});
+
+describe('WikiSourceRef helpers', () => {
+    const ref = (input: Partial<WikiSourceRef>): WikiSourceRef => ({ id: 'id-1', uri: 'raw/html/s1.md', ...input });
+
+    it('extracts snapshotId, uri and id tokens trimmed and deduped in that order', () => {
+        expect(extractSourceTokens(ref({ snapshotId: ' s1 ', uri: 'raw/html/s1.md', id: 's1' }))).toEqual([
+            's1',
+            'raw/html/s1.md',
+        ]);
+    });
+
+    it('treats a ref with a snapshotId or a scheme-less uri as a snapshot claim', () => {
+        expect(isSnapshotClaim(ref({ snapshotId: 's1', uri: 'https://example.com/spec' }))).toBe(true);
+        expect(isSnapshotClaim(ref({ uri: 'raw/html/s1.md' }))).toBe(true);
+        expect(isSnapshotClaim(ref({ uri: 'https://example.com/spec' }))).toBe(false);
+        expect(isSnapshotClaim(ref({ uri: 'kk://wiki/inputs/in_1' }))).toBe(false);
     });
 });
 

@@ -46,11 +46,11 @@ describe('Board wiki reader API', () => {
         const { root, contentDir } = tempVault();
         writeFileSync(
             join(contentDir, 'concepts/a.md'),
-            '---\ntitle: Alpha\ntype: concept\nsources:\n  - raw/url/s1\nupdated_at: 2026-11-30\n---\n\n# Alpha\n\nSee [[beta]].\n',
+            '---\ntitle: Alpha\ntype: concept\nsources:\n  - id: s1\n    uri: raw/url/s1\nupdated_at: 2026-11-30\n---\n\n# Alpha\n\nSee [[beta]].\n',
         );
         writeFileSync(
             join(contentDir, 'concepts/beta.md'),
-            '---\ntitle: Beta\ntype: concept\nsources:\n  - raw/url/s2\nupdated_at: 2026-11-30\n---\n\n# Beta\n\nTarget.\n',
+            '---\ntitle: Beta\ntype: concept\nsources:\n  - id: s2\n    uri: raw/url/s2\nupdated_at: 2026-11-30\n---\n\n# Beta\n\nTarget.\n',
         );
         const outside = join(root, 'secret.md');
         writeFileSync(outside, 'SECRET');

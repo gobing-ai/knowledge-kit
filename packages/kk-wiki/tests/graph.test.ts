@@ -1,8 +1,9 @@
 import { afterAll, describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildVaultIndex, extractLinks, scanLines } from '../src/graph';
+import { parsePage, renderPage } from '../src/page';
 
 const dirs: string[] = [];
 function vault(files: Record<string, string>): string {
@@ -97,6 +98,49 @@ describe('buildVaultIndex', () => {
         expect(index.backlinks?.get('entities/vec.md')).toEqual(['concepts/en-note.md', 'concepts/zh-graph.md']);
         expect(index.backlinks?.get('concepts/zh-graph.md')).toEqual(['entities/vec.md']);
         expect(index.backlinks?.get('concepts/en-note.md')).toEqual(['concepts/zh-graph.md']);
+    });
+
+    it('indexes open-type, Attested Computation and undated OKF pages without invalid-frontmatter', async () => {
+        const dir = vault({
+            'concepts/policy.md':
+                '---\ntitle: Trust Policy\ntype: governance-rule\nsources:\n  - id: s1\n    uri: https://example.com/spec\nprovenance:\n  generator: okf\n---\n\nPolicy body.\n',
+            'metrics/big.md':
+                '---\ntitle: Big Total\ntype: Attested Computation\nsources:\n  - id: ledger\n    uri: kk://wiki/inputs/in_1\n---\n\nComputation body.\n',
+            'concepts/undated.md': '---\ntitle: Undated\ntype: concept\n---\n\nNo date.\n',
+        });
+        const index = await buildVaultIndex(dir);
+        expect(index.findings).toEqual([]);
+        expect(index.pages.map((page) => page.frontmatter.type).sort()).toEqual([
+            'Attested Computation',
+            'concept',
+            'governance-rule',
+        ]);
+        for (const page of index.pages) {
+            const roundTripped = parsePage(renderPage(page), page.path);
+            expect(roundTripped.frontmatter).toEqual(page.frontmatter);
+            expect(roundTripped.extensions).toEqual(page.extensions);
+        }
+        const undated = index.pages.find((page) => page.path === 'concepts/undated.md');
+        expect(undated?.frontmatter.updated_at).toBeUndefined();
+        if (undated === undefined) throw new Error('undated page missing from the index');
+        expect(renderPage(undated)).not.toContain('updated_at:');
+    });
+
+    it('excludes a flat-string-sources page with legacy-format and never rewrites its bytes', async () => {
+        const legacy = '---\ntitle: Legacy\ntype: concept\nsources:\n  - snap-1\n---\n\nbody\n';
+        const dir = vault({ 'legacy.md': legacy, 'a.md': page('A', 'ok') });
+        const before = readFileSync(join(dir, 'legacy.md'), 'utf8');
+        const index = await buildVaultIndex(dir);
+        expect(index.pages.map((page) => page.path)).toEqual(['a.md']);
+        expect(index.findings).toEqual([
+            {
+                code: 'legacy-format',
+                path: 'legacy.md',
+                line: 1,
+                message: "legacy flat 'sources' entries; run `kk wiki migrate-okf`",
+            },
+        ]);
+        expect(readFileSync(join(dir, 'legacy.md'), 'utf8')).toBe(before);
     });
 
     it('detects redirect cycles without looping indefinitely', async () => {

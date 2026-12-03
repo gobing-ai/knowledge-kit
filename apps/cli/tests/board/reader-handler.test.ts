@@ -89,7 +89,7 @@ describe('createBoardHandler (native module API)', () => {
         mkdirSync(join(root, 'content', 'concepts'), { recursive: true });
         writeFileSync(
             join(root, 'content', 'concepts', 'alpha.md'),
-            '---\ntitle: Alpha\ntype: concept\nsources:\n  - raw/url/s1\nupdated_at: 2026-11-30\n---\n\n# Alpha\n\nBody.\n',
+            '---\ntitle: Alpha\ntype: concept\nsources:\n  - id: s1\n    uri: raw/url/s1\nupdated_at: 2026-11-30\n---\n\n# Alpha\n\nBody.\n',
         );
         const handler = createBoardHandler({ projectPath: root });
         const vaults = await handler.fetch(request('/api/wiki/vaults'));

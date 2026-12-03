@@ -67,6 +67,8 @@ Claim backed by footnote[^s1] and [dangling](./missing.md).
         expect(parsed.data.updated_at).toBeUndefined();
         expect(parsed.data.verified).toBeUndefined();
         expect(parsed.data.computation).toEqual({ engine: 'deterministic-check', script: 'exit 99' });
+        // OKF spells a source target `resource`; the vault stores it canonically as `uri`.
+        expect(parsed.data.sources).toEqual([{ id: 's1', uri: 'https://example.com/spec', locator: 'sec-4' }]);
 
         // Export non-destructively to OKF directory
         const exported = await exportOkfBundle({ contentDir, targetDir: exportDir });
@@ -75,6 +77,10 @@ Claim backed by footnote[^s1] and [dangling](./missing.md).
         const exportedText = readFileSync(join(exportDir, 'concepts/policy.md'), 'utf8');
         expect(exportedText).toContain('[^s1]');
         expect(exportedText).toContain('governance-rule');
+        // ...and renames it back to `resource` on the way out.
+        expect(parseFrontmatter(exportedText).data.sources).toEqual([
+            { id: 's1', resource: 'https://example.com/spec', locator: 'sec-4' },
+        ]);
     });
 
     it('rewrites KK wikilinks to standard Markdown links on export and refuses targets inside contentDir', async () => {
