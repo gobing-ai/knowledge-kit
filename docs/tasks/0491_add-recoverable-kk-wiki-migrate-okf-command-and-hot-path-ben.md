@@ -4,7 +4,7 @@ name: Add recoverable kk wiki migrate-okf command and hot-path benchmark E2E
 status: done
 template: feature-impl
 created_at: 2026-12-03T05:37:58.247Z
-updated_at: "2026-12-03T18:53:24.757Z"
+updated_at: "2026-12-03T23:33:34.822Z"
 feature_id: I6
 priority: P1
 tags:
@@ -185,7 +185,7 @@ Review remediation round 2 (P2: the two anchor appends diverged):
 
 Verified: `packages/kk-wiki` 213 pass / 0 fail; `bun run lint` exit 0; `apps/cli` targeted wiki + commands 116 pass / 0 fail.
 
-**Post-certification delta.** The review's final open P2 (the export anchor appended unencoded) was fixed after the certifying gate ran: `formatRelativeMdLink` now owns the fragment and percent-encodes it, both callers drop their private appends, and `packages/kk-wiki/tests/okf.test.ts` asserts `[Beta](./beta.md#Target%20Section)`. The final tree was re-gated: `spur task gate 0491 light` → PASS (21 changed files, 6 checks, receipt `.spur/run/0491-check-receipt.json`), with `packages/kk-wiki` 213/213 and `bun run lint` exit 0 on that tree.
+**Post-certification delta.** The review's final open P2 (the export anchor appended unencoded) was fixed after the certifying gate ran: `formatRelativeMdLink` now owns the fragment and percent-encodes it, both callers drop their private appends, and `packages/kk-wiki/tests/okf.test.ts` asserts `[Beta](./beta.md#Target%20Section)`. The final tree was re-gated: `spur task gate 0491 light` → PASS (21 changed files, 6 checks, receipt `.spur/run/0491-check-receipt.json`, LOST with the disposable run-scoped `.spur/run` plane per ADR-131), with `packages/kk-wiki` 213/213 and `bun run lint` exit 0 on that tree.
 
 ### Testing
 
