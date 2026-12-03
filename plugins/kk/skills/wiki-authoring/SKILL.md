@@ -1,8 +1,8 @@
 ---
 name: wiki-authoring
-version: 0.1.0
+version: 0.2.0
 requires: [cli:kk, local-fs]
-description: This skill should be used when a personal Markdown vault needs authored page text — "summarize this source into the vault", "synthesize a concept page for X", "extend the page about Y", or when a kk wiki pipeline step needs agent-written prose. Supplies text to `kk wiki summarize|synthesize`; the CLI owns placement, the guard and the graph.
+description: This skill should be used when a personal Markdown vault needs authored page text — "summarize this source into the vault", "synthesize a concept page for X", "extend the page about Y", "propose wiki changes for this captured input", or when a kk wiki pipeline step needs agent-written prose. Supplies text to `kk wiki summarize|synthesize` or a reviewable proposal to `kk wiki proposal-validate`; the CLI owns placement, the guard and the graph.
 ---
 
 # wiki-authoring — author vault pages through the CLI
@@ -25,9 +25,14 @@ prose; `kk wiki` does everything else. Never edit a page file directly.
    ```
 
    Use `--type entity` for a tool, project or framework page; the default is `concept`.
+   Pass `--source <id>` (repeatable) for every raw snapshot the text came from — the id or path
+   `kk wiki ingest` printed. It lands in frontmatter `sources[]`, keeps `kk wiki gc` from deleting
+   the snapshot, and an id that matches no snapshot under `raw/` fails with exit 2 before any write.
    Use `kk wiki summarize <page> --from -` to place a summary into an existing page.
-4. Verify: `kk wiki lint` exits 0 and `kk wiki link` reports no unlinked mention of a title you
-   just introduced.
+4. Wire mentions: `kk wiki link --fix`. It links the first prose mention of each page title and
+   never touches URLs, Markdown links, autolinks, inline code or fences; `user_edited` pages are
+   reported under `refused` and left byte-identical.
+5. Verify: `kk wiki lint` exits 0.
 
 ## The guard (never work around it)
 
@@ -35,7 +40,8 @@ prose; `kk wiki` does everything else. Never edit a page file directly.
   `## AI Updates (<YYYY-MM-DD>)`, and the CLI reports `guard: appended`.
 - Never pass a "replace anyway" intent, never rewrite the file with an editor tool, and never strip
   `user_edited`.
-- `index.md` and `MAP.md` are compiled — do not author them; run `kk wiki compile`.
+- `MAP.md` is compiled — never author it; run `kk wiki compile`. `index.md` is compiled too, unless
+  it is a hand-written page with `type: index`: compile then leaves it alone (reported as `skipped`).
 
 ## Frontmatter you may rely on
 
@@ -49,5 +55,39 @@ prose; `kk wiki` does everything else. Never edit a page file directly.
 | `synthesize` (new) | `kk wiki synthesize "<Topic>" --from -` | A concept or entity the vault does not have |
 | `synthesize` (extend) | `kk wiki synthesize <page-path> --from -` | New material for an existing page |
 | `summarize` | `kk wiki summarize <page-path> --from -` | A raw asset's summary placed into its page |
+
+| `proposal` | `kk wiki proposal-validate <file>` | Reviewable, source-backed changes for a captured input |
+
+## Proposal flow (reviewed changes)
+
+Use it when a human (or a review gate) must approve the change before it touches `content/`.
+
+1. Capture: `kk wiki capture <url|text|file|-> --type <url|text|file> --json` → an `inputId`.
+   `kk wiki input <inputId> --json` shows its `snapshotId` (after normalization) and `attemptId`.
+2. Write a proposal JSON file — every change carries the **full** page text, not a diff:
+
+   ```json
+   {
+     "version": 1,
+     "proposalId": "prop_<short-id>",
+     "inputId": "in_…", "snapshotId": "…", "attemptId": "att_…",
+     "createdAt": "<ISO-8601>",
+     "changes": [{
+       "path": "concepts/vector-index.md",
+       "preimageSha256": "<sha256 of the current file, or null for a new page>",
+       "content": "---\ntitle: …\n---\n\n<full page>",
+       "sourceLocators": ["<snapshot id / locator the text rests on>"],
+       "summary": "one line for the reviewer"
+     }]
+   }
+   ```
+
+   `sourceLocators` is required and non-empty per change; `preimageSha256` must match the file on
+   disk or the change is stale. Never set or alter `verified` metadata — validation rejects it.
+   Do not propose a replacement for a `user_edited: true` page; use `synthesize` (it appends).
+3. `kk wiki proposal-validate <file> --json` — checks paths, provenance and preimages, writes nothing
+   to `content/`, and stores the proposal. Fix every reported error and re-validate.
+4. After review: `kk wiki proposal-apply <proposalId>` applies it through guarded recovery
+   (idempotent), or `--reject` records the rejection. Applying is the reviewer's call, not yours.
 
 See [references/page-shapes.md](references/page-shapes.md) for the shapes a page must satisfy.

@@ -43,7 +43,16 @@ export interface SynthesizeInput {
     type?: PageType;
     /** Target heading text (without `#`s); ignored on a guarded page. */
     section?: string;
+    /**
+     * Raw snapshot ids/paths the material was built from; unioned into frontmatter `sources`
+     * (existing order kept, duplicates dropped). Resolution against `raw/` is the caller's job.
+     */
+    sources?: string[];
     date: string;
+}
+
+function unionSources(existing: string[], added: string[] = []): string[] {
+    return [...new Set([...existing, ...added].map((source) => source.trim()).filter((source) => source !== ''))];
 }
 
 function folderFor(type: PageType): string {
@@ -91,7 +100,7 @@ export function synthesizePage(index: VaultIndex, input: SynthesizeInput): Synth
                 title: input.target,
                 type,
                 tags: [],
-                sources: [],
+                sources: unionSources([], input.sources),
                 merged_from: [],
                 updated_at: input.date,
             },
@@ -112,7 +121,11 @@ export function synthesizePage(index: VaultIndex, input: SynthesizeInput): Synth
         section: written.section,
         text: renderPage({
             ...existing,
-            frontmatter: { ...existing.frontmatter, updated_at: input.date },
+            frontmatter: {
+                ...existing.frontmatter,
+                sources: unionSources(existing.frontmatter.sources, input.sources),
+                updated_at: input.date,
+            },
             body: written.body,
         }),
     };

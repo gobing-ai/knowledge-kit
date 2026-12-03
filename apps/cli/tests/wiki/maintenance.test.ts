@@ -49,6 +49,18 @@ describe('kk wiki compile (CLI)', () => {
         expect(second.out).toContain('already up to date');
         expect(readFileSync(join(dir, 'content/index.md'), 'utf8')).toContain('[[alpha|Alpha]]');
     });
+
+    it('leaves a hand-written type: index page alone, writes MAP.md and reports the skip', async () => {
+        const home = '---\ntitle: Home\ntype: index\nupdated_at: 2026-11-10\n---\n\nCurated: [[alpha|Alpha]]\n';
+        const dir = vault({ 'content/index.md': home, 'content/concepts/a.md': page('Alpha', 'summary line') });
+        const first = await run(['wiki', 'compile', '--json'], dir);
+        expect(first.code).toBe(0);
+        expect(JSON.parse(first.out)).toMatchObject({ written: ['MAP.md'], skipped: ['index.md'] });
+        expect(readFileSync(join(dir, 'content/index.md'), 'utf8')).toBe(home);
+        const second = await run(['wiki', 'compile'], dir);
+        expect(second.out).toContain('skipped: index.md (hand-written type: index page)');
+        expect(second.out).toContain('already up to date');
+    });
 });
 
 describe('kk wiki merge (CLI)', () => {

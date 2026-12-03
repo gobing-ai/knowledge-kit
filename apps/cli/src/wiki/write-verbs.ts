@@ -1,11 +1,13 @@
-import { isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import {
     applyManagedWrites,
     buildVaultIndex,
+    listRawSnapshotPaths,
     type PageType,
     type SynthesizeResult,
     SynthesizeTargetError,
     sha256Hex,
+    snapshotTokens,
     summarizePage,
     synthesizePage,
     type VaultIndex,
@@ -40,6 +42,8 @@ export interface WikiWriteOptions {
     type?: string;
     /** Heading text (without `#`s) to place the material under (`synthesize` only). */
     section?: string;
+    /** Raw snapshot ids/paths recorded in frontmatter `sources` (`synthesize` only). */
+    sources?: string[];
     json?: boolean;
     date?: string;
     readStdin?: () => Promise<string>;
@@ -59,11 +63,11 @@ async function readMaterial(options: WikiWriteOptions): Promise<string> {
 
 async function resolveContext(
     options: WikiWriteOptions,
-): Promise<{ index: VaultIndex; vaultRoot: string; contentDir: string } | { error: string }> {
+): Promise<{ index: VaultIndex; vaultRoot: string; contentDir: string; rawDir: string } | { error: string }> {
     try {
         const config = await resolveVaultConfig({ cwd: options.cwd, env: options.env });
         const index = await buildVaultIndex(config.content);
-        return { index, vaultRoot: config.root, contentDir: config.content };
+        return { index, vaultRoot: config.root, contentDir: config.content, rawDir: config.raw };
     } catch (error) {
         if (error instanceof WikiConfigError) return { error: error.message };
         throw error;
@@ -119,6 +123,17 @@ export async function runSummarize(options: WikiWriteOptions): Promise<WikiWrite
 export async function runSynthesize(options: WikiWriteOptions): Promise<WikiWriteOutcome> {
     const context = await resolveContext(options);
     if ('error' in context) return { ok: false, code: 1, payload: { error: context.error } };
+    const sources = (options.sources ?? []).map((source) => source.trim()).filter((source) => source !== '');
+    if (sources.length > 0) {
+        // Same token set lint's dead-source check uses, so a recorded source can never lint dead.
+        const fs = createNodeFileSystem();
+        const tokens = snapshotTokens(await listRawSnapshotPaths(context.rawDir, fs), dirname(context.rawDir));
+        const unresolved = sources.filter((source) => !tokens.has(source));
+        if (unresolved.length > 0) {
+            const list = unresolved.map((source) => `'${source}'`).join(', ');
+            return { ok: false, code: 2, payload: { error: `--source matches no raw snapshot: ${list}` } };
+        }
+    }
     const material = await readMaterial(options);
     const date = options.date ?? new Date().toISOString().slice(0, 10);
     const type = options.type as PageType | undefined;
@@ -129,6 +144,7 @@ export async function runSynthesize(options: WikiWriteOptions): Promise<WikiWrit
             material,
             type,
             section: options.section,
+            sources,
             date,
         });
     } catch (error) {

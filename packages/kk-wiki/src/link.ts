@@ -8,7 +8,9 @@ import { applyWriteToPage } from './write';
  * Unlinked-mention detection and repair (task 0356, docs/design/kk-wiki.md §2 `link`).
  *
  * Candidates are existing page titles only — a general vocabulary matcher floods a growing vault.
- * Fenced blocks and inline code are skipped by the shared line scanner.
+ * Fenced blocks and inline code are skipped by the shared line scanner; wikilinks, Markdown links
+ * (label and destination), autolinks and bare URLs are masked so a title inside a URL is never
+ * rewritten into `[[slug|Surface]]`.
  */
 
 /** One prose mention of a page title that carries no wikilink. */
@@ -31,6 +33,39 @@ function escapeRegExp(value: string): string {
     return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function titlePattern(title: string): RegExp {
+    return new RegExp(`(?<![\\w\\[|])${escapeRegExp(title)}(?![\\w\\]])`, 'i');
+}
+
+/** Spans a title match must never land in, in masking order (wikilinks before Markdown links). */
+const PROTECTED_SPANS = [
+    /\[\[[^\]]*\]\]/g, // wikilink
+    /!?\[[^\]]*\]\([^)]*\)/g, // Markdown link or image, label and destination
+    /<[a-z][a-z0-9+.-]*:[^>\s]*>/gi, // autolink
+    /\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, // bare URL
+];
+
+/** Blank every protected span in one already code-masked line, preserving offsets. */
+function maskLine(line: string): string {
+    let masked = line;
+    for (const pattern of PROTECTED_SPANS) masked = masked.replace(pattern, (span) => ' '.repeat(span.length));
+    return masked;
+}
+
+/** Same-length copy of `text` with code, links and URLs blanked, so match offsets map back 1:1. */
+function maskText(text: string): string {
+    return scanLines(text)
+        .map((scanned) => (scanned.inFence ? ' '.repeat(scanned.text.length) : maskLine(scanned.text)))
+        .join('\n');
+}
+
+/** Replace the first unprotected match of `pattern` in `text`; unchanged when there is none. */
+function replaceFirstUnprotected(text: string, pattern: RegExp, replacement: string): string {
+    const hit = pattern.exec(maskText(text));
+    if (hit === null) return text;
+    return text.slice(0, hit.index) + replacement + text.slice(hit.index + hit[0].length);
+}
+
 /** Find prose mentions of indexed page titles, skipping lines that already link that page. */
 export function findMentions(index: VaultIndex): Mention[] {
     const mentions: Mention[] = [];
@@ -41,11 +76,10 @@ export function findMentions(index: VaultIndex): Mention[] {
         const linked = new Set(page.links.map((link) => link.target.toLowerCase()));
         for (const scanned of scanLines(page.body)) {
             if (scanned.inFence) continue;
-            const masked = scanned.text.replace(/\[\[[^\]]*\]\]/g, (span) => ' '.repeat(span.length));
+            const masked = maskLine(scanned.text);
             for (const { page: target, title } of titles) {
                 if (target.slug === page.slug || linked.has(target.slug) || linked.has(title.toLowerCase())) continue;
-                const pattern = new RegExp(`(?<![\\w\\[|])${escapeRegExp(title)}(?![\\w\\]])`, 'i');
-                const hit = pattern.exec(masked);
+                const hit = titlePattern(title).exec(masked);
                 if (hit === null) continue;
                 mentions.push({
                     path: page.path,
@@ -72,8 +106,11 @@ function rewriteBody(body: string, pageMentions: Mention[], lineOffset: number):
         const index = mention.line - lineOffset;
         const line = lines[index];
         if (line === undefined) continue;
-        const pattern = new RegExp(`(?<![\\w\\[|])${escapeRegExp(mention.text)}(?![\\w\\]])`, 'i');
-        lines[index] = line.replace(pattern, `[[${mention.slug}|${mention.surface}]]`);
+        lines[index] = replaceFirstUnprotected(
+            line,
+            titlePattern(mention.text),
+            `[[${mention.slug}|${mention.surface}]]`,
+        );
     }
     return lines.join('\n');
 }
@@ -132,8 +169,7 @@ export function linkTitlesInText(index: VaultIndex, text: string): string {
         .filter((entry) => entry.title.length >= 3)
         .sort((a, b) => b.title.length - a.title.length);
     for (const { slug, title } of titles) {
-        const pattern = new RegExp(`(?<![\\w\\[|])${escapeRegExp(title)}(?![\\w\\]])`, 'i');
-        linked = linked.replace(pattern, `[[${slug}|${title}]]`);
+        linked = replaceFirstUnprotected(linked, titlePattern(title), `[[${slug}|${title}]]`);
     }
     return linked;
 }
