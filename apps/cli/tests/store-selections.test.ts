@@ -10,7 +10,8 @@ import { captureOutput } from './capture';
 
 /**
  * Task 0228 — `kk store select` / `mark-published` / `release`, the topic-scoped `selections`
- * ledger that replaces `episode_usage`, and the `kk daily prepare` release hint.
+ * ledger that replaces `episode_usage`. (The `kk daily prepare` release hint retired with that verb,
+ * 2026-12-02; held rows are freed with `kk store release --run <id>`.)
  *
  * ## Failure-first list — written before the code
  *
@@ -26,8 +27,7 @@ import { captureOutput } from './capture';
  * 8. Exclusion is workflow-scoped, or one topic's selection leaks into another topic's pool (AC2).
  * 9. Exclusion is item-scoped: one item of a selected story re-enters the pool (AC2).
  * 10. `--include-selected` is not the explicit opt-out of the exclusion.
- * 11. `kk daily prepare` fails (or writes no hint) when another run still holds `selected` rows, or
- *     fails when the store is missing/unopenable.
+ * 11. (retired 2026-12-02 with `kk daily prepare`'s release hint.)
  * 12. Two consecutive runs draw overlapping pools (AC4).
  */
 

@@ -311,14 +311,6 @@ export function bumpReviseCount(workDir: string): void {
     sted('write', path, () => writeFileSync(path, `${(Number.isNaN(previous) ? 0 : previous) + 1}\n`));
 }
 
-/** `0` when `.safety-revise-count` is absent or unparsable: a fresh run revises, it never blocks on state. */
-export function readSafetyReviseCount(workDir: string): number {
-    const path = join(workDir, SAFETY_REVISE_COUNT);
-    if (!isFile(path)) return 0;
-    const value = Number.parseInt(readFileSync(path, 'utf-8'), 10);
-    return Number.isNaN(value) ? 0 : value;
-}
-
 interface PrepareOptions {
     readonly workDirArg: string;
     readonly topic: string;

@@ -50,8 +50,8 @@ run as the `xhs-write` → `xhs-publish` pair, sitting between `publish-podcast`
   10, and reuses any card whose recorded artifact is still on disk — a resume after a failed card
   re-bills only the cards that are actually missing.
 - **Draft by default:** `metadata.publishStatus` is `draft` unless the launch-time `xhs_live` switch
-  is `true` (ADR-022). `kk stage daily-publish-xhs` runs `kk executor run xhs-pub` directly on its
-  default `script` driver — the browser work is the plugin's, not an agent step.
+  is `true` (ADR-022). the `kk news publish` matrix's `xhs-pub` row runs the plugin on its default `script` driver
+  (the voice1/v2 `kk stage daily-publish-xhs` retired 2026-12-02) — the browser work is the plugin's, not an agent step.
 - **Non-blocking:** the XHS outcome never enters `publish_status` (surfdash + podcast remain the
   episode's publication contract). Both stages carry `onError: continue`, and the publish stage is
   `soft` on the plugin call, so a missing profile, an expired session, or a changed creator console

@@ -403,7 +403,7 @@ describe('generateRunReport (kk news report)', () => {
     });
 });
 
-describe('kk daily works-dir resolution and report edges', () => {
+describe('works-dir resolution and report edges', () => {
     it('resolves works_dir from KK_CONFIG, expanding ~ and $HOME prefixes', async () => {
         // 0267 R1: `~`/`$HOME` expand against homedir(), so a real prepare would compose under the
         // operator's home — expansion is asserted against the read-only resolver instead, and the

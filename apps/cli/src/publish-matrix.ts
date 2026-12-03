@@ -1099,8 +1099,7 @@ export async function checkPublishMatrix(args: string[], deps: PublishMatrixDeps
  *
  * Always exits 0 once it can read the plan — routing is the workflow's job (task 0326 R1). For the
  * `after-generate` window it also bridges the tier-0 owned receipts into the legacy
- * `31-publish/<runDate>_14|_16_…_result.json` names, so `daily-patch-surfdash`,
- * `daily-publish-partial`, `run-report` and the board keep working on a voice3 work dir.
+ * `31-publish/<runDate>_14|_16_…_result.json` names, which `run-report` and the board still read.
  */
 export async function runPublishMatrixClassify(args: string[], deps: PublishMatrixDeps = {}): Promise<number> {
     const fs = deps.fs ?? createNodeFileSystem();
