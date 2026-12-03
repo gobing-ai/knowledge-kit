@@ -50,7 +50,6 @@ export const HEAVY_TEST_PATTERNS: readonly string[] = [
     'apps/cli/tests/kk-article.e2e.test.ts',
     'apps/cli/tests/daily-script-ordering-e2e.test.ts',
     'apps/cli/tests/schedule-no-scripts.e2e.test.ts',
-    'apps/cli/tests/voice2-dag.test.ts',
     'apps/cli/tests/kk-collect.test.ts',
     // 0464 R8: real `kk job` subprocesses, the detached supervisor, a real Spur daemon-wait run
     // and the video-gen runner against a fake Colab boundary only.
@@ -58,14 +57,12 @@ export const HEAVY_TEST_PATTERNS: readonly string[] = [
     // 0464 R8/AC5: real Spur server + real Chromium over the Board's external-jobs projection.
     'apps/board/tests/external-jobs.heavy.test.ts',
     'apps/cli/tests/kk-workflow-stages.test.ts',
-    'apps/cli/tests/kk-daily-ai-voice-workflow.test.ts',
     'apps/cli/tests/kk-daily-ai-voice-content-quality.test.ts',
     'apps/cli/tests/daily-cache-recovery.test.ts',
     'apps/cli/tests/daily-generate-sections.test.ts',
     'plugins/kk/tests/daily-triage.test.ts',
     'plugins/kk/tests/daily-extract-ladder.test.ts',
     'plugins/kk/tests/daily-publish-path-0329.test.ts',
-    'plugins/kk/tests/daily-surfdash-recovery.test.ts',
     'plugins/kk/tests/daily-floor-gate.test.ts',
     'plugins/kk/tests/kk-music-workflow.test.ts',
     'plugins/kk/tests/kk-workflow-stages.test.ts',

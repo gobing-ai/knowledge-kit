@@ -1213,8 +1213,9 @@ export async function runPublishMatrixClassify(args: string[], deps: PublishMatr
     );
 
     if (outcome.window === 'after-generate') {
-        // ponytail: legacy 31-publish names kept so voice2-era stages run on voice3 dirs; drop when
-        // voice2 retires (the receipt-native rewrite is the console task's).
+        // ponytail: legacy 31-publish names kept so the Board readers, `daily-show-notes` and
+        // `news-report-gen` keep working on a voice3 work dir after voice2's retirement (2026-12-02);
+        // the receipt-native rewrite is the console task's.
         const legacyDir = join(workDir, '31-publish');
         for (const source of LEGACY_RESULT_FILES) {
             const row = plan.rows.find((candidate) => candidate.plugin === source.plugin && candidate.tier === 0);

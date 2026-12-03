@@ -110,7 +110,7 @@ kk wiki merge <source> <target> [--json]
 kk wiki compile [--json]
 kk wiki gc [--yes] [--json]
 kk wiki summarize <page> --from <-|file> [--json]
-kk wiki synthesize <topic|page> --from <-|file> [--type <pageType>] [--json]
+kk wiki synthesize <topic|page> --from <-|file> [--type <pageType>] [--section <heading>] [--source <id>]… [--json]
 kk wiki link [--fix] [--json]
 kk wiki lint [--json]
 kk wiki recover <operationId> [--json]
@@ -1280,12 +1280,10 @@ duration floor or driver invalidates the relevant cache. A successful reevaluati
 floor-refusal artifact. Changing the plan after authored downstream artifacts exist refuses with
 an actionable error rather than silently mixing those artifacts with a different source plan.
 
-**Primary publication receipts (task 0338).** `kk daily publish-classify` preserves observed successes
-when another primary receipt is absent or malformed. `full` requires exactly one published success
-for each of `surfdash-pub` and `podcast-pub`; duplicate or unrelated targets cannot establish it.
-Output includes `issues[]` for invalid receipts and `completenessError` when the completeness stage
-fails or produces an invalid result. That probe failure downgrades `full` to `partial` and appears
-in `missing[]`; independent channel gaps remain separately reported.
+**Primary publication receipts (task 0338).** The retired `kk daily publish-classify` preserved observed
+successes when another primary receipt was absent or malformed; `publish-matrix`'s classifier (reached
+through `kk news publish`) owns that today. `full` requires exactly one published success for each of
+`surfdash-pub` and `podcast-pub`; duplicate or unrelated targets cannot establish it.
 
 **Interrupted send recovery (task 0338).** Podcast create requests use a deterministic UUID
 idempotency key over canonical request data and audio content identity, retaining the backend's
@@ -1820,9 +1818,10 @@ is accepted design, not surface: do not invoke it as if it exists.
   `4-safety-variants/warnings.json`, and writes `4-safety-variants/safety.json` for `freeze`
   (replacing the post-TTS LLM judge loop while keeping the `variants` → `safety-variants` → `freeze`
   digest contract intact).
-- Hidden compatible routes (ADR-037, 0369 R5): `kk itc …` and `kk daily …` are registered
-  `hidden: true` — absent from `--help`, still answering for existing callers. Still planned: the
-  `kk stage run` names listed in the design's stage migration table.
+- Hidden compatible routes (ADR-037, 0369 R5): `kk itc …` and `kk daily prepare|run-report` are
+  registered `hidden: true` — absent from `--help`, still answering for existing callers. `kk daily
+  publish-classify` retired with the voice1/v2 publish tail (2026-12-02, design §8). Still planned:
+  the `kk stage run` names listed in the design's stage migration table.
 - **Scheduler lines (0369 R1/R2).** The three daily jobs in `.spur/config.yaml` call the verbs
   directly — `kk news generate --publish`, `kk news publish --window overseas-rss --unattended`,
   `kk news publish --window cn-peak --unattended` — and start no entry script
@@ -2637,7 +2636,6 @@ any cwd — no copy on the happy path. The `kk` package root is resolved from th
              [--auto] [--unslop true|false] [--max-revisions <N>] [--cover] [--inline-images]
              [--targets <a,b>] [--live] [--source-locale en|zh|ja]
              [--duration <min>] [--language <code>] [--script-approved]
-             [--publish <true|false>] [--last30days <true|false>] [--skip-review]
              [--fixture] [--force]
 ```
 
@@ -2646,7 +2644,6 @@ any cwd — no copy on the happy path. The `kk` package root is resolved from th
 | `kk-storm-research` (default) | `kk-storm-research.yaml` | `$works_dir/kk-storm-research/<topic-id>` (0056 hash) | `$work_dir/content.md`, `$work_dir/content.json` |
 | `kk-itc` | `kk-itc.yaml` | `$works_dir/kk-itc/<kebab>` (topic authoring) | `$work_dir/brief.md`, `$work_dir/2-outline/outline-approved.md`, `$work_dir/3-draft-draft-article.md`, `$work_dir/4-publish/` (`content.json`, `content.<variant>.json`, `publish-plan.json`, `fanout-result.<variant>.json`, `result.<target>.json`; publish tail runs), `$work_dir/5-report/report.md` + `report.json` (auto runs); F41 shipped 2026-09-22 (ADR-021/ADR-022) |
 | `kk-solo-podcast` | `kk-solo-podcast.yaml` + `validate-voicescript.ts` + `wrap-voicescript-doc.ts` | `$works_dir/kk-solo-podcast/<date>` | `$work_dir/1-briefing-briefing.md`, `$work_dir/3-script-voicescript.yaml`, `$work_dir/4-audio/content.json`, `$work_dir/4-audio/content.wav` |
-| `kk-daily-ai-voice` | `kk-daily-ai-voice.yaml` | `$works_dir/kk-daily-ai-voice/<date>` | `$work_dir/22-article/<date>_06_article_article.md`, `$work_dir/24-script/<date>_08_script_voicescript.yaml`, `$work_dir/30-audio/<date>_11_generate_content.json` (with `metadata.mp3Path` — 0171), `$work_dir/<date>_19_run-report_report.md` |
 | `kk-music` | `kk-music.yaml` | `$works_dir/kk-music/<topic-slug>` | `$work_dir/idea.md`, `$work_dir/1-brief/brief-<nn>.{yaml,prompt.txt,render.txt}`, `$work_dir/3-takes/` (`content-<nn>.json`, the take, `<take>.take.json`, `<take>.checks.json`, `analysis-<instanceId>.json`, `explore.json`, `selection.json`, the `<name>.streaming.wav` delivery), `$work_dir/4-judge-input.md`, `$work_dir/4-verdict-music.json`, `$work_dir/5-run-report.{md,json}` (0403; format `song`, theme from `kk music presets`, `select` is the only operator pause) |
 
 **`kk-itc` auto mode (0149):** three vars extend the HITL authoring pipeline without changing its default path: `auto` (`false`), `unslop` (`false`), `max_revisions` (`2`). Under `auto` the writer also writes `2-outline/outline-recommendation.json`; `kk stage itc-outline-pick` validates it and the pick is bound as the selected outline (no select pause), `draft-review` is skipped, the judge is mandatory, and NEEDS_REVISION loops through `draft-autorevise` (`.auto-revise-count`, capped at `max_revisions`) instead of failing; the interactive NEEDS_REVISION verdict now routes to `draft-revise` with the judge feedback shown, still capped at 3. `unslop` inserts a `kk:taste-unslop` in-place de-slop pass before review/judge. Every run under `auto` ends in the `report` state: `kk stage itc-report` writes `5-report/report.{md,json}` `{outcome, verdict, revisions}` and the outcome routes to done/failed. Both helpers live in `plugins/kk/scripts/itc-stages.ts` (node builtins only, dispatched from the shared runner switch). The judge gate only accepts a `PASS` that carries a `HIGH|MEDIUM|LOW` confidence: the guards read the verdict through a confidence-aware `jq` filter that renders an out-of-contract `PASS` as `PASS!`, which the out-of-contract catch-all routes to `failed` instead of publishing, and `kk stage itc-report` reports `outcome: failed` for such a verdict rather than depending on that routing (20261003; same contract as `daily-safety-gate`, pattern in `plugins/kk/skills/content-judge/references/workflow-integration.md`).

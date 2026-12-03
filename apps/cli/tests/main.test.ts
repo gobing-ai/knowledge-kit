@@ -327,7 +327,6 @@ describe('kk command tree shape (0275 AC1 — A22 R1)', () => {
         expect(hidden).toEqual([
             'daily',
             'daily prepare',
-            'daily publish-classify',
             'daily run-report',
             'fanin',
             'fanout',

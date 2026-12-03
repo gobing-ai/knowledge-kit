@@ -39,8 +39,6 @@ import { resolveWorksDir } from '../../src/commands/daily';
 import { main } from '../../src/main';
 import { captureOutput } from '../capture';
 
-const REPO = join(import.meta.dir, '../../../..');
-
 const tempDirs: string[] = [];
 function tempDir(prefix = 'kk-daily-cmd-'): string {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
@@ -133,10 +131,10 @@ async function run(args: string[]): Promise<{ code: number; out: string; err: st
 }
 
 describe('registerDailyCommand', () => {
-    it('registers the daily noun with prepare, publish-classify and run-report', () => {
+    it('registers the daily noun with prepare and run-report', () => {
         const program = createProgram();
         const daily = program.commands.find((command) => command.name() === 'daily');
-        expect(daily?.commands.map((command) => command.name())).toEqual(['prepare', 'publish-classify', 'run-report']);
+        expect(daily?.commands.map((command) => command.name())).toEqual(['prepare', 'run-report']);
     });
 });
 
@@ -517,222 +515,6 @@ describe('kk daily run-report', () => {
             delete process.env.KK_PLUGIN_PATH;
         }
     });
-});
-
-describe('kk daily publish-classify', () => {
-    /** Write the two per-target result files the classifier sequences. */
-    function publishFixtures(dir: string, surfdash: unknown | null, podcast: unknown | null): string {
-        const publish = join(dir, '31-publish');
-        mkdirSync(publish, { recursive: true });
-        if (surfdash !== null) {
-            writeFileSync(join(publish, '20261007_14_publish-surfdash_result.json'), JSON.stringify(surfdash));
-        }
-        if (podcast !== null) {
-            writeFileSync(join(publish, '20261007_16_publish-podcast_result.json'), JSON.stringify(podcast));
-        }
-        return publish;
-    }
-
-    it('classifies full when every target published', async () => {
-        const dir = tempDir();
-        const publish = publishFixtures(
-            dir,
-            { targets: [{ target: 'surfdash-pub', ok: true, status: 'published' }] },
-            { targets: [{ target: 'podcast-pub', ok: true, status: 'published' }] },
-        );
-        const result = await run(['daily', 'publish-classify', '--work-dir', dir, '--run-date', '20261007']);
-        expect(result.code).toBe(0);
-        expect(JSON.parse(result.out).status).toBe('full');
-        expect(readFileSync(join(publish, '20261007_17_publish_publish-status.txt'), 'utf-8')).toBe('full');
-    });
-
-    it('classifies partial when a primary result file is missing and preserves the published receipt', async () => {
-        const dir = tempDir();
-        const publish = publishFixtures(
-            dir,
-            { targets: [{ target: 'surfdash-pub', ok: true, status: 'published', url: 'https://surfdash.test/post' }] },
-            null,
-        );
-        const result = await run(['daily', 'publish-classify', '--work-dir', dir, '--run-date', '20261007']);
-        expect(result.code).toBe(0);
-        expect(JSON.parse(result.out)).toMatchObject({ status: 'partial', published: 1, targets: 2 });
-        const classified = JSON.parse(readFileSync(join(publish, '20261007_17_publish_result.json'), 'utf-8'));
-        expect(classified.ok).toBe(false);
-        expect(classified.targets).toContainEqual({
-            target: 'surfdash-pub',
-            ok: true,
-            status: 'published',
-            url: 'https://surfdash.test/post',
-        });
-        expect(classified.targets).toContainEqual(
-            expect.objectContaining({ target: 'podcast-pub', ok: false, status: 'failed' }),
-        );
-    });
-
-    it('fails closed on a result file without a targets array while preserving the published receipt', async () => {
-        const dir = tempDir();
-        const publish = publishFixtures(
-            dir,
-            { targets: [{ target: 'surfdash-pub', ok: true, status: 'published' }] },
-            null,
-        );
-        // Malformed podcast result: JSON but no `targets` — the channel is unknown, never crash.
-        writeFileSync(join(publish, '20261007_16_publish-podcast_result.json'), JSON.stringify({ ok: true }));
-        const result = await run(['daily', 'publish-classify', '--work-dir', dir, '--run-date', '20261007']);
-        expect(result.code).toBe(0);
-        expect(JSON.parse(result.out)).toMatchObject({ status: 'partial', published: 1, targets: 2 });
-        const classified = JSON.parse(readFileSync(join(publish, '20261007_17_publish_result.json'), 'utf-8'));
-        expect(classified.ok).toBe(false);
-        expect(classified.targets).toContainEqual({ target: 'surfdash-pub', ok: true, status: 'published' });
-        expect(classified.targets).toContainEqual(
-            expect.objectContaining({ target: 'podcast-pub', ok: false, status: 'failed' }),
-        );
-    });
-
-    it('fails closed on invalid JSON while preserving the other primary receipt', async () => {
-        const dir = tempDir();
-        const publish = publishFixtures(
-            dir,
-            { targets: [{ target: 'surfdash-pub', ok: true, status: 'published' }] },
-            null,
-        );
-        writeFileSync(join(publish, '20261007_16_publish-podcast_result.json'), '{not-json');
-        const result = await run(['daily', 'publish-classify', '--work-dir', dir, '--run-date', '20261007']);
-        expect(result.code).toBe(0);
-        expect(JSON.parse(result.out)).toMatchObject({ status: 'partial', published: 1, targets: 2 });
-        const classified = JSON.parse(readFileSync(join(publish, '20261007_17_publish_result.json'), 'utf-8'));
-        expect(classified.targets).toContainEqual({ target: 'surfdash-pub', ok: true, status: 'published' });
-        expect(classified.targets).toContainEqual(
-            expect.objectContaining({ target: 'podcast-pub', ok: false, status: 'failed' }),
-        );
-    });
-
-    it('does not classify duplicate or unrelated published targets as full', async () => {
-        const dir = tempDir();
-        const publish = publishFixtures(
-            dir,
-            {
-                targets: [
-                    { target: 'surfdash-pub', ok: true, status: 'published' },
-                    { target: 'surfdash-pub', ok: true, status: 'published' },
-                ],
-            },
-            {
-                targets: [
-                    { target: 'podcast-pub', ok: true, status: 'published' },
-                    { target: 'xhs-pub', ok: true, status: 'published' },
-                ],
-            },
-        );
-        const result = await run(['daily', 'publish-classify', '--work-dir', dir, '--run-date', '20261007']);
-        expect(result.code).toBe(0);
-        expect(JSON.parse(result.out).status).toBe('partial');
-        expect(JSON.parse(readFileSync(join(publish, '20261007_17_publish_result.json'), 'utf-8')).ok).toBe(false);
-    });
-
-    it('folds the tail: a partial outcome records its marker, and an absent checkout skips the patch', async () => {
-        const dir = tempDir();
-        publishFixtures(
-            dir,
-            { targets: [{ target: 'surfdash-pub', ok: true, status: 'published' }] },
-            { targets: [{ target: 'podcast-pub', ok: false, status: 'failed' }] },
-        );
-        const result = await inCwd(dir, () =>
-            run([
-                'daily',
-                'publish-classify',
-                '--work-dir',
-                dir,
-                '--run-date',
-                '20261007',
-                '--fold-tail',
-                '--surfdash-root',
-                join(dir, 'no-checkout'),
-            ]),
-        );
-        expect(result.code).toBe(0);
-        expect(JSON.parse(result.out).status).toBe('partial');
-        // cwd == --work-dir here, so this asserts the workDir convention, not cwd separation.
-        const markerPath = join(dir, '.spur/run/publish-partial-20261007.txt');
-        expect(existsSync(markerPath)).toBe(true);
-        const marker = readFileSync(markerPath, 'utf-8');
-        expect(marker).toContain('podcast-pub');
-        // The patch stage is plugin-owned and stays where it is: the fold only sequences it.
-        expect(existsSync(join(REPO, 'plugins/kk/scripts/kk-workflow-stages.ts'))).toBe(true);
-    });
-
-    it('fold-tail closes completeness when the Surfdash receipt is partial JSON', async () => {
-        const dir = tempDir();
-        const publish = publishFixtures(
-            dir,
-            { targets: [{ target: 'surfdash-pub', ok: true, status: 'published' }] },
-            { targets: [{ target: 'podcast-pub', ok: true, status: 'published' }] },
-        );
-        writeFileSync(join(publish, '20261007_14_publish-surfdash_result.json'), '{"targets": [', 'utf-8');
-        const surfdashRoot = join(dir, 'surfdash-root');
-        mkdirSync(surfdashRoot, { recursive: true });
-
-        const result = await inCwd(dir, () =>
-            run([
-                'daily',
-                'publish-classify',
-                '--work-dir',
-                dir,
-                '--run-date',
-                '20261007',
-                '--fold-tail',
-                '--surfdash-root',
-                surfdashRoot,
-            ]),
-        );
-
-        expect(result.code).toBe(0);
-        expect(JSON.parse(result.out).status).toBe('partial');
-        expect(existsSync(join(publish, '20261007_17_publish_completeness.json'))).toBe(true);
-        expect(existsSync(join(publish, '20261007_23_patch-surfdash_patch.json'))).toBe(false);
-        expect(
-            JSON.parse(readFileSync(join(publish, '20261007_23_patch-surfdash_sync-result.json'), 'utf-8')),
-        ).toMatchObject({
-            ok: false,
-            target: 'surfdash-pub',
-        });
-    }, 60_000);
-
-    it('fold-tail closes completeness when the podcast receipt is missing', async () => {
-        const dir = tempDir();
-        const publish = publishFixtures(
-            dir,
-            { targets: [{ target: 'surfdash-pub', ok: true, status: 'published' }] },
-            null,
-        );
-        const surfdashRoot = join(dir, 'surfdash-root');
-        mkdirSync(surfdashRoot, { recursive: true });
-
-        const result = await inCwd(dir, () =>
-            run([
-                'daily',
-                'publish-classify',
-                '--work-dir',
-                dir,
-                '--run-date',
-                '20261007',
-                '--fold-tail',
-                '--surfdash-root',
-                surfdashRoot,
-            ]),
-        );
-
-        expect(result.code).toBe(0);
-        expect(JSON.parse(result.out).status).toBe('partial');
-        expect(existsSync(join(publish, '20261007_17_publish_completeness.json'))).toBe(true);
-        expect(existsSync(join(publish, '20261007_23_patch-surfdash_patch.json'))).toBe(false);
-        expect(
-            JSON.parse(readFileSync(join(publish, '20261007_23_patch-surfdash_sync-result.json'), 'utf-8')),
-        ).toMatchObject({
-            ok: false,
-            target: 'surfdash-pub',
-        });
-    }, 60_000);
 });
 
 describe('kk daily works-dir resolution and report edges', () => {

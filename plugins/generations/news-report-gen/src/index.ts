@@ -28,7 +28,7 @@ import { echoError } from '@gobing-ai/ts-utils';
  *   (`24-script/<date>_08_script_content.json`, F613 R5); absent or metadata-less -> the
  *   脚本来源 line is omitted, never throw.
  * - `NEWS_REPORT_COMPLETENESS_FILE` — the publish tail's channel ledger
- *   (`31-publish/<date>_17_publish_completeness.json`, written by
+ *   (`31-publish/<date>_17_publish_completeness.json`, written by the retired
  *   `kk stage daily-publish-completeness`); absent -> the 发布完整性 section is omitted, never throw.
  * - `NEWS_REPORT_TIMING_FILE` — `<work_dir>/step-timing.json` JSONL of
  *   {step, startedAt, endedAt} appended by the workflow shell steps; missing

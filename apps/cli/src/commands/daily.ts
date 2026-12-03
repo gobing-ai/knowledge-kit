@@ -7,7 +7,6 @@ import { captureRun, parseSetting } from '../board/capture';
 import { WORKFLOW_NAMES } from '../board/manifest';
 import { resolveKkConfigPath, runInvoke } from '../invoke';
 import { consoleOutput } from '../output';
-import { runStage } from '../stage';
 import {
     appendSelectionAttempts,
     parseSelectionAttempts,
@@ -23,15 +22,12 @@ const parseJson: (raw: string) => unknown = JSON.parse;
  * The `daily` command group — the deterministic body of the daily AI-voice pipeline, owned by the
  * CLI instead of the shared stage runner (task 0211 R7).
  *
- * `kk-daily-ai-voice2` is a static DAG whose nodes may carry exactly one action each, so the three
- * daily steps that a DAG node needs as ONE `kk` command live here: `prepare` (ledger sync +
- * workspace composition + the fixed anchor files the read chain projects into vars),
- * `publish-classify` (the publish fan-in, including the surfdash post-patching and the
- * partial-publish record the flat workflow ran as separate states) and `run-report` (the run
- * report, plus the `no-content` record an empty store pool produces). Their bodies moved out of
- * `plugins/kk/scripts/kk-workflow-stages.ts`; the voice1 stages of the same names keep their own
- * copies until `kk-daily-ai-voice.yaml` retires (design §8), so nothing about the flat workflow
- * changes here.
+ * The two steps a DAG node needs as ONE `kk` command live here: `prepare` (ledger sync + workspace
+ * composition + the fixed anchor files the read chain projects into vars) and `run-report` (the run
+ * report, plus the `no-content` record an empty store pool produces). Both bodies are shared with
+ * the visible `kk news` verbs (`apps/cli/src/commands/content-generate.ts`); the retired
+ * `publish-classify` verb went with the voice1/v2 publish tail (2026-12-02, design §8) — the live
+ * classification is `publish-matrix`'s, reached through `kk news publish`.
  */
 
 /** Artifact directories of a daily run workspace (the same layout the stage runner composes). */
@@ -63,15 +59,6 @@ interface DailyPrepareOptions {
     definitionDigest?: string;
     /** Repeatable allowlisted `key=value` effective settings. */
     setting?: string[];
-}
-
-/** Options accepted by `kk daily publish-classify`. */
-interface PublishClassifyOptions {
-    workDir: string;
-    runDate: string;
-    surfdashRoot?: string;
-    pluginsPath?: string;
-    foldTail?: boolean;
 }
 
 /** Options accepted by `kk daily run-report`. */
@@ -252,205 +239,6 @@ async function prepareAction(options: DailyPrepareOptions): Promise<void> {
         }
     } catch (error) {
         failLoud('kk.daily.prepare.failed', error);
-    }
-}
-
-/** One publish target as the per-target result files record it. */
-type PublishTarget = Record<string, unknown>;
-
-const PRIMARY_PUBLISH_TARGETS = ['surfdash-pub', 'podcast-pub'] as const;
-type PrimaryPublishTarget = (typeof PRIMARY_PUBLISH_TARGETS)[number];
-
-interface PrimaryReceiptRead {
-    targets: PublishTarget[];
-    issue?: string;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function failedPrimaryTarget(target: PrimaryPublishTarget, reason: string): PublishTarget {
-    return { target, ok: false, status: 'failed', error: reason };
-}
-
-/** Read one primary receipt without allowing a missing or malformed receipt to disappear. */
-function readPrimaryReceipt(path: string, expectedTarget: PrimaryPublishTarget): PrimaryReceiptRead {
-    if (!existsSync(path)) {
-        const issue = `${expectedTarget} receipt file is missing`;
-        return { targets: [failedPrimaryTarget(expectedTarget, issue)], issue };
-    }
-
-    let parsed: unknown;
-    try {
-        parsed = parseJson(readFileSync(path, 'utf-8'));
-    } catch {
-        const issue = `${expectedTarget} receipt is not valid JSON`;
-        return { targets: [failedPrimaryTarget(expectedTarget, issue)], issue };
-    }
-
-    if (!isRecord(parsed) || !Array.isArray(parsed.targets)) {
-        const issue = `${expectedTarget} receipt has no targets array`;
-        return { targets: [failedPrimaryTarget(expectedTarget, issue)], issue };
-    }
-
-    const rawTargets = parsed.targets;
-    const targets = rawTargets.filter(isRecord);
-    const issues: string[] = [];
-    if (targets.length !== rawTargets.length) {
-        issues.push(`${expectedTarget} receipt contains malformed target records`);
-    }
-    if (targets.length === 0) {
-        issues.push(`${expectedTarget} receipt targets array is empty`);
-    }
-
-    const observedExpected = targets.some((entry) => entry.target === expectedTarget);
-    if (!observedExpected) {
-        targets.push(failedPrimaryTarget(expectedTarget, `${expectedTarget} receipt has no named target record`));
-        issues.push(`${expectedTarget} receipt has no named target record`);
-    }
-
-    return { targets, issue: issues.length === 0 ? undefined : issues.join('; ') };
-}
-
-function isPublishedPrimaryTarget(entry: PublishTarget): boolean {
-    return (
-        PRIMARY_PUBLISH_TARGETS.some((target) => target === entry.target) &&
-        entry.ok === true &&
-        entry.status === 'published'
-    );
-}
-
-/**
- * `kk daily publish-classify --work-dir <dir> --run-date <stamp> [--fold-tail]` — the publish
- * fan-in: classify the sequenced surfdash → podcast outcomes into `full|partial|none`, write
- * `<date>_17_publish_result.json` + `_publish-status.txt` + `_completeness.json`, and print the
- * status line (exit 0 in all three — routing is the caller's).
- *
- * With `--fold-tail` it also runs the two tail states the flat workflow kept apart because only
- * the classifier knows the status: `daily-publish-partial` when the outcome is `partial`, and
- * `daily-patch-surfdash` whenever a surfdash post exists (cover + podcast cross-link patching,
- * CMS re-sync). Both are plugin-owned stages of the same names — this command only sequences them.
- */
-async function publishClassifyAction(options: PublishClassifyOptions): Promise<void> {
-    try {
-        const { workDir, runDate } = options;
-        const dir = join(workDir, '31-publish');
-        const resultPath = join(dir, `${runDate}_17_publish_result.json`);
-        const statusPath = join(dir, `${runDate}_17_publish_publish-status.txt`);
-        // Read both primary receipts independently. A missing/malformed receipt is an observed
-        // failure row, not an empty target set: otherwise one successful primary could be promoted
-        // to `full` and the store settlement would lose the missing channel.
-        const surfdash = join(dir, `${runDate}_14_publish-surfdash_result.json`);
-        const podcast = join(dir, `${runDate}_16_publish-podcast_result.json`);
-        const receipts = [readPrimaryReceipt(surfdash, 'surfdash-pub'), readPrimaryReceipt(podcast, 'podcast-pub')];
-        const targets = receipts.flatMap((receipt) => receipt.targets);
-        const receiptIssues = receipts.flatMap((receipt) => (receipt.issue === undefined ? [] : [receipt.issue]));
-        const okCount = targets.filter(isPublishedPrimaryTarget).length;
-        const total = targets.length;
-        const exactPrimarySet =
-            receiptIssues.length === 0 &&
-            targets.length === PRIMARY_PUBLISH_TARGETS.length &&
-            PRIMARY_PUBLISH_TARGETS.every(
-                (target) => targets.filter((entry) => entry.target === target).length === 1,
-            ) &&
-            targets.every(isPublishedPrimaryTarget);
-        let status = exactPrimarySet ? 'full' : okCount > 0 ? 'partial' : 'none';
-        mkdirSync(dir, { recursive: true });
-        const writeClassification = (completenessError?: string): void => {
-            const result = {
-                ok: status === 'full',
-                targets,
-                ...(receiptIssues.length === 0 ? {} : { issues: receiptIssues }),
-                ...(completenessError === undefined ? {} : { completenessError }),
-            };
-            writeFileSync(resultPath, `${JSON.stringify(result, null, 2)}`);
-            writeFileSync(statusPath, status);
-        };
-        writeClassification();
-        // The ledger's Result cell for the publish-classify node (task 0212 R1): `kk ledger append`
-        // reads `<node>.summary.txt`, so cutover-check can compare target sets across ledgers.
-        const writeSummary = (missing: string[], completenessError?: string): void => {
-            writeFileSync(
-                join(workDir, 'publish-classify.summary.txt'),
-                `${JSON.stringify({
-                    status,
-                    published: okCount,
-                    targets: total,
-                    ...(receiptIssues.length === 0 ? {} : { issues: receiptIssues }),
-                    ...(completenessError === undefined ? {} : { completenessError }),
-                    missing,
-                })}\n`,
-            );
-        };
-        // Preserve the pre-tail ledger sidecar even when a folded tail fails. The final call below
-        // rewrites it with completeness diagnostics once the terminal probe has settled.
-        writeFileSync(
-            join(workDir, 'publish-classify.summary.txt'),
-            `${JSON.stringify({ status, published: okCount, targets: total })}\n`,
-        );
-
-        if (options.foldTail === true) {
-            if (status === 'partial') {
-                const code = runStage(['daily-publish-partial', workDir, runDate]);
-                if (code !== 0) failLoud('kk.daily.publish-classify.partial-failed', new Error(`exit ${code}`));
-            }
-            const root = options.surfdashRoot ?? process.env.KK_SURFDASH_ROOT ?? '';
-            if (status !== 'none' && root !== '') {
-                const code = runStage(['daily-patch-surfdash', workDir, runDate, root, options.pluginsPath ?? '']);
-                if (code !== 0) failLoud('kk.daily.publish-classify.patch-failed', new Error(`exit ${code}`));
-            }
-        }
-
-        // 0220 R3: delegate completeness to the terminal stage after the folded tail. A stage exit,
-        // missing artifact, or malformed probe result is itself a negative signal; never turn it
-        // into `missing=[]`, which makes a full primary publish look healthy to settlement.
-        let completenessError: string | undefined;
-        let completenessCode = 1;
-        try {
-            completenessCode = runStage(['daily-publish-completeness', workDir, runDate]);
-        } catch (error) {
-            completenessError = `completeness stage failed: ${error instanceof Error ? error.message : String(error)}`;
-        }
-        const completenessPath = join(dir, `${runDate}_17_publish_completeness.json`);
-        let missing: string[] = [];
-        if (completenessError === undefined && completenessCode !== 0) {
-            completenessError = `completeness stage exited ${completenessCode}`;
-        } else if (completenessError === undefined && !existsSync(completenessPath)) {
-            completenessError = 'completeness result artifact is missing';
-        } else if (completenessError === undefined) {
-            try {
-                const parsed = parseJson(readFileSync(completenessPath, 'utf-8'));
-                if (
-                    !isRecord(parsed) ||
-                    !Array.isArray(parsed.missing) ||
-                    !parsed.missing.every((item) => typeof item === 'string')
-                ) {
-                    completenessError = 'completeness result has no valid missing[] probe';
-                } else {
-                    missing = parsed.missing;
-                }
-            } catch {
-                completenessError = 'completeness result is not valid JSON';
-            }
-        }
-        if (completenessError !== undefined) missing = ['completeness'];
-        if (completenessError !== undefined && status === 'full') status = 'partial';
-        writeClassification(completenessError);
-        writeSummary(missing, completenessError);
-        consoleOutput.write(
-            JSON.stringify({
-                status,
-                published: okCount,
-                targets: total,
-                missing,
-                ...(receiptIssues.length === 0 ? {} : { issues: receiptIssues }),
-                ...(completenessError === undefined ? {} : { completenessError }),
-            }),
-        );
-    } catch (error) {
-        if (error instanceof CommanderError) throw error;
-        failLoud('kk.daily.publish-classify.failed', error);
     }
 }
 
@@ -735,8 +523,8 @@ export async function generateRunReport(options: RunReportOptions): Promise<Gene
 }
 
 /**
- * Register the `daily` command group: the three deterministic daily steps a `kk-daily-ai-voice2`
- * DAG node needs as a single `kk` command (R7/AC4).
+ * Register the `daily` command group: the two deterministic daily steps a voice DAG node needs as a
+ * single `kk` command (R7/AC4).
  */
 export function registerDailyCommand(program: Command): void {
     const daily = program
@@ -760,17 +548,6 @@ export function registerDailyCommand(program: Command): void {
             [],
         )
         .action(prepareAction);
-
-    daily
-        .command('publish-classify')
-        .description('Classify the publish outcomes full|partial|none and write the status artifact')
-        .requiredOption('--work-dir <dir>', 'Run work dir')
-        .requiredOption('--run-date <stamp>', 'Digits-only run-date stamp')
-        .option('--fold-tail', 'Also run the partial record and the surfdash post-patch for this outcome')
-        .option('--surfdash-root <dir>', 'Surfdash checkout the post-patch commits to')
-        .option('--plugins-path <dir>', 'Additive plugin root for the tail stages')
-        .action(publishClassifyAction);
-
     daily
         .command('run-report')
         .description('Assemble the run report; records no-content when the pool/QC produced nothing')
