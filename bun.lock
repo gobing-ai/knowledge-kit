@@ -25,7 +25,7 @@
     },
     "apps/cli": {
       "name": "@gobing-ai/knowledge-kit",
-      "version": "0.1.29",
+      "version": "0.1.31",
       "bin": {
         "kk": "./dist/index.js",
         "knowledge-kit": "./dist/index.js",
@@ -641,12 +641,12 @@
     },
   },
   "catalog": {
-    "@gobing-ai/ts-ai-decision": "^0.8.8",
-    "@gobing-ai/ts-browser-automation": "^0.8.8",
-    "@gobing-ai/ts-db": "^0.8.8",
-    "@gobing-ai/ts-infra": "^0.8.8",
-    "@gobing-ai/ts-runtime": "^0.8.8",
-    "@gobing-ai/ts-utils": "^0.8.8",
+    "@gobing-ai/ts-ai-decision": "^0.9.0",
+    "@gobing-ai/ts-browser-automation": "^0.9.0",
+    "@gobing-ai/ts-db": "^0.9.0",
+    "@gobing-ai/ts-infra": "^0.9.0",
+    "@gobing-ai/ts-runtime": "^0.9.0",
+    "@gobing-ai/ts-utils": "^0.9.0",
     "playwright": "1.55.0",
   },
   "packages": {
@@ -804,23 +804,19 @@
 
     "@gobing-ai/threads-pub": ["@gobing-ai/threads-pub@workspace:plugins/publishings/threads-pub"],
 
-    "@gobing-ai/ts-ai-decision": ["@gobing-ai/ts-ai-decision@0.8.8", "", { "dependencies": { "@gobing-ai/ts-ai-runner": "^0.8.8", "@gobing-ai/ts-decision-fm": "^0.8.8", "@gobing-ai/ts-runtime": "^0.8.8", "@typesafe-ai/sdk": "0.7.0", "zod": "^4.1.0" }, "optionalDependencies": { "@gobing-ai/ts-laya-mlx": "^0.8.8" } }, "sha512-d3yu2T5ag9tTjV8XTL4DY5K5VeeVPDzswS5yy/KTjM2X8Ot1/KA8UHW2ztxKcvcTB1l+D3PEoen8O6RyCGe2tg=="],
+    "@gobing-ai/ts-ai-decision": ["@gobing-ai/ts-ai-decision@0.9.0", "", { "dependencies": { "@gobing-ai/ts-ai-runner": "^0.9.0", "@gobing-ai/ts-infra": "^0.9.0", "@gobing-ai/ts-runtime": "^0.9.0", "@typesafe-ai/sdk": "0.7.0", "zod": "^4.1.0" } }, "sha512-bKIcmfgWk8TvhDyoFK/p6wHnuOEjlSkSPRJ+ailWj+C8/g0TwqOnB23G39QX5eh2dJT5NUrNkTjqWVDoPahKsw=="],
 
-    "@gobing-ai/ts-ai-runner": ["@gobing-ai/ts-ai-runner@0.8.8", "", { "dependencies": { "@gobing-ai/ts-infra": "^0.8.8", "@gobing-ai/ts-runtime": "^0.8.8" } }, "sha512-iy2xiJlNxUwo1+bS++2LEC+aQlWmkzRXD+SWMurMtrzIgsDm485aIShsZ1gCMcsanMXiY5dQobedFizLUTj2xw=="],
+    "@gobing-ai/ts-ai-runner": ["@gobing-ai/ts-ai-runner@0.9.0", "", { "dependencies": { "@gobing-ai/ts-infra": "^0.9.0", "@gobing-ai/ts-runtime": "^0.9.0" } }, "sha512-Zed+vQg9M214nrRAR5+7pesTAqJ9d/e5LzkSJQP70Aa4hjDaVdY5aOADXmE+n7S02Ie227WyapEwokaWgDXxkw=="],
 
-    "@gobing-ai/ts-browser-automation": ["@gobing-ai/ts-browser-automation@0.8.8", "", { "dependencies": { "@gobing-ai/ts-runtime": "^0.8.8" }, "peerDependencies": { "playwright": "^1.55.0" } }, "sha512-HAbojeKVNWirqZWi3Ysrcahjkmrxt5X8bCZpb6Jq6/xptsigWZKe+0IGSV0SW28MH2mnGrczkb5bBFL14kUbGA=="],
+    "@gobing-ai/ts-browser-automation": ["@gobing-ai/ts-browser-automation@0.9.0", "", { "dependencies": { "@gobing-ai/ts-runtime": "^0.9.0" }, "peerDependencies": { "playwright": "^1.55.0" } }, "sha512-Pn5FsMCVkqqAovwhEtdSSHuKbwE1XJXtyGkJRCxJyJ/LO8piSS/jfw2CHhZPMgS63sy0qwBoaQOZekLaEzL3Ag=="],
 
-    "@gobing-ai/ts-db": ["@gobing-ai/ts-db@0.8.8", "", { "dependencies": { "@gobing-ai/ts-runtime": "^0.8.8", "@gobing-ai/ts-utils": "^0.8.8" }, "peerDependencies": { "drizzle-orm": ">=0.38.0", "drizzle-zod": ">=0.5.0", "zod": ">=3.23.0" }, "optionalPeers": ["drizzle-zod", "zod"] }, "sha512-k/kL3gtw17C0Nb6ySQBtdm57ZIsBZyACa6OhXDy//BXhBGR8py7+dL3effil2RCRuwvlpy8+/RUc7fUMve6fGg=="],
+    "@gobing-ai/ts-db": ["@gobing-ai/ts-db@0.9.0", "", { "dependencies": { "@gobing-ai/ts-runtime": "^0.9.0", "@gobing-ai/ts-utils": "^0.9.0" }, "peerDependencies": { "drizzle-orm": ">=0.38.0", "drizzle-zod": ">=0.5.0", "zod": ">=3.23.0" }, "optionalPeers": ["drizzle-zod", "zod"] }, "sha512-vVZBgVwvqOiGRJOl8tvkHuQ6gspf4ifJaBVpmn9IXTs5aOMf9NJI6aIGVLAUhO8RGkwH3tC0Mq/ZacKFOKNaVg=="],
 
-    "@gobing-ai/ts-decision-fm": ["@gobing-ai/ts-decision-fm@0.8.8", "", { "dependencies": { "@gobing-ai/ts-ai-runner": "^0.8.8", "@gobing-ai/ts-runtime": "^0.8.8" } }, "sha512-KuFZvk2ZmIKfqLYACUoFJd1clK97VZUEoZsiCeKVFsbF1XxYaSts9oQ3PhRYokZC0rwMxEhLWUSUbUXzm+aLag=="],
+    "@gobing-ai/ts-infra": ["@gobing-ai/ts-infra@0.9.0", "", { "dependencies": { "@gobing-ai/ts-utils": "^0.9.0", "@logtape/logtape": "^2.0.0" }, "peerDependencies": { "@gobing-ai/ts-db": "^0.9.0", "@gobing-ai/ts-runtime": "^0.9.0", "@opentelemetry/api": "^1.9.0", "@opentelemetry/exporter-metrics-otlp-http": ">=0.200.0", "@opentelemetry/exporter-trace-otlp-http": ">=0.200.0", "@opentelemetry/resources": "^2.0.0", "@opentelemetry/sdk-metrics": "^2.0.0", "@opentelemetry/sdk-trace-node": "^2.0.0", "@opentelemetry/semantic-conventions": "^1.30.0" }, "optionalPeers": ["@gobing-ai/ts-db", "@gobing-ai/ts-runtime", "@opentelemetry/exporter-metrics-otlp-http", "@opentelemetry/exporter-trace-otlp-http", "@opentelemetry/resources", "@opentelemetry/sdk-metrics", "@opentelemetry/sdk-trace-node"] }, "sha512-rcmCM2aTCzyzmkByt/GcObG5Vqu2bLbC0jB1B99y09Cj1bcWr864qqxVkizN7YYDn/90BEIb7SCXL5rlWL390w=="],
 
-    "@gobing-ai/ts-infra": ["@gobing-ai/ts-infra@0.8.8", "", { "dependencies": { "@gobing-ai/ts-utils": "^0.8.8", "@logtape/logtape": "^2.0.0" }, "peerDependencies": { "@gobing-ai/ts-db": "^0.8.8", "@gobing-ai/ts-runtime": "^0.8.8", "@opentelemetry/api": "^1.9.0", "@opentelemetry/exporter-metrics-otlp-http": ">=0.200.0", "@opentelemetry/exporter-trace-otlp-http": ">=0.200.0", "@opentelemetry/resources": "^2.0.0", "@opentelemetry/sdk-metrics": "^2.0.0", "@opentelemetry/sdk-trace-node": "^2.0.0", "@opentelemetry/semantic-conventions": "^1.30.0" }, "optionalPeers": ["@gobing-ai/ts-db", "@gobing-ai/ts-runtime", "@opentelemetry/exporter-metrics-otlp-http", "@opentelemetry/exporter-trace-otlp-http", "@opentelemetry/resources", "@opentelemetry/sdk-metrics", "@opentelemetry/sdk-trace-node"] }, "sha512-ZWCeGaUU7os8/qa11iiMobuA9PoGhmPpxtkA9SNvkBSS4GAKCDMJ0lxNl0cK/61MGbR9Y29+Rv6RpDse4n1ZDg=="],
+    "@gobing-ai/ts-runtime": ["@gobing-ai/ts-runtime@0.9.0", "", { "dependencies": { "@gobing-ai/ts-utils": "^0.9.0", "execa": "^9.5.0", "yaml": "^2.7.0", "zod": "^4.1.0" }, "peerDependencies": { "@gobing-ai/ts-db": "^0.9.0" }, "optionalPeers": ["@gobing-ai/ts-db"] }, "sha512-9WB2VT8p27Qe8B3p7oZp71p4TNdvrQX+NptSFTFoq2D607Us/x/aMpYLb6886IwczJd7MqqsNH1TrjG7aP143A=="],
 
-    "@gobing-ai/ts-laya-mlx": ["@gobing-ai/ts-laya-mlx@0.8.8", "", { "dependencies": { "@gobing-ai/ts-ai-runner": "^0.8.8", "@gobing-ai/ts-runtime": "^0.8.8", "@johnhenry/laya": "0.3.2" }, "optionalDependencies": { "@johnhenry/backend-mlx": "0.5.0" }, "os": "darwin" }, "sha512-MTuJmGPqiNKxOMrA5Dqorc17PDlJ/3DAzWXMD8fhLlE+t0l7TdbxvDrByOt8AZQccP+BEuNffGTvgoA26+pCWg=="],
-
-    "@gobing-ai/ts-runtime": ["@gobing-ai/ts-runtime@0.8.8", "", { "dependencies": { "@gobing-ai/ts-utils": "^0.8.8", "execa": "^9.5.0", "yaml": "^2.7.0", "zod": "^4.1.0" }, "peerDependencies": { "@gobing-ai/ts-db": "^0.8.8" }, "optionalPeers": ["@gobing-ai/ts-db"] }, "sha512-iVnMtgppgvBtrNbopCmqKYee6Y01FKsVxYf6xF/wX5FfSDtGaDCGtsLKVQabOmg6i3TpAG3DZyVHHwH6cWh6TA=="],
-
-    "@gobing-ai/ts-utils": ["@gobing-ai/ts-utils@0.8.8", "", {}, "sha512-72tpWaC+BgrYBNYZqRKdlWEq9AaREiMMxmV8z3OoTS/Wn0dyp5LzLEExceZPCzeeelqdJHj99nVJ0xS+LfOCxg=="],
+    "@gobing-ai/ts-utils": ["@gobing-ai/ts-utils@0.9.0", "", {}, "sha512-j75m12htMQetkQoXxH4qS9mmqsC8/iDXjR6lxkH0TWdQWYZLDmnEl5eE9CWLn1R0Af3IoJg7wPpl72fNMGpfAw=="],
 
     "@gobing-ai/vibe-voice-tts": ["@gobing-ai/vibe-voice-tts@workspace:plugins/generations/vibe-voice-tts"],
 
@@ -846,34 +842,6 @@
 
     "@gobing-ai/zenn-pub": ["@gobing-ai/zenn-pub@workspace:plugins/publishings/zenn-pub"],
 
-    "@huggingface/tokenizers": ["@huggingface/tokenizers@0.2.0", "", {}, "sha512-LidMHe1FpcSYH4vcSjXooda34pC0M8m1gmDOv7SQi6Iv+ib1zX7J3sHBCC9/3FPCkn2k1b55FneVqMRxrr99pg=="],
-
-    "@johnhenry/backend-cpu": ["@johnhenry/backend-cpu@0.3.3", "", { "dependencies": { "@johnhenry/math-plus-tensor-cpu": "^0.2.0", "@johnhenry/tensor-backend": "^0.4.0" } }, "sha512-MwmNuLENaoESo1+oeqT7mdlFEKi9TD254BkgB3Btqj2OY76a+1VWq7rB+Aqey0T6cZS1UM11vgwWjWxIcEvz7Q=="],
-
-    "@johnhenry/backend-mlx": ["@johnhenry/backend-mlx@0.5.0", "", { "dependencies": { "@johnhenry/tensor-backend": "^0.4.0" }, "optionalDependencies": { "@johnhenry/backend-mlx-darwin-arm64": "^0.1.1", "koffi": "^3.3.1" } }, "sha512-3hgBAJsP2yfnRP6vaa1s68LAh7ep+4AYDM30E27+NF3a6CX6HWVE87GXIlPw+UfMPlK2k5t73Qi1MZ8MwVPH8g=="],
-
-    "@johnhenry/backend-mlx-darwin-arm64": ["@johnhenry/backend-mlx-darwin-arm64@0.1.1", "", { "os": "darwin", "cpu": "arm64" }, "sha512-GosMuMgiQS0P5XDq3oRnvuziNXNN/izLkzQUwQUddbSay4faB5at5mg619RcgEyicidL1aseyQkGWI4eDoaqGg=="],
-
-    "@johnhenry/hf-cache": ["@johnhenry/hf-cache@0.1.2", "", {}, "sha512-zQdOHfuVlgdG1Vj2o8+Kvrp63r09PCekI9R8vrIcYoOoM9dSKFBrnRPgd+zLQt/IPegh2+F/sApRA0e+p6ciuw=="],
-
-    "@johnhenry/laya": ["@johnhenry/laya@0.3.2", "", { "dependencies": { "@johnhenry/backend-cpu": "^0.3.3", "@johnhenry/hf-cache": "^0.1.2", "@johnhenry/laya-core": "^0.1.1", "@johnhenry/math-plus-safetensors": "^0.1.0", "@johnhenry/modernbert": "^0.3.1", "@johnhenry/pyjson": "^0.1.2", "@johnhenry/tensor-backend": "^0.4.0" }, "peerDependencies": { "@johnhenry/backend-mlx": "^0.2.0 || ^0.3.0 || ^0.4.0 || ^0.5.0", "@johnhenry/backend-webgpu": "^0.2.0 || ^0.3.0 || ^0.4.0 || ^0.5.0 || ^0.6.0" }, "optionalPeers": ["@johnhenry/backend-mlx", "@johnhenry/backend-webgpu"] }, "sha512-87Ou4EP4DGuNXTtRfYVr3oLPRjnENMSSFcSX15GvZXHbXUD3H59Rcgsa7tm95JweWp7RGPnlggp5MZo/pj/Sgw=="],
-
-    "@johnhenry/laya-core": ["@johnhenry/laya-core@0.1.1", "", { "dependencies": { "@huggingface/tokenizers": "^0.2.0", "@johnhenry/pyjson": "^0.1.2" } }, "sha512-7niAKNMAsHeNR9jWnmN2KHCGNTZ18urYXyG6/J2/u6Tn+cZx+R/DKmybW2B48N757RNSOLqrIa7f460CXohDMA=="],
-
-    "@johnhenry/math-plus-safetensors": ["@johnhenry/math-plus-safetensors@0.1.3", "", { "peerDependencies": { "@johnhenry/math-plus-tensor-core": "^0.0.0 || ^0.1.0 || ^0.2.0" }, "optionalPeers": ["@johnhenry/math-plus-tensor-core"] }, "sha512-djbT5O1T9ucZitYzdj6Va3bzIaflVbyxiTU4YGXSlV2vJNg2J6gnJLc0uqWFRye/QAmPVFOpltxrkGTHQ10MXw=="],
-
-    "@johnhenry/math-plus-special": ["@johnhenry/math-plus-special@0.1.1", "", {}, "sha512-+NQvdthZFbqnW2RilZjImzpfEr1dwx70OvD3IHpEoC6WivCGRf3EKyVFy3iIrCvNOBd5TzwSJQSZBgqOmhvWhg=="],
-
-    "@johnhenry/math-plus-tensor-core": ["@johnhenry/math-plus-tensor-core@0.2.1", "", { "dependencies": { "@johnhenry/math-plus-special": "^0.1.1" } }, "sha512-0N/diO6k+8ZVKi7LkfAtMJLuxgHr3ZfiKRkltAb0JY9pEMMsGX8yY1KDN80BpuGkpNTSXgxqjlceGmqeuhYnIg=="],
-
-    "@johnhenry/math-plus-tensor-cpu": ["@johnhenry/math-plus-tensor-cpu@0.2.2", "", { "dependencies": { "@johnhenry/math-plus-tensor-core": "^0.2.1", "@johnhenry/tensor-backend": "^0.3.0" } }, "sha512-70CiTEh0H3f7A1e0YgZnLsnuR6nhXLFhTBkLQ+zCmjPgTG+gjs7pmRvGq4ZL88VY/VNCF71u8g/ru4NnKiu/uQ=="],
-
-    "@johnhenry/modernbert": ["@johnhenry/modernbert@0.3.1", "", { "dependencies": { "@johnhenry/tensor-backend": "^0.4.0" } }, "sha512-KoNvW0mHe875jfO798X37+8bmD52NpP5yuHobn5n3k+gXCiorOZXVxNIX3k2c5X6lJyhKee64fURQMdL7DaOpg=="],
-
-    "@johnhenry/pyjson": ["@johnhenry/pyjson@0.1.2", "", {}, "sha512-QQNjjz/Zlay/Zi/dqIwDMCH/GNAxuDbrOxn4Ge7oKZR/Ik1UXs3S/4juLDIt/9q+6kFTWl+sQVJA5yJVjupQbQ=="],
-
-    "@johnhenry/tensor-backend": ["@johnhenry/tensor-backend@0.4.0", "", {}, "sha512-e6REiH1fNJW/4RQHOhxPBBUSSpkdFR32MseNSDd7Jf3f/dKybhYG9eVUoM7U7TLNaunxKal8oZxNJosTBckmrA=="],
-
     "@jridgewell/gen-mapping": ["@jridgewell/gen-mapping@0.3.13", "", { "dependencies": { "@jridgewell/sourcemap-codec": "^1.5.0", "@jridgewell/trace-mapping": "^0.3.24" } }, "sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA=="],
 
     "@jridgewell/resolve-uri": ["@jridgewell/resolve-uri@3.1.3", "", {}, "sha512-lhTtjtoEArWBjismtfS761S9Hlyn+nIZqOZVYoZ1Xn82PMNMVnk+jj/NhC4fAXGTs7ydONcJiR5vyQBTMDu27g=="],
@@ -883,46 +851,6 @@
     "@jridgewell/sourcemap-codec": ["@jridgewell/sourcemap-codec@1.6.0", "", {}, "sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw=="],
 
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
-
-    "@koromix/koffi-android-arm64": ["@koromix/koffi-android-arm64@3.3.3", "", { "os": "android", "cpu": "arm64" }, "sha512-c8iDq/mPXkgQmrmZ6SpqWIVF3ZnJEpjVQswzKzbrCSdr68pmSY/cNj1t4qvv32T8nNjW71/hB+E8Rq1+vVpmQg=="],
-
-    "@koromix/koffi-android-x64": ["@koromix/koffi-android-x64@3.3.3", "", { "os": "android", "cpu": "x64" }, "sha512-yAFu4oX6rpBCqr4HiGo3FpywmRN11LOSde4+GJZvfkFymqV3wZtx6TgVe8rZ4ogJZz9B8o1tDeKsZ6pqeoH40g=="],
-
-    "@koromix/koffi-darwin-arm64": ["@koromix/koffi-darwin-arm64@3.3.3", "", { "os": "darwin", "cpu": "arm64" }, "sha512-aFYI3YMdQWOAmHlVA+GfBlJZTpvfbUv/NoeBBkqblWN7BxuY02bkWMyoksUEl+mnx7ScoMonnjzXKJkNQXmR3w=="],
-
-    "@koromix/koffi-darwin-x64": ["@koromix/koffi-darwin-x64@3.3.3", "", { "os": "darwin", "cpu": "x64" }, "sha512-6Q8/DDhVADPMm3lFnZFJRETJtf485jZKzn1KogXeA9Gfztv/XMFiCOK4aEouFc256h9uWzC69mGimtcVcwK+Ww=="],
-
-    "@koromix/koffi-freebsd-arm64": ["@koromix/koffi-freebsd-arm64@3.3.3", "", { "os": "freebsd", "cpu": "arm64" }, "sha512-IynEDMMU9pp7EVVqQwXVU9x0JH7Opj8KB0wbcKgYNEhRM9eGzJ4ai7iwG8y8tdD/Y8niSVrVTj5WLNCCvUWXIw=="],
-
-    "@koromix/koffi-freebsd-ia32": ["@koromix/koffi-freebsd-ia32@3.3.3", "", { "os": "freebsd", "cpu": "ia32" }, "sha512-5b4W9jX+wmfWn9vG7DvKIrNhhRpPDAx7YQV5i9epUR0Ogxz4s4a3APz/beLCvgHt4WhaSRrazxGYQz1oFOlfow=="],
-
-    "@koromix/koffi-freebsd-x64": ["@koromix/koffi-freebsd-x64@3.3.3", "", { "os": "freebsd", "cpu": "x64" }, "sha512-+NmMrp3ji1NN4PTaLaXDCKMaJ5Fl+0+nrClmtsu/7wi+fjCrCSGMrJZUmTIJPm1nd8Z5fMRjWesiVvQiy/ETDg=="],
-
-    "@koromix/koffi-linux-arm": ["@koromix/koffi-linux-arm@3.3.3", "", { "os": "linux", "cpu": "arm" }, "sha512-K+NFO4/SiF4ANCS1ykem36wbEjfBJKsaakLKZ+6LbaLqyLjHHGky4fEIgipac/+XJtD4ZXjhexPIVjwzkO+rMQ=="],
-
-    "@koromix/koffi-linux-arm64": ["@koromix/koffi-linux-arm64@3.3.3", "", { "os": "linux", "cpu": "arm64" }, "sha512-y7UHjwOKbj2IjIpWtHmI8LEKXchidt47k605DCv5+YQMIDTbzhz/i3zTI1kRp6EYBLTBwRkR1X1PGt3uUi+rKQ=="],
-
-    "@koromix/koffi-linux-ia32": ["@koromix/koffi-linux-ia32@3.3.3", "", { "os": "linux", "cpu": "ia32" }, "sha512-dbcpe7IrWr18AAbIKa/RvJ8pM1lEpSELWYW6wsEBIYw/RTLfXqWJ6d9Ya0NWJgHTW+N7783KVQaV5c1Sr3ONDQ=="],
-
-    "@koromix/koffi-linux-loong64": ["@koromix/koffi-linux-loong64@3.3.3", "", { "os": "linux", "cpu": "none" }, "sha512-kbJFmWSoDHGZgxgDhInuvDi8MzrHafBfQ7iWN5P+nHv297beQXrHecFfCNBApnG9d2wrhEoY+EH/TdITuvaSwQ=="],
-
-    "@koromix/koffi-linux-ppc64": ["@koromix/koffi-linux-ppc64@3.3.3", "", { "os": "linux", "cpu": "ppc64" }, "sha512-YwGxjudYHsiDZ6qH4WmEawHXmTaZzjiZ4xdjcbzsVHqNvgZ3Nz7WG03PybecJ+BVH2vqBOntGZ2VsG/sL0WY1g=="],
-
-    "@koromix/koffi-linux-riscv64": ["@koromix/koffi-linux-riscv64@3.3.3", "", { "os": "linux", "cpu": "none" }, "sha512-k/txpUsOO/L4TexahQHxqdFRmBEGE+g++np9M5eNcsHWNXmazeWBrrfB9sjl6cZAP69KZFO0toP+ZMfDUDHmnQ=="],
-
-    "@koromix/koffi-linux-x64": ["@koromix/koffi-linux-x64@3.3.3", "", { "os": "linux", "cpu": "x64" }, "sha512-AI4kcNNWeGmzQzsNb0S+ZL/ht4HMtDcQl5nYFkkuVUO2g1/2KdvNekkwNWhpp805mDbLSDoRZtlioHyH/v8poQ=="],
-
-    "@koromix/koffi-openbsd-arm64": ["@koromix/koffi-openbsd-arm64@3.3.3", "", { "os": "openbsd", "cpu": "arm64" }, "sha512-NEbQMrixbAWSmWCh4XyHWuhgEqgO4tegWyHoJej7Q3PmyIlgxKHTcRZsjAJ9C3sfgBDNIqPWTjMy3KO2mqEp1g=="],
-
-    "@koromix/koffi-openbsd-ia32": ["@koromix/koffi-openbsd-ia32@3.3.3", "", { "os": "openbsd", "cpu": "ia32" }, "sha512-zGFX0KwZGmrV7AZY0+oozBpMuQZT7yQEY3NCDSb0rEqKyOrYLBNiXiXA5T8NSY3ipaW0b71L5Cu0KLKabdLY0A=="],
-
-    "@koromix/koffi-openbsd-x64": ["@koromix/koffi-openbsd-x64@3.3.3", "", { "os": "openbsd", "cpu": "x64" }, "sha512-c1HMWkZPAZKQesKj2HqA6Zk1YEcv7Doc6JU9YJepXG8KpK4XZmI0L5vESSfySmidmasm05QDyLAcwDnNSvtfRA=="],
-
-    "@koromix/koffi-win32-arm64": ["@koromix/koffi-win32-arm64@3.3.3", "", { "os": "win32", "cpu": "arm64" }, "sha512-eL7gW4D22OBb3fi04s5ElzzNk+gkGEahaTNMB29UDLDeORe+0qIkhccBPovXW3/IRpdt8W7o8X2myUDXlTSYDQ=="],
-
-    "@koromix/koffi-win32-ia32": ["@koromix/koffi-win32-ia32@3.3.3", "", { "os": "win32", "cpu": "ia32" }, "sha512-3sw9vvQqro4yKsOWfKebzfTcdPKRwMrodGXWbfwkTsL61EQKdwsMNKA/0dDe0/ubAAZ0yPgstX8/gs94Svzfgw=="],
-
-    "@koromix/koffi-win32-x64": ["@koromix/koffi-win32-x64@3.3.3", "", { "os": "win32", "cpu": "x64" }, "sha512-tLTF17wl4CCwOlo1Tt0NbduwUduDvM6c8JSyearcLu6hpNHQo44RF3rKN2i7UkxwCqXyiudZK0lS421CC/TPZA=="],
 
     "@logtape/logtape": ["@logtape/logtape@2.3.1", "", {}, "sha512-nYLsBWMKk0Llp62U6cDbQxNcEKc0E0s5hWbAxkmUM8ax6VchGkPSjPrVp3ixFQUuvUB9ku7MSgPzFhmVTSh2Jw=="],
 
@@ -1234,8 +1162,6 @@
 
     "json-schema-traverse": ["json-schema-traverse@1.0.0", "", {}, "sha512-NM8/P9n3XjXhIZn1lLhkFaACTOURQXjWhV4BA/RnOv8xvgqtqpAX9IO4mRQxSx1Rlo4tqzeqb0sOlruaOy3dug=="],
 
-    "koffi": ["koffi@3.3.3", "", { "optionalDependencies": { "@koromix/koffi-android-arm64": "3.3.3", "@koromix/koffi-android-x64": "3.3.3", "@koromix/koffi-darwin-arm64": "3.3.3", "@koromix/koffi-darwin-x64": "3.3.3", "@koromix/koffi-freebsd-arm64": "3.3.3", "@koromix/koffi-freebsd-ia32": "3.3.3", "@koromix/koffi-freebsd-x64": "3.3.3", "@koromix/koffi-linux-arm": "3.3.3", "@koromix/koffi-linux-arm64": "3.3.3", "@koromix/koffi-linux-ia32": "3.3.3", "@koromix/koffi-linux-loong64": "3.3.3", "@koromix/koffi-linux-ppc64": "3.3.3", "@koromix/koffi-linux-riscv64": "3.3.3", "@koromix/koffi-linux-x64": "3.3.3", "@koromix/koffi-openbsd-arm64": "3.3.3", "@koromix/koffi-openbsd-ia32": "3.3.3", "@koromix/koffi-openbsd-x64": "3.3.3", "@koromix/koffi-win32-arm64": "3.3.3", "@koromix/koffi-win32-ia32": "3.3.3", "@koromix/koffi-win32-x64": "3.3.3" } }, "sha512-XWNI4eyxJJzR2MakPZzR3QeZ06JOklLbxglin0dHhx/qIQCby8lqHs9Acq4Q7CpCKnOrBSj+6b9J5y69wfr2ZA=="],
-
     "loader-runner": ["loader-runner@4.3.2", "", {}, "sha512-DFEqQ3ihfS9blba08cLfYf1NRAIEm+dDjic073DRDc3/JspI/8wYmtDsHwd3+4hwvdxSK7PGaElfTmm0awWJ4w=="],
 
     "lru-cache": ["lru-cache@6.0.0", "", { "dependencies": { "yallist": "^4.0.0" } }, "sha512-Jo6dJ04CmSjuznwJSS3pUeWmd/H0ffTlkXXgwZi+eq1UCmqQwCh+eLsYOYCwY991i2Fah4h1BEMCx4qThGbsiA=="],
@@ -1371,8 +1297,6 @@
     "@gobing-ai/ts-ai-decision/zod": ["zod@4.6.7", "", {}, "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="],
 
     "@gobing-ai/ts-runtime/zod": ["zod@4.6.7", "", {}, "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="],
-
-    "@johnhenry/math-plus-tensor-cpu/@johnhenry/tensor-backend": ["@johnhenry/tensor-backend@0.3.0", "", {}, "sha512-RBbDT22g2NBtxjdlAbwAhSk5P7G79tKVKVXFjYMJ4bpVMUavGah1yt9m5f5f7j+Pw5dMp1bw7TuBpJIZFcibQQ=="],
 
     "@remotion/elevenlabs/zod": ["zod@4.6.7", "", {}, "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="],
 
