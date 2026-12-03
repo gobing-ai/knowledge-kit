@@ -328,19 +328,11 @@ Once those land, the operator supplies five things:
    - Create a Desktop OAuth client in a Google Cloud project with the Drive API enabled.
    - Create an empty Drive folder for the cache. Its ID, the last segment of the folder's URL,
      becomes `KK_DRIVE_CACHE_FOLDER_ID`.
-   - Mint the token and save it:
-
-     ```bash
-     gcloud auth application-default login --client-id-file=client_secret.json \
-       --scopes=https://www.googleapis.com/auth/drive.file,https://www.googleapis.com/auth/cloud-platform
-     install -m 600 /dev/null ~/.config/kk/drive-token.json
-     printf '{"access_token":"%s"}' "$(gcloud auth application-default print-access-token)" > ~/.config/kk/drive-token.json
-     ```
-
+   - Mint the token once with `KK_DRIVE_CLIENT_SECRET=<client_secret.json> bun run h3:drive:login`, then
+     confirm with `bun run h3:drive:check` (`setup.md` §3). The file is a refreshable
+     `authorized_user` credential; `drive_client.py` refreshes the ~1 h access token itself.
    - `drive.file` only sees objects created by the **same OAuth client**, so populate and restore must
      use one client.
-   - The access token lasts about an hour and `drive_client.py` does not refresh it. Mint it right
-     before each run.
 4. **Pinned weights, local, for the cold populate.** `populate` never downloads from upstream, so
    fetch the four manifest paths at the pinned revision, then upload them to the cache. Populate talks
    to the Drive API directly, so it can run on the operator machine:

@@ -33,93 +33,18 @@ Step-by-step operator setup for running `comfyui-minimax-h3` on Google Colab wit
 
 ---
 
-## 3. Mint `~/.config/kk/drive-token.json`
-
-The Drive access token lasts ~1 hour and `drive_client.py` does not refresh it automatically, so mint a fresh token right before `populate` or a live run.
-
-### Option A — Loopback PKCE helper (recommended; avoids `gcloud` `:8085` IPv4/IPv6 conflicts)
-
-Save and run a stdlib Python helper that binds `127.0.0.1` on an ephemeral port, opens the OAuth URL (`drive.file` scope), and writes `~/.config/kk/drive-token.json` with mode `0600`:
-
-```python
-python3 - << 'EOF'
-import base64, hashlib, http.server, json, os, pathlib, secrets, sys, urllib.parse, urllib.request, webbrowser
-
-CLIENT_SECRET_PATH = pathlib.Path(os.environ["CLIENT_SECRET_JSON"]).expanduser()
-TOKEN_OUT = pathlib.Path.home() / ".config/kk/drive-token.json"
-SCOPE = "https://www.googleapis.com/auth/drive.file"
-
-cfg = json.loads(CLIENT_SECRET_PATH.read_text(encoding="utf-8"))["installed"]
-verifier = secrets.token_urlsafe(64)
-challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
-state = secrets.token_urlsafe(24)
-result = {}
-
-class Handler(http.server.BaseHTTPRequestHandler):
-    def do_GET(self):
-        params = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-        if "code" in params:
-            result["code"] = params["code"][0]
-            result["state"] = params.get("state", [""])[0]
-            body, code = b"<h2>Authorization received. You can close this tab.</h2>", 200
-        else:
-            result["error"] = params.get("error", ["unknown"])[0]
-            body, code = b"<h2>Authorization failed.</h2>", 400
-        self.send_response(code)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-    def log_message(self, *args):
-        return
-
-server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
-redirect_uri = f"http://127.0.0.1:{server.server_address[1]}"
-url = cfg.get("auth_uri", "https://accounts.google.com/o/oauth2/auth") + "?" + urllib.parse.urlencode({
-    "client_id": cfg["client_id"], "redirect_uri": redirect_uri, "response_type": "code",
-    "scope": SCOPE, "code_challenge": challenge, "code_challenge_method": "S256",
-    "state": state, "access_type": "offline", "prompt": "consent",
-})
-print("Open this URL in your browser:\n\n" + url + "\n", flush=True)
-webbrowser.open(url)
-while "code" not in result and "error" not in result:
-    server.handle_request()
-server.server_close()
-if "error" in result or result.get("state") != state:
-    sys.exit(f"OAuth failed: {result}")
-
-payload = urllib.parse.urlencode({
-    "code": result["code"], "client_id": cfg["client_id"], "client_secret": cfg["client_secret"],
-    "redirect_uri": redirect_uri, "grant_type": "authorization_code", "code_verifier": verifier,
-}).encode("utf-8")
-with urllib.request.urlopen(urllib.request.Request(cfg.get("token_uri", "https://oauth2.googleapis.com/token"), data=payload, method="POST"), timeout=30) as r:
-    token_data = json.loads(r.read().decode("utf-8"))
-
-out = {"access_token": token_data["access_token"]}
-if "refresh_token" in token_data:
-    out["refresh_token"] = token_data["refresh_token"]
-TOKEN_OUT.parent.mkdir(parents=True, exist_ok=True)
-with os.fdopen(os.open(TOKEN_OUT, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
-    json.dump(out, f)
-print(f"OK: wrote {TOKEN_OUT} (mode 600, expires_in={token_data.get('expires_in')}s)")
-EOF
-```
-
-Run with `CLIENT_SECRET_JSON=~/Public/client_secret_....json`.
-
-### Option B — `gcloud` ADC
-
-Use `$HOME` (not `~` after `=`, which `zsh` does not expand):
+## 3. Mint `~/.config/kk/drive-token.json` (once)
 
 ```bash
-gcloud auth application-default login \
-  --client-id-file="$HOME/Public/client_secret_....json" \
-  --scopes=https://www.googleapis.com/auth/drive.file,https://www.googleapis.com/auth/cloud-platform && \
-install -m 600 /dev/null ~/.config/kk/drive-token.json && \
-printf '{"access_token":"%s"}' "$(gcloud auth application-default print-access-token)" > ~/.config/kk/drive-token.json
+KK_DRIVE_CLIENT_SECRET="$HOME/Public/client_secret_....json" bun run h3:drive:login
+bun run h3:drive:check   # confirms Drive accepts it; prints free quota
 ```
 
-*(If `localhost:8085` 404s due to IPv6 `::1` vs IPv4 `127.0.0.1`, replace `localhost:8085` with `127.0.0.1:8085` in the browser URL or use Option A.)*
+`login` runs a loopback PKCE consent (`127.0.0.1` on an ephemeral port, `drive.file` scope) and writes a Google `authorized_user` credential (client id/secret, refresh token, access token, expiry) with mode `0600`. `drive_client.py` refreshes the ~1 h access token itself before it expires and rewrites the file atomically, so long `populate` runs and scheduled jobs need no re-mint.
+
+Re-run `login` only when Drive reports `token refresh refused (… invalid_grant)`: you revoked the app, changed your password, or the OAuth consent screen is still in **Testing** status (Google expires Testing-mode refresh tokens after 7 days; publish the app to **In production** to avoid weekly re-consent).
+
+A legacy file holding only `access_token` still works until that token expires; then `login` again.
 
 ---
 
@@ -164,4 +89,5 @@ KK_H3_MODELS_DIR="$MODELS_DIR" KK_DRIVE_CACHE_FOLDER_ID="<your-drive-folder-id>"
 
 - `createComfyuiH3Provider` (`src/visual-provider.ts`) checks `KK_DRIVE_TOKEN_FILE` (default `~/.config/kk/drive-token.json`) and `KK_DRIVE_CACHE_FOLDER_ID` before allocating a Colab VM.
 - `runColabJob` (`src/colab-runner.ts`) skips `colab drivemount` for `comfyui-minimax-h3`, uploads the token file to `/content/kk-support/drive-token.json`, and passes `KK_DRIVE_TOKEN_FILE=/content/kk-support/drive-token.json` + `KK_DRIVE_CACHE_FOLDER_ID` via `--env` (the token secret itself never appears in argv, logs, or receipts).
+- The uploaded file is the full refreshable credential, so a long cold restore on the VM refreshes on its own; its exposure is bounded by the `drive.file` scope and the unlink below. Revoke at <https://myaccount.google.com/permissions> if a VM is ever suspect.
 - `colab_comfyui_h3.py` sets `chmod 600` on `/content/kk-support/drive-token.json`, unlinks it in `finally`, and bootstraps `Comfy-Org/ComfyUI` at the pinned commit (`ensure_comfyui`) when `$KK_COMFYUI_ROOT/main.py` is absent.
