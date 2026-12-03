@@ -37,6 +37,8 @@ export interface ColabJob {
     inputPaths: string[];
     /** Files the worker imports or reads beside itself, staged into `COLAB_SUPPORT_DIR` by basename. */
     supportPaths?: string[];
+    /** Local Drive OAuth token file to upload to `COLAB_DRIVE_TOKEN_PATH` (never passed in argv). */
+    driveTokenPath?: string;
     /** Local output file names. */
     outputNames: string[];
     /** Remote directory the worker writes into. */
@@ -111,6 +113,8 @@ export const LOCAL_KILL_GRACE_MS = 60_000;
 export const WORKER_RESULT_MARKER = 'KK_COLAB_RESULT ';
 /** `colab exec --file` ships only the worker source; its siblings are staged here (the worker's default). */
 export const COLAB_SUPPORT_DIR = '/content/kk-support';
+/** Remote path where the runner uploads the operator's Drive token file (0463 R1). */
+export const COLAB_DRIVE_TOKEN_PATH = '/content/kk-support/drive-token.json';
 /** Cap for `colab new`: a live A100 allocation took 2m45s, so the 120s per-stage cap is too short. */
 export const COLAB_ALLOCATE_TIMEOUT_MS = 600_000;
 const STAGE_TIMEOUT_MS = 120_000;
@@ -166,6 +170,7 @@ export function buildColabArgv(job: ColabJob, session: string, cacheDir: string 
               : ['--portrait', inputs[0], '--audio', inputs[1], '--out', join(job.remoteDir, 'presenter.mp4')];
     const env = {
         KK_COLAB_CACHE_DIR: cacheDir,
+        ...(job.driveTokenPath === undefined ? {} : { KK_DRIVE_TOKEN_FILE: COLAB_DRIVE_TOKEN_PATH }),
         ...job.env,
         KK_COLAB_ARGS: JSON.stringify(scriptArgs),
     };
@@ -490,7 +495,10 @@ async function runReservedJob(
         };
         await stage([cli, 'new', '--session', session, '--gpu', job.gpu], COLAB_ALLOCATE_TIMEOUT_MS);
         const requestedCache = job.env?.KK_COLAB_CACHE_DIR ?? cacheDir;
-        if (requestedCache === '/content/drive' || requestedCache.startsWith('/content/drive/')) {
+        if (
+            job.jobType !== 'comfyui-minimax-h3' &&
+            (requestedCache === '/content/drive' || requestedCache.startsWith('/content/drive/'))
+        ) {
             // Colab's CLI brokers Drive credentials. An unavailable mount leaves the worker on its local cache.
             await stage([cli, 'drivemount', '/content/drive', '--session', session]).catch(() => undefined);
         }
@@ -499,6 +507,9 @@ async function runReservedJob(
         }
         for (const path of job.supportPaths ?? []) {
             await stage([cli, 'upload', path, `${COLAB_SUPPORT_DIR}/${basename(path)}`, '--session', session]);
+        }
+        if (job.driveTokenPath !== undefined) {
+            await stage([cli, 'upload', job.driveTokenPath, COLAB_DRIVE_TOKEN_PATH, '--session', session]);
         }
         const result = await deps.runProcess(buildColabArgv(job, session, cacheDir), {
             timeoutMs: remaining(),

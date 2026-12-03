@@ -17,6 +17,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -191,6 +192,96 @@ class H3WorkerTest(unittest.TestCase):
         name = worker.stage_first_frame(frame, checkout)
         self.assertEqual(name, "kk-input-0.png")
         self.assertEqual((checkout / "input" / name).read_bytes(), b"PNG")
+
+    def test_ensure_comfyui_bootstraps_absent_checkout_and_skips_present(self) -> None:
+        checkout = self.root / "ComfyUI"
+        calls: list[list[str]] = []
+
+        def fake_run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0)
+
+        with mock.patch.object(worker.subprocess, "run", side_effect=fake_run):
+            worker.ensure_comfyui(checkout, "Comfy-Org/ComfyUI", "5f0d863aa0c52425ff27d48747bc45f9ab83c454")
+
+        self.assertEqual(
+            calls,
+            [
+                ["git", "clone", "https://github.com/Comfy-Org/ComfyUI", str(checkout)],
+                ["git", "-C", str(checkout), "checkout", "5f0d863aa0c52425ff27d48747bc45f9ab83c454"],
+                ["pip", "install", "-r", str(checkout / "requirements.txt")],
+            ],
+        )
+
+        # Present checkout: untouched.
+        checkout.mkdir(parents=True, exist_ok=True)
+        (checkout / "main.py").write_text("# existing", encoding="utf-8")
+        calls.clear()
+        with mock.patch.object(worker.subprocess, "run", side_effect=fake_run):
+            worker.ensure_comfyui(checkout, "Comfy-Org/ComfyUI", "5f0d863aa0c52425ff27d48747bc45f9ab83c454")
+        self.assertEqual(calls, [])
+
+    def test_ensure_comfyui_names_failing_step_on_stderr(self) -> None:
+        checkout = self.root / "ComfyUI"
+        for failing_index, step_name in [(0, "clone"), (1, "checkout"), (2, "pip")]:
+            calls = 0
+
+            def fake_run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+                nonlocal calls
+                idx = calls
+                calls += 1
+                return subprocess.CompletedProcess(cmd, 1 if idx == failing_index else 0)
+
+            stderr = io.StringIO()
+            with (
+                mock.patch.object(worker.subprocess, "run", side_effect=fake_run),
+                contextlib.redirect_stderr(stderr),
+                self.assertRaises(SystemExit) as ctx,
+            ):
+                worker.ensure_comfyui(checkout, "Comfy-Org/ComfyUI", "deadbeef")
+            self.assertEqual(ctx.exception.code, 1)
+            self.assertIn(f"comfyui bootstrap {step_name} failed", stderr.getvalue())
+
+    def test_main_chmods_and_unlinks_drive_token(self) -> None:
+        token = self.root / "drive-token.json"
+        token.write_text('{"access_token":"secret"}', encoding="utf-8")
+        os.chmod(token, 0o644)
+        frame = self.root / "frame.png"
+        frame.write_bytes(b"PNG")
+        out_dir = self.root / "out"
+        graph = Path(worker.__file__).resolve().parent / "comfyui-h3-i2v-api.json"
+        observed_mode: list[int] = []
+
+        def fake_restore(_graph: dict, _cache: Path) -> dict:
+            observed_mode.append(os.stat(token).st_mode & 0o777)
+            raise SystemExit(1)
+
+        saved_token = os.environ.get("KK_DRIVE_TOKEN_FILE")
+        try:
+            os.environ["KK_DRIVE_TOKEN_FILE"] = str(token)
+            with (
+                mock.patch.object(worker, "ensure_comfyui"),
+                mock.patch.object(worker, "restore_weights", side_effect=fake_restore),
+                self.assertRaises(SystemExit),
+            ):
+                worker.main(
+                    [
+                        "--first-frame",
+                        str(frame),
+                        "--out-dir",
+                        str(out_dir),
+                        "--api-graph",
+                        str(graph),
+                    ]
+                )
+        finally:
+            if saved_token is None:
+                os.environ.pop("KK_DRIVE_TOKEN_FILE", None)
+            else:
+                os.environ["KK_DRIVE_TOKEN_FILE"] = saved_token
+
+        self.assertEqual(observed_mode, [0o600])
+        self.assertFalse(token.exists())
 
 
 if __name__ == "__main__":

@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { RenderProvenance, VideoRenderProvider, VideoVisualMode } from '@gobing-ai/kk-core';
 import type { ColabGpu } from './ccu-ledger';
@@ -150,6 +151,14 @@ export function createComfyuiH3Provider(options: Wan21ProviderOptions): VisualPr
                     `video-gen: comfyui-minimax-h3 cannot run on ${gpu} (the pruned int8 graph plus the text encoder need an A100 or an L4)`,
                 );
             }
+            const tokenPath = process.env.KK_DRIVE_TOKEN_FILE || join(homedir(), '.config', 'kk', 'drive-token.json');
+            if (!(await Bun.file(tokenPath).exists())) {
+                throw new Error('video-gen: comfyui-minimax-h3 needs KK_DRIVE_TOKEN_FILE (README §5c)');
+            }
+            const folderId = options.env?.KK_DRIVE_CACHE_FOLDER_ID ?? process.env.KK_DRIVE_CACHE_FOLDER_ID ?? '';
+            if (folderId.trim() === '') {
+                throw new Error('video-gen: comfyui-minimax-h3 needs KK_DRIVE_CACHE_FOLDER_ID (README §5c)');
+            }
             const outputNames = ctx.images.map((_, index) => `${options.runDate}_clip-${index}.mp4`);
             const result = await options.runJob({
                 jobType: 'comfyui-minimax-h3',
@@ -157,11 +166,12 @@ export function createComfyuiH3Provider(options: Wan21ProviderOptions): VisualPr
                 script: options.script,
                 inputPaths: ctx.images,
                 supportPaths: H3_SUPPORT_FILES.map((name) => join(dirname(options.script), name)),
+                driveTokenPath: tokenPath,
                 outputNames,
                 remoteDir: options.remoteDir,
                 runDate: options.runDate,
                 timeoutMs: options.timeoutMs ?? H3_DEFAULT_TIMEOUT_MS,
-                env: options.env ?? {},
+                env: { ...options.env, KK_DRIVE_CACHE_FOLDER_ID: folderId },
             });
             if (!result.ok) {
                 throw new Error(result.error ?? 'comfyui-minimax-h3 job failed');

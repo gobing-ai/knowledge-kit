@@ -313,7 +313,7 @@ VM for every attempt, so nothing can be prepared on it in advance, and two piece
 
 | Gap | Why a fresh VM fails | Fix (task 0463) |
 | --- | --- | --- |
-| Drive credential | `drive_client.py` reads `~/.config/kk/drive-token.json` and `KK_DRIVE_CACHE_FOLDER_ID` **on the VM**, but the runner forwards only `KK_COLAB_CACHE_DIR` and uploads no secret | Runner uploads `KK_DRIVE_TOKEN_FILE` to the VM's `~/.config/kk/drive-token.json` (mode 600; it is the operator's own VM, destroyed at `stop`) and forwards `KK_DRIVE_CACHE_FOLDER_ID` |
+| Drive credential | `drive_client.py` reads `KK_DRIVE_TOKEN_FILE` (default `~/.config/kk/drive-token.json`) and `KK_DRIVE_CACHE_FOLDER_ID` **on the VM**, while H3 never reads `drivemount` | Runner skips `colab drivemount` for H3, uploads `KK_DRIVE_TOKEN_FILE` to `/content/kk-support/drive-token.json` (`chmod 600` + `unlink` in `finally`), and forwards `KK_DRIVE_TOKEN_FILE` + `KK_DRIVE_CACHE_FOLDER_ID` |
 | ComfyUI checkout | The worker refuses when `$KK_COMFYUI_ROOT/main.py` is missing | Worker clones `Comfy-Org/ComfyUI`, checks out the pin and runs `pip install -r requirements.txt` when the checkout is absent. That is source and Python packages only; weights still come only from the verified cache |
 
 Once those land, the operator supplies five things:
