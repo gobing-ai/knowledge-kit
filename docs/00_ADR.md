@@ -2307,3 +2307,15 @@ in-process coverage, so every small task paid the full e2e cost; the split cut t
 **Amendment (2026-12-02).** Built as written by task 0464: `kk job submit|status|cancel video-gen`, the detached supervisor, both `kk-store` tables (migration `0004`), the reserve/settle ledger pairs and the `colab-gpu` admission lease ship; both render call sites are `kind: job.await`. Two consequences are accepted, not fixed: a cancel between reserve and settle keeps the reservation until the window rolls, and `kk-video-generate.yaml` declares no `$schema` until upstream ships `resumeRerun` in its shipped schema.
 
 **Detail:** 03 "External job lifecycle"; 04 §1.16 `job`; [video-gen README](../../plugins/generations/video-gen/README.md); task 0464.
+
+## ADR-067: Wiki vaults default to a single OKF-compatible native format with explicit legacy migration
+
+**Status:** Accepted (design — I6 not implemented) · **Date:** 2026-12-02
+
+**Decision.** Amend ADR-048 and ADR-063 so `kk wiki` uses one canonical **OKF-compatible native format** by default across all readers and writers: open `type: string` (retaining `concept|entity|source|index` as built-in folder defaults), structured `sources: SourceRef[]` (`{ id, uri, snapshotId?, locator? }`), optional `updated_at` (never fabricated on read; kept distinct from `generated`/`verified`), and standard relative Markdown links (`[Label](./path.md)`). KK operational fields (`user_edited`, `merged_from`, `redirect_to`) and unknown YAML extensions remain first-class frontmatter properties. Add an explicit, dry-run-by-default conversion command `kk wiki migrate-okf [--apply] [--include-user-edited] [--json]` routed through the I2 vault lock and `applyManagedWrites` recovery seam. Runtime hot paths (`buildVaultIndex`, `lint`, `gc`, `query`, `context`, `merge`, `board/wiki`) process the single canonical format without dual-format branching, emit an actionable finding pointing to `kk wiki migrate-okf` on unmigrated legacy pages, and retire the I5 `scanComputationPages()` side-car in `apps/cli/src/board/wiki.ts`. `import-okf` and `export-okf` remain explicit boundary adapters.
+
+**Why.** Keeping `buildVaultIndex` on the legacy flat schema caused imported OKF pages and I5 `Attested Computation` pages to fail `PageFrontmatterSchema` (`invalid-frontmatter`), breaking `lint`/`gc` and forcing a Board side-car scanner. Converting legacy vaults explicitly via `migrate-okf` lets runtime hot paths stay single-format and fast without locking core invariants to upstream OKF v0.2 draft churn.
+
+**Rejected.** Permanent on-the-fly dual-format hot paths (retains branching/regex overhead and merge/gc complexity indefinitely); strict upstream OKF v0.2 lock-in (couples KK operational guards like `user_edited` and redirect stubs to a draft v0.2 spec).
+
+**Detail:** [OKF-compatible default & migration](design/kk-wiki-okf-default.md); feature I6.
