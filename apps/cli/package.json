@@ -62,7 +62,7 @@
         "react": "19.2.1",
         "react-dom": "19.2.1",
         "remotion": "4.0.547",
-        "zod": "4.4.3"
+        "zod": "4.6.6"
     },
     "devDependencies": {
         "@gobing-ai/kk-board": "workspace:*",

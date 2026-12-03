@@ -33,13 +33,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Protocol
 
+from drive_client import DriveTransportError, drive_transport  # the runtime's approved credential path
+
 SCHEMA_VERSION = 1
 """Keys a manifest row may carry. Anything else is a typo, not an extension point."""
 ROW_KEYS = {"relativePath", "remote", "bytes", "sha256"}
 MANIFEST_KEYS = {"schemaVersion", "group", "repo", "revision", "models"}
 CHUNK_BYTES = 8 * 1024 * 1024
-"""Drive's resumable upload requires a multiple of 256 KiB except for the final chunk."""
-UPLOAD_CHUNK_BYTES = 256 * 1024
+"""Drive's resumable upload requires a multiple of 256 KiB except for the final chunk, and recommends
+the largest chunk that fits: each chunk is one HTTPS round trip, so 256 KiB meant ~140k requests for H3."""
+UPLOAD_CHUNK_BYTES = 64 * 1024 * 1024
 STATE_MODE = 0o600
 
 
@@ -82,8 +85,8 @@ class DriveTransport(Protocol):
     def upload_offset(self, session: str) -> int:
         """Drive's confirmed byte offset for `session`; an expired session raises `UploadExpired`."""
 
-    def upload_chunk(self, session: str, chunk: bytes, offset: int) -> int:
-        """Send one chunk from `offset` and return the confirmed offset afterwards."""
+    def upload_chunk(self, session: str, chunk: bytes, offset: int, total: int) -> int:
+        """Send one chunk from `offset` of a `total`-byte object; return the confirmed offset afterwards."""
 
     def download(self, name: str, sink) -> None:
         """Stream the cache object's bytes into `sink` (a binary file object)."""
@@ -91,6 +94,11 @@ class DriveTransport(Protocol):
 
 class UploadExpired(CacheError):
     """The resumable session is gone (expired or already finalized)."""
+
+
+def _progress(message: str) -> None:
+    """Long hashes and uploads report on stderr; stdout carries only the receipt JSON."""
+    print(f"comfyui-model-cache: {message}", file=sys.stderr, flush=True)
 
 
 def _digest_file(path: Path) -> tuple[int, str]:
@@ -224,6 +232,7 @@ def populate(manifest: Manifest, dest: Path, transport: DriveTransport, state_pa
                 f"model {row.relative_path} is missing locally — download it first "
                 f"(cache population never fetches from the upstream source)"
             )
+        _progress(f"hashing {row.relative_path} ({row.bytes / 2**30:.1f} GiB)")
         size, digest = _digest_file(local)
         if size != row.bytes or digest != row.sha256:
             raise CacheError(
@@ -283,12 +292,13 @@ def _upload_row(row: ModelRow, local: Path, transport: DriveTransport, state: di
         session = transport.open_upload(name=name, size=row.bytes, sha256=row.sha256)
         state["uploads"][name] = session
         write_state(state_path, state)
+    # The session id never changes mid-upload, so state is written only when it opens or closes.
     with local.open("rb") as handle:
         handle.seek(offset)
         for chunk in iter(lambda: handle.read(UPLOAD_CHUNK_BYTES), b""):
-            offset = transport.upload_chunk(session, chunk, offset)
-            state["uploads"][name] = session
-            write_state(state_path, state)
+            offset = transport.upload_chunk(session, chunk, offset, row.bytes)
+            _progress(f"uploading {row.relative_path}: {offset / 2**20:.0f}/{row.bytes / 2**20:.0f} MiB")
+            handle.seek(offset)  # a short 308 confirmation resends from Drive's offset, not ours
     state["uploads"].pop(name, None)
     write_state(state_path, state)
 
@@ -367,8 +377,6 @@ def main(argv: Iterable[str] | None = None) -> int:
             return 0
         if not args.dest:
             raise CacheError(f"{args.operation} needs --dest <cache dir>")
-        from drive_client import drive_transport  # the runtime's approved credential path
-
         transport = drive_transport()
         dest = Path(args.dest)
         receipt = (
@@ -381,6 +389,10 @@ def main(argv: Iterable[str] | None = None) -> int:
         return 0
     except CacheError as error:
         print(f"comfyui-model-cache: {error}", file=sys.stderr)
+        return 1
+    except DriveTransportError as error:
+        # Usually an expired ~1 h token: upload sessions are kept in --state, so a re-run resumes.
+        print(f"comfyui-model-cache: {error} — mint a fresh Drive token and re-run to resume", file=sys.stderr)
         return 1
 
 

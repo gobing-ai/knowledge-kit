@@ -12,24 +12,30 @@ Run: `uv run --project . --offline --no-dev python -m unittest discover -s pytho
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import io
 import json
 import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from comfyui_model_cache import (  # noqa: E402
+    UPLOAD_CHUNK_BYTES,
     CacheError,
     DriveTransport,
     UploadExpired,
     load_manifest,
+    main,
     populate,
     restore,
 )
+from drive_client import DriveTransportError  # noqa: E402
 
 MODEL_BYTES = b"H3-weight-fixture-" * 64  # 1 KiB-ish, four pinned rows below
 SECOND_BYTES = b"audio-vae-fixture!" * 32
@@ -72,7 +78,7 @@ class FakeDrive(DriveTransport):
     def open_upload(self, *, name: str, size: int, sha256: str) -> str:
         self._next_session += 1
         session = f"session-{self._next_session}"
-        self.sessions[session] = {"name": name, "offset": 0, "sha256": sha256, "expired": False}
+        self.sessions[session] = {"name": name, "offset": 0, "sha256": sha256, "expired": False, "size": size}
         return session
 
     def upload_offset(self, session: str) -> int:
@@ -81,10 +87,13 @@ class FakeDrive(DriveTransport):
             raise UploadExpired("the resumable upload session expired")
         return state["offset"]
 
-    def upload_chunk(self, session: str, chunk: bytes, offset: int) -> int:
+    def upload_chunk(self, session: str, chunk: bytes, offset: int, total: int) -> int:
         state = self.sessions[session]
         if state["expired"]:
             raise UploadExpired("the resumable upload session expired")
+        # Real Drive finalizes only when Content-Range carries the declared total (`bytes a-b/<total>`).
+        if total != state["size"]:
+            raise AssertionError(f"chunk declared total {total}, session was opened for {state['size']}")
         name = state["name"]
         payload = self.objects.get(name, b"")[:offset]
         if self.interrupt_after is not None and offset + len(chunk) > self.interrupt_after:
@@ -178,6 +187,38 @@ class CacheFixtureTest(unittest.TestCase):
             self.assertTrue(installed.is_file())
             self.assertEqual(hashlib.sha256(installed.read_bytes()).hexdigest(), row.sha256)
         self.assertEqual(sorted(p.name for p in fresh.rglob("*.part")), [])
+
+    def test_upload_chunks_are_large_and_drive_aligned(self) -> None:
+        # 256 KiB chunks meant ~140k HTTPS round trips for the 40 GB H3 set (looked hung for hours).
+        self.assertGreaterEqual(UPLOAD_CHUNK_BYTES, 8 * 1024 * 1024)
+        self.assertEqual(UPLOAD_CHUNK_BYTES % (256 * 1024), 0)
+
+    def test_populate_reports_hash_and_upload_progress_on_stderr(self) -> None:
+        self.seed_local()
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            populate(self.manifest, self.dest, FakeDrive(), self.state)
+        for row in self.manifest.models:
+            self.assertIn(f"hashing {row.relative_path}", err.getvalue())
+            self.assertIn(f"uploading {row.relative_path}", err.getvalue())
+
+    def test_cli_turns_a_drive_failure_into_one_resumable_error_line(self) -> None:
+        self.seed_local()
+
+        class ExpiredToken(FakeDrive):
+            def free_bytes(self) -> int:
+                raise DriveTransportError("Drive quota lookup failed (401)")
+
+        err = io.StringIO()
+        with (
+            mock.patch("comfyui_model_cache.drive_transport", return_value=ExpiredToken()),
+            contextlib.redirect_stderr(err),
+        ):
+            code = main(["populate", "--manifest", str(self.manifest_path), "--dest", str(self.dest)])
+        self.assertEqual(code, 1)
+        self.assertIn("(401)", err.getvalue())
+        self.assertIn("re-run", err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
 
     def test_restore_adopts_a_matching_local_weight(self) -> None:
         self.seed_local()

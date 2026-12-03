@@ -132,6 +132,50 @@ describe('H3 provider registration (R1)', () => {
         await expect(provider.prepare({ images: [] })).rejects.toThrow(/needs a first frame/);
     });
 
+    it('refuses before allocation when the Drive token file or folder ID is missing (0463 AC2)', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'kk-h3-cred-'));
+        const tokenPath = join(dir, 'drive-token.json');
+        writeFileSync(tokenPath, JSON.stringify({ access_token: 'ok' }));
+        const savedToken = process.env.KK_DRIVE_TOKEN_FILE;
+        const savedFolder = process.env.KK_DRIVE_CACHE_FOLDER_ID;
+        try {
+            process.env.KK_DRIVE_TOKEN_FILE = join(dir, 'missing-token.json');
+            process.env.KK_DRIVE_CACHE_FOLDER_ID = 'folder-123';
+            const missingTokenProvider = createComfyuiH3Provider({
+                runJob: (async () => {
+                    throw new Error('the runner must not be called when token is missing');
+                }) as never,
+                outputDir: '/tmp/out',
+                runDate: '20261128',
+                script: '/p/python/colab_comfyui_h3.py',
+                remoteDir: '/content/kk-video',
+            });
+            await expect(missingTokenProvider.prepare({ images: ['/local/cover.png'] })).rejects.toThrow(
+                /KK_DRIVE_TOKEN_FILE/,
+            );
+
+            process.env.KK_DRIVE_TOKEN_FILE = tokenPath;
+            process.env.KK_DRIVE_CACHE_FOLDER_ID = '';
+            const missingFolderProvider = createComfyuiH3Provider({
+                runJob: (async () => {
+                    throw new Error('the runner must not be called when folder ID is empty');
+                }) as never,
+                outputDir: '/tmp/out',
+                runDate: '20261128',
+                script: '/p/python/colab_comfyui_h3.py',
+                remoteDir: '/content/kk-video',
+            });
+            await expect(missingFolderProvider.prepare({ images: ['/local/cover.png'] })).rejects.toThrow(
+                /KK_DRIVE_CACHE_FOLDER_ID/,
+            );
+        } finally {
+            if (savedToken === undefined) delete process.env.KK_DRIVE_TOKEN_FILE;
+            else process.env.KK_DRIVE_TOKEN_FILE = savedToken;
+            if (savedFolder === undefined) delete process.env.KK_DRIVE_CACHE_FOLDER_ID;
+            else process.env.KK_DRIVE_CACHE_FOLDER_ID = savedFolder;
+        }
+    });
+
     it('builds the worker argv with the first frame and the bounded frame count', () => {
         const argv = buildColabArgv(job(), 'session-h3');
         expect(argv.join(' ')).toContain('KK_COLAB_ARGS');
@@ -174,15 +218,28 @@ describe('H3 end-to-end through main() (R1/R2)', () => {
         const run = makeFixtureRun();
         const h = harness(colabOk);
         const { argv, outPath } = argvFor(requestFor(run));
-
-        expect(
-            await main(argv, {
-                runProcess: h.runProcess,
-                render: h.render,
-                now: () => NOW,
-                budgetLock: fakeBudgetLock().lock,
-            }),
-        ).toBe(0);
+        const credDir = mkdtempSync(join(tmpdir(), 'kk-h3-e2e-'));
+        const tokenPath = join(credDir, 'drive-token.json');
+        writeFileSync(tokenPath, JSON.stringify({ access_token: 'e2e-token' }));
+        const savedToken = process.env.KK_DRIVE_TOKEN_FILE;
+        const savedFolder = process.env.KK_DRIVE_CACHE_FOLDER_ID;
+        process.env.KK_DRIVE_TOKEN_FILE = tokenPath;
+        process.env.KK_DRIVE_CACHE_FOLDER_ID = 'folder-e2e';
+        try {
+            expect(
+                await main(argv, {
+                    runProcess: h.runProcess,
+                    render: h.render,
+                    now: () => NOW,
+                    budgetLock: fakeBudgetLock().lock,
+                }),
+            ).toBe(0);
+        } finally {
+            if (savedToken === undefined) delete process.env.KK_DRIVE_TOKEN_FILE;
+            else process.env.KK_DRIVE_TOKEN_FILE = savedToken;
+            if (savedFolder === undefined) delete process.env.KK_DRIVE_CACHE_FOLDER_ID;
+            else process.env.KK_DRIVE_CACHE_FOLDER_ID = savedFolder;
+        }
 
         const content = videoGenContentSchema.parse(JSON.parse(readFileSync(outPath, 'utf-8')));
         expect(content.metadata.renderProvider).toBe('comfyui-minimax-h3');
@@ -223,14 +280,28 @@ describe('H3 end-to-end through main() (R1/R2)', () => {
             return { code: 0, stdout: '', stderr: '' };
         });
         const { argv, outPath } = argvFor(requestFor(run));
-        expect(
-            await main(argv, {
-                runProcess: h.runProcess,
-                render: h.render,
-                now: () => NOW,
-                budgetLock: fakeBudgetLock().lock,
-            }),
-        ).toBe(0);
+        const credDir = mkdtempSync(join(tmpdir(), 'kk-h3-fb-'));
+        const tokenPath = join(credDir, 'drive-token.json');
+        writeFileSync(tokenPath, JSON.stringify({ access_token: 'fb-token' }));
+        const savedToken = process.env.KK_DRIVE_TOKEN_FILE;
+        const savedFolder = process.env.KK_DRIVE_CACHE_FOLDER_ID;
+        process.env.KK_DRIVE_TOKEN_FILE = tokenPath;
+        process.env.KK_DRIVE_CACHE_FOLDER_ID = 'folder-fb';
+        try {
+            expect(
+                await main(argv, {
+                    runProcess: h.runProcess,
+                    render: h.render,
+                    now: () => NOW,
+                    budgetLock: fakeBudgetLock().lock,
+                }),
+            ).toBe(0);
+        } finally {
+            if (savedToken === undefined) delete process.env.KK_DRIVE_TOKEN_FILE;
+            else process.env.KK_DRIVE_TOKEN_FILE = savedToken;
+            if (savedFolder === undefined) delete process.env.KK_DRIVE_CACHE_FOLDER_ID;
+            else process.env.KK_DRIVE_CACHE_FOLDER_ID = savedFolder;
+        }
         const content = videoGenContentSchema.parse(JSON.parse(readFileSync(outPath, 'utf-8')));
         expect(content.metadata.renderProvider).toBe('local-ken-burns');
         expect(content.metadata.fallbackUsed).toBe(true);
@@ -238,28 +309,42 @@ describe('H3 end-to-end through main() (R1/R2)', () => {
     });
 
     it('propagates the failure when a standalone brief did not request the fallback', async () => {
-        const prepared = await prepareVisualLayer({
-            mode: 'editorial',
-            providerId: 'comfyui-minimax-h3',
-            images: ['/local/cover.png'],
-            allowFallback: false,
-            wan21: {
-                runJob: async () => ({
-                    ok: false,
-                    outputs: [],
-                    durationSec: 0,
-                    cache: 'local' as const,
-                    estimatedCcu: 0,
-                    error: 'comfyui: graph error',
-                }),
-                outputDir: '/tmp/out',
-                runDate: 'standalone',
-                script: '/p/python/colab_comfyui_h3.py',
-                remoteDir: '/content/kk-video',
-            },
-        }).catch((error: unknown) => error as Error);
-        expect(prepared).toBeInstanceOf(Error);
-        expect((prepared as Error).message).toContain('graph error');
+        const credDir = mkdtempSync(join(tmpdir(), 'kk-h3-prop-'));
+        const tokenPath = join(credDir, 'drive-token.json');
+        writeFileSync(tokenPath, JSON.stringify({ access_token: 'prop-token' }));
+        const savedToken = process.env.KK_DRIVE_TOKEN_FILE;
+        const savedFolder = process.env.KK_DRIVE_CACHE_FOLDER_ID;
+        process.env.KK_DRIVE_TOKEN_FILE = tokenPath;
+        process.env.KK_DRIVE_CACHE_FOLDER_ID = 'folder-prop';
+        try {
+            const prepared = await prepareVisualLayer({
+                mode: 'editorial',
+                providerId: 'comfyui-minimax-h3',
+                images: ['/local/cover.png'],
+                allowFallback: false,
+                wan21: {
+                    runJob: async () => ({
+                        ok: false,
+                        outputs: [],
+                        durationSec: 0,
+                        cache: 'local' as const,
+                        estimatedCcu: 0,
+                        error: 'comfyui: graph error',
+                    }),
+                    outputDir: '/tmp/out',
+                    runDate: 'standalone',
+                    script: '/p/python/colab_comfyui_h3.py',
+                    remoteDir: '/content/kk-video',
+                },
+            }).catch((error: unknown) => error as Error);
+            expect(prepared).toBeInstanceOf(Error);
+            expect((prepared as Error).message).toContain('graph error');
+        } finally {
+            if (savedToken === undefined) delete process.env.KK_DRIVE_TOKEN_FILE;
+            else process.env.KK_DRIVE_TOKEN_FILE = savedToken;
+            if (savedFolder === undefined) delete process.env.KK_DRIVE_CACHE_FOLDER_ID;
+            else process.env.KK_DRIVE_CACHE_FOLDER_ID = savedFolder;
+        }
         // The local layer is still the explicit default.
         expect((await localKenBurns.prepare({ images: ['a.png'] })).kind).toBe('stills');
     });

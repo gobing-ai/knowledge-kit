@@ -137,7 +137,11 @@ export function runStageCancellable(args: string[], execPath = process.execPath,
         child.stderr?.on('data', (chunk: Buffer) => stderrChunks.push(Buffer.from(chunk)));
 
         let escalation: ReturnType<typeof setTimeout> | undefined;
+        // The host signal that started the cancellation: a stage this runner has to force-kill still
+        // ends the way the host cancelled it, not as a generic failure.
+        let forwardedSignal: NodeJS.Signals | undefined;
         const forward = (signal: NodeJS.Signals): void => {
+            forwardedSignal ??= signal;
             const pid = child.pid;
             if (pid === undefined) return;
             try {
@@ -178,7 +182,12 @@ export function runStageCancellable(args: string[], execPath = process.execPath,
             disarm();
             forwardChildOutput(Buffer.concat(stdoutChunks), echo);
             forwardChildOutput(Buffer.concat(stderrChunks), echoError);
-            resolvePromise(code ?? (signal === null ? 1 : (SIGNAL_EXIT_CODES[signal] ?? 1)));
+            // The escalation SIGKILL is this runner's own enforcement of the host's cancellation, so it
+            // is not a distinct outcome: map it back to the forwarded signal. Without this a cancelled
+            // stage that outlived its grace period reported exit 1, because the table above only covers
+            // signals a host sends (measured 2026-12-03: SIGTERM at t+0.4 s, escalation at t+5.4 s).
+            const outcome = signal === 'SIGKILL' && forwardedSignal !== undefined ? forwardedSignal : signal;
+            resolvePromise(code ?? (outcome === null ? 1 : (SIGNAL_EXIT_CODES[outcome] ?? 1)));
         });
     });
 }

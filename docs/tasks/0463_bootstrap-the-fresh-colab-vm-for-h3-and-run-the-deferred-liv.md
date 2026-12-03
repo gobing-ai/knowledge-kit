@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Bootstrap the fresh Colab VM for H3 and run the deferred live cold/warm rehearsal
-status: todo
+status: wip
 template: feature-impl
 created_at: 2026-11-29T00:29:08.944Z
-updated_at: "2026-11-29T01:10:35.219Z"
+updated_at: "2026-12-03T18:19:53.338Z"
 feature_id: D91
 
 ac_altitude: task-local
@@ -116,24 +116,51 @@ Scenario: AC4 — Live cold and warm H3 rehearsal is recorded (req: R3)
 
 ### Plan
 
-0. Precondition: the 0459 support-staging changes in `colab-runner.ts`, `visual-provider.ts` and `colab_comfyui_h3.py` are committed or present in the tree. Run `bun scripts/bundle-plugins.ts` after the edits (AGENTS.md worktree note).
-1. (R1) Write failing tests first. `colab-runner.test.ts`: argv has the upload and the two `--env` flags, has no `drivemount` for H3, Wan still mounts, and the sentinel token appears nowhere. `h3-provider.test.ts`: a missing token or folder refuses with zero stub calls.
-2. (R1) Implement `driveTokenPath`, `COLAB_DRIVE_TOKEN_PATH`, the H3 drivemount skip and the provider resolution. Make the tests green.
-3. (R2) Write failing pytest cases for `ensure_comfyui`: absent checkout gives three ordered calls; present gives none; each failing step exits 1 naming the step. Also cover the chmod and unlink of the token in `main`. Then implement.
-4. Update the README §5c gap table (token path is `/content/kk-support/drive-token.json`; H3 skips the mount). Run `bun run gate`.
-5. (R3, operator-gated) Operator supplies the five README §5c inputs. Run `comfyui_model_cache.py populate`, then the cold run, then the warm run on a new VM. Capture `renderProvenance`, `verification.json`, ledger lines and ffprobe output. Record them in Testing via verify.
+- [x] 0. Precondition: the 0459 support-staging changes in `colab-runner.ts`, `visual-provider.ts` and `colab_comfyui_h3.py` are committed or present in the tree. Run `bun scripts/bundle-plugins.ts` after the edits (AGENTS.md worktree note).
+- [x] 1. (R1) Write failing tests first. `colab-runner.test.ts`: argv has the upload and the two `--env` flags, has no `drivemount` for H3, Wan still mounts, and the sentinel token appears nowhere. `h3-provider.test.ts`: a missing token or folder refuses with zero stub calls.
+- [x] 2. (R1) Implement `driveTokenPath`, `COLAB_DRIVE_TOKEN_PATH`, the H3 drivemount skip and the provider resolution. Make the tests green.
+- [x] 3. (R2) Write failing pytest cases for `ensure_comfyui`: absent checkout gives three ordered calls; present gives none; each failing step exits 1 naming the step. Also cover the chmod and unlink of the token in `main`. Then implement.
+- [x] 4. Update the README §5c gap table (token path is `/content/kk-support/drive-token.json`; H3 skips the mount). Run `bun run gate`.
+- [ ] 5. (R3, operator-gated) Operator supplies the five README §5c inputs. Run `comfyui_model_cache.py populate`, then the cold run, then the warm run on a new VM. Capture `renderProvenance`, `verification.json`, ledger lines and ffprobe output. Record them in Testing via verify.
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+- `plugins/generations/video-gen/src/colab-runner.ts`: Added `COLAB_DRIVE_TOKEN_PATH = '/content/kk-support/drive-token.json'` and `ColabJob.driveTokenPath`. `buildColabArgv` injects `KK_DRIVE_TOKEN_FILE=COLAB_DRIVE_TOKEN_PATH` when `driveTokenPath` is set; `runReservedJob` skips `colab drivemount` for `comfyui-minimax-h3` and uploads `driveTokenPath` to `COLAB_DRIVE_TOKEN_PATH`.
+- `plugins/generations/video-gen/src/visual-provider.ts`: `createComfyuiH3Provider` resolves `KK_DRIVE_TOKEN_FILE` (default `~/.config/kk/drive-token.json`) and `KK_DRIVE_CACHE_FOLDER_ID`, throwing before `runJob` if either is missing/unreadable, and forwards them via `driveTokenPath` and `env`.
+- `plugins/generations/video-gen/python/colab_comfyui_h3.py`: Added `ensure_comfyui(comfy_root, repo, commit)` to clone, checkout, and `pip install -r requirements.txt` when `main.py` is absent (reusing existing checkouts untouched and failing with `comfyui bootstrap <step> failed (exit N)` on nonzero exit). `main` `chmod 600`s `KK_DRIVE_TOKEN_FILE` when present and unlinks it in `finally`.
+- `plugins/generations/video-gen/README.md`: Updated §5c gap table to record `/content/kk-support/drive-token.json` upload, `chmod 600` + `unlink`, and `drivemount` skip for H3.
+- Tests: Added R1/AC1–AC2 coverage in `plugins/generations/video-gen/tests/colab-runner.test.ts` and `h3-provider.test.ts`, and R2/AC3 coverage in `plugins/generations/video-gen/python/tests/test_colab_comfyui_h3.py`.
+- Note on R3: Operator-gated live Colab cold/warm rehearsal (Step 5 / AC4) cannot run unattended without operator credentials/Colab login.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: FAIL (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `plugins/generations/video-gen/src/colab-runner.ts:116-117` (COLAB_DRIVE_TOKEN_PATH), `plugins/generations/video-gen/src/colab-runner.ts:173` (KK_DRIVE_TOKEN_FILE env), `plugins/generations/video-gen/src/colab-runner.ts:498-513` (H3 drivemount skip + token upload), `plugins/generations/video-gen/src/visual-provider.ts:154-161` (refuse before runJob); `bun test tests/colab-runner.test.ts tests/h3-provider.test.ts` 31 pass 0 fail |
+| R2 | MET | `plugins/generations/video-gen/python/colab_comfyui_h3.py:122-134` (ensure_comfyui), `plugins/generations/video-gen/python/colab_comfyui_h3.py:298-326` (chmod 600, bootstrap before restore, unlink in finally); pytest `python/tests/test_colab_comfyui_h3.py` 13 passed |
+| R3 | UNMET | No live cold/warm H3 run evidence: no `comfyui-minimax-h3` provenance, verification.json or ledger line under `~/.config/kk/works` or `.works`. Operator-gated (Colab login, CCU spend, ~1 h Drive token); not run unattended |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `plugins/generations/video-gen/tests/colab-runner.test.ts:538-583` (upload argv, both --env flags, no drivemount for H3, Wan still mounts, sentinel absent from argv/result/ledger) |
+| AC2 | MET | test | `plugins/generations/video-gen/tests/h3-provider.test.ts:135-177` (missing token / empty folder ID reject naming the input; runJob stub throws if reached) |
+| AC3 | MET | test | `plugins/generations/video-gen/python/tests/test_colab_comfyui_h3.py:196-243` (clone→checkout→pip order, present checkout skips, each failing step exits 1 naming the step), `plugins/generations/video-gen/python/tests/test_colab_comfyui_h3.py:245-289` (chmod 600 + unlink) |
+| AC4 | UNMET | command | No operator run dirs with renderProvenance/verification.json/ffprobe for a cold and a warm H3 run exist; `grep -rl minimax-h3 ~/.config/kk/works` returned nothing |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: FAIL)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict FAIL) |
 
 ### References
 
@@ -145,4 +172,5 @@ Scenario: AC4 — Live cold and warm H3 rehearsal is recorded (req: R3)
 ### History
 
 - 2026-11-29T01:10:35.219Z backlog → todo (system)
+- 2026-12-03T02:48:00.192Z todo → wip (system)
 

@@ -46,7 +46,8 @@
         "check:full": "bun run lint && bun run test:full",
         "load-history": "DATABASE_URL='.spur/spur.db' spur history import && DATABASE_URL='.spur/spur.db' spur history analyze",
         "tools:fresh": "bun scripts/check-tool-freshness.ts",
-        "audio:quality": "bun plugins/kk/scripts/audio-quality.ts"
+        "audio:quality": "bun plugins/kk/scripts/audio-quality.ts",
+        "h3:cache:populate": ": \"${KK_DRIVE_CACHE_FOLDER_ID:?set KK_DRIVE_CACHE_FOLDER_ID (empty uploads into the Drive root)}\" && uv run --project plugins/generations/video-gen --offline --no-dev python plugins/generations/video-gen/python/comfyui_model_cache.py populate --manifest plugins/generations/video-gen/python/comfyui-h3-models.json --dest \"${KK_H3_MODELS_DIR:?set KK_H3_MODELS_DIR to the local dir holding the 4 pinned H3 weights}\""
     },
     "devDependencies": {
         "@biomejs/biome": "2.5.15",

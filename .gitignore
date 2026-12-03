@@ -15,6 +15,7 @@
 # Environment variables files
 .env*
 !.env.example
+__pycache__
 
 # Logs
 logs

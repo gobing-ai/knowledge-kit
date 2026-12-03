@@ -634,7 +634,15 @@ describe('the guarded action plane (R2/R11)', () => {
 
             // The launch is followed by the recorded exit, so wait for it rather than racing the child.
             const auditPath = join(works, 'kk-news-generate', ACTION_DAY, 'actions.jsonl');
-            for (let tick = 0; tick < 50 && !existsSync(stubArgvLog); tick += 1) await Bun.sleep(100);
+            // The run id is audited on the exit record, which the board writes after the child exits;
+            // the argv log alone is ready as soon as the child starts, so both must be awaited.
+            const auditedLaunch = (): boolean => {
+                if (!existsSync(auditPath)) return false;
+                const lines = readFileSync(auditPath, 'utf-8');
+                return lines.includes('"kind":"publish-window"') && lines.includes('"runId":"stub-1"');
+            };
+            for (let tick = 0; tick < 50 && !(existsSync(stubArgvLog) && auditedLaunch()); tick += 1)
+                await Bun.sleep(100);
             // The stub `kk` recorded the argv it was spawned with: the recipe and the launch agree.
             if (!existsSync(stubArgvLog)) {
                 throw new Error(

@@ -119,6 +119,21 @@ def runtime_commit(comfy_root: Path) -> str | None:
     return result.stdout.strip() or None if result.returncode == 0 else None
 
 
+def ensure_comfyui(comfy_root: Path, repo: str, commit: str) -> None:
+    """Bootstrap ComfyUI at the pinned commit when absent; an existing checkout is reused untouched."""
+    if (comfy_root / "main.py").is_file():
+        return
+    steps = [
+        ("clone", ["git", "clone", f"https://github.com/{repo}", str(comfy_root)]),
+        ("checkout", ["git", "-C", str(comfy_root), "checkout", commit]),
+        ("pip", ["pip", "install", "-r", str(comfy_root / "requirements.txt")]),
+    ]
+    for step, cmd in steps:
+        result = subprocess.run(cmd, check=False)  # noqa: S603 — pinned repo/commit from comfyui-h3-i2v-api.json
+        if result.returncode != 0:
+            fail(f"comfyui bootstrap {step} failed (exit {result.returncode})")
+
+
 def start_comfyui(graph: dict, deadline: float) -> subprocess.Popen:
     """Start ComfyUI on loopback; the pinned commit's server is the only supported target."""
     comfy_root = os.environ.get("KK_COMFYUI_ROOT", "/content/ComfyUI")
@@ -280,25 +295,35 @@ def main(argv: list[str] | None = None) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     deadline = time.time() + args.deadline_sec
-    cache_dir = models_dir()
-    receipt = restore_weights(graph, cache_dir)
-    process = start_comfyui(graph, deadline)
+    comfy_root = Path(os.environ.get("KK_COMFYUI_ROOT", "/content/ComfyUI"))
+    token_env = os.environ.get("KK_DRIVE_TOKEN_FILE")
+    token_file = Path(token_env) if token_env else None
+    if token_file is not None and token_file.is_file():
+        os.chmod(token_file, 0o600)
     try:
-        info = http_json(f"{COMFYUI_URL}/object_info", timeout=30)
-        assert_nodes(info, graph["comfyui"]["requiredNodes"])
-        frame_name = stage_first_frame(first_frame, Path(os.environ.get("KK_COMFYUI_ROOT", "/content/ComfyUI")))
-        submitted = http_json(
-            f"{COMFYUI_URL}/prompt",
-            {"prompt": build_prompt(graph, frame_name, frames, graph["outputs"]["nodeId"]), "client_id": "kk-video"},
-        )
-        prompt_id = submitted.get("prompt_id")
-        if not isinstance(prompt_id, str) or prompt_id == "":
-            fail("ComfyUI accepted no prompt id")
-        entry = wait_for_output(prompt_id, deadline)
-        out_path = out_dir / "clip-0.mp4"
-        collect_artifact(entry, graph, out_path)
+        ensure_comfyui(comfy_root, graph["comfyui"]["repo"], graph["comfyui"]["commit"])
+        cache_dir = models_dir()
+        receipt = restore_weights(graph, cache_dir)
+        process = start_comfyui(graph, deadline)
+        try:
+            info = http_json(f"{COMFYUI_URL}/object_info", timeout=30)
+            assert_nodes(info, graph["comfyui"]["requiredNodes"])
+            frame_name = stage_first_frame(first_frame, comfy_root)
+            submitted = http_json(
+                f"{COMFYUI_URL}/prompt",
+                {"prompt": build_prompt(graph, frame_name, frames, graph["outputs"]["nodeId"]), "client_id": "kk-video"},
+            )
+            prompt_id = submitted.get("prompt_id")
+            if not isinstance(prompt_id, str) or prompt_id == "":
+                fail("ComfyUI accepted no prompt id")
+            entry = wait_for_output(prompt_id, deadline)
+            out_path = out_dir / "clip-0.mp4"
+            collect_artifact(entry, graph, out_path)
+        finally:
+            process.terminate()
     finally:
-        process.terminate()
+        if token_file is not None:
+            token_file.unlink(missing_ok=True)
     print(
         f"{WORKER_RESULT_MARKER}"
         + json.dumps(
@@ -307,7 +332,7 @@ def main(argv: list[str] | None = None) -> int:
                 "outputs": [str(out_path)],
                 "provider": "comfyui-minimax-h3",
                 "comfyuiCommit": graph["comfyui"]["commit"],
-                "comfyuiRuntimeCommit": runtime_commit(Path(os.environ.get("KK_COMFYUI_ROOT", "/content/ComfyUI"))),
+                "comfyuiRuntimeCommit": runtime_commit(comfy_root),
                 "modelCache": {"verified": receipt.get("verified", False), "restored": len(receipt.get("restored", []))},
                 "frames": frames,
             }

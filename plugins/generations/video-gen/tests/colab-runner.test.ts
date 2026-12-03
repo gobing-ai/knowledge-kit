@@ -20,6 +20,7 @@ import {
     buildDownloadArgv,
     buildStopArgv,
     COLAB_ALLOCATE_TIMEOUT_MS,
+    COLAB_DRIVE_TOKEN_PATH,
     type ColabJob,
     DEFAULT_COLAB_CACHE_DIR,
     LOCAL_KILL_GRACE_MS,
@@ -531,5 +532,53 @@ describe('budget claim (R2)', () => {
         await expect(releaseFailure.release({ name: BUDGET_LOCK_NAME, owner: 'r' })).rejects.toThrow(
             /release failed .*exit 2/,
         );
+    });
+});
+
+describe('H3 Drive credential delivery (0463 R1)', () => {
+    it('uploads the Drive token to COLAB_DRIVE_TOKEN_PATH, forwards env, skips drivemount, and never leaks the secret', async () => {
+        const harness = scratch();
+        const sentinel = 'sentinel-secret-access-token-0463';
+        const tokenPath = join(harness.outputs(), 'drive-token.json');
+        writeFileSync(tokenPath, JSON.stringify({ access_token: sentinel }));
+        const folderId = 'folder-0463-test';
+
+        const result = await runColabJob(
+            job({
+                jobType: 'comfyui-minimax-h3',
+                script: '/plugins/video-gen/python/colab_comfyui_h3.py',
+                driveTokenPath: tokenPath,
+                env: { KK_DRIVE_CACHE_FOLDER_ID: folderId },
+            }),
+            deps(harness),
+        );
+        expect(result.ok).toBe(true);
+
+        const verbs = harness.calls.map((c) => c.argv[1]);
+        expect(verbs).not.toContain('drivemount');
+
+        const tokenUpload = harness.calls.find(
+            (c) => c.argv[1] === 'upload' && c.argv[2] === tokenPath && c.argv[3] === COLAB_DRIVE_TOKEN_PATH,
+        );
+        expect(tokenUpload).toBeDefined();
+        expect(COLAB_DRIVE_TOKEN_PATH).toBe('/content/kk-support/drive-token.json');
+
+        const execCall = harness.calls.find((c) => c.argv[1] === 'exec');
+        expect(execCall).toBeDefined();
+        const execJoined = (execCall?.argv ?? []).join(' ');
+        expect(execJoined).toContain(`--env KK_DRIVE_TOKEN_FILE=${COLAB_DRIVE_TOKEN_PATH}`);
+        expect(execJoined).toContain(`--env KK_DRIVE_CACHE_FOLDER_ID=${folderId}`);
+
+        const allArgv = harness.calls.map((c) => c.argv.join(' ')).join('\n');
+        expect(allArgv).not.toContain(sentinel);
+        expect(JSON.stringify(result)).not.toContain(sentinel);
+        const ledger = await fs.readFile(join(harness.outputs(), 'works', 'colab-ccu-ledger.jsonl'));
+        expect(ledger).not.toContain(sentinel);
+
+        // Wan2.1 still calls drivemount.
+        const wanHarness = scratch();
+        const wanResult = await runColabJob(job({ jobType: 'wan21-i2v' }), deps(wanHarness));
+        expect(wanResult.ok).toBe(true);
+        expect(wanHarness.calls.map((c) => c.argv[1])).toContain('drivemount');
     });
 });
