@@ -214,7 +214,10 @@ function spliceSources(text: string, sources: unknown[]): string {
     if (start < 0) return text;
     let end = start + 1;
     while (end < close && continuesSourcesBlock(lines[end] ?? '')) end += 1;
-    const block = Bun.YAML.stringify({ sources }, null, 2).trimEnd().split('\n');
+    const block = Bun.YAML.stringify({ sources }, null, 2)
+        .replace(/[ \t]+$/gm, '')
+        .trimEnd()
+        .split('\n');
     return [...lines.slice(0, start), ...block, ...lines.slice(end)].join('\n');
 }
 

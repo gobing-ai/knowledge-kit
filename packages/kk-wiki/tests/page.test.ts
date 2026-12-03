@@ -226,7 +226,7 @@ Body.
     it('round-trips an open type that needs YAML quoting', () => {
         // The open `type` (ADR-067) reaches renderPage from any OKF producer: a colon, a leading
         // indicator and a numeric-looking value must all come back as the same string.
-        for (const type of ['Rule: Governance', '2024', '- dash', 'true']) {
+        for (const type of ['Rule: Governance', '2024', '- dash', 'true', 'Path: C:\\new\\x', 'Say: "\\"']) {
             const page: VaultPage = {
                 path: 'a.md',
                 frontmatter: { title: 'A', type, tags: [], sources: [], merged_from: [] },
@@ -235,6 +235,24 @@ Body.
             const parsed = parsePage(renderPage(page), 'a.md');
             expect(parsed.frontmatter.type).toBe(type);
         }
+    });
+
+    it('renders structured sources with no trailing whitespace on any line', () => {
+        // Bun 1.3.x emits `sources: ` (trailing space) from YAML.stringify; a cron `kk` can run
+        // under that Bun, so the renderer must not depend on the runtime's whitespace.
+        const id = 'raw/html/snap1.md'.split('/').pop()?.replace(/\.md$/, '') ?? '';
+        const page: VaultPage = {
+            path: 'a.md',
+            frontmatter: {
+                title: 'A',
+                type: 'concept',
+                tags: [],
+                sources: [{ id, uri: 'raw/html/snap1.md', snapshotId: id }],
+                merged_from: [],
+            },
+            body: 'x',
+        };
+        expect(renderPage(page)).not.toMatch(/[ \t]$/m);
     });
 
     it('renders merged_from once now that it is a canonical key', () => {

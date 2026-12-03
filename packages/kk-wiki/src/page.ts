@@ -228,7 +228,8 @@ function renderValue(value: string | boolean): string {
         NON_STRING_SCALAR.test(value) ||
         YAML_INDICATOR_START.test(value) ||
         /:\s|\s#|:$/.test(value);
-    return unsafe ? `"${value.replace(/"/g, '\\"')}"` : value;
+    // Backslash first: inside double quotes YAML reads `\n`, `\\` as escapes, so a raw `\` must be doubled.
+    return unsafe ? `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"` : value;
 }
 
 /** Render a page back to disk form: canonical key order, then preserved extension fields. */
@@ -243,7 +244,12 @@ export function renderPage(page: VaultPage): string {
     if (fm.sources.length === 0) {
         lines.push('sources: []');
     } else {
-        lines.push(Bun.YAML.stringify({ sources: fm.sources }, null, 2).trimEnd());
+        // Bun 1.3.x emits `sources: ` with a trailing space; strip it so output is runtime-independent.
+        lines.push(
+            Bun.YAML.stringify({ sources: fm.sources }, null, 2)
+                .replace(/[ \t]+$/gm, '')
+                .trimEnd(),
+        );
     }
     if (fm.merged_from.length > 0) {
         lines.push('merged_from:', ...fm.merged_from.map((slug) => `  - ${renderValue(slug)}`));
