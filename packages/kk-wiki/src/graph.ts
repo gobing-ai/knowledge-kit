@@ -123,12 +123,20 @@ export function extractLinks(body: string): LinkRef[] {
     return links;
 }
 
+/**
+ * The one legacy wikilink grammar: `[[target]]` or `[[target|surface]]`. A factory, not a shared
+ * literal, so no caller inherits another's `lastIndex`.
+ */
+export function wikilinkPattern(): RegExp {
+    return /\[\[([^\]|]+?)(?:\|([^\]]+))?\]\]/g;
+}
+
 /** Body-relative line numbers still carrying legacy `[[wikilink]]` syntax outside code (ADR-067). */
 export function findLegacyWikilinks(body: string): number[] {
     // Require the closing `]]`: a Markdown label that itself starts with `[` renders as `[[Draft\] Foo](./x.md)`
     // and contains `[[` without ever closing a wikilink (ADR-067 §Links), so the substring alone misfires.
     return scanLines(body)
-        .filter((scanned) => !scanned.inFence && /\[\[[^\]]*\]\]/.test(scanned.text))
+        .filter((scanned) => !scanned.inFence && wikilinkPattern().test(scanned.text))
         .map((scanned) => scanned.line);
 }
 

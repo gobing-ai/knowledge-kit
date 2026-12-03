@@ -33,13 +33,15 @@ export interface LinkFixResult {
 
 /**
  * `[label](href)` for a page-to-page link: `./`-prefixed unless the relative href already starts
- * with `.`. Labels escape `]`; the href is percent-encoded so a path with a space or bracket stays
- * a valid CommonMark destination the hot path can re-parse (ADR-067 §Links).
+ * with `.`. Labels escape `]`; the href — and an optional `#anchor` — is percent-encoded so a space,
+ * bracket or `#` in either stays a valid CommonMark destination the hot path can re-parse
+ * (ADR-067 §Links).
  */
-export function formatRelativeMdLink(fromPath: string, targetPath: string, label: string): string {
+export function formatRelativeMdLink(fromPath: string, targetPath: string, label: string, anchor?: string): string {
     const href = posix.relative(posix.dirname(fromPath), targetPath);
     const encoded = encodeHref(href.startsWith('.') ? href : `./${href}`);
-    return `[${label.replace(/\]/g, '\\]')}](${encoded})`;
+    const fragment = anchor === undefined || anchor === '' ? '' : `#${encodeHref(anchor)}`;
+    return `[${label.replace(/\]/g, '\\]')}](${encoded}${fragment})`;
 }
 
 /** Percent-encode the destination characters that would end it early or open a fragment. */

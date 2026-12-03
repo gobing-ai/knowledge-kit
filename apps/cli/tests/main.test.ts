@@ -310,6 +310,7 @@ describe('kk command tree shape (0275 AC1 — A22 R1)', () => {
             'wiki link',
             'wiki lint',
             'wiki merge',
+            'wiki migrate-okf',
             'wiki proposal-apply',
             'wiki proposal-validate',
             'wiki publish',

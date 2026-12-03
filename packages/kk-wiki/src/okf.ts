@@ -1,6 +1,7 @@
 import { dirname, join, posix, relative, resolve } from 'node:path';
 import { createNodeFileSystem, type FileSystem, walkDir } from '@gobing-ai/ts-runtime';
-import { buildVaultIndex, extractLinks, resolveLink } from './graph';
+import { buildVaultIndex, extractLinks, resolveLink, type VaultIndex, wikilinkPattern } from './graph';
+import { formatRelativeMdLink } from './link';
 import { classifyDocumentKind, PageTypeSchema, parseFrontmatter } from './page';
 import { applyManagedWrites, type PlannedFileWrite, sha256Hex } from './recovery';
 
@@ -164,6 +165,49 @@ export async function importOkfBundle(options: {
     return { preserved, translated, unsupported, warnings, stagedWrites, applied: false };
 }
 
+/**
+ * Rewrite legacy `[[wikilink]]` prose to the shared Markdown link form, leaving fences, inline code and
+ * existing Markdown links byte-identical. An anchor (`[[x#sec]]`) survives on the emitted destination.
+ */
+function convertWikilinksInBody(text: string, relPath: string, index: VaultIndex, warnings: string[]): string {
+    let inFence = false;
+    return text
+        .split('\n')
+        .map((line) => {
+            if (/^\s*(```|~~~)/.test(line)) {
+                inFence = !inFence;
+                return line;
+            }
+            if (inFence) return line;
+            // Inline code is protected by splitting on backtick spans; everything else is prose.
+            return line
+                .split(/(`[^`]*`)/)
+                .map((part) =>
+                    part.startsWith('`')
+                        ? part
+                        : part.replace(wikilinkPattern(), (whole, rawTarget: string, surface?: string) => {
+                              const target = rawTarget.trim();
+                              const hash = target.indexOf('#');
+                              const anchor = hash === -1 ? '' : target.slice(hash + 1).trim();
+                              const bare = (hash === -1 ? target : target.slice(0, hash)).trim();
+                              const resolved = resolveLink(
+                                  index,
+                                  { target: bare, surface: surface ?? null, line: 1 },
+                                  relPath,
+                              );
+                              if (resolved === undefined) {
+                                  warnings.push(`${relPath}: unresolved wikilink '${target}' kept verbatim`);
+                                  return whole;
+                              }
+                              const label = (surface ?? resolved.frontmatter.title).trim();
+                              return formatRelativeMdLink(relPath, resolved.path, label, anchor);
+                          }),
+                )
+                .join('');
+        })
+        .join('\n');
+}
+
 /** Non-destructively export a KK vault to an external OKF-compatible Markdown directory. */
 export async function exportOkfBundle(options: {
     contentDir: string;
@@ -186,24 +230,9 @@ export async function exportOkfBundle(options: {
     for (const file of files) {
         const relPath = relative(options.contentDir, file).replace(/\\/g, '/');
         const text = await fs.readFile(file);
-        const rewritten = text.replace(
-            /\[\[([^\]|]+?)(?:\|([^\]]+))?\]\]/g,
-            (whole, rawTarget: string, surface?: string) => {
-                const resolved = resolveLink(
-                    index,
-                    { target: rawTarget.trim(), surface: surface ?? null, line: 1 },
-                    relPath,
-                );
-                if (resolved === undefined) {
-                    warnings.push(`${relPath}: unresolved wikilink '${rawTarget.trim()}' kept verbatim`);
-                    return whole;
-                }
-                const fromDir = posix.dirname(relPath);
-                const href = posix.relative(fromDir === '.' ? '' : fromDir, resolved.path);
-                const label = (surface ?? resolved.frontmatter.title).trim();
-                return `[${label}](${href.startsWith('.') ? href : `./${href}`})`;
-            },
-        );
+        // Rewrite only body prose: fences, inline code and existing Markdown links stay verbatim, and the
+        // emitted link is the shared writer form so the hot path can re-parse it (no second grammar).
+        const rewritten = convertWikilinksInBody(text, relPath, index, warnings);
         // OKF spells a source target `resource`; KK stores it canonically as `uri`.
         const canonical = parseFrontmatter(rewritten);
         const okfSources = renameSourceKey(canonical.data.sources, 'uri', 'resource');

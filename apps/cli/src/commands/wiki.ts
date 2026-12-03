@@ -14,6 +14,7 @@ import { printInputOutcome, runCapture, runInputShow, runInputsList } from '../w
 import { printLinkOutcome, runLink } from '../wiki/link';
 import { printLintOutcome, runLint } from '../wiki/lint';
 import { printMaintenanceOutcome, runCompile, runGc, runMerge, runRecover } from '../wiki/maintenance';
+import { printMigrateOkfOutcome, runMigrateOkf } from '../wiki/migrate-okf';
 import { printOkfOutcome, runExportOkf, runImportOkf } from '../wiki/okf';
 import { printProposalOutcome, runProposalApply, runProposalValidate } from '../wiki/proposal';
 import { printRetrievalOutcome, runContext, runPublish, runQuery, runSync } from '../wiki/retrieval';
@@ -145,6 +146,28 @@ async function recoverAction(operationId: string, options: { json?: boolean }): 
     const outcome = await runRecover({ operationId, json: options.json === true });
     printMaintenanceOutcome(outcome, options.json === true);
     if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.recover', 'kk.wiki.recover failed');
+}
+
+/**
+ * `kk wiki migrate-okf [--apply] [--include-user-edited]`: explicit legacy → canonical migration.
+ * Exit 1 names the operation and the `kk wiki recover <operationId>` follow-up on conflict.
+ */
+async function migrateOkfAction(options: {
+    apply?: boolean;
+    includeUserEdited?: boolean;
+    vault?: string;
+    json?: boolean;
+}): Promise<void> {
+    const outcome = await runMigrateOkf({
+        apply: options.apply === true,
+        includeUserEdited: options.includeUserEdited === true,
+        vault: options.vault,
+        json: options.json === true,
+    });
+    printMigrateOkfOutcome(outcome, options.json === true);
+    if (!outcome.ok) {
+        throw new CommanderError(outcome.code, 'kk.wiki.migrate-okf', 'kk.wiki.migrate-okf failed');
+    }
 }
 
 /** `kk wiki import-okf <bundle> [--apply]`. */
@@ -300,6 +323,14 @@ export function registerWikiCommand(parent: Command): void {
         .argument('<operationId>', 'Operation identifier under .kk/wiki/operations/<operationId>')
         .option('--json', 'Print one JSON document')
         .action(recoverAction);
+
+    wiki.command('migrate-okf')
+        .description('Plan (or apply) the one-time legacy vault migration to the canonical OKF-compatible format')
+        .option('--apply', 'Write every planned change through one guarded recovery operation')
+        .option('--include-user-edited', 'Also migrate pages marked user_edited: true')
+        .option('--vault <dir>', 'Vault root override (default: kk.config.json wiki.root)')
+        .option('--json', 'Print one JSON document')
+        .action(migrateOkfAction);
 
     wiki.command('import-okf')
         .description('Validate and stage (or apply) an external OKF bundle with compatibility diagnostics')

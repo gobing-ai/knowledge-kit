@@ -127,7 +127,7 @@ describe('kk wiki ingest (CLI)', () => {
         });
     });
 
-    it('dispatches capture, inputs, input, import-okf, export-okf, proposal-validate, and proposal-apply through main()', async () => {
+    it('dispatches capture, inputs, input, import-okf, export-okf, migrate-okf, proposal-validate, and proposal-apply through main()', async () => {
         const vault = tempVault();
         const bundle = tempVault();
         const exportOut = tempVault();
@@ -142,6 +142,7 @@ describe('kk wiki ingest (CLI)', () => {
         expect((await run(['wiki', 'input', capPayload.inputId, '--json'], vault)).code).toBe(0);
         expect((await run(['wiki', 'import-okf', bundle, '--apply', '--json'], vault)).code).toBe(0);
         expect((await run(['wiki', 'export-okf', '--target', exportOut, '--json'], vault)).code).toBe(0);
+        expect((await run(['wiki', 'migrate-okf', '--json'], vault)).code).toBe(0);
 
         const propPath = join(vault, 'prop.json');
         writeFileSync(

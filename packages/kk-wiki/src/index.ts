@@ -144,6 +144,13 @@ export {
 } from './markitdown';
 export { type MergeResult, mergePages } from './merge';
 export {
+    MigrateOkfConflictError,
+    type MigrateOkfOptions,
+    type MigrateOkfReport,
+    type MigratePagePlan,
+    migrateVaultToOkf,
+} from './migrate-okf';
+export {
     buildGraphNeighborhood,
     GRAPH_NEIGHBORHOOD_MAX_EDGES,
     GRAPH_NEIGHBORHOOD_MAX_NODES,

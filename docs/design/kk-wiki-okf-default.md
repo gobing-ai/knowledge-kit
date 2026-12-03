@@ -2,10 +2,10 @@
 kind: design
 tags: [contract, I6, wiki, okf, migration, performance]
 related: [I2, I5, I6]
-status: accepted-design
+status: shipped — tasks 0489–0491 (canonical schema, Markdown-link writers, `kk wiki migrate-okf` + benchmark artifact)
 version: 1.0.0
 created_at: 2026-12-02
-updated_at: 2026-12-02
+updated_at: 2026-12-03
 derived_from: [00_ADR, 01_PRD, 03_ARCHITECTURE]
 ---
 
