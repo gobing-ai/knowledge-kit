@@ -153,12 +153,9 @@ HF_HOME=/Volumes/RTK9210-FLASH/hf-cache hf download Comfy-Org/MiniMax-H3 \
   --revision 4b53a35191437de05370da548e59aeabe2a5a09a \
   --local-dir "$MODELS_DIR"
 
-KK_DRIVE_CACHE_FOLDER_ID="<your-drive-folder-id>" \
-  python3 plugins/generations/video-gen/python/comfyui_model_cache.py \
-  populate \
-  --manifest plugins/generations/video-gen/python/comfyui-h3-models.json \
-  --dest "$MODELS_DIR" \
-  --receipt populate.json
+# From the repo root; extra flags (e.g. --receipt) pass through.
+KK_H3_MODELS_DIR="$MODELS_DIR" KK_DRIVE_CACHE_FOLDER_ID="<your-drive-folder-id>" \
+  bun run h3:cache:populate --receipt populate.json
 ```
 
 ---

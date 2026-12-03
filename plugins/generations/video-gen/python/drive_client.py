@@ -136,7 +136,7 @@ class HttpDriveTransport:
         except error.URLError as failure:
             raise DriveTransportError(f"Drive unreachable: {failure.reason}") from failure
 
-    def upload_chunk(self, session: str, chunk: bytes, offset: int) -> int:
+    def upload_chunk(self, session: str, chunk: bytes, offset: int, total: int) -> int:
         end = offset + len(chunk) - 1
         req = request.Request(
             session,
@@ -144,7 +144,8 @@ class HttpDriveTransport:
             method="PUT",
             headers={
                 **self._headers(),
-                "Content-Range": f"bytes {offset}-{end}/*",
+                # Drive finalizes the object only once a chunk's range reaches the declared total.
+                "Content-Range": f"bytes {offset}-{end}/{total}",
                 "Content-Length": str(len(chunk)),
             },
         )
