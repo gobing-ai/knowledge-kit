@@ -41,15 +41,10 @@ states:
       - kind: shell
         options:
           # ADR-115: the XOR / voice_profile / overwrite / brief logic lives in the
-          # solo-podcast stage runner; this action only resolves the package root and
+          # solo-podcast stage runner; `kk stage run` resolves the stage script and this action only
           # delegates (one logical call).
           command: >-
-            kbin="$(command -v kk 2>/dev/null)";
-            pkg="$(dirname "$(dirname "$(realpath "$kbin" 2>/dev/null)")")";
-            st="$pkg/plugins/kk/scripts/kk-workflow-stages.ts";
-            [ -f "$st" ] || st="plugins/kk/scripts/kk-workflow-stages.ts";
-            [ -f "$st" ] || echo "kk-workflow-stages.ts not found at $st — install or refresh the kk package (bun link in a checkout)" >&2;
-            bun "$st" prepare-solo "${vars.work_dir}" "${vars.topic}" "${vars.input_file}" "${vars.voice_profile}" "${vars.force}"
+            kk stage run prepare-solo "${vars.work_dir}" "${vars.topic}" "${vars.input_file}" "${vars.voice_profile}" "${vars.force}"
 
   - id: understand
     description: "Analyze brief and generate podcast briefing (agent.run)"
@@ -181,15 +176,10 @@ states:
     onEnter:
       - kind: shell
         options:
-          # ADR-115: package-root resolution + delegation to validate-voicescript.ts
+          # ADR-115: `kk stage run` delegation to validate-voicescript.ts
           # (override chain preserved inside the stage runner).
           command: >-
-            kbin="$(command -v kk 2>/dev/null)";
-            pkg="$(dirname "$(dirname "$(realpath "$kbin" 2>/dev/null)")")";
-            st="$pkg/plugins/kk/scripts/kk-workflow-stages.ts";
-            [ -f "$st" ] || st="plugins/kk/scripts/kk-workflow-stages.ts";
-            [ -f "$st" ] || echo "kk-workflow-stages.ts not found at $st — install or refresh the kk package (bun link in a checkout)" >&2;
-            bun "$st" validate "${vars.validate_script}" --in "${vars.work_dir}/3-script-voicescript.yaml"
+            kk stage run validate "${vars.validate_script}" --in "${vars.work_dir}/3-script-voicescript.yaml"
 
   - id: script-review
     description: "Operator reviews and approves VoiceScript before live TTS generation"
@@ -223,15 +213,10 @@ states:
     onEnter:
       - kind: shell
         options:
-          # ADR-115: package-root resolution + delegation to wrap-voicescript-doc.ts
+          # ADR-115: `kk stage run` delegation to wrap-voicescript-doc.ts
           # (override chain preserved inside the stage runner).
           command: >-
-            kbin="$(command -v kk 2>/dev/null)";
-            pkg="$(dirname "$(dirname "$(realpath "$kbin" 2>/dev/null)")")";
-            st="$pkg/plugins/kk/scripts/kk-workflow-stages.ts";
-            [ -f "$st" ] || st="plugins/kk/scripts/kk-workflow-stages.ts";
-            [ -f "$st" ] || echo "kk-workflow-stages.ts not found at $st — install or refresh the kk package (bun link in a checkout)" >&2;
-            bun "$st" wrap "${vars.wrap_script}" --in "${vars.work_dir}/3-script-voicescript.yaml" --out "${vars.work_dir}/4-audio/docs.json" --profile "${vars.voice_profile}"
+            kk stage run wrap "${vars.wrap_script}" --in "${vars.work_dir}/3-script-voicescript.yaml" --out "${vars.work_dir}/4-audio/docs.json" --profile "${vars.voice_profile}"
 
   - id: generate
     description: "Invoke voice-gen generator plugin to generate audio"
@@ -253,12 +238,7 @@ states:
           # the solo-podcast stage runner; the transition guards below still branch on
           # .duration-ok.
           command: >-
-            kbin="$(command -v kk 2>/dev/null)";
-            pkg="$(dirname "$(dirname "$(realpath "$kbin" 2>/dev/null)")")";
-            st="$pkg/plugins/kk/scripts/kk-workflow-stages.ts";
-            [ -f "$st" ] || st="plugins/kk/scripts/kk-workflow-stages.ts";
-            [ -f "$st" ] || echo "kk-workflow-stages.ts not found at $st — install or refresh the kk package (bun link in a checkout)" >&2;
-            bun "$st" duration "${vars.work_dir}" "${vars.target_duration_min}"
+            kk stage run duration "${vars.work_dir}" "${vars.target_duration_min}"
 
   - id: done
     description: "Terminal — Solo podcast VoiceScript and audio generated successfully"

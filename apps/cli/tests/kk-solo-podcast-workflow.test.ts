@@ -91,7 +91,7 @@ describe('kk-solo-podcast workflow (0071)', () => {
         expect(stages).toContain('XOR violation: neither topic nor input_file set');
         expect(stages).toContain(`initialization target already exists at \${workDirArg}/brief.md`);
         expect(stages).toContain('missing voice_profile (set vars.voice_profile or VOICEBOX_DEFAULT_PROFILE)');
-        expect(yaml).toContain('bun "$st" prepare-solo');
+        expect(yaml).toContain('kk stage run prepare-solo');
     });
 
     it('R6/R7 — generate line carries no duration flag; duration-check gates via .duration-ok', () => {
@@ -119,7 +119,7 @@ describe('kk-solo-podcast workflow (0071)', () => {
         expect(wrap).not.toMatch(/from\s+['"]@gobing-ai\//);
         expect(stages).toContain('wrap-voicescript-doc.ts');
         expect(stages).toContain('usage: kk-workflow-stages.ts wrap');
-        expect(yaml).toContain('bun "$st" wrap');
+        expect(yaml).toContain('kk stage run wrap');
         expect(yaml).toContain(['test -f "', '{vars.work_dir}/4-audio/.duration-ok"'].join('$'));
         expect(yaml).toContain('to: script-write');
         expect(yaml).toContain('.duration-feedback');
@@ -129,25 +129,14 @@ describe('kk-solo-podcast workflow (0071)', () => {
         expect(yaml).not.toContain('docs/design');
         expect(yaml).not.toContain('plugins/kk/lib');
         expect(yaml).not.toContain('plugins/kk/skills');
-        // plugins/kk/workflows and plugins/kk/scripts are allowed ONLY under the $pkg
-        // package-root prefix or the explicit checkout fallback tier 0133 added to the prelude
-        // (`[ -f "$st" ] || st="plugins/kk/scripts/kk-workflow-stages.ts"`). Any other bare,
-        // cwd-relative reference would break outside a checkout.
-        const bareRefs = [...[...yaml.matchAll(/plugins\/kk\/(workflows|scripts)/g)]].filter((m) => {
-            const before = yaml.slice(0, m.index);
-            if (before.endsWith('$pkg/')) return false;
-            const lineStart = before.lastIndexOf('\n') + 1;
-            const line = yaml.slice(lineStart, yaml.indexOf('\n', m.index));
-            return !line.includes('|| st="plugins/kk/scripts/kk-workflow-stages.ts"');
-        });
+        // No cwd-relative plugins/kk/{workflows,scripts} reference: it would break outside a checkout.
+        const bareRefs = [...yaml.matchAll(/plugins\/kk\/(workflows|scripts)/g)];
         expect(bareRefs).toEqual([]);
-        expect(yaml).toContain('command -v kk');
-        // 0131 (ADR-115): the override chain + sidecar names now live in the stage runner;
-        // the YAML resolves only the runner, from the kk package root.
+        // 0131 (ADR-115): the override chain + sidecar names live in the stage runner, which
+        // `kk stage run` resolves from the kk package root.
         expect(stages).toContain('KK_WORKFLOWS_DIR');
         expect(stages).toContain('.config/kk/workflows');
         expect(stages).toContain('validate-voicescript.ts');
-        expect(yaml).toContain('$pkg/plugins/kk/scripts/kk-workflow-stages.ts');
     });
 
     it('R3 (0131) — the script-write prompt is bounded and points at the skill template', () => {
@@ -169,26 +158,17 @@ describe('kk-solo-podcast workflow (0071)', () => {
         expect(input).toContain(`--dir \${vars.work_dir}`);
     });
 
-    it('R2 (0131) — the four delegated shell actions share one resolution prelude', () => {
-        // A drifted copy would still pass validate; the cap counts each action separately, so
-        // divergence stays invisible unless the four blocks are asserted identical.
-        for (const line of [
-            'kbin="$(command -v kk 2>/dev/null)";',
-            'pkg="$(dirname "$(dirname "$(realpath "$kbin" 2>/dev/null)")")";',
-            'st="$pkg/plugins/kk/scripts/kk-workflow-stages.ts";',
-            '[ -f "$st" ] || st="plugins/kk/scripts/kk-workflow-stages.ts";',
-            '[ -f "$st" ] || echo "kk-workflow-stages.ts not found at $st — install or refresh the kk package (bun link in a checkout)" >&2;',
-        ]) {
-            expect(yaml.split(line).length - 1).toBe(4);
-        }
+    it('R2 (0131) — the four delegated shell actions resolve the runner via `kk stage run`', () => {
+        expect(yaml.split('kk stage run ').length - 1).toBe(4);
+        expect(yaml).not.toContain('command -v kk');
     });
 
     it('R2/R3 (0132) — every delegated action calls the runner with its declared argv', () => {
         for (const call of [
-            `bun "$st" prepare-solo "\${vars.work_dir}" "\${vars.topic}" "\${vars.input_file}" "\${vars.voice_profile}" "\${vars.force}"`,
-            `bun "$st" validate "\${vars.validate_script}" --in "\${vars.work_dir}/3-script-voicescript.yaml"`,
-            `bun "$st" wrap "\${vars.wrap_script}" --in "\${vars.work_dir}/3-script-voicescript.yaml" --out "\${vars.work_dir}/4-audio/docs.json" --profile "\${vars.voice_profile}"`,
-            `bun "$st" duration "\${vars.work_dir}" "\${vars.target_duration_min}"`,
+            `kk stage run prepare-solo "\${vars.work_dir}" "\${vars.topic}" "\${vars.input_file}" "\${vars.voice_profile}" "\${vars.force}"`,
+            `kk stage run validate "\${vars.validate_script}" --in "\${vars.work_dir}/3-script-voicescript.yaml"`,
+            `kk stage run wrap "\${vars.wrap_script}" --in "\${vars.work_dir}/3-script-voicescript.yaml" --out "\${vars.work_dir}/4-audio/docs.json" --profile "\${vars.voice_profile}"`,
+            `kk stage run duration "\${vars.work_dir}" "\${vars.target_duration_min}"`,
         ]) {
             expect(yaml).toContain(call);
         }
