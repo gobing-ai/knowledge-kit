@@ -4,7 +4,7 @@ name: Bootstrap the fresh Colab VM for H3 and run the deferred live cold/warm re
 status: wip
 template: feature-impl
 created_at: 2026-11-29T00:29:08.944Z
-updated_at: "2026-12-03T02:48:00.192Z"
+updated_at: "2026-12-03T18:19:53.338Z"
 feature_id: D91
 
 ac_altitude: task-local
@@ -134,11 +134,33 @@ Scenario: AC4 — Live cold and warm H3 rehearsal is recorded (req: R3)
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: FAIL (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `plugins/generations/video-gen/src/colab-runner.ts:116-117` (COLAB_DRIVE_TOKEN_PATH), `plugins/generations/video-gen/src/colab-runner.ts:173` (KK_DRIVE_TOKEN_FILE env), `plugins/generations/video-gen/src/colab-runner.ts:498-513` (H3 drivemount skip + token upload), `plugins/generations/video-gen/src/visual-provider.ts:154-161` (refuse before runJob); `bun test tests/colab-runner.test.ts tests/h3-provider.test.ts` 31 pass 0 fail |
+| R2 | MET | `plugins/generations/video-gen/python/colab_comfyui_h3.py:122-134` (ensure_comfyui), `plugins/generations/video-gen/python/colab_comfyui_h3.py:298-326` (chmod 600, bootstrap before restore, unlink in finally); pytest `python/tests/test_colab_comfyui_h3.py` 13 passed |
+| R3 | UNMET | No live cold/warm H3 run evidence: no `comfyui-minimax-h3` provenance, verification.json or ledger line under `~/.config/kk/works` or `.works`. Operator-gated (Colab login, CCU spend, ~1 h Drive token); not run unattended |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `plugins/generations/video-gen/tests/colab-runner.test.ts:538-583` (upload argv, both --env flags, no drivemount for H3, Wan still mounts, sentinel absent from argv/result/ledger) |
+| AC2 | MET | test | `plugins/generations/video-gen/tests/h3-provider.test.ts:135-177` (missing token / empty folder ID reject naming the input; runJob stub throws if reached) |
+| AC3 | MET | test | `plugins/generations/video-gen/python/tests/test_colab_comfyui_h3.py:196-243` (clone→checkout→pip order, present checkout skips, each failing step exits 1 naming the step), `plugins/generations/video-gen/python/tests/test_colab_comfyui_h3.py:245-289` (chmod 600 + unlink) |
+| AC4 | UNMET | command | No operator run dirs with renderProvenance/verification.json/ffprobe for a cold and a warm H3 run exist; `grep -rl minimax-h3 ~/.config/kk/works` returned nothing |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: FAIL)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict FAIL) |
 
 ### References
 
