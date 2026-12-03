@@ -23,7 +23,7 @@ G9 adds native KK audit stages, typed Spur decision catalogs and one `smart-seo`
 
 `kk wiki` turns raw snapshots into a persistent, interlinked Markdown vault and a Quartz-compatible
 projection of it. `@gobing-ai/kk-wiki` holds every deterministic mechanic (page model + frontmatter
-schema, wikilink graph, link/lint, merge with redirect, index/MAP compile, gc, `user_edited` guard,
+schema, Markdown-link graph, link/lint, merge with redirect, index/MAP compile, gc, `user_edited` guard,
 raw snapshot writer, publish projection); `apps/cli/src/commands/wiki.ts` registers one module per
 verb; `plugins/kk/skills/wiki-authoring` supplies the model-authored text for `summarize`,
 `synthesize` and `query`. Paths: `raw/<type>/<id>.md` (write-once layer 1) → `content/**` (layer 2,
@@ -77,6 +77,10 @@ remain inert; no provider, generic sandbox service or mutating MCP tool is intro
 protocol, revocation/freshness and API/CLI surfaces. Board preview/confirm actions launch only the server-pinned built CLI
 bundle with server-owned vault roots; the reader renders computation pages without a graph neighborhood because they sit
 outside the validated page index. I2 remains upstream.
+
+## Wiki OKF-compatible native default (I6 — ADR-067)
+
+I6 unifies `kk wiki` around one canonical OKF-compatible native representation (open `type`, structured `sources`, optional `updated_at`, relative Markdown links, plus KK operational fields `user_edited`/`merged_from`/`redirect_to` and arbitrary YAML extensions). Runtime hot paths (`buildVaultIndex`, `lint`, `gc`, `query`, `context`, `merge`, and the native Board reader) operate on this single canonical model without dual-format branching, bringing I5 `Attested Computation` pages into the validated vault index and retiring the Board's `scanComputationPages()` side-car. Existing legacy vaults migrate explicitly via dry-run-first `kk wiki migrate-okf` through the I2 lock and recovery seam (0489–0491 shipped: canonical schema, Markdown-link-only writers, the migration verb and its 200-page hot-path benchmark artifact); unmigrated legacy pages surface an actionable diagnostic naming `kk wiki migrate-okf`. The [design](design/kk-wiki-okf-default.md) owns the canonical frontmatter contract, migration rules, hot-path invariants, and benchmark criteria. I2 and I5 remain upstream.
 
 ## System shape
 
@@ -238,8 +242,9 @@ it every 6 h (04/10/16/22 local); DAG workflows read it. `extract` compiles a to
 `Doc[]` with the stored labels inlined under `metadata.labels`, so a new topic is a profile file
 rather than a pipeline. `select` / `mark-published` / `release` maintain that topic-scoped
 `selections` ledger — written the moment a run commits to its set, so the "never re-aired" invariant
-no longer depends on publishing — and `kk daily prepare` names any earlier run still holding
-`selected` rows. The live store is on v2, and only the global `kk` writes it; launchd resolves `kk` via
+no longer depends on publishing — and `kk store release --run <id>` frees a run's rows again (the
+`kk daily prepare` release hint that named the holders retired with that verb, 2026-12-02). The live
+store is on v2, and only the global `kk` writes it; launchd resolves `kk` via
 the plist PATH (`~/.bun/bin` first), and an interactive shell resolves the same file. **Upgrade order:**
 a schema-bumping change reaches the live tree only together with a global `kk` that carries it, and the
 schema-skew guard in `applyKkMigrations` (task 0242 R1) enforces this. Recovery paths:
@@ -414,7 +419,7 @@ Canonical paths are `kk executor run` / `kk executor fan-in` / `kk executor fan-
 [args…]` is a **third** first-layer noun that runs a `kk-workflow-stages.ts` stage for workflow
 shell steps (`docs/04_DESIGN.md` §1.8). It is a deterministic step runner, not a plugin operation.
 ADR-053 adds the content nouns `article` and `news` (the shared verbs, one registration function);
-`kk itc` / `kk daily` stay their routes until the G61 cut-over retires them.
+`kk itc` stays its hidden route; `kk daily` retired with the voice2 DAG (2026-12-02).
 
 ### Output and diagnostics foundation (ADR-014/ADR-015)
 
@@ -496,7 +501,7 @@ Full spec: `docs/design/storm-evidence-cache.md`.
 | -------- | -------------- | ---------------- | --------------- |
 | `apps/cli` | `@gobing-ai/knowledge-kit` | Commander surface (`executor`, `plugin`; hidden aliases `invoke`/`fanin`/`fanout`/`plugins *`), arg coercion, wiring | `@gobing-ai/kk-core`, `@gobing-ai/ts-utils`, `@gobing-ai/ts-infra`, `commander` |
 | `packages/kk-core` | `@gobing-ai/kk-core` | Doc/Content/Result + fan-out aggregate schemas (`TargetOutcomeSchema` / `AggregateResultSchema`, 0157 R11), `PluginKind` / `kindContract`, filesystem plugin discovery | `zod` + `node:fs` / `node:path` (discovery only) |
-| `packages/kk-wiki` | `@gobing-ai/kk-wiki` | Implemented I1 (ADR-048): vault page model, wikilink graph, link/lint, merge with redirect, index/MAP compile, gc, `user_edited` guard, raw snapshot writer, Quartz publish projection | `@gobing-ai/kk-core`, `zod`, `node:fs` / `node:path` |
+| `packages/kk-wiki` | `@gobing-ai/kk-wiki` | Implemented I1 (ADR-048): vault page model, Markdown-link graph, link/lint, merge with redirect, index/MAP compile, gc, `user_edited` guard, raw snapshot writer, Quartz publish projection | `@gobing-ai/kk-core`, `zod`, `node:fs` / `node:path` |
 | `packages/publish-harness` | `@gobing-ai/publish-harness` | Publish transport abstraction; `FakeFileCliTransport` / `FakeBrowserTransport`; browser session helpers (`resolveBrowserProfileDir`, `trySelectors`; browser launch moved upstream to `@gobing-ai/ts-browser-automation`, task 0177); shared `./browser` command library — channel profile-dir precedence, `login\|check` profile CLI, poll/editor-input/observed-outcome helpers (E91, ADR-027) | `@gobing-ai/kk-core`, `@gobing-ai/ts-browser-automation`, `@gobing-ai/ts-utils` |
 | `plugins/ingestions/aihot-ingest` | `@gobing-ai/aihot-ingest` | Aihot selected snapshot/changes → attributed `Doc[]`; atomic cursor state (F6) | `@gobing-ai/kk-core`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `zod` |
 | `plugins/ingestions/karakeep-local` | `@gobing-ai/karakeep-local` | Ingestion plugin: rclone-synced folder → `Doc[]` | `@gobing-ai/kk-core`, `@gobing-ai/ts-utils`, `@gobing-ai/ts-infra` |

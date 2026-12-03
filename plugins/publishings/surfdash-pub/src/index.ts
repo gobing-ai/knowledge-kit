@@ -1077,7 +1077,7 @@ async function patchPost(options: SurfdashPubOptions): Promise<Result> {
     const commit = await commitPostPaths(
         surfdashRoot,
         [...commitPaths],
-        `feat: cover + podcast cross-link for ${outcome.slug} (kk daily patch)`,
+        `feat: cover + podcast cross-link for ${outcome.slug} (kk news publish)`,
         process.env.SURFDASH_AUTO_PUSH !== '0',
     );
     if (!commit.ok) return fail(`patch: ${commit.error}`);

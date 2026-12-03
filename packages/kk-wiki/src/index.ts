@@ -90,10 +90,18 @@ export {
     writeFileNormalization,
 } from './file-capture';
 export type { FindingCode, FindingRecord } from './findings';
-export { applyGc, type GcPlan, listRawSnapshotPaths, planGc, snapshotTokens } from './gc';
+export {
+    applyGc,
+    type GcPlan,
+    listRawSnapshotPaths,
+    planGc,
+    snapshotTokenMap,
+    snapshotTokens,
+} from './gc';
 export {
     buildVaultIndex,
     extractLinks,
+    findLegacyWikilinks,
     type LinkRef,
     type ReservedDocument,
     resolveLink,
@@ -117,7 +125,14 @@ export {
     renderLogProjection,
     type WikiEvent,
 } from './journal';
-export { findMentions, fixLinks, type LinkFixResult, linkTitlesInText, type Mention } from './link';
+export {
+    findMentions,
+    fixLinks,
+    formatRelativeMdLink,
+    type LinkFixResult,
+    linkTitlesInText,
+    type Mention,
+} from './link';
 export { lintExitCode, lintPages } from './lint';
 export {
     createMarkitdownRunner,
@@ -128,6 +143,13 @@ export {
     type NormalizerKind,
 } from './markitdown';
 export { type MergeResult, mergePages } from './merge';
+export {
+    MigrateOkfConflictError,
+    type MigrateOkfOptions,
+    type MigrateOkfReport,
+    type MigratePagePlan,
+    migrateVaultToOkf,
+} from './migrate-okf';
 export {
     buildGraphNeighborhood,
     GRAPH_NEIGHBORHOOD_MAX_EDGES,
@@ -148,7 +170,9 @@ export {
     classifyDocumentKind,
     type DocumentKind,
     extractExtensions,
+    extractSourceTokens,
     FrontmatterError,
+    isSnapshotClaim,
     type PageFrontmatter,
     PageFrontmatterSchema,
     type PageType,
@@ -159,6 +183,8 @@ export {
     renderPage,
     resolveSlug,
     type VaultPage,
+    type WikiSourceRef,
+    WikiSourceRefSchema,
 } from './page';
 export {
     applyWikiProposal,

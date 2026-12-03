@@ -9,8 +9,54 @@ import { z } from 'zod';
  */
 
 export const PageTypeSchema = z.enum(['concept', 'entity', 'source', 'index']);
-/** The four legacy page classes a vault folder may hold. */
+/** The four legacy page classes a vault folder may hold; a page's `type` is left open (ADR-067). */
 export type PageType = z.infer<typeof PageTypeSchema>;
+
+/** One structured provenance reference (ADR-067). `uri` is canonical; OKF's `resource` maps here at the import boundary. */
+export const WikiSourceRefSchema = z
+    .object({
+        id: z.string().min(1),
+        uri: z.string().min(1),
+        snapshotId: z.string().min(1).optional(),
+        locator: z.string().min(1).optional(),
+    })
+    .passthrough();
+/** Validated source reference; unknown per-ref keys survive. */
+export type WikiSourceRef = z.infer<typeof WikiSourceRefSchema>;
+
+const URL_SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+
+/** The lookup tokens a reference may be recorded or resolved by: `snapshotId`, `uri`, `id` — trimmed, deduped. */
+export function extractSourceTokens(ref: WikiSourceRef): string[] {
+    const tokens: string[] = [];
+    for (const token of [ref.snapshotId, ref.uri, ref.id]) {
+        const trimmed = token?.trim() ?? '';
+        if (trimmed !== '' && !tokens.includes(trimmed)) tokens.push(trimmed);
+    }
+    return tokens;
+}
+
+/**
+ * True when the reference claims a raw snapshot in this vault. A ref with an external-scheme `uri`
+ * and no `snapshotId` (imported OKF, computation inputs) is a citation, not a snapshot claim, so it
+ * can never read as dead/unresolved.
+ */
+export function isSnapshotClaim(ref: WikiSourceRef): boolean {
+    return ref.snapshotId !== undefined || !URL_SCHEME.test(ref.uri.trim());
+}
+
+/** Union source references by `snapshotId ?? uri`, first occurrence wins and order is kept. */
+export function unionSourceRefs(existing: WikiSourceRef[], added: WikiSourceRef[] = []): WikiSourceRef[] {
+    const out: WikiSourceRef[] = [];
+    const seen = new Set<string>();
+    for (const ref of [...existing, ...added]) {
+        const key = ref.snapshotId ?? ref.uri;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(ref);
+    }
+    return out;
+}
 
 /** High-level vault document kind, separating reserved navigation/log files from normal pages. */
 export type DocumentKind = 'page' | 'index' | 'map' | 'log' | 'reference';
@@ -21,6 +67,7 @@ const CANONICAL_FRONTMATTER_KEYS = new Set([
     'type',
     'tags',
     'sources',
+    'merged_from',
     'updated_at',
     'user_edited',
     'redirect_to',
@@ -38,12 +85,13 @@ export function classifyDocumentKind(vaultRelativePath: string): DocumentKind {
 /** Schema every vault page frontmatter block must satisfy. */
 export const PageFrontmatterSchema = z.object({
     title: z.string().min(1),
-    type: PageTypeSchema,
+    /** Open page class: OKF external types and `Attested Computation` index natively (ADR-067). */
+    type: z.string().min(1),
     tags: z.array(z.string()).default([]),
-    sources: z.array(z.string()).default([]),
+    sources: z.array(WikiSourceRefSchema).default([]),
     /** Slugs of pages merged into this one. */
     merged_from: z.array(z.string()).default([]),
-    updated_at: z.string().min(1),
+    updated_at: z.string().min(1).optional(),
     user_edited: z.boolean().optional(),
     redirect_to: z.string().min(1).optional(),
 });
@@ -165,16 +213,29 @@ export function parsePage(text: string, path: string): VaultPage {
         : { path, frontmatter: result.data, body: parsed.body };
 }
 
+/** Scalars YAML resolves to a non-string tag (`2024`, `true`, `null`) when left unquoted. */
+const NON_STRING_SCALAR = /^(?:[-+]?\d+(?:\.\d+)?|true|false|null|yes|no|on|off|~)$/i;
+/** Leading characters YAML reads as an indicator, not as content. */
+const YAML_INDICATOR_START = /^[-?:,[\]{}#&*!|>'"%@`]/;
+
 function renderValue(value: string | boolean): string {
     if (typeof value === 'boolean') return value ? 'true' : 'false';
-    if (value === '' || /[:#\n]/.test(value) || value.trim() !== value) return `"${value.replace(/"/g, '\\"')}"`;
-    return value;
+    // `type` is an open string (ADR-067), so `Rule: Governance`, `- dash` and `2024` must all
+    // round-trip; the old `[:#\n]` test let the numeric and leading-indicator cases through.
+    const unsafe =
+        value === '' ||
+        value.trim() !== value ||
+        NON_STRING_SCALAR.test(value) ||
+        YAML_INDICATOR_START.test(value) ||
+        /:\s|\s#|:$/.test(value);
+    // Backslash first: inside double quotes YAML reads `\n`, `\\` as escapes, so a raw `\` must be doubled.
+    return unsafe ? `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"` : value;
 }
 
 /** Render a page back to disk form: canonical key order, then preserved extension fields. */
 export function renderPage(page: VaultPage): string {
     const fm = page.frontmatter;
-    const lines = [FENCE, `title: ${renderValue(fm.title)}`, `type: ${fm.type}`];
+    const lines = [FENCE, `title: ${renderValue(fm.title)}`, `type: ${renderValue(fm.type)}`];
     if (fm.tags.length === 0) {
         lines.push('tags: []');
     } else {
@@ -183,12 +244,17 @@ export function renderPage(page: VaultPage): string {
     if (fm.sources.length === 0) {
         lines.push('sources: []');
     } else {
-        lines.push('sources:', ...fm.sources.map((source) => `  - ${renderValue(source)}`));
+        // Bun 1.3.x emits `sources: ` with a trailing space; strip it so output is runtime-independent.
+        lines.push(
+            Bun.YAML.stringify({ sources: fm.sources }, null, 2)
+                .replace(/[ \t]+$/gm, '')
+                .trimEnd(),
+        );
     }
     if (fm.merged_from.length > 0) {
         lines.push('merged_from:', ...fm.merged_from.map((slug) => `  - ${renderValue(slug)}`));
     }
-    lines.push(`updated_at: ${renderValue(fm.updated_at)}`);
+    if (fm.updated_at !== undefined) lines.push(`updated_at: ${renderValue(fm.updated_at)}`);
     if (fm.user_edited === true) lines.push('user_edited: true');
     if (fm.redirect_to !== undefined) lines.push(`redirect_to: ${renderValue(fm.redirect_to)}`);
     if (page.extensions !== undefined && Object.keys(page.extensions).length > 0) {

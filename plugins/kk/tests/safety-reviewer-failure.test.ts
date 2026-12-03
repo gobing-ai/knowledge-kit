@@ -23,7 +23,7 @@ const REPO = join(import.meta.dir, '../../..');
 const SAFETY_MACHINE = resolve(
     process.env.KK_SAFETY_WORKFLOW ?? join(REPO, 'plugins/kk/workflows/kk-daily-safety.yaml'),
 );
-const VOICE2 = 'plugins/kk/workflows/kk-daily-ai-voice2.yaml';
+const NEWS = 'plugins/kk/workflows/kk-news-generate.yaml';
 const STAGE_RUNNER = join(import.meta.dir, '../scripts/kk-workflow-stages.ts');
 const STAMP = '20260916';
 /** The smallest VoiceScript the shipped validator accepts — the safety stages re-validate drafts. */
@@ -277,11 +277,11 @@ describe('kk-daily-safety reviewer steps — a failed reviewer reaches the gate,
     });
 
     it('AC6: the parent daily DAG keeps the safety node fail-fast (no onError) and shells the nested machine', () => {
-        const parsed = Bun.YAML.parse(readFileSync(join(REPO, VOICE2), 'utf-8')) as {
+        const parsed = Bun.YAML.parse(readFileSync(join(REPO, NEWS), 'utf-8')) as {
             nodes?: { id?: string; action?: EnterAction }[];
         };
         const safety = (parsed.nodes ?? []).find((node) => node.id === 'safety')?.action;
-        if (safety === undefined) throw new Error('kk-daily-ai-voice2 declares no safety node');
+        if (safety === undefined) throw new Error('kk-news-generate declares no safety node');
         // onError here would fail open at the DAG level: a non-zero nested exit must fail the run.
         expect(safety.onError).toBeUndefined();
         const command = String(safety.options?.command);

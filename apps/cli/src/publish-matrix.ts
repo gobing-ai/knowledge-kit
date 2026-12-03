@@ -1099,8 +1099,7 @@ export async function checkPublishMatrix(args: string[], deps: PublishMatrixDeps
  *
  * Always exits 0 once it can read the plan — routing is the workflow's job (task 0326 R1). For the
  * `after-generate` window it also bridges the tier-0 owned receipts into the legacy
- * `31-publish/<runDate>_14|_16_…_result.json` names, so `daily-patch-surfdash`,
- * `daily-publish-partial`, `run-report` and the board keep working on a voice3 work dir.
+ * `31-publish/<runDate>_14|_16_…_result.json` names, which `run-report` and the board still read.
  */
 export async function runPublishMatrixClassify(args: string[], deps: PublishMatrixDeps = {}): Promise<number> {
     const fs = deps.fs ?? createNodeFileSystem();
@@ -1213,8 +1212,9 @@ export async function runPublishMatrixClassify(args: string[], deps: PublishMatr
     );
 
     if (outcome.window === 'after-generate') {
-        // ponytail: legacy 31-publish names kept so voice2-era stages run on voice3 dirs; drop when
-        // voice2 retires (the receipt-native rewrite is the console task's).
+        // ponytail: legacy 31-publish names kept so the Board readers, `daily-show-notes` and
+        // `news-report-gen` keep working on a voice3 work dir after voice2's retirement (2026-12-02);
+        // the receipt-native rewrite is the console task's.
         const legacyDir = join(workDir, '31-publish');
         for (const source of LEGACY_RESULT_FILES) {
             const row = plan.rows.find((candidate) => candidate.plugin === source.plugin && candidate.tier === 0);

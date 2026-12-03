@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "pageCount": 200,
+  "linkCount": 996,
+  "findings": 0,
+  "buildVaultIndexMs": 5.665708000000009,
+  "lintPagesMs": 0.3647500000000008,
+  "resolveLinksMs": 0.3521250000000009,
+  "runs": 5,
+  "environment": {
+    "bun": "1.4.3",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "generatedAt": "2026-12-03T08:21:46.941Z"
+}

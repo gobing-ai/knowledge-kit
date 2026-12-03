@@ -130,19 +130,4 @@ export class SelectionsDao extends EntityDao<typeof selections, typeof selection
         });
         return rows.map((row) => ({ ...row, status: row.status as SelectionStatus }));
     }
-
-    /**
-     * The run ids that still hold `selected` rows for `workflow` — the runs that did not reach
-     * `mark-published` (task 0228 R7). `kk daily prepare` names each one so the operator can free
-     * its items with `kk store release --run <id>`; the read is side-effect free.
-     */
-    async selectedRuns(workflow: string): Promise<string[]> {
-        const rows = await this.adapter.queryAll<{ run_id: string }>(
-            `SELECT DISTINCT run_id FROM selections
-             WHERE workflow = ? AND status = 'selected'
-             ORDER BY run_id`,
-            workflow,
-        );
-        return rows.map((row) => row.run_id);
-    }
 }

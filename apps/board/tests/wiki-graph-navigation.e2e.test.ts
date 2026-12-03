@@ -72,13 +72,17 @@ function stageVault(root: string): string {
     const contentDir = join(root, 'content');
     const files: Record<string, string> = {
         // A cycle root → hub → root, plus CJK leaves and two dangling references.
-        'concepts/根.md': page('根', '[[hub]] [[甲]] [[乙]] [[nowhere]] [[nowhere]]'),
-        'concepts/hub.md': page('Hub', '[[concepts/根]] [[甲]]'),
-        'concepts/甲.md': page('甲', '[[concepts/乙]]'),
-        'concepts/乙.md': page('乙', '[[concepts/甲]]'),
+        // Bodies use the canonical relative Markdown link: the hot path indexes that grammar only (ADR-067).
+        'concepts/根.md': page(
+            '根',
+            '[Hub](./hub.md) [甲](./甲.md) [乙](./乙.md) [nowhere](./nowhere.md) [nowhere](./nowhere.md)',
+        ),
+        'concepts/hub.md': page('Hub', '[根](./根.md) [甲](./甲.md)'),
+        'concepts/甲.md': page('甲', '[乙](./乙.md)'),
+        'concepts/乙.md': page('乙', '[甲](./甲.md)'),
         // The hostile title is rendered as React text, never as HTML.
-        'concepts/hostile.md': page('<script>alert(1)</script>', '[[hub]]'),
-        'concepts/unresolved.md': page('Unresolved only', '[[missing-target]]'),
+        'concepts/hostile.md': page('<script>alert(1)</script>', '[Hub](./hub.md)'),
+        'concepts/unresolved.md': page('Unresolved only', '[missing-target](./missing-target.md)'),
     };
     // A hub with 60 leaves exceeds the 50-node cap, so the truncation banner must appear.
     for (let i = 0; i < 60; i += 1) {
@@ -86,7 +90,7 @@ function stageVault(root: string): string {
     }
     files['concepts/wide.md'] = page(
         'Wide',
-        Array.from({ length: 60 }, (_, i) => `[[leaves/leaf${String(i).padStart(2, '0')}]]`).join(' '),
+        Array.from({ length: 60 }, (_, i) => `[Leaf ${i}](../leaves/leaf${String(i).padStart(2, '0')}.md)`).join(' '),
     );
     for (const [name, body] of Object.entries(files)) {
         const full = join(contentDir, name);

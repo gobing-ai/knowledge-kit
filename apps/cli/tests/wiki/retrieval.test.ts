@@ -40,7 +40,7 @@ async function run(args: string[], cwd: string): Promise<{ code: number; out: st
 }
 
 const fixture = {
-    'content/index.md': page('Home', '[[Vector index]]'),
+    'content/index.md': page('Home', '[Vector index](./concepts/vector-index.md)'),
     'content/concepts/vector-index.md': page('Vector index', 'Retrieval structures.'),
     'content/concepts/chunking.md': page('Chunking', 'Retrieval splits documents.'),
     'content/entities/publisher.md': page('Publisher', 'Publishing pipeline.'),
@@ -55,7 +55,9 @@ describe('kk wiki publish (CLI)', () => {
         const target = join(dir, 'out', 'wiki');
         const result = await run(['wiki', 'publish', '--target', target, '--json'], dir);
         expect(result.code).toBe(0);
-        expect(readFileSync(join(target, 'content', 'index.md'), 'utf8')).toContain('[[Vector index]]');
+        expect(readFileSync(join(target, 'content', 'index.md'), 'utf8')).toContain(
+            '[Vector index](./concepts/vector-index.md)',
+        );
     });
 
     it('refuses a target inside content/ with a usage exit', async () => {

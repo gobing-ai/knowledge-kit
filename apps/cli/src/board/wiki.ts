@@ -1,4 +1,4 @@
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 import {
     buildGraphNeighborhood,
     buildVaultIndex,
@@ -167,51 +167,6 @@ async function defaultProbeCapabilities(): Promise<WikiCapabilitiesMap> {
     }
 }
 
-async function scanComputationPages(
-    contentDir: string,
-    fs: FileSystem,
-    existingPaths: ReadonlySet<string>,
-): Promise<{ path: string; slug: string; title: string; type: string; updatedAt: string }[]> {
-    const out: { path: string; slug: string; title: string; type: string; updatedAt: string }[] = [];
-    const walk = async (dir: string): Promise<void> => {
-        if (!(await fs.exists(dir))) return;
-        for (const name of await fs.readDir(dir)) {
-            if (name.startsWith('.')) continue;
-            const full = join(dir, name);
-            const st = await fs.stat(full);
-            if (st?.isDirectory()) {
-                await walk(full);
-            } else if (name.endsWith('.md')) {
-                const rel = relative(contentDir, full).replace(/\\/g, '/');
-                if (existingPaths.has(rel)) continue;
-                try {
-                    const parsed = parseFrontmatter(await fs.readFile(full));
-                    if (parsed.data.type !== COMPUTATION_TYPE) continue;
-                    const title = typeof parsed.data.title === 'string' ? parsed.data.title : rel.replace(/\.md$/, '');
-                    const updatedAt =
-                        typeof parsed.data.updated_at === 'string'
-                            ? parsed.data.updated_at
-                            : typeof parsed.data.updated === 'string'
-                              ? parsed.data.updated
-                              : '';
-                    out.push({
-                        path: rel,
-                        slug: rel.replace(/\.md$/, ''),
-                        title,
-                        type: COMPUTATION_TYPE,
-                        updatedAt,
-                    });
-                } catch {
-                    // Ignore unreadable/malformed files in list projection
-                }
-            }
-        }
-    };
-    await walk(contentDir);
-    out.sort((a, b) => a.path.localeCompare(b.path));
-    return out;
-}
-
 /** Create the read-only HTTP handler for `/api/wiki/...` Board reader routes. */
 export function createWikiBoardReader(options: {
     vaults: readonly WikiBoardVaultConfig[];
@@ -224,6 +179,70 @@ export function createWikiBoardReader(options: {
     const fs = options.fileSystem ?? createNodeFileSystem();
     const vaultMap = new Map(options.vaults.map((v) => [v.id, v]));
     let cachedCaps: { at: number; value: WikiCapabilitiesMap; failureEventId?: string } | null = null;
+
+    /**
+     * The `Attested Computation` panel payload for one page: definition summary + admission state.
+     * Read-only — it parses the definition and reads the admission record, never executes anything.
+     */
+    async function buildComputationPanel(vault: WikiBoardVaultConfig, relPath: string, rawBytes: string) {
+        const parsed = parseFrontmatter(rawBytes);
+        const definitionSha = sha256Hex(rawBytes);
+        const admission = await readAdmission(vault.root, relPath, fs);
+        let supported = true;
+        let unsupportedReason: string | undefined;
+        let parameterSchema: { name: string; type: string; required: boolean }[] = [];
+        let defStatus = typeof parsed.data.status === 'string' ? parsed.data.status : 'draft';
+        let staleAfter = typeof parsed.data.stale_after === 'string' ? parsed.data.stale_after : undefined;
+        try {
+            const def = readComputationDefinition(rawBytes, relPath);
+            parameterSchema = def.parameterSchema;
+            defStatus = def.status;
+            staleAfter = def.staleAfter;
+        } catch (err) {
+            supported = false;
+            unsupportedReason = err instanceof Error ? err.message : String(err);
+        }
+        const recordedVerified = parsed.data.verified !== undefined;
+        const updatedAt =
+            typeof parsed.data.updated_at === 'string'
+                ? parsed.data.updated_at
+                : typeof parsed.data.updated === 'string'
+                  ? parsed.data.updated
+                  : '';
+        const trust: WikiTrustProjection = {
+            verified: false,
+            advisory: recordedVerified ? 'recorded-metadata-only' : 'unverified',
+            updatedAt,
+            staleSource: false,
+        };
+        return {
+            trust,
+            computation: {
+                definitionSha,
+                runtime: typeof parsed.data.runtime === 'string' ? parsed.data.runtime : 'unknown',
+                status: defStatus,
+                ...(staleAfter !== undefined ? { staleAfter } : {}),
+                supported,
+                ...(unsupportedReason !== undefined ? { unsupportedReason } : {}),
+                parameters: parameterSchema,
+                admission: {
+                    active:
+                        admission !== null &&
+                        admission.status === 'active' &&
+                        admission.definitionSha === definitionSha,
+                    status: admission?.status ?? 'unadmitted',
+                    ...(admission
+                        ? { admissionId: admission.admissionId, approvalEpoch: admission.approvalEpoch }
+                        : {}),
+                },
+                definitionReview: {
+                    status: defStatus,
+                    recordedMetadataPresent: recordedVerified,
+                    verified: false,
+                },
+            },
+        };
+    }
 
     return {
         invalidateCapabilitiesCache() {
@@ -250,42 +269,23 @@ export function createWikiBoardReader(options: {
                 const limit = Math.min(Math.max(Number(url.searchParams.get('limit') ?? '50') || 50, 1), 200);
                 const offset = Math.max(Number(url.searchParams.get('cursor') ?? '0') || 0, 0);
 
-                const existingPaths = new Set(index.pages.map((p) => p.path));
-                const compPages = await scanComputationPages(vault.contentDir, fs, existingPaths);
-
                 const allItems =
                     q !== ''
-                        ? [
-                              ...rankPages(index, q, { limit: offset + limit + 1 }).map((hit) => ({
-                                  path: hit.path,
-                                  slug: index.byPath?.get(hit.path)?.slug ?? hit.path,
-                                  title: hit.title,
-                                  score: hit.score,
-                              })),
-                              ...compPages
-                                  .filter(
-                                      (c) =>
-                                          c.title.toLowerCase().includes(q.toLowerCase()) ||
-                                          c.path.toLowerCase().includes(q.toLowerCase()),
-                                  )
-                                  .map((c) => ({
-                                      path: c.path,
-                                      slug: c.slug,
-                                      title: c.title,
-                                      type: c.type,
-                                      updatedAt: c.updatedAt,
-                                  })),
-                          ]
-                        : [
-                              ...index.pages.map((p) => ({
+                        ? rankPages(index, q, { limit: offset + limit + 1 }).map((hit) => ({
+                              path: hit.path,
+                              slug: index.byPath?.get(hit.path)?.slug ?? hit.path,
+                              title: hit.title,
+                              score: hit.score,
+                          }))
+                        : index.pages
+                              .map((p) => ({
                                   path: p.path,
                                   slug: p.slug,
                                   title: p.frontmatter.title,
                                   type: p.frontmatter.type,
-                                  updatedAt: p.frontmatter.updated_at,
-                              })),
-                              ...compPages,
-                          ].sort((a, b) => a.path.localeCompare(b.path));
+                                  updatedAt: p.frontmatter.updated_at ?? '',
+                              }))
+                              .sort((a, b) => a.path.localeCompare(b.path));
                 const slice = allItems.slice(offset, offset + limit);
                 const nextCursor = offset + limit < allItems.length ? String(offset + limit) : null;
                 return jsonRes({ vaultId: vault.id, total: allItems.length, items: slice, nextCursor });
@@ -313,92 +313,22 @@ export function createWikiBoardReader(options: {
                 const page = index.pages.find((p) => p.path === relPath);
                 const rawBytes = await fs.readFile(safeFull);
                 if (page === undefined) {
-                    const parsed = parseFrontmatter(rawBytes);
-                    if (parsed.data.type !== COMPUTATION_TYPE) {
-                        return jsonRes(
-                            { code: 'wiki.page.invalid', message: `Page '${relPath}' failed validation` },
-                            422,
-                        );
-                    }
-                    const defSha = sha256Hex(rawBytes);
-                    const admission = await readAdmission(vault.root, relPath, fs);
-                    let supported = true;
-                    let unsupportedReason: string | undefined;
-                    let parameterSchema: { name: string; type: string; required: boolean }[] = [];
-                    let sourceUris: string[] = [];
-                    let defStatus = typeof parsed.data.status === 'string' ? parsed.data.status : 'draft';
-                    let staleAfter = typeof parsed.data.stale_after === 'string' ? parsed.data.stale_after : undefined;
-                    try {
-                        const def = readComputationDefinition(rawBytes, relPath);
-                        parameterSchema = def.parameterSchema;
-                        sourceUris = def.sources.map((s) => s.uri);
-                        defStatus = def.status;
-                        staleAfter = def.staleAfter;
-                    } catch (err) {
-                        supported = false;
-                        unsupportedReason = err instanceof Error ? err.message : String(err);
-                    }
-                    const recordedVerified = parsed.data.verified !== undefined;
-                    const updatedAt =
-                        typeof parsed.data.updated_at === 'string'
-                            ? parsed.data.updated_at
-                            : typeof parsed.data.updated === 'string'
-                              ? parsed.data.updated
-                              : '';
-                    return jsonRes({
-                        vaultId: vault.id,
-                        path: relPath,
-                        slug: relPath.replace(/\.md$/, ''),
-                        title: typeof parsed.data.title === 'string' ? parsed.data.title : relPath.replace(/\.md$/, ''),
-                        type: COMPUTATION_TYPE,
-                        tags: Array.isArray(parsed.data.tags) ? parsed.data.tags.map(String) : [],
-                        sources: sourceUris,
-                        safeHtml: renderSafeInertHtml(parsed.body),
-                        outline: extractOutline(parsed.body),
-                        outgoingLinks: [],
-                        backlinks: index.backlinks?.get(relPath) ?? [],
-                        trust: {
-                            verified: false,
-                            advisory: recordedVerified ? 'recorded-metadata-only' : 'unverified',
-                            updatedAt,
-                            staleSource: false,
-                        },
-                        revisionSha256: defSha,
-                        computation: {
-                            definitionSha: defSha,
-                            runtime: typeof parsed.data.runtime === 'string' ? parsed.data.runtime : 'unknown',
-                            status: defStatus,
-                            ...(staleAfter !== undefined ? { staleAfter } : {}),
-                            supported,
-                            ...(unsupportedReason !== undefined ? { unsupportedReason } : {}),
-                            parameters: parameterSchema,
-                            admission: {
-                                active:
-                                    admission !== null &&
-                                    admission.status === 'active' &&
-                                    admission.definitionSha === defSha,
-                                status: admission?.status ?? 'unadmitted',
-                                ...(admission
-                                    ? { admissionId: admission.admissionId, approvalEpoch: admission.approvalEpoch }
-                                    : {}),
-                            },
-                            definitionReview: {
-                                status: defStatus,
-                                recordedMetadataPresent: recordedVerified,
-                                verified: false,
-                            },
-                        },
-                    });
+                    return jsonRes({ code: 'wiki.page.invalid', message: `Page '${relPath}' failed validation` }, 422);
                 }
                 const outgoingLinks = page.links.map((link) => {
                     const target = resolveLink(index, link, page.path);
                     return { target: link.target, surface: link.surface, resolvedPath: target?.path ?? null };
                 });
+                // 0489 R4: computation pages open from the index like any page; the panel is extra payload.
+                const panel =
+                    page.frontmatter.type === COMPUTATION_TYPE
+                        ? await buildComputationPanel(vault, relPath, rawBytes)
+                        : undefined;
                 const verifiedMeta = page.extensions?.verified;
-                const trust: WikiTrustProjection = {
+                const trust: WikiTrustProjection = panel?.trust ?? {
                     verified: verifiedMeta !== undefined,
                     advisory: verifiedMeta !== undefined ? 'verified-recorded' : 'unverified',
-                    updatedAt: page.frontmatter.updated_at,
+                    updatedAt: page.frontmatter.updated_at ?? '',
                     staleSource: false,
                 };
                 return jsonRes({
@@ -408,13 +338,14 @@ export function createWikiBoardReader(options: {
                     title: page.frontmatter.title,
                     type: page.frontmatter.type,
                     tags: page.frontmatter.tags,
-                    sources: page.frontmatter.sources,
+                    sources: page.frontmatter.sources.map((ref) => ref.snapshotId ?? ref.uri),
                     safeHtml: renderSafeInertHtml(page.body),
                     outline: extractOutline(page.body),
                     outgoingLinks,
                     backlinks: index.backlinks?.get(page.path) ?? [],
                     trust,
                     revisionSha256: sha256Hex(rawBytes),
+                    ...(panel !== undefined ? { computation: panel.computation } : {}),
                 });
             }
 

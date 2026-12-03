@@ -1,4 +1,4 @@
-import { buildVaultIndex, findMentions, fixLinks } from '@gobing-ai/kk-wiki';
+import { buildVaultIndex, findMentions, fixLinks, formatRelativeMdLink } from '@gobing-ai/kk-wiki';
 import { consoleOutput, toJson } from '../output';
 import { resolveVaultConfig, WikiConfigError } from './config';
 
@@ -49,7 +49,7 @@ export function printLinkOutcome(outcome: WikiLinkOutcome, json: boolean): void 
     const payload = outcome.payload as {
         error?: string;
         fix?: boolean;
-        mentions?: { path: string; line: number; slug: string; surface: string }[];
+        mentions?: { path: string; line: number; slug: string; targetPath: string; surface: string }[];
         changed?: string[];
         refused?: string[];
     };
@@ -66,7 +66,8 @@ export function printLinkOutcome(outcome: WikiLinkOutcome, json: boolean): void 
         return;
     }
     for (const mention of payload.mentions ?? []) {
-        consoleOutput.write(`${mention.path}:${mention.line} ${mention.surface} -> [[${mention.slug}]]`);
+        const link = formatRelativeMdLink(mention.path, mention.targetPath, mention.surface);
+        consoleOutput.write(`${mention.path}:${mention.line} ${mention.surface} -> ${link}`);
     }
     if ((payload.mentions ?? []).length === 0) consoleOutput.write('no unlinked mentions');
 }

@@ -1,7 +1,7 @@
 # Page shapes
 
-A page is `<frontmatter block>` then a body. The frontmatter is flat: `key: value` lines, arrays as
-`- item` lines, no nested maps.
+A page is `<frontmatter block>` then a body. The frontmatter uses `key: value` lines, block arrays
+as `- item` lines and, for `sources`, one `id`/`uri` map per entry.
 
 ```markdown
 ---
@@ -10,14 +10,16 @@ type: concept
 tags:
   - retrieval
 sources:
-  - raw/html/a1
+  - id: raw/html/a1
+    uri: raw/html/a1.md
 updated_at: 2026-11-10
 ---
 
 # Vector index
 
-One paragraph a reader can act on. Mention other pages by title — the CLI links the first
-occurrence of every existing title it sees in your text.
+One paragraph a reader can act on. Mention other pages by title — the CLI rewrites the first
+occurrence of every existing title it sees in your text into a relative Markdown link
+(`[Vector index](./vector-index.md)`); write links yourself in that form, not as `[[wikilinks]]`.
 
 ## Summary
 
@@ -34,7 +36,8 @@ Structured notes. Keep headings at `##` or deeper; `## AI Updates` and `## Summa
 | --- | --- |
 | `title` and `type` present | Missing either is `missing-frontmatter` / `invalid-frontmatter` |
 | Slugs are title-derived | Two pages with the same title produce `duplicate-slug` |
-| Links resolve | `[[unknown-page]]` is a `broken-link` |
+| Links resolve | `[Unknown](./unknown-page.md)` is a `broken-link` |
+| Links are relative Markdown | a `[[wikilink]]` is a `legacy-format` finding naming `kk wiki migrate-okf` |
 | Pages are reachable | A page no other page links to is an `orphan` (`index.md`/`MAP.md` exempt) |
 
 ## What the skill must not produce

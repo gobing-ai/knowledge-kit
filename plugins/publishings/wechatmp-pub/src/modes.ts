@@ -29,9 +29,8 @@ export const WECHATMP_OPERATIONS = ['文章', '贴图', '视频', '播客'] as c
 export type WechatmpOperation = (typeof WECHATMP_OPERATIONS)[number];
 
 /**
- * No operation requested ⇒ 文章. The daily workflow's `wechat-publish` state dispatches this plugin
- * without one (`kk-workflow-stages.ts` `daily-publish-wechat`), and its packaged `Content` is the
- * episode article.
+ * No operation requested ⇒ 文章: a caller that names no operation (the `kk news publish` matrix's
+ * `wechatmp` row) gets the episode article from its packaged `Content`.
  */
 export const DEFAULT_WECHATMP_OPERATION: WechatmpOperation = '文章';
 

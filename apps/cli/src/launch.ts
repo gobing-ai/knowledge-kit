@@ -129,7 +129,7 @@ export interface LaunchDeps {
      * Board capture binding (task 0391): bind the attempt to its workspace through the shared
      * `captureRun` seam while the launch lock is held. Optional so legacy call sites and tests
      * stay hermetic; the default binds the real `captureRun` against this launch's works root
-     * (the `kk daily prepare` posture). Callers only exercise it for Board workflows.
+     * (the retired `kk daily prepare` posture). Callers only exercise it for Board workflows.
      */
     capture?: (input: RunCaptureInput) => Promise<CaptureOutcome>;
     /**
@@ -564,7 +564,7 @@ async function captureForLaunch(
 export async function launchWorkflow(options: LaunchWorkflowOptions): Promise<LaunchReceipt> {
     const deps: LaunchDeps = { ...createLaunchDeps(), ...options.deps };
     // Default capture binding files under this launch's works root — the same posture as
-    // `kk daily prepare`'s captureForBoard. An injected seam keeps every test hermetic.
+    // the retired `kk daily prepare`'s captureForBoard. An injected seam keeps every test hermetic.
     const capture =
         deps.capture ?? ((input: RunCaptureInput) => captureRun(input, { trustedWorksRoot: options.worksDir }));
     const now = deps.now();

@@ -38,7 +38,7 @@ interface LedgerAppendOptions {
     workDir?: string;
 }
 
-/** Options accepted by `kk ledger sync` (also the `kk daily prepare --ledger-sync` seam). */
+/** Options accepted by `kk ledger sync` (also the `kk news prepare --ledger-sync` seam). */
 export interface LedgerSyncOptions {
     workflow: string;
     worksDir: string;

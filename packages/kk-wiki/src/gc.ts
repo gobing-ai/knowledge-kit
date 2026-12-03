@@ -1,6 +1,7 @@
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import type { VaultIndex } from './graph';
+import { extractSourceTokens, isSnapshotClaim } from './page';
 import { listIncompleteOperations } from './recovery';
 
 /**
@@ -39,21 +40,28 @@ export async function listRawSnapshotPaths(rawDir: string, fileSystem: FileSyste
 }
 
 /**
+ * Every `sources[]` token that resolves to one of `paths` — the bare snapshot id, the absolute and
+ * the vault-relative path — mapped to the snapshot path it names. First writer wins.
+ */
+export function snapshotTokenMap(paths: string[], root?: string): Map<string, string> {
+    const map = new Map<string, string>();
+    for (const path of paths) {
+        const tokens = [path, path.split('/').pop()?.replace(/\.md$/, '') ?? path];
+        if (root !== undefined) {
+            const rel = relative(root, path);
+            tokens.push(rel, rel.replace(/\.md$/, ''));
+        }
+        for (const token of tokens) if (!map.has(token)) map.set(token, path);
+    }
+    return map;
+}
+
+/**
  * The `sources[]` tokens that resolve to one of `paths`: the bare snapshot id, the absolute path
  * and the vault-relative path. Shared by `gc` keep/refuse decisions and `lint` dead-source checks.
  */
 export function snapshotTokens(paths: string[], root?: string): Set<string> {
-    const tokens = new Set<string>();
-    for (const path of paths) {
-        tokens.add(path);
-        tokens.add(path.split('/').pop()?.replace(/\.md$/, '') ?? path);
-        if (root !== undefined) {
-            const rel = relative(root, path);
-            tokens.add(rel);
-            tokens.add(rel.replace(/\.md$/, ''));
-        }
-    }
-    return tokens;
+    return new Set(snapshotTokenMap(paths, root).keys());
 }
 
 function addReferenceTokens(referenced: Set<string>, rawRef: string, root: string): void {
@@ -173,15 +181,15 @@ export async function planGc(
     const unresolved: { page: string; entry: string }[] = [];
 
     for (const page of index.pages) {
-        for (const source of page.frontmatter.sources) {
-            const entry = source.trim();
-            addReferenceTokens(referenced, entry, root);
-            if (!tokens.has(entry)) unresolved.push({ page: page.path, entry: source });
+        for (const ref of page.frontmatter.sources) {
+            const refTokens = extractSourceTokens(ref);
+            for (const token of refTokens) addReferenceTokens(referenced, token, root);
+            // Only a snapshot claim can be unresolved; an external-`uri` citation resolves elsewhere.
+            if (isSnapshotClaim(ref) && !refTokens.some((token) => tokens.has(token))) {
+                unresolved.push({ page: page.path, entry: ref.id });
+            }
         }
-        if (page.extensions !== undefined) {
-            collectStructuredRefs(page.extensions.source_refs, referenced, root);
-            collectStructuredRefs(page.extensions.sources, referenced, root);
-        }
+        if (page.extensions !== undefined) collectStructuredRefs(page.extensions.source_refs, referenced, root);
     }
 
     if (options.pendingSnapshotIds !== undefined) {
@@ -198,10 +206,13 @@ export async function planGc(
         return path !== undefined && (fs.exists(path) as boolean);
     });
     const hasIndexDefect = index.findings.some(
-        (finding) => finding.code === 'invalid-frontmatter' || finding.code === 'missing-frontmatter',
+        (finding) =>
+            finding.code === 'invalid-frontmatter' ||
+            finding.code === 'missing-frontmatter' ||
+            finding.code === 'legacy-format',
     );
     const blockedReason = hasIndexDefect
-        ? 'vault index contains malformed or unparseable pages; destructive GC refused'
+        ? 'vault index contains malformed, unparseable or legacy-format pages; destructive GC refused (run `kk wiki migrate-okf` for legacy pages)'
         : computationDefect;
 
     const plan: GcPlan = {

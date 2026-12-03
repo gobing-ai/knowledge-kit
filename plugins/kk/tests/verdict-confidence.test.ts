@@ -36,7 +36,7 @@ const WORKFLOWS = join(REPO, 'plugins/kk/workflows');
 const EXAMPLE = 'plugins/kk/workflows/judge-gated-publish-example.yaml';
 const COLLECT = 'plugins/kk/workflows/kk-collect.yaml';
 /** The live daily DAG, and the nested machine its `safety` node shells out (20261012). */
-const VOICE2 = 'plugins/kk/workflows/kk-daily-ai-voice2.yaml';
+const NEWS = 'plugins/kk/workflows/kk-news-generate.yaml';
 const SAFETY_MACHINE = 'plugins/kk/workflows/kk-daily-safety.yaml';
 const SKILL = 'plugins/kk/skills/content-judge/SKILL.md';
 const SKILL_REFERENCE = 'plugins/kk/skills/content-judge/references/workflow-integration.md';
@@ -596,7 +596,7 @@ function confidenceArtifactProducers(
 
 /**
  * The report-level half of the same enum (20261007 amendment, ADR-033 R5 / task 0189 R10), scoped to
- * the workflow this project actually runs: `kk-daily-ai-voice2.yaml`.
+ * the workflow this project actually runs: `kk-news-generate.yaml`.
  *
  * `daily-safety-gate` blocks a disposition-contract report whose own `confidence` is missing or
  * outside the enum; that stage half is covered in `kk-workflow-stages.test.ts`. The other end of the
@@ -605,25 +605,23 @@ function confidenceArtifactProducers(
  * while its review prompt enumerated the report's fields (`platforms[]` entries with `decision`, plus
  * `escalate`) and omitted the one field the gate hard-requires.
  *
- * voice2 owns no report producer of its own: its `safety` node shells out the nested state machine,
+ * kk-news-generate owns no report producer of its own: its `safety` node shells out the nested state machine,
  * so the producers to check are that machine's. The scope is proved by the first check rather than
- * asserted here. voice1's original is deliberately outside it — voice2's R1 freezes that file
- * byte-identical apart from comments and `description:` scalars, so its prompt cannot carry a
- * correction, and it is not on the live path.
+ * asserted here.
  */
-describe('the voice2 safety report producer declares the confidence contract', () => {
+describe('the news safety report producer declares the confidence contract', () => {
     const skill = readFileSync(join(REPO, SAFETY_SKILL), 'utf-8');
     const reports = confidenceArtifactProducers(/report/i).filter((p) => p.rel === SAFETY_MACHINE);
 
-    it('voice2 runs the nested machine whose producers these checks read', () => {
-        const voice2 = readFileSync(join(REPO, VOICE2), 'utf-8');
+    it('kk-news-generate runs the nested machine whose producers these checks read', () => {
+        const news = readFileSync(join(REPO, NEWS), 'utf-8');
         const shellOut = `spur workflow run ${SAFETY_MACHINE}`;
-        const ok = voice2.includes(shellOut);
+        const ok = news.includes(shellOut);
         expect(
             record(
-                'producer:voice2-runs-the-safety-machine',
+                'producer:news-runs-the-safety-machine',
                 ok,
-                ok ? `voice2 shells out ${SAFETY_MACHINE}` : `${shellOut} not found in ${VOICE2}`,
+                ok ? `kk-news-generate shells out ${SAFETY_MACHINE}` : `${shellOut} not found in ${NEWS}`,
             ),
         ).toBe(true);
         expect(ok).toBe(true);
@@ -651,7 +649,7 @@ describe('the voice2 safety report producer declares the confidence contract', (
     it('the report-writing agent.run names the skill that declares the enum', () => {
         const offenders = reports.filter((p) => !/kk:content-safety/.test(p.input)).map((p) => `${p.rel}:${p.state}`);
         const detail = `${reports.length} report producers, unnamed contract: ${offenders.join(', ') || 'none'}`;
-        expect(record('producer:voice2-report-names-the-skill', offenders.length === 0, detail)).toBe(true);
+        expect(record('producer:news-report-names-the-skill', offenders.length === 0, detail)).toBe(true);
         expect(offenders).toEqual([]);
     });
 
@@ -661,7 +659,7 @@ describe('the voice2 safety report producer declares the confidence contract', (
         // emitter to omit it. The judge prompt below it is the precedent — it states its level.
         const offenders = reports.filter((p) => !/confidence/.test(p.input)).map((p) => `${p.rel}:${p.state}`);
         const detail = `${reports.length} report producers, silent on the level: ${offenders.join(', ') || 'none'}`;
-        expect(record('producer:voice2-report-states-the-confidence-rule', offenders.length === 0, detail)).toBe(true);
+        expect(record('producer:news-report-states-the-confidence-rule', offenders.length === 0, detail)).toBe(true);
         expect(offenders).toEqual([]);
     });
 });

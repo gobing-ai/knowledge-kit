@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 const REPO = join(import.meta.dir, '../../..');
 const runner = join(REPO, 'plugins/kk/scripts/kk-workflow-stages.ts');
@@ -13,6 +13,17 @@ function runStage(args: string[], env: Record<string, string>) {
         encoding: 'utf-8',
         env: { ...process.env, ...env },
     });
+}
+
+/**
+ * A run directory under a private parent. The QC stage calibrates from the work dir's siblings
+ * (`ratioRecords` in daily-stages.ts), so a work dir placed directly in `os.tmpdir()` makes every
+ * QC call scan the whole shared temp dir: 1M+ entries measured 2026-12-03, >90s under suite load.
+ */
+function runDir(prefix: string): string {
+    const dir = join(mkdtempSync(join(tmpdir(), prefix)), stamp);
+    mkdirSync(dir);
+    return dir;
 }
 
 function fakeKk(dir: string): Record<string, string> {
@@ -46,7 +57,7 @@ function writePool(dir: string, docs: Record<string, unknown>[]): void {
 
 describe('daily planning cache recovery', () => {
     it('recomputes plan and QC after source or floor inputs change, while unchanged reruns stay cached', () => {
-        const dir = mkdtempSync(join(tmpdir(), 'kk-daily-cache-'));
+        const dir = runDir('kk-daily-cache-');
         try {
             const env = fakeKk(dir);
             const callsPath =
@@ -119,7 +130,7 @@ describe('daily planning cache recovery', () => {
                 ),
             );
         } finally {
-            rmSync(dir, { recursive: true, force: true });
+            rmSync(dirname(dir), { recursive: true, force: true });
         }
         // Five stage subprocesses plus the QC attempt ledger (0392) land ~5.3s — over bun's 5s
         // default, which is a budget artefact, not a slow path worth optimising.
@@ -127,7 +138,7 @@ describe('daily planning cache recovery', () => {
     }, 90000);
 
     it('does not trust a malformed cache sidecar', () => {
-        const dir = mkdtempSync(join(tmpdir(), 'kk-daily-cache-invalid-'));
+        const dir = runDir('kk-daily-cache-invalid-');
         try {
             const env = fakeKk(dir);
             const callsPath =
@@ -148,12 +159,12 @@ describe('daily planning cache recovery', () => {
             expect(JSON.parse(readFileSync(contentPath, 'utf8')).metadata.docs).toEqual(docs);
             expect(readFileSync(callsPath, 'utf8').trim().split('\n')).toHaveLength(1);
         } finally {
-            rmSync(dir, { recursive: true, force: true });
+            rmSync(dirname(dir), { recursive: true, force: true });
         }
     });
 
     it('fails closed before recomputing QC when its fingerprint changes after authored descendants exist', () => {
-        const dir = mkdtempSync(join(tmpdir(), 'kk-daily-cache-authored-'));
+        const dir = runDir('kk-daily-cache-authored-');
         try {
             const env = fakeKk(dir);
             const callsPath =
@@ -192,7 +203,7 @@ describe('daily planning cache recovery', () => {
             expect(unchangedQc.stdout).toContain('candidates cached:');
             expect(readFileSync(callsPath, 'utf8').trim().split('\n').filter(Boolean)).toHaveLength(2);
         } finally {
-            rmSync(dir, { recursive: true, force: true });
+            rmSync(dirname(dir), { recursive: true, force: true });
         }
         // Four stage subprocesses plus the QC attempt ledger (0392) land at ~5.0s, i.e. on bun's 5s
         // default — a budget artefact of the ledger write, not a slow path worth optimising.

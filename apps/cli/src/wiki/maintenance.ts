@@ -7,6 +7,7 @@ import {
     mergePages,
     needsWrite,
     type PlannedFileWrite,
+    parseFrontmatter,
     planGc,
     recoverOperation,
     sha256Hex,
@@ -129,6 +130,7 @@ export async function runCompile(options: WikiMaintenanceOptions): Promise<WikiM
         const compiled = compileIndex(index.pages, { date: options.date ?? new Date().toISOString().slice(0, 10) });
         const fs = createNodeFileSystem();
         const written: string[] = [];
+        const skipped: string[] = [];
         const writes: PlannedFileWrite[] = [];
         for (const [name, rendered] of [
             ['index.md', compiled.index],
@@ -136,6 +138,12 @@ export async function runCompile(options: WikiMaintenanceOptions): Promise<WikiM
         ] as const) {
             const path = join(contentDir, name);
             const current = (await fs.exists(path)) ? await fs.readFile(path) : null;
+            // The compiled index carries no frontmatter, so a `type: index` page is operator-authored
+            // and owns the entry point; compile keeps only MAP.md in step with the page set.
+            if (name === 'index.md' && current !== null && parseFrontmatter(current).data.type === 'index') {
+                skipped.push(name);
+                continue;
+            }
             if (!needsWrite(current, rendered)) continue;
             writes.push({
                 path: name,
@@ -149,9 +157,9 @@ export async function runCompile(options: WikiMaintenanceOptions): Promise<WikiM
             if (applied.status === 'conflicted') {
                 return { error: `compile conflicted on ${applied.conflicts.map((c) => c.path).join(', ')}` };
             }
-            return { written, operationId: applied.operationId };
+            return { written, skipped, operationId: applied.operationId };
         }
-        return { written };
+        return { written, skipped };
     });
     if ('error' in result) return { ok: false, code: 1, payload: result };
     return { ok: true, code: 0, payload: { ok: true, ...result } };
@@ -231,6 +239,7 @@ export function printMaintenanceOutcome(outcome: WikiMaintenanceOutcome, json: b
         redirects?: number;
         rewritten?: string[];
         written?: string[];
+        skipped?: string[];
         plan?: { delete: string[]; keep: string[]; skippedMirrors: string[] };
         deleted?: string[];
     };
@@ -250,6 +259,7 @@ export function printMaintenanceOutcome(outcome: WikiMaintenanceOutcome, json: b
         consoleOutput.write(`merged into ${payload.path} (${payload.redirects} links rewritten)`);
         return;
     }
+    for (const name of payload.skipped ?? []) consoleOutput.write(`skipped: ${name} (hand-written type: index page)`);
     for (const name of payload.written ?? []) consoleOutput.write(`compiled: ${name}`);
     if ((payload.written ?? []).length === 0) consoleOutput.write('already up to date');
 }

@@ -61,7 +61,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { compositeCover, compositeSocialCover } from './cover-compositor';
 
 export const SCRIPTS_DIR = import.meta.dir;
@@ -311,14 +311,6 @@ export function bumpReviseCount(workDir: string): void {
     sted('write', path, () => writeFileSync(path, `${(Number.isNaN(previous) ? 0 : previous) + 1}\n`));
 }
 
-/** `0` when `.safety-revise-count` is absent or unparsable: a fresh run revises, it never blocks on state. */
-export function readSafetyReviseCount(workDir: string): number {
-    const path = join(workDir, SAFETY_REVISE_COUNT);
-    if (!isFile(path)) return 0;
-    const value = Number.parseInt(readFileSync(path, 'utf-8'), 10);
-    return Number.isNaN(value) ? 0 : value;
-}
-
 interface PrepareOptions {
     readonly workDirArg: string;
     readonly topic: string;
@@ -535,18 +527,6 @@ function parseStage(
 // inline body already fits the ADR-115 budget (`collect:onEnter:0`'s fan-in at 7 commands, the HITL/prompt states)
 // deliberately stay in the YAML.
 
-const DAILY_DIRS = [
-    '10-ingest',
-    '20-facts',
-    '21-plan',
-    '22-article',
-    '23-cover',
-    '25-xhs',
-    '24-script',
-    '30-audio',
-    '31-publish',
-] as const;
-
 /** `date -u +%FT%TZ` — the timestamp grammar the step-timing lines have always used. */
 export function utcStamp(): string {
     return new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -694,123 +674,11 @@ export function requireJson(path: string, label: string): Record<string, unknown
     return parsed;
 }
 
-/** `jq -e '.targets[]? | select(.target == t and .ok == true and .status == "published")'`. */
-export function targetPublished(path: string, target: string): boolean {
-    const parsed = readJson(path);
-    const targets = parsed?.targets;
-    if (!Array.isArray(targets)) return false;
-    return targets.some(
-        (entry) =>
-            entry !== null &&
-            typeof entry === 'object' &&
-            (entry as Record<string, unknown>).target === target &&
-            (entry as Record<string, unknown>).ok === true &&
-            (entry as Record<string, unknown>).status === 'published',
-    );
-}
-
-function dailyPrepare(args: string[]): void {
-    const [
-        workDirArg = '',
-        limit = '',
-        cursor = '',
-        stateFile = '',
-        last30daysEnabled = '',
-        topic = '',
-        horizonHours = '',
-        runDateArg = '',
-    ] = args;
-    // Empty work_dir composes the real workspace from the operator's works_dir
-    // (workflow-run.md §2 precedence: KK_WORKS_DIR > config works_dir > <cwd>/.works):
-    //   $works_dir/kk-daily-ai-voice/<stamp>
-    // The stamp is digits-only (dashes stripped from the caller's run_date, else today) so a
-    // resumed/retried run whose persisted run_date var already carries the digits-only
-    // run-date.txt value re-derives the same directory.
-    const dirDate = runDateArg ? runDateArg.replaceAll('-', '') : formatRunDate();
-    const workDir = resolve(workDirArg || join(resolveWorksDir(), 'kk-daily-ai-voice', dirDate));
-    timed(workDir, 'prepare', () => {
-        for (const dir of DAILY_DIRS)
-            sted('mkdir', join(workDir, dir), () => mkdirSync(join(workDir, dir), { recursive: true }));
-        sted('write', join(workDir, 'run-date.txt'), () =>
-            writeFileSync(join(workDir, 'run-date.txt'), `${dirDate}\n`),
-        );
-        // The safety remediation budget belongs to the attempt, not to the day: a fresh run (or a
-        // same-day retry) starts with the full revise allowance instead of inheriting a spent one.
-        sted('write', join(workDir, SAFETY_REVISE_COUNT), () =>
-            writeFileSync(join(workDir, SAFETY_REVISE_COUNT), '0\n'),
-        );
-        // Version-stamp the run: every later stage resolves `kk` from PATH, so name the binary
-        // this run will actually use (20261006 outage: a stale global kk pre-dated the revise
-        // loop and the skew was only visible after the fact).
-        const versionProbe = spawnSync('kk', ['--version'], { encoding: 'utf8', timeout: 10_000 });
-        const kkVersion = versionProbe.status === 0 ? versionProbe.stdout.trim() : 'unknown';
-        sted('write', join(workDir, 'kk-version.txt'), () =>
-            writeFileSync(join(workDir, 'kk-version.txt'), `${kkVersion}\n`),
-        );
-        // Anchor for the workflow: shell actions cannot set vars, so the YAML reads the
-        // effective work_dir back into vars.work_dir from this cwd-relative file.
-        const anchorDir = join('.spur', 'runs', 'kk-daily-ai-voice');
-        sted('write', join(anchorDir, 'work-dir.txt'), () => {
-            mkdirSync(anchorDir, { recursive: true });
-            writeFileSync(join(anchorDir, 'work-dir.txt'), `${workDir}\n`);
-        });
-        sted('write', join(workDir, '10-ingest/source.json'), () =>
-            writeJsonText(join(workDir, '10-ingest/source.json'), {
-                limit: Number(limit),
-                cursor: cursor === '' ? undefined : cursor,
-                stateFile: stateFile === '' ? undefined : stateFile,
-            }),
-        );
-        if (last30daysEnabled !== 'true') {
-            sted('write', join(workDir, '10-ingest/last30days-docs.json'), () =>
-                writeFileSync(join(workDir, '10-ingest/last30days-docs.json'), '[]'),
-            );
-        }
-        sted('write', join(workDir, '10-ingest/last30days.json'), () =>
-            writeJsonText(join(workDir, '10-ingest/last30days.json'), { topic }),
-        );
-        sted('write', join(workDir, '10-ingest/horizon.json'), () =>
-            writeJsonText(join(workDir, '10-ingest/horizon.json'), { hours: Number(horizonHours) }),
-        );
-    });
-}
-
-/** `date +%Y%m%d` — the run-date stamp the artifact names carry. */
-function formatRunDate(): string {
-    const now = new Date();
-    const month = `${now.getMonth() + 1}`.padStart(2, '0');
-    const day = `${now.getDate()}`.padStart(2, '0');
-    return `${now.getFullYear()}${month}${day}`;
-}
-
 /** Expand the `~/` and `$HOME/` prefixes the config examples use. */
 export function expandHome(p: string): string {
     if (p.startsWith('~/')) return join(homedir(), p.slice(2));
     if (p.startsWith('$HOME/')) return join(homedir(), p.slice('$HOME/'.length));
     return p;
-}
-
-/**
- * works_dir for composed daily workspaces — workflow-run.md §2 precedence:
- * KK_WORKS_DIR env > config works_dir > compiled default <cwd>/.works (ADR: the config root
- * holds no disposable data; matches collect-prepare's cwd-relative `.works`).
- * Unreadable/unparseable config falls through to the default (pluginEnvFromConfig
- * tolerates the same), never fails the run.
- */
-function resolveWorksDir(): string {
-    const fromEnv = process.env.KK_WORKS_DIR;
-    if (fromEnv) return fromEnv;
-    const configPath = process.env.KK_CONFIG || join(homedir(), '.config/kk/config.yaml');
-    if (existsSync(configPath)) {
-        try {
-            const parsed = Bun.YAML.parse(readFileSync(configPath, 'utf-8')) as Record<string, unknown> | null;
-            const worksDir = parsed !== null && typeof parsed === 'object' ? parsed.works_dir : undefined;
-            if (typeof worksDir === 'string' && worksDir !== '') return expandHome(worksDir);
-        } catch {
-            // fall through to the compiled default
-        }
-    }
-    return resolve(process.cwd(), '.works');
 }
 
 /**
@@ -1184,13 +1052,6 @@ export function xhsPlan(planPath: string, count: number): { title: string; body:
     return { title, body, cards };
 }
 
-export function resultPublishStatus(path: string): string {
-    const parsed = readJson(path);
-    if (parsed?.ok !== true) return '';
-    const status = metadataOf(parsed).publishStatus;
-    return status === 'public' || status === 'draft' ? status : '';
-}
-
 export function safetyPath(workDir: string, runDate: string, name: string): string {
     return join(workDir, '24-script', `${runDate}_09_${name}`);
 }
@@ -1265,247 +1126,6 @@ export function firstPostPath(parsed: Record<string, unknown> | null, target: st
     return '';
 }
 
-/**
- * The public URL a target published to, or '' — the sibling of {@link firstPostPath} for consumers
- * that need the reader-facing address (WeChat's 原文链接 points at the surfdash post).
- */
-export function firstTargetUrl(parsed: Record<string, unknown> | null, target: string): string {
-    const targets = parsed?.targets;
-    if (!Array.isArray(targets)) return '';
-    for (const entry of targets) {
-        if (entry === null || typeof entry !== 'object') continue;
-        const record = entry as Record<string, unknown>;
-        if (record.target !== target || record.ok !== true) continue;
-        if (typeof record.url === 'string' && record.url !== '') return record.url;
-    }
-    return '';
-}
-
-function dailyPublishClassify(args: string[]): void {
-    const [workDir = '', runDate = ''] = args;
-    const result = join(workDir, '31-publish', `${runDate}_17_publish_result.json`);
-    const statusFile = join(workDir, '31-publish', `${runDate}_17_publish_publish-status.txt`);
-    const surfdash = join(workDir, '31-publish', `${runDate}_14_publish-surfdash_result.json`);
-    const podcast = join(workDir, '31-publish', `${runDate}_16_publish-podcast_result.json`);
-    timed(workDir, 'publish', () => {
-        // Both per-target files must exist: the pre-0133 `jq -s … || echo '[]'` chain could not read
-        // a missing one (jq exits 2 after printing the slurped partial), which drove status to `none`.
-        // Classifying over whichever file happens to exist would report `full` for a publish that
-        // never dispatched — the failure masking this rule exists to prevent.
-        const bothWritten = isFile(surfdash) && isFile(podcast);
-        const targets = bothWritten ? [...targetsOf(surfdash), ...targetsOf(podcast)] : [];
-        const okCount = targets.filter((entry) => entry.ok === true && entry.status === 'published').length;
-        const total = targets.length;
-        const status = okCount > 0 && okCount === total ? 'full' : okCount > 0 ? 'partial' : 'none';
-        sted('write', result, () => writeJqText(result, { ok: okCount === total && total > 0, targets }));
-        sted('write', statusFile, () => writeRaw(statusFile, status));
-        // The ledger's Result cell for the legacy `publish` node (task 0212 R1): same target-set
-        // shape the voice2 classify writes to publish-classify.summary.txt, so cutover-check can
-        // compare baseline and candidate ledgers during the cutover window.
-        const summaryFile = join(workDir, 'publish.summary.txt');
-        sted('write', summaryFile, () =>
-            writeRaw(summaryFile, `${JSON.stringify({ status, published: okCount, targets: total })}\n`),
-        );
-        // 0220: completeness moved to terminal daily-publish-completeness stage
-        console.error(`publish: status=${status} (${okCount}/${total} targets published); routing is transition-owned`);
-    });
-}
-
-function dailyPublishCompleteness(args: string[]): void {
-    const [workDir = '', runDate = ''] = args;
-    timed(workDir, 'publish-completeness', () => {
-        const completeness = publishCompleteness(workDir, runDate);
-        const completenessFile = join(workDir, '31-publish', `${runDate}_17_publish_completeness.json`);
-        sted('write', completenessFile, () => writeJqText(completenessFile, { runDate, ...completeness }));
-        console.error(
-            `publish-completeness: ${completeness.rows.map((row) => `${row.channel}=${row.state}`).join(' ')}`,
-        );
-        if (completeness.missing.length > 0) {
-            const details = completeness.rows
-                .filter((row) => row.state !== 'done')
-                .map((row) => `${row.channel}=${row.state}${row.detail === '' ? '' : ` (${row.detail})`}`)
-                .join('; ');
-            console.error(
-                `WARNING: publish completeness — ${completeness.missing.join(', ')} did not complete: ${details}. ` +
-                    'Side-channel and locale rows never enter publish_status; re-run the relevant stages for this work dir (see ' +
-                    `${completenessFile})`,
-            );
-        }
-    });
-}
-
-function targetsOf(path: string): Record<string, unknown>[] {
-    const targets = readJson(path)?.targets;
-    return Array.isArray(targets)
-        ? (targets.filter((entry) => entry !== null && typeof entry === 'object') as Record<string, unknown>[])
-        : [];
-}
-
-/**
- * The publish tail's auxiliary channels (locales, XHS, WeChat) and the surfdash CMS re-sync never
- * enter `publish_status` — only the primary Surfdash + podcast pair does. Locales now validate
- * before the primary Surfdash publish; XHS/WeChat remain non-blocking by design. A
- * tail driven by hand can still skip auxiliary channels and leave a `full` status file behind:
- * 20261002 shipped zh-only surfdash with no XHS and no WeChat draft, and nothing in the run's own
- * artifacts said so. Record each channel's state beside the status file so the gap is visible.
- */
-function publishCompleteness(
-    workDir: string,
-    runDate: string,
-): { rows: { channel: string; state: string; detail: string }[]; missing: string[] } {
-    const at = (name: string): string => join(workDir, '31-publish', `${runDate}_${name}`);
-    const markerFilled = (path: string): boolean => isFile(path) && readFileSync(path, 'utf-8').trim() !== '';
-    const rows: { channel: string; state: string; detail: string }[] = [];
-    const localesScaffolded = ['en', 'ja'].every((locale) =>
-        markerFilled(at(`20_translate-localize_${locale}-post-path.txt`)),
-    );
-    if (!localesScaffolded) {
-        rows.push({
-            channel: 'locales',
-            state: 'not-run',
-            detail: 'translate markers absent (en/ja never scaffolded)',
-        });
-    } else {
-        const validationResultFile = at('24_translate-validate_result.json');
-        const legacySyncResultFile = at('24_translate-sync_sync-result.json');
-        const hasValidationResult = isFile(validationResultFile);
-        const validationResult = hasValidationResult ? readJson(validationResultFile) : null;
-        const syncResult = isFile(legacySyncResultFile) ? readJson(legacySyncResultFile) : null;
-        if (hasValidationResult) {
-            const primaryPublished = targetsOf(at('14_publish-surfdash_result.json')).some(
-                (entry) => entry.target === 'surfdash-pub' && entry.ok === true && entry.status === 'published',
-            );
-            if (validationResult?.ok !== true) {
-                rows.push({
-                    channel: 'locales',
-                    state: 'failed',
-                    detail: String(validationResult?.error ?? 'translate-validate receipt is missing or malformed'),
-                });
-            } else if (!primaryPublished) {
-                rows.push({
-                    channel: 'locales',
-                    state: 'failed',
-                    detail: 'local validation passed, but final Surfdash publish did not complete',
-                });
-            } else {
-                const untranslated = ['en', 'ja'].filter((locale) => {
-                    const marker = readFileSync(at(`20_translate-localize_${locale}-post-path.txt`), 'utf-8').trim();
-                    if (!isFile(marker)) return true;
-                    const head = readFileSync(marker, 'utf-8').split('---')[1] ?? '';
-                    return /^draft:\s*true\s*$/m.test(head);
-                });
-                rows.push({
-                    channel: 'locales',
-                    state: untranslated.length === 0 ? 'done' : 'failed',
-                    detail:
-                        untranslated.length === 0
-                            ? 'en/ja drafts validated and published with the primary Surfdash sync'
-                            : `${untranslated.join(', ')} draft is still a scaffold (draft: true) — not translated, so it stays unpublished`,
-                });
-            }
-        } else if (syncResult === null) {
-            rows.push({
-                channel: 'locales',
-                state: 'not-run',
-                detail: 'en/ja scaffolded, never synced',
-            });
-        } else if (syncResult.ok === true) {
-            // A filled marker only proves the locale was SCAFFOLDED. The workflow's `translate` agent is
-            // what publishes it (its prompt flips `draft: true` → `draft: false`), so a run whose
-            // translation failed used to report `locales: done` while the site kept an unpublished
-            // scaffold — the one channel whose loss nothing in the run's artifacts named. Read the draft
-            // the marker points at: still `draft: true` means it was never translated.
-            const untranslated = ['en', 'ja'].filter((locale) => {
-                const marker = readFileSync(at(`20_translate-localize_${locale}-post-path.txt`), 'utf-8').trim();
-                if (!isFile(marker)) return true;
-                const head = readFileSync(marker, 'utf-8').split('---')[1] ?? '';
-                return /^draft:\s*true\s*$/m.test(head);
-            });
-            rows.push({
-                channel: 'locales',
-                state: untranslated.length === 0 ? 'done' : 'failed',
-                detail:
-                    untranslated.length === 0
-                        ? 'en/ja drafts scaffolded and translated'
-                        : `${untranslated.join(', ')} draft is still a scaffold (draft: true) — not translated, so it stays unpublished`,
-            });
-        } else {
-            rows.push({
-                channel: 'locales',
-                state: 'failed',
-                detail: String(syncResult.error ?? 'ok=false'),
-            });
-        }
-    }
-    const resultChannels: [string, string, string][] = [
-        ['xhs', '19_publish-xhs_result.json', ''],
-        ['wechat', '20_publish-wechat_result.json', ''],
-        ['cms-resync', '23_patch-surfdash_sync-result.json', '23_patch-surfdash_emdash-resync.txt'],
-    ];
-    for (const [channel, resultName, skipMarkerName] of resultChannels) {
-        const result = isFile(at(resultName)) ? readJson(at(resultName)) : null;
-        if (result !== null) {
-            const metadata = (result.metadata ?? {}) as Record<string, unknown>;
-            rows.push({
-                channel,
-                state: result.ok === true ? 'done' : 'failed',
-                detail:
-                    result.ok === true
-                        ? typeof metadata.publishStatus === 'string'
-                            ? metadata.publishStatus
-                            : 'ok'
-                        : String(result.error ?? 'ok=false'),
-            });
-            continue;
-        }
-        const skipMarker = skipMarkerName === '' ? '' : at(skipMarkerName);
-        rows.push(
-            skipMarker !== '' && isFile(skipMarker)
-                ? { channel, state: 'skipped', detail: readFileSync(skipMarker, 'utf-8').trim() }
-                : { channel, state: 'not-run', detail: 'no result artifact' },
-        );
-    }
-    return { rows, missing: rows.filter((row) => row.state !== 'done').map((row) => row.channel) };
-}
-
-function dailyPublishPartial(args: string[]): void {
-    const [workDir = '', runDate = ''] = args;
-    const result = join(workDir, '31-publish', `${runDate}_17_publish_result.json`);
-    // The marker describes this run, so it belongs under that run's workDir — a cwd-relative path
-    // litters whatever tree the caller stood in and hides the note from the episode it describes.
-    const marker =
-        workDir === ''
-            ? join('.spur', 'run', `publish-partial-${runDate}.txt`)
-            : join(workDir, '.spur', 'run', `publish-partial-${runDate}.txt`);
-    timed(workDir, 'publish-partial', () => {
-        const failed = targetsOf(result)
-            .filter((entry) => entry.ok !== true || entry.status !== 'published')
-            .map((entry) => `${entry.target ?? ''}`)
-            .join(',');
-        const list = failed === '' ? '(unparsed)' : failed;
-        console.error(`WARNING: partial publish — failed targets: ${list}`);
-        sted('mkdir', dirname(marker), () => mkdirSync(dirname(marker), { recursive: true }));
-        sted('write', marker, () =>
-            writeFileSync(
-                marker,
-                `${runDate} partial publish: failed targets: ${list} (result.json preserved for kk executor fan-out --retry-from)\n`,
-            ),
-        );
-    });
-}
-
-/**
- * Post-publish surfdash healing — a thin delegation to the publisher that owns it (2026-10-12).
- *
- * The work itself (podcast cover URL into `image`/`og_image`, the per-locale podcast cross-link, the
- * local cover's `assets/` fallback, the EmDash re-sync that makes CMS cards carry a servable image,
- * and the pathspec commit + push) lives in the `surfdash-pub` `patch` operation now: it is the
- * publisher's job, and every path that publishes a post needs it. This stage only reads the run's
- * publish results into the operation's payload and reports its outcome.
- *
- * `KK_SURFDASH_PATCH_OFFLINE=1` keeps fixture tests hermetic — the plugin would otherwise write to,
- * commit and push a real checkout.
- */
 /**
  * `publish-matrix-partial` (0333): a partial/none window leaves an explicit recovery marker.
  *
@@ -1869,224 +1489,6 @@ function publishMatrixPatchPodcast(args: string[]): void {
     });
 }
 
-/**
- * The day's zh post path when this run's content sits uncommitted in the surfdash checkout.
- *
- * `surfdash-pub` writes the post and its `assets/` into the checkout before it syncs the CMS, and the
- * daily patch stage is the only step that commits them. A publish that fails, or a window whose plan
- * excludes the surfdash target, leaves the write behind with no commit, so the deploy never sees the
- * post — its `./assets/cover.png` 404s on the live site while the run reports only a warning. This
- * finds that state (untracked or modified paths under `content/posts` whose slug starts with the run
- * date) so the patch can heal it instead of looking at a missing receipt and skipping.
- */
-function strandedSurfdashPost(root: string, runDate: string): string | undefined {
-    const listed = spawnSync('git', ['-C', root, 'status', '--porcelain', '-z', '--', 'content/posts'], {
-        encoding: 'utf-8',
-    });
-    if (listed.status !== 0) return undefined;
-    const slugs = new Set<string>();
-    // `-z` entries are `XY <path>` NUL-separated, so the status prefix plus its space is 3 chars.
-    for (const entry of (listed.stdout ?? '').split('\u0000')) {
-        const match = /content\/posts\/articles\/(?:zh|en|ja)\/([^/]+)/.exec(entry.slice(3));
-        const slug = match?.[1];
-        if (slug?.startsWith(runDate)) slugs.add(slug);
-    }
-    for (const slug of slugs) {
-        const zh = join(root, 'content', 'posts', 'articles', 'zh', slug, 'index.md');
-        if (isFile(zh)) return zh;
-    }
-    return undefined;
-}
-
-function dailyPatchSurfdash(args: string[]): void {
-    const [workDir = '', runDate = '', surfdashRoot = '', pluginsPath = ''] = args;
-    if (!surfdashRoot || !existsSync(surfdashRoot)) {
-        console.error(`patch-surfdash: surfdash root '${surfdashRoot}' not found — skip`);
-        return;
-    }
-    timed(workDir, 'patch-surfdash', () => {
-        const sdResult = join(workDir, '31-publish', `${runDate}_14_publish-surfdash_result.json`);
-        const podcastResult = join(workDir, '31-publish', `${runDate}_16_publish-podcast_result.json`);
-        const resultPath = join(workDir, '31-publish', `${runDate}_23_patch-surfdash_sync-result.json`);
-        const invalidReceipt = (path: string): boolean => {
-            const parsed = readJson(path);
-            return (
-                !isFile(path) ||
-                parsed === null ||
-                !Array.isArray(parsed.targets) ||
-                parsed.targets.length === 0 ||
-                !parsed.targets.every(
-                    (target) => target !== null && typeof target === 'object' && !Array.isArray(target),
-                )
-            );
-        };
-        const sdUsable = !invalidReceipt(sdResult);
-        const podUsable = !invalidReceipt(podcastResult);
-        const targetOf = (path: string): Record<string, unknown> => {
-            const parsed = readJson(path) as { targets?: Array<Record<string, unknown>> };
-            return parsed.targets?.[0] ?? {};
-        };
-        const sd = sdUsable ? targetOf(sdResult) : {};
-        const pod = podUsable ? targetOf(podcastResult) : {};
-        const receiptPath = (sd.metadata as Record<string, unknown> | undefined)?.postPath;
-        const fromReceipt = typeof receiptPath === 'string' && receiptPath !== '' ? receiptPath : undefined;
-        // The publisher writes the post and its `assets/` into the checkout *before* it syncs the CMS,
-        // and only this stage commits them. A publish that fails — or a window whose plan excludes the
-        // surfdash target (2026-11-20: `not in --channels list`) — leaves that write behind with no
-        // commit, so the deploy never sees the post and its `./assets/cover.png` 404s while the run
-        // reports nothing worse than a warning. Heal that state instead of skipping it.
-        const stranded = fromReceipt === undefined ? strandedSurfdashPost(surfdashRoot, runDate) : undefined;
-        const postPath = fromReceipt ?? stranded;
-        if (postPath === undefined) {
-            if (!sdUsable || !podUsable) {
-                const error = 'patch-surfdash: malformed surfdash/podcast publish receipt — nothing to patch';
-                sted('write', resultPath, () => writeJqText(resultPath, { ok: false, target: 'surfdash-pub', error }));
-                console.error(error);
-                return;
-            }
-            // A surfdash publish that never landed (2026-10-21: its `git push` was rejected with
-            // `fetch first`) leaves no postPath to patch. `publish-classify` has already recorded the
-            // run as `partial`, and failing here turned a published podcast episode into a `failed`
-            // run — the folded tail must not escalate what the classifier already routed.
-            console.error('patch-surfdash: surfdash result carries no postPath — nothing to patch, skip');
-            return;
-        }
-        if (fromReceipt === undefined) {
-            console.error(
-                `patch-surfdash: no surfdash publish receipt, but ${relative(surfdashRoot, postPath)} is uncommitted in the checkout — patching it so the deploy ships the post and its cover`,
-            );
-        }
-        if (process.env.KK_SURFDASH_PATCH_OFFLINE === '1') {
-            // The marker keeps the completeness report's cms-resync row honest in offline runs.
-            const skipMarker = join(workDir, '31-publish', `${runDate}_23_patch-surfdash_emdash-resync.txt`);
-            sted('write', skipMarker, () => writeRaw(skipMarker, 'skipped: offline (KK_SURFDASH_PATCH_OFFLINE=1)\n'));
-            console.error('patch-surfdash: offline — skip the plugin patch (KK_SURFDASH_PATCH_OFFLINE=1)');
-            return;
-        }
-        const payload = join(workDir, '31-publish', `${runDate}_23_patch-surfdash_patch.json`);
-        const podcastMeta = (pod.metadata ?? {}) as Record<string, unknown>;
-        // 0385 R4: the episode's frozen identity title is what the podcast ships (`第<issue>期 · <headline>`).
-        // The article states the same identity — the site renders it under its own SEO title, and the
-        // zh cross-link names it — so the two surfaces cannot carry different episode names.
-        const identity = readJson(join(workDir, '21-plan', `${runDate}_05_script_identity.json`)) as {
-            title?: unknown;
-            status?: unknown;
-        } | null;
-        const episodeTitle = identity?.status === 'frozen' && typeof identity.title === 'string' ? identity.title : '';
-        if (episodeTitle === '') {
-            console.error(
-                `patch-surfdash: no frozen episode identity in 21-plan/${runDate}_05_script_identity.json — the article keeps the series · date wording`,
-            );
-        }
-        sted('write', payload, () =>
-            writeJqText(payload, {
-                body: '',
-                options: {
-                    operation: 'patch',
-                    postPath,
-                    coverUrl: typeof podcastMeta.imageUrl === 'string' ? podcastMeta.imageUrl : '',
-                    showNotesUrl: typeof pod.url === 'string' ? pod.url : '',
-                    dateIso: `${runDate.slice(0, 4)}-${runDate.slice(4, 6)}-${runDate.slice(6, 8)}`,
-                    localCover: join(workDir, '23-cover', `${runDate}_07_cover_cover.png`),
-                    episodeTitle,
-                },
-            }),
-        );
-        const status = kk(
-            ['executor', 'run', 'surfdash-pub', '--in', payload, '--out', resultPath, ...pluginsArgs(pluginsPath)],
-            { unset: NESTED_SPUR_UNSET, env: { SURFDASH_ROOT: surfdashRoot }, soft: true },
-        );
-        const result = isFile(resultPath) ? readJson(resultPath) : null;
-        const meta = (result?.metadata ?? {}) as Record<string, unknown>;
-        // 0432 R2: the same cover-skip warning the matrix stage reports — the plugin no longer fails
-        // for it, and the operator needs the page URL either way.
-        const coverWarning = coverPatchWarning(meta);
-        if (result?.ok === true) {
-            console.error(
-                `patch-surfdash: ${String(result.message ?? 'patched')} — cms-resync ${String(meta.cmsResync ?? 'ok')}, commit ${String(meta.gitCommit ?? 'unchanged')}${Array.isArray(meta.absentLocales) && meta.absentLocales.length > 0 ? `, no post for ${(meta.absentLocales as string[]).join('/')}` : ''}`,
-            );
-            if (coverWarning !== undefined) console.error(coverWarning);
-            return;
-        }
-        // The posts are patched and committed; only the EmDash rows keep the unservable cover. That is
-        // the soft channel the completeness report carries, so warn instead of failing the run.
-        if (meta.cmsResync === 'failed') {
-            console.error(
-                `patch-surfdash: WARNING: cms re-sync failed — ${String(result?.error ?? `exit ${status}`)}; fix: kk executor run surfdash-pub --in ${payload} --out ${resultPath}${pluginsArgs(pluginsPath).join(' ')}`,
-            );
-            return;
-        }
-        failWith(1, `patch-surfdash: ${String(result?.error ?? `surfdash-pub patch exited ${status}`)}`);
-    });
-}
-
-function dailyRunReport(args: string[]): void {
-    const [
-        workDir = '',
-        runDate = '',
-        pluginsPath = '',
-        minQuality = '',
-        minImportance = '',
-        minUrgency = '',
-        minImpact = '',
-    ] = args;
-    const reportMd = join(workDir, `${runDate}_19_run-report_report.md`);
-    const reportJson = join(workDir, `${runDate}_19_run-report_report.json`);
-    const cands = join(workDir, '21-plan', `${runDate}_19_run-report_episode-plan.json`);
-    const candidates = join(workDir, '21-plan', `${runDate}_04_quality-control-content_candidates.json`);
-    timed(workDir, 'run-report', () => {
-        if (isFile(reportMd)) {
-            console.error(`run report cached: ${reportMd}`);
-            return;
-        }
-        if (!isFile(candidates)) {
-            console.error('run-report: no candidates.json (run ended below plan step) — skip');
-            return;
-        }
-        sted('write', cands, () => writeJqText(cands, metadataOf(readJson(candidates)).docs ?? []));
-        // Plugin env paths must be absolute: spawnPluginEntry runs plugins with cwd = the
-        // plugin package dir, so a relative workDir silently misses every best-effort read.
-        const absWorkDir = resolve(workDir);
-        kk(['executor', 'run', 'news-report-gen', '--in', cands, '--out', reportJson, ...pluginsArgs(pluginsPath)], {
-            env: {
-                QC_MIN_QUALITY: minQuality,
-                QC_MIN_IMPORTANCE: minImportance,
-                QC_MIN_URGENCY: minUrgency,
-                QC_MIN_IMPACT: minImpact,
-                NEWS_REPORT_REJECTED_FILE: join(
-                    absWorkDir,
-                    '21-plan',
-                    `${runDate}_04_quality-control-content_candidates.rejected.json`,
-                ),
-                NEWS_REPORT_TIMING_FILE: join(absWorkDir, 'step-timing.json'),
-                // 0139 R5b: the generate stage's QC audit, read best-effort (absent -> section omitted).
-                NEWS_REPORT_QC_FILE: join(absWorkDir, '30-audio', `${runDate}_11_generate_content.json`),
-                // 20260917 funnel: the plan stage's full selection trail (every fetched title +
-                // scores + disposition), rendered as the 选稿漏斗 section (absent -> omitted).
-                NEWS_REPORT_PLAN_AUDIT_FILE: join(absWorkDir, '21-plan', `${runDate}_03_plan_plan.json.audit.json`),
-                // 20260917 funnel: the blended fan-in input, rendered as the 语料构成
-                // source/category composition (absent -> omitted).
-                NEWS_REPORT_BLENDED_FILE: join(absWorkDir, '10-ingest', `${runDate}_02_collect_blended.json`),
-                // F613 R5: the script stage's Content, read best-effort (absent -> 脚本来源 omitted).
-                NEWS_REPORT_SCRIPT_FILE: join(absWorkDir, '24-script', `${runDate}_08_script_content.json`),
-                // 20261016: the independent publish channels (xhs/wechat/locales/cms-resync) never
-                // enter publish_status, so the report is where an empty draft box becomes visible.
-                // Written by the `daily-publish-completeness` stage that precedes this one.
-                NEWS_REPORT_COMPLETENESS_FILE: join(
-                    absWorkDir,
-                    '31-publish',
-                    `${runDate}_17_publish_completeness.json`,
-                ),
-                NEWS_REPORT_DATE: runDate,
-            },
-        });
-        const body = readJson(reportJson)?.body;
-        if (typeof body !== 'string') failWith(1, `run-report: ${reportJson} has no string body`);
-        sted('write', reportMd, () => writeRaw(reportMd, body));
-        console.error(`run report written: ${reportMd}`);
-    });
-}
-
 const [stage, ...rest] = process.argv.slice(2);
 
 // Imported as a module (unit tests reach `dedupPlanByTitle` / `applyTopicBoundary`) → exports
@@ -2143,9 +1545,6 @@ if (import.meta.main)
             ]);
             break;
         }
-        case 'daily-prepare':
-            dailyPrepare(rest);
-            break;
         case 'daily-collect-facts':
             dailyCollectFacts(rest);
             break;
@@ -2303,34 +1702,9 @@ if (import.meta.main)
             dailyPublishPrep(rest);
             break;
         }
-        case 'daily-publish-surfdash': {
-            const { dailyPublishSurfdash } = await loadDailyStages();
-            dailyPublishSurfdash(rest);
-            break;
-        }
-        case 'daily-prepare-surfdash': {
-            const { dailyPrepareSurfdash } = await loadDailyStages();
-            dailyPrepareSurfdash(rest);
-            break;
-        }
         case 'daily-show-notes': {
             const { dailyShowNotes } = await loadDailyStages();
             dailyShowNotes(rest);
-            break;
-        }
-        case 'daily-publish-podcast': {
-            const { dailyPublishPodcast } = await loadDailyStages();
-            dailyPublishPodcast(rest);
-            break;
-        }
-        case 'daily-publish-xhs': {
-            const { dailyPublishXhs } = await loadDailyStages();
-            dailyPublishXhs(rest);
-            break;
-        }
-        case 'daily-publish-wechat': {
-            const { dailyPublishWechat } = await loadDailyStages();
-            dailyPublishWechat(rest);
             break;
         }
         case 'daily-video-request': {
@@ -2343,23 +1717,11 @@ if (import.meta.main)
             dailyBundleVariants(rest);
             break;
         }
-        case 'daily-publish-classify':
-            dailyPublishClassify(rest);
-            break;
-        case 'daily-publish-completeness':
-            dailyPublishCompleteness(rest);
-            break;
         case 'audio-prune': {
             const { dailyAudioPrune } = await loadDailyStages();
             dailyAudioPrune(rest);
             break;
         }
-        case 'daily-patch-surfdash':
-            dailyPatchSurfdash(rest);
-            break;
-        case 'daily-publish-partial':
-            dailyPublishPartial(rest);
-            break;
         case 'publish-matrix-partial':
             publishMatrixPartial(rest);
             break;
@@ -2369,29 +1731,6 @@ if (import.meta.main)
         case 'publish-matrix-patch-podcast':
             publishMatrixPatchPodcast(rest);
             break;
-        case 'daily-run-report':
-            dailyRunReport(rest);
-            break;
-        case 'daily-translate-localize': {
-            const { dailyTranslateLocalize } = await loadDailyStages();
-            dailyTranslateLocalize(rest);
-            break;
-        }
-        case 'daily-surfdash-refine': {
-            const { dailySurfdashRefine } = await loadDailyStages();
-            dailySurfdashRefine(rest);
-            break;
-        }
-        case 'daily-translate-sync': {
-            const { dailyTranslateSync } = await loadDailyStages();
-            dailyTranslateSync(rest);
-            break;
-        }
-        case 'daily-translate-validate': {
-            const { dailyTranslateValidate } = await loadDailyStages();
-            dailyTranslateValidate(rest);
-            break;
-        }
         case 'news-localize-validate': {
             const { newsLocalizeValidate } = await loadDailyStages();
             newsLocalizeValidate(rest);

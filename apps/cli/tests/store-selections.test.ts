@@ -10,7 +10,8 @@ import { captureOutput } from './capture';
 
 /**
  * Task 0228 — `kk store select` / `mark-published` / `release`, the topic-scoped `selections`
- * ledger that replaces `episode_usage`, and the `kk daily prepare` release hint.
+ * ledger that replaces `episode_usage`. (The `kk daily prepare` release hint retired with that verb,
+ * 2026-12-02; held rows are freed with `kk store release --run <id>`.)
  *
  * ## Failure-first list — written before the code
  *
@@ -26,8 +27,7 @@ import { captureOutput } from './capture';
  * 8. Exclusion is workflow-scoped, or one topic's selection leaks into another topic's pool (AC2).
  * 9. Exclusion is item-scoped: one item of a selected story re-enters the pool (AC2).
  * 10. `--include-selected` is not the explicit opt-out of the exclusion.
- * 11. `kk daily prepare` fails (or writes no hint) when another run still holds `selected` rows, or
- *     fails when the store is missing/unopenable.
+ * 11. (retired 2026-12-02 with `kk daily prepare`'s release hint.)
  * 12. Two consecutive runs draw overlapping pools (AC4).
  */
 
@@ -753,108 +753,6 @@ describe('two consecutive runs draw disjoint pools, and release re-admits (AC3/A
             )}\n`,
         );
         expect(existsSync(DISJOINT_POOLS_ARTIFACT)).toBe(true);
-    });
-});
-
-describe('kk daily prepare — the release hint (R7)', () => {
-    /** Point the kk config at `dbPath`, then run `kk daily prepare`. */
-    async function prepare(dir: string, dbPath: string): Promise<{ code: number; out: string; err: string }> {
-        const configFile = join(dir, 'config.yaml');
-        writeFileSync(configFile, `store:\n  db_path: ${dbPath}\n`);
-        process.env.KK_CONFIG = configFile;
-        try {
-            // `daily prepare` writes its anchor relative to the cwd: run it inside the temp dir, or the
-            // test rewrites the repo's real `.spur/runs/kk-daily-ai-voice2/work-dir.txt` (2026-10-12).
-            return await run(
-                ['daily', 'prepare', '--workflow', 'kk-daily-ai-voice2', '--work-dir', join(dir, 'w')],
-                dir,
-            );
-        } finally {
-            delete process.env.KK_CONFIG;
-        }
-    }
-
-    it('names every other run that still holds selected rows, and is read-only', async () => {
-        const dir = tempDir('kk-prepare-hint-');
-        const dbPath = join(dir, 'hint.db');
-        await seedNews(dbPath);
-        const candidates = writeCandidates(dir, 'candidates.json', [NEWS[0]?.doc as Doc]);
-        await run([
-            'store',
-            'select',
-            '--topic',
-            'ai-news',
-            '--workflow',
-            'kk-daily-ai-voice2',
-            '--run',
-            'run-old',
-            '--in',
-            candidates,
-            '--db',
-            dbPath,
-        ]);
-        // A published run is not a candidate for release.
-        await run([
-            'store',
-            'select',
-            '--topic',
-            'ai-news',
-            '--workflow',
-            'kk-daily-ai-voice2',
-            '--run',
-            'run-published',
-            '--in',
-            candidates,
-            '--db',
-            dbPath,
-        ]);
-        await run(['store', 'mark-published', '--topic', 'ai-news', '--run', 'run-published', '--db', dbPath]);
-        // Another workflow's selection is not this workflow's problem.
-        await run([
-            'store',
-            'select',
-            '--topic',
-            'ai-news',
-            '--workflow',
-            'other-workflow',
-            '--run',
-            'run-other',
-            '--in',
-            candidates,
-            '--db',
-            dbPath,
-        ]);
-        const before = countRows(dbPath, 'selections');
-
-        const result = await prepare(dir, dbPath);
-
-        expect(result.code).toBe(0);
-        expect(JSON.parse(result.out).workDir).toBe(join(dir, 'w'));
-        expect(result.err).toContain('kk store release --run run-old');
-        expect(result.err).not.toContain('run-published');
-        expect(result.err).not.toContain('run-other');
-        // Read-only: the hint changes no row.
-        expect(countRows(dbPath, 'selections')).toBe(before);
-    });
-
-    it('prints nothing and never fails when the store is missing or unopenable', async () => {
-        const dir = tempDir('kk-prepare-nostore-');
-        const missing = await prepare(dir, join(dir, 'does-not-exist.db'));
-        expect(missing.code).toBe(0);
-        expect(missing.err).toBe('');
-
-        const unopenable = await prepare(dir, dir); // a directory, not a database file
-        expect(unopenable.code).toBe(0);
-        expect(unopenable.err).toBe('');
-    });
-
-    it('prints nothing when no run holds selected rows', async () => {
-        const dir = tempDir('kk-prepare-clean-');
-        const dbPath = join(dir, 'clean.db');
-        await seedNews(dbPath);
-        const result = await prepare(dir, dbPath);
-        expect(result.code).toBe(0);
-        expect(result.err).toBe('');
     });
 });
 

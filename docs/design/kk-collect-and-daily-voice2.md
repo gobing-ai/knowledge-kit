@@ -1,6 +1,9 @@
 # kk-collect + kk-daily-ai-voice2 — store, labels, DAG, ledger
 
-**Status:** proposed design (features G31 kk-collect, G11 voice2, G71 run ledger). Engine facts verified against
+**Status:** proposed design (features G31 kk-collect, G11 voice2, G71 run ledger). **Retired 2026-12-02** for the voice2 half:
+`kk-daily-ai-voice2.yaml`, the `kk daily` noun and the stages only that DAG reached are deleted; the
+daily path is `kk news generate` + `kk news publish`. The store, labels, `kk-collect` and ledger
+sections stay current. The Board module id `kk-daily-ai-voice2` survives as the daily-news family key. Engine facts verified against
 `@gobing-ai/ts-dual-workflow-engine@0.5.16` (`src/dag.ts`); store pattern mirrors spur
 `packages/domain` (`src/db.ts`, `src/schema/`, `.spur/rules/boundary/dao-boundary.yaml`).
 ADR-030 (store) and ADR-031 (DAG workflows) are the binding decisions.

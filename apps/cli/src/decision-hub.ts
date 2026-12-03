@@ -211,7 +211,7 @@ export async function createItemDecisionAsker(
             catalogs: [catalogPath],
             // The TypeSafe SDK drains the response body for its telemetry buffer before parsing the
             // same response again; see `bufferedDecisionFetch` for why that is fatal under Bun.
-            builtins: { makerOptions: { fetch: bufferedDecisionFetch } },
+            builtins: { providerOptions: { typesafe: { fetch: bufferedDecisionFetch } } },
         })) as unknown as DecisionHubLike);
 
     const backendFailures = new Map<string, number>();

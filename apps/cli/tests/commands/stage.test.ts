@@ -85,7 +85,7 @@ describe('kk stage verb (0144)', () => {
     it('runStage passes the stage exit code through', () => {
         withTempDir((dir) => {
             const argv1 = fakePkg(dir, 'process.exit(5);\n');
-            expect(runStage(['daily-prepare', 'unused'], process.execPath, argv1)).toBe(5);
+            expect(runStage(['daily-voice-audit', 'unused'], process.execPath, argv1)).toBe(5);
         });
     });
 
@@ -99,7 +99,7 @@ describe('kk stage verb (0144)', () => {
             const err = createBufferTarget();
             const restore = setDefaultOutputTargets({ stdout: out, stderr: err });
             try {
-                expect(runStage(['daily-prepare', 'unused'], process.execPath, argv1)).toBe(0);
+                expect(runStage(['daily-voice-audit', 'unused'], process.execPath, argv1)).toBe(0);
             } finally {
                 restore();
             }
@@ -111,7 +111,7 @@ describe('kk stage verb (0144)', () => {
     it('runStage reports a spawn failure as a named error', () => {
         withTempDir((dir) => {
             const argv1 = fakePkg(dir, 'process.exit(0);\n');
-            expect(() => runStage(['daily-prepare'], '/nonexistent/runtime', argv1)).toThrow(
+            expect(() => runStage(['daily-voice-audit'], '/nonexistent/runtime', argv1)).toThrow(
                 /failed to spawn stage runner/,
             );
         });
@@ -155,11 +155,11 @@ describe('kk stage verb (0144)', () => {
             try {
                 // The action is async (a cancellable spawn forwards host signals), so the verb is
                 // driven through parseAsync; the exit-code contract is unchanged.
-                await expect(program.parseAsync(['stage', 'run', 'daily-prepare'], { from: 'user' })).rejects.toThrow(
-                    CommanderError,
-                );
+                await expect(
+                    program.parseAsync(['stage', 'run', 'daily-voice-audit'], { from: 'user' }),
+                ).rejects.toThrow(CommanderError);
                 try {
-                    await program.parseAsync(['stage', 'run', 'daily-prepare'], { from: 'user' });
+                    await program.parseAsync(['stage', 'run', 'daily-voice-audit'], { from: 'user' });
                 } catch (err) {
                     expect((err as CommanderError).code).toBe('kk.stage.failed');
                     expect((err as CommanderError).exitCode).toBe(3);
@@ -167,7 +167,7 @@ describe('kk stage verb (0144)', () => {
                 // Unknown flags pass through to the runner as positional args.
                 writeFileSync(stages, 'if (process.argv[3] === "--future-flag") process.exit(0);\nprocess.exit(1);\n');
                 await expect(
-                    program.parseAsync(['stage', 'run', 'daily-prepare', '--future-flag'], { from: 'user' }),
+                    program.parseAsync(['stage', 'run', 'daily-voice-audit', '--future-flag'], { from: 'user' }),
                 ).resolves.toBeDefined();
             } finally {
                 process.argv[1] = prevArgv1;
@@ -210,23 +210,23 @@ describe('normalizeStageArgs — legacy `kk stage <stage>` → canonical `stage 
     const kk = (...args: string[]): string[] => ['node', '/abs/kk', ...args];
 
     it('inserts `run` after `stage` and keeps the rest of argv byte-for-byte', () => {
-        expect(normalizeStageArgs(kk('stage', 'daily-prepare', 'a', 'b'))).toEqual(
-            kk('stage', 'run', 'daily-prepare', 'a', 'b'),
+        expect(normalizeStageArgs(kk('stage', 'daily-voice-audit', 'a', 'b'))).toEqual(
+            kk('stage', 'run', 'daily-voice-audit', 'a', 'b'),
         );
     });
 
     it('preserves `--` separators, unknown options and their order', () => {
-        expect(normalizeStageArgs(kk('stage', 'daily-run-report', '--future-flag', '--', 'x', '-v'))).toEqual(
-            kk('stage', 'run', 'daily-run-report', '--future-flag', '--', 'x', '-v'),
+        expect(normalizeStageArgs(kk('stage', 'daily-voice-audit', '--future-flag', '--', 'x', '-v'))).toEqual(
+            kk('stage', 'run', 'daily-voice-audit', '--future-flag', '--', 'x', '-v'),
         );
     });
 
     it('normalizes behind the root -v/--verbose globals', () => {
-        expect(normalizeStageArgs(kk('-v', 'stage', 'daily-prepare'))).toEqual(
-            kk('-v', 'stage', 'run', 'daily-prepare'),
+        expect(normalizeStageArgs(kk('-v', 'stage', 'daily-voice-audit'))).toEqual(
+            kk('-v', 'stage', 'run', 'daily-voice-audit'),
         );
-        expect(normalizeStageArgs(kk('--verbose', 'stage', 'daily-prepare'))).toEqual(
-            kk('--verbose', 'stage', 'run', 'daily-prepare'),
+        expect(normalizeStageArgs(kk('--verbose', 'stage', 'daily-voice-audit'))).toEqual(
+            kk('--verbose', 'stage', 'run', 'daily-voice-audit'),
         );
     });
 
@@ -236,14 +236,14 @@ describe('normalizeStageArgs — legacy `kk stage <stage>` → canonical `stage 
             kk(),
             kk('--version'),
             kk('stage'),
-            kk('stage', 'run', 'daily-prepare'),
+            kk('stage', 'run', 'daily-voice-audit'),
             kk('stage', '--help'),
             kk('stage', '-h'),
             kk('--verbose', 'stage', '--help'),
             kk('store', 'lock', 'acquire'),
             kk('help', 'stage'),
             // An unknown root option is Commander's error path, not a stage normalization.
-            kk('--nope', 'stage', 'daily-prepare'),
+            kk('--nope', 'stage', 'daily-voice-audit'),
         ];
         for (const argv of untouched) {
             expect(normalizeStageArgs(argv)).toEqual(argv);

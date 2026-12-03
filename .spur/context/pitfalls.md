@@ -430,3 +430,12 @@
 - **The heavy tier needs a provisioned Remotion browser in *each* checkout.** A fresh worktree's
   `plugins/generations/video-gen` fails the three render tests until `ensureBrowser()` has run there and
   the resolved renderer accepts the cached shell; treat it as an environment gap, not a code regression.
+
+## I6 (2026-12-03)
+
+- **Do not append a fragment to a built link string.** `link.slice(0, -1) + '#anchor' + ')'` bypasses the
+  destination encoder; a heading with a space then ships a destination `markdownLinkPattern` cannot
+  parse. Pass the anchor to the formatter that owns the destination.
+- **Do not run `spur feature check <id> --verify` without the machine's capability env**
+  (`KK_VIDEO_GEN_DIR` here): the wider check-feature suite fails on python/venv fixtures and records a
+  FAIL receipt that then blocks `feature sync` at `L4.feature-receipt-failed`.

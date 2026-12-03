@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { COMPUTATION_RUNTIME, captureWikiInput, sha256Hex } from '@gobing-ai/kk-wiki';
@@ -717,5 +717,51 @@ describe('board wiki computations read + guarded preview/confirm (task 0488)', (
         expect(cRuntimeRes?.status).toBe(409);
         cliExitCode = 0;
         cliStdout = '';
+    });
+
+    // 0489 AC1: computation pages are ordinary indexed pages — no side-car content scan in the reader.
+    test('lists and opens a computation page from the vault index with backlinks and the panel intact', async () => {
+        const v = await setupVaultComputation(vault1Root, vault1Content, '10.00');
+        writeFileSync(
+            join(vault1Content, 'metrics/summary.md'),
+            '---\ntitle: Metrics Summary\ntype: concept\n---\n\nSee [Big Exact Total](./big.md).\n',
+            'utf8',
+        );
+        const reader = createWikiBoardReader({
+            vaults: [{ id: 'v1', name: 'Vault 1', root: vault1Root, contentDir: vault1Content }],
+            fileSystem: fs,
+        });
+
+        const listRes = await reader.handleRequest(new Request(`${ORIGIN}/api/wiki/vaults/v1/pages`));
+        const listJson = (await listRes?.json()) as {
+            items: { path: string; slug?: string; title?: string; type?: string; updatedAt?: string }[];
+        };
+        expect(listJson.items).toContainEqual({
+            path: v.pagePath,
+            slug: 'big-exact-total',
+            title: 'Big Exact Total',
+            type: 'Attested Computation',
+            updatedAt: '',
+        });
+
+        const detailRes = await reader.handleRequest(
+            new Request(`${ORIGIN}/api/wiki/vaults/v1/page?path=${encodeURIComponent(v.pagePath)}`),
+        );
+        expect(detailRes?.status).toBe(200);
+        const detail = (await detailRes?.json()) as {
+            backlinks: string[];
+            outgoingLinks: { resolvedPath: string | null }[];
+            sources: string[];
+            computation: { definitionSha: string; supported: boolean };
+        };
+        expect(detail.backlinks).toEqual(['metrics/summary.md']);
+        expect(detail.outgoingLinks).toEqual([]);
+        expect(detail.sources).toEqual([`kk://wiki/inputs/${v.cap.inputId}`]);
+        expect(detail.computation.definitionSha).toBe(v.defSha);
+        expect(detail.computation.supported).toBe(true);
+
+        expect(readFileSync(join(import.meta.dir, '../../src/board/wiki.ts'), 'utf8')).not.toContain(
+            'scanComputationPages',
+        );
     });
 });

@@ -17,7 +17,7 @@
  */
 
 import { afterAll, describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { WorkflowName } from '@gobing-ai/kk-board/contracts';
@@ -32,8 +32,6 @@ import {
     projectDailyResults,
     projectProgress,
 } from '../../src/board/daily-voice';
-import { main } from '../../src/main';
-import { captureOutput } from '../capture';
 import { fetchTestReader, registerTestReader } from './test-reader';
 
 const STAMP = '20261011';
@@ -606,67 +604,6 @@ describe('trusted works-root capture (AC6 guard)', () => {
                 { projectPath: projectRoot },
             ),
         ).rejects.toThrow(/works root/);
-    });
-});
-
-describe('kk daily prepare capture wiring', () => {
-    it('captures in the configured external works root and keeps no-flag callers unchanged', async () => {
-        const cwd = process.cwd();
-        const project = tempDir('kk-daily-prep-project-');
-        const works = tempDir('kk-daily-prep-works-');
-        const prevWorks = process.env.KK_WORKS_DIR;
-        const prevConfig = process.env.KK_CONFIG;
-        process.env.KK_WORKS_DIR = works;
-        writeFileSync(join(project, 'kk.yaml'), `store:\n  db_path: ${join(project, 'kk.db')}\n`);
-        process.env.KK_CONFIG = join(project, 'kk.yaml');
-        process.chdir(project);
-        const capture = captureOutput();
-        try {
-            const code = await main([
-                'node',
-                'kk',
-                'daily',
-                'prepare',
-                '--workflow',
-                'kk-daily-ai-voice2',
-                '--run-date',
-                '20261011',
-                '--run',
-                'run-1',
-                '--setting',
-                'publish_enabled=true',
-            ]);
-            expect(code).toBe(0);
-            // A no-flag caller composes the workspace but captures nothing.
-            const plain = await main([
-                'node',
-                'kk',
-                'daily',
-                'prepare',
-                '--workflow',
-                'kk-daily-ai-voice2',
-                '--run-date',
-                '20261012',
-            ]);
-            expect(plain).toBe(0);
-        } finally {
-            capture.restore();
-            process.chdir(cwd);
-            if (prevWorks === undefined) delete process.env.KK_WORKS_DIR;
-            else process.env.KK_WORKS_DIR = prevWorks;
-            if (prevConfig === undefined) delete process.env.KK_CONFIG;
-            else process.env.KK_CONFIG = prevConfig;
-        }
-        const record = JSON.parse(readFileSync(join(project, '.works/.board/runs/run-1.json'), 'utf-8')) as {
-            workflow: string;
-            settings: Record<string, string>;
-            workspacePath: string;
-        };
-        expect(record.workflow).toBe('kk-daily-ai-voice2');
-        expect(record.settings).toEqual({ publish_enabled: 'true' });
-        expect(record.workspacePath).toBe(join(works, 'kk-daily-ai-voice2', '20261011'));
-        // The no-flag run created no second capture record.
-        expect(realpathSync(join(project, '.works/.board/runs'))).toBeTruthy();
     });
 });
 

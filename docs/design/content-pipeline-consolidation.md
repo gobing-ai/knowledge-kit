@@ -90,6 +90,7 @@ Directory names in the Writes column are the ones the stage bodies use today
 
 `kk itc candidates`, `kk daily prepare|publish-classify|run-report`, and every `kk stage run`
 name in §6 stay registered and hidden for one release after the workflows that call them retire.
+(`kk daily` retired outright 2026-12-02 with the voice2 DAG; `kk news prepare|report` own its work.)
 They call the same functions the new verbs call; none keeps a private implementation.
 
 ---

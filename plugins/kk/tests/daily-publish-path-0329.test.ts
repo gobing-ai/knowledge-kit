@@ -298,7 +298,7 @@ describe('daily-preflight recognizes the runners this graph invokes (0329 F21)',
         '    action:',
         '      kind: shell',
         '      options:',
-        '        command: kk stage daily-prepare "work"',
+        '        command: kk stage daily-extract "work"',
         '',
     ].join('\n');
 

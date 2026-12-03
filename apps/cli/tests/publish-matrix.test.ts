@@ -10,7 +10,6 @@ import {
     type ProcessResult,
 } from '@gobing-ai/ts-runtime';
 import { PublishPresetSchema, resolveItcTargets } from '../src/itc-plan';
-import { main } from '../src/main';
 import {
     checkPublishMatrix,
     classifyPublishMatrix,
@@ -1059,19 +1058,6 @@ describe('publish-matrix receipt classification (0326 R1, R2)', () => {
                 ) as { targets: Array<{ target: string }> };
                 expect(surfdashLegacy.targets[0]?.target).toBe('surfdash-pub');
                 expect(existsSync(join(legacy, '20261022_16_publish-podcast_result.json'))).toBe(true);
-
-                // The proof the bridge exists for: voice2's own classifier runs unchanged on this dir.
-                const legacyRun = await main([
-                    'node',
-                    'kk',
-                    'daily',
-                    'publish-classify',
-                    '--work-dir',
-                    fx.workDir,
-                    '--run-date',
-                    '20261022',
-                ]);
-                expect(legacyRun).toBe(0);
             } finally {
                 out.restore();
             }

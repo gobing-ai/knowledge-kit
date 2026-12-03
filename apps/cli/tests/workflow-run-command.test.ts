@@ -191,7 +191,7 @@ describe('workflow-run command (0060)', () => {
         // kk-itc's workspace is composed by itc-prepare (explicit dir wins there, 0303).
         expect(cmd).toContain(`work_dir=$(kk stage run itc-prepare --request "$launch" | jq -r '.workDir')`);
         expect(cmd).toContain('`$works_dir/kk-itc/<kebab>[/<run-date>]`');
-        for (const profile of ['kk-storm-research', 'kk-solo-podcast', 'kk-daily-ai-voice']) {
+        for (const profile of ['kk-storm-research', 'kk-solo-podcast']) {
             // The ${DIR:-<default>} form is what makes an explicit --dir win over the default.
             expect(cmd).toMatch(new RegExp(`work_dir="\\$\\{DIR:-\\$works_dir/${profile}/`));
         }
@@ -199,7 +199,7 @@ describe('workflow-run command (0060)', () => {
 
     it('R4 — --dir wins over the defaults and no default is cwd-relative', () => {
         expect(cmd).not.toMatch(/\$\{DIR:-\.\//);
-        expect(cmd).toMatch(/explicit `--dir`\s+overrides all four defaults/);
+        expect(cmd).toMatch(/explicit `--dir`\s+overrides every default/);
     });
 });
 

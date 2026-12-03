@@ -50,6 +50,46 @@ describe('kk wiki synthesize (CLI)', () => {
         expect(readFileSync(join(dir, 'content', payload.path), 'utf8')).toContain('HNSW notes.');
     });
 
+    it('records repeated --source snapshot ids in the page frontmatter', async () => {
+        const dir = vault({ 'index.md': page('Home', 'x') });
+        mkdirSync(join(dir, 'raw', 'html'), { recursive: true });
+        writeFileSync(join(dir, 'raw', 'html', 'abc.md'), 'snapshot\n');
+        writeFileSync(join(dir, 'raw', 'html', 'def.md'), 'snapshot\n');
+        writeFileSync(join(dir, 'text.md'), 'HNSW notes.\n');
+        const result = await run(
+            [
+                'wiki',
+                'synthesize',
+                'Vector index',
+                '--from',
+                'text.md',
+                '--source',
+                'abc',
+                '--source',
+                'raw/html/def.md',
+                '--json',
+            ],
+            dir,
+        );
+        expect(result.code).toBe(0);
+        const payload = JSON.parse(result.out) as { path: string };
+        expect(readFileSync(join(dir, 'content', payload.path), 'utf8')).toContain(
+            'sources:\n  - id: abc\n    uri: raw/html/abc.md\n    snapshotId: abc\n  - id: def\n    uri: raw/html/def.md\n    snapshotId: def\n',
+        );
+    });
+
+    it('refuses an unresolved --source with exit 2 and writes nothing', async () => {
+        const dir = vault({ 'index.md': page('Home', 'x') });
+        writeFileSync(join(dir, 'text.md'), 'HNSW notes.\n');
+        const result = await run(
+            ['wiki', 'synthesize', 'Vector index', '--from', 'text.md', '--source', 'missing', '--json'],
+            dir,
+        );
+        expect(result.code).toBe(2);
+        expect(result.out + result.err).toContain("'missing'");
+        expect(existsSync(join(dir, 'content', 'concepts', 'vector-index.md'))).toBe(false);
+    });
+
     it('extends an existing page and prints the guard decision', async () => {
         const dir = vault({ 'a.md': page('Alpha', 'intro') });
         writeFileSync(join(dir, 'text.md'), 'more\n');

@@ -1,4 +1,5 @@
 import type { VaultPageEntry } from './graph';
+import { formatRelativeMdLink } from './link';
 
 /**
  * `compile` mechanics (task 0358): regenerate `index.md` and `MAP.md` from the page set.
@@ -17,7 +18,12 @@ function oneLineSummary(body: string): string {
     for (const line of body.split('\n')) {
         const text = line.trim();
         if (text === '' || text.startsWith('#') || text.startsWith('---')) continue;
-        return text.replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2').slice(0, 120);
+        // Summaries are plain prose: flatten both link forms so the compiled index stays link-clean.
+        return text
+            .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+            .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2')
+            .replace(/\[\[([^\]]+)\]\]/g, '$1')
+            .slice(0, 120);
     }
     return 'No summary yet.';
 }
@@ -41,7 +47,9 @@ export function compileIndex(pages: VaultPageEntry[], options: { date: string })
     for (const [type, entries] of groups) {
         indexLines.push('', `## ${type}`, '');
         for (const page of entries) {
-            indexLines.push(`- [[${page.slug}|${page.frontmatter.title}]] — ${oneLineSummary(page.body)}`);
+            indexLines.push(
+                `- ${formatRelativeMdLink('index.md', page.path, page.frontmatter.title)} — ${oneLineSummary(page.body)}`,
+            );
         }
     }
     const mapLines = ['# MAP', '', 'Routing table: page type and tags.', ''];

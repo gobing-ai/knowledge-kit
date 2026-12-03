@@ -11,8 +11,6 @@ import { join } from 'node:path';
 const REPO = join(import.meta.dir, '..', '..', '..');
 const SKILL = join(import.meta.dir, '..', 'skills', 'daily-news-illustrations', 'SKILL.md');
 const NEWS = join(REPO, 'plugins', 'kk', 'workflows', 'kk-news-generate.yaml');
-const VOICE1 = join(REPO, 'plugins', 'kk', 'workflows', 'kk-daily-ai-voice.yaml');
-const VOICE2 = join(REPO, 'plugins', 'kk', 'workflows', 'kk-daily-ai-voice2.yaml');
 const EDITORIAL = join(REPO, 'plugins', 'kk', 'skills', 'news-editorial', 'SKILL.md');
 
 const skill = readFileSync(SKILL, 'utf-8');
@@ -34,15 +32,6 @@ describe('daily-news-illustrations skill (0425 R1)', () => {
 });
 
 describe('card direction pointers (0425 R1/R2)', () => {
-    it('points both legacy xhs-write prompts at card mode, keeping their output path and cap', () => {
-        for (const file of [VOICE1, VOICE2]) {
-            const text = readFileSync(file, 'utf-8');
-            expect(text, file).toContain(`${visualRoot}/daily-news-illustrations/SKILL.md`);
-            expect(text, file).toContain('_18_xhs_plan.json');
-            expect(text, file).toContain('allowAppend: false');
-        }
-    });
-
     it('points the canonical master-plan prompts at card mode beside the cover direction', () => {
         const text = readFileSync(NEWS, 'utf-8');
         expect(text).toContain(`${visualRoot}/daily-news-illustrations/SKILL.md`);

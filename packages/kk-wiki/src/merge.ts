@@ -1,5 +1,6 @@
-import type { VaultIndex } from './graph';
-import { renderPage, resolveSlug } from './page';
+import { decodeHref, markdownLinkPattern, resolveLink, scanLines, type VaultIndex, type VaultPageEntry } from './graph';
+import { formatRelativeMdLink } from './link';
+import { renderPage, unionSourceRefs } from './page';
 import { applyWriteToPage } from './write';
 
 /**
@@ -25,6 +26,46 @@ export interface MergeResult {
     guardedInbound?: string[];
 }
 
+/** Point every link in `body` that resolves to the merge source at the target instead.
+ *
+ * Only the exact `[label](href)` substring on the matched line is replaced, so unrelated bytes (and
+ * links the resolver sends elsewhere) stay untouched.
+ */
+function rewriteInboundLinks(
+    index: VaultIndex,
+    page: VaultPageEntry,
+    sourcePath: string,
+    targetPath: string,
+): { body: string; matched: number } {
+    const lines = page.body.split('\n');
+    let matched = 0;
+    for (const scanned of scanLines(page.body)) {
+        if (scanned.inFence) continue; // scanned.text is code-masked but offset-preserving
+        const edits: { start: number; end: number; text: string }[] = [];
+        for (const match of scanned.text.matchAll(markdownLinkPattern())) {
+            // The pattern keeps `\.` escapes; a re-emit must start from the plain label or it re-escapes.
+            const label = (match[1] ?? '').replace(/\\(.)/g, '$1').trim();
+            const resolved = resolveLink(
+                index,
+                { target: decodeHref((match[2] ?? '').trim()), surface: label, line: scanned.line },
+                page.path,
+            );
+            if (resolved?.path !== sourcePath) continue;
+            matched += 1;
+            edits.push({
+                start: match.index ?? 0,
+                end: (match.index ?? 0) + match[0].length,
+                text: formatRelativeMdLink(page.path, targetPath, label),
+            });
+        }
+        if (edits.length === 0) continue;
+        let line = lines[scanned.line - 1] ?? '';
+        for (const edit of edits.reverse()) line = line.slice(0, edit.start) + edit.text + line.slice(edit.end);
+        lines[scanned.line - 1] = line;
+    }
+    return { body: lines.join('\n'), matched };
+}
+
 /** Union two page bodies and frontmatter provenance, then rewrite every inbound link.
  *
  * `sources[]` is reserved for raw snapshot ids/paths, so the merged page's slug is recorded in
@@ -48,7 +89,7 @@ export function mergePages(index: VaultIndex, from: string, to: string, options:
         };
     }
 
-    const mergedSources = [...new Set([...target.frontmatter.sources, ...source.frontmatter.sources])];
+    const mergedSources = unionSourceRefs(target.frontmatter.sources, source.frontmatter.sources);
     const mergedFrom = [...new Set([...target.frontmatter.merged_from, source.slug])];
     const unitedBody = `${target.body.replace(/\s+$/, '')}\n\n${source.body.replace(/^\s+/, '')}`;
     const written = applyWriteToPage(
@@ -65,17 +106,8 @@ export function mergePages(index: VaultIndex, from: string, to: string, options:
     const rewrittenPages: { path: string; text: string }[] = [];
     const guardedInbound: string[] = [];
     for (const page of index.pages) {
-        if (page.slug === source.slug || page.slug === target.slug) continue;
-        let matched = 0;
-        const linked = page.body.replace(
-            /\[\[([^\]|]+)(\|[^\]]+)?\]\]/g,
-            (whole, rawTarget: string, surface?: string) => {
-                const slug = resolveSlug(rawTarget);
-                if (slug !== source.slug) return whole;
-                matched += 1;
-                return surface === undefined ? `[[${target.slug}]]` : `[[${target.slug}${surface}]]`;
-            },
-        );
+        if (page.path === source.path || page.path === target.path) continue;
+        const { body: linked, matched } = rewriteInboundLinks(index, page, source.path, target.path);
         if (matched === 0) continue;
         if (page.frontmatter.user_edited === true) {
             guardedInbound.push(page.path);
@@ -101,7 +133,7 @@ export function mergePages(index: VaultIndex, from: string, to: string, options:
             updated_at: options.date,
             redirect_to: target.slug,
         },
-        body: `Merged into [[${target.slug}|${target.frontmatter.title}]].\n`,
+        body: `Merged into ${formatRelativeMdLink(source.path, target.path, target.frontmatter.title)}.\n`,
     });
     return {
         written: target.path,

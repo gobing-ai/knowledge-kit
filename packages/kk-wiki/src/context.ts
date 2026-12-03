@@ -78,7 +78,9 @@ export function packContext(
     }
 
     const markdown = `${blocks.join('\n').trimEnd()}\n`;
-    const sources = [...new Set(keptPages.flatMap((p) => p.frontmatter.sources))].sort();
+    const sources = [
+        ...new Set(keptPages.flatMap((p) => p.frontmatter.sources.map((ref) => ref.snapshotId ?? ref.uri))),
+    ].sort();
     return {
         markdown,
         pages: keptPages.map((p) => p.path),

@@ -29,7 +29,7 @@ async function withTempDir(fn: (dir: string) => Promise<void> | void): Promise<v
 describe('runItcStage dispatch boundary', () => {
     it('returns undefined for every non-ITC stage so the legacy runner takes over', async () => {
         expect(await runItcStage([])).toBeUndefined();
-        expect(await runItcStage(['daily-publish-partial', '/tmp/w'])).toBeUndefined();
+        expect(await runItcStage(['daily-voice-audit', '/tmp/w'])).toBeUndefined();
         expect(await runItcStage(['prepare-itc', '/tmp/w'])).toBeUndefined();
         expect(await runItcStage(['itc-materialize', '/tmp/w'])).toBeUndefined();
         expect(await runItcStage(['itc-outline-pick', '/tmp/w'])).toBeUndefined();

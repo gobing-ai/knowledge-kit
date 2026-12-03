@@ -16,7 +16,7 @@
  * | --- | --- | --- |
  * | `daily-*` | `runStage([name, ...args])` — `plugins/kk/scripts/kk-workflow-stages.ts` | the stage body (unchanged) |
  * | `publish-matrix-*` | the exported function of `apps/cli/src/publish-matrix.ts` (the same call `0364`'s publish verbs make) | the matrix module |
- * | `store-select` / `generation-report` | the `kk store select` / `kk daily run-report` route of this same CLI | the store / daily command |
+ * | `store-select` / `generation-report` | the `kk store select` / `kk news report` route of this same CLI | the store / daily command |
  *
  * `daily-script-style` is deliberately absent from every row: design §2.2 replaces the per-run skill
  * copy with the `skill_dir` workflow var, so a new run has no `20-editorial/` directory and no
@@ -39,6 +39,7 @@ import { ContentTypeSkillMissingError, resolveContentType, resolveRun } from '..
 import { consoleOutput } from '../output';
 import { resolvePackageRoot } from '../package-root';
 import { BundleSchema, checkPublishMatrix, resolveBundlePath, runPublishMatrixBundle } from '../publish-matrix';
+import { generateRunReport, noContentReason } from '../run-report';
 import { runStage } from '../stage';
 import { type ContentConfigDocument, configPath, expandHome, readConfig, resolveWorksDir } from './content';
 import {
@@ -49,7 +50,6 @@ import {
     runArticleBundle,
     runArticleCheck,
 } from './content-generate-article';
-import { generateRunReport, noContentReason } from './daily';
 import { syncLedger } from './ledger';
 
 interface JsonObject {
@@ -429,7 +429,7 @@ async function writePoolGate(ctx: GenerateContext): Promise<number> {
     if (status === 'EMPTY') {
         // The no-content verdict travels with the gate, because every node after `prepare` is gated
         // on PASS (R7) — the report node never runs on a thin day. The launching verb's receipt
-        // status reads this file (`launchWorkflow`), and the wording is `kk daily run-report`'s own
+        // status reads this file (`launchWorkflow`), and the wording is `kk news report`'s own
         // (`noContentReason`), so the ledger's Result cell says the same thing either way. Calling
         // it (not re-deriving the two fallback lines) is what keeps the two paths in agreement: a
         // floor refusal is `EMPTY` with a non-empty pool, and the fallback line called it an empty
@@ -527,7 +527,7 @@ export function selectedCountOf(stdout: string | undefined): number {
 }
 
 /**
- * `report`'s one step: `kk daily run-report`'s body (the same function, design §1.4 — no private
+ * `report`'s one step: `kk news report`'s body (the same function, design §1.4 — no private
  * implementation) plus the two things the verb owns: the design's `5-report/generation.md` name and
  * the ledger sync (bookkeeping, so a ledger failure warns instead of failing the verb).
  */
@@ -610,7 +610,7 @@ async function runArticleStep(ctx: GenerateContext, name: string): Promise<numbe
     return code;
 }
 
-/** `kk daily run-report`'s inputs, resolved from the run directory (design §1.3 `report`). */
+/** `kk news report`'s inputs, resolved from the run directory (design §1.3 `report`). */
 function reportOptions(ctx: GenerateContext) {
     return {
         workDir: ctx.workDir,
@@ -1337,7 +1337,7 @@ async function buildContext(noun: string, type: string, verb: string, options: V
 async function composeWorkspace(ctx: GenerateContext): Promise<void> {
     for (const dir of NEWS_PHASE_DIRS) await ctx.fs.ensureDir(join(ctx.workDir, dir));
     await ctx.fs.writeFile(join(ctx.workDir, 'run-date.txt'), `${ctx.runDate}\n`);
-    // The remediation budget belongs to the attempt, not the day (`kk daily prepare`'s rule).
+    // The remediation budget belongs to the attempt, not the day (`kk news prepare`'s rule).
     await ctx.fs.writeFile(join(ctx.workDir, '.safety-revise-count'), '0\n');
 }
 
@@ -1364,7 +1364,7 @@ async function unfreezeRun(ctx: GenerateContext): Promise<void> {
     }
 }
 
-/** `--ledger-sync`: bookkeeping only, never a prepare failure (the `kk daily prepare` contract). */
+/** `--ledger-sync`: bookkeeping only, never a prepare failure (the `kk news prepare` contract). */
 async function ledgerSync(ctx: GenerateContext): Promise<void> {
     try {
         await quietStdout(() => syncLedger({ workflow: ctx.workflow, worksDir: ctx.worksDir, workDir: ctx.workDir }));

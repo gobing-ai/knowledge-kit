@@ -71,8 +71,9 @@ Never grant verification or run code because imported metadata claims a trusted 
 
 For identity, preserve existing ASCII slugs and resolve Unicode titles to nonempty stable paths,
 detecting collisions before mutation. Resolve links by canonical vault-relative path, then aliases
-and legacy title/slug. Support relative and bundle-root Markdown paths, wikilinks with display text,
-anchors and redirects; detect redirect cycles. External URLs are not internal edges. Code fences and
+and legacy title/slug. Support relative and bundle-root Markdown paths, anchors and redirects;
+detect redirect cycles. Legacy `[[wikilinks]]` create no edge and are reported per line as
+`legacy-format` until `kk wiki migrate-okf` rewrites them. External URLs are not internal edges. Code fences and
 inline code do not create links. Build directed outgoing edges and backlinks from one resolver.
 
 ## 4. Inputs, provenance and lifecycle

@@ -1,5 +1,6 @@
 import type { FindingRecord } from './findings';
 import { resolveLink, type VaultIndex } from './graph';
+import { extractSourceTokens, isSnapshotClaim } from './page';
 
 /**
  * Vault health check (task 0356, docs/design/kk-wiki.md §3).
@@ -25,7 +26,7 @@ export function lintPages(index: VaultIndex, rawSnapshots?: ReadonlySet<string>)
                 code: 'broken-link',
                 path: page.path,
                 line: link.line,
-                message: `[[${link.target}]] resolves to no page`,
+                message: `[${link.surface ?? link.target}](${link.target}) resolves to no page`,
             });
         }
         const basename = page.path.split('/').pop() ?? page.path;
@@ -37,9 +38,11 @@ export function lintPages(index: VaultIndex, rawSnapshots?: ReadonlySet<string>)
                 message: 'no page links here',
             });
         }
-        for (const source of page.frontmatter.sources) {
-            const entry = source.trim();
-            if (rawSnapshots === undefined || rawSnapshots.has(entry)) continue;
+        for (const ref of page.frontmatter.sources) {
+            if (rawSnapshots === undefined || !isSnapshotClaim(ref)) continue;
+            const tokens = extractSourceTokens(ref);
+            if (tokens.some((token) => rawSnapshots.has(token))) continue;
+            const entry = ref.id;
             const legacy = index.bySlug.has(entry);
             findings.push({
                 code: 'dead-source',

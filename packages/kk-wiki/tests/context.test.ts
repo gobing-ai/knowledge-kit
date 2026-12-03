@@ -29,7 +29,7 @@ describe('packContext', () => {
     it('packs the topic page and both link directions at depth 1', async () => {
         const index = await buildVaultIndex(
             vault({
-                'concepts/retrieval.md': page('Retrieval', 'links to [[Chunking]]'),
+                'concepts/retrieval.md': page('Retrieval', 'links to [Chunking](./chunking.md)'),
                 'concepts/chunking.md': page('Chunking', 'split documents'),
                 'concepts/unrelated.md': page('Unrelated', 'nothing here'),
             }),

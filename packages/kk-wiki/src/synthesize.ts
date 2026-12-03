@@ -1,7 +1,7 @@
 import { basename, isAbsolute, relative } from 'node:path';
 import type { VaultIndex } from './graph';
 import { linkTitlesInText } from './link';
-import { type PageType, renderPage, resolveSlug } from './page';
+import { type PageType, renderPage, resolveSlug, unionSourceRefs, type WikiSourceRef } from './page';
 import { applyWrite, type GuardDecision } from './write';
 
 /**
@@ -43,6 +43,11 @@ export interface SynthesizeInput {
     type?: PageType;
     /** Target heading text (without `#`s); ignored on a guarded page. */
     section?: string;
+    /**
+     * Structured source references the material was built from; unioned into frontmatter `sources`
+     * by `snapshotId ?? uri` (existing order kept). Resolution against `raw/` is the caller's job.
+     */
+    sources?: WikiSourceRef[];
     date: string;
 }
 
@@ -79,19 +84,19 @@ export function synthesizePage(index: VaultIndex, input: SynthesizeInput): Synth
     const existing = isPathShaped(input.target)
         ? index.pages.find((page) => page.path === resolveTargetPath(index, input.target))
         : index.bySlug.get(resolveSlug(input.target));
-    const linkedText = linkTitlesInText(index, input.material).trim();
     if (existing === undefined) {
         if (isPathShaped(input.target)) throw new SynthesizeTargetError(`no page at '${input.target}'`);
         const type = input.type ?? 'concept';
         const slug = resolveSlug(input.target);
         const path = `${folderFor(type)}/${slug}.md`;
+        const linkedText = linkTitlesInText(index, input.material, path).trim();
         const text = renderPage({
             path,
             frontmatter: {
                 title: input.target,
                 type,
                 tags: [],
-                sources: [],
+                sources: unionSourceRefs([], input.sources),
                 merged_from: [],
                 updated_at: input.date,
             },
@@ -99,6 +104,7 @@ export function synthesizePage(index: VaultIndex, input: SynthesizeInput): Synth
         });
         return { path, slug, guard: 'clean', created: true, section: '', text };
     }
+    const linkedText = linkTitlesInText(index, input.material, existing.path).trim();
     const written = applyWrite(existing, linkedText, {
         mode: 'append',
         date: input.date,
@@ -112,7 +118,11 @@ export function synthesizePage(index: VaultIndex, input: SynthesizeInput): Synth
         section: written.section,
         text: renderPage({
             ...existing,
-            frontmatter: { ...existing.frontmatter, updated_at: input.date },
+            frontmatter: {
+                ...existing.frontmatter,
+                sources: unionSourceRefs(existing.frontmatter.sources, input.sources),
+                updated_at: input.date,
+            },
             body: written.body,
         }),
     };

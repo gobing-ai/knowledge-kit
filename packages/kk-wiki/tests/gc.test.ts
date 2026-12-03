@@ -21,8 +21,10 @@ afterAll(() => {
     for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
 });
 
-const page = (title: string, sources: string[]) =>
-    `---\ntitle: ${title}\ntype: concept\nupdated_at: 2026-11-10\nsources:\n${sources.map((s) => `  - ${s}`).join('\n')}\n---\n\nbody\n`;
+/** One structured source ref: `id`/`uri` both name the snapshot (uri is its raw path). */
+const ref = (id: string) => `  - id: ${id}\n    uri: raw/html/${id}.md`;
+const page = (title: string, refs: string[]) =>
+    `---\ntitle: ${title}\ntype: concept\nupdated_at: 2026-11-10\nsources:\n${refs.map(ref).join('\n')}\n---\n\nbody\n`;
 
 describe('planGc / applyGc', () => {
     it('deletes an unreferenced snapshot and keeps a referenced one', async () => {
@@ -79,7 +81,7 @@ describe('planGc / applyGc', () => {
         expect(plan.keep).toEqual([join(dir, 'raw/html/keepme123.md')]);
     });
 
-    it('flags unresolvable sources entries and deleting mode refuses before deleting anything', async () => {
+    it('flags unresolvable snapshot claims and deleting mode refuses before deleting anything', async () => {
         const dir = vault({
             'content/a.md': page('Alpha', ['nosuchsnapshot', 'legacy-slug']),
             'raw/html/orphan.md': 'x',
@@ -94,10 +96,10 @@ describe('planGc / applyGc', () => {
         expect(createNodeFileSystem().exists(join(dir, 'raw/html/orphan.md'))).toBe(true);
     });
 
-    it('retains vault-relative paths, structured source refs, and pending snapshots', async () => {
+    it('retains structured refs, extension source_refs, and pending snapshots', async () => {
         const dir = vault({
             'content/a.md':
-                '---\ntitle: Alpha\ntype: concept\nsources:\n  - raw/html/rel1.md\n  - id2\nupdated_at: 2026-11-10\nsource_refs:\n  - id: s3\n    snapshotId: struct3\n---\n\nbody\n',
+                '---\ntitle: Alpha\ntype: concept\nsources:\n  - id: rel1\n    uri: raw/html/rel1.md\n  - id: id2\n    uri: raw/url/id2.md\nupdated_at: 2026-11-10\nsource_refs:\n  - id: s3\n    snapshotId: struct3\n---\n\nbody\n',
             'raw/html/rel1.md': 'r1',
             'raw/url/id2.md': 'r2',
             'raw/pdf/struct3.md': 'r3',
@@ -120,6 +122,30 @@ describe('planGc / applyGc', () => {
             ].sort(),
         );
         expect(plan.delete).toEqual([join(dir, 'raw/html/orphan5.md')]);
+    });
+
+    it('treats an external-uri ref without a snapshotId as no snapshot claim, not as unresolved', async () => {
+        const dir = vault({
+            'content/a.md':
+                '---\ntitle: Comp\ntype: Attested Computation\nsources:\n  - id: ledger\n    uri: kk://wiki/inputs/in_1\n---\n\nbody\n',
+            'raw/html/orphan.md': 'x',
+        });
+        const index = await buildVaultIndex(join(dir, 'content'));
+        const plan = await planGc(index, { rawDir: join(dir, 'raw'), fileSystem: createNodeFileSystem() });
+        expect(plan.unresolved).toEqual([]);
+        expect(plan.delete).toEqual([join(dir, 'raw/html/orphan.md')]);
+    });
+
+    it('blocks destructive GC on a legacy flat-sources page and leaves snapshot bytes alone', async () => {
+        const dir = vault({
+            'content/legacy.md': '---\ntitle: Legacy\ntype: concept\nsources:\n  - snap-1\n---\n\nbody\n',
+            'raw/html/orphan.md': 'keep-me-safe',
+        });
+        const index = await buildVaultIndex(join(dir, 'content'));
+        const plan = await planGc(index, { rawDir: join(dir, 'raw'), fileSystem: createNodeFileSystem() });
+        expect(plan.blockedReason).toContain('kk wiki migrate-okf');
+        await expect(applyGc(plan, createNodeFileSystem())).rejects.toThrow(/malformed|unparseable/i);
+        expect(createNodeFileSystem().exists(join(dir, 'raw/html/orphan.md'))).toBe(true);
     });
 
     it('fails destructive GC closed when the vault index contains malformed pages', async () => {

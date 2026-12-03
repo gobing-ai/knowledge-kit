@@ -1,4 +1,4 @@
-import type { VaultIndex, VaultPageEntry } from './graph';
+import { extractLinks, type VaultIndex, type VaultPageEntry } from './graph';
 import { linkTitlesInText } from './link';
 import { renderPage } from './page';
 import { applyWrite, type GuardDecision } from './write';
@@ -31,7 +31,7 @@ export function summarizePage(
     material: string,
     options: { date: string },
 ): SummarizeResult {
-    const linkedText = linkTitlesInText(index, material).trim();
+    const linkedText = linkTitlesInText(index, material, target.path).trim();
     const lines = target.body.split('\n');
     const headingIndex = lines.findIndex((line) => line.trim() === SUMMARY_HEADING);
     let body: string;
@@ -63,6 +63,6 @@ export function summarizePage(
             frontmatter: { ...target.frontmatter, updated_at: options.date },
             body: written.body,
         }),
-        links: (linkedText.match(/\[\[/g) ?? []).length,
+        links: extractLinks(linkedText).length - extractLinks(material).length,
     };
 }

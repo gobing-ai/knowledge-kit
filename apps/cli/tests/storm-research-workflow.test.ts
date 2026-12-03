@@ -51,26 +51,19 @@ describe('kk-storm-research workflow (0059/0069)', () => {
         expect(guards.length).toBeGreaterThanOrEqual(4);
     });
 
-    it('R3 (0132) — both delegated actions carry the shared resolution prelude', () => {
-        for (const line of [
-            'kbin="$(command -v kk 2>/dev/null)";',
-            'pkg="$(dirname "$(dirname "$(realpath "$kbin" 2>/dev/null)")")";',
-            'st="$pkg/plugins/kk/scripts/kk-workflow-stages.ts";',
-            '[ -f "$st" ] || st="plugins/kk/scripts/kk-workflow-stages.ts";',
-            '[ -f "$st" ] || echo "kk-workflow-stages.ts not found at $st — install or refresh the kk package (bun link in a checkout)" >&2;',
-        ]) {
-            expect(ssot.split(line).length - 1).toBe(2);
-        }
+    it('R3 — delegated actions resolve the stage runner via `kk stage run`, not an inline prelude', () => {
+        // `kk stage run` (apps/cli/src/stage.ts resolveStagesScript) owns package-vs-checkout resolution.
+        expect(ssot.split('kk stage run ').length - 1).toBe(2);
+        expect(ssot).not.toContain('command -v kk');
+        expect(ssot).not.toContain('kk-workflow-stages.ts');
     });
 
     it('R1/0132 — render delegates to the shared stage runner, which resolves render-md.ts', () => {
         // Template literal with escaped placeholders so the string contains literal ${vars.*}.
         // Whitespace-normalize: the YAML folds long commands across physical lines.
         const flat = ssot.replace(/\s+/g, ' ');
-        expect(flat).toContain('command -v kk');
-        expect(flat).toContain('$pkg/plugins/kk/scripts/kk-workflow-stages.ts');
         expect(flat).toContain(
-            `bun "$st" render-storm "\${vars.render_script}" --in "\${vars.work_dir}/content.json" --out "\${vars.work_dir}/content.md"`,
+            `kk stage run render-storm "\${vars.render_script}" --in "\${vars.work_dir}/content.json" --out "\${vars.work_dir}/content.md"`,
         );
         // The override chain + the render-md sidecar name now live in the runner (ADR-115).
         const runner = readFileSync(
@@ -89,7 +82,7 @@ describe('kk-storm-research workflow (0059/0069)', () => {
     it('R1/0132 — prepare delegates to the stage runner, which guards the XOR input', () => {
         const flat = ssot.replace(/\s+/g, ' ');
         expect(flat).toContain(
-            `bun "$st" prepare-storm "\${vars.work_dir}" "\${vars.topic}" "\${vars.input_file}" "\${vars.maxResults}" "\${vars.fixture}"`,
+            `kk stage run prepare-storm "\${vars.work_dir}" "\${vars.topic}" "\${vars.input_file}" "\${vars.maxResults}" "\${vars.fixture}"`,
         );
         const runner = readFileSync(
             join(import.meta.dir, '../../../plugins/kk/scripts/kk-workflow-stages.ts'),

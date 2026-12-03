@@ -173,13 +173,12 @@ bootstrap:
           --vars "{\"stepTimeoutMs\":\"5400000\",\"__executor.reviewer\":\"{\\\"name\\\":\\\"$R\\\"}\"}" &&
           spur --no-logo self maintain
 
-      # 04:30 daily: kk-daily-ai-voice2 end-to-end over the kk store (extract →
-      # plan → article/cover/script → nested safety gate → audio → publish
-      # surfdash + podcast → soft channels → ledger). It supersedes
-      # kk-daily-ai-voice.yaml (design docs/design/kk-collect-and-daily-voice2.md
-      # §8 cut-over): the store, not an in-run ingest fan-in, is its source, so
-      # this job no longer collects. Morning results (episode audio, show notes,
-      # run report) land in .works/kk-daily-ai-voice2/<date>/. Voice-gen runs
+      # 04:30 daily: `kk news generate` runs kk-news-generate.yaml end-to-end over
+      # the kk store (extract → plan → article/cover/script → nested safety gate →
+      # audio → publish surfdash + podcast → soft channels → ledger). The job name
+      # is historical: the voice v1/v2 workflows it once ran are retired (2026-12-02)
+      # and the store, not an in-run ingest fan-in, is its source. Morning results
+      # land in .works/kk-news-generate/<date>/. Voice-gen runs
       # against hosted Gemini TTS (vdriver=gemini, the workflow default —
       # GEMINI_API_KEY + GEMINI_TTS_MODEL live in ~/.config/kk/config.yaml's
       # gemini-tts env block; a 1-segment smoke render took 23s on 2026-10-10).

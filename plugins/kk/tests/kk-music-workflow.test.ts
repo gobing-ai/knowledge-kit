@@ -26,8 +26,9 @@ import { join, resolve } from 'node:path';
  */
 
 // Each behavioural case spawns the real CLI once per workflow state; Bun's 5 s default is not the
-// budget for four CLI boots plus a render.
-setDefaultTimeout(60_000);
+// budget for four CLI boots plus a render. Match the heavy tier's 120 s (scripts/test-suites.ts): each
+// boot is ~2.8 s idle, and the judge-bundle case (six boots) passed 60 s under ambient load (2026-12-03).
+setDefaultTimeout(120_000);
 
 const REPO = resolve(import.meta.dir, '../../..');
 const WORKFLOW = join(REPO, 'plugins/kk/workflows/kk-music.yaml');

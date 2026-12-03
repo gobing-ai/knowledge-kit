@@ -67,6 +67,8 @@ Claim backed by footnote[^s1] and [dangling](./missing.md).
         expect(parsed.data.updated_at).toBeUndefined();
         expect(parsed.data.verified).toBeUndefined();
         expect(parsed.data.computation).toEqual({ engine: 'deterministic-check', script: 'exit 99' });
+        // OKF spells a source target `resource`; the vault stores it canonically as `uri`.
+        expect(parsed.data.sources).toEqual([{ id: 's1', uri: 'https://example.com/spec', locator: 'sec-4' }]);
 
         // Export non-destructively to OKF directory
         const exported = await exportOkfBundle({ contentDir, targetDir: exportDir });
@@ -75,6 +77,10 @@ Claim backed by footnote[^s1] and [dangling](./missing.md).
         const exportedText = readFileSync(join(exportDir, 'concepts/policy.md'), 'utf8');
         expect(exportedText).toContain('[^s1]');
         expect(exportedText).toContain('governance-rule');
+        // ...and renames it back to `resource` on the way out.
+        expect(parseFrontmatter(exportedText).data.sources).toEqual([
+            { id: 's1', resource: 'https://example.com/spec', locator: 'sec-4' },
+        ]);
     });
 
     it('rewrites KK wikilinks to standard Markdown links on export and refuses targets inside contentDir', async () => {
@@ -99,5 +105,47 @@ Claim backed by footnote[^s1] and [dangling](./missing.md).
         await expect(exportOkfBundle({ contentDir, targetDir: join(contentDir, 'sub') })).rejects.toThrow(
             /inside vault contentDir/,
         );
+    });
+
+    it('leaves fenced and inline-code wikilinks alone and emits the writer link form for the rest', async () => {
+        const vaultRoot = tempDir('kk-okf-grammar-');
+        const contentDir = join(vaultRoot, 'content');
+        const exportDir = tempDir('kk-okf-grammar-out-');
+        mkdirSync(join(contentDir, 'concepts'), { recursive: true });
+        writeFileSync(
+            join(contentDir, 'concepts/a.md'),
+            [
+                '---',
+                'title: Alpha',
+                'type: concept',
+                '---',
+                '',
+                '```',
+                '[[beta]]',
+                '```',
+                '',
+                'Inline `[[beta]]` stays. See [[beta#Target Section]] and [[karakeep-beta]] and [[my-page]].',
+                '',
+            ].join('\n'),
+        );
+        writeFileSync(
+            join(contentDir, 'concepts/beta.md'),
+            '---\ntitle: Beta\ntype: concept\n---\n\n# Target\n\nTarget.\n',
+        );
+        writeFileSync(
+            join(contentDir, 'concepts/karakeep-beta.md'),
+            '---\ntitle: Karakeep [beta]\ntype: concept\n---\n\nOther.\n',
+        );
+        writeFileSync(join(contentDir, 'concepts/my page.md'), '---\ntitle: My Page\ntype: concept\n---\n\nSpaced.\n');
+
+        await exportOkfBundle({ contentDir, targetDir: exportDir });
+        const exported = readFileSync(join(exportDir, 'concepts/a.md'), 'utf8');
+        expect(exported).toContain('```\n[[beta]]\n```');
+        expect(exported).toContain('`[[beta]]`');
+        // Anchor preserved, label escaped, destination relative — the hot path can re-parse all three.
+        // Anchor preserved AND encoded: `#Target Section` is a destination the hot path can re-parse.
+        expect(exported).toContain('[Beta](./beta.md#Target%20Section)');
+        expect(exported).toContain('[Karakeep [beta\\]](./karakeep-beta.md)');
+        expect(exported).toContain('[My Page](./my%20page.md)');
     });
 });

@@ -176,7 +176,9 @@ export function rankBySeededPageRank(
             title: page.frontmatter.title,
             excerpt: seedHit?.excerpt ?? firstBodyLine(page),
             score: curr[i] ?? 0,
-            ...(page.frontmatter.sources.length > 0 ? { sources: [...page.frontmatter.sources] } : {}),
+            ...(page.frontmatter.sources.length > 0
+                ? { sources: page.frontmatter.sources.map((ref) => ref.snapshotId ?? ref.uri) }
+                : {}),
         });
     }
 
@@ -215,7 +217,9 @@ export function packRanked(
     }
 
     const markdown = `${blocks.join('\n').trimEnd()}\n`;
-    const sources = [...new Set(keptPages.flatMap((p) => p.frontmatter.sources))].sort();
+    const sources = [
+        ...new Set(keptPages.flatMap((p) => p.frontmatter.sources.map((ref) => ref.snapshotId ?? ref.uri))),
+    ].sort();
     return {
         markdown,
         pages: keptPages.map((p) => p.path),
