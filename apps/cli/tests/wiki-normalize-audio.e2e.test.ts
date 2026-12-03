@@ -458,5 +458,7 @@ describe('wiki-normalize-audio (task 0484)', () => {
             if (prevUvEnv === undefined) delete process.env.UV_PROJECT_ENVIRONMENT;
             else process.env.UV_PROJECT_ENVIRONMENT = prevUvEnv;
         }
-    });
+        // Three real Whisper inferences (EN, ZH, silence) exceed bun's 5s default under
+        // parallel suite load; the sibling document E2E uses the same budget.
+    }, 30_000);
 });
