@@ -47,7 +47,7 @@
         "react": "19.2.1",
         "react-dom": "19.2.1",
         "remotion": "4.0.547",
-        "zod": "4.4.3",
+        "zod": "4.6.6",
       },
       "devDependencies": {
         "@gobing-ai/kk-board": "workspace:*",
@@ -60,7 +60,7 @@
       "dependencies": {
         "@gobing-ai/ts-runtime": "catalog:",
         "@gobing-ai/ts-utils": "catalog:",
-        "zod": "4.4.3",
+        "zod": "4.6.6",
       },
       "devDependencies": {
         "@types/bun": "1.4.3",
@@ -75,7 +75,7 @@
         "@gobing-ai/ts-runtime": "catalog:",
         "drizzle-orm": "0.45.3",
         "drizzle-zod": "0.8.3",
-        "zod": "4.4.3",
+        "zod": "4.6.6",
       },
       "devDependencies": {
         "@types/bun": "1.4.3",
@@ -87,7 +87,7 @@
       "dependencies": {
         "@gobing-ai/kk-core": "workspace:*",
         "@gobing-ai/ts-runtime": "catalog:",
-        "zod": "4.4.3",
+        "zod": "4.6.6",
       },
       "devDependencies": {
         "@types/bun": "1.4.3",
@@ -113,7 +113,7 @@
         "@gobing-ai/kk-core": "workspace:*",
         "@gobing-ai/ts-runtime": "catalog:",
         "@gobing-ai/ts-utils": "catalog:",
-        "zod": "4.4.3",
+        "zod": "4.6.6",
       },
       "devDependencies": {
         "@types/bun": "1.4.3",
@@ -125,7 +125,7 @@
         "@gobing-ai/kk-core": "workspace:*",
         "@gobing-ai/ts-runtime": "catalog:",
         "@gobing-ai/ts-utils": "catalog:",
-        "zod": "4.4.3",
+        "zod": "4.6.6",
       },
       "devDependencies": {
         "@types/bun": "1.4.3",
@@ -137,7 +137,7 @@
         "@gobing-ai/kk-core": "workspace:*",
         "@gobing-ai/ts-runtime": "catalog:",
         "@gobing-ai/ts-utils": "catalog:",
-        "zod": "4.4.3",
+        "zod": "4.6.6",
       },
       "devDependencies": {
         "@types/bun": "1.4.3",
@@ -149,7 +149,7 @@
         "@gobing-ai/kk-core": "workspace:*",
         "@gobing-ai/ts-runtime": "catalog:",
         "@gobing-ai/ts-utils": "catalog:",
-        "zod": "4.4.3",
+        "zod": "4.6.6",
       },
       "devDependencies": {
         "@types/bun": "1.4.3",
@@ -161,7 +161,7 @@
         "@gobing-ai/kk-core": "workspace:*",
         "@gobing-ai/ts-runtime": "catalog:",
         "@gobing-ai/ts-utils": "catalog:",
-        "zod": "4.4.3",
+        "zod": "4.6.6",
       },
       "devDependencies": {
         "@types/bun": "1.4.3",
@@ -185,7 +185,7 @@
         "@gobing-ai/ts-runtime": "catalog:",
         "@gobing-ai/ts-utils": "catalog:",
         "playwright": "catalog:",
-        "zod": "4.4.3",
+        "zod": "4.6.6",
       },
       "devDependencies": {
         "@types/bun": "1.4.3",
@@ -198,7 +198,7 @@
         "@gobing-ai/kk-core": "workspace:*",
         "@gobing-ai/ts-runtime": "catalog:",
         "@gobing-ai/ts-utils": "catalog:",
-        "zod": "4.4.3",
+        "zod": "4.6.6",
       },
       "devDependencies": {
         "@types/bun": "1.4.3",
@@ -210,7 +210,7 @@
         "@gobing-ai/kk-core": "workspace:*",
         "@gobing-ai/ts-runtime": "catalog:",
         "@gobing-ai/ts-utils": "catalog:",
-        "zod": "4.4.3",
+        "zod": "4.6.6",
       },
       "devDependencies": {
         "@types/bun": "1.4.3",
@@ -239,7 +239,7 @@
         "react": "19.2.1",
         "react-dom": "19.2.1",
         "remotion": "4.0.547",
-        "zod": "4.4.3",
+        "zod": "4.6.6",
       },
       "devDependencies": {
         "@types/bun": "1.4.3",
@@ -253,7 +253,7 @@
         "@gobing-ai/kk-core": "workspace:*",
         "@gobing-ai/ts-runtime": "catalog:",
         "@gobing-ai/ts-utils": "catalog:",
-        "zod": "4.4.3",
+        "zod": "4.6.6",
       },
       "devDependencies": {
         "@types/bun": "1.4.3",
@@ -276,7 +276,7 @@
         "@gobing-ai/kk-core": "workspace:*",
         "@gobing-ai/ts-runtime": "catalog:",
         "@gobing-ai/ts-utils": "catalog:",
-        "zod": "4.4.3",
+        "zod": "4.6.6",
       },
       "devDependencies": {
         "@types/bun": "1.4.3",
@@ -288,7 +288,7 @@
         "@gobing-ai/kk-core": "workspace:*",
         "@gobing-ai/ts-runtime": "catalog:",
         "@gobing-ai/ts-utils": "catalog:",
-        "zod": "4.4.3",
+        "zod": "4.6.6",
       },
       "devDependencies": {
         "@types/bun": "1.4.3",
@@ -312,7 +312,7 @@
         "@gobing-ai/kk-core": "workspace:*",
         "@gobing-ai/ts-runtime": "catalog:",
         "@gobing-ai/ts-utils": "catalog:",
-        "zod": "4.4.3",
+        "zod": "4.6.6",
       },
       "devDependencies": {
         "@types/bun": "1.4.3",
@@ -1366,7 +1366,7 @@
 
     "yoctocolors": ["yoctocolors@2.2.0", "", {}, "sha512-xYqdZFUK/VYazNl/oCDYN+3WloWQwMfZxBoiNt6qNyk+xfOdi598muWE42rNZFp1kNOiqW936q5RhUdnpqElSg=="],
 
-    "zod": ["zod@4.4.3", "", {}, "sha512-ytENFjIJFl2UwYglde2jchW2Hwm4GJFLDiSXWdTrJQBIN9Fcyp7n4DhxJEiWNAJMV1/BqWfW/kkg71UDcHJyTQ=="],
+    "zod": ["zod@4.6.6", "", {}, "sha512-4UmzQUF5fxvfcYHlbjBmejU+w+hbDnWFx4aS8kBx7nPBHcO2SqPbpAG8snbdg+Xse4pRefR98hgjFgIMCI/UhA=="],
 
     "@gobing-ai/ts-ai-decision/zod": ["zod@4.6.7", "", {}, "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="],
 
