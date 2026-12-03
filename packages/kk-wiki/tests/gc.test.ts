@@ -143,7 +143,7 @@ describe('planGc / applyGc', () => {
         });
         const index = await buildVaultIndex(join(dir, 'content'));
         const plan = await planGc(index, { rawDir: join(dir, 'raw'), fileSystem: createNodeFileSystem() });
-        expect(plan.blockedReason).toBeDefined();
+        expect(plan.blockedReason).toContain('kk wiki migrate-okf');
         await expect(applyGc(plan, createNodeFileSystem())).rejects.toThrow(/malformed|unparseable/i);
         expect(createNodeFileSystem().exists(join(dir, 'raw/html/orphan.md'))).toBe(true);
     });
