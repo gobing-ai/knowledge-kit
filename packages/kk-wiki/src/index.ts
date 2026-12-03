@@ -101,6 +101,7 @@ export {
 export {
     buildVaultIndex,
     extractLinks,
+    findLegacyWikilinks,
     type LinkRef,
     type ReservedDocument,
     resolveLink,
@@ -124,7 +125,14 @@ export {
     renderLogProjection,
     type WikiEvent,
 } from './journal';
-export { findMentions, fixLinks, type LinkFixResult, linkTitlesInText, type Mention } from './link';
+export {
+    findMentions,
+    fixLinks,
+    formatRelativeMdLink,
+    type LinkFixResult,
+    linkTitlesInText,
+    type Mention,
+} from './link';
 export { lintExitCode, lintPages } from './lint';
 export {
     createMarkitdownRunner,

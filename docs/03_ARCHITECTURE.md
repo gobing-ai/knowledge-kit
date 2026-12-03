@@ -23,7 +23,7 @@ G9 adds native KK audit stages, typed Spur decision catalogs and one `smart-seo`
 
 `kk wiki` turns raw snapshots into a persistent, interlinked Markdown vault and a Quartz-compatible
 projection of it. `@gobing-ai/kk-wiki` holds every deterministic mechanic (page model + frontmatter
-schema, wikilink graph, link/lint, merge with redirect, index/MAP compile, gc, `user_edited` guard,
+schema, Markdown-link graph, link/lint, merge with redirect, index/MAP compile, gc, `user_edited` guard,
 raw snapshot writer, publish projection); `apps/cli/src/commands/wiki.ts` registers one module per
 verb; `plugins/kk/skills/wiki-authoring` supplies the model-authored text for `summarize`,
 `synthesize` and `query`. Paths: `raw/<type>/<id>.md` (write-once layer 1) → `content/**` (layer 2,
@@ -501,7 +501,7 @@ Full spec: `docs/design/storm-evidence-cache.md`.
 | -------- | -------------- | ---------------- | --------------- |
 | `apps/cli` | `@gobing-ai/knowledge-kit` | Commander surface (`executor`, `plugin`; hidden aliases `invoke`/`fanin`/`fanout`/`plugins *`), arg coercion, wiring | `@gobing-ai/kk-core`, `@gobing-ai/ts-utils`, `@gobing-ai/ts-infra`, `commander` |
 | `packages/kk-core` | `@gobing-ai/kk-core` | Doc/Content/Result + fan-out aggregate schemas (`TargetOutcomeSchema` / `AggregateResultSchema`, 0157 R11), `PluginKind` / `kindContract`, filesystem plugin discovery | `zod` + `node:fs` / `node:path` (discovery only) |
-| `packages/kk-wiki` | `@gobing-ai/kk-wiki` | Implemented I1 (ADR-048): vault page model, wikilink graph, link/lint, merge with redirect, index/MAP compile, gc, `user_edited` guard, raw snapshot writer, Quartz publish projection | `@gobing-ai/kk-core`, `zod`, `node:fs` / `node:path` |
+| `packages/kk-wiki` | `@gobing-ai/kk-wiki` | Implemented I1 (ADR-048): vault page model, Markdown-link graph, link/lint, merge with redirect, index/MAP compile, gc, `user_edited` guard, raw snapshot writer, Quartz publish projection | `@gobing-ai/kk-core`, `zod`, `node:fs` / `node:path` |
 | `packages/publish-harness` | `@gobing-ai/publish-harness` | Publish transport abstraction; `FakeFileCliTransport` / `FakeBrowserTransport`; browser session helpers (`resolveBrowserProfileDir`, `trySelectors`; browser launch moved upstream to `@gobing-ai/ts-browser-automation`, task 0177); shared `./browser` command library — channel profile-dir precedence, `login\|check` profile CLI, poll/editor-input/observed-outcome helpers (E91, ADR-027) | `@gobing-ai/kk-core`, `@gobing-ai/ts-browser-automation`, `@gobing-ai/ts-utils` |
 | `plugins/ingestions/aihot-ingest` | `@gobing-ai/aihot-ingest` | Aihot selected snapshot/changes → attributed `Doc[]`; atomic cursor state (F6) | `@gobing-ai/kk-core`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `zod` |
 | `plugins/ingestions/karakeep-local` | `@gobing-ai/karakeep-local` | Ingestion plugin: rclone-synced folder → `Doc[]` | `@gobing-ai/kk-core`, `@gobing-ai/ts-utils`, `@gobing-ai/ts-infra` |

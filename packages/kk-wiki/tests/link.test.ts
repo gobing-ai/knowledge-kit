@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildVaultIndex } from '../src/graph';
+import { buildVaultIndex, extractLinks } from '../src/graph';
 import { findMentions, fixLinks, linkTitlesInText } from '../src/link';
 
 const dirs: string[] = [];
@@ -31,13 +31,15 @@ describe('findMentions', () => {
             'b.md': page('Beta', 'Karakeep stores captures.'),
         });
         const mentions = findMentions(await buildVaultIndex(dir));
-        expect(mentions).toEqual([{ path: 'b.md', line: 7, slug: 'karakeep', surface: 'Karakeep', text: 'Karakeep' }]);
+        expect(mentions).toEqual([
+            { path: 'b.md', line: 7, slug: 'karakeep', targetPath: 'k.md', surface: 'Karakeep', text: 'Karakeep' },
+        ]);
     });
 
     it('ignores an already linked mention, fenced blocks and inline code', async () => {
         const dir = vault({
             'k.md': page('Karakeep', 'x'),
-            'b.md': page('Beta', 'see [[Karakeep]]\n```\nKarakeep\n```\n`Karakeep`'),
+            'b.md': page('Beta', 'see [Karakeep](./k.md)\n```\nKarakeep\n```\n`Karakeep`'),
         });
         expect(findMentions(await buildVaultIndex(dir))).toEqual([]);
     });
@@ -65,12 +67,12 @@ describe('findMentions', () => {
 });
 
 describe('fixLinks', () => {
-    it('injects the wikilink and reports the changed page', async () => {
+    it('injects the relative Markdown link and reports the changed page', async () => {
         const dir = vault({ 'k.md': page('Karakeep', 'x'), 'b.md': page('Beta', 'Karakeep stores captures.') });
         const index = await buildVaultIndex(dir);
         const result = await fixLinks(index, { date: '2026-11-10', contentDir: dir });
         expect(result.changed).toEqual(['b.md']);
-        expect(readFileSync(join(dir, 'b.md'), 'utf8')).toContain('[[karakeep|Karakeep]] stores captures.');
+        expect(readFileSync(join(dir, 'b.md'), 'utf8')).toContain('[Karakeep](./k.md) stores captures.');
     });
 
     it('links the prose mention, not an earlier occurrence inside a URL on the same line', async () => {
@@ -81,7 +83,7 @@ describe('fixLinks', () => {
         const result = await fixLinks(await buildVaultIndex(dir), { date: '2026-11-11' });
         expect(result.changed).toEqual(['b.md']);
         expect(readFileSync(join(dir, 'b.md'), 'utf8')).toContain(
-            'Per https://example.com/OpenAI-report, [[openai|OpenAI]] shipped it.',
+            'Per https://example.com/OpenAI-report, [OpenAI](./k.md) shipped it.',
         );
     });
 
@@ -116,11 +118,32 @@ describe('fixLinks', () => {
         const index = await buildVaultIndex(dir);
         const result = await fixLinks(index, { date: '2026-11-10', dryRun: true, contentDir: dir });
         expect(result.changed).toEqual(['b.md']);
-        expect(readFileSync(join(dir, 'b.md'), 'utf8')).not.toContain('[[');
+        expect(readFileSync(join(dir, 'b.md'), 'utf8')).not.toContain('](');
     });
 });
 
 describe('linkTitlesInText', () => {
+    it('writes a dir-relative href from a nested page', async () => {
+        const index = await buildVaultIndex(vault({ 'entities/k.md': page('Karakeep', 'x') }));
+        expect(linkTitlesInText(index, 'Karakeep is a tool.', 'concepts/b.md')).toBe(
+            '[Karakeep](../entities/k.md) is a tool.',
+        );
+    });
+
+    it('escapes a closing bracket in the label', async () => {
+        const index = await buildVaultIndex(vault({ 'k.md': page('Karakeep [beta]', 'x') }));
+        expect(linkTitlesInText(index, 'Karakeep [beta] is a tool.', 'b.md')).toBe(
+            '[Karakeep [beta\\]](./k.md) is a tool.',
+        );
+    });
+
+    it('emits a link the hot path re-parses for an escaped label and a spaced path', async () => {
+        const index = await buildVaultIndex(vault({ 'my page.md': page('Draft [beta]', 'x'), 'n.md': page('N', 'x') }));
+        const text = linkTitlesInText(index, 'See Draft [beta] now.', 'n.md');
+        expect(text).toBe('See [Draft [beta\\]](./my%20page.md) now.');
+        expect(extractLinks(text)).toEqual([{ target: './my page.md', surface: 'Draft [beta\\]', line: 1 }]);
+    });
+
     it('leaves URLs, Markdown links, inline code and fenced code untouched and links the prose', async () => {
         const index = await buildVaultIndex(vault({ 'k.md': page('OpenAI', 'x') }));
         const text = [
@@ -131,7 +154,7 @@ describe('linkTitlesInText', () => {
             '```',
             'OpenAI released a model.',
         ].join('\n');
-        const linked = linkTitlesInText(index, text);
-        expect(linked).toBe(text.replace('OpenAI released', '[[openai|OpenAI]] released'));
+        const linked = linkTitlesInText(index, text, 'b.md');
+        expect(linked).toBe(text.replace('OpenAI released', '[OpenAI](./k.md) released'));
     });
 });

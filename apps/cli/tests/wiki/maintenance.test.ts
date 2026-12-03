@@ -47,11 +47,12 @@ describe('kk wiki compile (CLI)', () => {
         expect((JSON.parse(first.out) as { written: string[] }).written).toEqual(['index.md', 'MAP.md']);
         const second = await run(['wiki', 'compile'], dir);
         expect(second.out).toContain('already up to date');
-        expect(readFileSync(join(dir, 'content/index.md'), 'utf8')).toContain('[[alpha|Alpha]]');
+        expect(readFileSync(join(dir, 'content/index.md'), 'utf8')).toContain('[Alpha](./concepts/a.md)');
     });
 
     it('leaves a hand-written type: index page alone, writes MAP.md and reports the skip', async () => {
-        const home = '---\ntitle: Home\ntype: index\nupdated_at: 2026-11-10\n---\n\nCurated: [[alpha|Alpha]]\n';
+        const home =
+            '---\ntitle: Home\ntype: index\nupdated_at: 2026-11-10\n---\n\nCurated: [Alpha](./concepts/a.md)\n';
         const dir = vault({ 'content/index.md': home, 'content/concepts/a.md': page('Alpha', 'summary line') });
         const first = await run(['wiki', 'compile', '--json'], dir);
         expect(first.code).toBe(0);
@@ -63,19 +64,58 @@ describe('kk wiki compile (CLI)', () => {
     });
 });
 
+describe('kk wiki writers (AC1: OKF-compatible default output)', () => {
+    it('emits relative Markdown links that the index resolves with no findings', async () => {
+        const dir = vault({
+            'content/concepts/alpha.md': page('Alpha', 'alpha body'),
+            'content/entities/karakeep.md': page('Karakeep', 'captures bookmarks'),
+            'content/concepts/gamma.md': page(
+                'Gamma',
+                'operator links [Alpha](../concepts/alpha.md)',
+                'user_edited: true\n',
+            ),
+            'material.md': 'Karakeep stores captures.\n',
+        });
+        expect((await run(['wiki', 'synthesize', 'Capture tools', '--from', 'material.md'], dir)).code).toBe(0);
+        expect((await run(['wiki', 'summarize', 'concepts/gamma.md', '--from', 'material.md'], dir)).code).toBe(0);
+        const merge = await run(['wiki', 'merge', 'concepts/alpha.md', 'entities/karakeep.md', '--json'], dir);
+        expect(merge.code).toBe(0);
+        expect(JSON.parse(merge.out)).toMatchObject({ guardedInbound: ['concepts/gamma.md'] });
+
+        expect((await run(['wiki', 'compile'], dir)).code).toBe(0);
+        const first = readFileSync(join(dir, 'content/index.md'), 'utf8');
+        expect((await run(['wiki', 'compile'], dir)).code).toBe(0);
+        expect(readFileSync(join(dir, 'content/index.md'), 'utf8')).toBe(first);
+        expect(first).toContain('[Karakeep](./entities/karakeep.md)');
+
+        const lint = await run(['wiki', 'lint', '--json'], dir);
+        const payload = JSON.parse(lint.out) as { findings: { code: string }[] };
+        // The merged source stub is an orphan by design; the link grammar must raise nothing.
+        expect(payload.findings.map((finding) => finding.code)).not.toContain('broken-link');
+        expect(payload.findings.map((finding) => finding.code)).not.toContain('legacy-format');
+        for (const rel of ['concepts/alpha.md', 'concepts/gamma.md', 'entities/karakeep.md', 'index.md']) {
+            expect(readFileSync(join(dir, 'content', rel), 'utf8')).not.toContain('[[');
+        }
+        // The guarded inbound page keeps its exact bytes.
+        expect(readFileSync(join(dir, 'content/concepts/gamma.md'), 'utf8')).toContain(
+            'operator links [Alpha](../concepts/alpha.md)',
+        );
+    });
+});
+
 describe('kk wiki merge (CLI)', () => {
     it('merges two pages and writes the redirect stub', async () => {
         const dir = vault({
             'content/a.md': page('Alpha', 'alpha body'),
             'content/b.md': page('Beta', 'beta body'),
-            'content/c.md': page('Gamma', 'see [[Alpha]]'),
+            'content/c.md': page('Gamma', 'see [Alpha](./a.md)'),
         });
         const result = await run(['wiki', 'merge', 'a.md', 'b.md', '--json'], dir);
         expect(result.code).toBe(0);
         expect(readFileSync(join(dir, 'content/b.md'), 'utf8')).toContain('alpha body');
         expect(readFileSync(join(dir, 'content/b.md'), 'utf8')).toContain('merged_from:');
         expect(readFileSync(join(dir, 'content/a.md'), 'utf8')).toContain('redirect_to: beta');
-        expect(readFileSync(join(dir, 'content/c.md'), 'utf8')).toContain('[[beta]]');
+        expect(readFileSync(join(dir, 'content/c.md'), 'utf8')).toContain('see [Alpha](./b.md)');
     });
 
     it('refuses a guarded source page with exit 1', async () => {

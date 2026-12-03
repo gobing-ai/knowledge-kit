@@ -24,17 +24,17 @@ const page = (title: string, body: string, extra = '') =>
     `---\ntitle: ${title}\ntype: concept\nupdated_at: 2026-11-10\n${extra}---\n\n${body}\n`;
 
 describe('scanLines / extractLinks', () => {
-    it('finds both link forms', () => {
-        const links = extractLinks('see [[a]] and [[b|B page]]');
+    it('finds Markdown links only, ignoring legacy wikilinks', () => {
+        const links = extractLinks('see [A](./a.md) and [B page](./b.md) and [[legacy|Legacy]]');
         expect(links).toEqual([
-            { target: 'a', surface: null, line: 1 },
-            { target: 'b', surface: 'B page', line: 1 },
+            { target: './a.md', surface: 'A', line: 1 },
+            { target: './b.md', surface: 'B page', line: 1 },
         ]);
     });
 
     it('skips fenced blocks and inline code spans', () => {
-        const body = 'real [[a]]\n```\n[[inside-fence]]\n```\ninline `[[in-code]]` end\n';
-        expect(extractLinks(body).map((link) => link.target)).toEqual(['a']);
+        const body = 'real [A](./a.md)\n```\n[Fence](./inside-fence.md)\n```\ninline `[Code](./in-code.md)` end\n';
+        expect(extractLinks(body).map((link) => link.target)).toEqual(['./a.md']);
     });
 
     it('numbers lines from the body', () => {
@@ -45,15 +45,40 @@ describe('scanLines / extractLinks', () => {
 describe('buildVaultIndex', () => {
     it('indexes pages, resolves links and counts inbound references', async () => {
         const dir = vault({
-            'index.md': page('Home', '[[alpha]] and [[Beta Page]]'),
+            'index.md': page('Home', '[Alpha](./concepts/alpha.md) and [Beta Page](./concepts/beta.md)'),
             'concepts/alpha.md': page('Alpha', 'no links'),
-            'concepts/beta.md': page('Beta Page', 'links to [[alpha]]'),
+            'concepts/beta.md': page('Beta Page', 'links to [Alpha](./alpha.md)'),
         });
         const index = await buildVaultIndex(dir);
         expect(index.pages).toHaveLength(3);
         expect(index.bySlug.get('alpha')?.inbound).toBe(2);
         expect(index.bySlug.get('beta-page')?.inbound).toBe(1);
         expect(index.findings).toEqual([]);
+    });
+
+    it('does not read a Markdown label that starts with `[` as a legacy wikilink', async () => {
+        // Writer output for a title like `Draft Foo` is `[[Draft\] Foo](./b.md)`: `[[` present, `]]` never.
+        const dir = vault({
+            'a.md': page('A', 'we use [[Draft\\] Foo](./b.md) daily.'),
+            'b.md': page('Draft Foo', 'x'),
+        });
+        const index = await buildVaultIndex(dir);
+        expect(index.findings.filter((finding) => finding.code === 'legacy-format')).toEqual([]);
+        expect(index.bySlug.get('draft-foo')?.inbound).toBe(1);
+    });
+
+    it('records one legacy-format finding per wikilink line, creates no edge and keeps the page indexed', async () => {
+        const legacy = page('A', 'see [[other]] and `[[code]]`\nmore prose');
+        const dir = vault({ 'a.md': legacy, 'b.md': page('Other', 'x') });
+        const before = readFileSync(join(dir, 'a.md'), 'utf8');
+        const index = await buildVaultIndex(dir);
+        const legacyFindings = index.findings.filter((finding) => finding.code === 'legacy-format');
+        expect(legacyFindings).toHaveLength(1);
+        expect(legacyFindings[0]).toMatchObject({ path: 'a.md', line: 7 });
+        expect(legacyFindings[0]?.message).toContain('kk wiki migrate-okf');
+        expect(index.pages.map((page) => page.path)).toEqual(['a.md', 'b.md']);
+        expect(index.bySlug.get('other')?.inbound).toBe(0);
+        expect(readFileSync(join(dir, 'a.md'), 'utf8')).toBe(before);
     });
 
     it('records missing frontmatter as a finding and keeps the other pages', async () => {
@@ -86,10 +111,17 @@ describe('buildVaultIndex', () => {
         const dir = vault({
             'concepts/zh-graph.md': page(
                 '知识图谱 检索',
-                'See [Vector](../entities/vec.md#hnsw) and [Root](/concepts/en-note.md) and [[Legacy Alias]] and [Ext](https://example.com)',
+                'See [Vector](../entities/vec.md#hnsw) and [Root](/concepts/en-note.md) and [Old Name](legacy-alias) and [Ext](https://example.com)',
             ),
-            'entities/vec.md': page('Vector Index', 'Links back to [[知识图谱 检索]] and `[[ignored-code]]`'),
-            'concepts/en-note.md': page('English Note', 'Points to [[old-stub]]', 'aliases:\n  - Legacy Alias\n'),
+            'entities/vec.md': page(
+                'Vector Index',
+                'Links back to [知识图谱 检索](../concepts/zh-graph.md) and `[[ignored-code]]`',
+            ),
+            'concepts/en-note.md': page(
+                'English Note',
+                'Points to [Old Stub](./old-stub.md)',
+                'aliases:\n  - legacy-alias\n',
+            ),
             'concepts/old-stub.md': page('Old Stub', 'redirect', 'redirect_to: vector-index\n'),
         });
         const index = await buildVaultIndex(dir);

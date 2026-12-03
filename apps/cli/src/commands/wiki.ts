@@ -214,7 +214,7 @@ export function registerWikiCommand(parent: Command): void {
 
     wiki.command('link')
         .description('Report unlinked mentions of existing page titles; --fix injects them')
-        .option('--fix', 'Rewrite the reported mentions to [[slug|Surface]]')
+        .option('--fix', 'Rewrite the reported mentions to [Surface](path)')
         .option('--json', 'Print one JSON document')
         .action(linkAction);
 

@@ -724,7 +724,7 @@ describe('board wiki computations read + guarded preview/confirm (task 0488)', (
         const v = await setupVaultComputation(vault1Root, vault1Content, '10.00');
         writeFileSync(
             join(vault1Content, 'metrics/summary.md'),
-            '---\ntitle: Metrics Summary\ntype: concept\n---\n\nSee [[Big Exact Total]].\n',
+            '---\ntitle: Metrics Summary\ntype: concept\n---\n\nSee [Big Exact Total](./big.md).\n',
             'utf8',
         );
         const reader = createWikiBoardReader({

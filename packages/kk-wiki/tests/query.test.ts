@@ -29,7 +29,7 @@ const fixture = {
     'concepts/hybrid-retrieval.md': page('Hybrid retrieval', 'Retrieval combining BM25 and vectors.'),
     'concepts/chunking.md': page('Chunking', 'How retrieval splits documents.'),
     'entities/publisher.md': page('Publisher', 'Publishing pipeline for articles.'),
-    'index.md': page('Home', '[[Vector index]] and [[Publisher]]'),
+    'index.md': page('Home', '[Vector index](./concepts/vector-index.md) and [Publisher](./entities/publisher.md)'),
 };
 
 describe('rankPages', () => {

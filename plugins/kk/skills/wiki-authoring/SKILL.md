@@ -26,10 +26,12 @@ prose; `kk wiki` does everything else. Never edit a page file directly.
 
    Use `--type entity` for a tool, project or framework page; the default is `concept`.
    Pass `--source <id>` (repeatable) for every raw snapshot the text came from — the id or path
-   `kk wiki ingest` printed. It lands in frontmatter `sources[]`, keeps `kk wiki gc` from deleting
-   the snapshot, and an id that matches no snapshot under `raw/` fails with exit 2 before any write.
+   `kk wiki ingest` printed. It lands as a structured `sources[]` entry (`id` + `uri`), keeps
+   `kk wiki gc` from deleting the snapshot, and an id that matches no snapshot under `raw/` fails
+   with exit 2 before any write.
    Use `kk wiki summarize <page> --from -` to place a summary into an existing page.
-4. Wire mentions: `kk wiki link --fix`. It links the first prose mention of each page title and
+4. Wire mentions: `kk wiki link --fix`. It rewrites the first prose mention of each page title into
+   a relative Markdown link (`[Surface](./path.md)`) and
    never touches URLs, Markdown links, autolinks, inline code or fences; `user_edited` pages are
    reported under `refused` and left byte-identical.
 5. Verify: `kk wiki lint` exits 0.
@@ -45,8 +47,10 @@ prose; `kk wiki` does everything else. Never edit a page file directly.
 
 ## Frontmatter you may rely on
 
-`title`, `type` (`concept|entity|source|index`), `tags[]`, `sources[]`, `updated_at`,
-`user_edited?`, `redirect_to?`. Values are flat: scalars and string arrays only.
+`title`, `type` (open string — `concept`, `entity`, `source`, `index` and any external class such as
+`governance-rule` are all accepted), `tags[]`, `sources[]` (structured `{id, uri}` entries),
+`updated_at?`, `user_edited?`, `redirect_to?`, `merged_from[]`. Bodies link pages with relative
+Markdown links; `[[wikilinks]]` are legacy and reported by lint.
 
 ## Modes
 

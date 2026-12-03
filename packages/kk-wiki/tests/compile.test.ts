@@ -24,7 +24,7 @@ const page = (title: string, type: string, body: string, tags = '') =>
     `---\ntitle: ${title}\ntype: ${type}\nupdated_at: 2026-11-10\n${tags}---\n\n${body}\n`;
 
 describe('compileIndex', () => {
-    it('lists every page with a wikilink and a summary, grouped by type', async () => {
+    it('lists every page with a relative Markdown link and a summary, grouped by type', async () => {
         const index = await buildVaultIndex(
             vault({
                 'index.md': page('Home', 'index', 'welcome'),
@@ -33,10 +33,20 @@ describe('compileIndex', () => {
             }),
         );
         const compiled = compileIndex(index.pages, { date: '2026-11-10' });
-        expect(compiled.index).toContain('- [[alpha|Alpha]] — first line summary');
+        expect(compiled.index).toContain('- [Alpha](./concepts/a.md) — first line summary');
+        expect(compiled.index).not.toContain('[[');
         expect(compiled.index).toContain('## entity');
         expect(compiled.map).toContain('concepts/a.md → alpha (tags: —)');
         expect(compiled.map).toContain('entities/b.md → beta (tags: tooling)');
+    });
+
+    it('flattens page links inside the summary text', async () => {
+        const index = await buildVaultIndex(
+            vault({ 'concepts/a.md': page('Alpha', 'concept', 'see [Beta](./b.md) and [[Gamma]]') }),
+        );
+        const compiled = compileIndex(index.pages, { date: '2026-11-10' });
+        expect(compiled.index).toContain('- [Alpha](./concepts/a.md) — see Beta and Gamma');
+        expect(compiled.index).not.toContain('[[');
     });
 
     it('is byte-identical across consecutive renders', async () => {

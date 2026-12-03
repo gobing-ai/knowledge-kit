@@ -26,7 +26,7 @@ export function lintPages(index: VaultIndex, rawSnapshots?: ReadonlySet<string>)
                 code: 'broken-link',
                 path: page.path,
                 line: link.line,
-                message: `[[${link.target}]] resolves to no page`,
+                message: `[${link.surface ?? link.target}](${link.target}) resolves to no page`,
             });
         }
         const basename = page.path.split('/').pop() ?? page.path;

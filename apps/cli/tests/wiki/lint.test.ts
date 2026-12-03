@@ -41,14 +41,17 @@ async function run(args: string[], cwd: string): Promise<{ code: number; out: st
 
 describe('kk wiki lint (CLI)', () => {
     it('exits 0 and prints a clean vault', async () => {
-        const dir = vault({ 'index.md': page('Home', '[[a]]'), 'a.md': page('A', 'back to [[Home]]') });
+        const dir = vault({
+            'index.md': page('Home', '[A](./a.md)'),
+            'a.md': page('A', 'back to [Home](./index.md)'),
+        });
         const result = await run(['wiki', 'lint'], dir);
         expect(result.code).toBe(0);
         expect(result.out).toContain('vault is clean');
     });
 
     it('exits 1 listing each finding with its path and line', async () => {
-        const dir = vault({ 'a.md': page('A', 'see [[missing]]') });
+        const dir = vault({ 'a.md': page('A', 'see [Missing](./missing.md)') });
         const result = await run(['wiki', 'lint'], dir);
         expect(result.code).toBe(1);
         expect(result.out).toContain('a.md:');
@@ -56,7 +59,7 @@ describe('kk wiki lint (CLI)', () => {
     });
 
     it('prints one JSON document with the findings and page count', async () => {
-        const dir = vault({ 'a.md': page('A', 'see [[missing]]') });
+        const dir = vault({ 'a.md': page('A', 'see [Missing](./missing.md)') });
         const result = await run(['wiki', 'lint', '--json'], dir);
         expect(result.code).toBe(1);
         const payload = JSON.parse(result.out) as { ok: boolean; pages: number; findings: { code: string }[] };
@@ -93,8 +96,8 @@ describe('kk wiki lint (CLI)', () => {
 
     it('passes a page whose sources reference an existing snapshot id', async () => {
         const dir = vault({
-            'index.md': page('Home', 'see [[A]]'),
-            'a.md': '---\ntitle: A\ntype: concept\nupdated_at: 2026-11-10\nsources:\n  - id: real123\n    uri: raw/html/real123.md\n---\n\n[[Home]]\n',
+            'index.md': page('Home', 'see [A](./a.md)'),
+            'a.md': '---\ntitle: A\ntype: concept\nupdated_at: 2026-11-10\nsources:\n  - id: real123\n    uri: raw/html/real123.md\n---\n\n[Home](./index.md)\n',
         });
         mkdirSync(join(dir, 'raw/html'), { recursive: true });
         writeFileSync(join(dir, 'raw/html/real123.md'), 'x');

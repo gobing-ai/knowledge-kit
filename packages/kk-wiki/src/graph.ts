@@ -12,14 +12,14 @@ import {
 } from './page';
 
 /**
- * Vault index: every page parsed once, wikilinks + Markdown links resolved, outgoing edges and
+ * Vault index: every page parsed once, relative Markdown links resolved, outgoing edges and
  * backlinks built from one canonical resolver, with bounded redirect traversal (ADR-048 / ADR-063).
  */
 
 const MAX_REDIRECT_HOPS = 8;
 const EXTERNAL_SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 
-/** One internal link occurrence (`[[...]]` or Markdown `[label](path)`) inside a page body. */
+/** One internal Markdown link occurrence (`[label](path)`) inside a page body. */
 export interface LinkRef {
     /** Link target as written (a path, alias, slug, or page title, optionally with `#anchor`). */
     target: string;
@@ -86,32 +86,62 @@ export function scanLines(body: string): ScannedLine[] {
     return result;
 }
 
-/** Extract every internal wikilink and Markdown link from a body, skipping code and external URLs. */
+/** Decode a percent-encoded destination back to a vault path; a malformed escape is left verbatim. */
+export function decodeHref(href: string): string {
+    try {
+        return decodeURIComponent(href);
+    } catch {
+        return href;
+    }
+}
+
+/**
+ * The one Markdown-link grammar every reader shares: the label allows `\.` escapes (a writer-escaped
+ * `\]` inside a label) and the destination carries no space or paren. A factory, not a shared
+ * literal, so no caller inherits another's `lastIndex`.
+ */
+export function markdownLinkPattern(): RegExp {
+    return /(?<!!)\[((?:[^\]\\]|\\.)+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+}
+
+/** Extract every internal Markdown link from a body, skipping code and external URLs. */
 export function extractLinks(body: string): LinkRef[] {
     const links: LinkRef[] = [];
     for (const scanned of scanLines(body)) {
         if (scanned.inFence) continue;
-        const wikiPattern = /\[\[([^\]|]+?)(?:\|([^\]]+))?\]\]/g;
-        for (const match of scanned.text.matchAll(wikiPattern)) {
-            links.push({
-                target: (match[1] ?? '').trim(),
-                surface: match[2] === undefined ? null : match[2].trim(),
-                line: scanned.line,
-            });
-        }
         // Standard Markdown links `[label](href)` — exclude images `![...]` and external/anchor-only hrefs.
-        const mdPattern = /(?<!!)\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
-        for (const match of scanned.text.matchAll(mdPattern)) {
+        for (const match of scanned.text.matchAll(markdownLinkPattern())) {
             const rawHref = (match[2] ?? '').trim();
             if (rawHref === '' || rawHref.startsWith('#') || EXTERNAL_SCHEME.test(rawHref)) continue;
             links.push({
-                target: rawHref,
+                target: decodeHref(rawHref),
                 surface: (match[1] ?? '').trim() || null,
                 line: scanned.line,
             });
         }
     }
     return links;
+}
+
+/** Body-relative line numbers still carrying legacy `[[wikilink]]` syntax outside code (ADR-067). */
+export function findLegacyWikilinks(body: string): number[] {
+    // Require the closing `]]`: a Markdown label that itself starts with `[` renders as `[[Draft\] Foo](./x.md)`
+    // and contains `[[` without ever closing a wikilink (ADR-067 §Links), so the substring alone misfires.
+    return scanLines(body)
+        .filter((scanned) => !scanned.inFence && /\[\[[^\]]*\]\]/.test(scanned.text))
+        .map((scanned) => scanned.line);
+}
+
+/** One `legacy-format` finding per body line still carrying `[[…]]`, mapped to file-relative lines. */
+function legacyWikilinkFindings(path: string, body: string, bodyStartLine: number, findings: FindingRecord[]): void {
+    for (const line of findLegacyWikilinks(body)) {
+        findings.push({
+            code: 'legacy-format',
+            path,
+            line: line + bodyStartLine - 1,
+            message: "legacy '[[wikilink]]' syntax; run `kk wiki migrate-okf`",
+        });
+    }
 }
 
 function pageSlug(title: string): string {
@@ -225,6 +255,7 @@ export async function buildVaultIndex(
         const parsed = parseFrontmatter(text);
 
         if (kind !== 'page' && parsed.errors.includes('missing-frontmatter')) {
+            legacyWikilinkFindings(path, parsed.body, parsed.bodyStartLine, findings);
             reserved.push({
                 path,
                 kind,
@@ -268,6 +299,8 @@ export async function buildVaultIndex(
             });
             continue;
         }
+        // Legacy wikilinks stay indexed (unlike flat `sources`) but are reported for migration.
+        legacyWikilinkFindings(path, parsed.body, parsed.bodyStartLine, findings);
         const extensions = extractExtensions(parsed.data);
         const page: VaultPageEntry = {
             path,

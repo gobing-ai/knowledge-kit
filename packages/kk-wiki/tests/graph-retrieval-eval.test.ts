@@ -57,7 +57,7 @@ describe('rankBySeededPageRank & packRanked (task 0481)', () => {
 
     test('conserves dangling mass so PageRank scores sum to 1', async () => {
         const root = await makeTempVault({
-            'a.md': `${fm('Seed Alpha', ['seed'], ['src:a'])}Seed alpha links to [[b]].\n`,
+            'a.md': `${fm('Seed Alpha', ['seed'], ['src:a'])}Seed alpha links to [Beta](./b.md).\n`,
             'b.md': `${fm('Dangling Beta', ['leaf'], ['src:b'])}Dangling node with no outgoing links.\n`,
         });
         const index = await buildVaultIndex(root);
@@ -69,9 +69,9 @@ describe('rankBySeededPageRank & packRanked (task 0481)', () => {
 
     test('terminates on cycles and self-links with deterministic path tie-breaking', async () => {
         const root = await makeTempVault({
-            'a.md': `${fm('Cycle Root', ['cycle'], ['src:a'])}[[a]] [[b]] [[c]]\n`,
-            'b.md': `${fm('Peer Beta', ['peer'], ['src:b'])}[[a]] [[b]]\n`,
-            'c.md': `${fm('Peer Gamma', ['peer'], ['src:c'])}[[a]] [[c]]\n`,
+            'a.md': `${fm('Cycle Root', ['cycle'], ['src:a'])}[A](./a.md) [B](./b.md) [C](./c.md)\n`,
+            'b.md': `${fm('Peer Beta', ['peer'], ['src:b'])}[A](./a.md) [B](./b.md)\n`,
+            'c.md': `${fm('Peer Gamma', ['peer'], ['src:c'])}[A](./a.md) [C](./c.md)\n`,
         });
         const index = await buildVaultIndex(root);
         const hits1 = rankBySeededPageRank(index, 'Cycle Root');
@@ -83,7 +83,10 @@ describe('rankBySeededPageRank & packRanked (task 0481)', () => {
 
     test('enforces 200-page candidate cap during BFS expansion', async () => {
         const files: Record<string, string> = {};
-        const links = Array.from({ length: 220 }, (_, i) => `[[p${String(i).padStart(3, '0')}]]`).join(' ');
+        const links = Array.from(
+            { length: 220 },
+            (_, i) => `[Leaf ${String(i).padStart(3, '0')}](./p${String(i).padStart(3, '0')}.md)`,
+        ).join(' ');
         files['hub.md'] = `${fm('Mega Hub', ['hub'], ['src:hub'])}${links}\n`;
         for (let i = 0; i < 220; i += 1) {
             const id = String(i).padStart(3, '0');
@@ -99,7 +102,7 @@ describe('rankBySeededPageRank & packRanked (task 0481)', () => {
     test('packRanked matches packContext page and byte caps on the same pages', async () => {
         const longBody = 'x'.repeat(5000);
         const root = await makeTempVault({
-            'a.md': `${fm('Alpha', ['t'], ['src:a'])}${longBody}\n\n[[b]] [[c]] [[d]]\n`,
+            'a.md': `${fm('Alpha', ['t'], ['src:a'])}${longBody}\n\n[Beta](./b.md) [Gamma](./c.md) [Delta](./d.md)\n`,
             'b.md': `${fm('Beta', ['t'], ['src:b'])}${longBody}\n`,
             'c.md': `${fm('Gamma', ['t'], ['src:c'])}${longBody}\n`,
             'd.md': `${fm('Delta', ['t'], ['src:d'])}${longBody}\n`,

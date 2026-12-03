@@ -21,7 +21,7 @@ status: implemented — all twelve verbs shipped (0355 ingest, 0356 link/lint, 0
 | Item | Value |
 | --- | --- |
 | Package | `packages/kk-wiki` — `@gobing-ai/kk-wiki` |
-| Responsibility | Deterministic vault mechanics only: page model, frontmatter schema, wikilink graph, link/lint, merge + redirect, index/MAP compile, gc, raw snapshot writer, Quartz publish projection, `user_edited` guard |
+| Responsibility | Deterministic vault mechanics only: page model, frontmatter schema, Markdown-link graph, link/lint, merge + redirect, index/MAP compile, gc, raw snapshot writer, Quartz publish projection, `user_edited` guard |
 | May depend on | `@gobing-ai/kk-core` (the `Doc` contract), `zod`, `node:fs` / `node:path` |
 | Must not depend on | the executor seam, browser automation, `@gobing-ai/kk-store`, any LLM/provider client |
 | CLI home | `apps/cli/src/commands/wiki.ts` registers the noun; one module per verb under `apps/cli/src/wiki/` |
@@ -42,11 +42,11 @@ exits `0` on success / `1` on a handled failure / `2` on a usage error.
 | `synthesize` | `kk wiki synthesize <topic\|page> --from <-\|file> [--type <pageType>] [--section <heading>] [--source <id>]… [--json]` | Creates a page when absent, extends in place when present; applies the `user_edited` guard (**shipped, 0357**). Each `--source` is unioned into frontmatter `sources[]` after it resolves against the raw snapshot tokens lint's `dead-source` check uses; an unresolved id exits 2 before any write | text authored by the skill |
 | `merge` | `kk wiki merge <source> <target> [--json]` | Unions bodies + frontmatter `sources`, records the source slug in `merged_from`, writes a `redirect_to` stub, rewrites inbound links; refuses a `user_edited` source (**shipped, 0358**) | no |
 | `compile` | `kk wiki compile [--json]` | Regenerates `content/index.md` and `content/MAP.md`; idempotent byte-for-byte (**shipped, 0358**). An existing `index.md` whose frontmatter says `type: index` is operator-authored: compile leaves it untouched and reports it in `skipped` | no |
-| `link` | `kk wiki link [--fix] [--json]` | Reports unlinked mentions of existing page titles; `--fix` rewrites them to `[[slug\|Surface]]`; a `user_edited` page is reported in `refused` and never written. Matching skips fences, inline code, wikilinks, Markdown links/images (label and destination), autolinks and bare URLs, in `--fix` and in the write verbs' title linking (**shipped, 0356**) | no |
+| `link` | `kk wiki link [--fix] [--json]` | Reports unlinked mentions of existing page titles; `--fix` rewrites them to relative Markdown links `[Surface](path)`; a `user_edited` page is reported in `refused` and never written. Matching skips fences, inline code, wikilinks, Markdown links/images (label and destination), autolinks and bare URLs, in `--fix` and in the write verbs' title linking (**shipped, 0356**) | no |
 | `lint` | `kk wiki lint [--json]` | Reports broken links, orphan pages, missing/invalid frontmatter, `sources[]` entries matching no raw snapshot (`dead-source`); nonzero when findings exist (**shipped, 0356**) | no |
 | `gc` | `kk wiki gc [--yes] [--json]` | Reclaims unreferenced `raw/<type>/` snapshots and `raw/tmp/**`, skips every `wiki.mirrors` tree, prints the plan unless `--yes`; `--yes` refuses (exit 1, nothing deleted) while any page's `sources[]` entry matches no snapshot (**shipped, 0358**) | no |
 | `sync` | `kk wiki sync <remote> [--dry-run] [--json]` | Resolves `wiki.remotes.<name>` into an argv (`{content}`/`{remote}` substituted) and names an undeclared remote (**shipped, 0359**) | no (transport lives in the remote's own CLI, e.g. rclone) |
-| `publish` | `kk wiki publish --target <dir> [--json]` | Projects `content/` into `<dir>/content/` one-to-one with wikilinks intact; refuses a target inside `content/` (**shipped, 0359**) | no |
+| `publish` | `kk wiki publish --target <dir> [--json]` | Projects `content/` into `<dir>/content/` one-to-one with relative Markdown links intact; refuses a target inside `content/` (**shipped, 0359**) | no |
 | `query` | `kk wiki query <prompt> [--limit <n>] [--json]` | Ranks pages (title 3 / tag 2 / body 1, slug tie-break) and prints paths + excerpts; the answer is composed by the skill (**shipped, 0359**) | no |
 | `context` | `kk wiki context <topic> [--depth <n>] [--json]` | Emits one Markdown block: the topic page plus its graph neighbours, each introduced by its vault-relative path (**shipped, 0359**) | no |
 
@@ -70,10 +70,10 @@ Page frontmatter (zod schema in `kk-wiki`; `lint` reports every violation with `
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `title` | string | yes | Display title; the wikilink target resolves from it |
-| `type` | `concept \| entity \| source \| index` | yes | Folder class and index grouping |
+| `title` | string | yes | Display title; the page slug — and so every link label — resolves from it |
+| `type` | string (open) | yes | Folder class and index grouping; `concept \| entity \| source \| index` plus any external class |
 | `tags` | string[] | no | Free tags; `MAP.md` groups by them |
-| `sources` | string[] | no | Raw snapshot ids (or snapshot paths) this page was built from — never page slugs |
+| `sources` | `{id, uri}[]` | no | Structured refs to the raw snapshots this page was built from — never page slugs |
 | `merged_from` | string[] | no | Slugs of pages merged into this one (`merge` records them here, not in `sources`) |
 | `updated_at` | RFC3339 string | yes | Last write by any verb |
 | `user_edited` | boolean | no | `true` engages the append-only guard |
@@ -112,7 +112,8 @@ Credentials come from the environment only; no verb ever writes a credential int
 ## 6. Publish projection
 
 `kk wiki publish --target <dir>` writes `<dir>/content/…` mirroring `content/…` one-to-one, with:
-wikilinks left intact (Quartz resolves them), attachment paths rewritten to vault-relative, and
+relative Markdown links left intact (Quartz resolves them), attachment paths rewritten to
+vault-relative, and
 `index.md`/`MAP.md` treated as ordinary pages. Quartz itself stays an upstream dependency of the
 consuming repository — this project neither vendors nor patches it.
 

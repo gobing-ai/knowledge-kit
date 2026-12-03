@@ -1,18 +1,18 @@
 {
-  "evaluatedAt": "2026-12-02T07:14:59.664Z",
+  "evaluatedAt": "2026-12-03T07:34:56.485Z",
   "task": "0481",
   "environment": {
     "bunVersion": "1.4.3",
     "platform": "darwin",
     "arch": "arm64",
-    "gitHead": "f31766f3855962e387d82c142488fb844f076cd2"
+    "gitHead": "9095e0d810f50a2118af1c8cc97ff62083ba0423"
   },
   "hashes": {
-    "fixtureModuleSha256": "b7038bc37a15455a5a7c86841a23e0ca9dac3ee4a95d34f521205ef50458aadc",
+    "fixtureModuleSha256": "81e988e9a705ef260e4c1a8fb71ca2e9d90240b55dc5b6f0144a991787c013f3",
     "devSplitSha256": "49ba928b1d1bd1b232bff97703b017371ec9f6afcef00d9fb86622aec6a34cce",
     "heldoutSplitSha256": "c1fb0f083fa586cc188b2b6d0e2369df69ed9c7c17a3355512ec7a1fc85451b5",
-    "corpusSha256": "4123b70f4626d485bf7cde0ef0559f71b95ebbc4508b93e20e164ca9dc876813",
-    "rankingModuleSha256": "0d045e3ef96bdf170b4a3346dd6bc15bae3b8062b981933b15d0cfa84a726b7f"
+    "corpusSha256": "9b9090d83322e236861f3c391cacefe197a8f1379e8ee2acc9ab88cd1039a9de",
+    "rankingModuleSha256": "dcef7b1d85b54cdb41c7b7da57c33a229d7193922fc5b6ef017373b80ab31932"
   },
   "parameters": {
     "baselineLexical": {
@@ -41,7 +41,7 @@
     }
   },
   "corpusSize": 46,
-  "indexBuildTimeMs": 3.367166999999995,
+  "indexBuildTimeMs": 3.858041,
   "splits": {
     "dev": {
       "queryCount": 18,
@@ -56,8 +56,8 @@
           "citationNumerator": 15,
           "citationDenominator": 33,
           "noAnswerLeakage": 0,
-          "warmP95Ms": 0.01812500000000483,
-          "meanContextBytes": 113.5,
+          "warmP95Ms": 0.01841699999999946,
+          "meanContextBytes": 128,
           "meanContextPages": 1.8333333333333333,
           "observableCost": null,
           "byCategory": {
@@ -69,8 +69,8 @@
               "citationNumerator": 3,
               "citationDenominator": 7,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.019750000000001933,
-              "meanContextBytes": 149.66666666666666,
+              "warmP95Ms": 0.039874999999995,
+              "meanContextBytes": 163.66666666666666,
               "meanContextPages": 2.3333333333333335
             },
             "multi-hop": {
@@ -81,8 +81,8 @@
               "citationNumerator": 0,
               "citationDenominator": 3,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.0249160000000046,
-              "meanContextBytes": 54.333333333333336,
+              "warmP95Ms": 0.016625000000004775,
+              "meanContextBytes": 66.66666666666667,
               "meanContextPages": 1
             },
             "correction": {
@@ -93,8 +93,8 @@
               "citationNumerator": 3,
               "citationDenominator": 7,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.016417000000004123,
-              "meanContextBytes": 149,
+              "warmP95Ms": 0.01587499999999409,
+              "meanContextBytes": 180.33333333333334,
               "meanContextPages": 2.3333333333333335
             },
             "conflict": {
@@ -105,8 +105,8 @@
               "citationNumerator": 6,
               "citationDenominator": 8,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.024666999999993777,
-              "meanContextBytes": 160,
+              "warmP95Ms": 0.016999999999995907,
+              "meanContextBytes": 182.66666666666666,
               "meanContextPages": 2.6666666666666665
             },
             "stale-verification": {
@@ -117,8 +117,8 @@
               "citationNumerator": 3,
               "citationDenominator": 8,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.017082999999999515,
-              "meanContextBytes": 168,
+              "warmP95Ms": 0.020207999999996673,
+              "meanContextBytes": 174.66666666666666,
               "meanContextPages": 2.6666666666666665
             },
             "unanswerable": {
@@ -129,7 +129,7 @@
               "citationNumerator": 0,
               "citationDenominator": 0,
               "noAnswerLeakage": 0,
-              "warmP95Ms": 0.021083000000004404,
+              "warmP95Ms": 0.022209000000003698,
               "meanContextBytes": 0,
               "meanContextPages": 0
             }
@@ -155,9 +155,9 @@
               "citationNumerator": 1,
               "citationDenominator": 3,
               "passed": true,
-              "contextBytes": 202,
+              "contextBytes": 224,
               "contextPages": 3,
-              "warmP95Ms": 0.01812500000000483,
+              "warmP95Ms": 0.0171670000000006,
               "observableCost": null
             },
             {
@@ -180,9 +180,9 @@
               "citationNumerator": 1,
               "citationDenominator": 3,
               "passed": true,
-              "contextBytes": 190,
+              "contextBytes": 210,
               "contextPages": 3,
-              "warmP95Ms": 0.019750000000001933,
+              "warmP95Ms": 0.01841699999999946,
               "observableCost": null
             },
             {
@@ -203,7 +203,7 @@
               "passed": true,
               "contextBytes": 57,
               "contextPages": 1,
-              "warmP95Ms": 0.018415999999987775,
+              "warmP95Ms": 0.039874999999995,
               "observableCost": null
             },
             {
@@ -224,7 +224,7 @@
               "passed": false,
               "contextBytes": 49,
               "contextPages": 1,
-              "warmP95Ms": 0.0249160000000046,
+              "warmP95Ms": 0.016625000000004775,
               "observableCost": null
             },
             {
@@ -243,9 +243,9 @@
               "citationNumerator": 0,
               "citationDenominator": 1,
               "passed": false,
-              "contextBytes": 54,
+              "contextBytes": 71,
               "contextPages": 1,
-              "warmP95Ms": 0.015041999999994005,
+              "warmP95Ms": 0.01650000000000773,
               "observableCost": null
             },
             {
@@ -264,9 +264,9 @@
               "citationNumerator": 0,
               "citationDenominator": 1,
               "passed": false,
-              "contextBytes": 60,
+              "contextBytes": 80,
               "contextPages": 1,
-              "warmP95Ms": 0.01650000000000773,
+              "warmP95Ms": 0.016584000000008814,
               "observableCost": null
             },
             {
@@ -287,9 +287,9 @@
               "citationNumerator": 1,
               "citationDenominator": 2,
               "passed": true,
-              "contextBytes": 156,
+              "contextBytes": 182,
               "contextPages": 2,
-              "warmP95Ms": 0.01404200000000344,
+              "warmP95Ms": 0.01300000000000523,
               "observableCost": null
             },
             {
@@ -310,9 +310,9 @@
               "citationNumerator": 1,
               "citationDenominator": 2,
               "passed": true,
-              "contextBytes": 98,
+              "contextBytes": 120,
               "contextPages": 2,
-              "warmP95Ms": 0.015292000000002304,
+              "warmP95Ms": 0.013750000000001705,
               "observableCost": null
             },
             {
@@ -321,8 +321,8 @@
               "lang": "zh",
               "category": "correction",
               "retrievedPaths": [
-                "zh/corr-encoding-new.md",
                 "zh/corr-encoding-old.md",
+                "zh/corr-encoding-new.md",
                 "zh/conf-format-a.md"
               ],
               "retrievedSources": [
@@ -335,9 +335,9 @@
               "citationNumerator": 1,
               "citationDenominator": 3,
               "passed": true,
-              "contextBytes": 193,
+              "contextBytes": 239,
               "contextPages": 3,
-              "warmP95Ms": 0.016417000000004123,
+              "warmP95Ms": 0.01587499999999409,
               "observableCost": null
             },
             {
@@ -360,9 +360,9 @@
               "citationNumerator": 2,
               "citationDenominator": 3,
               "passed": true,
-              "contextBytes": 202,
+              "contextBytes": 224,
               "contextPages": 3,
-              "warmP95Ms": 0.01779200000000003,
+              "warmP95Ms": 0.01591600000000426,
               "observableCost": null
             },
             {
@@ -385,9 +385,9 @@
               "citationNumerator": 2,
               "citationDenominator": 3,
               "passed": true,
-              "contextBytes": 159,
+              "contextBytes": 182,
               "contextPages": 3,
-              "warmP95Ms": 0.013666000000000622,
+              "warmP95Ms": 0.0158750000000083,
               "observableCost": null
             },
             {
@@ -408,9 +408,9 @@
               "citationNumerator": 2,
               "citationDenominator": 2,
               "passed": true,
-              "contextBytes": 119,
+              "contextBytes": 142,
               "contextPages": 2,
-              "warmP95Ms": 0.024666999999993777,
+              "warmP95Ms": 0.016999999999995907,
               "observableCost": null
             },
             {
@@ -433,7 +433,7 @@
               "passed": true,
               "contextBytes": 143,
               "contextPages": 2,
-              "warmP95Ms": 0.01229200000000219,
+              "warmP95Ms": 0.012833000000000538,
               "observableCost": null
             },
             {
@@ -458,7 +458,7 @@
               "passed": true,
               "contextBytes": 192,
               "contextPages": 3,
-              "warmP95Ms": 0.01274999999999693,
+              "warmP95Ms": 0.014499999999998181,
               "observableCost": null
             },
             {
@@ -481,9 +481,9 @@
               "citationNumerator": 1,
               "citationDenominator": 3,
               "passed": true,
-              "contextBytes": 169,
+              "contextBytes": 189,
               "contextPages": 3,
-              "warmP95Ms": 0.017082999999999515,
+              "warmP95Ms": 0.020207999999996673,
               "observableCost": null
             },
             {
@@ -500,7 +500,7 @@
               "passed": true,
               "contextBytes": 0,
               "contextPages": 0,
-              "warmP95Ms": 0.018124999999997726,
+              "warmP95Ms": 0.017291999999997643,
               "observableCost": null
             },
             {
@@ -517,7 +517,7 @@
               "passed": true,
               "contextBytes": 0,
               "contextPages": 0,
-              "warmP95Ms": 0.01645899999999756,
+              "warmP95Ms": 0.01712499999999295,
               "observableCost": null
             },
             {
@@ -534,7 +534,7 @@
               "passed": true,
               "contextBytes": 0,
               "contextPages": 0,
-              "warmP95Ms": 0.021083000000004404,
+              "warmP95Ms": 0.022209000000003698,
               "observableCost": null
             }
           ],
@@ -557,7 +557,7 @@
               "passed": false,
               "contextBytes": 49,
               "contextPages": 1,
-              "warmP95Ms": 0.0249160000000046,
+              "warmP95Ms": 0.016625000000004775,
               "observableCost": null
             },
             {
@@ -576,9 +576,9 @@
               "citationNumerator": 0,
               "citationDenominator": 1,
               "passed": false,
-              "contextBytes": 54,
+              "contextBytes": 71,
               "contextPages": 1,
-              "warmP95Ms": 0.015041999999994005,
+              "warmP95Ms": 0.01650000000000773,
               "observableCost": null
             },
             {
@@ -597,9 +597,9 @@
               "citationNumerator": 0,
               "citationDenominator": 1,
               "passed": false,
-              "contextBytes": 60,
+              "contextBytes": 80,
               "contextPages": 1,
-              "warmP95Ms": 0.01650000000000773,
+              "warmP95Ms": 0.016584000000008814,
               "observableCost": null
             }
           ]
@@ -614,8 +614,8 @@
           "citationNumerator": 18,
           "citationDenominator": 28,
           "noAnswerLeakage": 0,
-          "warmP95Ms": 0.019958000000002585,
-          "meanContextBytes": 138.66666666666666,
+          "warmP95Ms": 0.02129200000000253,
+          "meanContextBytes": 154.5,
           "meanContextPages": 1.5555555555555556,
           "observableCost": null,
           "byCategory": {
@@ -627,8 +627,8 @@
               "citationNumerator": 3,
               "citationDenominator": 4,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.023208000000003892,
-              "meanContextBytes": 129.66666666666666,
+              "warmP95Ms": 0.03391700000000242,
+              "meanContextBytes": 136.33333333333334,
               "meanContextPages": 1.3333333333333333
             },
             "multi-hop": {
@@ -639,8 +639,8 @@
               "citationNumerator": 3,
               "citationDenominator": 9,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.035750000000007276,
-              "meanContextBytes": 259.6666666666667,
+              "warmP95Ms": 0.02129200000000253,
+              "meanContextBytes": 301.6666666666667,
               "meanContextPages": 3
             },
             "correction": {
@@ -651,8 +651,8 @@
               "citationNumerator": 3,
               "citationDenominator": 6,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.01825000000000898,
-              "meanContextBytes": 183,
+              "warmP95Ms": 0.017499999999998295,
+              "meanContextBytes": 206.66666666666666,
               "meanContextPages": 2
             },
             "conflict": {
@@ -663,8 +663,8 @@
               "citationNumerator": 6,
               "citationDenominator": 6,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.01841699999999946,
-              "meanContextBytes": 166.33333333333334,
+              "warmP95Ms": 0.030000000000001137,
+              "meanContextBytes": 189,
               "meanContextPages": 2
             },
             "stale-verification": {
@@ -675,7 +675,7 @@
               "citationNumerator": 3,
               "citationDenominator": 3,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.017957999999993035,
+              "warmP95Ms": 0.0309999999999917,
               "meanContextBytes": 93.33333333333333,
               "meanContextPages": 1
             },
@@ -687,7 +687,7 @@
               "citationNumerator": 0,
               "citationDenominator": 0,
               "noAnswerLeakage": 0,
-              "warmP95Ms": 0.0201669999999865,
+              "warmP95Ms": 0.022209000000003698,
               "meanContextBytes": 0,
               "meanContextPages": 0
             }
@@ -711,9 +711,9 @@
               "citationNumerator": 1,
               "citationDenominator": 2,
               "passed": true,
-              "contextBytes": 213,
+              "contextBytes": 233,
               "contextPages": 2,
-              "warmP95Ms": 0.023208000000003892,
+              "warmP95Ms": 0.023749999999999716,
               "observableCost": null
             },
             {
@@ -734,7 +734,7 @@
               "passed": true,
               "contextBytes": 89,
               "contextPages": 1,
-              "warmP95Ms": 0.019458000000000197,
+              "warmP95Ms": 0.019584000000001822,
               "observableCost": null
             },
             {
@@ -755,7 +755,7 @@
               "passed": true,
               "contextBytes": 87,
               "contextPages": 1,
-              "warmP95Ms": 0.01795900000000472,
+              "warmP95Ms": 0.03391700000000242,
               "observableCost": null
             },
             {
@@ -778,9 +778,9 @@
               "citationNumerator": 1,
               "citationDenominator": 3,
               "passed": true,
-              "contextBytes": 274,
+              "contextBytes": 316,
               "contextPages": 3,
-              "warmP95Ms": 0.035750000000007276,
+              "warmP95Ms": 0.02129200000000253,
               "observableCost": null
             },
             {
@@ -803,9 +803,9 @@
               "citationNumerator": 1,
               "citationDenominator": 3,
               "passed": true,
-              "contextBytes": 245,
+              "contextBytes": 289,
               "contextPages": 3,
-              "warmP95Ms": 0.01808300000000429,
+              "warmP95Ms": 0.01841699999999946,
               "observableCost": null
             },
             {
@@ -828,9 +828,9 @@
               "citationNumerator": 1,
               "citationDenominator": 3,
               "passed": true,
-              "contextBytes": 260,
+              "contextBytes": 300,
               "contextPages": 3,
-              "warmP95Ms": 0.021166000000008012,
+              "warmP95Ms": 0.020458000000004972,
               "observableCost": null
             },
             {
@@ -851,9 +851,9 @@
               "citationNumerator": 1,
               "citationDenominator": 2,
               "passed": true,
-              "contextBytes": 213,
+              "contextBytes": 239,
               "contextPages": 2,
-              "warmP95Ms": 0.015749999999997044,
+              "warmP95Ms": 0.015165999999993574,
               "observableCost": null
             },
             {
@@ -874,9 +874,9 @@
               "citationNumerator": 1,
               "citationDenominator": 2,
               "passed": true,
-              "contextBytes": 149,
+              "contextBytes": 171,
               "contextPages": 2,
-              "warmP95Ms": 0.015291000000004829,
+              "warmP95Ms": 0.015375000000005912,
               "observableCost": null
             },
             {
@@ -885,8 +885,8 @@
               "lang": "zh",
               "category": "correction",
               "retrievedPaths": [
-                "zh/corr-encoding-new.md",
-                "zh/corr-encoding-old.md"
+                "zh/corr-encoding-old.md",
+                "zh/corr-encoding-new.md"
               ],
               "retrievedSources": [
                 "doc:zh-corr-enc#v1",
@@ -897,9 +897,9 @@
               "citationNumerator": 1,
               "citationDenominator": 2,
               "passed": true,
-              "contextBytes": 187,
+              "contextBytes": 210,
               "contextPages": 2,
-              "warmP95Ms": 0.01825000000000898,
+              "warmP95Ms": 0.017499999999998295,
               "observableCost": null
             },
             {
@@ -920,9 +920,9 @@
               "citationNumerator": 2,
               "citationDenominator": 2,
               "passed": true,
-              "contextBytes": 177,
+              "contextBytes": 199,
               "contextPages": 2,
-              "warmP95Ms": 0.016874999999998863,
+              "warmP95Ms": 0.020792000000000144,
               "observableCost": null
             },
             {
@@ -943,9 +943,9 @@
               "citationNumerator": 2,
               "citationDenominator": 2,
               "passed": true,
-              "contextBytes": 154,
+              "contextBytes": 177,
               "contextPages": 2,
-              "warmP95Ms": 0.015540999999998917,
+              "warmP95Ms": 0.01745800000000486,
               "observableCost": null
             },
             {
@@ -966,9 +966,9 @@
               "citationNumerator": 2,
               "citationDenominator": 2,
               "passed": true,
-              "contextBytes": 168,
+              "contextBytes": 191,
               "contextPages": 2,
-              "warmP95Ms": 0.01841699999999946,
+              "warmP95Ms": 0.030000000000001137,
               "observableCost": null
             },
             {
@@ -989,7 +989,7 @@
               "passed": true,
               "contextBytes": 102,
               "contextPages": 1,
-              "warmP95Ms": 0.01316699999999571,
+              "warmP95Ms": 0.013500000000007617,
               "observableCost": null
             },
             {
@@ -1010,7 +1010,7 @@
               "passed": true,
               "contextBytes": 91,
               "contextPages": 1,
-              "warmP95Ms": 0.013374999999996362,
+              "warmP95Ms": 0.014083999999996877,
               "observableCost": null
             },
             {
@@ -1031,7 +1031,7 @@
               "passed": true,
               "contextBytes": 87,
               "contextPages": 1,
-              "warmP95Ms": 0.017957999999993035,
+              "warmP95Ms": 0.0309999999999917,
               "observableCost": null
             },
             {
@@ -1048,7 +1048,7 @@
               "passed": true,
               "contextBytes": 0,
               "contextPages": 0,
-              "warmP95Ms": 0.01475000000000648,
+              "warmP95Ms": 0.018040999999996643,
               "observableCost": null
             },
             {
@@ -1065,7 +1065,7 @@
               "passed": true,
               "contextBytes": 0,
               "contextPages": 0,
-              "warmP95Ms": 0.017000000000010118,
+              "warmP95Ms": 0.017875000000003638,
               "observableCost": null
             },
             {
@@ -1082,7 +1082,7 @@
               "passed": true,
               "contextBytes": 0,
               "contextPages": 0,
-              "warmP95Ms": 0.0201669999999865,
+              "warmP95Ms": 0.022209000000003698,
               "observableCost": null
             }
           ],
@@ -1098,8 +1098,8 @@
           "citationNumerator": 18,
           "citationDenominator": 48,
           "noAnswerLeakage": 0,
-          "warmP95Ms": 0.02983399999999392,
-          "meanContextBytes": 236.33333333333334,
+          "warmP95Ms": 0.03204099999999244,
+          "meanContextBytes": 264,
           "meanContextPages": 2.6666666666666665,
           "observableCost": null,
           "byCategory": {
@@ -1111,8 +1111,8 @@
               "citationNumerator": 3,
               "citationDenominator": 10,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.04333299999999696,
-              "meanContextBytes": 306.6666666666667,
+              "warmP95Ms": 0.04229199999999622,
+              "meanContextBytes": 334,
               "meanContextPages": 3.3333333333333335
             },
             "multi-hop": {
@@ -1123,8 +1123,8 @@
               "citationNumerator": 3,
               "citationDenominator": 9,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.03712499999998897,
-              "meanContextBytes": 259.6666666666667,
+              "warmP95Ms": 0.02845800000000054,
+              "meanContextBytes": 301.6666666666667,
               "meanContextPages": 3
             },
             "correction": {
@@ -1135,8 +1135,8 @@
               "citationNumerator": 3,
               "citationDenominator": 8,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.0264580000000052,
-              "meanContextBytes": 232.66666666666666,
+              "warmP95Ms": 0.027874999999994543,
+              "meanContextBytes": 264,
               "meanContextPages": 2.6666666666666665
             },
             "conflict": {
@@ -1147,8 +1147,8 @@
               "citationNumerator": 6,
               "citationDenominator": 10,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.02487499999999443,
-              "meanContextBytes": 289.3333333333333,
+              "warmP95Ms": 0.028708000000008838,
+              "meanContextBytes": 327.3333333333333,
               "meanContextPages": 3.3333333333333335
             },
             "stale-verification": {
@@ -1159,8 +1159,8 @@
               "citationNumerator": 3,
               "citationDenominator": 11,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.028916999999992754,
-              "meanContextBytes": 329.6666666666667,
+              "warmP95Ms": 0.03412500000000307,
+              "meanContextBytes": 357,
               "meanContextPages": 3.6666666666666665
             },
             "unanswerable": {
@@ -1171,7 +1171,7 @@
               "citationNumerator": 0,
               "citationDenominator": 0,
               "noAnswerLeakage": 0,
-              "warmP95Ms": 0.02174999999999727,
+              "warmP95Ms": 0.02262499999999079,
               "meanContextBytes": 0,
               "meanContextPages": 0
             }
@@ -1199,9 +1199,9 @@
               "citationNumerator": 1,
               "citationDenominator": 4,
               "passed": true,
-              "contextBytes": 391,
+              "contextBytes": 433,
               "contextPages": 4,
-              "warmP95Ms": 0.04333299999999696,
+              "warmP95Ms": 0.04229199999999622,
               "observableCost": null
             },
             {
@@ -1228,9 +1228,9 @@
               "citationNumerator": 1,
               "citationDenominator": 5,
               "passed": true,
-              "contextBytes": 442,
+              "contextBytes": 482,
               "contextPages": 5,
-              "warmP95Ms": 0.031041999999999348,
+              "warmP95Ms": 0.03966700000000145,
               "observableCost": null
             },
             {
@@ -1251,7 +1251,7 @@
               "passed": true,
               "contextBytes": 87,
               "contextPages": 1,
-              "warmP95Ms": 0.02183300000000088,
+              "warmP95Ms": 0.027375000000006366,
               "observableCost": null
             },
             {
@@ -1274,9 +1274,9 @@
               "citationNumerator": 1,
               "citationDenominator": 3,
               "passed": true,
-              "contextBytes": 274,
+              "contextBytes": 316,
               "contextPages": 3,
-              "warmP95Ms": 0.03712499999998897,
+              "warmP95Ms": 0.02845800000000054,
               "observableCost": null
             },
             {
@@ -1299,9 +1299,9 @@
               "citationNumerator": 1,
               "citationDenominator": 3,
               "passed": true,
-              "contextBytes": 245,
+              "contextBytes": 289,
               "contextPages": 3,
-              "warmP95Ms": 0.025249999999999773,
+              "warmP95Ms": 0.024666000000010513,
               "observableCost": null
             },
             {
@@ -1324,9 +1324,9 @@
               "citationNumerator": 1,
               "citationDenominator": 3,
               "passed": true,
-              "contextBytes": 260,
+              "contextBytes": 300,
               "contextPages": 3,
-              "warmP95Ms": 0.02558299999999747,
+              "warmP95Ms": 0.02600000000001046,
               "observableCost": null
             },
             {
@@ -1347,9 +1347,9 @@
               "citationNumerator": 1,
               "citationDenominator": 2,
               "passed": true,
-              "contextBytes": 213,
+              "contextBytes": 239,
               "contextPages": 2,
-              "warmP95Ms": 0.01745800000000486,
+              "warmP95Ms": 0.018749999999997158,
               "observableCost": null
             },
             {
@@ -1370,9 +1370,9 @@
               "citationNumerator": 1,
               "citationDenominator": 2,
               "passed": true,
-              "contextBytes": 149,
+              "contextBytes": 171,
               "contextPages": 2,
-              "warmP95Ms": 0.019458999999997673,
+              "warmP95Ms": 0.01754200000000594,
               "observableCost": null
             },
             {
@@ -1381,8 +1381,8 @@
               "lang": "zh",
               "category": "correction",
               "retrievedPaths": [
-                "zh/corr-encoding-new.md",
                 "zh/corr-encoding-old.md",
+                "zh/corr-encoding-new.md",
                 "zh/conf-format-a.md",
                 "zh/conf-format-b.md"
               ],
@@ -1397,9 +1397,9 @@
               "citationNumerator": 1,
               "citationDenominator": 4,
               "passed": true,
-              "contextBytes": 336,
+              "contextBytes": 382,
               "contextPages": 4,
-              "warmP95Ms": 0.0264580000000052,
+              "warmP95Ms": 0.027874999999994543,
               "observableCost": null
             },
             {
@@ -1424,9 +1424,9 @@
               "citationNumerator": 2,
               "citationDenominator": 4,
               "passed": true,
-              "contextBytes": 391,
+              "contextBytes": 433,
               "contextPages": 4,
-              "warmP95Ms": 0.02420800000000156,
+              "warmP95Ms": 0.028708000000008838,
               "observableCost": null
             },
             {
@@ -1451,9 +1451,9 @@
               "citationNumerator": 2,
               "citationDenominator": 4,
               "passed": true,
-              "contextBytes": 309,
+              "contextBytes": 358,
               "contextPages": 4,
-              "warmP95Ms": 0.02487499999999443,
+              "warmP95Ms": 0.026416999999995028,
               "observableCost": null
             },
             {
@@ -1474,9 +1474,9 @@
               "citationNumerator": 2,
               "citationDenominator": 2,
               "passed": true,
-              "contextBytes": 168,
+              "contextBytes": 191,
               "contextPages": 2,
-              "warmP95Ms": 0.023583999999999605,
+              "warmP95Ms": 0.02633400000000563,
               "observableCost": null
             },
             {
@@ -1499,7 +1499,7 @@
               "passed": true,
               "contextBytes": 194,
               "contextPages": 2,
-              "warmP95Ms": 0.013958000000002357,
+              "warmP95Ms": 0.01587499999999409,
               "observableCost": null
             },
             {
@@ -1526,9 +1526,9 @@
               "citationNumerator": 1,
               "citationDenominator": 5,
               "passed": true,
-              "contextBytes": 469,
+              "contextBytes": 511,
               "contextPages": 5,
-              "warmP95Ms": 0.023499999999998522,
+              "warmP95Ms": 0.025375000000011028,
               "observableCost": null
             },
             {
@@ -1553,9 +1553,9 @@
               "citationNumerator": 1,
               "citationDenominator": 4,
               "passed": true,
-              "contextBytes": 326,
+              "contextBytes": 366,
               "contextPages": 4,
-              "warmP95Ms": 0.028916999999992754,
+              "warmP95Ms": 0.03412500000000307,
               "observableCost": null
             },
             {
@@ -1572,7 +1572,7 @@
               "passed": true,
               "contextBytes": 0,
               "contextPages": 0,
-              "warmP95Ms": 0.01620900000000347,
+              "warmP95Ms": 0.019208999999989373,
               "observableCost": null
             },
             {
@@ -1589,7 +1589,7 @@
               "passed": true,
               "contextBytes": 0,
               "contextPages": 0,
-              "warmP95Ms": 0.01783299999999599,
+              "warmP95Ms": 0.017791000000002555,
               "observableCost": null
             },
             {
@@ -1606,7 +1606,7 @@
               "passed": true,
               "contextBytes": 0,
               "contextPages": 0,
-              "warmP95Ms": 0.02174999999999727,
+              "warmP95Ms": 0.02262499999999079,
               "observableCost": null
             }
           ],
@@ -1627,8 +1627,8 @@
           "citationNumerator": 10,
           "citationDenominator": 20,
           "noAnswerLeakage": 0,
-          "warmP95Ms": 0.017749999999992383,
-          "meanContextBytes": 92.16666666666667,
+          "warmP95Ms": 0.017707999999998947,
+          "meanContextBytes": 109.33333333333333,
           "meanContextPages": 1.6666666666666667,
           "observableCost": null,
           "byCategory": {
@@ -1640,7 +1640,7 @@
               "citationNumerator": 2,
               "citationDenominator": 3,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.01824999999999477,
+              "warmP95Ms": 0.01962500000000489,
               "meanContextBytes": 84.5,
               "meanContextPages": 1.5
             },
@@ -1652,8 +1652,8 @@
               "citationNumerator": 0,
               "citationDenominator": 4,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.017707999999998947,
-              "meanContextBytes": 100.5,
+              "warmP95Ms": 0.018625000000000114,
+              "meanContextBytes": 121,
               "meanContextPages": 2
             },
             "correction": {
@@ -1664,8 +1664,8 @@
               "citationNumerator": 2,
               "citationDenominator": 5,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.01566599999999596,
-              "meanContextBytes": 143.5,
+              "warmP95Ms": 0.016625000000004775,
+              "meanContextBytes": 178,
               "meanContextPages": 2.5
             },
             "conflict": {
@@ -1676,8 +1676,8 @@
               "citationNumerator": 4,
               "citationDenominator": 5,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.019000000000005457,
-              "meanContextBytes": 129.5,
+              "warmP95Ms": 0.018208000000001334,
+              "meanContextBytes": 177.5,
               "meanContextPages": 2.5
             },
             "stale-verification": {
@@ -1688,7 +1688,7 @@
               "citationNumerator": 2,
               "citationDenominator": 3,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.017540999999994256,
+              "warmP95Ms": 0.015957999999997696,
               "meanContextBytes": 95,
               "meanContextPages": 1.5
             },
@@ -1700,7 +1700,7 @@
               "citationNumerator": 0,
               "citationDenominator": 0,
               "noAnswerLeakage": 0,
-              "warmP95Ms": 0.018875000000008413,
+              "warmP95Ms": 0.01737500000000125,
               "meanContextBytes": 0,
               "meanContextPages": 0
             }
@@ -1726,7 +1726,7 @@
               "passed": true,
               "contextBytes": 103,
               "contextPages": 2,
-              "warmP95Ms": 0.016374999999996476,
+              "warmP95Ms": 0.01962500000000489,
               "observableCost": null
             },
             {
@@ -1747,7 +1747,7 @@
               "passed": true,
               "contextBytes": 66,
               "contextPages": 1,
-              "warmP95Ms": 0.01824999999999477,
+              "warmP95Ms": 0.0171670000000006,
               "observableCost": null
             },
             {
@@ -1770,9 +1770,9 @@
               "citationNumerator": 0,
               "citationDenominator": 3,
               "passed": false,
-              "contextBytes": 154,
+              "contextBytes": 175,
               "contextPages": 3,
-              "warmP95Ms": 0.017707999999998947,
+              "warmP95Ms": 0.018625000000000114,
               "observableCost": null
             },
             {
@@ -1791,9 +1791,9 @@
               "citationNumerator": 0,
               "citationDenominator": 1,
               "passed": false,
-              "contextBytes": 47,
+              "contextBytes": 67,
               "contextPages": 1,
-              "warmP95Ms": 0.017417000000008898,
+              "warmP95Ms": 0.017707999999998947,
               "observableCost": null
             },
             {
@@ -1816,9 +1816,9 @@
               "citationNumerator": 1,
               "citationDenominator": 3,
               "passed": true,
-              "contextBytes": 168,
+              "contextBytes": 217,
               "contextPages": 3,
-              "warmP95Ms": 0.015250000000008868,
+              "warmP95Ms": 0.015709000000001083,
               "observableCost": null
             },
             {
@@ -1827,8 +1827,8 @@
               "lang": "zh",
               "category": "correction",
               "retrievedPaths": [
-                "zh/corr-backup-new.md",
-                "zh/corr-backup-old.md"
+                "zh/corr-backup-old.md",
+                "zh/corr-backup-new.md"
               ],
               "retrievedSources": [
                 "doc:zh-corr-bak#v1",
@@ -1839,9 +1839,9 @@
               "citationNumerator": 1,
               "citationDenominator": 2,
               "passed": true,
-              "contextBytes": 119,
+              "contextBytes": 139,
               "contextPages": 2,
-              "warmP95Ms": 0.01566599999999596,
+              "warmP95Ms": 0.016625000000004775,
               "observableCost": null
             },
             {
@@ -1862,9 +1862,9 @@
               "citationNumerator": 2,
               "citationDenominator": 2,
               "passed": true,
-              "contextBytes": 110,
+              "contextBytes": 136,
               "contextPages": 2,
-              "warmP95Ms": 0.015707999999989397,
+              "warmP95Ms": 0.016999999999995907,
               "observableCost": null
             },
             {
@@ -1875,21 +1875,21 @@
               "retrievedPaths": [
                 "zh/conf-format-a.md",
                 "zh/conf-format-b.md",
-                "zh/corr-encoding-new.md"
+                "zh/corr-encoding-old.md"
               ],
               "retrievedSources": [
                 "doc:zh-conf-fmt#a",
                 "doc:zh-conf-fmt#b",
-                "doc:zh-corr-enc#v2"
+                "doc:zh-corr-enc#v1"
               ],
               "sourceRecall": 1,
               "citationCorrectness": 0.6666666666666666,
               "citationNumerator": 2,
               "citationDenominator": 3,
               "passed": true,
-              "contextBytes": 149,
+              "contextBytes": 219,
               "contextPages": 3,
-              "warmP95Ms": 0.019000000000005457,
+              "warmP95Ms": 0.018208000000001334,
               "observableCost": null
             },
             {
@@ -1910,7 +1910,7 @@
               "passed": true,
               "contextBytes": 60,
               "contextPages": 1,
-              "warmP95Ms": 0.014959000000004608,
+              "warmP95Ms": 0.013542000000001053,
               "observableCost": null
             },
             {
@@ -1933,7 +1933,7 @@
               "passed": true,
               "contextBytes": 130,
               "contextPages": 2,
-              "warmP95Ms": 0.017540999999994256,
+              "warmP95Ms": 0.015957999999997696,
               "observableCost": null
             },
             {
@@ -1950,7 +1950,7 @@
               "passed": true,
               "contextBytes": 0,
               "contextPages": 0,
-              "warmP95Ms": 0.01270900000000097,
+              "warmP95Ms": 0.012833000000000538,
               "observableCost": null
             },
             {
@@ -1967,7 +1967,7 @@
               "passed": true,
               "contextBytes": 0,
               "contextPages": 0,
-              "warmP95Ms": 0.018875000000008413,
+              "warmP95Ms": 0.01737500000000125,
               "observableCost": null
             }
           ],
@@ -1992,9 +1992,9 @@
               "citationNumerator": 0,
               "citationDenominator": 3,
               "passed": false,
-              "contextBytes": 154,
+              "contextBytes": 175,
               "contextPages": 3,
-              "warmP95Ms": 0.017707999999998947,
+              "warmP95Ms": 0.018625000000000114,
               "observableCost": null
             },
             {
@@ -2013,9 +2013,9 @@
               "citationNumerator": 0,
               "citationDenominator": 1,
               "passed": false,
-              "contextBytes": 47,
+              "contextBytes": 67,
               "contextPages": 1,
-              "warmP95Ms": 0.017417000000008898,
+              "warmP95Ms": 0.017707999999998947,
               "observableCost": null
             }
           ]
@@ -2030,8 +2030,8 @@
           "citationNumerator": 12,
           "citationDenominator": 18,
           "noAnswerLeakage": 0,
-          "warmP95Ms": 0.019500000000007844,
-          "meanContextBytes": 121.41666666666667,
+          "warmP95Ms": 0.01850000000000307,
+          "meanContextBytes": 136.41666666666666,
           "meanContextPages": 1.5,
           "observableCost": null,
           "byCategory": {
@@ -2043,7 +2043,7 @@
               "citationNumerator": 2,
               "citationDenominator": 2,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.01850000000000307,
+              "warmP95Ms": 0.017875000000003638,
               "meanContextBytes": 86,
               "meanContextPages": 1
             },
@@ -2055,8 +2055,8 @@
               "citationNumerator": 2,
               "citationDenominator": 6,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.019875000000013188,
-              "meanContextBytes": 237.5,
+              "warmP95Ms": 0.01995900000000006,
+              "meanContextBytes": 280,
               "meanContextPages": 3
             },
             "correction": {
@@ -2067,8 +2067,8 @@
               "citationNumerator": 2,
               "citationDenominator": 4,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.018207999999987123,
-              "meanContextBytes": 164,
+              "warmP95Ms": 0.017707999999998947,
+              "meanContextBytes": 187,
               "meanContextPages": 2
             },
             "conflict": {
@@ -2079,8 +2079,8 @@
               "citationNumerator": 4,
               "citationDenominator": 4,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.019790999999997894,
-              "meanContextBytes": 154.5,
+              "warmP95Ms": 0.022500000000007958,
+              "meanContextBytes": 179,
               "meanContextPages": 2
             },
             "stale-verification": {
@@ -2091,7 +2091,7 @@
               "citationNumerator": 2,
               "citationDenominator": 2,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.017583000000001903,
+              "warmP95Ms": 0.01591600000000426,
               "meanContextBytes": 86.5,
               "meanContextPages": 1
             },
@@ -2103,7 +2103,7 @@
               "citationNumerator": 0,
               "citationDenominator": 0,
               "noAnswerLeakage": 0,
-              "warmP95Ms": 0.019541000000003805,
+              "warmP95Ms": 0.01620899999998926,
               "meanContextBytes": 0,
               "meanContextPages": 0
             }
@@ -2127,7 +2127,7 @@
               "passed": true,
               "contextBytes": 76,
               "contextPages": 1,
-              "warmP95Ms": 0.01850000000000307,
+              "warmP95Ms": 0.016458000000000084,
               "observableCost": null
             },
             {
@@ -2148,7 +2148,7 @@
               "passed": true,
               "contextBytes": 96,
               "contextPages": 1,
-              "warmP95Ms": 0.01825000000000898,
+              "warmP95Ms": 0.017875000000003638,
               "observableCost": null
             },
             {
@@ -2171,9 +2171,9 @@
               "citationNumerator": 1,
               "citationDenominator": 3,
               "passed": true,
-              "contextBytes": 237,
+              "contextBytes": 282,
               "contextPages": 3,
-              "warmP95Ms": 0.019875000000013188,
+              "warmP95Ms": 0.01954200000000128,
               "observableCost": null
             },
             {
@@ -2196,9 +2196,9 @@
               "citationNumerator": 1,
               "citationDenominator": 3,
               "passed": true,
-              "contextBytes": 238,
+              "contextBytes": 278,
               "contextPages": 3,
-              "warmP95Ms": 0.019000000000005457,
+              "warmP95Ms": 0.01995900000000006,
               "observableCost": null
             },
             {
@@ -2219,9 +2219,9 @@
               "citationNumerator": 1,
               "citationDenominator": 2,
               "passed": true,
-              "contextBytes": 154,
+              "contextBytes": 180,
               "contextPages": 2,
-              "warmP95Ms": 0.018207999999987123,
+              "warmP95Ms": 0.016792000000009466,
               "observableCost": null
             },
             {
@@ -2230,8 +2230,8 @@
               "lang": "zh",
               "category": "correction",
               "retrievedPaths": [
-                "zh/corr-backup-new.md",
-                "zh/corr-backup-old.md"
+                "zh/corr-backup-old.md",
+                "zh/corr-backup-new.md"
               ],
               "retrievedSources": [
                 "doc:zh-corr-bak#v1",
@@ -2242,9 +2242,9 @@
               "citationNumerator": 1,
               "citationDenominator": 2,
               "passed": true,
-              "contextBytes": 174,
+              "contextBytes": 194,
               "contextPages": 2,
-              "warmP95Ms": 0.016583999999994603,
+              "warmP95Ms": 0.017707999999998947,
               "observableCost": null
             },
             {
@@ -2265,9 +2265,9 @@
               "citationNumerator": 2,
               "citationDenominator": 2,
               "passed": true,
-              "contextBytes": 161,
+              "contextBytes": 187,
               "contextPages": 2,
-              "warmP95Ms": 0.016291000000009603,
+              "warmP95Ms": 0.019041999999998893,
               "observableCost": null
             },
             {
@@ -2288,9 +2288,9 @@
               "citationNumerator": 2,
               "citationDenominator": 2,
               "passed": true,
-              "contextBytes": 148,
+              "contextBytes": 171,
               "contextPages": 2,
-              "warmP95Ms": 0.019790999999997894,
+              "warmP95Ms": 0.022500000000007958,
               "observableCost": null
             },
             {
@@ -2311,7 +2311,7 @@
               "passed": true,
               "contextBytes": 85,
               "contextPages": 1,
-              "warmP95Ms": 0.015833000000000652,
+              "warmP95Ms": 0.01416600000000301,
               "observableCost": null
             },
             {
@@ -2332,7 +2332,7 @@
               "passed": true,
               "contextBytes": 88,
               "contextPages": 1,
-              "warmP95Ms": 0.017583000000001903,
+              "warmP95Ms": 0.01591600000000426,
               "observableCost": null
             },
             {
@@ -2349,7 +2349,7 @@
               "passed": true,
               "contextBytes": 0,
               "contextPages": 0,
-              "warmP95Ms": 0.012874999999993975,
+              "warmP95Ms": 0.012790999999992891,
               "observableCost": null
             },
             {
@@ -2366,7 +2366,7 @@
               "passed": true,
               "contextBytes": 0,
               "contextPages": 0,
-              "warmP95Ms": 0.019541000000003805,
+              "warmP95Ms": 0.01620899999998926,
               "observableCost": null
             }
           ],
@@ -2382,8 +2382,8 @@
           "citationNumerator": 12,
           "citationDenominator": 28,
           "noAnswerLeakage": 0,
-          "warmP95Ms": 0.034291000000010285,
-          "meanContextBytes": 191.91666666666666,
+          "warmP95Ms": 0.034874999999999545,
+          "meanContextBytes": 214.16666666666666,
           "meanContextPages": 2.3333333333333335,
           "observableCost": null,
           "byCategory": {
@@ -2395,8 +2395,8 @@
               "citationNumerator": 2,
               "citationDenominator": 4,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.01979199999999537,
-              "meanContextBytes": 175,
+              "warmP95Ms": 0.022916000000009262,
+              "meanContextBytes": 186,
               "meanContextPages": 2
             },
             "multi-hop": {
@@ -2407,8 +2407,8 @@
               "citationNumerator": 2,
               "citationDenominator": 9,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.036874999999994884,
-              "meanContextBytes": 356,
+              "warmP95Ms": 0.04129199999999855,
+              "meanContextBytes": 408,
               "meanContextPages": 4.5
             },
             "correction": {
@@ -2419,8 +2419,8 @@
               "citationNumerator": 2,
               "citationDenominator": 6,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.068916999999999,
-              "meanContextBytes": 241.5,
+              "warmP95Ms": 0.024999999999991473,
+              "meanContextBytes": 276,
               "meanContextPages": 3
             },
             "conflict": {
@@ -2431,8 +2431,8 @@
               "citationNumerator": 4,
               "citationDenominator": 6,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.02358300000000213,
-              "meanContextBytes": 248.5,
+              "warmP95Ms": 0.028083000000009406,
+              "meanContextBytes": 284.5,
               "meanContextPages": 3
             },
             "stale-verification": {
@@ -2443,7 +2443,7 @@
               "citationNumerator": 2,
               "citationDenominator": 3,
               "noAnswerLeakage": null,
-              "warmP95Ms": 0.01929199999999298,
+              "warmP95Ms": 0.01650000000000773,
               "meanContextBytes": 130.5,
               "meanContextPages": 1.5
             },
@@ -2455,7 +2455,7 @@
               "citationNumerator": 0,
               "citationDenominator": 0,
               "noAnswerLeakage": 0,
-              "warmP95Ms": 0.023207999999996787,
+              "warmP95Ms": 0.01666699999999821,
               "meanContextBytes": 0,
               "meanContextPages": 0
             }
@@ -2481,9 +2481,9 @@
               "citationNumerator": 1,
               "citationDenominator": 3,
               "passed": true,
-              "contextBytes": 254,
+              "contextBytes": 276,
               "contextPages": 3,
-              "warmP95Ms": 0.01979199999999537,
+              "warmP95Ms": 0.022916000000009262,
               "observableCost": null
             },
             {
@@ -2504,7 +2504,7 @@
               "passed": true,
               "contextBytes": 96,
               "contextPages": 1,
-              "warmP95Ms": 0.018749999999997158,
+              "warmP95Ms": 0.01870800000000372,
               "observableCost": null
             },
             {
@@ -2533,9 +2533,9 @@
               "citationNumerator": 1,
               "citationDenominator": 6,
               "passed": true,
-              "contextBytes": 474,
+              "contextBytes": 538,
               "contextPages": 6,
-              "warmP95Ms": 0.036874999999994884,
+              "warmP95Ms": 0.04129199999999855,
               "observableCost": null
             },
             {
@@ -2558,9 +2558,9 @@
               "citationNumerator": 1,
               "citationDenominator": 3,
               "passed": true,
-              "contextBytes": 238,
+              "contextBytes": 278,
               "contextPages": 3,
-              "warmP95Ms": 0.022084000000006654,
+              "warmP95Ms": 0.026541999999992072,
               "observableCost": null
             },
             {
@@ -2585,9 +2585,9 @@
               "citationNumerator": 1,
               "citationDenominator": 4,
               "passed": true,
-              "contextBytes": 309,
+              "contextBytes": 358,
               "contextPages": 4,
-              "warmP95Ms": 0.068916999999999,
+              "warmP95Ms": 0.024999999999991473,
               "observableCost": null
             },
             {
@@ -2596,8 +2596,8 @@
               "lang": "zh",
               "category": "correction",
               "retrievedPaths": [
-                "zh/corr-backup-new.md",
-                "zh/corr-backup-old.md"
+                "zh/corr-backup-old.md",
+                "zh/corr-backup-new.md"
               ],
               "retrievedSources": [
                 "doc:zh-corr-bak#v1",
@@ -2608,9 +2608,9 @@
               "citationNumerator": 1,
               "citationDenominator": 2,
               "passed": true,
-              "contextBytes": 174,
+              "contextBytes": 194,
               "contextPages": 2,
-              "warmP95Ms": 0.01983299999999133,
+              "warmP95Ms": 0.019082999999994854,
               "observableCost": null
             },
             {
@@ -2631,9 +2631,9 @@
               "citationNumerator": 2,
               "citationDenominator": 2,
               "passed": true,
-              "contextBytes": 161,
+              "contextBytes": 187,
               "contextPages": 2,
-              "warmP95Ms": 0.020375000000001364,
+              "warmP95Ms": 0.028083000000009406,
               "observableCost": null
             },
             {
@@ -2644,8 +2644,8 @@
               "retrievedPaths": [
                 "zh/conf-format-a.md",
                 "zh/conf-format-b.md",
-                "zh/corr-encoding-new.md",
-                "zh/corr-encoding-old.md"
+                "zh/corr-encoding-old.md",
+                "zh/corr-encoding-new.md"
               ],
               "retrievedSources": [
                 "doc:zh-conf-fmt#a",
@@ -2658,9 +2658,9 @@
               "citationNumerator": 2,
               "citationDenominator": 4,
               "passed": true,
-              "contextBytes": 336,
+              "contextBytes": 382,
               "contextPages": 4,
-              "warmP95Ms": 0.02358300000000213,
+              "warmP95Ms": 0.027208000000001675,
               "observableCost": null
             },
             {
@@ -2681,7 +2681,7 @@
               "passed": true,
               "contextBytes": 85,
               "contextPages": 1,
-              "warmP95Ms": 0.016374999999996476,
+              "warmP95Ms": 0.014542000000005828,
               "observableCost": null
             },
             {
@@ -2704,7 +2704,7 @@
               "passed": true,
               "contextBytes": 176,
               "contextPages": 2,
-              "warmP95Ms": 0.01929199999999298,
+              "warmP95Ms": 0.01650000000000773,
               "observableCost": null
             },
             {
@@ -2721,7 +2721,7 @@
               "passed": true,
               "contextBytes": 0,
               "contextPages": 0,
-              "warmP95Ms": 0.01258299999999224,
+              "warmP95Ms": 0.013374999999996362,
               "observableCost": null
             },
             {
@@ -2738,7 +2738,7 @@
               "passed": true,
               "contextBytes": 0,
               "contextPages": 0,
-              "warmP95Ms": 0.023207999999996787,
+              "warmP95Ms": 0.01666699999999821,
               "observableCost": null
             }
           ],

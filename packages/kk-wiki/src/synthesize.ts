@@ -84,12 +84,12 @@ export function synthesizePage(index: VaultIndex, input: SynthesizeInput): Synth
     const existing = isPathShaped(input.target)
         ? index.pages.find((page) => page.path === resolveTargetPath(index, input.target))
         : index.bySlug.get(resolveSlug(input.target));
-    const linkedText = linkTitlesInText(index, input.material).trim();
     if (existing === undefined) {
         if (isPathShaped(input.target)) throw new SynthesizeTargetError(`no page at '${input.target}'`);
         const type = input.type ?? 'concept';
         const slug = resolveSlug(input.target);
         const path = `${folderFor(type)}/${slug}.md`;
+        const linkedText = linkTitlesInText(index, input.material, path).trim();
         const text = renderPage({
             path,
             frontmatter: {
@@ -104,6 +104,7 @@ export function synthesizePage(index: VaultIndex, input: SynthesizeInput): Synth
         });
         return { path, slug, guard: 'clean', created: true, section: '', text };
     }
+    const linkedText = linkTitlesInText(index, input.material, existing.path).trim();
     const written = applyWrite(existing, linkedText, {
         mode: 'append',
         date: input.date,

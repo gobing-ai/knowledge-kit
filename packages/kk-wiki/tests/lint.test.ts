@@ -30,10 +30,10 @@ const refs = (...ids: string[]) =>
 
 describe('lintPages', () => {
     it('reports a broken link with its line', async () => {
-        const dir = vault({ 'a.md': page('A', 'see [[missing-page]]') });
+        const dir = vault({ 'a.md': page('A', 'see [Missing](./missing-page.md)') });
         const findings = lintPages(await buildVaultIndex(dir));
         const broken = findings.find((finding) => finding.code === 'broken-link');
-        expect(broken).toMatchObject({ path: 'a.md', message: '[[missing-page]] resolves to no page' });
+        expect(broken).toMatchObject({ path: 'a.md', message: '[Missing](./missing-page.md) resolves to no page' });
         expect(broken?.line).toBeGreaterThan(1); // file-relative, not body-relative
     });
 
@@ -46,15 +46,25 @@ describe('lintPages', () => {
     });
 
     it('returns a clean list for a linked vault and exits 0', async () => {
-        const dir = vault({ 'index.md': page('Home', '[[a]]'), 'a.md': page('A', 'back to [[Home]]') });
+        const dir = vault({ 'index.md': page('Home', '[A](./a.md)'), 'a.md': page('A', 'back to [Home](./index.md)') });
         const findings = lintPages(await buildVaultIndex(dir));
         expect(findings).toEqual([]);
         expect(lintExitCode(findings)).toBe(0);
     });
 
     it('exits 1 when any finding exists', async () => {
-        const dir = vault({ 'a.md': page('A', '[[nope]]') });
+        const dir = vault({ 'a.md': page('A', '[Nope](./nope.md)') });
         expect(lintExitCode(lintPages(await buildVaultIndex(dir)))).toBe(1);
+    });
+
+    it('reports a legacy wikilink as legacy-format, not as a broken link, without touching the file', async () => {
+        const raw = page('A', 'see [[other]] and `[[code]]`');
+        const dir = vault({ 'a.md': raw, 'b.md': page('Other', 'x') });
+        const index = await buildVaultIndex(dir);
+        const codes = lintPages(index).map((finding) => finding.code);
+        expect(codes).toContain('legacy-format');
+        expect(codes).not.toContain('broken-link');
+        expect(readFileSync(join(dir, 'a.md'), 'utf8')).toBe(raw);
     });
 
     it('skips the dead-source check when no raw snapshots are supplied', async () => {

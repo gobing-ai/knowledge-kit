@@ -50,16 +50,16 @@ describe('kk wiki link (CLI)', () => {
         const before = readFileSync(join(dir, 'content', 'b.md'), 'utf8');
         const result = await run(['wiki', 'link'], dir);
         expect(result.code).toBe(0);
-        expect(result.out).toContain('Karakeep -> [[karakeep]]');
+        expect(result.out).toContain('Karakeep -> [Karakeep](./k.md)');
         expect(readFileSync(join(dir, 'content', 'b.md'), 'utf8')).toBe(before);
     });
 
-    it('injects the wikilink with --fix and names the changed page', async () => {
+    it('injects the relative Markdown link with --fix and names the changed page', async () => {
         const dir = vault(fixture);
         const result = await run(['wiki', 'link', '--fix'], dir);
         expect(result.code).toBe(0);
         expect(result.out).toContain('linked: b.md');
-        expect(readFileSync(join(dir, 'content', 'b.md'), 'utf8')).toContain('[[karakeep|Karakeep]]');
+        expect(readFileSync(join(dir, 'content', 'b.md'), 'utf8')).toContain('[Karakeep](./k.md)');
     });
 
     it('refuses a guarded page without writing it', async () => {

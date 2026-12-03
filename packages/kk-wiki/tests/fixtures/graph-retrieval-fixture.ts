@@ -25,7 +25,7 @@ export const GRAPH_RETRIEVAL_VAULT_FILES: Record<string, string> = {
         '    uri: "doc:cache-policy#v1"',
         '---',
         'Cache entries expire after 300 seconds unless invalidated by a write hook.',
-        'See [[en/write-hook]] for trigger details.',
+        'See [Write Hook Trigger](./write-hook.md) for trigger details.',
         '',
     ].join('\n'),
     'en/write-hook.md': [
@@ -106,7 +106,7 @@ export const GRAPH_RETRIEVAL_VAULT_FILES: Record<string, string> = {
         '    uri: "doc:mh-checkout#v1"',
         '---',
         'Checkout coordinates cart locking before payment.',
-        'Next step: [[en/mh-payment]].',
+        'Next step: [Payment Authorization](./mh-payment.md).',
         '',
     ].join('\n'),
     'en/mh-payment.md': [
@@ -119,7 +119,7 @@ export const GRAPH_RETRIEVAL_VAULT_FILES: Record<string, string> = {
         '  - id: "doc:mh-payment#v1"',
         '    uri: "doc:mh-payment#v1"',
         '---',
-        'Payment authorization delegates settlement to [[en/mh-ledger]].',
+        'Payment authorization delegates settlement to [Settlement Ledger](./mh-ledger.md).',
         '',
     ].join('\n'),
     'en/mh-ledger.md': [
@@ -146,7 +146,7 @@ export const GRAPH_RETRIEVAL_VAULT_FILES: Record<string, string> = {
         '  - id: "doc:mh-ingest#v1"',
         '    uri: "doc:mh-ingest#v1"',
         '---',
-        'Raw feeds enter normalization via [[en/mh-normalize]].',
+        'Raw feeds enter normalization via [Feed Normalizer](./mh-normalize.md).',
         '',
     ].join('\n'),
     'en/mh-normalize.md': [
@@ -159,7 +159,7 @@ export const GRAPH_RETRIEVAL_VAULT_FILES: Record<string, string> = {
         '  - id: "doc:mh-normalize#v1"',
         '    uri: "doc:mh-normalize#v1"',
         '---',
-        'Normalized items are deduplicated by [[en/mh-dedupe]].',
+        'Normalized items are deduplicated by [Content Fingerprint Store](./mh-dedupe.md).',
         '',
     ].join('\n'),
     'en/mh-dedupe.md': [
@@ -186,7 +186,7 @@ export const GRAPH_RETRIEVAL_VAULT_FILES: Record<string, string> = {
         '  - id: "doc:mh-deploy#v1"',
         '    uri: "doc:mh-deploy#v1"',
         '---',
-        'Canary promotion requires [[en/mh-canary]] to pass.',
+        'Canary promotion requires [Canary Health Probe](./mh-canary.md) to pass.',
         '',
     ].join('\n'),
     'en/mh-canary.md': [
@@ -199,7 +199,7 @@ export const GRAPH_RETRIEVAL_VAULT_FILES: Record<string, string> = {
         '  - id: "doc:mh-canary#v1"',
         '    uri: "doc:mh-canary#v1"',
         '---',
-        'Canary error budget is verified against [[en/mh-slo]].',
+        'Canary error budget is verified against [Error Budget Threshold](./mh-slo.md).',
         '',
     ].join('\n'),
     'en/mh-slo.md': [
@@ -226,7 +226,7 @@ export const GRAPH_RETRIEVAL_VAULT_FILES: Record<string, string> = {
         '  - id: "doc:zh-mh-entry#v1"',
         '    uri: "doc:zh-mh-entry#v1"',
         '---',
-        '双语查询首先经过 [[zh/mh-tokenizer]] 进行分词。',
+        '双语查询首先经过 [字符切分模块](./mh-tokenizer.md) 进行分词。',
         '',
     ].join('\n'),
     'zh/mh-tokenizer.md': [
@@ -239,7 +239,7 @@ export const GRAPH_RETRIEVAL_VAULT_FILES: Record<string, string> = {
         '  - id: "doc:zh-mh-tok#v1"',
         '    uri: "doc:zh-mh-tok#v1"',
         '---',
-        '切分后的词元由 [[zh/mh-ranker]] 计算权重。',
+        '切分后的词元由 [权重打分规则](./mh-ranker.md) 计算权重。',
         '',
     ].join('\n'),
     'zh/mh-ranker.md': [
@@ -266,7 +266,7 @@ export const GRAPH_RETRIEVAL_VAULT_FILES: Record<string, string> = {
         '  - id: "doc:zh-mh-audit#v1"',
         '    uri: "doc:zh-mh-audit#v1"',
         '---',
-        '审计请求先记录到 [[zh/mh-audit-log]]。',
+        '审计请求先记录到 [事件日志缓冲](./mh-audit-log.md)。',
         '',
     ].join('\n'),
     'zh/mh-audit-log.md': [
@@ -279,7 +279,7 @@ export const GRAPH_RETRIEVAL_VAULT_FILES: Record<string, string> = {
         '  - id: "doc:zh-mh-log#v1"',
         '    uri: "doc:zh-mh-log#v1"',
         '---',
-        '缓冲区每十秒刷盘到 [[zh/mh-audit-archive]]。',
+        '缓冲区每十秒刷盘到 [不可变归档库](./mh-audit-archive.md)。',
         '',
     ].join('\n'),
     'zh/mh-audit-archive.md': [
@@ -307,7 +307,7 @@ export const GRAPH_RETRIEVAL_VAULT_FILES: Record<string, string> = {
         '  - id: "doc:corr-timeout#v1"',
         '    uri: "doc:corr-timeout#v1"',
         '---',
-        'Old guidance set worker timeout to 30 seconds. Superseded by [[en/corr-timeout-new]].',
+        'Old guidance set worker timeout to 30 seconds. Superseded by [Corrected Worker Timeout](./corr-timeout-new.md).',
         '',
     ].join('\n'),
     'en/corr-timeout-new.md': [
@@ -333,7 +333,7 @@ export const GRAPH_RETRIEVAL_VAULT_FILES: Record<string, string> = {
         '  - id: "doc:corr-port#v1"',
         '    uri: "doc:corr-port#v1"',
         '---',
-        'Deprecated port 9090 was replaced by [[en/corr-port-new]].',
+        'Deprecated port 9090 was replaced by [Updated Metrics Port](./corr-port-new.md).',
         '',
     ].join('\n'),
     'en/corr-port-new.md': [
@@ -359,7 +359,7 @@ export const GRAPH_RETRIEVAL_VAULT_FILES: Record<string, string> = {
         '  - id: "doc:corr-schema#v1"',
         '    uri: "doc:corr-schema#v1"',
         '---',
-        'Schema v1 is retired; see [[en/corr-schema-new]].',
+        'Schema v1 is retired; see [Current Manifest Version](./corr-schema-new.md).',
         '',
     ].join('\n'),
     'en/corr-schema-new.md': [
@@ -385,7 +385,7 @@ export const GRAPH_RETRIEVAL_VAULT_FILES: Record<string, string> = {
         '  - id: "doc:zh-corr-enc#v1"',
         '    uri: "doc:zh-corr-enc#v1"',
         '---',
-        '旧文档曾允许 GBK 导出，现已由 [[zh/corr-encoding-new]] 更正。',
+        '旧文档曾允许 GBK 导出，现已由 [更正后编码约定](./corr-encoding-new.md) 更正。',
         '',
     ].join('\n'),
     'zh/corr-encoding-new.md': [
@@ -411,7 +411,7 @@ export const GRAPH_RETRIEVAL_VAULT_FILES: Record<string, string> = {
         '  - id: "doc:zh-corr-bak#v1"',
         '    uri: "doc:zh-corr-bak#v1"',
         '---',
-        '每周备份方案已过时，请查看 [[zh/corr-backup-new]]。',
+        '每周备份方案已过时，请查看 [更正备份周期](./corr-backup-new.md)。',
         '',
     ].join('\n'),
     'zh/corr-backup-new.md': [
@@ -439,7 +439,7 @@ export const GRAPH_RETRIEVAL_VAULT_FILES: Record<string, string> = {
         '  - id: "doc:conf-retry#a"',
         '    uri: "doc:conf-retry#a"',
         '---',
-        'Client SDK retries failed requests 3 times. Conflicts with [[en/conf-retry-b]].',
+        'Client SDK retries failed requests 3 times. Conflicts with [Retry Count Policy B](./conf-retry-b.md).',
         '',
     ].join('\n'),
     'en/conf-retry-b.md': [
@@ -465,7 +465,7 @@ export const GRAPH_RETRIEVAL_VAULT_FILES: Record<string, string> = {
         '  - id: "doc:conf-tls#a"',
         '    uri: "doc:conf-tls#a"',
         '---',
-        'Edge proxy accepts TLS 1.2 for legacy clients; see [[en/conf-tls-b]].',
+        'Edge proxy accepts TLS 1.2 for legacy clients; see [TLS Minimum Version B](./conf-tls-b.md).',
         '',
     ].join('\n'),
     'en/conf-tls-b.md': [
@@ -491,7 +491,7 @@ export const GRAPH_RETRIEVAL_VAULT_FILES: Record<string, string> = {
         '  - id: "doc:conf-region#a"',
         '    uri: "doc:conf-region#a"',
         '---',
-        'Runbook A designates us-west-2 as primary; see [[en/conf-region-b]].',
+        'Runbook A designates us-west-2 as primary; see [Primary Region Setting B](./conf-region-b.md).',
         '',
     ].join('\n'),
     'en/conf-region-b.md': [
@@ -517,7 +517,7 @@ export const GRAPH_RETRIEVAL_VAULT_FILES: Record<string, string> = {
         '  - id: "doc:zh-conf-quota#a"',
         '    uri: "doc:zh-conf-quota#a"',
         '---',
-        '文档甲声明单租户并发上限为 20，参见 [[zh/conf-quota-b]]。',
+        '文档甲声明单租户并发上限为 20，参见 [配额上限说明乙](./conf-quota-b.md)。',
         '',
     ].join('\n'),
     'zh/conf-quota-b.md': [
@@ -543,7 +543,7 @@ export const GRAPH_RETRIEVAL_VAULT_FILES: Record<string, string> = {
         '  - id: "doc:zh-conf-fmt#a"',
         '    uri: "doc:zh-conf-fmt#a"',
         '---',
-        '模块甲默认输出 JSON Lines，参见 [[zh/conf-format-b]]。',
+        '模块甲默认输出 JSON Lines，参见 [导出格式约定乙](./conf-format-b.md)。',
         '',
     ].join('\n'),
     'zh/conf-format-b.md': [

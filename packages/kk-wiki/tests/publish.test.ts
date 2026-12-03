@@ -27,7 +27,7 @@ const page = (title: string, body: string) =>
 describe('publishVault', () => {
     it('mirrors content/ one-to-one under <target>/content', async () => {
         const dir = vault({
-            'content/index.md': page('Home', '[[Alpha]]'),
+            'content/index.md': page('Home', '[Alpha](./concepts/a.md)'),
             'content/concepts/a.md': page('Alpha', 'alpha'),
         });
         const index = await buildVaultIndex(join(dir, 'content'));
@@ -35,7 +35,7 @@ describe('publishVault', () => {
         const result = await publishVault(index, { target, fileSystem: createNodeFileSystem() });
         expect(result.files).toEqual([join('content', 'concepts/a.md'), join('content', 'index.md')]);
         expect(readFileSync(join(target, 'content', 'concepts/a.md'), 'utf8')).toContain('alpha');
-        expect(readFileSync(join(target, 'content', 'index.md'), 'utf8')).toContain('[[Alpha]]');
+        expect(readFileSync(join(target, 'content', 'index.md'), 'utf8')).toContain('[Alpha](./concepts/a.md)');
     });
 
     it('refuses a target inside the vault content tree', async () => {

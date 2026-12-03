@@ -39,7 +39,7 @@ describe('summarizePage', () => {
             date: '2026-11-10',
         });
         expect(result.text).toContain(SUMMARY_HEADING);
-        expect(result.text).toContain('[[karakeep|Karakeep]] stores captures.');
+        expect(result.text).toContain('[Karakeep](./k.md) stores captures.');
         expect(result.links).toBe(1);
         expect(result.guard).toBe('clean');
     });

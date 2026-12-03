@@ -46,7 +46,7 @@ describe('Board wiki reader API', () => {
         const { root, contentDir } = tempVault();
         writeFileSync(
             join(contentDir, 'concepts/a.md'),
-            '---\ntitle: Alpha\ntype: concept\nsources:\n  - id: s1\n    uri: raw/url/s1\nupdated_at: 2026-11-30\n---\n\n# Alpha\n\nSee [[beta]].\n',
+            '---\ntitle: Alpha\ntype: concept\nsources:\n  - id: s1\n    uri: raw/url/s1\nupdated_at: 2026-11-30\n---\n\n# Alpha\n\nSee [Beta](./beta.md).\n',
         );
         writeFileSync(
             join(contentDir, 'concepts/beta.md'),
@@ -182,11 +182,11 @@ describe('Board wiki graph route (0480 R1/R3)', () => {
         const { root, contentDir } = tempVault();
         writeFileSync(
             join(contentDir, 'concepts/a.md'),
-            '---\ntitle: 甲\ntype: concept\nupdated_at: 2026-11-30\n---\n\n[[beta]] [[missing-target]]\n',
+            '---\ntitle: 甲\ntype: concept\nupdated_at: 2026-11-30\n---\n\n[Beta](./beta.md) [Missing](./missing-target.md)\n',
         );
         writeFileSync(
             join(contentDir, 'concepts/beta.md'),
-            '---\ntitle: Beta\ntype: concept\nupdated_at: 2026-11-30\n---\n\n[[concepts/a]]\n',
+            '---\ntitle: Beta\ntype: concept\nupdated_at: 2026-11-30\n---\n\n[A](./a.md)\n',
         );
         writeFileSync(join(root, 'secret.md'), 'SECRET');
         symlinkSync(join(root, 'secret.md'), join(contentDir, 'escape.md'));
@@ -219,7 +219,7 @@ describe('Board wiki graph route (0480 R1/R3)', () => {
         ]);
         // The unresolved link on a selected page is reported, not dropped.
         expect(body.diagnostics).toEqual([
-            { from: 'concepts/a.md', target: 'missing-target', line: expect.any(Number), code: 'unresolved' },
+            { from: 'concepts/a.md', target: './missing-target.md', line: expect.any(Number), code: 'unresolved' },
         ]);
         expect(body.truncated).toEqual({ nodes: false, edges: false });
 

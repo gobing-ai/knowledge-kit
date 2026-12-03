@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import { scanLines, type VaultIndex } from './graph';
 import { parseFrontmatter, parsePage, type VaultPage } from './page';
@@ -10,14 +10,16 @@ import { applyWriteToPage } from './write';
  * Candidates are existing page titles only — a general vocabulary matcher floods a growing vault.
  * Fenced blocks and inline code are skipped by the shared line scanner; wikilinks, Markdown links
  * (label and destination), autolinks and bare URLs are masked so a title inside a URL is never
- * rewritten into `[[slug|Surface]]`.
+ * rewritten into a link.
  */
 
-/** One prose mention of a page title that carries no wikilink. */
+/** One prose mention of a page title that carries no link. */
 export interface Mention {
     path: string;
     line: number;
     slug: string;
+    /** Vault-relative path of the mentioned page, for the relative href. */
+    targetPath: string;
     surface: string;
     text: string;
 }
@@ -27,6 +29,25 @@ export interface LinkFixResult {
     changed: string[];
     refused: string[];
     mentions: Mention[];
+}
+
+/**
+ * `[label](href)` for a page-to-page link: `./`-prefixed unless the relative href already starts
+ * with `.`. Labels escape `]`; the href is percent-encoded so a path with a space or bracket stays
+ * a valid CommonMark destination the hot path can re-parse (ADR-067 §Links).
+ */
+export function formatRelativeMdLink(fromPath: string, targetPath: string, label: string): string {
+    const href = posix.relative(posix.dirname(fromPath), targetPath);
+    const encoded = encodeHref(href.startsWith('.') ? href : `./${href}`);
+    return `[${label.replace(/\]/g, '\\]')}](${encoded})`;
+}
+
+/** Percent-encode the destination characters that would end it early or open a fragment. */
+function encodeHref(href: string): string {
+    return href.replace(
+        /[%()<>[\]\s#?"'`]/g,
+        (char) => `%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`,
+    );
 }
 
 function escapeRegExp(value: string): string {
@@ -40,7 +61,7 @@ function titlePattern(title: string): RegExp {
 /** Spans a title match must never land in, in masking order (wikilinks before Markdown links). */
 const PROTECTED_SPANS = [
     /\[\[[^\]]*\]\]/g, // wikilink
-    /!?\[[^\]]*\]\([^)]*\)/g, // Markdown link or image, label and destination
+    /!?\[(?:[^\]\\]|\\.)*\]\([^)]*\)/g, // Markdown link or image; label allows `\]` escapes
     /<[a-z][a-z0-9+.-]*:[^>\s]*>/gi, // autolink
     /\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, // bare URL
 ];
@@ -85,6 +106,7 @@ export function findMentions(index: VaultIndex): Mention[] {
                     path: page.path,
                     line: scanned.line + page.bodyStartLine - 1,
                     slug: target.slug,
+                    targetPath: target.path,
                     surface: title,
                     text: title,
                 });
@@ -109,7 +131,7 @@ function rewriteBody(body: string, pageMentions: Mention[], lineOffset: number):
         lines[index] = replaceFirstUnprotected(
             line,
             titlePattern(mention.text),
-            `[[${mention.slug}|${mention.surface}]]`,
+            formatRelativeMdLink(mention.path, mention.targetPath, mention.surface),
         );
     }
     return lines.join('\n');
@@ -162,14 +184,14 @@ export async function fixLinks(
  * Used by the write verbs (`summarize`, `synthesize`) so agent-authored prose enters the vault
  * already wired into the graph, without a second mention pass.
  */
-export function linkTitlesInText(index: VaultIndex, text: string): string {
+export function linkTitlesInText(index: VaultIndex, text: string, fromPath: string): string {
     let linked = text;
     const titles = index.pages
-        .map((page) => ({ slug: page.slug, title: page.frontmatter.title.trim() }))
+        .map((page) => ({ path: page.path, title: page.frontmatter.title.trim() }))
         .filter((entry) => entry.title.length >= 3)
         .sort((a, b) => b.title.length - a.title.length);
-    for (const { slug, title } of titles) {
-        linked = replaceFirstUnprotected(linked, titlePattern(title), `[[${slug}|${title}]]`);
+    for (const { path, title } of titles) {
+        linked = replaceFirstUnprotected(linked, titlePattern(title), formatRelativeMdLink(fromPath, path, title));
     }
     return linked;
 }

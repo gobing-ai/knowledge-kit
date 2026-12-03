@@ -46,7 +46,7 @@ describe('buildGraphNeighborhood', () => {
     it('returns the root alone at depth 0', async () => {
         const index = await buildVaultIndex(
             vault({
-                'concepts/retrieval.md': page('Retrieval', 'links to [[Chunking]]'),
+                'concepts/retrieval.md': page('Retrieval', 'links to [Chunking](./chunking.md)'),
                 'concepts/chunking.md': page('Chunking', 'split documents'),
             }),
         );
@@ -62,9 +62,9 @@ describe('buildGraphNeighborhood', () => {
     it('walks outgoing links and backlinks together at depth 1, with directed edges', async () => {
         const index = await buildVaultIndex(
             vault({
-                'concepts/retrieval.md': page('Retrieval', 'cites [[Chunking]]'),
+                'concepts/retrieval.md': page('Retrieval', 'cites [Chunking](./chunking.md)'),
                 'concepts/chunking.md': page('Chunking', 'split documents'),
-                'concepts/embedding.md': page('Embedding', 'see [[Retrieval]]'),
+                'concepts/embedding.md': page('Embedding', 'see [Retrieval](./retrieval.md)'),
             }),
         );
         const neighborhood = buildGraphNeighborhood(index, 'concepts/retrieval.md');
@@ -84,8 +84,8 @@ describe('buildGraphNeighborhood', () => {
     it('terminates on cycles and never counts a self-link as a neighbor', async () => {
         const index = await buildVaultIndex(
             vault({
-                'a.md': page('A', 'see [[B]] and [[A]]'),
-                'b.md': page('B', 'back to [[A]]'),
+                'a.md': page('A', 'see [B](./b.md) and [A](./a.md)'),
+                'b.md': page('B', 'back to [A](./a.md)'),
             }),
         );
         const neighborhood = buildGraphNeighborhood(index, 'a.md', { depth: 2 });
@@ -99,7 +99,7 @@ describe('buildGraphNeighborhood', () => {
     it('resolves aliases and redirects to one canonical node', async () => {
         const index = await buildVaultIndex(
             vault({
-                'root.md': page('Root', 'links [[old-name]] and [[Chunking Title]]'),
+                'root.md': page('Root', 'links [Old name](old-name) and [Chunking Title](./concepts/chunking.md)'),
                 'concepts/chunking.md': page('Chunking Title', 'split'),
                 'concepts/old.md':
                     '---\ntitle: Old\ntype: concept\nupdated_at: 2026-11-10\naliases:\n  - old-name\nredirect_to: concepts/chunking.md\n---\n\nmoved\n',
@@ -108,20 +108,23 @@ describe('buildGraphNeighborhood', () => {
         const neighborhood = buildGraphNeighborhood(index, 'root.md');
         const paths = neighborhood?.nodes.map((node) => node.path) ?? [];
         expect(paths).toEqual(['root.md', 'concepts/chunking.md']);
-        // Both link forms converge on one node and one deduped edge.
+        // Alias and path links converge on one node and one deduped edge.
         expect(neighborhood?.edges).toEqual([{ from: 'root.md', to: 'concepts/chunking.md' }]);
     });
 
     it('reports unresolved links as sorted, deduped diagnostics', async () => {
         const index = await buildVaultIndex(
             vault({
-                'a.md': page('A', 'dangling [[Nowhere]] and [[Nowhere]] and [[Missing]]'),
+                'a.md': page(
+                    'A',
+                    'dangling [Nowhere](./nowhere.md) and [Nowhere](./nowhere.md) and [Missing](./missing.md)',
+                ),
             }),
         );
         const neighborhood = buildGraphNeighborhood(index, 'a.md');
         expect(neighborhood?.diagnostics).toEqual([
-            { from: 'a.md', target: 'Missing', line: expect.any(Number), code: 'unresolved' },
-            { from: 'a.md', target: 'Nowhere', line: expect.any(Number), code: 'unresolved' },
+            { from: 'a.md', target: './missing.md', line: expect.any(Number), code: 'unresolved' },
+            { from: 'a.md', target: './nowhere.md', line: expect.any(Number), code: 'unresolved' },
         ]);
     });
 
@@ -129,7 +132,7 @@ describe('buildGraphNeighborhood', () => {
         const files: Record<string, string> = {
             'root.md': page(
                 'Root',
-                Array.from({ length: GRAPH_NEIGHBORHOOD_MAX_NODES + 5 }, (_, i) => `[[n${i}]]`).join(' '),
+                Array.from({ length: GRAPH_NEIGHBORHOOD_MAX_NODES + 5 }, (_, i) => `[N${i}](./n${i}.md)`).join(' '),
             ),
         };
         for (let i = 0; i < GRAPH_NEIGHBORHOOD_MAX_NODES + 5; i += 1) files[`n${i}.md`] = page(`N${i}`, 'leaf');
@@ -146,10 +149,16 @@ describe('buildGraphNeighborhood', () => {
         const links = 6;
         const files: Record<string, string> = {};
         for (let i = 0; i < count; i += 1) {
-            const targets = Array.from({ length: links }, (_, k) => `[[leaf${(i + k + 1) % count}]]`).join(' ');
+            const targets = Array.from(
+                { length: links },
+                (_, k) => `[Leaf ${(i + k + 1) % count}](./leaf${(i + k + 1) % count}.md)`,
+            ).join(' ');
             files[`leaf${i}.md`] = page(`Leaf ${i}`, targets);
         }
-        files['root.md'] = page('Root', Array.from({ length: count }, (_, j) => `[[leaf${j}]]`).join(' '));
+        files['root.md'] = page(
+            'Root',
+            Array.from({ length: count }, (_, j) => `[Leaf ${j}](./leaf${j}.md)`).join(' '),
+        );
         const index = await buildVaultIndex(vault(files));
         const neighborhood = buildGraphNeighborhood(index, 'root.md', { depth: 2 });
         expect(neighborhood?.nodes.length).toBeLessThanOrEqual(GRAPH_NEIGHBORHOOD_MAX_NODES);
@@ -159,9 +168,9 @@ describe('buildGraphNeighborhood', () => {
 
     it('is deterministic across two independent builds of the same vault', async () => {
         const files = {
-            'root.md': page('Root', '[[b]] [[a]] [[c]]'),
-            'a.md': page('A', '[[c]]'),
-            'b.md': page('B', '[[c]] [[a]]'),
+            'root.md': page('Root', '[B](./b.md) [A](./a.md) [C](./c.md)'),
+            'a.md': page('A', '[C](./c.md)'),
+            'b.md': page('B', '[C](./c.md) [A](./a.md)'),
             'c.md': page('C', 'leaf'),
         };
         const contentDir = vault(files);
@@ -178,7 +187,7 @@ describe('buildGraphNeighborhood', () => {
     it('keeps CJK titles as canonical text and sorts each ring by path', async () => {
         const index = await buildVaultIndex(
             vault({
-                'root.md': page('根', '[[乙]] [[甲]]'),
+                'root.md': page('根', '[乙](./乙.md) [甲](./甲.md)'),
                 '乙.md': page('乙', 'leaf'),
                 '甲.md': page('甲', 'leaf'),
             }),

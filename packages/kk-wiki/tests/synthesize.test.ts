@@ -177,7 +177,7 @@ describe('synthesizePage', () => {
             material: 'Karakeep is one.',
             date: '2026-11-10',
         });
-        expect(result.text).toContain('[[karakeep|Karakeep]]');
+        expect(result.text).toContain('[Karakeep](../k.md)');
     });
 
     it('places appended material under the requested section and reports it', async () => {

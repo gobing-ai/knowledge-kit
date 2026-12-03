@@ -1,8 +1,8 @@
 # Wiki Seeded Graph Ranking Comparison (Task 0481)
 
-- **Evaluated at:** 2026-12-02T07:14:59.664Z
-- **Git HEAD:** `f31766f3855962e387d82c142488fb844f076cd2`
-- **Corpus size:** 46 pages (index build: 3.37 ms)
+- **Evaluated at:** 2026-12-03T07:34:56.485Z
+- **Git HEAD:** `9095e0d810f50a2118af1c8cc97ff62083ba0423`
+- **Corpus size:** 46 pages (index build: 3.86 ms)
 - **Verdict:** **REJECT**
 
 ## Replay Command
@@ -15,9 +15,9 @@ bun packages/kk-wiki/tests/fixtures/graph-retrieval-eval-runner.ts --out package
 
 | Strategy | Multi-hop Recall | Direct | Correction | Conflict | Stale | Citation Correctness | No-Answer Leakage | Warm p95 (ms) | Mean Bytes |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| baseline-lexical | 0.0% | 100.0% | 100.0% | 100.0% | 100.0% | 50.0% (10/20) | 0.0% | 0.018 | 92 |
-| bounded-graph-context | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | 66.7% (12/18) | 0.0% | 0.020 | 121 |
-| seeded-ppr (candidate) | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | 42.9% (12/28) | 0.0% | 0.034 | 192 |
+| baseline-lexical | 0.0% | 100.0% | 100.0% | 100.0% | 100.0% | 50.0% (10/20) | 0.0% | 0.018 | 109 |
+| bounded-graph-context | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | 66.7% (12/18) | 0.0% | 0.019 | 136 |
+| seeded-ppr (candidate) | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | 42.9% (12/28) | 0.0% | 0.035 | 214 |
 
 ## Verdict Details
 

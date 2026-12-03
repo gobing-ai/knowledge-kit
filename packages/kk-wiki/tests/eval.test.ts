@@ -26,9 +26,9 @@ describe('bilingual retrieval and evaluation harness (0479)', () => {
     it('retrieves Chinese and English pages, expands two-hop context with byte/page caps, and abstains on unanswerable queries', async () => {
         const contentDir = vault({
             'concepts/zh-graph.md':
-                '---\ntitle: 知识图谱检索\ntype: concept\nsources:\n  - id: raw/url/s-zh1\n    uri: raw/url/s-zh1\nupdated_at: 2026-11-30\n---\n\n知识图谱检索依赖 [[hop-mid]] 进行证据关联。\n',
+                '---\ntitle: 知识图谱检索\ntype: concept\nsources:\n  - id: raw/url/s-zh1\n    uri: raw/url/s-zh1\nupdated_at: 2026-11-30\n---\n\n知识图谱检索依赖 [Hop Mid](./hop-mid.md) 进行证据关联。\n',
             'concepts/hop-mid.md':
-                '---\ntitle: Hop Mid\ntype: concept\nsources:\n  - id: raw/url/s-mid\n    uri: raw/url/s-mid\nupdated_at: 2026-11-30\n---\n\nBridges to [[hop-leaf]].\n',
+                '---\ntitle: Hop Mid\ntype: concept\nsources:\n  - id: raw/url/s-mid\n    uri: raw/url/s-mid\nupdated_at: 2026-11-30\n---\n\nBridges to [Hop Leaf](./hop-leaf.md).\n',
             'concepts/hop-leaf.md':
                 '---\ntitle: Hop Leaf\ntype: concept\nsources:\n  - id: raw/url/s-leaf\n    uri: raw/url/s-leaf\nupdated_at: 2026-11-30\n---\n\nFinal primary evidence.\n',
             'concepts/correction.md':
