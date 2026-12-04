@@ -111,10 +111,14 @@ export const DEFAULT_COLAB_CACHE_DIR = '/content/drive/MyDrive/kk-video-cache';
 export const LOCAL_KILL_GRACE_MS = 60_000;
 /** Marker the worker prints on its last line with its JSON result. */
 export const WORKER_RESULT_MARKER = 'KK_COLAB_RESULT ';
-/** `colab exec --file` ships only the worker source; its siblings are staged here (the worker's default). */
-export const COLAB_SUPPORT_DIR = '/content/kk-support';
+/**
+ * `colab exec --file` ships only the worker source; its siblings are staged here (the worker's default).
+ * Flat under `/content` because `colab upload` creates no parent directory: a nested target 500s on a
+ * fresh VM (observed 2026-12-04, the first live H3 run).
+ */
+export const COLAB_SUPPORT_DIR = '/content';
 /** Remote path where the runner uploads the operator's Drive token file (0463 R1). */
-export const COLAB_DRIVE_TOKEN_PATH = '/content/kk-support/drive-token.json';
+export const COLAB_DRIVE_TOKEN_PATH = '/content/kk-drive-token.json';
 /** Cap for `colab new`: a live A100 allocation took 2m45s, so the 120s per-stage cap is too short. */
 export const COLAB_ALLOCATE_TIMEOUT_MS = 600_000;
 const STAGE_TIMEOUT_MS = 120_000;
@@ -235,7 +239,17 @@ export function parseWorkerResult(
 }
 
 function bounded(text: string): string {
-    return text.replace(/\s+/g, ' ').trim().slice(0, 300);
+    // The CLI echoes request URLs whose query carries the session's proxy token; keep the path only.
+    return text
+        .replace(/(https?:\/\/[^\s?]+)\?\S*/g, '$1')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 300);
+}
+
+/** A failed CLI verb's detail: the CLI reports some failures (e.g. `upload`) on stdout only. */
+function failureDetail(result: { stdout: string; stderr: string }): string {
+    return bounded(result.stderr) || bounded(result.stdout) || 'no output';
 }
 
 /**
@@ -488,9 +502,7 @@ async function runReservedJob(
         const stage = async (argv: string[], capMs: number = STAGE_TIMEOUT_MS): Promise<void> => {
             const result = await deps.runProcess(argv, { timeoutMs: Math.min(capMs, remaining()) });
             if (result.code !== 0) {
-                throw new Error(
-                    `colab ${argv[1]} failed (exit ${result.code}): ${bounded(result.stderr) || 'no stderr'}`,
-                );
+                throw new Error(`colab ${argv[1]} failed (exit ${result.code}): ${failureDetail(result)}`);
             }
         };
         await stage([cli, 'new', '--session', session, '--gpu', job.gpu], COLAB_ALLOCATE_TIMEOUT_MS);
@@ -515,7 +527,7 @@ async function runReservedJob(
             timeoutMs: remaining(),
         });
         if (result.code !== 0) {
-            error = `colab run failed (exit ${result.code}): ${bounded(result.stderr) || 'no stderr'}`;
+            error = `colab run failed (exit ${result.code}): ${failureDetail(result)}`;
         } else {
             const worker = parseWorkerResult(result.stdout);
             if (worker === null) {
@@ -538,7 +550,7 @@ async function runReservedJob(
                         { timeoutMs: Math.min(STAGE_TIMEOUT_MS, remaining()) },
                     );
                     if (download.code !== 0) {
-                        error = `colab download of ${name} failed (exit ${download.code}): ${bounded(download.stderr) || 'no stderr'}`;
+                        error = `colab download of ${name} failed (exit ${download.code}): ${failureDetail(download)}`;
                         break;
                     }
                     downloaded.push(localPath);

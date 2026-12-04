@@ -262,10 +262,10 @@ describe('H3 end-to-end through main() (R1/R2)', () => {
             .map((call) => call[3]);
         expect(staged).toEqual(
             expect.arrayContaining([
-                '/content/kk-support/drive_client.py',
-                '/content/kk-support/comfyui_model_cache.py',
-                '/content/kk-support/comfyui-h3-i2v-api.json',
-                '/content/kk-support/comfyui-h3-models.json',
+                '/content/drive_client.py',
+                '/content/comfyui_model_cache.py',
+                '/content/comfyui-h3-i2v-api.json',
+                '/content/comfyui-h3-models.json',
             ]),
         );
         const download = colabCalls(h.calls).find((call) => call[1] === 'download');

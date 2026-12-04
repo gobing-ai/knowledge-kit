@@ -301,7 +301,7 @@ the node preflight, the submitted prompt, artifact selection, provenance and the
 
 `colab exec --file` ships only the worker source, so the runner stages its four siblings
 (`drive_client.py`, `comfyui_model_cache.py`, the graph and the model manifest) into
-`/content/kk-support/` (`KK_COLAB_SUPPORT_DIR`) first. The worker reads its argv from `KK_COLAB_ARGS`
+`/content/` (`KK_COLAB_SUPPORT_DIR`; `colab upload` creates no subdirectory) first. The worker reads its argv from `KK_COLAB_ARGS`
 and copies the first frame into `$KK_COMFYUI_ROOT/input/`, the only place `LoadImage` resolves names.
 The live rehearsal is deferred to a deployment step; see §5c.
 
@@ -313,7 +313,7 @@ VM for every attempt, so nothing can be prepared on it in advance, and two piece
 
 | Gap | Why a fresh VM fails | Fix (task 0463) |
 | --- | --- | --- |
-| Drive credential | `drive_client.py` reads `KK_DRIVE_TOKEN_FILE` (default `~/.config/kk/drive-token.json`) and `KK_DRIVE_CACHE_FOLDER_ID` **on the VM**, while H3 never reads `drivemount` | Runner skips `colab drivemount` for H3, uploads `KK_DRIVE_TOKEN_FILE` to `/content/kk-support/drive-token.json` (`chmod 600` + `unlink` in `finally`), and forwards `KK_DRIVE_TOKEN_FILE` + `KK_DRIVE_CACHE_FOLDER_ID` |
+| Drive credential | `drive_client.py` reads `KK_DRIVE_TOKEN_FILE` (default `~/.config/kk/drive-token.json`) and `KK_DRIVE_CACHE_FOLDER_ID` **on the VM**, while H3 never reads `drivemount` | Runner skips `colab drivemount` for H3, uploads `KK_DRIVE_TOKEN_FILE` to `/content/kk-drive-token.json` (`chmod 600` + `unlink` in `finally`), and forwards `KK_DRIVE_TOKEN_FILE` + `KK_DRIVE_CACHE_FOLDER_ID` |
 | ComfyUI checkout | The worker refuses when `$KK_COMFYUI_ROOT/main.py` is missing | Worker clones `Comfy-Org/ComfyUI`, checks out the pin and runs `pip install -r requirements.txt` when the checkout is absent. That is source and Python packages only; weights still come only from the verified cache |
 
 Once those land, the operator supplies five things:

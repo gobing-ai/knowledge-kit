@@ -88,6 +88,6 @@ KK_H3_MODELS_DIR="$MODELS_DIR" KK_DRIVE_CACHE_FOLDER_ID="<your-drive-folder-id>"
 ## 6. How `video-gen` Delivers Credentials to Colab (0463)
 
 - `createComfyuiH3Provider` (`src/visual-provider.ts`) checks `KK_DRIVE_TOKEN_FILE` (default `~/.config/kk/drive-token.json`) and `KK_DRIVE_CACHE_FOLDER_ID` before allocating a Colab VM.
-- `runColabJob` (`src/colab-runner.ts`) skips `colab drivemount` for `comfyui-minimax-h3`, uploads the token file to `/content/kk-support/drive-token.json`, and passes `KK_DRIVE_TOKEN_FILE=/content/kk-support/drive-token.json` + `KK_DRIVE_CACHE_FOLDER_ID` via `--env` (the token secret itself never appears in argv, logs, or receipts).
+- `runColabJob` (`src/colab-runner.ts`) skips `colab drivemount` for `comfyui-minimax-h3`, uploads the token file to `/content/kk-drive-token.json`, and passes `KK_DRIVE_TOKEN_FILE=/content/kk-drive-token.json` + `KK_DRIVE_CACHE_FOLDER_ID` via `--env` (the token secret itself never appears in argv, logs, or receipts).
 - The uploaded file is the full refreshable credential, so a long cold restore on the VM refreshes on its own; its exposure is bounded by the `drive.file` scope and the unlink below. Revoke at <https://myaccount.google.com/permissions> if a VM is ever suspect.
-- `colab_comfyui_h3.py` sets `chmod 600` on `/content/kk-support/drive-token.json`, unlinks it in `finally`, and bootstraps `Comfy-Org/ComfyUI` at the pinned commit (`ensure_comfyui`) when `$KK_COMFYUI_ROOT/main.py` is absent.
+- `colab_comfyui_h3.py` sets `chmod 600` on `/content/kk-drive-token.json`, unlinks it in `finally`, and bootstraps `Comfy-Org/ComfyUI` at the pinned commit (`ensure_comfyui`) when `$KK_COMFYUI_ROOT/main.py` is absent.

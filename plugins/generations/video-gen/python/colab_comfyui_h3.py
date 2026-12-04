@@ -70,10 +70,10 @@ def support_dir() -> Path:
     """Where the sibling modules, graph and manifest live.
 
     `colab exec --file` runs this source inside the VM's kernel, so its siblings are not next to it:
-    the runner stages them into `KK_COLAB_SUPPORT_DIR` (default /content/kk-support). A local run, or
+    the runner stages them into `KK_COLAB_SUPPORT_DIR` (default /content). A local run, or
     a test, falls back to this file's own directory.
     """
-    staged = Path(os.environ.get("KK_COLAB_SUPPORT_DIR", "/content/kk-support"))
+    staged = Path(os.environ.get("KK_COLAB_SUPPORT_DIR", "/content"))
     return staged if staged.is_dir() else Path(globals()["__file__"]).resolve().parent
 
 

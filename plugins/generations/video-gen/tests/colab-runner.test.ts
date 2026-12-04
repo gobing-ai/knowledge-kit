@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import {
     BUDGET_LOCK_NAME,
@@ -53,6 +53,16 @@ function job(overrides: Partial<ColabJob> = {}): ColabJob {
     };
 }
 
+/** Observed 2026-12-04 on a fresh VM: `colab upload` creates no parent directory and reports on stdout. */
+const PROXY_TOKEN = 'eyJhbGciOiJFUzI1NiJ9.proxy-token-0463';
+function colabUploadIntoMissingDir(remote: string) {
+    return {
+        code: 1,
+        stdout: `[colab] Upload failed: 500 Server Error: Internal Server Error for url: https://8080-m-s-x.prod.colab.dev/api/contents${remote}?authuser=0&colab-runtime-proxy-token=${PROXY_TOKEN}\n`,
+        stderr: '',
+    };
+}
+
 function scratch(): { runProcess: RunProcess; calls: { argv: string[]; timeoutMs?: number }[]; outputs: () => string } {
     const outputs = mkdtempSync(join(tmpdir(), 'kk-colab-out-'));
     const calls: { argv: string[]; timeoutMs?: number }[] = [];
@@ -68,6 +78,9 @@ function scratch(): { runProcess: RunProcess; calls: { argv: string[]; timeoutMs
         if (argv[1] === 'download') {
             writeFileSync(argv[3] as string, 'mp4');
             return { code: 0, stdout: '', stderr: '' };
+        }
+        if (argv[1] === 'upload' && dirname(argv[3] as string) !== '/content') {
+            return colabUploadIntoMissingDir(argv[3] as string);
         }
         return { code: 0, stdout: '', stderr: '' };
     };
@@ -220,10 +233,25 @@ describe('runColabJob', () => {
         expect(result.ok).toBe(true);
         const programs = harness.calls.map((call) => call.argv);
         const uploads = programs.filter((argv) => argv[1] === 'upload').map((argv) => argv.slice(2, 4));
-        expect(uploads).toContainEqual([support[0], '/content/kk-support/drive_client.py']);
-        expect(uploads).toContainEqual([support[1], '/content/kk-support/comfyui-h3-models.json']);
+        expect(uploads).toContainEqual([support[0], '/content/drive_client.py']);
+        expect(uploads).toContainEqual([support[1], '/content/comfyui-h3-models.json']);
         const execIndex = programs.findIndex((argv) => argv[1] === 'exec');
         expect(programs.findLastIndex((argv) => argv[1] === 'upload')).toBeLessThan(execIndex);
+    });
+
+    it('reports a failed upload from stdout without the session proxy token', async () => {
+        const harness = scratch();
+        const runProcess: RunProcess = async (argv) => {
+            harness.calls.push({ argv });
+            return argv[1] === 'upload'
+                ? colabUploadIntoMissingDir('/content/x/y.png')
+                : { code: 0, stdout: '', stderr: '' };
+        };
+        const result = await runColabJob(job(), { ...deps(harness), runProcess });
+        expect(result.ok).toBe(false);
+        expect(result.error).toContain('500 Server Error');
+        expect(result.error).not.toContain(PROXY_TOKEN);
+        expect(harness.calls.map((call) => call.argv[1]).at(-1)).toBe('stop');
     });
 
     it('stops the session after a failed run and reports the cause', async () => {
@@ -561,7 +589,7 @@ describe('H3 Drive credential delivery (0463 R1)', () => {
             (c) => c.argv[1] === 'upload' && c.argv[2] === tokenPath && c.argv[3] === COLAB_DRIVE_TOKEN_PATH,
         );
         expect(tokenUpload).toBeDefined();
-        expect(COLAB_DRIVE_TOKEN_PATH).toBe('/content/kk-support/drive-token.json');
+        expect(COLAB_DRIVE_TOKEN_PATH).toBe('/content/kk-drive-token.json');
 
         const execCall = harness.calls.find((c) => c.argv[1] === 'exec');
         expect(execCall).toBeDefined();
