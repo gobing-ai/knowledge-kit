@@ -325,7 +325,7 @@
 - **Nested postsurfing publish needs the kk env at the shell level**: `surfdash-pub`'s plugin process gets `EMDASH_API_TOKEN`/`SURFDASH_URL` from kk config, but the embedded postsurfing→spur→sync_cms chain failed without them when driven manually. Manual recovery: `SURFDASH_URL=… EMDASH_API_TOKEN=… bun scripts/surfdash.ts publish <zh index.md>` from the surfdash root.
 
 ## 2026-11-07 — history-daily-report enrich timeout + validate verdict loop
-- The scheduler captures each `scheduler.custom` job's `command` AND `timeoutMs` from the config object at serve BOOTSTRAP (spur.js registerSchedulerEntries ~175150) — a `.spur/config.yaml` scheduler edit is inert until `launchctl kickstart -k gui/$(id -u)/ai.gobing.spur-serve`, even though `--vars` on a workflow invocation parses at runtime.
+- The scheduler captures each `scheduler.custom` job's `command` AND `timeoutMs` from the config object at serve BOOTSTRAP (spur.js registerSchedulerEntries ~175150) — a `.spur/config.yaml` scheduler edit is inert until `launchctl kickstart -k gui/$(id -u)/ai.gobing.spur-serve`, even though `--vars` on a workflow invocation parses at runtime. **Recurred 2026-12-04**: the serve daemon had been up since 11-20; the daily-news executor repoint (`8010e59b`) went live only after the same kickstart — confirm no in-flight work first (children of the serve pid; queue pending/processing = 0), then take the next receipt's `executor` field as the proof (`/api/jobs/schedules` lists jobs, not their command strings).
 - A staged timeout kill (exit 3, empty output at exactly step timeoutMs) does NOT trigger the agent tier-ladder failover; executor repair alone never fixes a budget kill.
 - `__executor.<role>` vars pin an agent.run role to a named executor (spur.js 104954; e.g. pin the reviewer role to `agy-gemini`, capable-1). The var value must be a JSON string that parses to `{"name": "<executor>"}` — exactly ONE escape layer: inside the outer --vars JSON write `{\"name\":\"agy-gemini\"}`. An extra escape layer (`{\\"name\\"...}` in sh-quoted YAML) makes parseExecutorPin silently return undefined and the run proceeds on the role ladder with NO error — the only observable sign is the run's `agent-sessions/` dir named for the default agent instead of the pin, plus the session's model field. Always confirm the pin actually consumed (dir + model) before trusting the outcome.
 - Verified live 2026-11-07 with the correct pin (run f527aa66…): enrich 10m29s on antigravity / gemini-3.8-flash-high (vs 13m43s floor + 60m timeout-kill ceiling on pi-dsv4.1-flash-volc), structure-gate PASS, validate verdict PASS on the FIRST attempt (0 FAIL lines), no correct loop, published `docs/report/2026-11-06-history-anatomy.md` in ~33 min wall. The same window on deepseek-flash (run f91131fa) had FAILED validate twice and exhausted retries (enrich 13m43s, correct 19m34s + 9m49s) — the verdict churn was model competence, not budget.
@@ -439,3 +439,29 @@
 - **Do not run `spur feature check <id> --verify` without the machine's capability env**
   (`KK_VIDEO_GEN_DIR` here): the wider check-feature suite fails on python/venv fixtures and records a
   FAIL receipt that then blocks `feature sync` at `L4.feature-receipt-failed`.
+
+## 2026-12-04 — daily news: executor credits, hidden refusal, 视频号 session
+
+- **An executor can run out of provider credits between ticks, with no local signal.** The 04:30
+  `kk news generate` refusal read `} | }`: the `spur agent run --json` probe envelope wrapped the real
+  cause (commandcode API 400 "insufficient credits" on `pi-dsv4.1-flash-cc`). `agentEnvelopeText`
+  (`apps/cli/src/launch.ts`, `ae110564`) now unwraps it; the jobs were repointed to
+  `pi-dsv4.1-flash-opencode` (`8010e59b`). Probe a replacement with the same write+shell round-trip
+  before repointing — passed: `pi-dsv4.1-flash-opencode`, `pi-zai`, `pi-zai-opencode`, `minimax`;
+  failed: `agy-gemini` (model id unrecognized).
+- **A login window cannot open while the run's own readiness probe holds the profile**: `kk news
+  prepare` probes shipinhao through `profile-check.ts check`, and the lease refused the `login` with
+  "native Chromium ownership present at …/SingletonLock". The probe is bounded (~158 s) — wait for it
+  to exit, then open the login.
+- **A session refused at prepare time stays in the plan**: the row is attempted in the publish window
+  and fails twice with `effect: none` (6/7 on 2026-12-04). Later windows do not carry it
+  (shipinhao.audio is after-generate only; cn-peak's live row is weibo) — recover with
+  `kk news publish --window after-generate --retry --channels shipinhao-pub.audio --agent <executor>`
+  (succeeded rows skip; `--retry` resends `effect: none` only — `publish-matrix.ts` resend rules).
+- **Parity launch from an agent session**: use `env -i` with the plist's env (PATH, NODE_PATH,
+  TYPESAFE_API_KEY) — the session exports `PI_MODEL`/`PI_PROVIDER`/`PI_REASONING_LEVEL`/`PI_SESSION_*`/
+  `PI_CODING_AGENT`, which a nested `pi` executor would otherwise inherit.
+- **Full-suite flake (observed, not diagnosed)**: `plugins/publishings/threads-pub/tests/post-rail.test.ts`
+  "a timeline whose post href reads as null still baselines to no id" failed once in `bun run test`
+  (6673/1 — expected "receipt not confirmed", got "threads readiness was never probed") and passed
+  isolated (47/0) and on a second full run (6674/0). Same class as the fanin wall-time flake above.

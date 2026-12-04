@@ -371,3 +371,24 @@ Batch: sequential task-pipeline v9 runs, all three → done, each verdict PASS /
 - 2026-12-01 — I5 refineall inline/auto/depth ready: frozen order0486→0487→0488, all refined todo→todo, 11 dated corrections (4/3/4), all seven checklist IDs pass per task and --as todo --precheck passes (expected local dependency advisories). Shared design v1.1 §8 freezes actual text capture URI/envelope binding, external-type read projection, canonical plan/receipt/verdict/status/epoch contracts, narrow native exclusive-create+sync evidence boundary (planned only), independent replay/current-value selection, strict preview/confirm and pinned CLI/configured-vault launch. Report and full canonical planning digests: .spur/run/i5-refine-20261201-report.{md,json}; supersedes earlier idea readiness digests without altering historical run receipts. Feature check, lint/typecheck and scoped whitespace passed. Pre/post rules fail on concurrent I4 direct fs imports/missing TSDoc; global whitespace also reports concurrent0464 EOF, preserved. Runtime tests/build/browser not run for spec-only changes. No source/policy/config/feature-edge/status/estimate edits, installs, computations, commits or external actions.
 
 - I5 refine final gate correction: concurrent I4 inputs/file-capture/index/boundary-rule edits arrived after the initial lint PASS. Recheck pre-rules PASS; lint/typecheck FAIL at inputs.ts:65 TS2352; post-rules FAIL for missing file-capture export TSDoc and low values from the current coverage artifact (not a fresh full-suite coverage result). Final *-final.log files and refine report supersede the earlier gate snapshot. I5 specs/checklist/digests remain valid; no concurrent changes altered registered text capture contracts. Concurrent0464 whitespace remains outside this scope.
+
+## 2026-12-04 · daily news: 04:30 refused on executor credits → repointed + relaunched, 6/7 live
+
+- **Cause**: the 04:30 tick refused (exit 5) with the probe detail reading `} | }`; the real cause was
+  a commandcode API 400 "insufficient credits" on `pi-dsv4.1-flash-cc`, wrapped by the
+  `spur agent run --json` envelope. Landed `agentEnvelopeText` (`apps/cli/src/launch.ts`, `ae110564`,
+  2 tests, launch suite 37/0); jobs repointed to `pi-dsv4.1-flash-opencode` (`8010e59b`); serve daemon
+  kickstarted (pid 72161, 11:38, queue idle first); installed `dist/index.js` replaced (backup
+  `dist/index.js.pre-20261204.bak`, Board assets left alone — the daemon serves the checkout's dist).
+- **Run**: parity launch 13:42:50 (`env -i` + plist env, `--agent pi-dsv4.1-flash-opencode`), done
+  15:02 (exit 0) — one safety revise cycle, TTS 11 sections ~56 min. After-generate window
+  15:02–15:13: podcast (`podcast.salty.vip/i/daily-ai-2026-12-04/`), surfdash
+  (`surfing.salty.vip/zh/posts/20261204-261204`), threads (`…/post/Dgi2gXhD4Hq`), linkedin, jike live;
+  wechatmp draft — **6/7**. shipinhao audio failed ×2 (`effect: none`, session expired; two QR login
+  windows went unscanned). Per ADR-022 as amended 2026-11-12 the daily preset owns live consent —
+  after-generate rows go live, no separate go-live step.
+- **Open**: 视频号 catch-up after a `profile-check.ts login` —
+  `kk news publish --window after-generate --retry --channels shipinhao-pub.audio --agent pi-dsv4.1-flash-opencode`.
+  cn-peak 17:00 tick proof = `4-publish/schedule-receipt.cn-peak.json` → `executor`.
+- **Gate**: lint 0 (final HEAD `2d4bc38d`), build 0, test 6674/0 (first run 6673/1 — threads post-rail
+  flake, see pitfalls). Side finding: `history-daily-report` (08:15) failed today, unrelated.
