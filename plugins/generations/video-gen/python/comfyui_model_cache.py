@@ -224,7 +224,11 @@ def populate(manifest: Manifest, dest: Path, transport: DriveTransport, state_pa
             f"{transport.free_bytes()} free — free space or populate a subset"
         )
     uploaded: list[dict] = []
-    reused: list[dict] = []
+    reused = [
+        {"path": row.relative_path, "bytes": row.bytes, "sha256": row.sha256}
+        for row in manifest.models
+        if row not in missing
+    ]
     for row in missing:
         local = resolve_local(dest, row.relative_path)
         if not local.is_file():

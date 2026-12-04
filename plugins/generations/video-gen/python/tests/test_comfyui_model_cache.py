@@ -188,6 +188,17 @@ class CacheFixtureTest(unittest.TestCase):
             self.assertEqual(hashlib.sha256(installed.read_bytes()).hexdigest(), row.sha256)
         self.assertEqual(sorted(p.name for p in fresh.rglob("*.part")), [])
 
+    def test_rerun_lists_the_verified_objects_it_skipped_as_already_cached(self) -> None:
+        self.seed_local()
+        drive = FakeDrive()
+        populate(self.manifest, self.dest, drive, self.state)
+        receipt = populate(self.manifest, self.dest, drive, self.state)
+        self.assertEqual(receipt["uploaded"], [])
+        self.assertEqual(
+            receipt["alreadyCached"],
+            [{"path": row.relative_path, "bytes": row.bytes, "sha256": row.sha256} for row in self.manifest.models],
+        )
+
     def test_upload_chunks_are_large_and_drive_aligned(self) -> None:
         # 256 KiB chunks meant ~140k HTTPS round trips for the 40 GB H3 set (looked hung for hours).
         self.assertGreaterEqual(UPLOAD_CHUNK_BYTES, 8 * 1024 * 1024)
