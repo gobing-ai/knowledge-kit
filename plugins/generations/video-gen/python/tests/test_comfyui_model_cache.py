@@ -71,7 +71,7 @@ class FakeDrive(DriveTransport):
             return None
         payload = self.objects[name]
         return {
-            "size": len(payload),
+            "size": str(len(payload)),  # Drive v3 serializes int64 `size` as a JSON string
             "appProperties": {"sha256": hashlib.sha256(payload).hexdigest()},
         }
 

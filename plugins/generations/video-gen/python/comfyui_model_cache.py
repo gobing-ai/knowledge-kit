@@ -263,7 +263,8 @@ def populate(manifest: Manifest, dest: Path, transport: DriveTransport, state_pa
 
 def _remote_matches(obj: dict | None, row: ModelRow) -> bool:
     """A cache object is usable only when Drive reports the pinned size and digest."""
-    return obj is not None and obj.get("size") == row.bytes and _app_digest(obj) == row.sha256
+    # Drive v3 serializes int64 `size` as a JSON string, so compare as text, not as int vs str.
+    return obj is not None and str(obj.get("size")) == str(row.bytes) and _app_digest(obj) == row.sha256
 
 
 def _app_digest(obj: dict) -> str | None:
@@ -282,7 +283,7 @@ def _upload_row(row: ModelRow, local: Path, transport: DriveTransport, state: di
         except UploadExpired:
             # An expired session may have finalized before it died: adopt a completed object, else restart.
             completed = transport.find(name)
-            if completed is not None and completed.get("size") == row.bytes and _app_digest(completed) == row.sha256:
+            if _remote_matches(completed, row):
                 state["uploads"].pop(name, None)
                 write_state(state_path, state)
                 return
