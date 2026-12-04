@@ -308,7 +308,8 @@ describe('wiki attested computation reader in Chromium (I5 0488 AC1)', () => {
             await page.getByTestId('comp-preview-box').waitFor({ timeout: 15_000 });
             await page.getByRole('button', { name: 'Confirm admit' }).click();
             await page.getByRole('status').filter({ hasText: 'Completed admit.' }).waitFor({ timeout: 90_000 });
-            await page.getByTestId('comp-admission-state').filter({ hasText: 'admitted' }).waitFor();
+            // "admitted" also matches the stale "unadmitted", and the status lands before the detail refresh.
+            await page.getByTestId('comp-admission-state').filter({ hasText: 'epoch 1' }).waitFor({ timeout: 15_000 });
             expect(await page.getByTestId('comp-admission-state').innerText()).toContain('epoch 1');
 
             await page.getByLabel('Parameters (JSON)').fill('{"region":"us"}');
