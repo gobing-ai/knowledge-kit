@@ -4,7 +4,7 @@ name: Bootstrap the fresh Colab VM for H3 and run the deferred live cold/warm re
 status: wip
 template: feature-impl
 created_at: 2026-11-29T00:29:08.944Z
-updated_at: "2026-12-03T18:19:53.338Z"
+updated_at: "2026-12-04T06:27:09.402Z"
 feature_id: D91
 
 ac_altitude: task-local
@@ -26,8 +26,8 @@ Follow-up to 0459 (done, verdict PARTIAL: R1 MET; R2/AC1 PARTIAL). 0459 shipped 
 
 ### Requirements
 
-- [ ] R1. For a `comfyui-minimax-h3` job the runner uploads the operator's Drive token file to `/content/kk-support/drive-token.json` and forwards `KK_DRIVE_TOKEN_FILE` and `KK_DRIVE_CACHE_FOLDER_ID` as worker env. It skips `colab drivemount`. A missing local token or folder ID refuses before `colab new`, so no CCU is spent. No token content reaches argv, a log, a receipt, the ledger or an error string.
-- [ ] R2. When `$KK_COMFYUI_ROOT/main.py` is absent, the H3 worker clones `Comfy-Org/ComfyUI`, checks out the commit pinned in `comfyui-h3-i2v-api.json` (`comfyui.commit`) and runs `pip install -r requirements.txt` before starting ComfyUI. An existing checkout is reused untouched, and its HEAD is still reported as `comfyuiRuntimeCommit`. A failed clone, checkout or pip step exits nonzero with the failing step named. Weights still come only from the verified cache.
+- [x] R1. For a `comfyui-minimax-h3` job the runner uploads the operator's Drive token file to `/content/kk-support/drive-token.json` and forwards `KK_DRIVE_TOKEN_FILE` and `KK_DRIVE_CACHE_FOLDER_ID` as worker env. It skips `colab drivemount`. A missing local token or folder ID refuses before `colab new`, so no CCU is spent. No token content reaches argv, a log, a receipt, the ledger or an error string.
+- [x] R2. When `$KK_COMFYUI_ROOT/main.py` is absent, the H3 worker clones `Comfy-Org/ComfyUI`, checks out the commit pinned in `comfyui-h3-i2v-api.json` (`comfyui.commit`) and runs `pip install -r requirements.txt` before starting ComfyUI. An existing checkout is reused untouched, and its HEAD is still reported as `comfyuiRuntimeCommit`. A failed clone, checkout or pip step exits nonzero with the failing step named. Weights still come only from the verified cache.
 - [ ] R3. Operator-gated live proof: one cold run plus one warm run on a new VM, on the named China runtime, per README §5c. Record `renderProvenance`, `verification.json`, ledger lines and ffprobe output for both runs. This closes 0459 R2/AC1.
 
 **Out of scope:** the Wan2.1 and avatar `drivemount` path, and full worker stderr capture (both 0453); refresh-token minting or rotation (the operator supplies a valid token per README §5c, about 1 h); a paid Drive or Colab tier change; bumping the ComfyUI pin.
@@ -136,31 +136,31 @@ Scenario: AC4 — Live cold and warm H3 rehearsal is recorded (req: R3)
 
 **Pipeline verify results**
 
-- Verdict: FAIL (from verdict artifact)
+- Verdict: PARTIAL (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `plugins/generations/video-gen/src/colab-runner.ts:116-117` (COLAB_DRIVE_TOKEN_PATH), `plugins/generations/video-gen/src/colab-runner.ts:173` (KK_DRIVE_TOKEN_FILE env), `plugins/generations/video-gen/src/colab-runner.ts:498-513` (H3 drivemount skip + token upload), `plugins/generations/video-gen/src/visual-provider.ts:154-161` (refuse before runJob); `bun test tests/colab-runner.test.ts tests/h3-provider.test.ts` 31 pass 0 fail |
-| R2 | MET | `plugins/generations/video-gen/python/colab_comfyui_h3.py:122-134` (ensure_comfyui), `plugins/generations/video-gen/python/colab_comfyui_h3.py:298-326` (chmod 600, bootstrap before restore, unlink in finally); pytest `python/tests/test_colab_comfyui_h3.py` 13 passed |
-| R3 | UNMET | No live cold/warm H3 run evidence: no `comfyui-minimax-h3` provenance, verification.json or ledger line under `~/.config/kk/works` or `.works`. Operator-gated (Colab login, CCU spend, ~1 h Drive token); not run unattended |
+| R1 | MET | `plugins/generations/video-gen/src/colab-runner.ts:121` (COLAB_DRIVE_TOKEN_PATH, flat under /content since 20e37f3a), `plugins/generations/video-gen/src/colab-runner.ts:177` (KK_DRIVE_TOKEN_FILE env), `plugins/generations/video-gen/src/colab-runner.ts:516-525` (H3 drivemount skip + token upload); `bun test tests/colab-runner.test.ts tests/h3-provider.test.ts` 33 pass 0 fail (2026-12-04); proven live by the two L4 runs below |
+| R2 | MET | `plugins/generations/video-gen/python/colab_comfyui_h3.py:122` (ensure_comfyui), `plugins/generations/video-gen/python/colab_comfyui_h3.py:302` (chmod 600), `plugins/generations/video-gen/python/colab_comfyui_h3.py:326` (unlink in finally); python unittest 33 OK (2026-12-04); live cold VM bootstrapped ComfyUI 5f0d863a (renderProvenance below) |
+| R3 | PARTIAL | Cold + warm live runs PASS (AC4 row), but R3 requires "the named China runtime" (README §5c item 5: "not on a convenience machine"). Host was the operator Mac mini (mac.lan, macOS arm64) with direct US egress, no proxy, 2026-12-04; whether this is the intended China host is unconfirmed by the operator. GPU was L4, not the README's A100, because Colab answered A100 assign with 503 Service Unavailable four times; AC4 names no GPU class |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `plugins/generations/video-gen/tests/colab-runner.test.ts:538-583` (upload argv, both --env flags, no drivemount for H3, Wan still mounts, sentinel absent from argv/result/ledger) |
-| AC2 | MET | test | `plugins/generations/video-gen/tests/h3-provider.test.ts:135-177` (missing token / empty folder ID reject naming the input; runJob stub throws if reached) |
-| AC3 | MET | test | `plugins/generations/video-gen/python/tests/test_colab_comfyui_h3.py:196-243` (clone→checkout→pip order, present checkout skips, each failing step exits 1 naming the step), `plugins/generations/video-gen/python/tests/test_colab_comfyui_h3.py:245-289` (chmod 600 + unlink) |
-| AC4 | UNMET | command | No operator run dirs with renderProvenance/verification.json/ffprobe for a cold and a warm H3 run exist; `grep -rl minimax-h3 ~/.config/kk/works` returned nothing |
+| AC1 | MET | test | `plugins/generations/video-gen/tests/colab-runner.test.ts:578` (H3 Drive credential delivery: upload argv, --env, no drivemount, secret absent), `plugins/generations/video-gen/tests/colab-runner.test.ts:242` (failed upload reported from stdout, proxy token stripped) |
+| AC2 | MET | test | `plugins/generations/video-gen/tests/h3-provider.test.ts:135-177` (missing token / empty folder ID refused before runJob) |
+| AC3 | MET | test | `plugins/generations/video-gen/python/tests/test_colab_comfyui_h3.py:196-289` (bootstrap order, step failures, chmod 600 + unlink); live cold VM bootstrap succeeded |
+| AC4 | MET | command | operator run dir `.works/kk-video-generate/h3-rehearsal/runs/h3-cold-12040445-L4/verification.json` line 1 and `.works/kk-video-generate/h3-rehearsal/runs/h3-warm-12040551-L4/verification.json` line 1: status PASS, h264 1080x1920 30fps aac 12.011s; ffprobe of both `video.mp4`: codec_name=h264 width=1080 height=1920 r_frame_rate=30/1 duration=12.011; `content.json` renderProvenance both runs: cache drive, comfyuiCommit = comfyuiRuntimeCommit = 5f0d863aa0c52425ff27d48747bc45f9ab83c454, modelCache verified true restored 4; warm run on a new VM restored from Drive with no populate; `.works/colab-ccu-ledger.jsonl` settle lines L4 808.67s (cold, 04:45:58-04:59:57Z) and 688.92s (warm, 05:51:38-06:03:37Z), status ok; populate receipt `.spur/run/0463-populate-receipt.json` line 1: 3 objects uploaded, 19103462543 bytes (4th already cached) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
 <!-- spur:record-review -->
 
-**SECU findings** (pipeline verify step — verdict: FAIL)
+**SECU findings** (pipeline verify step — verdict: PARTIAL)
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P4 | — | — | No findings (verify verdict FAIL) |
+| P4 | — | — | No findings (verify verdict PARTIAL) |
 
 ### References
 
