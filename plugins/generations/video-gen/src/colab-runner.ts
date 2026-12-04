@@ -269,11 +269,12 @@ function tailBytes(text: string, maxBytes: number): string {
  */
 async function logSuffix(deps: ColabDeps, job: ColabJob, result: ProcessResult): Promise<string> {
     const path = workerLogPath(deps.outputDir, job.jobType);
-    // Verbatim, unlike the inline excerpt: this file is what an operator reads to find the frame.
+    // Unbounded, unlike the inline excerpt (this file is what an operator reads to find the frame), but
+    // proxy-token queries are stripped all the same: the log lands in the shareable output dir.
     const body =
         `# colab worker log (exit ${result.code}); each stream keeps its last 1 MiB\n` +
-        `--- stdout ---\n${tailBytes(result.stdout, WORKER_LOG_MAX_BYTES)}\n` +
-        `--- stderr ---\n${tailBytes(result.stderr, WORKER_LOG_MAX_BYTES)}\n`;
+        `--- stdout ---\n${tailBytes(stripUrlQueries(result.stdout), WORKER_LOG_MAX_BYTES)}\n` +
+        `--- stderr ---\n${tailBytes(stripUrlQueries(result.stderr), WORKER_LOG_MAX_BYTES)}\n`;
     try {
         await deps.fs.writeFile(path, body);
         return `; full worker log: ${path}`;
@@ -283,12 +284,13 @@ async function logSuffix(deps: ColabDeps, job: ColabJob, result: ProcessResult):
     }
 }
 
+/** The CLI echoes request URLs whose query carries the session's proxy token; keep the path only. */
+function stripUrlQueries(text: string): string {
+    return text.replace(/(https?:\/\/[^\s?]+)\?\S*/g, '$1');
+}
+
 function bounded(text: string): string {
-    // The CLI echoes request URLs whose query carries the session's proxy token; keep the path only.
-    const flat = text
-        .replace(/(https?:\/\/[^\s?]+)\?\S*/g, '$1')
-        .replace(/\s+/g, ' ')
-        .trim();
+    const flat = stripUrlQueries(text).replace(/\s+/g, ' ').trim();
     // Keep the tail: a Python traceback states its cause on the last line, after the frames.
     return flat.length <= 300 ? flat : `…${flat.slice(-300)}`;
 }

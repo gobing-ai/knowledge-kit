@@ -690,6 +690,17 @@ describe('failed worker output is kept in full (0453 R3, AC5)', () => {
         expect((result.error ?? '').length).toBeLessThan(logPath.length + 400);
     });
 
+    it('strips proxy-token query strings from the kept log, as the inline error does', async () => {
+        const harness = scratch();
+        const leak = 'GET https://colab.example/tun/m/proxy/abc?authuser=0&token=SECRET-PROXY-TOKEN failed';
+        const runProcess: RunProcess = async (argv, options) =>
+            argv[1] === 'exec' ? { code: 1, stdout: leak, stderr: leak } : harness.runProcess(argv, options);
+        await runColabJob(job(), { ...deps(harness), runProcess });
+        const log = await fs.readFile(join(harness.outputs(), 'colab-wan21-i2v-worker.log'));
+        expect(log).not.toContain('SECRET-PROXY-TOKEN');
+        expect(log).toContain('https://colab.example/tun/m/proxy/abc failed');
+    });
+
     it('keeps the log when exec exits 0 without a result line, caps each stream at 1 MiB, and writes nothing on success', async () => {
         const harness = scratch();
         const stderr = 'x'.repeat(WORKER_LOG_MAX_BYTES + 5000);
