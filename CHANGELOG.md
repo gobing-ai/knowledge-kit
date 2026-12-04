@@ -1,5 +1,21 @@
 ## [Unreleased]
 
+## [0.1.33] - 2026-12-03
+
+### Fixed
+
+- fix(wiki): report `link --fix` conflicts with the recoverable operation id (968db7cb)
+<!-- src: apps/cli/src/wiki/link.ts:67 · confidence: HIGH -->
+
+- fix(wiki): separate compiled MAP sections with a blank line (90ad2831)
+<!-- src: packages/kk-wiki/src/compile.ts:57 · confidence: HIGH -->
+
+- fix(kk): bind STORM stage variables with `jq -n --arg` so quoted topics and paths stay valid JSON (bc28479a)
+<!-- src: plugins/kk/commands/workflow-run.md:202 · confidence: HIGH -->
+
+- fix(wiki): apply `link --fix` through one recoverable write operation (bef0a952)
+<!-- src: packages/kk-wiki/src/link.ts:195 · confidence: HIGH -->
+
 ## [0.1.32] - 2026-12-03
 
 ### Added
