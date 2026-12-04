@@ -3,5 +3,5 @@
     "kind": "ingestion",
     "entry": "./src/index.ts",
     "version": "1.0.0",
-    "description": "Ingests web search results for a topic into Doc objects (fixture stub — no live Firecrawl in v1)"
+    "description": "Ingests live Firecrawl search results with per-source evidence caching into Doc objects; supports fixture data for pipeline checks"
 }
