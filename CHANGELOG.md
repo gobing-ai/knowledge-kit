@@ -1,5 +1,128 @@
 ## [Unreleased]
 
+## [0.1.32] - 2026-12-03
+
+### Added
+
+- feat(video-gen): refresh the Drive credential in place (1b85a69f)
+<!-- src: plugins/generations/video-gen/python/drive_client.py:53 · confidence: HIGH -->
+
+- feat(wiki): add recoverable kk wiki migrate-okf and hot-path benchmark (0491) (0924f076)
+<!-- src: apps/cli/src/commands/wiki.ts:155 · confidence: HIGH -->
+
+- feat(wiki): emit relative Markdown links from every kk-wiki writer (0490) (ffc97daf)
+<!-- src: packages/kk-wiki/src/link.ts:40 · confidence: HIGH -->
+
+- feat(wiki): unify kk-wiki on the canonical OKF-compatible representation (0489) (9095e0d8)
+<!-- src: packages/kk-wiki/src/page.ts:16 · confidence: HIGH -->
+
+- feat(video-gen): implement 0463 R1/R2 Colab H3 bootstrap and credential delivery (544b2501)
+<!-- src: plugins/generations/video-gen/src/colab-runner.ts:117 · confidence: HIGH -->
+
+- feat(kk): record wiki sources and protect links from retitling (b7786be6)
+<!-- src: apps/cli/src/commands/wiki.ts:264 · confidence: HIGH -->
+
+### Fixed
+
+- fix(wiki): escape backslashes in quoted scalars and strip trailing whitespace from rendered sources (7bc54789)
+<!-- src: packages/kk-wiki/src/page.ts:232 · confidence: HIGH -->
+
+- fix(video-gen): make the H3 cache populate resumable and observable (26ee5970)
+<!-- src: plugins/generations/video-gen/python/comfyui_model_cache.py:45 · confidence: HIGH -->
+
+- fix(cli): report a cancelled stage as its forwarded signal (5e6eb6de)
+<!-- src: apps/cli/src/stage.ts:144 · confidence: HIGH -->
+
+- fix(cli): pass the buffered fetch through the 0.9.0 provider options (37c89eee)
+<!-- src: apps/cli/src/decision-hub.ts:214 · confidence: HIGH -->
+
+### Changed
+
+- refactor(kk): clear the last voice1/v2 leftovers (9d477fda)
+<!-- src: apps/cli/src/publish-matrix.ts:1102 · confidence: HIGH -->
+
+- refactor(kk): retire the `kk daily` noun and keep its report body (76ff5316)
+<!-- src: apps/cli/src/run-report.ts:223 · confidence: HIGH -->
+
+- refactor(kk): run workflow stages through `kk stage run` (5c415583)
+<!-- src: plugins/kk/workflows/kk-solo-podcast.yaml:47 · confidence: HIGH -->
+
+- refactor(kk): retire the voice1/v2 daily workflows and their publish tail (78fe9c2e)
+<!-- src: .spur/config.yaml:176 · confidence: HIGH -->
+
+### Other
+
+- docs(tasks): mark the 0491 check-receipt citation LOST per ADR-131 (cb3d4bd2)
+
+- chore: merge abb8cb13 into main (41c236ac)
+
+- chore: merge 2596e941 into main (abb8cb13)
+
+- test(kk): raise the music workflow e2e budget to the heavy tier's 120 s (de00e3c1)
+<!-- src: plugins/kk/tests/kk-music-workflow.test.ts:31 · confidence: HIGH -->
+
+- test(cli): isolate daily cache-recovery run dirs from the shared temp dir (f70451b0)
+<!-- src: apps/cli/tests/daily-cache-recovery.test.ts:23 · confidence: HIGH -->
+
+- test(cli): point the daily script-ordering e2e at kk-news-generate (3dc3fd3a)
+<!-- src: apps/cli/tests/daily-script-ordering-e2e.test.ts:14 · confidence: HIGH -->
+
+- test: isolate the bundle staleness case from the staged tree (17446a2c)
+<!-- src: scripts/bundle-plugins.test.ts:747 · confidence: HIGH -->
+
+- chore(project): raise the python plugin floor to 3.11 and refresh lockfiles (026897b9)
+<!-- src: plugins/generations/video-gen/pyproject.toml:5 · confidence: HIGH -->
+
+- docs(tasks): refresh the I6 evidence tables against the landed tree (8cdf322a)
+
+- test(wiki): lock the destructive-GC refusal to the migrate-okf hint (b8fc4827)
+<!-- src: packages/kk-wiki/tests/gc.test.ts:146 · confidence: HIGH -->
+
+- chore(project): upgrade python plugin lockfiles (2596e941)
+<!-- src: plugins/generations/omni-voice-gen/uv.lock · confidence: MEDIUM -->
+
+- chore(project): upgrade zod to 4.6.6 (148e0a38)
+<!-- src: apps/cli/package.json:65 · confidence: HIGH -->
+
+- chore: ignore __pycache__ (cffd5ef8)
+<!-- src: .gitignore:18 · confidence: HIGH -->
+
+- docs(tasks): record the 0463 pipeline verify and review results (c4f8212c)
+
+- test: stop two E2E cases racing the evidence they assert (7ca13b95)
+<!-- src: apps/board/tests/daily-voice-console.e2e.test.ts:639 · confidence: HIGH -->
+
+- docs(video-gen): add the Colab H3 operator setup runbook (41ebc788)
+<!-- src: plugins/generations/video-gen/setup.md:3 · confidence: HIGH -->
+
+- docs(features): record I6 at verifying after the batch (96579e24)
+
+- docs(context): record the I6 batch learnings and pitfalls (a371cd09)
+
+- test(board): drive the wiki-graph fixtures with relative Markdown links (0490) (47289c50)
+<!-- src: apps/board/tests/wiki-graph-navigation.e2e.test.ts:78 · confidence: HIGH -->
+
+- docs(wiki): refine the I6 wiki-OKF task batch against the tree (f9e80eef)
+
+- docs(wiki): record ADR-067 for the OKF-compatible wiki default (85c188bc)
+<!-- src: docs/00_ADR.md:2311 · confidence: HIGH -->
+
+- chore(project): upgarde project dependecies (68bdc8f1)
+<!-- src: package.json:15 · confidence: HIGH -->
+
+- chore(project): upgrade project dependencies — only the bun.lock workspace version moved, 0.1.29 → 0.1.31 (cd969cb8)
+<!-- src: bun.lock:28 · confidence: HIGH -->
+
+## [0.1.31] - 2026-12-02
+
+### Fixed
+
+- fix(board): wait for neighborhood load in wiki-graph-navigation e2e (03e0796a)
+<!-- src: apps/board/tests/wiki-graph-navigation.e2e.test.ts:205 · confidence: HIGH -->
+
+- fix(ci): provision media/OCR tools, uv Whisper model, and job heavy timeouts (6f4df6fc)
+<!-- src: .github/workflows/ci.yml:31 · confidence: HIGH -->
+
 ## [0.1.30] - 2026-12-02
 
 ### Added
