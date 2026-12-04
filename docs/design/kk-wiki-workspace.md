@@ -38,9 +38,14 @@ Vault layout extends existing `kk.config.json`, `raw/` and `content/` with `.kk/
 `events.jsonl`, a per-vault write lock and durable `operations/<operationId>/` recovery manifests.
 Workflows may keep disposable scratch in their configured works directory, but the journal,
 preimages, accepted proposals and recovery material necessary to explain/recover an unfinished
-write stay with the vault. `.spur/` remains harness evidence, never product state. `content/log.md`
-is a rebuildable human-readable event projection, excludes private transient prompts and is not a
-second mutable ledger. No full source bodies or credentials are copied into events.
+write stay with the vault. A completed operation keeps its `manifest.json` (status, targets and the
+planned/expected hashes) and drops its preimage payloads — they exist only so recovery can replay an
+interrupted write, and retaining them would leave a copy of every written page in the vault after
+every run (pruned by `applyManagedWrites`/`recoverOperation`). `.kk/` is vault-local runtime state:
+a vault repository ignores it the way it ignores `raw/`. `.spur/` remains harness evidence, never
+product state. `content/log.md` is a rebuildable human-readable event projection, excludes private
+transient prompts and is not a second mutable ledger. No full source bodies or credentials are
+copied into events.
 
 Capture persists an immutable vault-local `.kk/wiki/inputs/<inputId>/<captureId>` payload before
 returning `received`, including pasted text or a URL descriptor. Capture response `snapshotId` is

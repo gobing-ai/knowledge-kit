@@ -1,4 +1,11 @@
-import { buildVaultIndex, findMentions, fixLinks, formatRelativeMdLink } from '@gobing-ai/kk-wiki';
+import {
+    buildVaultIndex,
+    findMentions,
+    fixLinks,
+    formatRelativeMdLink,
+    LinkFixConflictError,
+} from '@gobing-ai/kk-wiki';
+import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { consoleOutput, toJson } from '../output';
 import { resolveVaultConfig, WikiConfigError } from './config';
 
@@ -19,25 +26,52 @@ export interface WikiLinkOptions {
     json?: boolean;
     /** Local date stamp for the guard section (defaults to today). */
     date?: string;
+    /** Injected filesystem seam (tests simulate a concurrent writer). */
+    fileSystem?: FileSystem;
 }
 
 /** Report (or repair) unlinked mentions of existing page titles. */
 export async function runLink(options: WikiLinkOptions = {}): Promise<WikiLinkOutcome> {
-    let contentDir: string;
+    let config: Awaited<ReturnType<typeof resolveVaultConfig>>;
     try {
-        contentDir = (await resolveVaultConfig({ cwd: options.cwd, env: options.env })).content;
+        config = await resolveVaultConfig({
+            cwd: options.cwd,
+            env: options.env,
+            ...(options.fileSystem !== undefined ? { fileSystem: options.fileSystem } : {}),
+        });
     } catch (error) {
         if (error instanceof WikiConfigError) return { ok: false, code: 1, payload: { error: error.message } };
         throw error;
     }
-    const index = await buildVaultIndex(contentDir);
+    const index = await buildVaultIndex(config.content, options.fileSystem);
     const date = options.date ?? new Date().toISOString().slice(0, 10);
     if (options.fix !== true) {
         const mentions = findMentions(index);
         return { ok: true, code: 0, payload: { ok: true, fix: false, mentions } };
     }
-    const result = await fixLinks(index, { date, contentDir });
-    return { ok: true, code: 0, payload: { ok: true, fix: true, ...result } };
+    try {
+        const result = await fixLinks(index, {
+            date,
+            vaultRoot: config.root,
+            contentDir: config.content,
+            ...(options.fileSystem !== undefined ? { fileSystem: options.fileSystem } : {}),
+        });
+        return { ok: true, code: 0, payload: { ok: true, fix: true, ...result } };
+    } catch (error) {
+        if (error instanceof LinkFixConflictError) {
+            return {
+                ok: false,
+                code: 1,
+                payload: {
+                    ok: false,
+                    error: error.message,
+                    operationId: error.operationId,
+                    conflicts: error.conflicts,
+                },
+            };
+        }
+        throw error;
+    }
 }
 
 /** Render one link outcome (JSON document or a line per mention / changed page). */

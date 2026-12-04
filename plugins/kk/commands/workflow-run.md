@@ -29,10 +29,11 @@ Parse per the frozen rule:
 
 - First token is the workflow **name** when it matches `^[a-z0-9][a-z0-9-]*$` and is not `--in`;
   otherwise `name=kk-storm-research` and that token is the topic. Supported profile names:
-  `kk-storm-research` (default), `kk-itc`, `kk-solo-podcast`. Any other name after successful copy → exit 1 listing
+  `kk-storm-research` (default), `kk-itc`, `kk-solo-podcast`. Any other workflow name → exit 1 listing
   `kk-storm-research`, `kk-itc`, `kk-solo-podcast`. The daily AI news pipeline is not a profile: run
   `kk news generate` (workflow `kk-news-generate`).
-- `--in <file>` → file mode. `--force` → overwrite an existing dest YAML / existing `brief.md`.
+- `--in <file>` → file mode. `--force` → explicitly refresh the user workflow override from
+  the resolved source (§3), and permit artifact replacement where the profile supports it.
 - Profile `kk-storm-research`: `--dir <path>` (default `$works_dir/kk-storm-research/<topic-id>`),
   `--fixture` → force `fixture: "true"`.
 - Profile `kk-itc`: `--dir <path>` (default `$works_dir/kk-itc/<kebab>[/<run-date>]`),
@@ -262,9 +263,13 @@ in a checkout, else `$pkg/plugins` (package root from step 3) or `KK_PLUGIN_PATH
 `render_script` is `plugins/kk/scripts/render-md.ts` in a checkout, else
 `$pkg/plugins/kk/scripts/render-md.ts`.
 
+Serialize vars with a JSON encoder so quoted questions and paths remain valid JSON:
+
 ```bash
-spur workflow run "$dest" --vars \
-  "{\"topic\":\"$TOPIC\",\"input_file\":\"$INPUT_FILE\",\"maxResults\":\"$maxResults\",\"fixture\":\"$FIXTURE\",\"work_dir\":\"$work_dir\",\"plugins_path\":\"$plugins_path\",\"render_script\":\"$render_script\"}"
+storm_vars=$(jq -n --arg topic "$TOPIC" --arg input_file "$INPUT_FILE" \
+  --arg maxResults "$maxResults" --arg fixture "$FIXTURE" --arg work_dir "$work_dir" \
+  --arg plugins_path "$plugins_path" --arg render_script "$render_script" '$ARGS.named')
+spur workflow run "$dest" --vars "$storm_vars"
 ```
 
 ### Profile `kk-itc`
@@ -303,7 +308,9 @@ spur workflow run "$dest" --vars \
 
 - **`kk-storm-research`**: print resolved `work_dir`, then `$work_dir/content.md` (report sidecar)
   and `$work_dir/content.json` (machine contract). Skim `content.md` citations against `docs.json`
-  ids before presenting.
+  ids and source bodies before presenting. Apply the skill's evidence/coverage review;
+  `done` is workflow completion, not a factual-quality verdict. Report fixture data, empty
+  evidence, stale caches, and unresolved claims explicitly.
 - **`kk-itc`**: print resolved `work_dir`, then `$work_dir/brief.md`, `$work_dir/2-outline/outline-approved.md`,
   and `$work_dir/3-draft-draft-article.md`. If `judge=true`, also print the verdict path.
 - **`kk-solo-podcast`**: print resolved `work_dir`, then `$work_dir/1-briefing-briefing.md`,

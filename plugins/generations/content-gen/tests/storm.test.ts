@@ -233,16 +233,19 @@ describe('article stage (R2)', () => {
         );
     });
 
-    test('fails loud when the draft body cites an unknown document ID omitted from citations', async () => {
-        const runner = jsonRunner({
-            ...VALID_ARTICLE,
-            body: `${VALID_ARTICLE.body}\n\nUnverified claim [doc-999].`,
-        });
+    test.each(['doc-999', 'abcdef0123456789'])(
+        'fails loud when the draft body cites unknown ID %s omitted from citations',
+        async (unknownId) => {
+            const runner = jsonRunner({
+                ...VALID_ARTICLE,
+                body: `${VALID_ARTICLE.body}\n\nUnverified claim [${unknownId}].`,
+            });
 
-        await expect(articleStage(runner, VALID_CURATION, VALID_OUTLINE, DOCS, INPUT_PATH)).rejects.toThrow(
-            'Article stage failed: cites unknown document ID(s): doc-999',
-        );
-    });
+            await expect(articleStage(runner, VALID_CURATION, VALID_OUTLINE, DOCS, INPUT_PATH)).rejects.toThrow(
+                `Article stage failed: cites unknown document ID(s): ${unknownId}`,
+            );
+        },
+    );
 
     test('accepts markdown footnote-style citation ids (^doc-1) as known evidence', async () => {
         const runner = jsonRunner({
@@ -318,16 +321,19 @@ describe('polish stage (R3)', () => {
         );
     });
 
-    test('fails loud when polish introduces a citation to an unknown document ID', async () => {
-        const runner = jsonRunner({
-            ...VALID_POLISH,
-            body: `${VALID_POLISH.body}\n\nRelated work [doc-999].`,
-        });
+    test.each(['doc-999', 'abcdef0123456789'])(
+        'fails loud when polish introduces unknown citation ID %s',
+        async (unknownId) => {
+            const runner = jsonRunner({
+                ...VALID_POLISH,
+                body: `${VALID_POLISH.body}\n\nRelated work [${unknownId}].`,
+            });
 
-        await expect(polishStage(runner, VALID_ARTICLE, DOCS, INPUT_PATH)).rejects.toThrow(
-            'Polish stage failed: cites unknown document ID(s): doc-999',
-        );
-    });
+            await expect(polishStage(runner, VALID_ARTICLE, DOCS, INPUT_PATH)).rejects.toThrow(
+                `Polish stage failed: cites unknown document ID(s): ${unknownId}`,
+            );
+        },
+    );
 
     test('fails loud when the agent exits non-zero', async () => {
         const runner = fakeRunner({ exitCode: 4, stdout: '', stderr: 'polish agent crashed' });
@@ -382,6 +388,16 @@ describe('owned STORM pipeline (R1)', () => {
         expect(prompts[1]).not.toContain('references are evidence');
         expect(prompts[3]).not.toContain('references are evidence');
         expect(prompts[3]).toContain('Polish the draft');
+        // Prompt contracts prevent evidence inflation at each handoff; fake runners do not measure model fidelity.
+        for (const prompt of prompts.slice(0, 3)) {
+            expect(prompt).toContain('A valid document ID alone does not establish support');
+            expect(prompt).toContain('Truncated or missing text is unavailable evidence');
+        }
+        expect(prompts[0]).toContain('counterevidence');
+        expect(prompts[1]).toContain('unresolved questions');
+        expect(prompts[2]).toContain('Unresolved');
+        expect(prompts[2]).toContain('units, dates, population, and version');
+        expect(prompts[3]).toContain('Preserve uncertainty');
         expect(content).toEqual({
             title: 'Synthesis',
             body: VALID_POLISH.body,

@@ -106,9 +106,32 @@ describe('workflow-run command (0060)', () => {
 
     it('R2 — run shells spur workflow run with the 0059 var set for storm-research, all strings', () => {
         expect(cmd).toContain('spur workflow run "$dest" --vars');
-        for (const v of ['topic', 'input_file', 'maxResults', 'fixture', 'work_dir', 'plugins_path', 'render_script']) {
-            expect(cmd).toContain(`\\"${v}\\"`);
-        }
+        const block = [...cmd.matchAll(/```bash\n([\s\S]*?)```/g)].find((m) => m[1]?.includes('storm_vars='));
+        if (!block) throw new Error('storm vars shell block not found in workflow-run.md');
+        const expected = {
+            topic: 'How does "X" handle \\ paths?\n中文',
+            input_file: '/tmp/a "b".md',
+            maxResults: '8',
+            fixture: 'false',
+            work_dir: '/tmp/research path',
+            plugins_path: '',
+            render_script: '/tmp/render.ts',
+        };
+        const output = execFileSync('bash', ['-c', `set -e\nspur() { printf '%s' "$5"; }\n${block[1]}`], {
+            encoding: 'utf-8',
+            env: {
+                ...process.env,
+                TOPIC: expected.topic,
+                INPUT_FILE: expected.input_file,
+                maxResults: expected.maxResults,
+                FIXTURE: expected.fixture,
+                work_dir: expected.work_dir,
+                plugins_path: expected.plugins_path,
+                render_script: expected.render_script,
+                dest: '/tmp/workflow.yaml',
+            },
+        });
+        expect(JSON.parse(output)).toEqual(expected);
     });
 
     it('R4 — command defines the kk-itc profile with flags, kebab work_dir, and itc vars', () => {

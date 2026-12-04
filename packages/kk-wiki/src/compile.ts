@@ -52,9 +52,9 @@ export function compileIndex(pages: VaultPageEntry[], options: { date: string })
             );
         }
     }
-    const mapLines = ['# MAP', '', 'Routing table: page type and tags.', ''];
+    const mapLines = ['# MAP', '', 'Routing table: page type and tags.'];
     for (const [type, entries] of groups) {
-        mapLines.push(`## ${type}`, '');
+        mapLines.push('', `## ${type}`, '');
         for (const page of entries) {
             const tags = page.frontmatter.tags.length > 0 ? page.frontmatter.tags.join(', ') : '—';
             mapLines.push(`- ${page.path} → ${page.slug} (tags: ${tags})`);
