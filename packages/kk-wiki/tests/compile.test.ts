@@ -38,6 +38,10 @@ describe('compileIndex', () => {
         expect(compiled.index).toContain('## entity');
         expect(compiled.map).toContain('concepts/a.md → alpha (tags: —)');
         expect(compiled.map).toContain('entities/b.md → beta (tags: tooling)');
+        // One blank line before each section heading: the compiled file is published as-is, and a
+        // bullet running straight into `## type` is not valid Markdown hygiene (and trips
+        // formatters such as Prettier in a vault that gates on them).
+        expect(compiled.map).toContain('- concepts/a.md → alpha (tags: —)\n\n## entity');
     });
 
     it('flattens page links inside the summary text', async () => {
