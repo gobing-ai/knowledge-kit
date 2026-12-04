@@ -212,6 +212,21 @@ function errorText(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * The agent's own streams when `spur agent run --json` answered its envelope (`{exitCode, stdout,
+ * stderr, …}`), else `null`. A failed probe's text tail is then only the envelope's closing braces —
+ * the 2026-12-04 04:30 receipt read `  } | }` and hid "insufficient credits" behind it.
+ */
+function agentEnvelopeText(stdout: string): { stdout: string; stderr: string } | null {
+    try {
+        const envelope = JSON.parse(stdout) as Partial<Record<'stdout' | 'stderr', unknown>>;
+        if (typeof envelope.stderr !== 'string' || typeof envelope.stdout !== 'string') return null;
+        return { stdout: envelope.stdout, stderr: envelope.stderr };
+    } catch {
+        return null;
+    }
+}
+
 async function readOptional(fs: FileSystem, path: string): Promise<string | null> {
     try {
         if (!(await fs.exists(path))) return null;
@@ -298,7 +313,14 @@ async function executorProbe(
             timeout: 120_000,
         });
         if (probe.exitCode === 0) return { ok: true, detail: 'ok' };
-        return { ok: false, detail: refusalDetail(probe.stdout, probe.stderr, probe.exitCode) };
+        const agent = agentEnvelopeText(probe.stdout);
+        return {
+            ok: false,
+            detail:
+                agent === null
+                    ? refusalDetail(probe.stdout, probe.stderr, probe.exitCode)
+                    : refusalDetail(agent.stdout, agent.stderr, probe.exitCode),
+        };
     } finally {
         try {
             await deps.fs.deleteFile(probeCwd);

@@ -375,6 +375,62 @@ describe('launchWorkflow — preflight refusals (0365 R3, AC2)', () => {
         }
     });
 
+    // The real 2026-12-04 04:30 answer: `spur agent run --json` exits 3 and puts the cause inside
+    // the envelope's `stderr` field; the text tail is only the envelope's closing braces, and the
+    // receipt read `executor probe failed for 'pi-dsv4.1-flash-cc':   } | }` — hiding "insufficient
+    // credits" behind it for a whole morning.
+    it("names the cause inside the probe's `--json` envelope instead of its closing braces", async () => {
+        const space = scratch();
+        const stub = harness({
+            reply: (call) => {
+                if (!call.args.join(' ').includes('agent run')) return defaultReply(call);
+                return {
+                    exitCode: 3,
+                    stderr: 'Agent exited with code 1\n',
+                    stdout: JSON.stringify({
+                        exitCode: 1,
+                        stdout: '',
+                        stderr: 'commandcode API error (400): {"message":"You have insufficient credits to make this request. Please purchase more credits to continue using the service.","type":"invalid_request_error","code":"BAD_REQUEST"}',
+                        durationMs: 4883.763667,
+                        resolved: { tier: 'standard', executor: 'pi-dsv4.1-flash-cc', agent: 'pi', source: 'explicit' },
+                    }),
+                };
+            },
+        });
+        try {
+            const receipt = await launchWorkflow({ ...baseOptions(space), deps: stub.deps });
+
+            expect(receipt.status).toBe('refused');
+            expect(receipt.reason).toBe(
+                `executor probe failed for 'scribe': commandcode API error (400): {"message":"You have insufficient credits to make this request. Please purchase more credits to continue using the service.","type":"invalid_request_error","code":"BAD_REQUEST"}`,
+            );
+            expect(readReceipt(space.receiptPath).reason).toBe(receipt.reason);
+        } finally {
+            stub.restore();
+        }
+    });
+
+    it("falls back to the envelope's stdout when the failed agent wrote no stderr", async () => {
+        const space = scratch();
+        const stub = harness({
+            reply: (call) =>
+                call.args.join(' ').includes('agent run')
+                    ? {
+                          exitCode: 3,
+                          stdout: JSON.stringify({ exitCode: 1, stdout: 'Invalid credential\n', stderr: '' }),
+                      }
+                    : defaultReply(call),
+        });
+        try {
+            const receipt = await launchWorkflow({ ...baseOptions(space), deps: stub.deps });
+
+            expect(receipt.status).toBe('refused');
+            expect(receipt.reason).toBe("executor probe failed for 'scribe': Invalid credential");
+        } finally {
+            stub.restore();
+        }
+    });
+
     it('refuses a dirty harness path unless allowDirty is set, then launches', async () => {
         const space = scratch();
         const dirty = harness({
