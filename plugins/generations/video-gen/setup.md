@@ -83,11 +83,34 @@ KK_H3_MODELS_DIR="$MODELS_DIR" KK_DRIVE_CACHE_FOLDER_ID="<your-drive-folder-id>"
   bun run h3:cache:populate --receipt populate.json
 ```
 
+### 5a. Wan2.1 snapshot (0453 R2)
+
+`python/wan21-i2v-models.json` pins the whole `Wan-AI/Wan2.1-I2V-14B-480P-Diffusers` snapshot that
+`WanImageToVideoPipeline.from_pretrained` reads — **34 files, 90.1 GB** (transformer 14 shards,
+UMT5-XXL text encoder 5 shards, CLIP image encoder, VAE and the configs). It shares the H3 Drive
+folder: object names never collide.
+
+```bash
+MODELS_DIR=/Volumes/RTK9210-FLASH/kk-wan21-models
+HF_HOME=/Volumes/RTK9210-FLASH/hf-cache hf download Wan-AI/Wan2.1-I2V-14B-480P-Diffusers \
+  --revision b184e23a8a16b20f108f727c902e769e873ffc73 --exclude "assets/*" "examples/*" "README.md" \
+  --local-dir "$MODELS_DIR"
+
+# From the repo root.
+KK_WAN21_MODELS_DIR="$MODELS_DIR" KK_DRIVE_CACHE_FOLDER_ID="<your-drive-folder-id>" \
+  bun run wan21:cache:populate --receipt populate-wan21.json
+```
+
+A Colab VM needs ~90 GB free on `/content` for the restore; the worker falls back to the hub download
+(cache `"local"`) when the restore fails for any reason, so a small disk shows up as a cold download,
+never as a refused run.
+
 ---
 
 ## 6. How `video-gen` Delivers Credentials to Colab (0463)
 
 - `createComfyuiH3Provider` (`src/visual-provider.ts`) checks `KK_DRIVE_TOKEN_FILE` (default `~/.config/kk/drive-token.json`) and `KK_DRIVE_CACHE_FOLDER_ID` before allocating a Colab VM.
-- `runColabJob` (`src/colab-runner.ts`) skips `colab drivemount` for `comfyui-minimax-h3`, uploads the token file to `/content/kk-drive-token.json`, and passes `KK_DRIVE_TOKEN_FILE=/content/kk-drive-token.json` + `KK_DRIVE_CACHE_FOLDER_ID` via `--env` (the token secret itself never appears in argv, logs, or receipts).
+- `runColabJob` (`src/colab-runner.ts`) runs no `colab drivemount` for any job type (0453 R2), uploads the token file to `/content/kk-drive-token.json`, and passes `KK_DRIVE_TOKEN_FILE=/content/kk-drive-token.json` + `KK_DRIVE_CACHE_FOLDER_ID` via `--env` (the token secret itself never appears in argv, logs, or receipts).
 - The uploaded file is the full refreshable credential, so a long cold restore on the VM refreshes on its own; its exposure is bounded by the `drive.file` scope and the unlink below. Revoke at <https://myaccount.google.com/permissions> if a VM is ever suspect.
+- `colab_wan21_i2v.py` does the same: with a staged token it restores `wan21-i2v-models.json` through `comfyui_model_cache.restore` into `/content/kk-wan21`; without one (or on any cache failure) it downloads from the hub and reports `cache: "local"`, so Wan needs no credential to run.
 - `colab_comfyui_h3.py` sets `chmod 600` on `/content/kk-drive-token.json`, unlinks it in `finally`, and bootstraps `Comfy-Org/ComfyUI` at the pinned commit (`ensure_comfyui`) when `$KK_COMFYUI_ROOT/main.py` is absent.
