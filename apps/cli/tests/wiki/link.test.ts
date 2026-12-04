@@ -2,6 +2,7 @@ import { afterAll, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import { main } from '../../src/main';
 import { printLinkOutcome, runLink, type WikiLinkOutcome } from '../../src/wiki/link';
 import { captureOutput } from '../capture';
@@ -108,6 +109,30 @@ describe('kk wiki link (CLI)', () => {
         const result = await run(['wiki', 'link', '--fix'], dir);
         expect(result.code).toBe(0);
         expect(result.out).toContain('no unlinked mentions');
+    });
+
+    it('reports a concurrent edit as exit 1 with the recoverable operation id', async () => {
+        const dir = vault(fixture);
+        const fs = createNodeFileSystem();
+        let reads = 0;
+        const racing: FileSystem = {
+            ...fs,
+            readFile: async (path: string) => {
+                if (path.endsWith('/content/b.md')) reads += 1;
+                // Reads: index build → plan preimage → guarded preimage check. The third sees a
+                // hand edit that landed between planning and apply.
+                if (path.endsWith('/content/b.md') && reads === 3) {
+                    return page('Beta', 'Karakeep stores captures, edited by hand.');
+                }
+                return fs.readFile(path);
+            },
+        };
+        const outcome = await runLink({ cwd: dir, env: {}, fix: true, fileSystem: racing });
+        expect(outcome.code).toBe(1);
+        const payload = outcome.payload as { error: string; operationId: string; conflicts: string[] };
+        expect(payload.conflicts).toEqual(['b.md']);
+        expect(payload.error).toContain(`kk wiki recover ${payload.operationId}`);
+        expect(readFileSync(join(dir, 'content', 'b.md'), 'utf8')).toContain('Karakeep stores captures.');
     });
 
     it('prints a payload error to stderr in text mode', () => {
