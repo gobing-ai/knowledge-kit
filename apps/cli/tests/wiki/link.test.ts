@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { main } from '../../src/main';
@@ -60,6 +60,16 @@ describe('kk wiki link (CLI)', () => {
         expect(result.code).toBe(0);
         expect(result.out).toContain('linked: b.md');
         expect(readFileSync(join(dir, 'content', 'b.md'), 'utf8')).toContain('[Karakeep](./k.md)');
+    });
+
+    it('records the fix as one recoverable operation under the vault lock', async () => {
+        const dir = vault(fixture);
+        const result = await run(['wiki', 'link', '--fix', '--json'], dir);
+        const payload = JSON.parse(result.out) as { operationId?: string };
+        expect(payload.operationId).toBeDefined();
+        const opsDir = join(dir, '.kk', 'wiki', 'operations');
+        expect(readdirSync(opsDir)).toEqual([payload.operationId as string]);
+        expect(readdirSync(join(opsDir, payload.operationId as string))).toEqual(['manifest.json']);
     });
 
     it('refuses a guarded page without writing it', async () => {

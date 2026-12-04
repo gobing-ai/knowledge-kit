@@ -2,6 +2,7 @@ import { join, posix } from 'node:path';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import { scanLines, type VaultIndex } from './graph';
 import { parseFrontmatter, parsePage, type VaultPage } from './page';
+import { applyManagedWrites, type PlannedFileWrite, sha256Hex } from './recovery';
 import { applyWriteToPage } from './write';
 
 /**
@@ -29,6 +30,20 @@ export interface LinkFixResult {
     changed: string[];
     refused: string[];
     mentions: Mention[];
+    operationId?: string;
+}
+
+/** Thrown when a page changed between planning and the guarded write; carries the recoverable operation id. */
+export class LinkFixConflictError extends Error {
+    constructor(
+        readonly operationId: string,
+        readonly conflicts: string[],
+    ) {
+        super(
+            `link --fix conflicted on ${conflicts.join(', ')} (operation ${operationId}); run \`kk wiki recover ${operationId}\``,
+        );
+        this.name = 'LinkFixConflictError';
+    }
 }
 
 /**
@@ -140,15 +155,18 @@ function rewriteBody(body: string, pageMentions: Mention[], lineOffset: number):
 }
 
 /**
- * Apply the reported mentions to their pages through the guard.
+ * Plan (or apply) the reported mentions on their pages.
  *
  * A `user_edited` page is never written here: `link --fix` rewrites the whole body, and routing
  * that through the guard's append would duplicate the entire page under `## AI Updates`. Guarded
  * pages are reported in `refused` (also in dry-run) and keep their original bytes.
+ *
+ * Writes go through `applyManagedWrites` under the vault lock, like every other mutating verb
+ * (docs/design/kk-wiki-workspace.md §5); `dryRun` plans without locking or writing.
  */
 export async function fixLinks(
     index: VaultIndex,
-    options: { date: string; dryRun?: boolean; contentDir?: string; fileSystem?: FileSystem } = { date: '' },
+    options: { date: string; vaultRoot: string; dryRun?: boolean; contentDir?: string; fileSystem?: FileSystem },
 ): Promise<LinkFixResult> {
     const fs = options.fileSystem ?? createNodeFileSystem();
     const contentDir = options.contentDir ?? index.contentDir;
@@ -159,8 +177,8 @@ export async function fixLinks(
         list.push(mention);
         grouped.set(mention.path, list);
     }
-    const changed: string[] = [];
     const refused: string[] = [];
+    const writes: PlannedFileWrite[] = [];
     for (const [path, pageMentions] of grouped) {
         const raw = await fs.readFile(join(contentDir, path));
         const page: VaultPage = parsePage(raw, path);
@@ -170,14 +188,24 @@ export async function fixLinks(
         }
         const rewritten = rewriteBody(page.body, pageMentions, parseFrontmatter(raw).bodyStartLine);
         const { text } = applyWriteToPage(page, rewritten, { mode: 'full', date: options.date });
-        if (options.dryRun === true) {
-            changed.push(path);
-            continue;
-        }
-        await fs.writeFile(join(contentDir, path), text);
-        changed.push(path);
+        writes.push({ path, content: text, preimageSha256: sha256Hex(raw) });
     }
-    return { changed, refused, mentions };
+    const planned = writes.map((write) => write.path);
+    if (options.dryRun === true || writes.length === 0) return { changed: planned, refused, mentions };
+    const result = await applyManagedWrites({
+        vaultRoot: options.vaultRoot,
+        contentDir,
+        kind: 'link-fix',
+        writes,
+        fileSystem: fs,
+    });
+    if (result.status === 'conflicted') {
+        throw new LinkFixConflictError(
+            result.operationId,
+            result.conflicts.map((conflict) => conflict.path),
+        );
+    }
+    return { changed: result.applied, refused, mentions, operationId: result.operationId };
 }
 
 /**

@@ -243,6 +243,18 @@ async function writeManifest(fs: FileSystem, opDir: string, manifest: OperationM
     await atomicWriteFile(fs, join(opDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'manifest');
 }
 
+/**
+ * Drop the preimage payloads once every target is applied. They exist so `recover` can replay an
+ * unfinished write; a completed operation keeps only its manifest, or every nightly run would leave
+ * a copy of every page it touched in the vault forever.
+ */
+async function pruneOperationPayloads(fs: FileSystem, opDir: string, targets: OperationTarget[]): Promise<void> {
+    for (const target of targets) {
+        const payloadPath = join(opDir, target.payloadFile);
+        if (await fs.exists(payloadPath)) await fs.deleteFile(payloadPath);
+    }
+}
+
 /** Apply a planned set of canonical writes under the vault lock with durable recovery manifests. */
 export async function applyManagedWrites(options: {
     vaultRoot: string;
@@ -326,6 +338,7 @@ export async function applyManagedWrites(options: {
 
         manifest.status = 'completed';
         await writeManifest(fs, opDir, manifest);
+        await pruneOperationPayloads(fs, opDir, targets);
         return { status: 'completed', operationId, applied, skippedAlreadyApplied: [], conflicts: [] };
     } finally {
         await lock.release();
@@ -395,6 +408,7 @@ export async function recoverOperation(options: {
 
         manifest.status = 'completed';
         await writeManifest(fs, opDir, manifest);
+        await pruneOperationPayloads(fs, opDir, manifest.targets);
         return {
             status: 'completed',
             operationId: options.operationId,

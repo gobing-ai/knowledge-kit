@@ -129,6 +129,7 @@ export {
     findMentions,
     fixLinks,
     formatRelativeMdLink,
+    LinkFixConflictError,
     type LinkFixResult,
     linkTitlesInText,
     type Mention,

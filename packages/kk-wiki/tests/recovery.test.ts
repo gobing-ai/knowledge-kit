@@ -1,5 +1,14 @@
 import { afterAll, describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    realpathSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -113,6 +122,47 @@ describe('applyManagedWrites and recoverOperation', () => {
         expect(readFileSync(join(contentDir, 'b.md'), 'utf8')).toBe('b1\n');
         expect(readFileSync(join(contentDir, 'c.md'), 'utf8')).toBe('c1\n');
         expect(await listIncompleteOperations(vaultRoot)).toEqual([]);
+    });
+
+    it('prunes preimage payloads once an operation completes and keeps them while recovery is possible', async () => {
+        const { vaultRoot, contentDir } = makeVault({ 'a.md': 'a0\n', 'b.md': 'b0\n' });
+        const opDir = join(vaultRoot, '.kk', 'wiki', 'operations', 'op-complete');
+
+        await applyManagedWrites({
+            vaultRoot,
+            contentDir,
+            kind: 'merge',
+            operationId: 'op-complete',
+            writes: [
+                { path: 'a.md', content: 'a1\n', preimageSha256: sha256Hex('a0\n') },
+                { path: 'b.md', content: 'b1\n', preimageSha256: sha256Hex('b0\n') },
+            ],
+        });
+
+        // Completed: the manifest stays as audit evidence, the preimages are dead weight.
+        expect(readdirSync(opDir).sort()).toEqual(['manifest.json']);
+        const manifest = JSON.parse(readFileSync(join(opDir, 'manifest.json'), 'utf8'));
+        expect(manifest.status).toBe('completed');
+        expect(manifest.targets.map((t: { path: string }) => t.path)).toEqual(['a.md', 'b.md']);
+
+        // Interrupted: the payloads are what recovery replays from, so they must survive.
+        await expect(
+            applyManagedWrites({
+                vaultRoot,
+                contentDir,
+                kind: 'merge',
+                operationId: 'op-unfinished',
+                writes: [
+                    { path: 'a.md', content: 'a2\n', preimageSha256: sha256Hex('a1\n') },
+                    { path: 'b.md', content: 'b2\n', preimageSha256: sha256Hex('b1\n') },
+                ],
+                onAfterFileWrite: (index) => {
+                    if (index === 0) throw new Error('simulated crash after file 1');
+                },
+            }),
+        ).rejects.toThrow('simulated crash after file 1');
+        const unfinishedDir = join(vaultRoot, '.kk', 'wiki', 'operations', 'op-unfinished');
+        expect(readdirSync(unfinishedDir).sort()).toEqual(['manifest.json', 'payload-0.md', 'payload-1.md']);
     });
 
     it('refuses recovery when a human edited a target after interruption and retains manifest', async () => {
