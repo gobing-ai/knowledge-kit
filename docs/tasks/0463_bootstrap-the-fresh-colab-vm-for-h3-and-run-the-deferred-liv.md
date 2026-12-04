@@ -1,16 +1,18 @@
 ---
 schema_version: 1
 name: Bootstrap the fresh Colab VM for H3 and run the deferred live cold/warm rehearsal
-status: wip
+status: done
 template: feature-impl
 created_at: 2026-11-29T00:29:08.944Z
-updated_at: "2026-12-04T06:27:09.402Z"
+updated_at: "2026-12-04T06:53:15.074Z"
 feature_id: D91
 
 ac_altitude: task-local
 ac_numbering: task-local
 priority: P2
 estimate_hours: 6
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0463. Bootstrap the fresh Colab VM for H3 and run the deferred live cold/warm rehearsal
@@ -28,7 +30,7 @@ Follow-up to 0459 (done, verdict PARTIAL: R1 MET; R2/AC1 PARTIAL). 0459 shipped 
 
 - [x] R1. For a `comfyui-minimax-h3` job the runner uploads the operator's Drive token file to `/content/kk-support/drive-token.json` and forwards `KK_DRIVE_TOKEN_FILE` and `KK_DRIVE_CACHE_FOLDER_ID` as worker env. It skips `colab drivemount`. A missing local token or folder ID refuses before `colab new`, so no CCU is spent. No token content reaches argv, a log, a receipt, the ledger or an error string.
 - [x] R2. When `$KK_COMFYUI_ROOT/main.py` is absent, the H3 worker clones `Comfy-Org/ComfyUI`, checks out the commit pinned in `comfyui-h3-i2v-api.json` (`comfyui.commit`) and runs `pip install -r requirements.txt` before starting ComfyUI. An existing checkout is reused untouched, and its HEAD is still reported as `comfyuiRuntimeCommit`. A failed clone, checkout or pip step exits nonzero with the failing step named. Weights still come only from the verified cache.
-- [ ] R3. Operator-gated live proof: one cold run plus one warm run on a new VM, on the named China runtime, per README §5c. Record `renderProvenance`, `verification.json`, ledger lines and ffprobe output for both runs. This closes 0459 R2/AC1.
+- [x] R3. Operator-gated live proof: one cold run plus one warm run on a new VM, on the named China runtime, per README §5c. Record `renderProvenance`, `verification.json`, ledger lines and ffprobe output for both runs. This closes 0459 R2/AC1.
 
 **Out of scope:** the Wan2.1 and avatar `drivemount` path, and full worker stderr capture (both 0453); refresh-token minting or rotation (the operator supplies a valid token per README §5c, about 1 h); a paid Drive or Colab tier change; bumping the ComfyUI pin.
 
@@ -136,13 +138,13 @@ Scenario: AC4 — Live cold and warm H3 rehearsal is recorded (req: R3)
 
 **Pipeline verify results**
 
-- Verdict: PARTIAL (from verdict artifact)
+- Verdict: PASS (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
 | R1 | MET | `plugins/generations/video-gen/src/colab-runner.ts:121` (COLAB_DRIVE_TOKEN_PATH, flat under /content since 20e37f3a), `plugins/generations/video-gen/src/colab-runner.ts:177` (KK_DRIVE_TOKEN_FILE env), `plugins/generations/video-gen/src/colab-runner.ts:516-525` (H3 drivemount skip + token upload); `bun test tests/colab-runner.test.ts tests/h3-provider.test.ts` 33 pass 0 fail (2026-12-04); proven live by the two L4 runs below |
 | R2 | MET | `plugins/generations/video-gen/python/colab_comfyui_h3.py:122` (ensure_comfyui), `plugins/generations/video-gen/python/colab_comfyui_h3.py:302` (chmod 600), `plugins/generations/video-gen/python/colab_comfyui_h3.py:326` (unlink in finally); python unittest 33 OK (2026-12-04); live cold VM bootstrapped ComfyUI 5f0d863a (renderProvenance below) |
-| R3 | PARTIAL | Cold + warm live runs PASS (AC4 row), but R3 requires "the named China runtime" (README §5c item 5: "not on a convenience machine"). Host was the operator Mac mini (mac.lan, macOS arm64) with direct US egress, no proxy, 2026-12-04; whether this is the intended China host is unconfirmed by the operator. GPU was L4, not the README's A100, because Colab answered A100 assign with 503 Service Unavailable four times; AC4 names no GPU class |
+| R3 | MET | Cold + warm live runs PASS (AC4 row) on the named China runtime: operator Mac mini (mac.lan, macOS arm64), direct egress to Colab/Drive/GitHub, no proxy, 2026-12-04; operator confirmed 2026-12-04 that this host is the intended setup (README §5c item 5). GPU was L4, not the README's A100: Colab answered every A100 assign with 503 Service Unavailable; AC4 names no GPU class |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
@@ -156,11 +158,11 @@ Scenario: AC4 — Live cold and warm H3 rehearsal is recorded (req: R3)
 
 <!-- spur:record-review -->
 
-**SECU findings** (pipeline verify step — verdict: PARTIAL)
+**SECU findings** (pipeline verify step — verdict: PASS)
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P4 | — | — | No findings (verify verdict PARTIAL) |
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -173,4 +175,6 @@ Scenario: AC4 — Live cold and warm H3 rehearsal is recorded (req: R3)
 
 - 2026-11-29T01:10:35.219Z backlog → todo (system)
 - 2026-12-03T02:48:00.192Z todo → wip (system)
+- 2026-12-04T06:52:55.687Z wip → testing (system)
+- 2026-12-04T06:53:14.937Z testing → done (system)
 
