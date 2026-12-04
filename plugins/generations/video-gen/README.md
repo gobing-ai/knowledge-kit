@@ -320,8 +320,11 @@ Once those land, the operator supplies five things:
 
 1. **Colab CLI login.** Run `colab usage`. The first run goes through the CLI's OAuth browser flow,
    and the output shows the compute-unit balance. Use `colab pay` to top it up.
-2. **CCU authorization.** The H3 job runs on an A100 (≈ 7 CCU/h, §5) under a 1800 s deadline, so each
-   run costs at most ≈ 3.5 CCU and the cold + warm pair ≈ 7 CCU. The pair stays well inside the
+2. **CCU authorization.** The H3 job runs on an A100 (≈ 7 CCU/h, §5) or an L4 (≈ 3 CCU/h) under a
+   1800 s deadline, so each run costs at most ≈ 3.5 CCU on A100 or ≈ 1.5 CCU on L4, and the cold +
+   warm pair at most ≈ 7 CCU. L4 is proven: the 2026-12-04 rehearsal ran on L4 (cold 809 s, warm
+   689 s) because Colab answered every A100 assign with `503 Service Unavailable`. When A100 is
+   refused, set `gpu: L4` instead of waiting. The pair stays well inside the
    default `maxMonthlyCcu: 180`, and the runner refuses before allocating if the 30-day total would
    pass the cap.
 3. **Drive credential (`drive.file`).**
@@ -352,7 +355,7 @@ Once those land, the operator supplies five things:
    date. Rehearse on that host, not on a convenience machine.
 
 **Procedure.** Write a brief whose runtime file sets
-`provider: comfyui-minimax-h3, colab: { gpu: A100 }`, then run the standalone workflow (§1a) twice:
+`provider: comfyui-minimax-h3, colab: { gpu: A100 }` (or `gpu: L4`), then run the standalone workflow (§1a) twice:
 
 - **Cold** — the first run right after `populate`.
 - **Warm** — a second run on a new VM. No populate; the cache is already verified.
