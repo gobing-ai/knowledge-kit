@@ -233,15 +233,20 @@ and reports `cache: "drive"`; without a token, or on **any** cache/transport fai
 from the hub and reports `cache: "local"` — a run never depends on the Drive cache, and the cold
 download stays visible in the Content. Populate the cache with `bun run wan21:cache:populate` (§5a).
 
-**Wan2.1 perf knobs (0453 R1).** `KK_WAN21_STEPS` (default 40) and `KK_WAN21_OFFLOAD`: `model`
+**Wan2.1 perf knobs (0453 R1).** `KK_WAN21_STEPS` (default 25, chosen by the 0453 spike) and `KK_WAN21_OFFLOAD`: `model`
 (default) calls `enable_model_cpu_offload()`, `none` moves the whole pipeline to `cuda` and is faster
-when it fits (an invalid value exits nonzero instead of silently offloading). `KK_WAN21_MODEL` still
-overrides the hub id.
+when it fits — on a 40 GB A100 it does not (OOM at load, 0453 spike). An invalid value exits nonzero instead of
+silently offloading. `KK_WAN21_MODEL` still
+overrides the hub id. The worker pip-installs `ftfy` before loading weights: stock Colab lacks it and Wan's prompt
+cleaner calls it unconditionally. **Budget status (0453 spike, A100-40GB):** a 3-still job does not fit
+600 s yet — load 304 s plus ~166 s per 25-step clip, so `editorial-wan` times out and falls back to Ken Burns after
+spending ~1.6 CU. Keep `video: editorial` for the daily run until task 0492 lands a faster checkpoint.
 
 **Failed-run worker log (0453 R3).** When `exec` exits nonzero or prints no `KK_COLAB_RESULT` line,
 the runner writes the worker's complete stdout and stderr — each stream tail-capped at 1 MiB — to
 `<outputDir>/colab-<jobType>-worker.log` and names that path in the returned error, whose inline
-excerpt stays bounded at 300 characters. A successful run writes no log.
+excerpt stays bounded at 300 characters. Both strip URL query strings, which carry the Colab session's proxy
+token. A successful run writes no log.
 
 Every job appends `{timestamp, gpu, durationSec, estimatedCcu, jobType, status}` to
 `colab-ccu-ledger.jsonl` **at the works root** — `KK_WORKS_DIR` when set, else `<workDir>/..` for a

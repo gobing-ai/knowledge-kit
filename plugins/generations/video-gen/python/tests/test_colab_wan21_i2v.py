@@ -133,7 +133,7 @@ class Wan21WorkerTest(unittest.TestCase):
 
     def test_steps_and_offload_default_and_follow_the_environment(self) -> None:
         defaults = worker.parse_args(["--images", "a.png"])
-        self.assertEqual((defaults.steps, defaults.offload), (40, "model"))
+        self.assertEqual((defaults.steps, defaults.offload), (25, "model"))  # spike-chosen (0453 R1)
         with mock.patch.dict(os.environ, {"KK_WAN21_STEPS": "20", "KK_WAN21_OFFLOAD": "none"}):
             tuned = worker.parse_args(["--images", "a.png", "--steps", "30"])
         self.assertEqual((tuned.steps, tuned.offload), (30, "none"))
@@ -144,14 +144,50 @@ class Wan21WorkerTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 worker.parse_args(["--images", "a.png"])
 
+    # --- ftfy (stock Colab ships diffusers without it; Wan's prompt_clean then raises NameError) ---
+
+    def test_ensure_ftfy_installs_it_only_when_missing(self) -> None:
+        with (
+            mock.patch("importlib.util.find_spec", return_value=None),
+            mock.patch("subprocess.run", return_value=types.SimpleNamespace(returncode=0, stderr="")) as run,
+        ):
+            self.assertTrue(worker.ensure_ftfy())
+        self.assertIn("ftfy", run.call_args.args[0])
+        with mock.patch("importlib.util.find_spec", return_value=object()), mock.patch("subprocess.run") as run:
+            self.assertTrue(worker.ensure_ftfy())
+        run.assert_not_called()
+
+    def test_ensure_ftfy_reports_a_failed_install(self) -> None:
+        with (
+            mock.patch("importlib.util.find_spec", return_value=None),
+            mock.patch("subprocess.run", return_value=types.SimpleNamespace(returncode=1, stderr="no network")),
+            contextlib.redirect_stderr(self.stderr),
+        ):
+            self.assertFalse(worker.ensure_ftfy())
+        self.assertIn("no network", self.stderr.getvalue())
+
+    def test_main_stops_before_loading_weights_when_ftfy_cannot_be_installed(self) -> None:
+        still = self.root / "still.png"
+        still.write_bytes(b"png")
+        with mock.patch.object(worker, "load_pipeline") as load:
+            code, stdout = self.run_main("NVIDIA A100-SXM4-40GB", ["--images", str(still)], ftfy_ok=False)
+        self.assertEqual(code, 1)
+        load.assert_not_called()
+        self.assertNotIn(worker.RESULT_MARKER, stdout)
+
     # --- main ---
 
-    def run_main(self, device: str, argv: list[str]) -> tuple[int, str]:
+    def run_main(self, device: str, argv: list[str], ftfy_ok: bool = True) -> tuple[int, str]:
         stdout, stderr = io.StringIO(), io.StringIO()
         torch = types.SimpleNamespace(
             cuda=types.SimpleNamespace(is_available=lambda: True, get_device_name=lambda _index: device)
         )
-        with mock.patch.dict(sys.modules, {"torch": torch}), contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+        with (
+            mock.patch.dict(sys.modules, {"torch": torch}),
+            mock.patch.object(worker, "ensure_ftfy", return_value=ftfy_ok),
+            contextlib.redirect_stdout(stdout),
+            contextlib.redirect_stderr(stderr),
+        ):
             code = worker.main(argv)
         self.stderr.write(stderr.getvalue())
         return code, stdout.getvalue()

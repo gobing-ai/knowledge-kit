@@ -32,7 +32,7 @@ RESULT_MARKER = "KK_COLAB_RESULT "
 DEFAULT_MODEL = "Wan-AI/Wan2.1-I2V-14B-480P-Diffusers"
 CLIP_SECONDS = 4
 MODEL_WIDTH = 432
-DEFAULT_STEPS = 40
+DEFAULT_STEPS = 25  # 0453 spike: 166 s/clip on an A100 vs 234 s at 40, and 40 drifted into a hallucinated cut
 DEFAULT_OFFLOAD = "model"
 OFFLOAD_MODES = ("model", "none")
 """The pinned snapshot beside this worker; the runner stages it through `supportPaths`."""
@@ -112,6 +112,22 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     return args
 
 
+def ensure_ftfy() -> bool:
+    """Install `ftfy` when missing: stock Colab ships diffusers without it, and Wan's `prompt_clean`
+    calls `ftfy.fix_text` unconditionally, so every render would raise NameError (found live, 0453)."""
+    import importlib.util
+    import subprocess
+
+    if importlib.util.find_spec("ftfy") is not None:
+        return True
+    result = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "ftfy"], capture_output=True, text=True)
+    if result.returncode != 0:
+        print(f"wan21: installing ftfy failed (exit {result.returncode}): {result.stderr[-300:]}", file=sys.stderr)
+        return False
+    importlib.invalidate_caches()  # diffusers probes ftfy once at import; the path cache must see the new package
+    return True
+
+
 def load_pipeline(model_id: str, offload: str = DEFAULT_OFFLOAD):
     import torch
     from diffusers import AutoencoderKLWan, WanImageToVideoPipeline
@@ -171,6 +187,8 @@ def main(argv: list[str]) -> int:
     token_env = os.environ.get(TOKEN_ENV)
     token_file = Path(token_env) if token_env else None
     try:
+        if not ensure_ftfy():  # before the weights: without it no clip can render
+            return 1
         model_id, cache = choose_weights(args.model, support_dir() / MANIFEST, token_file)
         pipe = load_pipeline(model_id, args.offload)
         out_dir = Path(args.out_dir)
