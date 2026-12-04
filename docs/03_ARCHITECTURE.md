@@ -82,6 +82,10 @@ outside the validated page index. I2 remains upstream.
 
 I6 unifies `kk wiki` around one canonical OKF-compatible native representation (open `type`, structured `sources`, optional `updated_at`, relative Markdown links, plus KK operational fields `user_edited`/`merged_from`/`redirect_to` and arbitrary YAML extensions). Runtime hot paths (`buildVaultIndex`, `lint`, `gc`, `query`, `context`, `merge`, and the native Board reader) operate on this single canonical model without dual-format branching, bringing I5 `Attested Computation` pages into the validated vault index and retiring the Board's `scanComputationPages()` side-car. Existing legacy vaults migrate explicitly via dry-run-first `kk wiki migrate-okf` through the I2 lock and recovery seam (0489–0491 shipped: canonical schema, Markdown-link-only writers, the migration verb and its 200-page hot-path benchmark artifact); unmigrated legacy pages surface an actionable diagnostic naming `kk wiki migrate-okf`. The [design](design/kk-wiki-okf-default.md) owns the canonical frontmatter contract, migration rules, hot-path invariants, and benchmark criteria. I2 and I5 remain upstream.
 
+## Wiki page tags (I7 — ADR-068)
+
+I7 gives the vault's `tags` field its first writer. The authoring agent states tags; `kk wiki synthesize --tag <t>…` normalises them with the page-slug rule, dedupes and unions them into frontmatter, `--skip-tags` suppresses tags for a call, and dry-run-by-default `kk wiki tag` (`--pending`, `<page> --tag … --apply` through `applyManagedWrites`) backfills existing pages without touching body bytes. kk derives no tags from content and `lint` gains no missing-tag finding, so tagging stays a chosen operation while `compile`'s MAP grouping and `query`'s tag scoring start reading real values. The [design](design/kk-wiki-tags.md) owns the normalisation rule, the flag matrix, the verb contract and the non-goals.
+
 ## System shape
 
 **VoxCPM adapter (G14, ADR-036 — shipped).** `voxcpm-tts` supplies a `VoiceboxClient` to the
