@@ -4,7 +4,7 @@ name: Make Colab Wan2.1 I2V and avatar runs viable live (perf, Drive cache, live
 status: todo
 template: feature-impl
 created_at: 2026-11-28T02:45:19.738Z
-updated_at: "2026-11-29T01:10:35.973Z"
+updated_at: "2026-12-04T08:13:51.308Z"
 feature_id: D9
 
 dependencies: ["0463"]
@@ -131,17 +131,59 @@ Scenario: AC6 — Live MuseTalk presenter run is recorded (req: R4)
 
 ### Plan
 
-0. Precondition: 0463 is merged. Run `bun scripts/bundle-plugins.ts` after the edits.
-1. (R3) Write failing runner tests first (5 000-char stderr on exit 1 and on exit 0 with no marker → full log file, bounded error naming it). Implement the worker-log capture.
-2. (R2) Write failing tests: no `drivemount` for any jobType; Wan uploads the manifest, support files and token. Pytest: restore success gives a local dir and `drive`; a transport error gives the hub id and `local`. Implement, then generate `wan21-i2v-models.json` from the pinned revision (`hf` CLI file list with sha256).
-3. (R1) Write failing pytest for `KK_WAN21_OFFLOAD` and steps. Implement the knob.
-4. (R1, operator CCU) Single-clip A100 timing spike over steps {40, 25, 20} × offload {model, none}. Record wall time, CU and a quality note in Solution. Set the defaults. Run the live 3-still job with no override and cite the ledger line. On a miss, write `.spur/run/0453-question.md` and stop.
-5. (R4, operator-gated) Live MuseTalk run with the consented portrait. Record the MP4, ffprobe output and the ledger line.
-6. Update the README (Wan cache, worker log path, no drivemount). Run `bun run gate`.
+- [x] **0.** Precondition: 0463 is merged (closed by `851d8a55`, before base `0d5932dd`). `bun scripts/bundle-plugins.ts` and the installed-package sync run with the live steps and at landing; this pass edited no `plugins/kk/{workflows,scripts}` file.
+- [x] **1. (R3)** Write failing runner tests first (5 000-char stderr on exit 1 and on exit 0 with no marker → full log file, bounded error naming it). Implement the worker-log capture.
+- [x] **2. (R2)** Write failing tests: no `drivemount` for any jobType; Wan uploads the manifest, support files and token. Pytest: restore success gives a local dir and `drive`; a transport error gives the hub id and `local`. Implement, then generate `wan21-i2v-models.json` from the pinned revision (`hf` CLI file list with sha256).
+- [x] **3. (R1)** Write failing pytest for `KK_WAN21_OFFLOAD` and steps. Implement the knob. The defaults are the quality-first 40 steps and `model` offload until step 4 records the spike.
+- [ ] **4. (R1, operator CCU)** Single-clip A100 timing spike over steps {40, 25, 20} × offload {model, none}. Record wall time, CU and a quality note in Solution. Set the defaults. Run the live 3-still job with no override and cite the ledger line. On a miss, write `.spur/run/0453-question.md` and stop.
+- [ ] **5. (R4, operator-gated)** Live MuseTalk run with the consented portrait. Record the MP4, ffprobe output and the ledger line.
+- [x] **6.** Update the README (Wan cache, worker log path, no drivemount). `bun run gate` is the pipeline's gate step.
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Change map of the implement pass (2026-12-04, worktree `run-0453-8ce8`, base `0d5932dd`). Tests were written first for every file below and were red before the implementation.
+
+**R3 — a failed run keeps the worker's output (AC5)**
+
+- `plugins/generations/video-gen/src/colab-runner.ts:244-282`: `workerLogPath` names `<outputDir>/colab-<jobType>-worker.log`; `tailBytes` keeps a byte-capped tail without splitting a UTF-8 character; `logSuffix` writes the log (header, `--- stdout ---`, `--- stderr ---`, each stream's last 1 MiB, `WORKER_LOG_MAX_BYTES` at `plugins/generations/video-gen/src/colab-runner.ts:125`) and returns the error suffix. The plugin has no logger, so an unwritable log is reported on the returned error (`; worker log could not be written to <path>: <reason>`) instead of a console line — the `no-console-output` rule rejects one, and a diagnostic must never mask the worker failure.
+- `plugins/generations/video-gen/src/colab-runner.ts:571-576`: both failure paths (nonzero `exec` exit; exit 0 without a `KK_COLAB_RESULT` line) append the suffix. Nothing is written on success. The inline error keeps its 300-char excerpt; only the log file holds the frames.
+- Tests: `plugins/generations/video-gen/tests/colab-runner.test.ts:669-756` (complete log, 1 MiB cap per stream, multi-byte cut, unwritable log, nothing on success).
+
+**R2 — Drive cache by manifest, no `drivemount` (AC3)**
+
+- `plugins/generations/video-gen/src/colab-runner.ts:554-557`: the `colab drivemount` stage is removed for every job type. The CLI's mount needs a per-VM browser consent that no cron run can give; `KK_COLAB_CACHE_DIR` is still forwarded so a worker can probe.
+- `plugins/generations/video-gen/src/visual-provider.ts:75-111`: `WAN21_SUPPORT_FILES` (`wan21-i2v-models.json`, `comfyui_model_cache.py`, `drive_client.py`) is staged beside the worker; the Drive token is staged only when `KK_DRIVE_TOKEN_FILE` or `~/.config/kk/drive-token.json` exists; `KK_DRIVE_CACHE_FOLDER_ID` is forwarded when non-blank. Unlike H3, a missing token is not a refusal — the daily run never depends on the Drive cache.
+- `plugins/generations/video-gen/python/wan21-i2v-models.json`: 34 rows, 90.10 GB, one revision `b184e23a8a16b20f108f727c902e769e873ffc73` of `Wan-AI/Wan2.1-I2V-14B-480P-Diffusers`, listed from the HF tree. Paths are disjoint from `comfyui-h3-models.json`, so both snapshots share one Drive folder.
+- `plugins/generations/video-gen/python/colab_wan21_i2v.py:73-92`: `restore_from_drive` runs `comfyui_model_cache.restore(load_manifest(...), /content/kk-wan21, drive_transport())` after `chmod 0o600` on the staged token; `choose_weights` returns `("/content/kk-wan21", "drive")`, or the hub id and `"local"` when no token was staged or any restore, transport or staging failure occurred. `choose_hf_home` (`:57-70`) never puts the hub cache on a Drive path.
+- `plugins/generations/video-gen/python/colab_wan21_i2v.py:170-190`: `main` restores Drive-first and deletes the staged token in `finally`.
+- Tests: `plugins/generations/video-gen/tests/colab-runner.test.ts:621-667`, `plugins/generations/video-gen/tests/colab-fallback.test.ts:243-286`, `plugins/generations/video-gen/python/tests/test_colab_wan21_i2v.py:48-213` (9 tests, faked `torch`/`diffusers`/`transformers`).
+
+**R1 — perf knobs (AC1)**
+
+- `plugins/generations/video-gen/python/colab_wan21_i2v.py:35-42` and `:95-113`: `KK_WAN21_STEPS` (default 40) and `KK_WAN21_OFFLOAD` = `model` | `none` (default `model`). An invalid offload value exits 2 through `parser.error`, because argparse does not validate a default it took from the environment; a blank env value counts as unset everywhere.
+- `plugins/generations/video-gen/python/colab_wan21_i2v.py:115-125`: `offload=none` moves the pipeline to CUDA, otherwise `enable_model_cpu_offload()`.
+- The 600 000 ms budget is unchanged (`plugins/generations/video-gen/src/visual-provider.ts:73`). A miss escalates; it never raises the budget.
+
+**Docs and script**
+
+- `plugins/generations/video-gen/README.md:214-245`: no job type mounts Drive, Wan2.1 weight source, perf knobs, failed-run worker log; the Drive-credential gap table row now says no worker reads `drivemount`.
+- `plugins/generations/video-gen/setup.md:86-116`: new §5a Wan2.1 snapshot (download, revision pin, `bun run wan21:cache:populate`), runner and token-handling bullets.
+- `package.json:53`: `wan21:cache:populate` mirrors `h3:cache:populate` over the Wan manifest.
+
+**Verification run in this pass**
+
+- `bun test plugins/generations/video-gen/tests/colab-runner.test.ts` → 30 pass, 0 fail; `tests/colab-fallback.test.ts` + `tests/h3-provider.test.ts` → 21 pass.
+- `pytest tests/` in `plugins/generations/video-gen/python` → 42 passed, 4 subtests; `uv run --project . --offline --no-dev python -m unittest discover -s python/tests -p 'test_*.py'` → `OK`, 42 tests.
+- `spur task gate 0453 light` → PASS (10 changed files; format-lint:changed, rules:pre, typecheck, related tests; receipt `.spur/run/0453-check-receipt.json`).
+- `bun run test-pre-check` → all 60 rules pass.
+- Probe, worker (flat staging, faked ML modules): `KK_COLAB_SUPPORT_DIR=<staged> KK_DRIVE_TOKEN_FILE=<staged>/kk-drive-token.json KK_COLAB_CACHE_DIR=/content/drive/MyDrive/kk-video-cache python colab_wan21_i2v.py --images a.png --out-dir <tmp>` → `KK_COLAB_RESULT {"cache": "drive", …, "videos": 1}`, exit 0, restore destination `/content/kk-wan21`, token deleted.
+- Probe, script: `bun run wan21:cache:populate` without `KK_DRIVE_CACHE_FOLDER_ID` → exit 127 naming the variable; without `KK_WAN21_MODELS_DIR` → exit 127 naming it; with both and no Drive token → exit 1, "mint a fresh Drive token and re-run", nothing uploaded.
+- Probe, CLI surface: not-applicable (no `kk` verb or flag changed).
+
+**Not done in this pass (operator-gated, Plan steps 4 and 5)**
+
+- The single-clip A100 timing spike over steps {40, 25, 20} × offload {model, none}, the live 3-still run with no override, and the live MuseTalk proof spend Colab compute units, which this pass has no authorization to spend. The defaults above are the quality-first values (40 steps, model offload) until the spike records otherwise. One operator question is parked in `.spur/run/0453-question.md`.
+- `bun scripts/bundle-plugins.ts` and the installed-package sync run at landing, not here: a worktree bundle would be regenerated by the rebase anyway.
 
 ### Testing
 
