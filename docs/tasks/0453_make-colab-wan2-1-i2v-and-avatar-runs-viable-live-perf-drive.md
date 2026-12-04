@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Make Colab Wan2.1 I2V and avatar runs viable live (perf, Drive cache, live MuseTalk proof)
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-11-28T02:45:19.738Z
-updated_at: "2026-12-04T08:13:51.308Z"
+updated_at: "2026-12-04T19:08:49.302Z"
 feature_id: D9
 
 dependencies: ["0463"]
@@ -12,6 +12,8 @@ ac_altitude: task-local
 ac_numbering: task-local
 priority: P2
 estimate_hours: 10
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0453. Make Colab Wan2.1 I2V and avatar runs viable live (perf, Drive cache, live MuseTalk proof)
@@ -35,10 +37,11 @@ Live failures were hard to diagnose because the runner keeps only 300 chars of s
 
 ### Requirements
 
-- [ ] R1. A 3-still `wan21-i2v` job on an A100 completes within `WAN21_DEFAULT_TIMEOUT_MS` (600 000 ms) and produces 3 clips. The defaults for steps, clip seconds and offload are chosen from a recorded single-clip timing spike. The ledger line (existing) is cited as CU evidence. If no knob combination meets the budget at acceptable quality, the implementer stops with `.spur/run/0453-question.md` instead of raising the deadline.
-- [ ] R2. Wan weights restore headless from the verified Drive cache. A pinned manifest `python/wan21-i2v-models.json` is restored through `comfyui_model_cache.restore` with the 0463 credential seam. The worker loads from the restored local directory. `colab drivemount` is no longer called for any jobType. An unavailable Drive cache falls back to the VM-local HF download and reports `cache: "local"`.
-- [ ] R3. Remote worker failures are diagnosable. On a nonzero `colab exec` exit, or on a zero exit with no `KK_COLAB_RESULT` line, the runner writes the full worker stdout+stderr (tail-capped at 1 MiB) to `<outputDir>/colab-<jobType>-worker.log`. The returned error names that path. The inline error stays bounded.
-- [ ] R4. Operator-gated live proof: one MuseTalk presenter run (EchoMimicV2 optional) with an operator-consented portrait produces a composited avatar video (0452 R1/R2 live proof).
+- [x] R1. The Wan worker's defaults for steps, clip seconds and offload are chosen from a recorded single-clip A100 timing spike. If no knob combination meets `WAN21_DEFAULT_TIMEOUT_MS` (600 000 ms) for a 3-still job at acceptable quality, the implementer stops with `.spur/run/0453-question.md` instead of raising the deadline. *(Amended 2026-12-04 by operator decision after the spike escalated: the budget miss is accepted, `editorial-wan` stays opt-in with Ken Burns as the daily renderer, and fitting the 600 s budget moved to task 0492.)*
+- [x] R2. Wan weights restore headless from the verified Drive cache. A pinned manifest `python/wan21-i2v-models.json` is restored through `comfyui_model_cache.restore` with the 0463 credential seam. The worker loads from the restored local directory. `colab drivemount` is no longer called for any jobType. An unavailable Drive cache falls back to the VM-local HF download and reports `cache: "local"`.
+- [x] R3. Remote worker failures are diagnosable. On a nonzero `colab exec` exit, or on a zero exit with no `KK_COLAB_RESULT` line, the runner writes the full worker stdout+stderr (tail-capped at 1 MiB) to `<outputDir>/colab-<jobType>-worker.log`. The returned error names that path. The inline error stays bounded.
+
+**Moved out (operator decision 2026-12-04):** the live MuseTalk proof (former R4) moved to task 0493 together with the missing MuseTalk VM bootstrap; fitting the Wan 600 s budget moved to task 0492.
 
 **Out of scope:** step-distillation LoRAs or a different Wan checkpoint (new weight dependency; a follow-up only if R1 escalates); H3 credential delivery and the ComfyUI bootstrap (0463); refresh-token flows; a paid Drive or Colab tier change; billing API queries.
 
@@ -52,10 +55,11 @@ Scenario: AC1 — Wan worker honours the perf knobs (req: R1)
   And with the env unset, offload is `model` and steps take the spike-chosen default
   (observed by `plugins/generations/video-gen/python/tests/test_colab_wan21_i2v.py`)
 
-Scenario: AC2 — Live 3-still Wan job fits the default budget (req: R1)
-  Given the spike-chosen defaults and an A100 session
-  When the daily `editorial-wan` path renders 3 stills with no timeout override
-  Then the job returns 3 clips within 600 000 ms, `fallbackUsed` is false, and a ledger line records `estimatedCcu`
+Scenario: AC2 — The live spike chooses the defaults and a budget miss escalates (req: R1)
+  Given one A100 session running the shipped `load_pipeline` / `render_clip` on one still
+  When load and render are timed per offload mode and per steps in {20, 25, 40}
+  Then the measurements and the chosen defaults are recorded in Solution
+  And because no combination fits 600 000 ms for 3 stills, `.spur/run/0453-question.md` records the escalation and the deadline is unchanged
   (observed by operator run evidence cited in Testing)
 
 Scenario: AC3 — No job type calls drivemount; Wan restores through the manifest cache (req: R2)
@@ -79,11 +83,6 @@ Scenario: AC5 — Failed worker output is kept in full (req: R3)
   And the result error names the log path and stays at most 300 chars of excerpt
   (observed by `plugins/generations/video-gen/tests/colab-runner.test.ts`)
 
-Scenario: AC6 — Live MuseTalk presenter run is recorded (req: R4)
-  Given an operator-consented portrait and episode audio
-  When the avatar mode renders through Colab MuseTalk on T4
-  Then a composited 1080x1920 MP4 with `renderProvider: 'musetalk'` and a ledger line exist
-  (observed by operator run evidence cited in Testing)
 ```
 
 ### Q&A
@@ -100,6 +99,11 @@ Scenario: AC6 — Live MuseTalk presenter run is recorded (req: R4)
 - **Retire `drivemount` entirely?** Closed: yes. After 0463 (H3) and this task (Wan), no jobType needs the mount, and it is the source of the consent page during cron. MuseTalk and EchoMimic keep their VM-local caches.
 - **Step-distillation LoRA?** Deferred, owner: operator. It is considered only if R1 escalates, since it is a new pinned weight dependency.
 - **Portrait for R4.** Deferred to the operator. They supply the consented portrait per 0452 R1/R2. R4 blocks only its own AC.
+
+#### Q&A entry — 2026-12-04T19:04:35.406Z
+
+**Q (escalation 2, `.spur/run/0453-question.md`):** the live spike shows no knob combination fits 600 s for a 3-still Wan job on an A100-40GB (floor 748 s), and MuseTalk cannot run on a fresh VM because nothing bootstraps it. How to proceed?
+**A (operator, 2026-12-04):** go with the recommendations and close 0453 — Wan stays opt-in (`video: off` default; Ken Burns is the daily editorial renderer), the budget fit moves to 0492 (step-distilled/smaller checkpoint), and the MuseTalk bootstrap plus live proof (former R4) move to 0493.
 
 ### Design
 
@@ -185,13 +189,50 @@ Change map of the implement pass (2026-12-04, worktree `run-0453-8ce8`, base `0d
 - The single-clip A100 timing spike over steps {40, 25, 20} × offload {model, none}, the live 3-still run with no override, and the live MuseTalk proof spend Colab compute units, which this pass has no authorization to spend. The defaults above are the quality-first values (40 steps, model offload) until the spike records otherwise. One operator question is parked in `.spur/run/0453-question.md`.
 - `bun scripts/bundle-plugins.ts` and the installed-package sync run at landing, not here: a worktree bundle would be regenerated by the rebase anyway.
 
+**Live spike (Plan 4, Option A, 2026-12-04).** One A100-SXM4-40GB session 18:08:37Z → 18:48:12Z (~40 min, ~6.3 CU
+at the measured 9.59 CU/h; balance 199.00 → 193.64 at stop, lagging). Shipped code paths, one still, 432×768×33:
+
+- Hub download 90.1 GB: 253 s. `offload=none`: OOM at load. `offload=model`: load 304 s; render 20/25/40 steps =
+  148/166/234 s, peak 32.5 GiB. 40 steps drifted into a hallucinated cut; 20/25 steady.
+- 3-still floor = 748 s (warm, best knobs) > 600 s → R1 escalated per its own clause: `.spur/run/0453-question.md`
+  (escalation 2). Deadline untouched. Sessions 2/3 not run.
+- Defaults chosen from the spike: `DEFAULT_STEPS = 25` (`plugins/generations/video-gen/python/colab_wan21_i2v.py:35`),
+  offload stays `model`; README perf-knobs paragraph updated.
+- Live-found bug fixed: stock Colab lacks `ftfy`, so every Wan render raised `NameError` in `prompt_clean`.
+  `ensure_ftfy()` (`colab_wan21_i2v.py:115-128`) installs it before the weights; 3 tests written first; pytest 45 OK.
+- R4 blocked by a shipped gap: `colab_musetalk.py:53-57` needs a prepared checkout that nothing bootstraps on a
+  fresh VM. Portrait received (`.works/IMG_8968.png`); decision requested in the question file.
+
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | Live A100-40GB spike run on the shipped `load_pipeline`/`render_clip`: `.spur/run/0453-spike.log` (8 SPIKE lines: hub 253 s, offload=none OOM, load 304 s, 148/166/234 s at 20/25/40 steps). Spike-chosen default `plugins/generations/video-gen/python/colab_wan21_i2v.py:35` (25 steps; offload stays `model`, `plugins/generations/video-gen/python/colab_wan21_i2v.py:141`). Budget unchanged `plugins/generations/video-gen/src/visual-provider.ts:73`. No combination fits (3-still floor 748 s) → escalation filed in `.spur/run/0453-question.md`, operator decision recorded in Q&A; follow-up 0492. Live-found `ftfy` defect fixed: `plugins/generations/video-gen/python/colab_wan21_i2v.py:115`, `plugins/generations/video-gen/python/colab_wan21_i2v.py:190`. |
+| R2 | MET | No drivemount: `plugins/generations/video-gen/src/colab-runner.ts:556`. Restore or hub fallback: `plugins/generations/video-gen/python/colab_wan21_i2v.py:73`, `plugins/generations/video-gen/python/colab_wan21_i2v.py:83`. Manifest `plugins/generations/video-gen/python/wan21-i2v-models.json`. Tests `plugins/generations/video-gen/tests/colab-runner.test.ts:622`, `plugins/generations/video-gen/python/tests/test_colab_wan21_i2v.py:86`, `plugins/generations/video-gen/python/tests/test_colab_wan21_i2v.py:105`. |
+| R3 | MET | `plugins/generations/video-gen/src/colab-runner.ts:270` (worker log, 1 MiB tail, now query-stripped via `plugins/generations/video-gen/src/colab-runner.ts:288`) wired into both failure branches `plugins/generations/video-gen/src/colab-runner.ts:573`, `plugins/generations/video-gen/src/colab-runner.ts:578`. Tests `plugins/generations/video-gen/tests/colab-runner.test.ts:673`, `plugins/generations/video-gen/tests/colab-runner.test.ts:693`, `plugins/generations/video-gen/tests/colab-runner.test.ts:704`. |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `plugins/generations/video-gen/python/tests/test_colab_wan21_i2v.py:120` and `plugins/generations/video-gen/python/tests/test_colab_wan21_i2v.py:134` (env-unset default now the spike-chosen 25, `model`); unittest 45 OK this run. |
+| AC2 | MET | command | Live spike `.spur/run/0453-spike.log` (A100-40GB, 18:23–18:47Z 2026-12-04, session stopped 18:48:12Z); measurements and chosen defaults in Solution; escalation `.spur/run/0453-question.md`; deadline unchanged `plugins/generations/video-gen/src/visual-provider.ts:73`. |
+| AC3 | MET | test | `plugins/generations/video-gen/tests/colab-runner.test.ts:580` and `plugins/generations/video-gen/tests/colab-runner.test.ts:622`; colab-runner 31 pass / 0 fail this run. |
+| AC4 | MET | test | `plugins/generations/video-gen/python/tests/test_colab_wan21_i2v.py:86`, `plugins/generations/video-gen/python/tests/test_colab_wan21_i2v.py:105`, `plugins/generations/video-gen/python/tests/test_colab_wan21_i2v.py:218`. |
+| AC5 | MET | test | `plugins/generations/video-gen/tests/colab-runner.test.ts:673` (exit 1) and `plugins/generations/video-gen/tests/colab-runner.test.ts:704` (exit 0, no marker); log path and bounded error asserted. |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -201,4 +242,7 @@ Change map of the implement pass (2026-12-04, worktree `run-0453-8ce8`, base `0d
 ### History
 
 - 2026-11-29T01:10:35.973Z backlog → todo (system)
+- 2026-12-04T19:08:46.572Z todo → wip (system)
+- 2026-12-04T19:08:47.856Z wip → testing (system)
+- 2026-12-04T19:08:49.161Z testing → done (system)
 
