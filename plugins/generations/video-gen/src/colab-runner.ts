@@ -240,11 +240,12 @@ export function parseWorkerResult(
 
 function bounded(text: string): string {
     // The CLI echoes request URLs whose query carries the session's proxy token; keep the path only.
-    return text
+    const flat = text
         .replace(/(https?:\/\/[^\s?]+)\?\S*/g, '$1')
         .replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, 300);
+        .trim();
+    // Keep the tail: a Python traceback states its cause on the last line, after the frames.
+    return flat.length <= 300 ? flat : `…${flat.slice(-300)}`;
 }
 
 /** A failed CLI verb's detail: the CLI reports some failures (e.g. `upload`) on stdout only. */

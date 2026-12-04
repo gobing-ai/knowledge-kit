@@ -254,6 +254,18 @@ describe('runColabJob', () => {
         expect(harness.calls.map((call) => call.argv[1]).at(-1)).toBe('stop');
     });
 
+    it('keeps the cause line of a long CLI traceback, not its header', async () => {
+        const harness = scratch();
+        const traceback = `Traceback (most recent call last)\n${'  frame line in colab_cli/client.py\n'.repeat(40)}ColabRequestError: Failed to issue request POST https://colab.research.google.com/tun/m/assign?nbh=secret&accelerator=A100: Service Unavailable\n`;
+        const runProcess: RunProcess = async (argv) => {
+            harness.calls.push({ argv });
+            return argv[1] === 'new' ? { code: 1, stdout: '', stderr: traceback } : { code: 0, stdout: '', stderr: '' };
+        };
+        const result = await runColabJob(job(), { ...deps(harness), runProcess });
+        expect(result.error).toContain('Service Unavailable');
+        expect(result.error).not.toContain('nbh=secret');
+    });
+
     it('stops the session after a failed run and reports the cause', async () => {
         const harness = scratch();
         const runProcess: RunProcess = async (argv, options) => {
