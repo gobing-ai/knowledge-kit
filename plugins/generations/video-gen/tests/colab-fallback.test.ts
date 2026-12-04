@@ -240,6 +240,51 @@ describe('wan21 provider seam (unit)', () => {
         await expect(t4.prepare({ images: ['cover.png'] })).rejects.toThrow(/cannot run on T4/);
     });
 
+    it('stages the manifest cache beside the worker and passes the Drive token when it exists (0453 R2)', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'kk-wan-cred-'));
+        const tokenPath = join(dir, 'drive-token.json');
+        writeFileSync(tokenPath, JSON.stringify({ access_token: 'ok' }));
+        const jobs: { supportPaths?: string[]; driveTokenPath?: string; env?: Record<string, string> }[] = [];
+        const track = async (job: unknown) => {
+            jobs.push(job as (typeof jobs)[number]);
+            return {
+                ok: true,
+                outputs: ['/tmp/out/clip-0.mp4'],
+                durationSec: 5,
+                cache: 'drive' as const,
+                estimatedCcu: 0,
+            };
+        };
+        const savedToken = process.env.KK_DRIVE_TOKEN_FILE;
+        const savedFolder = process.env.KK_DRIVE_CACHE_FOLDER_ID;
+        try {
+            // Unlike H3, a missing token is no refusal: the worker then downloads from the hub.
+            process.env.KK_DRIVE_TOKEN_FILE = join(dir, 'missing-token.json');
+            process.env.KK_DRIVE_CACHE_FOLDER_ID = '';
+            const withoutToken = createWan21Provider(wanOptions(track));
+            expect(withoutToken.id).toBe('wan21-i2v');
+            await withoutToken.prepare({ images: ['cover.png'] });
+            expect(jobs[0]?.supportPaths).toEqual([
+                '/p/python/wan21-i2v-models.json',
+                '/p/python/comfyui_model_cache.py',
+                '/p/python/drive_client.py',
+            ]);
+            expect(jobs[0]?.driveTokenPath).toBeUndefined();
+            expect(jobs[0]?.env).toEqual({});
+
+            process.env.KK_DRIVE_TOKEN_FILE = tokenPath;
+            process.env.KK_DRIVE_CACHE_FOLDER_ID = 'folder-0453';
+            await createWan21Provider(wanOptions(track)).prepare({ images: ['cover.png'] });
+            expect(jobs[1]?.driveTokenPath).toBe(tokenPath);
+            expect(jobs[1]?.env).toEqual({ KK_DRIVE_CACHE_FOLDER_ID: 'folder-0453' });
+        } finally {
+            if (savedToken === undefined) delete process.env.KK_DRIVE_TOKEN_FILE;
+            else process.env.KK_DRIVE_TOKEN_FILE = savedToken;
+            if (savedFolder === undefined) delete process.env.KK_DRIVE_CACHE_FOLDER_ID;
+            else process.env.KK_DRIVE_CACHE_FOLDER_ID = savedFolder;
+        }
+    });
+
     it('maps a job result to a clip layer and surfaces a job failure', async () => {
         const ok = createWan21Provider(
             wanOptions(async (job) => {

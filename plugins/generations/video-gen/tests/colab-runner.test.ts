@@ -27,6 +27,7 @@ import {
     parseWorkerResult,
     runColabJob,
     sessionName,
+    WORKER_LOG_MAX_BYTES,
     WORKER_RESULT_MARKER,
 } from '../src/colab-runner';
 import type { RunProcess } from '../src/process';
@@ -189,9 +190,10 @@ describe('runColabJob', () => {
         expect(result.estimatedCcu).toBe(0);
 
         const programs = harness.calls.map((call) => call.argv[1]);
-        expect(programs).toEqual(['new', 'drivemount', 'upload', 'exec', 'download', 'stop']);
+        // 0453 R2: no job type mounts Drive any more — the consent page was the cron blocker.
+        expect(programs).toEqual(['new', 'upload', 'exec', 'download', 'stop']);
         // The local kill allowance rides the seam's deadline (R1).
-        expect(harness.calls[3]?.timeoutMs).toBe(600_000 + LOCAL_KILL_GRACE_MS);
+        expect(harness.calls[2]?.timeoutMs).toBe(600_000 + LOCAL_KILL_GRACE_MS);
         // A live A100 allocation took 2m45s (2026-11-27); a 120s cap made every real Wan run fall back.
         expect(harness.calls[0]?.timeoutMs).toBe(COLAB_ALLOCATE_TIMEOUT_MS);
         expect(COLAB_ALLOCATE_TIMEOUT_MS).toBeGreaterThan(165_000);
@@ -213,11 +215,10 @@ describe('runColabJob', () => {
         const input = '/local/news cover.png';
         const result = await runColabJob(job({ inputPaths: [input] }), deps(harness));
         expect(result.ok).toBe(true);
-        const [create, mount, upload, execute, download, stop] = harness.calls.map((call) => call.argv);
+        const [create, upload, execute, download, stop] = harness.calls.map((call) => call.argv);
         const session = create?.[3];
         expect(session).toMatch(/^kk-video-20261126-wan21-i2v-/);
         expect(create?.slice(1)).toEqual(['new', '--session', session, '--gpu', 'A100']);
-        expect(mount?.slice(1)).toEqual(['drivemount', '/content/drive', '--session', session]);
         expect(upload?.slice(1, 4)).toEqual(['upload', input, '/content/kk-input-0.png']);
         expect(execute).toContain(
             'KK_COLAB_ARGS=["--images","/content/kk-input-0.png","--out-dir","/content/kk-video"]',
@@ -276,7 +277,7 @@ describe('runColabJob', () => {
         const result = await runColabJob(job(), { ...deps(harness), runProcess });
         expect(result.ok).toBe(false);
         expect(result.error).toContain('CUDA out of memory');
-        expect(harness.calls.map((call) => call.argv[1])).toEqual(['new', 'drivemount', 'upload', 'exec', 'stop']);
+        expect(harness.calls.map((call) => call.argv[1])).toEqual(['new', 'upload', 'exec', 'stop']);
     });
 
     it('stops a session when input upload fails and never executes the worker', async () => {
@@ -291,7 +292,7 @@ describe('runColabJob', () => {
         const result = await runColabJob(job(), { ...deps(harness), runProcess });
         expect(result.ok).toBe(false);
         expect(result.error).toContain('transfer failed');
-        expect(harness.calls.map((call) => call.argv[1])).toEqual(['new', 'drivemount', 'upload', 'stop']);
+        expect(harness.calls.map((call) => call.argv[1])).toEqual(['new', 'upload', 'stop']);
     });
 
     it('reports a teardown refusal even when inference and download succeed', async () => {
@@ -614,11 +615,142 @@ describe('H3 Drive credential delivery (0463 R1)', () => {
         expect(JSON.stringify(result)).not.toContain(sentinel);
         const ledger = await fs.readFile(join(harness.outputs(), 'works', 'colab-ccu-ledger.jsonl'));
         expect(ledger).not.toContain(sentinel);
+    });
+});
 
-        // Wan2.1 still calls drivemount.
-        const wanHarness = scratch();
-        const wanResult = await runColabJob(job({ jobType: 'wan21-i2v' }), deps(wanHarness));
-        expect(wanResult.ok).toBe(true);
-        expect(wanHarness.calls.map((c) => c.argv[1])).toContain('drivemount');
+describe('no job type mounts Drive; Wan stages its manifest cache (0453 R2, AC3)', () => {
+    it('never records drivemount, even when the cache dir is the Drive path', async () => {
+        for (const [jobType, inputPaths] of [
+            ['wan21-i2v', ['/local/cover.png']],
+            ['musetalk', ['/local/portrait.png', '/local/audio.wav']],
+            ['comfyui-minimax-h3', ['/local/cover.png']],
+        ] as const) {
+            const harness = scratch();
+            const result = await runColabJob(job({ jobType, inputPaths }), deps(harness));
+            expect(result.ok).toBe(true);
+            expect(harness.calls.some((call) => call.argv.includes('drivemount'))).toBe(false);
+            // The Drive-path cache env is still forwarded; the workers probe writability themselves.
+            const execArgv = harness.calls.find((call) => call.argv[1] === 'exec')?.argv.join(' ') ?? '';
+            expect(execArgv).toContain(`--env KK_COLAB_CACHE_DIR=${DEFAULT_COLAB_CACHE_DIR}`);
+        }
+    });
+
+    it('uploads the Wan manifest, its support files and the Drive token before the worker, and forwards the env', async () => {
+        const harness = scratch();
+        const sentinel = 'sentinel-secret-access-token-0453';
+        const tokenPath = join(harness.outputs(), 'drive-token.json');
+        writeFileSync(tokenPath, JSON.stringify({ access_token: sentinel }));
+        const support = [
+            '/p/python/wan21-i2v-models.json',
+            '/p/python/comfyui_model_cache.py',
+            '/p/python/drive_client.py',
+        ];
+        const result = await runColabJob(
+            job({ supportPaths: support, driveTokenPath: tokenPath, env: { KK_DRIVE_CACHE_FOLDER_ID: 'folder-0453' } }),
+            deps(harness),
+        );
+        expect(result.ok).toBe(true);
+
+        const uploads = harness.calls.filter((c) => c.argv[1] === 'upload').map((c) => c.argv.slice(2, 4));
+        expect(uploads).toContainEqual([support[0], '/content/wan21-i2v-models.json']);
+        expect(uploads).toContainEqual([support[1], '/content/comfyui_model_cache.py']);
+        expect(uploads).toContainEqual([support[2], '/content/drive_client.py']);
+        expect(uploads).toContainEqual([tokenPath, COLAB_DRIVE_TOKEN_PATH]);
+
+        const execIndex = harness.calls.findIndex((c) => c.argv[1] === 'exec');
+        expect(harness.calls.findLastIndex((c) => c.argv[1] === 'upload')).toBeLessThan(execIndex);
+        const execJoined = harness.calls[execIndex]?.argv.join(' ') ?? '';
+        expect(execJoined).toContain(`--env KK_DRIVE_TOKEN_FILE=${COLAB_DRIVE_TOKEN_PATH}`);
+        expect(execJoined).toContain('--env KK_DRIVE_CACHE_FOLDER_ID=folder-0453');
+        expect(harness.calls.map((c) => c.argv.join(' ')).join('\n')).not.toContain(sentinel);
+    });
+});
+
+describe('failed worker output is kept in full (0453 R3, AC5)', () => {
+    // Longer than the 300-char excerpt the inline error keeps: only the log file can hold the frames.
+    const LONG_STDERR = `${Array.from({ length: 120 }, (_, i) => `frame ${i}: traceback line\n`).join('')}RuntimeError: CUDA out of memory`;
+
+    it('writes the complete stdout+stderr beside the outputs on a nonzero exec exit and names the log', async () => {
+        const harness = scratch();
+        const runProcess: RunProcess = async (argv, options) =>
+            argv[1] === 'exec'
+                ? { code: 1, stdout: 'loading weights\nstep 3/40\n', stderr: LONG_STDERR }
+                : harness.runProcess(argv, options);
+        const result = await runColabJob(job({ jobType: 'musetalk' }), { ...deps(harness), runProcess });
+        expect(result.ok).toBe(false);
+
+        const logPath = join(harness.outputs(), 'colab-musetalk-worker.log');
+        const log = await fs.readFile(logPath);
+        expect(log).toContain('loading weights\nstep 3/40\n');
+        expect(log).toContain(LONG_STDERR);
+        expect(result.error).toContain(logPath);
+        expect(result.error).toContain('CUDA out of memory');
+        // The inline error carries only the bounded tail; the first frames live in the log alone.
+        expect(result.error).not.toContain('frame 0: traceback line');
+        expect((result.error ?? '').length).toBeLessThan(logPath.length + 400);
+    });
+
+    it('keeps the log when exec exits 0 without a result line, caps each stream at 1 MiB, and writes nothing on success', async () => {
+        const harness = scratch();
+        const stderr = 'x'.repeat(WORKER_LOG_MAX_BYTES + 5000);
+        const runProcess: RunProcess = async (argv, options) =>
+            argv[1] === 'exec' ? { code: 0, stdout: 'booting only', stderr } : harness.runProcess(argv, options);
+        const result = await runColabJob(job(), { ...deps(harness), runProcess });
+        expect(result.ok).toBe(false);
+        const logPath = join(harness.outputs(), 'colab-wan21-i2v-worker.log');
+        expect(result.error).toContain('no KK_COLAB_RESULT');
+        expect(result.error).toContain(logPath);
+
+        const log = await fs.readFile(logPath);
+        expect(log).toContain('booting only');
+        // Each stream keeps its own tail (the cause sits after the frames), so stdout survives a huge stderr.
+        expect(log.startsWith('# colab worker log')).toBe(true);
+        expect(log).toContain('…');
+        expect(log.length).toBeLessThanOrEqual(2 * WORKER_LOG_MAX_BYTES + 200);
+
+        const clean = scratch();
+        expect((await runColabJob(job(), deps(clean))).ok).toBe(true);
+        expect(await fs.exists(join(clean.outputs(), 'colab-wan21-i2v-worker.log'))).toBe(false);
+    });
+
+    it('caps by bytes without splitting a multi-byte character', async () => {
+        // '中' is 3 bytes in UTF-8: the 1 MiB boundary falls inside one unless the cut skips its lead bytes.
+        const harness = scratch();
+        const stderr = `${'中'.repeat(Math.floor(WORKER_LOG_MAX_BYTES / 3) + 10)}\nRuntimeError: boom`;
+        const runProcess: RunProcess = async (argv, options) =>
+            argv[1] === 'exec' ? { code: 1, stdout: '', stderr } : harness.runProcess(argv, options);
+        expect((await runColabJob(job(), { ...deps(harness), runProcess })).ok).toBe(false);
+
+        // The section's own text: without the `…` marker and the closing newline the log template adds.
+        const tail = (await fs.readFile(join(harness.outputs(), 'colab-wan21-i2v-worker.log')))
+            .split('--- stderr ---\n')[1]
+            ?.slice(1, -1);
+        expect(tail?.endsWith('RuntimeError: boom')).toBe(true);
+        expect(tail).not.toContain('\uFFFD');
+        expect(new TextEncoder().encode(tail ?? '').length).toBeLessThanOrEqual(WORKER_LOG_MAX_BYTES);
+    });
+
+    it('still reports the worker failure when the log itself cannot be written', async () => {
+        const harness = scratch();
+        const runProcess: RunProcess = async (argv, options) =>
+            argv[1] === 'exec'
+                ? { code: 1, stdout: '', stderr: 'CUDA out of memory' }
+                : harness.runProcess(argv, options);
+        const diskFull = new Proxy(fs, {
+            get: (target, key) =>
+                key === 'writeFile'
+                    ? async () => {
+                          throw new Error('disk full');
+                      }
+                    : Reflect.get(target, key),
+        }) as typeof fs;
+        const result = await runColabJob(job(), { ...deps(harness), runProcess, fs: diskFull });
+        expect(result.ok).toBe(false);
+        expect(result.error).toContain('CUDA out of memory');
+        expect(result.error).not.toContain('full worker log');
+        // The plugin has no logger: the reason rides on the returned error, never a console line.
+        expect(result.error).toContain(
+            `worker log could not be written to ${join(harness.outputs(), 'colab-wan21-i2v-worker.log')}: disk full`,
+        );
     });
 });
