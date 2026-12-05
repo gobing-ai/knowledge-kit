@@ -221,26 +221,55 @@ REST cache (§5a) or a VM-local hub download.
 | `musetalk` | `T4` | 600s | — |
 | `echomimic-v2` | `A100` | 900s | `T4` |
 
-Avatar workers cache weights under `KK_COLAB_CACHE_DIR` (default `/content/drive/MyDrive/kk-video-cache`;
-unmounted, so they keep a VM-local cache) and expect prepared upstream checkouts at `KK_MUSETALK_REPO` /
-`KK_ECHOMIMIC_REPO`.
+The EchoMimic worker caches weights under `KK_COLAB_CACHE_DIR` (default
+`/content/drive/MyDrive/kk-video-cache`; unmounted, so it keeps a VM-local cache) and expects a prepared
+upstream checkout at `KK_ECHOMIMIC_REPO`.
 
-**Wan2.1 weight source (0453 R2).** `createWan21Provider` stages `python/wan21-i2v-models.json` (the
-pinned `Wan-AI/Wan2.1-I2V-14B-480P-Diffusers` snapshot, 34 files / 90.1 GB) beside the worker, and
-uploads the Drive token when `KK_DRIVE_TOKEN_FILE` exists (default `~/.config/kk/drive-token.json`).
+`musetalk` (0493) needs nothing prepared: `python/colab_musetalk.py` bootstraps a fresh VM itself, in
+the step order `clone` (MuseTalk at a pinned commit, under `/content/kk-musetalk`) → `venv` (ffmpeg if
+the image lacks it, uv, Python 3.10) → `pip` (upstream's requirements plus pinned torch 2.0.1+cu118) →
+`mim` (mmcv 2.0.1 as a wheel, mmdet, mmpose) → `weights` (eleven files, each verified against the sha256
+pinned in the worker before it can be used). Every step is timed on stderr and a failure exits 1 naming
+the step. A prepared checkout — `KK_MUSETALK_REPO`, or one this VM bootstrapped earlier — skips all of
+that only while every pinned weight is still present with its hash. **Measured on a fresh T4 (2026-12-05, two
+runs):** the bootstrap takes 159–209s (`clone` 1–2, `venv` 5, `pip` 82–106, `mim` 14–17, `weights` 55–80), so a
+cold VM leaves about 390–440s of the 600s deadline for inference. Both live runs failed before any frame was
+rendered: the second — with the inference subprocess's output now streamed into the worker's stderr
+(`musetalk: inference failed: exit N` plus its last 80 lines) — shows `scripts.inference` dying at import after
+≈ 24s on `ValueError: Key backend: 'module://matplotlib_inline.backend_inline'` (the Colab kernel's
+`MPLBACKEND`, inherited by the venv). The inference child now runs with `MPLBACKEND=Agg`, but that fix is unverified live:
+a third run never reached the worker — `colab exec` lost the kernel websocket during startup on a `europe-west4`
+runtime (open 21s against 0.25s on the two `us-west` runtimes, past the Colab CLI's 10s `REQUEST_TIMEOUT`) — and
+0493 closes `failed` (operator decision 2026-12-05: no further sessions), so **inference time on a T4 is still
+unmeasured** and the avatar path is not proven end to end.
+
+**Wan2.1 weight source (0453 R2, 0492 R2).** `createWan21Provider` stages `python/wan21-i2v-models.json` (the
+pinned `Wan-AI/Wan2.1-I2V-14B-480P-Diffusers` snapshot, 34 files / 90.1 GB) and
+`python/wan21-i2v-distill-lora.json` (lightx2v's step+CFG-distill LoRA,
+`lightx2v/Wan2.1-I2V-14B-480P-StepDistill-CfgDistill-Lightx2v@9bedb7ce`, one 739 MB file) beside the
+worker, and uploads the Drive token when `KK_DRIVE_TOKEN_FILE` exists (default `~/.config/kk/drive-token.json`).
 The worker restores the snapshot through §5a's `comfyui_model_cache.restore` into `/content/kk-wan21`
-and reports `cache: "drive"`; without a token, or on **any** cache/transport failure, it downloads
-from the hub and reports `cache: "local"` — a run never depends on the Drive cache, and the cold
-download stays visible in the Content. Populate the cache with `bun run wan21:cache:populate` (§5a).
+and the LoRA into `/content/kk-wan21-lora`, and reports `cache: "drive"` only when both came from
+Drive; without a token, or on **any** cache/transport failure of either pin, that pin is downloaded
+from the hub (the LoRA through `hf_hub_download` at its pinned revision) and the result reports
+`cache: "local"` — a run never depends on the Drive cache, and the cold download stays visible in the
+Content. Populate the snapshot cache with `bun run wan21:cache:populate` (§5a).
 
-**Wan2.1 perf knobs (0453 R1).** `KK_WAN21_STEPS` (default 25, chosen by the 0453 spike) and `KK_WAN21_OFFLOAD`: `model`
-(default) calls `enable_model_cpu_offload()`, `none` moves the whole pipeline to `cuda` and is faster
-when it fits — on a 40 GB A100 it does not (OOM at load, 0453 spike). An invalid value exits nonzero instead of
-silently offloading. `KK_WAN21_MODEL` still
-overrides the hub id. The worker pip-installs `ftfy` before loading weights: stock Colab lacks it and Wan's prompt
-cleaner calls it unconditionally. **Budget status (0453 spike, A100-40GB):** a 3-still job does not fit
-600 s yet — load 304 s plus ~166 s per 25-step clip, so `editorial-wan` times out and falls back to Ken Burns after
-spending ~1.6 CU. Keep `video: editorial` for the daily run until task 0492 lands a faster checkpoint.
+**Wan2.1 sampler and perf knobs (0453 R1, 0492 R4).** `KK_WAN21_STEPS` (default **4**, the lightx2v
+distill recipe — 25 before 0492) and `KK_WAN21_OFFLOAD`: `model` (default) calls
+`enable_model_cpu_offload()`, `none` moves the whole pipeline to `cuda` and is faster when it fits —
+on a 40 GB A100 it did not fit at load (0453 spike). An invalid value exits nonzero instead of
+silently offloading. `KK_WAN21_MODEL` still overrides the hub id. Every job loads and fuses the distill
+LoRA before the pipeline is placed on the device, rebuilds the scheduler at `flow_shift=5.0` and renders
+at `guidance_scale=1.0` (no CFG); there is no on/off switch — undistilled sampling is a code change.
+The worker pip-installs `ftfy` before loading weights: stock Colab lacks it and Wan's prompt cleaner
+calls it unconditionally. **Budget status (0492, measured 2026-12-05 on one A100-40GB session):** the distill
+recipe loads and fuses on stock Colab and renders a 4-step clip in 64–71 s (33.1 GiB peak), but a job on a
+fresh VM still does not fit 600 s: hub download 253 s + load with LoRA fuse 320 s = 573 s before the first
+render, against roughly 300 s left once allocation and three renders are paid. The 4-step renders were not
+retrieved for a visual check, so scene cuts are unverified. Keep `video: editorial` for the daily run —
+`editorial-wan` is opt-in only and still times out, falls back to Ken Burns and spends the session's compute
+units. The measured split and the closed operator decision (2026-12-05, option A) are recorded in task 0492's Solution.
 
 **Failed-run worker log (0453 R3).** When `exec` exits nonzero or prints no `KK_COLAB_RESULT` line,
 the runner writes the worker's complete stdout and stderr — each stream tail-capped at 1 MiB — to
@@ -273,7 +302,8 @@ plus the two bounded lock operations for the lease — so admission and accounti
 
 The H3 provider's weights are pinned in `python/comfyui-h3-models.json` — the four MiniMax H3 FL2VA
 files at `Comfy-Org/MiniMax-H3@4b53a35…`, each with its byte count and SHA-256. The Wan2.1 provider
-(0453 R2) uses the same two operations over `python/wan21-i2v-models.json` (§5). Two operations keep a
+(0453 R2) uses the same two operations over `python/wan21-i2v-models.json`, and over
+`python/wan21-i2v-distill-lora.json` for its distill LoRA (0492 R2) (§5). Two operations keep a
 verified Drive cache without ever fetching from the upstream source:
 
 ```bash
@@ -471,7 +501,10 @@ caption chunking, safe-zone/PiP geometry, prop building, the provider fallback t
 Colab runner against a fake CLI — including teardown-per-attempt, timeout, budget refusal and ledger
 append. `tests/render-e2e.test.ts`, `render-wan-e2e.test.ts` and `render-avatar-e2e.test.ts` are
 registered in `scripts/test-suites.ts` as heavy-tier: they render real Chromium output and verify the
-MP4 with `ffprobe`. No test spends Colab compute or network.
+MP4 with `ffprobe`. The GPU workers' own contracts run without the `bun` tier, from this directory:
+`uv run --project . --offline --no-dev python -m unittest discover -s python/tests -p 'test_*.py'`
+(fresh-VM bootstrap order, prepared-checkout shortcut and failure exits on a recording fake).
+No test spends Colab compute or network.
 
 ## 5. Budget accounting and external jobs (0464, ADR-066)
 

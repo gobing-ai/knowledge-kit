@@ -6,11 +6,18 @@ prints one machine-readable line the local runner parses:
 
     KK_COLAB_RESULT {"cache": "drive"|"local", "outputs": ["..."], "videos": N}
 
-Weight source (0453 R2): when the runner staged a Drive token (`KK_DRIVE_TOKEN_FILE`, 0463 R1), the
-pinned snapshot `wan21-i2v-models.json` is restored through 0458's `comfyui_model_cache` over the
-Drive REST API into `RESTORED_DIR` — no `drivemount`, so no browser consent. Any cache or transport
-failure falls back to the hub download and reports `cache: "local"`, so a run never depends on the
-Drive cache. `KK_COLAB_CACHE_DIR/hf` remains the hub-download cache when that directory is writable.
+Weight source (0453 R2, 0492 R2): when the runner staged a Drive token (`KK_DRIVE_TOKEN_FILE`, 0463 R1), the
+pinned snapshot `wan21-i2v-models.json` and the pinned distill LoRA `wan21-i2v-distill-lora.json` are each
+restored through 0458's `comfyui_model_cache` over the Drive REST API into `RESTORED_DIR` and
+`LORA_RESTORED_DIR` — no `drivemount`, so no browser consent. Any cache or transport failure falls back,
+per pin, to the hub download and reports `cache: "local"`, so a run never depends on the Drive cache;
+`"drive"` is reported only when both pins came from Drive. `KK_COLAB_CACHE_DIR/hf` remains the
+hub-download cache when that directory is writable.
+
+Sampler (0492 R4): lightx2v's step+CFG-distill LoRA is loaded and fused before the pipeline is placed on
+the device, the scheduler is rebuilt at `FLOW_SHIFT`, and every clip renders `DEFAULT_STEPS` steps at
+`guidance_scale=1.0` (no classifier-free guidance). There is no on/off switch: undistilled sampling is a
+code change, not a knob.
 
 Perf knobs (0453 R1): `KK_WAN21_OFFLOAD=model|none` selects `enable_model_cpu_offload()` (default,
 slower) or `pipe.to("cuda")` (faster, needs the whole pipeline to fit); `KK_WAN21_STEPS` sets the
@@ -27,18 +34,32 @@ import json
 import os
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # the cache module is staged beside the worker on the VM; it is not an installed dependency
+    from comfyui_model_cache import Manifest
 
 RESULT_MARKER = "KK_COLAB_RESULT "
 DEFAULT_MODEL = "Wan-AI/Wan2.1-I2V-14B-480P-Diffusers"
 CLIP_SECONDS = 4
 MODEL_WIDTH = 432
-DEFAULT_STEPS = 25  # 0453 spike: 166 s/clip on an A100 vs 234 s at 40, and 40 drifted into a hallucinated cut
+# lightx2v's distilled recipe (model card: 4 steps, guidance 1.0, shift 5.0); the 25-step sampler it
+# replaces needed 166 s per clip on an A100 (0453 spike). Live 4-step timing: the 0492 spike.
+DEFAULT_STEPS = 4
+# The LoRA is CFG-distilled: a second (conditional) pass per step buys nothing and doubles the render.
+GUIDANCE_SCALE = 1.0
+# The shift the LoRA was distilled at (model card: shift 5.0).
+FLOW_SHIFT = 5.0
 DEFAULT_OFFLOAD = "model"
 OFFLOAD_MODES = ("model", "none")
 """The pinned snapshot beside this worker; the runner stages it through `supportPaths`."""
 MANIFEST = "wan21-i2v-models.json"
 """Where `comfyui_model_cache.restore` installs the snapshot (diffusers layout, loaded as a local path)."""
 RESTORED_DIR = Path("/content/kk-wan21")
+"""The pinned step+CFG-distill LoRA beside this worker. One repo per manifest, so it is not a row of `MANIFEST`."""
+LORA_MANIFEST = "wan21-i2v-distill-lora.json"
+"""Where `comfyui_model_cache.restore` installs the LoRA (one safetensors file, fused by path)."""
+LORA_RESTORED_DIR = Path("/content/kk-wan21-lora")
 TOKEN_ENV = "KK_DRIVE_TOKEN_FILE"
 
 
@@ -70,14 +91,22 @@ def choose_hf_home() -> None:
         print(f"wan21: cache dir {cache_root} unusable ({error}); keeping the VM-local HF_HOME", file=sys.stderr)
 
 
-def restore_from_drive(manifest: Path, token_file: Path) -> None:
-    """Install the pinned snapshot into `RESTORED_DIR` over the Drive REST API (0458's cache module)."""
-    token_file.chmod(0o600)  # the CLI upload may leave the staged token world-readable
-    sys.path.insert(0, str(support_dir()))
-    from comfyui_model_cache import load_manifest, restore
-    from drive_client import drive_transport
+def cache_module():
+    """0458's `comfyui_model_cache`, imported from the staging directory.
 
-    restore(load_manifest(manifest), RESTORED_DIR, drive_transport())
+    `colab exec --file` runs this source inside the VM's kernel, so its siblings are not on `sys.path`.
+    """
+    sys.path.insert(0, str(support_dir()))
+    import comfyui_model_cache
+
+    return comfyui_model_cache
+
+
+def restore_from_drive(pinned: Manifest, token_file: Path, dest: Path) -> None:
+    """Install a pinned manifest into `dest` over the Drive REST API (0458's cache module)."""
+    token_file.chmod(0o600)  # the CLI upload may leave the staged token world-readable
+    cache = cache_module()
+    cache.restore(pinned, dest, cache.drive_transport())
 
 
 def choose_weights(hub_model_id: str, manifest: Path, token_file: Path | None) -> tuple[str, str]:
@@ -85,11 +114,32 @@ def choose_weights(hub_model_id: str, manifest: Path, token_file: Path | None) -
     if token_file is None or not token_file.is_file():
         return hub_model_id, "local"
     try:
-        restore_from_drive(manifest, token_file)
+        restore_from_drive(cache_module().load_manifest(manifest), token_file, RESTORED_DIR)
     except Exception as error:  # noqa: BLE001 - any cache, transport or staging failure is a hub download
         print(f"wan21: Drive cache restore failed ({error}); downloading {hub_model_id} from the hub", file=sys.stderr)
         return hub_model_id, "local"
     return str(RESTORED_DIR), "drive"
+
+
+def choose_lora(manifest: Path, token_file: Path | None) -> tuple[str, str]:
+    """The distill LoRA file to fuse and the cache to report.
+
+    Same rule as `choose_weights`: the Drive restore into `LORA_RESTORED_DIR` when a token was staged, else
+    (or on any failure) `hf_hub_download` of the pinned repo file at the pinned revision.
+    """
+    cache = cache_module()
+    pinned = cache.load_manifest(manifest)
+    (row,) = pinned.models  # the manifest pins exactly one file
+    if token_file is not None and token_file.is_file():
+        try:
+            restore_from_drive(pinned, token_file, LORA_RESTORED_DIR)
+        except Exception as error:  # noqa: BLE001 - any cache, transport or staging failure is a hub download
+            print(f"wan21: Drive cache restore of the distill LoRA failed ({error}); downloading it from the hub", file=sys.stderr)
+        else:
+            return str(LORA_RESTORED_DIR / row.relative_path), "drive"
+    from huggingface_hub import hf_hub_download  # installed with diffusers on stock Colab
+
+    return hf_hub_download(pinned.repo, row.remote, revision=pinned.revision), "local"
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -128,9 +178,9 @@ def ensure_ftfy() -> bool:
     return True
 
 
-def load_pipeline(model_id: str, offload: str = DEFAULT_OFFLOAD):
+def load_pipeline(model_id: str, offload: str, lora_path: str):
     import torch
-    from diffusers import AutoencoderKLWan, WanImageToVideoPipeline
+    from diffusers import AutoencoderKLWan, UniPCMultistepScheduler, WanImageToVideoPipeline
     from transformers import CLIPVisionModel
 
     image_encoder = CLIPVisionModel.from_pretrained(model_id, subfolder="image_encoder", torch_dtype=torch.float32)
@@ -138,6 +188,11 @@ def load_pipeline(model_id: str, offload: str = DEFAULT_OFFLOAD):
     pipe = WanImageToVideoPipeline.from_pretrained(
         model_id, vae=vae, image_encoder=image_encoder, torch_dtype=torch.bfloat16
     )
+    # Fused before the pipeline is placed on the device: the LoRA then adds no resident adapter weights under
+    # either offload mode, and the scheduler is the shift the LoRA was distilled at.
+    pipe.scheduler = UniPCMultistepScheduler.from_config(pipe.scheduler.config, flow_shift=FLOW_SHIFT)
+    pipe.load_lora_weights(lora_path)
+    pipe.fuse_lora()
     if offload == "none":
         pipe.to("cuda")
     else:
@@ -158,6 +213,7 @@ def render_clip(pipe, image: Path, out_path: Path, seconds: int, steps: int) -> 
         image=ImageOps.fit(load_image(str(image)), (width, height)),
         prompt="subtle cinematic camera push, crisp product lighting, vertical short-form look",
         num_inference_steps=steps,
+        guidance_scale=GUIDANCE_SCALE,
         num_frames=frames,
         height=height,
         width=width,
@@ -189,8 +245,9 @@ def main(argv: list[str]) -> int:
     try:
         if not ensure_ftfy():  # before the weights: without it no clip can render
             return 1
-        model_id, cache = choose_weights(args.model, support_dir() / MANIFEST, token_file)
-        pipe = load_pipeline(model_id, args.offload)
+        model_id, snapshot_cache = choose_weights(args.model, support_dir() / MANIFEST, token_file)
+        lora_path, lora_cache = choose_lora(support_dir() / LORA_MANIFEST, token_file)
+        pipe = load_pipeline(model_id, args.offload, lora_path)
         out_dir = Path(args.out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
         outputs: list[str] = []
@@ -206,6 +263,8 @@ def main(argv: list[str]) -> int:
         if token_file is not None:
             token_file.unlink(missing_ok=True)  # the staged copy must not outlive the session
 
+    # "drive" is a claim about every weight this session loaded, so it takes both pins.
+    cache = "drive" if snapshot_cache == lora_cache == "drive" else "local"
     print(RESULT_MARKER + json.dumps({"cache": cache, "outputs": outputs, "videos": len(outputs)}))
     return 0
 

@@ -266,6 +266,7 @@ describe('wan21 provider seam (unit)', () => {
             await withoutToken.prepare({ images: ['cover.png'] });
             expect(jobs[0]?.supportPaths).toEqual([
                 '/p/python/wan21-i2v-models.json',
+                '/p/python/wan21-i2v-distill-lora.json',
                 '/p/python/comfyui_model_cache.py',
                 '/p/python/drive_client.py',
             ]);

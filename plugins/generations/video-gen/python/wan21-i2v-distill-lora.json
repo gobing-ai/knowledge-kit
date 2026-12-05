@@ -1,0 +1,14 @@
+{
+    "schemaVersion": 1,
+    "group": "Wan2.1 I2V 14B 480P lightx2v step+CFG distill LoRA",
+    "repo": "lightx2v/Wan2.1-I2V-14B-480P-StepDistill-CfgDistill-Lightx2v",
+    "revision": "9bedb7ceaf40d43b47d892382612ff157ca15c52",
+    "models": [
+        {
+            "relativePath": "loras/Wan21_I2V_14B_lightx2v_cfg_step_distill_lora_rank64.safetensors",
+            "remote": "loras/Wan21_I2V_14B_lightx2v_cfg_step_distill_lora_rank64.safetensors",
+            "bytes": 739472104,
+            "sha256": "8833bd4fd7c8eabebf0bc8ee5cfaf47f4f310ce116928a02c1adf8941dd4b0f1"
+        }
+    ]
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
@@ -31,6 +31,7 @@ import {
     WORKER_RESULT_MARKER,
 } from '../src/colab-runner';
 import type { RunProcess } from '../src/process';
+import { createWan21Provider } from '../src/visual-provider';
 import { fakeBudgetLock } from './fixtures';
 
 /**
@@ -663,6 +664,43 @@ describe('no job type mounts Drive; Wan stages its manifest cache (0453 R2, AC3)
         expect(execJoined).toContain(`--env KK_DRIVE_TOKEN_FILE=${COLAB_DRIVE_TOKEN_PATH}`);
         expect(execJoined).toContain('--env KK_DRIVE_CACHE_FOLDER_ID=folder-0453');
         expect(harness.calls.map((c) => c.argv.join(' ')).join('\n')).not.toContain(sentinel);
+    });
+});
+
+describe('Wan stages the distill LoRA beside its base snapshot (0492 R2, AC3)', () => {
+    // The real plugin directory: support paths are derived from the worker's directory, so this is
+    // the only check that the manifest the worker reads actually ships beside it.
+    const python = join(import.meta.dir, '..', 'python');
+
+    it("ships `wan21-i2v-distill-lora.json` with the worker's support files, directly under /content", async () => {
+        const jobs: ColabJob[] = [];
+        const provider = createWan21Provider({
+            runJob: async (job) => {
+                jobs.push(job);
+                return { ok: true, outputs: ['/tmp/clip.mp4'], durationSec: 1, cache: 'local', estimatedCcu: 0 };
+            },
+            outputDir: mkdtempSync(join(tmpdir(), 'kk-wan21-provider-')),
+            runDate: '20261126',
+            script: join(python, 'colab_wan21_i2v.py'),
+            remoteDir: '/content/kk-video',
+            env: {},
+        });
+        await provider.prepare({ images: ['/local/cover.png'] });
+
+        const [job] = jobs;
+        if (job === undefined) throw new Error('the provider did not run a job');
+        const loraManifest = join(python, 'wan21-i2v-distill-lora.json');
+        expect(job.supportPaths).toContain(loraManifest);
+        expect(job.supportPaths).toContain(join(python, 'wan21-i2v-models.json'));
+        // Nothing staged may be left behind on disk, so the manifest has to exist where the job says.
+        for (const supportPath of job.supportPaths) expect(existsSync(supportPath)).toBe(true);
+
+        const harness = scratch();
+        const result = await runColabJob(job, deps(harness));
+        expect(result.ok).toBe(true);
+        // Every support file lands as a direct child of /content: `colab upload` cannot create a parent.
+        const uploads = harness.calls.filter((c) => c.argv[1] === 'upload').map((c) => c.argv.slice(2, 4));
+        expect(uploads).toContainEqual([loraManifest, '/content/wan21-i2v-distill-lora.json']);
     });
 });
 

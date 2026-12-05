@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Fit Colab Wan2.1 I2V into the 600 s budget with a step-distilled or smaller checkpoint
-status: todo
+status: wip
 template: feature-impl
 created_at: 2026-12-04T19:04:01.442Z
-updated_at: "2026-12-04T21:43:54.221Z"
+updated_at: "2026-12-05T03:32:24.364Z"
 feature_id: D9
 
 ac_altitude: task-local
@@ -134,7 +134,72 @@ Scenario: AC4 — The live spike chooses defaults and the 3-still job fits 600 s
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Change map of the implement pass (2026-12-04, worktree `runall-0492-0493-52e4`, base `2d4bc38d`). Tests were written first for every file below and were red before the implementation (Python: no `choose_lora`, no LoRA manifest, 25 steps; TS: 1 fail on the staged support set).
+
+**R2 — the distill LoRA is pinned, staged and restored (AC2, AC3)**
+
+- `plugins/generations/video-gen/python/wan21-i2v-distill-lora.json` (new): one row in the base manifest's schema — `lightx2v/Wan2.1-I2V-14B-480P-StepDistill-CfgDistill-Lightx2v`, revision `9bedb7ceaf40d43b47d892382612ff157ca15c52`, `loras/Wan21_I2V_14B_lightx2v_cfg_step_distill_lora_rank64.safetensors`, 739 472 104 bytes, sha256 `8833bd4fd7c8eabebf0bc8ee5cfaf47f4f310ce116928a02c1adf8941dd4b0f1`. It is its own manifest because `comfyui_model_cache` takes one repo and one revision per manifest.
+- `plugins/generations/video-gen/python/colab_wan21_i2v.py:60-62`: `LORA_MANIFEST` and `LORA_RESTORED_DIR = /content/kk-wan21-lora`.
+- `:94-109`: `cache_module()` imports 0458's cache from the staging directory once for both pins; `restore_from_drive(pinned, token_file, dest)` is the 0458 restore with its destination parameterized, so `choose_weights` and `choose_lora` share it instead of copying it.
+- `:124-142`: `choose_lora(manifest, token_file) -> (lora_file, cache)`. Drive restore into `LORA_RESTORED_DIR` when a token was staged; without one, or on any restore failure, `hf_hub_download(repo, row.remote, revision=...)` of the pinned file.
+- `plugins/generations/video-gen/src/visual-provider.ts:75-80`: `WAN21_SUPPORT_FILES` gains `wan21-i2v-distill-lora.json`, staged beside the worker under `/content`. This is the only TS production change; `WAN21_DEFAULT_TIMEOUT_MS` stays `600_000` (`:73`).
+- Tests: `plugins/generations/video-gen/python/tests/test_colab_wan21_i2v.py:197-249` (pin bytes and revision, Drive object name distinct from the snapshot's; restore into its own directory with the token chmod 0o600; hub download without a token; `CacheError` and `DriveTransportError` fall back), `plugins/generations/video-gen/tests/colab-runner.test.ts:670-705` (a job built by `createWan21Provider`, run against the fake `colab` stub), `plugins/generations/video-gen/tests/colab-fallback.test.ts:269` (one expected line — that file pins the staged support set with exact equality, and AC3 adds the fourth file).
+
+**R4 — distillation is unconditional (AC1)**
+
+- `colab_wan21_i2v.py:48-52`: `DEFAULT_STEPS = 4`, `GUIDANCE_SCALE = 1.0`, `FLOW_SHIFT = 5.0`, the lightx2v card's recipe. There is no on/off switch: undistilled sampling is a code change.
+- `:181-200`: `load_pipeline(model_id, offload, lora_path)` rebuilds the scheduler at `flow_shift=5.0`, then calls `load_lora_weights` and `fuse_lora`, both before `pipe.to("cuda")` or `enable_model_cpu_offload()` — no adapter weights stay resident under either offload mode.
+- `:203-221`: `render_clip` passes `guidance_scale=1.0`, so a step is one forward pass, not two.
+- `:249` and `:267`: `main` resolves both pins and reports `cache: "drive"` only when the snapshot and the LoRA both came from Drive.
+- Tests: `test_colab_wan21_i2v.py:251-265` (scheduler, LoRA, fuse, placement — in that order, both offload modes), `:267-280` (defaults `4` / `model`), `:356-386` (the restored LoRA is what gets fused; `num_inference_steps=4`, `guidance_scale=1.0`; `KK_WAN21_STEPS=8` still overrides), `:388-429` (both pins restored; `drive` only when both came from Drive).
+
+**R3 — the recorded spike**
+
+- `plugins/generations/video-gen/python/colab_wan21_spike.py` (new, 273 lines; not a workflow stage — the scratch driver below runs it once): it calls the shipped worker's `choose_lora`, `choose_weights`, `restore_from_drive`, `load_pipeline` and `render_clip` and ships no copy of them. `:74` `environment_gate` records both versions (diffusers against the 0.33.0 LoRA-converter floor, the 0.34.0 head-diff mapping, `peft` import, the converter's presence) and stops before any weight on a miss; `:100` `lora_header` reads the LoRA's key layout from the safetensors header; `:118` `time_pipeline_methods` wraps `from_pretrained`, `enable_model_cpu_offload`, `load_lora_weights` and `fuse_lora` transparently; `:158` `main` orders the gates cheapest first (gpu → install → env → Drive LoRA → Drive snapshot → hub → load → two renders of one still). One `SPIKE {json}` line per phase; a failed phase prints its own line with `error` and exits 1 without `KK_COLAB_RESULT`.
+- Tests: `plugins/generations/video-gen/python/tests/test_colab_wan21_spike.py:112` — 8 tests: the spike ships no copy of the worker; env gate at/above and below the floor; LoRA layout header; a timed classmethod and timed instance methods still work; a failed load reports its own line and no result; the hub path renders two 4-step clips and times every phase; the Drive path times each restore and reports `drive` only when both pins came from it.
+- `plugins/generations/video-gen/README.md:248-254`: "Budget status" now carries the measured result. The warning stays because AC4 is not met.
+
+**Live run 1 — 2026-12-05, the one authorized A100 session (operator answer: `.spur/run/0492-escalation-answer-1.md`)**
+
+Booked through the shipped `runColabJob` (same `colab` argv, staging, `kk lock` budget claim, CCU ledger and teardown as a real job) by scratch driver `.spur/run/0492-drive.ts`, which is not shipped. Record: `.spur/run/0492-spike.log`, array `.spur/run/0492-spike.json`, stage log `.spur/run/0492-drive-stages.log`, launch preflight `.spur/run/0492-drive-launch-preflight.json`. Session `kk-video-20261204-spike-wan21-i2v-ab17dd61-35c2-44a8-909f-06eeb19927f1`, `NVIDIA A100-SXM4-40GB`, 803.6 s wall.
+
+| Measurement (run 1, fresh VM, `offload=model`, 432×768 × 33 frames) | Result |
+| --- | --- |
+| Env gate (diffusers 0.43.0, peft 0.22.0) | ok, 16.4 s |
+| LoRA from Drive (739 472 104 bytes, sha256 verified) | 14.2 s |
+| Base snapshot from Drive | absent (0/34) → hub |
+| Hub download, 90.1 GB | 252.7 s |
+| Load: `from_pretrained` + LoRA load + fuse + offload | 320.4 s = 282.4 + 1.3 + 29.8 + 0.2 + 6.7 unattributed (spike record) |
+| Render, 4 steps, `guidance_scale=1.0`, shift 5.0 (first / warmed) | 70.6 s / 64.0 s, peak 33.1 GiB |
+| `colab new` + 7 uploads + `colab stop` | 43.9 s + 5.8 s + 1 s |
+
+- Go/no-go (authorized rule: acquisition + load + fuse + 3 × render + ~10 s ≤ ~540 s): 266.9 + 320.4 (fuse is inside it) + 211.8 / 198.6 + 10 = **809.1 s / 795.9 s → NO-GO**. In a real job the runner's clock starts before `colab new` (`src/colab-runner.ts:533`): 665 s pass before the first render, past the 660 s kill point of a 600 000 ms job.
+- CU evidence: **2.09 CU**, `colab usage` balance 192.81 → 190.72. Ledger `colab-ccu-ledger.jsonl` lines 20–21 — reserve `+2.4208`, settle `-0.8623` (`durationSec` 801.54, `status: failed`).
+- **Not obtained: the clips.** The worker wrote both on the VM, but `runColabJob` writes into `deps.outputDir` without creating it and the scratch driver had not created it either, so both `colab download` calls failed with ENOENT and the teardown stopped the VM (`.spur/run/0492-spike-clips/MISSING.md`). R1's scene-cut check and any look at a 4-step render are **unverified**. A driver defect, fixed in the driver after the run and not re-exercised.
+
+**Status of the requirements**
+
+- AC1–AC3 (R2, R4): met by tests, and the LoRA loaded and fused on stock Colab with the env gate ok.
+- AC4, measurements (R3): recorded above. The defaults stay `DEFAULT_STEPS = 4`, `guidance_scale = 1.0`, shift 5.0, `offload=model`.
+- **AC4, the 3-still job (R1): not met.** A 3-still job cannot end `ok` inside 600 000 ms on a fresh VM; the timeout is unchanged. The miss is escalated as escalation 2 of 2 (recorded in `.spur/run/0492-escalation.md`, Q2/A2) with the measured split and the secondary-path decision. Run 2 was not run and is not requested: its gate (sum ≤ ~540 s) failed.
+
+**Verification after run 1 (2026-12-05)**
+
+- `uv run --project . --offline --no-dev python -m unittest discover -s python/tests -p 'test_*.py'` in `plugins/generations/video-gen` → `OK`, 58 tests (50 after round 1).
+- `bun test plugins/generations/video-gen/tests/colab-runner.test.ts plugins/generations/video-gen/tests/colab-fallback.test.ts` → 44 pass, 0 fail.
+- Biome 2.5.15 on the changed TS files → exit 0. `bun run typecheck` in the workspace → exit 0.
+
+**What's left**
+
+- Operator answer received — see **Close-out** below. No session was authorized beyond run 1 and none was run.
+- Unrecovered: the visual scene-cut check on the 4-step renders.
+- At landing, unchanged from round 1: `bun scripts/bundle-plugins.ts` and the installed-package sync.
+
+**Close-out — operator decision (2026-12-05, escalation 2 answered)**
+
+- Option A: 0492 closes as a **recorded cold-path miss**. No further Colab spend (run 2 declined); the secondary path and the 600 s deadline are not pursued under this task. AC4 stays as written and is not met — the task is expected to end `failed` at review by design, while the LoRA path, its tests and the spike evidence land with the batch. `video: editorial` stays the daily renderer.
+- Spend for the task: one A100 session, 2.09 CU (`.works/colab-ccu-ledger.jsonl` lines 20–21); `colab usage` showed 0 active assignments after teardown.
+- Trap found while measuring, not fixed here (outside this task's scope): `runColabJob` writes into `deps.outputDir` without creating it (`plugins/generations/video-gen/src/colab-runner.ts:585`); a direct caller must create the directory first or the downloads are lost at teardown.
 
 ### Testing
 
@@ -152,4 +217,7 @@ Scenario: AC4 — The live spike chooses defaults and the 3-still job fits 600 s
 ### History
 
 - 2026-12-04T21:43:54.221Z backlog → todo (system)
+
+- 2026-12-04T22:23:23Z declared surface added (batch `runall-0492-0493-52e4`, driver): `plugins/generations/video-gen/tests/colab-fallback.test.ts` pins the staged Wan support set with exact equality (`job.supportPaths`), so it must gain the AC3 LoRA manifest row alongside `tests/colab-runner.test.ts`. Named here so the implement scope guard accepts that one-line test change; no requirement or AC changed.
+- 2026-12-04T22:27:02.540Z todo → wip (system)
 
