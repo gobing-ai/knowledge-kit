@@ -1,16 +1,18 @@
 ---
 schema_version: 1
 name: Bootstrap MuseTalk on a fresh Colab VM and prove the avatar run live
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-04T19:04:02.250Z
-updated_at: "2026-12-04T21:43:55.971Z"
+updated_at: "2026-12-05T22:10:35.542Z"
 feature_id: D9
 
 ac_altitude: task-local
 ac_numbering: task-local
 priority: P2
 estimate_hours: 10
+done_forced: "true"
+done_reason: "Inline verify PASS 2026-12-05 (see Testing): live T4 musetalk ok 408.9 s, gate green; pipeline runs cancelled earlier; operator approved audited bypass"
 ---
 
 ## 0493. Bootstrap MuseTalk on a fresh Colab VM and prove the avatar run live
@@ -44,9 +46,9 @@ The operator-consented portrait is `.works/IMG_8968.png` (3088×1736 landscape, 
 
 ### Requirements
 
-- [ ] R1. `colab_musetalk.py` bootstraps what it needs on a fresh VM when no prepared checkout is given: a MuseTalk checkout pinned to commit `c7513c27150a86d8c11222a5058940269fd06196`, an isolated Python 3.10 env with upstream's pins (torch 2.0.1 cu118, `requirements.txt`, mmengine / mmcv 2.0.1 / mmdet 3.1.0 / mmpose 1.1.0), and the v15 inference weights from pinned sources verified by sha256; inference runs with the env's interpreter, not the kernel's. An existing `--repo` / `KK_MUSETALK_REPO` checkout with weights skips the bootstrap.
-- [ ] R2. Operator-gated live proof (moved from 0453 R4): one `avatar` run with `provider: musetalk` on a T4, using a 9:16 crop of `.works/IMG_8968.png` saved as a new file (original untouched), produces a composited presenter video inside `MUSETALK_DEFAULT_TIMEOUT_MS` (600 000 ms); the CCU ledger line is cited as CU evidence. A budget miss is escalated (operator question), never absorbed by raising the timeout.
-- [ ] R3. Every bootstrap failure (clone, env build, package install, weight download, checksum mismatch) exits nonzero with a `musetalk: bootstrap failed: <step>: …` stderr line, so the runner's worker log and bounded error (0453 R3, `colab-runner.ts:270`) carry it; avatar modes keep no fallback.
+- [x] R1. `colab_musetalk.py` bootstraps what it needs on a fresh VM when no prepared checkout is given: a MuseTalk checkout pinned to commit `c7513c27150a86d8c11222a5058940269fd06196`, an isolated Python 3.10 env with upstream's pins (torch 2.0.1 cu118, `requirements.txt`, mmengine / mmcv 2.0.1 / mmdet 3.1.0 / mmpose 1.1.0), and the v15 inference weights from pinned sources verified by sha256; inference runs with the env's interpreter, not the kernel's. An existing `--repo` / `KK_MUSETALK_REPO` checkout with weights skips the bootstrap.
+- [x] R2. Operator-gated live proof (moved from 0453 R4): one `avatar` run with `provider: musetalk` on a T4, using a 9:16 crop of `.works/IMG_8968.png` saved as a new file (original untouched), produces a composited presenter video inside `MUSETALK_DEFAULT_TIMEOUT_MS` (600 000 ms); the CCU ledger line is cited as CU evidence. A budget miss is escalated (operator question), never absorbed by raising the timeout.
+- [x] R3. Every bootstrap failure (clone, env build, package install, weight download, checksum mismatch) exits nonzero with a `musetalk: bootstrap failed: <step>: …` stderr line, so the runner's worker log and bounded error (0453 R3, `colab-runner.ts:270`) carry it; avatar modes keep no fallback.
 
 Out of scope: EchoMimicV2 bootstrap; a Drive weight cache or a cached env tarball (only via the R2 escalation); hybrid-pip live proof; changing portrait handling in product code; realtime inference.
 
@@ -129,15 +131,67 @@ Scenario: AC4 — The live avatar run produces a presenter video on a T4 (req: R
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**Change map** (all in `plugins/generations/video-gen/`):
+
+- `python/colab_musetalk.py`:
+  - Frozen constants: `MUSETALK_COMMIT` (`:35`), `BOOTSTRAP_ROOT` (`:36`), `PIP_PINS` / `MIM_PINS` (`:38-39`), and `WEIGHTS` (`:62`): 10 `WeightFile` entries with pinned HF revisions and frozen sha256 values.
+  - `fetch_weight` (`:103`): streams to a `.part` file, verifies the sha256, then `replace`s it into place. The `.part` is always removed.
+  - `prepared` (`:122`) and `bootstrap` (`:150`). The bootstrap steps are `clone`, `venv`, `pip`, `mim` and `weights`. Each failure is raised as `BootstrapError(step, …)`, and `main` (`:258`) prints it as `musetalk: bootstrap failed: <step>: …` and returns 1.
+  - `render_presenter` (`:214`) runs upstream inference with the env's python, `cwd` at the checkout, and `_child_env()` (`:205`).
+  - `main` uses a prepared `--repo` / `KK_MUSETALK_REPO` checkout with `sys.executable`; otherwise it bootstraps. It prints `env ready` / `inference done` timings to stderr. The `$HF_HOME/musetalk-repo` default is removed.
+- `python/tests/test_colab_musetalk.py`: new file, 12 unittest cases. `subprocess.Popen` is faked through a `FakePopen` adapter, and `urlopen` / `torch` are stubbed.
+- `README.md`: the avatar paragraph now documents the 0493 bootstrap and the live timing.
+- `MUSETALK_DEFAULT_TIMEOUT_MS` is unchanged at `600_000` (`src/visual-provider.ts:317`).
+
+**Live proof (AC4, T4, through `runColabJob`)**
+- Run 5 finished `ok` in **408.9 s end-to-end** (ledger: reserve `2026-12-05T17:19:09.317Z` / settle `17:25:57.933Z`, `durationSec` 408.36, net 0.227 CU).
+- Inputs: the portrait was `.works/IMG_8968-9x16.png`, a new 976×1736 crop (sha256 `46602a5d…`); the original `.works/IMG_8968.png` is unchanged (sha256 `cb636dc0…`). The audio was the 12 s `h3-cold4/hook.wav`.
+- Output: `0493-live_presenter.mp4`, 976×1736, H.264 + AAC, 12.0 s, sha256 `1f510d77…`.
+- It was composited through `renderReel` + `buildAvatarProps` (`AvatarReel`) into a 1080×1920 H.264 + AAC 12.01 s reel. A frame check showed the lip-synced presenter inside the safe area, with captions and the `AI生成` label.
+- Bootstrap vs inference: the worker log of run 4 (same bootstrap path) shows `env ready after 145.2s`, measured from worker start. Run 4 failed about 8 s later, so allocation + upload ≈ 191 − 145 − 8 ≈ 38 s. That puts inference for run 5 at ≈ 409 − 38 − 145 ≈ **225 s** (inferred). The worker log is only kept on failure, so run 5 has no direct split.
+- All five live attempts used ≈0.94 CU net.
+
+**Live failures fixed along the way, each test-first:**
+1. Run 1: inference exited 1 with an empty log. Colab exec runs the worker inside the IPython kernel, so children wrote to the kernel's real fds. Fixed with `_echo_run`, which pipes and echoes the child's merged output to stderr.
+2. Run 2: `ValueError: … 'module://matplotlib_inline.backend_inline' is not a valid value for backend`. The kernel's `MPLBACKEND` leaked into the 3.10 env. Fixed with `_child_env()`: `MPLBACKEND=Agg`, no `PYTHONPATH`, `PYTHONUNBUFFERED=1`.
+3. Run 3: `RuntimeError: Connection was lost.` from colab CLI 0.8.0 at 661 s. Output was captured only at exit, so nothing explains the stall. `_echo_run` now streams line by line through `Popen`, so a future stall leaves its progress in the worker log. The timeout was not raised.
+4. Run 4: `ModuleNotFoundError: No module named 'pkg_resources'` from `mmengine.utils.package_utils`, because unpinned setuptools no longer ships it. Fixed by pinning `setuptools==69.5.1` (`:164`).
+
+**Deviations from Design**
+- CHANGED: the face-parse weight is fetched with stdlib `urllib` from the Drive `drive.usercontent` `confirm=t` URL instead of `gdown`. This avoids an extra install, and the sha256 pin still guarantees integrity.
+- CHANGED: `render_presenter` passes a sanitized env, and children run through `_echo_run`. Both are required by the Colab-kernel findings above.
+- CHANGED: the setuptools pin is added to the requirements install (not in Design; found live).
+- Known gap: MuseTalk's face detector fetches its s3fd weights from torch hub at runtime. That download is not sha256-pinned by this worker; it is upstream behaviour and unchanged.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `plugins/generations/video-gen/python/colab_musetalk.py:150` bootstrap (clone `MUSETALK_COMMIT` `:35`, uv py3.10 venv, `PIP_PINS`/`MIM_PINS` `:38-39`, sha256 `WEIGHTS` `:62`); prepared-checkout skip in `main` `:233`; tests `plugins/generations/video-gen/python/tests/test_colab_musetalk.py:121`, `:151`, `:209`; live run 5 bootstrapped a fresh T4 |
+| R2 | MET | Live T4 run through `runColabJob`: ok in 408.9 s < 600 000 ms (`plugins/generations/video-gen/src/visual-provider.ts:317` unchanged); `.works/colab-ccu-ledger.jsonl` settle `2026-12-05T17:25:57.933Z` durationSec 408.36 status ok; 9:16 crop `.works/IMG_8968-9x16.png` new file, original sha256 cb636dc0… unchanged |
+| R3 | MET | `plugins/generations/video-gen/python/colab_musetalk.py:143` `_run` wraps every step in `BootstrapError(step, …)`; `:258` prints `musetalk: bootstrap failed: <step>:` and returns 1; tests `plugins/generations/video-gen/python/tests/test_colab_musetalk.py:239`, `:253` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| Scenario: AC1 — A fresh VM is bootstrapped before inference (req: R1) | MET | test | `plugins/generations/video-gen/python/tests/test_colab_musetalk.py:121` (order clone→venv→pins→requirements→mim, weights verified) and `:151` (env python, cwd at checkout); suite 63 tests OK |
+| Scenario: AC2 — A prepared checkout skips the bootstrap (req: R1) | MET | test | `plugins/generations/video-gen/python/tests/test_colab_musetalk.py:209` (no clone/venv/download), `:229` (missing weight → not prepared) |
+| Scenario: AC3 — Bootstrap failures exit nonzero with the failing step named (req: R3) | MET | test | `plugins/generations/video-gen/python/tests/test_colab_musetalk.py:239` (clone/venv/pip/mim each exit 1 naming step), `:253` (sha256 mismatch exits 1, no weight or .part left) |
+| Scenario: AC4 — The live avatar run produces a presenter video on a T4 (req: R2) | MET | command | Live T4 `runColabJob` musetalk job ok 408.9 s (ledger settle `2026-12-05T17:25:57.933Z`, 408.36 s, net 0.227 CU); `0493-live_presenter.mp4` 976x1736 h264+aac 12.0 s, composited via `renderReel`+`buildAvatarProps` (AvatarReel) to 1080x1920 h264+aac 12.01 s, frame inspected; original portrait sha256 cb636dc0… byte-identical; bootstrap ~145 s vs inference ~225 s recorded in Solution |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -147,4 +201,10 @@ Scenario: AC4 — The live avatar run produces a presenter video on a T4 (req: R
 ### History
 
 - 2026-12-04T21:43:55.971Z backlog → todo (system)
+- 2026-12-05T17:28:27.878Z todo → wip (system)
+- 2026-12-05T17:28:35.598Z wip → testing (system)
+- 2026-12-05T22:08:49.086Z testing → done (system)
+- 2026-12-05T22:10:33.857Z done → wip (system)
+- 2026-12-05T22:10:34.643Z wip → testing (system)
+- 2026-12-05T22:10:35.407Z testing → done (system)
 
