@@ -458,6 +458,10 @@
   (shipinhao.audio is after-generate only; cn-peak's live row is weibo) — recover with
   `kk news publish --window after-generate --retry --channels shipinhao-pub.audio --agent <executor>`
   (succeeded rows skip; `--retry` resends `effect: none` only — `publish-matrix.ts` resend rules).
+  Exercised 2026-12-04 after a QR login: only the failed row was planned, confirmed in 69 s. Note the
+  resend rules do NOT release a row left `uncertain` (unknown effect) — 20261130/20261201 视频号 audio
+  died on the cover-upload step in that state and were silently never retried; check the channel, then
+  `--retry --confirm-none`.
 - **Parity launch from an agent session**: use `env -i` with the plist's env (PATH, NODE_PATH,
   TYPESAFE_API_KEY) — the session exports `PI_MODEL`/`PI_PROVIDER`/`PI_REASONING_LEVEL`/`PI_SESSION_*`/
   `PI_CODING_AGENT`, which a nested `pi` executor would otherwise inherit.

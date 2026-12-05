@@ -387,8 +387,15 @@ Batch: sequential task-pipeline v9 runs, all three → done, each verdict PASS /
   wechatmp draft — **6/7**. shipinhao audio failed ×2 (`effect: none`, session expired; two QR login
   windows went unscanned). Per ADR-022 as amended 2026-11-12 the daily preset owns live consent —
   after-generate rows go live, no separate go-live step.
-- **Open**: 视频号 catch-up after a `profile-check.ts login` —
-  `kk news publish --window after-generate --retry --channels shipinhao-pub.audio --agent pi-dsv4.1-flash-opencode`.
-  cn-peak 17:00 tick proof = `4-publish/schedule-receipt.cn-peak.json` → `executor`.
+- **视频号 catch-up (16:31, 7/7)**: Robin scanned the QR (login + `check` both `verified`); the
+  after-generate `--retry` re-run (runId `kk-publish-20261204-1796430591999`, 16:29:52–16:32:38, exit 0,
+  `pi-dsv4.1-flash-opencode`) planned and confirmed only `shipinhao-pub.audio` (69 s) — the six
+  delivered rows were not re-sent.
+- **Open**: cn-peak 17:00 tick proof = `4-publish/schedule-receipt.cn-peak.json` → `executor` (prior
+  days read `pi-dsv4.1-flash-cc`; today's must read `pi-dsv4.1-flash-opencode`).
+- **Side finding (not fixed)**: 20261130 and 20261201 `shipinhao-pub.audio` rows ended
+  `uncertain / effect unknown` on the cover-upload step (`音频 封面 upload never observed`; form refused
+  `「请上传封面」 — nothing was published`), so by design they were never resent — likely missing on
+  视频号. Not the session-expiry failure seen on 2026-12-04.
 - **Gate**: lint 0 (final HEAD `2d4bc38d`), build 0, test 6674/0 (first run 6673/1 — threads post-rail
   flake, see pitfalls). Side finding: `history-daily-report` (08:15) failed today, unrelated.
