@@ -268,6 +268,7 @@ describe('wan21 provider seam (unit)', () => {
                 '/p/python/wan21-i2v-models.json',
                 '/p/python/comfyui_model_cache.py',
                 '/p/python/drive_client.py',
+                '/p/python/wan21-i2v-distill-lora.json',
             ]);
             expect(jobs[0]?.driveTokenPath).toBeUndefined();
             expect(jobs[0]?.env).toEqual({});

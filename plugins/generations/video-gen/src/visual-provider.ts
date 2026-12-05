@@ -72,7 +72,12 @@ export const WAN21_REFUSED_GPUS: readonly ColabGpu[] = ['T4'];
 export const WAN21_DEFAULT_GPU: ColabGpu = 'A100';
 export const WAN21_DEFAULT_TIMEOUT_MS = 600_000;
 /** Siblings `colab_wan21_i2v.py` imports or reads on the VM (it restores the pinned snapshot through 0458's cache, 0453 R2). */
-export const WAN21_SUPPORT_FILES = ['wan21-i2v-models.json', 'comfyui_model_cache.py', 'drive_client.py'] as const;
+export const WAN21_SUPPORT_FILES = [
+    'wan21-i2v-models.json',
+    'comfyui_model_cache.py',
+    'drive_client.py',
+    'wan21-i2v-distill-lora.json', // the step-distill LoRA's own manifest (0492 R2)
+] as const;
 
 /**
  * The `wan21-i2v` provider (0451 R4): one Colab job turns the cover/card stills into 3–5s 9:16

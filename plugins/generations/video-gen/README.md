@@ -222,8 +222,16 @@ REST cache (§5a) or a VM-local hub download.
 | `echomimic-v2` | `A100` | 900s | `T4` |
 
 Avatar workers cache weights under `KK_COLAB_CACHE_DIR` (default `/content/drive/MyDrive/kk-video-cache`;
-unmounted, so they keep a VM-local cache) and expect prepared upstream checkouts at `KK_MUSETALK_REPO` /
-`KK_ECHOMIMIC_REPO`.
+unmounted, so they keep a VM-local cache). EchoMimicV2 expects a prepared upstream checkout at `KK_ECHOMIMIC_REPO`.
+
+**MuseTalk fresh-VM bootstrap (0493).** `colab_musetalk.py` uses a prepared `--repo` / `KK_MUSETALK_REPO`
+checkout only when it already holds `scripts/inference.py` and every v15 weight; otherwise it builds one under
+`/content/kk-musetalk`: MuseTalk pinned to `c7513c27`, an isolated uv Python 3.10 env (torch 2.0.1 cu118,
+upstream `requirements.txt`, `setuptools==69.5.1` for mmengine's `pkg_resources`, mmcv 2.0.1 from the
+openmmlab cu118/torch2.0 wheel index), and ten sha256-verified weights from pinned revisions. Inference runs with
+the env's interpreter, `MPLBACKEND=Agg` and no inherited `PYTHONPATH`, its output streamed into the worker log.
+Any failed step exits 1 with `musetalk: bootstrap failed: <step>: …`. Live T4 run (2026-12-05): 408.9 s
+end-to-end for a 12 s hook against the 600 s timeout; the env is ready about 145 s after the worker starts.
 
 **Wan2.1 weight source (0453 R2).** `createWan21Provider` stages `python/wan21-i2v-models.json` (the
 pinned `Wan-AI/Wan2.1-I2V-14B-480P-Diffusers` snapshot, 34 files / 90.1 GB) beside the worker, and
@@ -233,14 +241,19 @@ and reports `cache: "drive"`; without a token, or on **any** cache/transport fai
 from the hub and reports `cache: "local"` — a run never depends on the Drive cache, and the cold
 download stays visible in the Content. Populate the cache with `bun run wan21:cache:populate` (§5a).
 
-**Wan2.1 perf knobs (0453 R1).** `KK_WAN21_STEPS` (default 25, chosen by the 0453 spike) and `KK_WAN21_OFFLOAD`: `model`
+**Wan2.1 perf knobs (0453 R1, 0492).** The worker loads the lightx2v step+CFG-distill LoRA
+(`python/wan21-i2v-distill-lora.json`, +739 MB, restored like the base snapshot or fetched from the hub), fuses it, and
+samples with UniPC (`flow_shift` 5.0) and CFG off (`guidance_scale` 1.0). `KK_WAN21_STEPS` defaults to 4, chosen by the
+0492 spike, and `KK_WAN21_OFFLOAD`: `model`
 (default) calls `enable_model_cpu_offload()`, `none` moves the whole pipeline to `cuda` and is faster
 when it fits — on a 40 GB A100 it does not (OOM at load, 0453 spike). An invalid value exits nonzero instead of
 silently offloading. `KK_WAN21_MODEL` still
 overrides the hub id. The worker pip-installs `ftfy` before loading weights: stock Colab lacks it and Wan's prompt
-cleaner calls it unconditionally. **Budget status (0453 spike, A100-40GB):** a 3-still job does not fit
-600 s yet — load 304 s plus ~166 s per 25-step clip, so `editorial-wan` times out and falls back to Ken Burns after
-spending ~1.6 CU. Keep `video: editorial` for the daily run until task 0492 lands a faster checkpoint.
+cleaner calls it unconditionally. **Budget status (0492 spike, A100-40GB):** a 3-still job still does not fit
+600 s. Rendering is now 60–67 s per clip at 4 steps (it was 166 s at 25 steps), but the job is bound by load and
+allocation: `colab new` ~165 s (with 503 retries), cold hub download ~258 s, load + fuse 316 s, so ≈ 955 s cold.
+`editorial-wan` times out and falls back to Ken Burns. Keep `video: editorial` for the daily run; the budget decision
+is the 0492 escalation (`.spur/run/0492-question.md`).
 
 **Failed-run worker log (0453 R3).** When `exec` exits nonzero or prints no `KK_COLAB_RESULT` line,
 the runner writes the worker's complete stdout and stderr — each stream tail-capped at 1 MiB — to

@@ -31,6 +31,7 @@ import {
     WORKER_RESULT_MARKER,
 } from '../src/colab-runner';
 import type { RunProcess } from '../src/process';
+import { WAN21_SUPPORT_FILES } from '../src/visual-provider';
 import { fakeBudgetLock } from './fixtures';
 
 /**
@@ -640,11 +641,8 @@ describe('no job type mounts Drive; Wan stages its manifest cache (0453 R2, AC3)
         const sentinel = 'sentinel-secret-access-token-0453';
         const tokenPath = join(harness.outputs(), 'drive-token.json');
         writeFileSync(tokenPath, JSON.stringify({ access_token: sentinel }));
-        const support = [
-            '/p/python/wan21-i2v-models.json',
-            '/p/python/comfyui_model_cache.py',
-            '/p/python/drive_client.py',
-        ];
+        // The provider's own list (0492 AC3): the distill LoRA manifest travels with the base snapshot's.
+        const support = WAN21_SUPPORT_FILES.map((name) => `/p/python/${name}`);
         const result = await runColabJob(
             job({ supportPaths: support, driveTokenPath: tokenPath, env: { KK_DRIVE_CACHE_FOLDER_ID: 'folder-0453' } }),
             deps(harness),
@@ -655,6 +653,10 @@ describe('no job type mounts Drive; Wan stages its manifest cache (0453 R2, AC3)
         expect(uploads).toContainEqual([support[0], '/content/wan21-i2v-models.json']);
         expect(uploads).toContainEqual([support[1], '/content/comfyui_model_cache.py']);
         expect(uploads).toContainEqual([support[2], '/content/drive_client.py']);
+        expect(uploads).toContainEqual([
+            '/p/python/wan21-i2v-distill-lora.json',
+            '/content/wan21-i2v-distill-lora.json',
+        ]);
         expect(uploads).toContainEqual([tokenPath, COLAB_DRIVE_TOKEN_PATH]);
 
         const execIndex = harness.calls.findIndex((c) => c.argv[1] === 'exec');
