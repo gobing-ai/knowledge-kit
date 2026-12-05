@@ -34,6 +34,25 @@ const MODEL_DIR = join(
     'd90ca5fe260221311c53c58e660288d3deb8d356',
 );
 
+/**
+ * Capability env for the real worker. Plugin discovery prefers the staged bundle under
+ * `apps/cli/plugins`, and `bundle-plugins.ts` prunes `.venv` from it by design, so point uv at a
+ * provisioned venv whenever the discovered directory has none — the shipped fallback the real
+ * recognition test already used, applied to both worker tests.
+ */
+function provisionedVenv(): string | undefined {
+    const candidates = [
+        join(import.meta.dir, '..', '..', '..', 'plugins', 'generations', 'video-gen', '.venv'),
+        join(import.meta.dir, '..', '..', '..', '..', 'knowledge-kit', 'plugins', 'generations', 'video-gen', '.venv'),
+    ];
+    return candidates.find((dir) => existsSync(join(dir, 'bin', 'python')));
+}
+
+function capabilityEnv(): Record<string, string | undefined> {
+    const venv = process.env.UV_PROJECT_ENVIRONMENT ?? provisionedVenv();
+    return venv === undefined ? { ...process.env } : { ...process.env, UV_PROJECT_ENVIRONMENT: venv };
+}
+
 function setupWorkspace(): { cwd: string; vault: string } {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kk-wiki-audio-norm-')));
     tempDirs.push(dir);
@@ -162,7 +181,7 @@ describe('wiki-normalize-audio (task 0484)', () => {
         mkdirSync(modelDir, { recursive: true });
         writeFileSync(join(modelDir, 'model.bin'), 'stub-model');
         const wavPath = join(import.meta.dir, 'fixtures', 'wiki-media', 'audio', 'en-sample.wav');
-        const env = { ...process.env, KK_WIKI_ASR_MODEL_DIR: modelDir };
+        const env = { ...capabilityEnv(), KK_WIKI_ASR_MODEL_DIR: modelDir };
         const baseManifest = {
             version: 1 as const,
             inputId: 'in_0000000000000011',
@@ -318,24 +337,8 @@ describe('wiki-normalize-audio (task 0484)', () => {
         const prevModel = process.env.KK_WIKI_ASR_MODEL_DIR;
         const prevUvEnv = process.env.UV_PROJECT_ENVIRONMENT;
         process.env.KK_WIKI_ASR_MODEL_DIR = MODEL_DIR;
-        const mainVenv = join(
-            import.meta.dir,
-            '..',
-            '..',
-            '..',
-            '..',
-            'knowledge-kit',
-            'plugins',
-            'generations',
-            'video-gen',
-            '.venv',
-        );
-        if (
-            !existsSync(join(import.meta.dir, '..', '..', '..', 'plugins', 'generations', 'video-gen', '.venv')) &&
-            existsSync(mainVenv)
-        ) {
-            process.env.UV_PROJECT_ENVIRONMENT = mainVenv;
-        }
+        const venv = provisionedVenv();
+        if (venv !== undefined) process.env.UV_PROJECT_ENVIRONMENT = venv;
         try {
             const { cwd, vault } = setupWorkspace();
             const wavPath = join(import.meta.dir, 'fixtures', 'wiki-media', 'audio', 'en-sample.wav');

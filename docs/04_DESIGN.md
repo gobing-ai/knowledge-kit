@@ -111,7 +111,8 @@ kk wiki merge <source> <target> [--json]
 kk wiki compile [--json]
 kk wiki gc [--yes] [--json]
 kk wiki summarize <page> --from <-|file> [--json]
-kk wiki synthesize <topic|page> --from <-|file> [--type <pageType>] [--section <heading>] [--source <id>]… [--json]
+kk wiki synthesize <topic|page> --from <-|file> [--type <pageType>] [--section <heading>] [--source <id>]… [--tag <tag>]… [--skip-tags] [--json]
+kk wiki tag [<page>] [--pending] [--tag <tag>]… [--apply] [--json]
 kk wiki link [--fix] [--json]
 kk wiki lint [--json]
 kk wiki recover <operationId> [--json]
@@ -1868,6 +1869,58 @@ above 4 is rejected at load. Every verb emits one stable `--json` envelope (arti
 id, digest, `paid`, spend, measurements, check rows), which is what the `kk-music` workflow's states
 and the `music-authoring` skill consume. The workflow drives this surface only — it never shells a
 plugin script or re-derives a request (0403).
+
+### 1.16 `wiki synthesize` tags — shipped (I7, task 0492)
+
+Authored tags ride the existing write verb: `--tag <tag>` is repeatable and `--skip-tags` is the
+explicit opt-out. Nothing infers tags from text (ADR-068) — the authoring agent decides them.
+
+- **`--tag <tag>`** — normalized with the page slug rule (`#Agent Skills`, `agent_skills` and
+  `Agent Skills` all become `agent-skills`: NFKC lowercase, Unicode letters kept) and deduped
+  first-seen-wins. A create writes exactly these tags; an extend unions them after the page's
+  existing tags. Omit the flag and the page's tags are left untouched, legacy spellings included.
+  A token that normalizes to nothing (`#`, `---`) exits 2 naming the token before any write.
+- **`--skip-tags`** — writes no tags at all: a created page gets `tags: []`, an existing page keeps
+  its values verbatim. Passing it together with `--tag` exits 2 naming both flags before config,
+  source or stdin reads.
+- **`--json` payload** — a successful write reports the persisted `tags` array and `tagsSkipped`
+  (`true` only for an explicit `--skip-tags`). `summarize` has no tag input and its payload is
+  unchanged.
+
+```bash
+kk wiki synthesize "Agentic Evals" --from - --tag agent-ambition --tag agent-skills --json
+kk wiki synthesize concepts/vector-index.md --from notes.md --skip-tags
+```
+
+### 1.17 `wiki tag` — shipped (I7, task 0493)
+
+The backfill setter for authored tags (ADR-068). It is the **setter**: `synthesize --tag` unions,
+`tag` replaces. Nothing is inferred from page text.
+
+```bash
+kk wiki tag --pending --json                      # { pages: [{ path, title }] }, path-sorted, exit 0 when empty
+kk wiki tag concepts/vector-index.md --tag retrieval --tag hnsw        # staged: { path, tags, applied: false }
+kk wiki tag concepts/vector-index.md --tag retrieval --tag hnsw --apply  # writes, adds operationId
+```
+
+- **`--pending`** — enumerates valid indexed non-reserved pages whose `tags` is empty. Exclusive with a
+  page, `--tag` and `--apply`; the mixed forms exit 2 naming `--pending`. A malformed page is `lint`'s
+  finding, never a candidate.
+- **Editing** — needs a page and at least one `--tag`; tokens normalize through the same slug rule the
+  synthesize path uses (`#Agent Skills` → `agent-skills`), and the normalized list **replaces** the
+  page's tags. `--tag` alone stages: it renders the frontmatter, reports the resulting `tags` and
+  writes nothing — no lock, no recovery journal.
+- **`--apply`** — one `applyManagedWrites` operation (`kind: wiki-tag`) over the same raw preimage that
+  was planned: vault lock, preimage check and recovery journal are inherited, and a conflict reports
+  `operationId` + `conflicts` with no page change (exit 1).
+- **Byte preservation** — only the frontmatter is re-rendered. Every byte after the original closing
+  fence — its line ending, blank lines, trailing spaces and the presence or absence of a final newline —
+  is spliced back unchanged, so the body is never reformatted. `updated_at` is not bumped, other
+  metadata values (including `user_edited`) keep their values, and YAML layout/comments may
+  canonicalize.
+- **Exit codes** — 2 for usage: missing page or tags, mixed `--pending`/edit modes, unknown, reserved
+  (`index.md`, `MAP.md`, `log.md`), outside-content or malformed target, unusable token. 1 for vault
+  config, I/O, lock and managed-write conflicts.
 
 ## 2. Configuration keys
 

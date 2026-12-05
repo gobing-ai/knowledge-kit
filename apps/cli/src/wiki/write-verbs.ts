@@ -3,6 +3,7 @@ import {
     applyManagedWrites,
     buildVaultIndex,
     listRawSnapshotPaths,
+    normalizeTags,
     type PageType,
     type SynthesizeResult,
     SynthesizeTargetError,
@@ -10,6 +11,7 @@ import {
     snapshotTokenMap,
     summarizePage,
     synthesizePage,
+    TagTokenError,
     type VaultIndex,
     type WikiSourceRef,
 } from '@gobing-ai/kk-wiki';
@@ -45,6 +47,10 @@ export interface WikiWriteOptions {
     section?: string;
     /** `--source` tokens (raw snapshot ids/paths) resolved to structured refs (`synthesize` only). */
     sources?: string[];
+    /** `--tag` tokens: authored tags to normalize and write (`synthesize` only). */
+    tags?: string[];
+    /** `--skip-tags`: write no tags and keep an existing page's values (`synthesize` only). */
+    skipTags?: boolean;
     json?: boolean;
     date?: string;
     readStdin?: () => Promise<string>;
@@ -120,8 +126,23 @@ export async function runSummarize(options: WikiWriteOptions): Promise<WikiWrite
     };
 }
 
-/** `kk wiki synthesize <topic|path> --from <stdin|path> [--type <pageType>] [--section <heading>] [--json]`. */
+/** `kk wiki synthesize <topic|path> --from <stdin|path> [--type <pageType>] [--section <heading>] [--tag <tag>] [--skip-tags] [--json]`. */
 export async function runSynthesize(options: WikiWriteOptions): Promise<WikiWriteOutcome> {
+    // Every token is an authored claim: an empty one normalizes to nothing and is rejected by name.
+    const authoredTags = options.tags ?? [];
+    // Contradictory flags fail before config, vault, source or stdin reads and before any write.
+    if (options.skipTags === true && authoredTags.length > 0) {
+        return { ok: false, code: 2, payload: { error: '--skip-tags cannot be combined with --tag' } };
+    }
+    let tags: string[] = [];
+    if (options.skipTags !== true && authoredTags.length > 0) {
+        try {
+            tags = normalizeTags(authoredTags);
+        } catch (error) {
+            if (error instanceof TagTokenError) return { ok: false, code: 2, payload: { error: error.message } };
+            throw error;
+        }
+    }
     const context = await resolveContext(options);
     if ('error' in context) return { ok: false, code: 1, payload: { error: context.error } };
     const sourceTokens = (options.sources ?? []).map((source) => source.trim()).filter((source) => source !== '');
@@ -158,6 +179,7 @@ export async function runSynthesize(options: WikiWriteOptions): Promise<WikiWrit
             type,
             section: options.section,
             sources,
+            tags,
             date,
         });
     } catch (error) {
@@ -193,6 +215,8 @@ export async function runSynthesize(options: WikiWriteOptions): Promise<WikiWrit
             guard: result.guard,
             created: result.created,
             section: result.section,
+            tags: result.tags,
+            tagsSkipped: options.skipTags === true,
         },
     };
 }

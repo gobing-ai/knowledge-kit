@@ -30,6 +30,12 @@ prose; `kk wiki` does everything else. Never edit a page file directly.
    `kk wiki gc` from deleting the snapshot, and an id that matches no snapshot under `raw/` fails
    with exit 2 before any write.
    Use `kk wiki summarize <page> --from -` to place a summary into an existing page.
+   Tag every page you create or meaningfully extend: pass `--tag <tag>` (repeatable, 3–6 tags is
+   the house convention) and you own the choice — nothing infers tags from the prose. Tokens are
+   normalized to slugs (`#Agent Skills`, `agent_skills`, `Agent Skills` → `agent-skills`; Unicode is
+   kept), repeats collapse, and an extend unions them after the tags already on the page. Omit the
+   flag when the page should keep its tags as they are; `--skip-tags` is the explicit opt-out that
+   writes none (or leaves the existing ones verbatim) and is never combined with `--tag`.
 4. Wire mentions: `kk wiki link --fix`. It rewrites the first prose mention of each page title into
    a relative Markdown link (`[Surface](./path.md)`) and
    never touches URLs, Markdown links, autolinks, inline code or fences; `user_edited` pages are
@@ -48,16 +54,20 @@ prose; `kk wiki` does everything else. Never edit a page file directly.
 ## Frontmatter you may rely on
 
 `title`, `type` (open string — `concept`, `entity`, `source`, `index` and any external class such as
-`governance-rule` are all accepted), `tags[]`, `sources[]` (structured `{id, uri}` entries),
-`updated_at?`, `user_edited?`, `redirect_to?`, `merged_from[]`. Bodies link pages with relative
-Markdown links; `[[wikilinks]]` are legacy and reported by lint.
+`governance-rule` are all accepted), `tags[]` (authored through `--tag`, never guessed; a successful
+`--json` write echoes the persisted `tags` and `tagsSkipped`), `sources[]` (structured `{id, uri}` entries),
+`updated_at?`, `user_edited?`, `redirect_to?`, `merged_from[]`. Compiled `MAP.md` lists each page with
+its `(tags: …)`, and `kk wiki query` scores a tag hit above body text, so a tag is a routing signal,
+not decoration. Bodies link pages with relative Markdown links; `[[wikilinks]]` are legacy and
+reported by lint.
 
 ## Modes
 
 | Mode | Command | Use |
 | --- | --- | --- |
-| `synthesize` (new) | `kk wiki synthesize "<Topic>" --from -` | A concept or entity the vault does not have |
-| `synthesize` (extend) | `kk wiki synthesize <page-path> --from -` | New material for an existing page |
+| `synthesize` (new) | `kk wiki synthesize "<Topic>" --from - --tag <t> --tag <t>` | A concept or entity the vault does not have |
+| `synthesize` (extend) | `kk wiki synthesize <page-path> --from - --tag <t>` | New material for an existing page |
+| `synthesize` (keep tags) | `kk wiki synthesize <page-path> --from - --skip-tags` | Placement only; the page's tags stay as they are |
 | `summarize` | `kk wiki summarize <page-path> --from -` | A raw asset's summary placed into its page |
 
 | `proposal` | `kk wiki proposal-validate <file>` | Reviewable, source-backed changes for a captured input |

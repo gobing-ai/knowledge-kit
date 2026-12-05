@@ -18,6 +18,7 @@ import { printMigrateOkfOutcome, runMigrateOkf } from '../wiki/migrate-okf';
 import { printOkfOutcome, runExportOkf, runImportOkf } from '../wiki/okf';
 import { printProposalOutcome, runProposalApply, runProposalValidate } from '../wiki/proposal';
 import { printRetrievalOutcome, runContext, runPublish, runQuery, runSync } from '../wiki/retrieval';
+import { printTagOutcome, runTag } from '../wiki/tags';
 import { printWriteOutcome, runSummarize, runSynthesize } from '../wiki/write-verbs';
 
 /** Options accepted by `kk wiki ingest`. */
@@ -70,7 +71,15 @@ async function summarizeAction(target: string, options: { from: string; json?: b
 /** `kk wiki synthesize <topic|file> --from <-|path>`: create or extend a page from authored text. */
 async function synthesizeAction(
     target: string,
-    options: { from: string; type?: string; section?: string; source?: string[]; json?: boolean },
+    options: {
+        from: string;
+        type?: string;
+        section?: string;
+        source?: string[];
+        tag?: string[];
+        skipTags?: boolean;
+        json?: boolean;
+    },
 ): Promise<void> {
     const outcome = await runSynthesize({
         target,
@@ -78,10 +87,28 @@ async function synthesizeAction(
         type: options.type,
         section: options.section,
         sources: options.source,
+        tags: options.tag,
+        skipTags: options.skipTags === true,
         json: options.json === true,
     });
     printWriteOutcome(outcome, options.json === true);
     if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.synthesize', 'kk.wiki.synthesize failed');
+}
+
+/** `kk wiki tag [page] --pending | --tag <t>… [--apply]`: the explicit authored-tag setter. */
+async function tagAction(
+    page: string | undefined,
+    options: { pending?: boolean; tag?: string[]; apply?: boolean; json?: boolean },
+): Promise<void> {
+    const outcome = await runTag({
+        target: page,
+        pending: options.pending === true,
+        tags: options.tag,
+        apply: options.apply === true,
+        json: options.json === true,
+    });
+    printTagOutcome(outcome, options.json === true, options.pending === true);
+    if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.tag', 'kk.wiki.tag failed');
 }
 
 /** `kk wiki merge <source> <target>`. */
@@ -265,8 +292,30 @@ export function registerWikiCommand(parent: Command): void {
             'Raw snapshot id or path the material came from, recorded in frontmatter sources (repeatable)',
             (value: string, previous: string[] = []) => [...previous, value],
         )
+        .option(
+            '--tag <tag>',
+            'Authored tag to normalize and write (repeatable); a nonempty list unions into the page tags',
+            (value: string, previous: string[] = []) => [...previous, value],
+        )
+        .option('--skip-tags', "Write no tags and keep an existing page's tags as they are; cannot combine with --tag")
         .option('--json', 'Print one JSON document')
         .action(synthesizeAction);
+
+    wiki.command('tag')
+        .description("Replace a page's tags, or list the pages that carry none (--pending)")
+        .argument(
+            '[page]',
+            'Content-relative page path (content/-prefixed and absolute paths inside the vault are accepted)',
+        )
+        .option('--pending', 'List valid pages whose tags are empty; exclusive with a page, --tag and --apply')
+        .option(
+            '--tag <tag>',
+            "Tag to write (repeatable); replaces the page's tags with the normalized set",
+            (value: string, previous: string[] = []) => [...previous, value],
+        )
+        .option('--apply', 'Write the change through the managed write seam (previews the result by default)')
+        .option('--json', 'Print one JSON document')
+        .action(tagAction);
 
     wiki.command('merge')
         .description('Merge a source page into a target page, leaving a redirect and rewriting inbound links')

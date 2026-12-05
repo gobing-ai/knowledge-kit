@@ -38,6 +38,10 @@ Structured notes. Keep headings at `##` or deeper; `## AI Updates` and `## Summa
 | Slugs are title-derived | Two pages with the same title produce `duplicate-slug` |
 | Links resolve | `[Unknown](./unknown-page.md)` is a `broken-link` |
 | Links are relative Markdown | a `[[wikilink]]` is a `legacy-format` finding naming `kk wiki migrate-okf` |
+
+Tags are not linted: an untagged page is not a finding, so `--skip-tags` and a page you inherit from
+an older vault both stay lint-clean. Author them through `synthesize --tag` (normalized slugs,
+deduped, unioned on extend) and keep legacy spellings untouched unless you deliberately re-tag.
 | Pages are reachable | A page no other page links to is an `orphan` (`index.md`/`MAP.md` exempt) |
 
 ## What the skill must not produce
