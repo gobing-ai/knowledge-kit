@@ -209,9 +209,11 @@ reserved for platform UI, so nothing readable renders there:
 
 ## 5. Colab GPU runner
 
-One attempt is `colab new --gpu <T4|L4|A100>` → optional `drivemount` → `upload` each input →
-`exec --file <worker>` → `download` each output → `stop`. The session name carries the date, the job
-type and a fresh UUID, so a retry's teardown can only target that attempt.
+One attempt is `colab new --gpu <T4|L4|A100>` → `upload` each input → `exec --file <worker>` →
+`download` each output → `stop`. The session name carries the date, the job type and a fresh UUID, so
+a retry's teardown can only target that attempt. **No job type mounts Drive** (0453 R2): the CLI's
+`drivemount` needs a per-VM browser consent no cron run can give, so weights arrive through the Drive
+REST cache (§5a) or a VM-local hub download.
 
 | Job | Default GPU | Default deadline | Refused |
 | --- | --- | --- | --- |
@@ -219,10 +221,27 @@ type and a fresh UUID, so a retry's teardown can only target that attempt.
 | `musetalk` | `T4` | 600s | — |
 | `echomimic-v2` | `A100` | 900s | `T4` |
 
-Weights cache to `KK_COLAB_CACHE_DIR` (default `/content/drive/MyDrive/kk-video-cache`); when Drive is
-not mounted the worker keeps a VM-local cache and reports `cache: "local"` so the cold download is
-visible. Workers expect prepared upstream checkouts at `KK_MUSETALK_REPO` / `KK_ECHOMIMIC_REPO`, and
-`KK_WAN21_MODEL` / `KK_WAN21_STEPS` tune the Wan2.1 worker.
+Avatar workers cache weights under `KK_COLAB_CACHE_DIR` (default `/content/drive/MyDrive/kk-video-cache`;
+unmounted, so they keep a VM-local cache) and expect prepared upstream checkouts at `KK_MUSETALK_REPO` /
+`KK_ECHOMIMIC_REPO`.
+
+**Wan2.1 weight source (0453 R2).** `createWan21Provider` stages `python/wan21-i2v-models.json` (the
+pinned `Wan-AI/Wan2.1-I2V-14B-480P-Diffusers` snapshot, 34 files / 90.1 GB) beside the worker, and
+uploads the Drive token when `KK_DRIVE_TOKEN_FILE` exists (default `~/.config/kk/drive-token.json`).
+The worker restores the snapshot through §5a's `comfyui_model_cache.restore` into `/content/kk-wan21`
+and reports `cache: "drive"`; without a token, or on **any** cache/transport failure, it downloads
+from the hub and reports `cache: "local"` — a run never depends on the Drive cache, and the cold
+download stays visible in the Content. Populate the cache with `bun run wan21:cache:populate` (§5a).
+
+**Wan2.1 perf knobs (0453 R1).** `KK_WAN21_STEPS` (default 40) and `KK_WAN21_OFFLOAD`: `model`
+(default) calls `enable_model_cpu_offload()`, `none` moves the whole pipeline to `cuda` and is faster
+when it fits (an invalid value exits nonzero instead of silently offloading). `KK_WAN21_MODEL` still
+overrides the hub id.
+
+**Failed-run worker log (0453 R3).** When `exec` exits nonzero or prints no `KK_COLAB_RESULT` line,
+the runner writes the worker's complete stdout and stderr — each stream tail-capped at 1 MiB — to
+`<outputDir>/colab-<jobType>-worker.log` and names that path in the returned error, whose inline
+excerpt stays bounded at 300 characters. A successful run writes no log.
 
 Every job appends `{timestamp, gpu, durationSec, estimatedCcu, jobType, status}` to
 `colab-ccu-ledger.jsonl` **at the works root** — `KK_WORKS_DIR` when set, else `<workDir>/..` for a
@@ -248,7 +267,8 @@ plus the two bounded lock operations for the lease — so admission and accounti
 ## 5a. ComfyUI model cache (`python/comfyui_model_cache.py`)
 
 The H3 provider's weights are pinned in `python/comfyui-h3-models.json` — the four MiniMax H3 FL2VA
-files at `Comfy-Org/MiniMax-H3@4b53a35…`, each with its byte count and SHA-256. Two operations keep a
+files at `Comfy-Org/MiniMax-H3@4b53a35…`, each with its byte count and SHA-256. The Wan2.1 provider
+(0453 R2) uses the same two operations over `python/wan21-i2v-models.json` (§5). Two operations keep a
 verified Drive cache without ever fetching from the upstream source:
 
 ```bash
@@ -301,7 +321,7 @@ the node preflight, the submitted prompt, artifact selection, provenance and the
 
 `colab exec --file` ships only the worker source, so the runner stages its four siblings
 (`drive_client.py`, `comfyui_model_cache.py`, the graph and the model manifest) into
-`/content/kk-support/` (`KK_COLAB_SUPPORT_DIR`) first. The worker reads its argv from `KK_COLAB_ARGS`
+`/content/` (`KK_COLAB_SUPPORT_DIR`; `colab upload` creates no subdirectory) first. The worker reads its argv from `KK_COLAB_ARGS`
 and copies the first frame into `$KK_COMFYUI_ROOT/input/`, the only place `LoadImage` resolves names.
 The live rehearsal is deferred to a deployment step; see §5c.
 
@@ -313,15 +333,18 @@ VM for every attempt, so nothing can be prepared on it in advance, and two piece
 
 | Gap | Why a fresh VM fails | Fix (task 0463) |
 | --- | --- | --- |
-| Drive credential | `drive_client.py` reads `KK_DRIVE_TOKEN_FILE` (default `~/.config/kk/drive-token.json`) and `KK_DRIVE_CACHE_FOLDER_ID` **on the VM**, while H3 never reads `drivemount` | Runner skips `colab drivemount` for H3, uploads `KK_DRIVE_TOKEN_FILE` to `/content/kk-support/drive-token.json` (`chmod 600` + `unlink` in `finally`), and forwards `KK_DRIVE_TOKEN_FILE` + `KK_DRIVE_CACHE_FOLDER_ID` |
+| Drive credential | `drive_client.py` reads `KK_DRIVE_TOKEN_FILE` (default `~/.config/kk/drive-token.json`) and `KK_DRIVE_CACHE_FOLDER_ID` **on the VM**, while no worker reads `drivemount` (0453 R2) | Runner never runs `colab drivemount`, uploads `KK_DRIVE_TOKEN_FILE` to `/content/kk-drive-token.json` (`chmod 600` + `unlink` in `finally`), and forwards `KK_DRIVE_TOKEN_FILE` + `KK_DRIVE_CACHE_FOLDER_ID` |
 | ComfyUI checkout | The worker refuses when `$KK_COMFYUI_ROOT/main.py` is missing | Worker clones `Comfy-Org/ComfyUI`, checks out the pin and runs `pip install -r requirements.txt` when the checkout is absent. That is source and Python packages only; weights still come only from the verified cache |
 
 Once those land, the operator supplies five things:
 
 1. **Colab CLI login.** Run `colab usage`. The first run goes through the CLI's OAuth browser flow,
    and the output shows the compute-unit balance. Use `colab pay` to top it up.
-2. **CCU authorization.** The H3 job runs on an A100 (≈ 7 CCU/h, §5) under a 1800 s deadline, so each
-   run costs at most ≈ 3.5 CCU and the cold + warm pair ≈ 7 CCU. The pair stays well inside the
+2. **CCU authorization.** The H3 job runs on an A100 (≈ 7 CCU/h, §5) or an L4 (≈ 3 CCU/h) under a
+   1800 s deadline, so each run costs at most ≈ 3.5 CCU on A100 or ≈ 1.5 CCU on L4, and the cold +
+   warm pair at most ≈ 7 CCU. L4 is proven: the 2026-12-04 rehearsal ran on L4 (cold 809 s, warm
+   689 s) because Colab answered every A100 assign with `503 Service Unavailable`. When A100 is
+   refused, set `gpu: L4` instead of waiting. The pair stays well inside the
    default `maxMonthlyCcu: 180`, and the runner refuses before allocating if the 30-day total would
    pass the cap.
 3. **Drive credential (`drive.file`).**
@@ -352,7 +375,7 @@ Once those land, the operator supplies five things:
    date. Rehearse on that host, not on a convenience machine.
 
 **Procedure.** Write a brief whose runtime file sets
-`provider: comfyui-minimax-h3, colab: { gpu: A100 }`, then run the standalone workflow (§1a) twice:
+`provider: comfyui-minimax-h3, colab: { gpu: A100 }` (or `gpu: L4`), then run the standalone workflow (§1a) twice:
 
 - **Cold** — the first run right after `populate`.
 - **Warm** — a second run on a new VM. No populate; the cache is already verified.

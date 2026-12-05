@@ -71,6 +71,8 @@ export const WAN21_REFUSED_GPUS: readonly ColabGpu[] = ['T4'];
 /** 14B on an A100 is the default; L4 is allowed with CPU offload. */
 export const WAN21_DEFAULT_GPU: ColabGpu = 'A100';
 export const WAN21_DEFAULT_TIMEOUT_MS = 600_000;
+/** Siblings `colab_wan21_i2v.py` imports or reads on the VM (it restores the pinned snapshot through 0458's cache, 0453 R2). */
+export const WAN21_SUPPORT_FILES = ['wan21-i2v-models.json', 'comfyui_model_cache.py', 'drive_client.py'] as const;
 
 /**
  * The `wan21-i2v` provider (0451 R4): one Colab job turns the cover/card stills into 3–5s 9:16
@@ -89,17 +91,24 @@ export function createWan21Provider(options: Wan21ProviderOptions): VisualProvid
                     `video-gen: wan21-i2v cannot run on ${gpu} (14B checkpoints need an A100, or an L4 with CPU offload)`,
                 );
             }
+            // Unlike H3, a missing token is no refusal (0453 R2): without one the worker downloads from
+            // the hub and reports `cache: "local"`, so the daily run never depends on the Drive cache.
+            const tokenPath = process.env.KK_DRIVE_TOKEN_FILE || join(homedir(), '.config', 'kk', 'drive-token.json');
+            const driveTokenPath = (await Bun.file(tokenPath).exists()) ? tokenPath : undefined;
+            const folderId = options.env?.KK_DRIVE_CACHE_FOLDER_ID ?? process.env.KK_DRIVE_CACHE_FOLDER_ID ?? '';
             const outputNames = ctx.images.map((_, index) => `${options.runDate}_clip-${index}.mp4`);
             const result = await options.runJob({
                 jobType: 'wan21-i2v',
                 gpu,
                 script: options.script,
                 inputPaths: ctx.images,
+                supportPaths: WAN21_SUPPORT_FILES.map((name) => join(dirname(options.script), name)),
+                ...(driveTokenPath === undefined ? {} : { driveTokenPath }),
                 outputNames,
                 remoteDir: options.remoteDir,
                 runDate: options.runDate,
                 timeoutMs: options.timeoutMs ?? WAN21_DEFAULT_TIMEOUT_MS,
-                env: options.env ?? {},
+                env: { ...options.env, ...(folderId.trim() === '' ? {} : { KK_DRIVE_CACHE_FOLDER_ID: folderId }) },
             });
             if (!result.ok) {
                 throw new Error(result.error ?? 'wan21-i2v job failed');

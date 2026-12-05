@@ -16,7 +16,7 @@ import {
     LOCK_DB_NAME,
     readRolling30d,
 } from './ccu-ledger';
-import type { RunProcess } from './process';
+import type { ProcessResult, RunProcess } from './process';
 
 /**
  * `google-colab-cli` batch runner (0451 R1/R2).
@@ -111,12 +111,18 @@ export const DEFAULT_COLAB_CACHE_DIR = '/content/drive/MyDrive/kk-video-cache';
 export const LOCAL_KILL_GRACE_MS = 60_000;
 /** Marker the worker prints on its last line with its JSON result. */
 export const WORKER_RESULT_MARKER = 'KK_COLAB_RESULT ';
-/** `colab exec --file` ships only the worker source; its siblings are staged here (the worker's default). */
-export const COLAB_SUPPORT_DIR = '/content/kk-support';
+/**
+ * `colab exec --file` ships only the worker source; its siblings are staged here (the worker's default).
+ * Flat under `/content` because `colab upload` creates no parent directory: a nested target 500s on a
+ * fresh VM (observed 2026-12-04, the first live H3 run).
+ */
+export const COLAB_SUPPORT_DIR = '/content';
 /** Remote path where the runner uploads the operator's Drive token file (0463 R1). */
-export const COLAB_DRIVE_TOKEN_PATH = '/content/kk-support/drive-token.json';
+export const COLAB_DRIVE_TOKEN_PATH = '/content/kk-drive-token.json';
 /** Cap for `colab new`: a live A100 allocation took 2m45s, so the 120s per-stage cap is too short. */
 export const COLAB_ALLOCATE_TIMEOUT_MS = 600_000;
+/** Bytes kept per stream in the worker log of a failed run (0453 R3). */
+export const WORKER_LOG_MAX_BYTES = 1_048_576;
 const STAGE_TIMEOUT_MS = 120_000;
 
 /**
@@ -234,8 +240,62 @@ export function parseWorkerResult(
     return null;
 }
 
+/** Where a failed run keeps the worker's complete output (0453 R3); named in the returned error. */
+export function workerLogPath(outputDir: string, jobType: ColabJobType): string {
+    return join(outputDir, `colab-${jobType}-worker.log`);
+}
+
+/** Keep the tail: a Python traceback states its cause on its last line, after the frames. */
+function tailBytes(text: string, maxBytes: number): string {
+    const bytes = new TextEncoder().encode(text);
+    if (bytes.length <= maxBytes) {
+        return text;
+    }
+    // Skip a leading partial UTF-8 sequence, so a cut CJK or emoji character never decodes as U+FFFD.
+    let start = bytes.length - maxBytes;
+    while (start < bytes.length) {
+        const lead = bytes[start];
+        if (lead === undefined || (lead & 0xc0) !== 0x80) {
+            break;
+        }
+        start += 1;
+    }
+    return `…${new TextDecoder().decode(bytes.subarray(start))}`;
+}
+
+/**
+ * The error suffix naming the kept worker log, or the reason it is missing: the plugin has no
+ * logger, so a log that could not be written rides on the returned error instead (0453 R3).
+ */
+async function logSuffix(deps: ColabDeps, job: ColabJob, result: ProcessResult): Promise<string> {
+    const path = workerLogPath(deps.outputDir, job.jobType);
+    // Verbatim, unlike the inline excerpt: this file is what an operator reads to find the frame.
+    const body =
+        `# colab worker log (exit ${result.code}); each stream keeps its last 1 MiB\n` +
+        `--- stdout ---\n${tailBytes(result.stdout, WORKER_LOG_MAX_BYTES)}\n` +
+        `--- stderr ---\n${tailBytes(result.stderr, WORKER_LOG_MAX_BYTES)}\n`;
+    try {
+        await deps.fs.writeFile(path, body);
+        return `; full worker log: ${path}`;
+    } catch (thrown: unknown) {
+        const reason = thrown instanceof Error ? thrown.message : String(thrown);
+        return `; worker log could not be written to ${path}: ${reason}`;
+    }
+}
+
 function bounded(text: string): string {
-    return text.replace(/\s+/g, ' ').trim().slice(0, 300);
+    // The CLI echoes request URLs whose query carries the session's proxy token; keep the path only.
+    const flat = text
+        .replace(/(https?:\/\/[^\s?]+)\?\S*/g, '$1')
+        .replace(/\s+/g, ' ')
+        .trim();
+    // Keep the tail: a Python traceback states its cause on the last line, after the frames.
+    return flat.length <= 300 ? flat : `…${flat.slice(-300)}`;
+}
+
+/** A failed CLI verb's detail: the CLI reports some failures (e.g. `upload`) on stdout only. */
+function failureDetail(result: { stdout: string; stderr: string }): string {
+    return bounded(result.stderr) || bounded(result.stdout) || 'no output';
 }
 
 /**
@@ -488,20 +548,12 @@ async function runReservedJob(
         const stage = async (argv: string[], capMs: number = STAGE_TIMEOUT_MS): Promise<void> => {
             const result = await deps.runProcess(argv, { timeoutMs: Math.min(capMs, remaining()) });
             if (result.code !== 0) {
-                throw new Error(
-                    `colab ${argv[1]} failed (exit ${result.code}): ${bounded(result.stderr) || 'no stderr'}`,
-                );
+                throw new Error(`colab ${argv[1]} failed (exit ${result.code}): ${failureDetail(result)}`);
             }
         };
+        // No `drivemount` (0453 R2): the CLI's mount needs a per-VM browser consent, which no cron run
+        // can give. Weights arrive through the Drive REST cache (Wan, H3) or a VM-local download.
         await stage([cli, 'new', '--session', session, '--gpu', job.gpu], COLAB_ALLOCATE_TIMEOUT_MS);
-        const requestedCache = job.env?.KK_COLAB_CACHE_DIR ?? cacheDir;
-        if (
-            job.jobType !== 'comfyui-minimax-h3' &&
-            (requestedCache === '/content/drive' || requestedCache.startsWith('/content/drive/'))
-        ) {
-            // Colab's CLI brokers Drive credentials. An unavailable mount leaves the worker on its local cache.
-            await stage([cli, 'drivemount', '/content/drive', '--session', session]).catch(() => undefined);
-        }
         for (const [index, path] of job.inputPaths.entries()) {
             await stage([cli, 'upload', path, `/content/kk-input-${index}${extname(path)}`, '--session', session]);
         }
@@ -515,11 +567,13 @@ async function runReservedJob(
             timeoutMs: remaining(),
         });
         if (result.code !== 0) {
-            error = `colab run failed (exit ${result.code}): ${bounded(result.stderr) || 'no stderr'}`;
+            error = `colab run failed (exit ${result.code}): ${failureDetail(result)}`;
+            error += await logSuffix(deps, job, result);
         } else {
             const worker = parseWorkerResult(result.stdout);
             if (worker === null) {
                 error = 'colab worker produced no KK_COLAB_RESULT line';
+                error += await logSuffix(deps, job, result);
             } else {
                 cache = worker.cache;
                 provenance = worker.provenance;
@@ -538,7 +592,7 @@ async function runReservedJob(
                         { timeoutMs: Math.min(STAGE_TIMEOUT_MS, remaining()) },
                     );
                     if (download.code !== 0) {
-                        error = `colab download of ${name} failed (exit ${download.code}): ${bounded(download.stderr) || 'no stderr'}`;
+                        error = `colab download of ${name} failed (exit ${download.code}): ${failureDetail(download)}`;
                         break;
                     }
                     downloaded.push(localPath);
