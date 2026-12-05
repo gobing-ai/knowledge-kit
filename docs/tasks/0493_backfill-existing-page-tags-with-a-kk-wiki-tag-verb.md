@@ -4,7 +4,7 @@ name: Backfill existing page tags with a kk wiki tag verb
 status: done
 template: feature-impl
 created_at: 2026-12-04T22:09:48.526Z
-updated_at: "2026-12-05T00:55:51.682Z"
+updated_at: "2026-12-05T04:37:30.616Z"
 feature_id: I7
 priority: P2
 tags:
@@ -105,8 +105,8 @@ Dependencies: 0492 must finish before execution, providing normalizeTags and Tag
 | `apps/cli/src/wiki/tags.ts` | 1-233 (new) | `runTag`/`printTagOutcome` and the frozen `WikiTagOptions`/`WikiTagOutcome`. Mode exclusivity and token normalization run before any config/vault access; pending enumerates `kind === 'page'` with empty tags, path-sorted; editing resolves a content-relative path (`.`/`<contentDir>`/absolute-inside), rejects reserved/outside/malformed targets with code 2 and stages by default; `--apply` submits one `applyManagedWrites` write (`kind: 'wiki-tag'`) keyed by the same raw preimage it planned from, mapping conflicts/locks to code 1. |
 | `apps/cli/src/wiki/tags.ts` | 51-71 | `closingFenceEnd` + `rewriteFrontmatter`: only the frontmatter prefix of `renderPage` is used, and the original raw suffix after the closing fence (its line ending, blank lines, trailing spaces, EOF state) is spliced back untouched, so the body is never reformatted and BOM survives. |
 | `apps/cli/src/commands/wiki.ts` | 99-114, 304-318 | `tag [page]` registration (`--pending`, repeatable `--tag`, `--apply`, `--json`) and the action that maps them onto `runTag` and rethrows `CommanderError` with the outcome code. |
-| `apps/cli/tests/wiki-tags-dogfood.test.ts` | 300-470 (extended) | AC1/AC2/AC3 E2E over real `main()` and real vault bytes: pending enumeration + empty list + mixed-mode refusal, staged-vs-applied, LF/CRLF suffix identity, metadata preservation, the full usage-error matrix and the human one-liner. |
-| `apps/cli/tests/wiki/tags.test.ts` | 1-78 (new) | Write-safety: a FileSystem wrapper interleaves a raw edit before the real preimage check (code 1 + operationId + conflicts, intervening bytes kept) and a held vault lock (code 1, page unchanged). `applyManagedWrites`, `renderPage` and the lock are the production ones. |
+| `apps/cli/tests/wiki/tags.test.ts` | 1-330 (extended) | Fast-tier AC1/AC2/AC3 E2E over real `main()` and real vault bytes plus the write-safety cases: pending enumeration + empty list + mixed-mode refusal, staged-vs-applied, LF/CRLF suffix identity, BOM/explicit-false metadata, the full usage-error matrix, the human one-liner, a preimage race and a held vault lock. It lives in the fast tier because `**/*-dogfood.test.ts` is classified heavy, so the dogfood suite alone cannot satisfy the per-file coverage floor for `src/wiki/tags.ts`. |
+| `apps/cli/tests/wiki/tags.test.ts` | 84-118 | Write-safety: a FileSystem wrapper interleaves a raw edit before the real preimage check (code 1 + operationId + conflicts, intervening bytes kept) and a held vault lock (code 1, page unchanged). `applyManagedWrites`, `renderPage` and the lock are the production ones. |
 | `docs/04_DESIGN.md` | 115, 1895-1925 | §1 command block gains `kk wiki tag`; new §1.17 documents the setter semantics, `--pending` exclusivity, staging vs `--apply`, byte preservation, payloads and exit codes. |
 | `docs/design/kk-wiki-tags.md` | §4-§7 (verified, unchanged) | The I7 satellite already froze this contract (modes, `kind: 'wiki-tag'`, suffix splice, failure table, test surface); implementation matches it, so no edit was needed. |
 | `.spur/run/0493-tags-e2e.json` | new | Replay commands, per-AC assertions and the race/lock evidence. |
@@ -119,17 +119,17 @@ Dependencies: 0492 must finish before execution, providing normalizeTags and Tag
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `apps/cli/src/commands/wiki.ts:304-318` registers `tag [page]` with `--pending`/`--tag`/`--apply`/`--json`; `apps/cli/src/wiki/tags.ts:86-108` rejects the mixed modes before any config read and `:117-124` enumerates `kind === 'page'` + empty tags, path-sorted, exit 0 on an empty list; `apps/cli/tests/wiki-tags-dogfood.test.ts:322,347` |
-| R2 | MET | `apps/cli/src/wiki/tags.ts:129-140` resolves the target and requires at least one normalized tag (replacement, not union); `:158-166` returns `{path, tags, applied: false}` with no managed write, `:167-196` applies one `applyManagedWrites` write (`kind: 'wiki-tag'`) keyed by the planned raw preimage and reports `operationId`; `apps/cli/tests/wiki-tags-dogfood.test.ts:361,376` |
-| R3 | MET | `apps/cli/src/wiki/tags.ts:51-71` — `closingFenceEnd` + `rewriteFrontmatter` keep only the rendered frontmatter prefix and splice the original suffix byte for byte (LF and CRLF, blanks, trailing spaces, no final newline), BOM preserved, `updated_at` and other values untouched; `apps/cli/tests/wiki-tags-dogfood.test.ts:376` asserts suffix identity and metadata survival |
-| R4 | MET | `apps/cli/src/wiki/tags.ts:86-105,129-166` (exit 2 for mode/token/path/reserved/frontmatter usage errors), `:167-196` + `:196-201` (exit 1 for lock/config/I/O/conflict with `operationId`+`conflicts`); `apps/cli/tests/wiki-tags-dogfood.test.ts:401,424` and `apps/cli/tests/wiki/tags.test.ts:48,66` prove no-write and intervening-bytes-preserved |
-| R5 | MET | `docs/04_DESIGN.md:115` (command block) and `:1895-1925` (§1.17 modes, setter semantics, payloads, byte-preservation limit, exit codes); `docs/design/kk-wiki-tags.md` §4-§7 verified aligned with no edit needed; asserted by `apps/cli/tests/wiki-tags-dogfood.test.ts:452` |
+| R1 | MET | `apps/cli/src/wiki/tags.ts:97`; `apps/cli/tests/wiki/tags.test.ts:141` — Exclusive modes, reserved-kind filter, sorted pending including empty list. Fresh focused run: 34 pass / 0 fail. |
+| R2 | MET | `apps/cli/src/wiki/tags.ts:180`; `apps/cli/tests/wiki/tags.test.ts:203` — Stage without writes and real managed apply; setter semantics, correct nested absolute target after fix. Fresh focused run: 34 pass / 0 fail. |
+| R3 | MET | `apps/cli/src/wiki/tags.ts:67`; `apps/cli/tests/wiki/tags.test.ts:218` — Raw suffix/BOM/metadata preservation, including explicit false after fix. Fresh focused run: 34 pass / 0 fail. |
+| R4 | MET | `apps/cli/src/wiki/tags.ts:145`; `apps/cli/tests/wiki/tags.test.ts:243` — Usage/safe-path/symlink refusals, unchanged data; real preimage-race and held-lock checks at apps/cli/tests/wiki/tags.test.ts:84. Fresh focused run: 34 pass / 0 fail. |
+| R5 | MET | `docs/04_DESIGN.md:1895`; `apps/cli/tests/wiki-tags-dogfood.test.ts:299` — Setter modes/payload/errors/body guarantees and aligned satellite documented. Fresh focused run: 34 pass / 0 fail. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — `kk wiki tag --pending` lists the pages that carry no tags | MET | test | `apps/cli/tests/wiki-tags-dogfood.test.ts:322` |
-| AC2 — `kk wiki tag` stages by default and applies on `--apply` without touching the body | MET | test | `apps/cli/tests/wiki-tags-dogfood.test.ts:361`, `:376`, `apps/cli/tests/wiki/tags.test.ts:48` |
-| AC3 — `kk wiki tag` refuses an unknown page and a no-op invocation | MET | test | `apps/cli/tests/wiki-tags-dogfood.test.ts:401`, `:424` |
+| R7 — `kk wiki tag --pending` lists the pages that carry no tags | MET | test | `apps/cli/tests/wiki/tags.test.ts:141`; fresh focused replay 34 pass / 0 fail; built CLI JSON golden replay .spur/run/I7-verify-golden.json lines 1–101. |
+| R8 — `kk wiki tag` stages by default and applies on `--apply` without touching the body | MET | test | `apps/cli/tests/wiki/tags.test.ts:203`; fresh focused replay 34 pass / 0 fail; built CLI JSON golden replay .spur/run/I7-verify-golden.json lines 1–101. |
+| R9 — `kk wiki tag` refuses an unknown page and a no-op invocation | MET | test | `apps/cli/tests/wiki/tags.test.ts:307`; fresh focused replay 34 pass / 0 fail; built CLI JSON golden replay .spur/run/I7-verify-golden.json lines 1–101. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
@@ -145,7 +145,7 @@ Dependencies: 0492 must finish before execution, providing normalizeTags and Tag
 | # | Priority | Dimension | Finding | Location | Disposition |
 |---|----------|-----------|---------|----------|-------------|
 | 1 | P3 (minor) | security | `toContentRelative` rejected only a **leading** `..`, so a target like `concepts/../../outside.md` still reached the file read before the index-membership check refused it — a read outside `content/`, with no write path (the managed seam re-checks). Fixed in-task: any `..` segment is now a usage error, and the case joined the AC3 target matrix. | `apps/cli/src/wiki/tags.ts:73-83` | RESOLVED (fixed in this task) |
-| 2 | P3 (minor) | correctness | The write-safety suite was named `apps/cli/tests/wiki/tag.test.ts` per the task Design, which fails the project's `require-corresponding-test` rule for `src/wiki/tags.ts`. Renamed to `apps/cli/tests/wiki/tags.test.ts` (the rule's mirror convention); the Design filename was the only disagreement. | `apps/cli/tests/wiki/tags.test.ts:1` | RESOLVED (fixed in this task) |
+| 2 | P3 (minor) | correctness | The write-safety suite was named `apps/cli/tests/wiki/tags.test.ts` per the task Design, which fails the project's `require-corresponding-test` rule for `src/wiki/tags.ts`. Renamed to `apps/cli/tests/wiki/tags.test.ts` (the rule's mirror convention); the Design filename was the only disagreement. | `apps/cli/tests/wiki/tags.test.ts:1` | RESOLVED (fixed in this task) |
 | 3 | P3 (minor) | correctness | The two real-worker audio tests lost their Python environment whenever anything rebuilt `apps/cli/plugins` (the bundler prunes `.venv` by design), so the light gate went red for an unrelated reason on the unmodified base tree too. Fixed by extending the fallback the recognition test already shipped into `provisionedVenv()`/`capabilityEnv()`, used by both tests. | `apps/cli/tests/wiki-normalize-audio.e2e.test.ts:34-56` | RESOLVED (fixed in this task) |
 | 4 | P4 (advisory) | correctness | An edit reads the whole page and builds the full vault index even though only two checks need the index (existence + kind). Same shape as the other wiki write verbs, and a vault is small; not worth a second index-free path. | `apps/cli/src/wiki/tags.ts:110-160` | ACCEPTED |
 | 5 | P4 (advisory) | usability | A page excluded from the index for a legacy flat `sources` block is refused as `no indexed page` rather than `run kk wiki migrate-okf`; the diagnostic is actionable but less direct than lint's. | `apps/cli/src/wiki/tags.ts:158` | ACCEPTED |
@@ -154,17 +154,17 @@ Dependencies: 0492 must finish before execution, providing normalizeTags and Tag
 
 | Req | Status | Evidence |
 |-----|--------|----------|
-| R1 | MET | `apps/cli/src/commands/wiki.ts:304-318` registers `tag [page]` with `--pending`/`--tag`/`--apply`/`--json`; `apps/cli/src/wiki/tags.ts:86-108` rejects the mixed modes before any config read and `:117-124` enumerates `kind === 'page'` + empty tags, path-sorted, exit 0 on an empty list; `apps/cli/tests/wiki-tags-dogfood.test.ts:322,347` |
-| R2 | MET | `apps/cli/src/wiki/tags.ts:129-140` resolves the target and requires at least one normalized tag (replacement, not union); `:158-166` returns `{path, tags, applied: false}` with no managed write, `:167-196` applies one `applyManagedWrites` write (`kind: 'wiki-tag'`) keyed by the planned raw preimage and reports `operationId`; `apps/cli/tests/wiki-tags-dogfood.test.ts:361,376` |
-| R3 | MET | `apps/cli/src/wiki/tags.ts:51-71` — `closingFenceEnd` + `rewriteFrontmatter` keep only the rendered frontmatter prefix and splice the original suffix byte for byte (LF and CRLF, blanks, trailing spaces, no final newline), BOM preserved, `updated_at` and other values untouched; `apps/cli/tests/wiki-tags-dogfood.test.ts:376` asserts suffix identity and metadata survival |
-| R4 | MET | `apps/cli/src/wiki/tags.ts:86-105,129-166` (exit 2 for mode/token/path/reserved/frontmatter usage errors), `:167-196` + `:196-201` (exit 1 for lock/config/I/O/conflict with `operationId`+`conflicts`); `apps/cli/tests/wiki-tags-dogfood.test.ts:401,424` and `apps/cli/tests/wiki/tags.test.ts:48,66` prove no-write and intervening-bytes-preserved |
-| R5 | MET | `docs/04_DESIGN.md:115` (command block) and `:1895-1925` (§1.17 modes, setter semantics, payloads, byte-preservation limit, exit codes); `docs/design/kk-wiki-tags.md` §4-§7 verified aligned with no edit needed; asserted by `apps/cli/tests/wiki-tags-dogfood.test.ts:452` |
+| R1 | MET | `apps/cli/src/commands/wiki.ts:304-318` registers `tag [page]` with `--pending`/`--tag`/`--apply`/`--json`; `apps/cli/src/wiki/tags.ts:86-108` rejects the mixed modes before any config read and `:117-124` enumerates `kind === 'page'` + empty tags, path-sorted, exit 0 on an empty list; `apps/cli/tests/wiki/tags.test.ts:141,347` |
+| R2 | MET | `apps/cli/src/wiki/tags.ts:129-140` resolves the target and requires at least one normalized tag (replacement, not union); `:158-166` returns `{path, tags, applied: false}` with no managed write, `:167-196` applies one `applyManagedWrites` write (`kind: 'wiki-tag'`) keyed by the planned raw preimage and reports `operationId`; `apps/cli/tests/wiki/tags.test.ts:203,376` |
+| R3 | MET | `apps/cli/src/wiki/tags.ts:51-71` — `closingFenceEnd` + `rewriteFrontmatter` keep only the rendered frontmatter prefix and splice the original suffix byte for byte (LF and CRLF, blanks, trailing spaces, no final newline), BOM preserved, `updated_at` and other values untouched; `apps/cli/tests/wiki/tags.test.ts:218` asserts suffix identity and metadata survival |
+| R4 | MET | `apps/cli/src/wiki/tags.ts:86-105,129-166` (exit 2 for mode/token/path/reserved/frontmatter usage errors), `:167-196` + `:196-201` (exit 1 for lock/config/I/O/conflict with `operationId`+`conflicts`); `apps/cli/tests/wiki/tags.test.ts:243,424` and `apps/cli/tests/wiki/tags.test.ts:84,66` prove no-write and intervening-bytes-preserved |
+| R5 | MET | `docs/04_DESIGN.md:115` (command block) and `:1895-1925` (§1.17 modes, setter semantics, payloads, byte-preservation limit, exit codes); `docs/design/kk-wiki-tags.md` §4-§7 verified aligned with no edit needed; asserted by `apps/cli/tests/wiki-tags-dogfood.test.ts:299` |
 
 | AC | Status | Evidence Type | Evidence |
 |----|--------|---------------|----------|
-| AC1 — `kk wiki tag --pending` lists the pages that carry no tags | MET | test | `apps/cli/tests/wiki-tags-dogfood.test.ts:322` |
-| AC2 — `kk wiki tag` stages by default and applies on `--apply` without touching the body | MET | test | `apps/cli/tests/wiki-tags-dogfood.test.ts:361`, `:376`, `apps/cli/tests/wiki/tags.test.ts:48` |
-| AC3 — `kk wiki tag` refuses an unknown page and a no-op invocation | MET | test | `apps/cli/tests/wiki-tags-dogfood.test.ts:401`, `:424` |
+| AC1 — `kk wiki tag --pending` lists the pages that carry no tags | MET | test | `apps/cli/tests/wiki/tags.test.ts:141` |
+| AC2 — `kk wiki tag` stages by default and applies on `--apply` without touching the body | MET | test | `apps/cli/tests/wiki/tags.test.ts:203`, `:376`, `apps/cli/tests/wiki/tags.test.ts:84` |
+| AC3 — `kk wiki tag` refuses an unknown page and a no-op invocation | MET | test | `apps/cli/tests/wiki/tags.test.ts:243`, `:424` |
 
 ##### Gate evidence
 

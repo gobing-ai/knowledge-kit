@@ -1,4 +1,4 @@
-import { basename, isAbsolute, join, relative } from 'node:path';
+import { basename, isAbsolute, relative } from 'node:path';
 import {
     applyManagedWrites,
     buildVaultIndex,
@@ -7,10 +7,12 @@ import {
     normalizeTags,
     parsePage,
     renderPage,
+    resolveSafeVaultPath,
     sha256Hex,
     TagTokenError,
     VaultLockError,
     type VaultPage,
+    VaultPathEscapeError,
 } from '@gobing-ai/kk-wiki';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import { consoleOutput, toJson } from '../output';
@@ -66,14 +68,25 @@ function rewriteFrontmatter(raw: string, page: VaultPage, tags: string[]): strin
     const bom = raw.startsWith('\uFEFF') ? '\uFEFF' : '';
     const original = raw.slice(bom.length);
     const rendered = renderPage({ ...page, frontmatter: { ...page.frontmatter, tags } });
-    return bom + rendered.slice(0, closingFenceEnd(rendered)) + original.slice(closingFenceEnd(original));
+    // The shared renderer omits explicit false; tagging must retain that metadata value.
+    const header = rendered.slice(0, closingFenceEnd(rendered) - 3);
+    return (
+        bom +
+        header +
+        (page.frontmatter.user_edited === false ? 'user_edited: false\n' : '') +
+        '---' +
+        original.slice(closingFenceEnd(original))
+    );
 }
 
 /** Normalise a target (path or content-relative spelling) to a content-relative path, or undefined. */
 function toContentRelative(contentDir: string, target: string): string | undefined {
     const cleaned = target.trim().replace(/^\.\//, '');
     const rel = isAbsolute(cleaned) ? relative(contentDir, cleaned) : cleaned;
-    const stripped = rel.startsWith(`${basename(contentDir)}/`) ? rel.slice(basename(contentDir).length + 1) : rel;
+    const stripped =
+        !isAbsolute(cleaned) && rel.startsWith(`${basename(contentDir)}/`)
+            ? rel.slice(basename(contentDir).length + 1)
+            : rel;
     const segments = stripped.split(/[\\/]+/);
     // Reject escapes anywhere in the path (`a/../../outside.md`), not just a leading `..`.
     if (stripped === '' || segments.some((segment) => segment === '..')) return undefined;
@@ -120,8 +133,8 @@ export async function runTag(options: WikiTagOptions): Promise<WikiTagOutcome> {
     }
 
     try {
-        const index = await buildVaultIndex(config.content, fs);
         if (options.pending === true) {
+            const index = await buildVaultIndex(config.content, fs);
             const pages = index.pages
                 .filter((entry) => entry.kind === 'page' && entry.frontmatter.tags.length === 0)
                 .map((entry) => ({ path: entry.path, title: entry.frontmatter.title }))
@@ -141,7 +154,8 @@ export async function runTag(options: WikiTagOptions): Promise<WikiTagOutcome> {
         if (classifyDocumentKind(path) !== 'page') {
             return { ok: false, code: 2, payload: { error: `'${path}' is a reserved vault document, not a page` } };
         }
-        const fullPath = join(config.content, path);
+        const fullPath = resolveSafeVaultPath(config.content, path, fs);
+        const index = await buildVaultIndex(config.content, fs);
         if (!(await fs.exists(fullPath))) {
             return { ok: false, code: 2, payload: { error: `no page at '${path}'` } };
         }
@@ -191,6 +205,9 @@ export async function runTag(options: WikiTagOptions): Promise<WikiTagOutcome> {
             payload: { ok: true, path, tags, applied: true, operationId: applied.operationId },
         };
     } catch (error) {
+        if (error instanceof VaultPathEscapeError) {
+            return { ok: false, code: 2, payload: { error: error.message } };
+        }
         if (error instanceof VaultLockError || error instanceof WikiConfigError) {
             return { ok: false, code: 1, payload: { error: error.message } };
         }
