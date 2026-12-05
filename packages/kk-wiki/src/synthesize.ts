@@ -2,6 +2,7 @@ import { basename, isAbsolute, relative } from 'node:path';
 import type { VaultIndex } from './graph';
 import { linkTitlesInText } from './link';
 import { type PageType, renderPage, resolveSlug, unionSourceRefs, type WikiSourceRef } from './page';
+import { normalizeTags, unionTags } from './tag';
 import { applyWrite, type GuardDecision } from './write';
 
 /**
@@ -20,6 +21,8 @@ export interface SynthesizeResult {
     /** Heading text the material landed under (without `#`s); empty for a created page. */
     section: string;
     text: string;
+    /** Tags as persisted: normalized authored tags, or the page's existing values when omitted. */
+    tags: string[];
 }
 
 /** Thrown when the target names a page path but no page exists there; no page is created. */
@@ -48,6 +51,11 @@ export interface SynthesizeInput {
      * by `snapshotId ?? uri` (existing order kept). Resolution against `raw/` is the caller's job.
      */
     sources?: WikiSourceRef[];
+    /**
+     * Authored tags. A nonempty list normalizes and unions into the page's tags; omitted or empty
+     * leaves existing values (including noncanonical legacy spellings) untouched.
+     */
+    tags?: string[];
     date: string;
 }
 
@@ -84,6 +92,8 @@ export function synthesizePage(index: VaultIndex, input: SynthesizeInput): Synth
     const existing = isPathShaped(input.target)
         ? index.pages.find((page) => page.path === resolveTargetPath(index, input.target))
         : index.bySlug.get(resolveSlug(input.target));
+    // Validate authored tags before any write decision, so an unusable token never reaches the page.
+    const authoredTags = input.tags === undefined || input.tags.length === 0 ? [] : normalizeTags(input.tags);
     if (existing === undefined) {
         if (isPathShaped(input.target)) throw new SynthesizeTargetError(`no page at '${input.target}'`);
         const type = input.type ?? 'concept';
@@ -95,14 +105,14 @@ export function synthesizePage(index: VaultIndex, input: SynthesizeInput): Synth
             frontmatter: {
                 title: input.target,
                 type,
-                tags: [],
+                tags: authoredTags,
                 sources: unionSourceRefs([], input.sources),
                 merged_from: [],
                 updated_at: input.date,
             },
             body: `${linkedText}\n`,
         });
-        return { path, slug, guard: 'clean', created: true, section: '', text };
+        return { path, slug, guard: 'clean', created: true, section: '', text, tags: authoredTags };
     }
     const linkedText = linkTitlesInText(index, input.material, existing.path).trim();
     const written = applyWrite(existing, linkedText, {
@@ -110,6 +120,9 @@ export function synthesizePage(index: VaultIndex, input: SynthesizeInput): Synth
         date: input.date,
         section: input.section,
     });
+    // Union only on an explicit tagged call; an untagged call preserves the page's tags verbatim.
+    const persistedTags =
+        authoredTags.length > 0 ? unionTags(existing.frontmatter.tags, authoredTags) : existing.frontmatter.tags;
     return {
         path: existing.path,
         slug: existing.slug,
@@ -120,10 +133,12 @@ export function synthesizePage(index: VaultIndex, input: SynthesizeInput): Synth
             ...existing,
             frontmatter: {
                 ...existing.frontmatter,
+                tags: persistedTags,
                 sources: unionSourceRefs(existing.frontmatter.sources, input.sources),
                 updated_at: input.date,
             },
             body: written.body,
         }),
+        tags: persistedTags,
     };
 }

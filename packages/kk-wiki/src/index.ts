@@ -230,6 +230,7 @@ export {
 export { SUMMARY_HEADING, type SummarizeResult, summarizePage } from './summarize';
 export { type ResolvedRemote, resolveRemote, UnknownRemoteError } from './sync';
 export { type SynthesizeInput, type SynthesizeResult, SynthesizeTargetError, synthesizePage } from './synthesize';
+export { normalizeTag, normalizeTags, TagTokenError, unionTags } from './tag';
 export {
     applyWrite,
     applyWriteToPage,

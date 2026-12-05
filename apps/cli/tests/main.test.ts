@@ -319,6 +319,7 @@ describe('kk command tree shape (0275 AC1 — A22 R1)', () => {
             'wiki summarize',
             'wiki sync',
             'wiki synthesize',
+            'wiki tag',
         ]);
     });
 

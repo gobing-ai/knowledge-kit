@@ -2319,3 +2319,15 @@ in-process coverage, so every small task paid the full e2e cost; the split cut t
 **Rejected.** Permanent on-the-fly dual-format hot paths (retains branching/regex overhead and merge/gc complexity indefinitely); strict upstream OKF v0.2 lock-in (couples KK operational guards like `user_edited` and redirect stubs to a draft v0.2 spec).
 
 **Detail:** [OKF-compatible default & migration](design/kk-wiki-okf-default.md); feature I6.
+
+## ADR-068: Wiki page tags are authored metadata carried by the deterministic write path
+
+**Status:** Accepted (design — I7 not implemented) · **Date:** 2026-12-04
+
+**Decision.** `tags` becomes a written field of the vault contract. The authoring agent states tags as prose metadata (`kk-wiki-authoring` skill), and `kk wiki synthesize` gains repeatable `--tag <t>` carrying them into frontmatter: normalised by the existing page-slug rule (`resolveSlug` — NFKC lowercase, unicode letters/digits kept, separators collapsed), deduplicated first-seen-wins, unioned after existing tags on extend, and rejected with exit 2 when a token normalises to empty. `--skip-tags` suppresses tag generation for the call, and `--skip-tags` together with `--tag` is a usage error rather than a silent precedence rule. Existing pages are brought to the contract through a new dry-run-by-default `kk wiki tag` verb (`--pending` enumerates pages with no tags; `<page> --tag … --apply` writes through the `applyManagedWrites` lock/preimage/recovery seam, body bytes untouched). kk never derives tags from page content: no keyphrase heuristics and no model call are introduced, and `kk wiki lint` gains no finding for missing tags.
+
+**Why.** Three shipped features read `tags` — `compile` groups `MAP.md` by it, `query` scores with it, and the page schema validates it — while `synthesizePage` hard-coded `tags: []` and no verb ever wrote the field, so the field was permanently dead and a downstream vault's newly enabled Quartz `note-properties`/`tag-list`/`tag-page` surfaces had nothing to render. The judgement of *which* tags fit a page belongs where the prose is authored; normalisation, dedupe and the write belong in kk, which is the same split `synthesize` already uses for text and placement.
+
+**Rejected.** Deterministic extraction inside kk (no segmenter in the dependency set for mixed Chinese/English prose; unstable keyphrase tags become permanently visible tag pages); a comma-joined `--tags "a,b"` flag (escaping for tag text containing commas, diverges from the repeatable `--source` convention on the same command); a lint finding for missing tags (the downstream loop runs `lint` before its nightly commit, so the rule would gate every night on legacy pages and make backfill mandatory instead of chosen); apply-by-default backfill (`kk wiki migrate-okf`/`import-okf` already establish staged-then-applied for metadata rewrites of existing files).
+
+**Detail:** [Wiki page tags](design/kk-wiki-tags.md); feature I7.

@@ -3221,3 +3221,23 @@ Task: **0464 — Adopt Spur external jobs (`job.await`, daemon wait, resource ad
   resurrected into the authority chain.
 
 Skipped: a live Colab render and the installed-package sync (no GPU spend authorized, no release yet); `bun run gate` was not run — docs-only change, so I ran the rule tiers (60/60, 3/3) instead of the full suite. Risk: the pre-existing `01_PRD`/`AGENTS.md` index gaps remain until whoever owns D9 and the wiki batch closes them.
+## 2026-12-04 — 0492 (authored tags through `kk wiki synthesize`)
+
+- A tag normaliser must reuse the page-slug rule (`resolveSlug`), not restate it: two rules diverge silently and a tag stops naming the page path it came from.
+- Filtering empty `--tag` tokens before validation converts a caller bug into silent success. Validate every authored token; empty and punctuation-only tokens are usage errors naming the raw input.
+- The `require-corresponding-test` rule mirrors the source path (`src/wiki/x.ts` → `tests/wiki/x.test.ts`). A task Design that names a different filename loses to the rule.
+- `spur task verdict --from-answer` reads the AC **Evidence Type** cells: a documentation AC proved by an executing test must declare `test`, not `static-ref`, or the whole review derives PARTIAL (`evidence-rule-failed`) and routes into remediation for a non-defect.
+
+## 2026-12-04 — 0493 (`kk wiki tag` backfill setter)
+
+- Byte-preserving metadata writes: render only the frontmatter prefix through its closing fence and splice the original raw suffix back (BOM, CRLF/LF, blank lines, trailing spaces, EOF state). `renderPage` normalises the body, so a whole-file render cannot promise body identity.
+- Stage-by-default keeps a whole-vault metadata sweep reviewable, and `--apply` through `applyManagedWrites` inherits the lock, preimage check and journal instead of re-inventing them.
+- Reject `..` in **any** path segment, not only a leading one: `concepts/../../outside.md` reached a file read before index membership refused the write.
+- `scripts/bundle-plugins.ts` prunes `.venv` by design, so any suite whose plugin discovery resolves `apps/cli/plugins/<plugin>` loses its Python env as soon as something rebuilds the bundle. Point `UV_PROJECT_ENVIRONMENT` at the checkout's provisioned venv explicitly instead of relying on the discovered directory.
+
+## 2026-12-04 — batch process (I7 runall)
+
+- `spur task gate <wbs> light` writes a tree-keyed PASS receipt that the next `recheck` visit reuses. Running the full tier by hand in a worktree overwrites that receipt with the whole-suite result (red on unrelated suites) and costs a full gate cycle.
+- A fresh worktree needs the gitignored `plugins/generations/video-gen/.venv` cloned in, and must expect `bundle-plugins` to delete the staged copy under `apps/cli/plugins`.
+- Two spawn-heavy suites (`stage.test.ts` fixture checkout, `content-publish.e2e.test.ts`) time out at 60 s under the 8x-parallel fast suite in this environment — verified identical on the unmodified base tree (6660 pass / 2 fail), so a feature verification pass cannot go green here for reasons outside the task.
+
