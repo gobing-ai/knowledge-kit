@@ -3,14 +3,16 @@
  *
  * The proof is execution of the PUBLIC surface: every case spawns the real `kk` binary
  * (`apps/cli/src/index.ts` behind a temp package wrapper) in a throwaway project root outside the
- * repo, and asserts on the one JSON object on stdout, the exit code and the files written. The only
- * doubles are the ones the task sanctions for an offline rehearsal:
+ * repo, and asserts on the one JSON object on stdout, the exit code and the files written. The
+ * doubles keep this rehearsal offline:
  *
  *  - the stage bodies (`plugins/kk/scripts/kk-workflow-stages.ts`), replaced by a recorded runner in
  *    the temp package layout the stage resolver already understands — this is what proves the verb
  *    SEQUENCE, the argv each stage receives and the first-failure stop, without a store, an LLM, TTS
  *    or a card renderer;
  *  - the report generator plugin (`news-report-gen`), a one-line fixture that returns a Content.
+ *  - a project-owned publish preset and channel probe that refuses immediately, keeping readiness
+ *    checks offline while the real matrix records and reports the refusal.
  *
  * Everything else is real: the Commander surface, the flag contract, the exit codes, the pool gate,
  * the store selection (a real SQLite store seeded through the store's own DAO), the bundle freeze
@@ -298,6 +300,35 @@ function makeFixture(): Fixture {
     );
     writeFileSync(join(plugins, 'generations/news-report-gen/entry.ts'), REPORT_PLUGIN);
 
+    const channel = join(plugins, 'publishings/fixture-session-pub');
+    mkdirSync(channel, { recursive: true });
+    writeFileSync(
+        join(channel, 'plugin.json'),
+        JSON.stringify({
+            name: 'fixture-session-pub',
+            kind: 'publish',
+            entry: 'entry.ts',
+            check: 'check.ts',
+            version: '0.0.1',
+        }),
+    );
+    writeFileSync(join(channel, 'entry.ts'), REPORT_PLUGIN);
+    writeFileSync(
+        join(channel, 'check.ts'),
+        "console.log(JSON.stringify({ status: 'refused', detail: 'fixture browser profile is not logged in' }));\nprocess.exit(1);\n",
+    );
+    mkdirSync(join(root, '.kk/publish-presets'), { recursive: true });
+    writeFileSync(
+        join(root, '.kk/publish-presets/daily-ai-voice.json'),
+        JSON.stringify({
+            schemaVersion: 1,
+            name: 'daily-ai-voice',
+            targets: [
+                { plugin: 'fixture-session-pub', variant: 'article', tier: 1, window: 'after-generate', mode: 'draft' },
+            ],
+        }),
+    );
+
     const docsFile = join(root, 'docs.json');
     writeFileSync(docsFile, JSON.stringify(STORIES));
 
@@ -458,6 +489,10 @@ describe('kk news generate step verbs — AC2: the nine design invocations', () 
         const sessions = prepared.sessions as { warnings: string[] };
         expect(Array.isArray(sessions.warnings)).toBe(true);
         expect(sessions.warnings.length).toBeGreaterThan(0);
+        expect(sessions.warnings).toContain('fixture-session-pub: refused: fixture browser profile is not logged in');
+        expect(JSON.parse(readFileSync(join(workDir, '4-publish/check.preflight.json'), 'utf8')).plugins).toEqual([
+            { plugin: 'fixture-session-pub', ok: false, detail: 'refused: fixture browser profile is not logged in' },
+        ]);
         expect(prepare.code).toBe(0);
         // R3: the gate is a file INSIDE the run, not a token under .spur/run/.
         expect(JSON.parse(readFileSync(join(workDir, 'pool-gate.json'), 'utf-8'))).toEqual({ status: 'PASS' });

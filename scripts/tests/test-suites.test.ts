@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
     buildTestArgv,
@@ -65,8 +66,12 @@ describe('scripts/test-suites (0429)', () => {
         expect(invalid.stderr).toContain('usage: bun scripts/test-suites.ts <fast|heavy>');
 
         let capturedArgv: string[] = [];
-        const code = await main(['heavy', '--', '--bail'], REPO_ROOT, ((cmd: string[]) => {
+        const code = await main(['heavy', '--', '--bail'], REPO_ROOT, ((
+            cmd: string[],
+            options: { env: Record<string, string | undefined> },
+        ) => {
             capturedArgv = cmd;
+            expect(options.env.TMPDIR).toBe(process.platform === 'darwin' ? realpathSync('/tmp') : process.env.TMPDIR);
             return { exitCode: 0 } as ReturnType<typeof Bun.spawnSync>;
         }) as typeof Bun.spawnSync);
         expect(code).toBe(0);

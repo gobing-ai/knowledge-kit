@@ -13,7 +13,7 @@
  *   bun scripts/test-suites.ts fast [-- <extra bun test args>]
  *   bun scripts/test-suites.ts heavy [-- <extra bun test args>]
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { Glob } from 'bun';
 
@@ -174,7 +174,13 @@ export async function main(
         return 1;
     }
     const heavyConfig = mode === 'heavy' ? ensureHeavyBunfig(root) : HEAVY_BUNFIG_PATH;
-    const env: Record<string, string | undefined> = { ...process.env, NODE_ENV: 'test', NO_COLOR: '1' };
+    // Keep fixtures outside checkouts without Bun scanning macOS's large per-user temp ancestry.
+    const env: Record<string, string | undefined> = {
+        ...process.env,
+        TMPDIR: process.platform === 'darwin' ? realpathSync('/tmp') : process.env.TMPDIR,
+        NODE_ENV: 'test',
+        NO_COLOR: '1',
+    };
     delete env.FORCE_COLOR;
     delete env.CLICOLOR_FORCE;
     const result = spawn(buildTestArgv(mode, selected, extraArgs, heavyConfig), {

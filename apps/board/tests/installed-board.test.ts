@@ -1423,6 +1423,8 @@ describe('Collect store views with the store file removed (G81/0309 R2)', () => 
         };
         const recorded = Array.isArray(progress.states) ? progress.states.length : 0;
         const away = `${storePath}.away`;
+        // Stop the previous page's polling before moving an active SQLite fixture.
+        await view.goto('about:blank');
         renameSync(storePath, away);
         try {
             // Run Details is the store-backed tab: it states the diagnostic instead of a zero.
@@ -1446,6 +1448,7 @@ describe('Collect store views with the store file removed (G81/0309 R2)', () => 
             // The read must not create the file an open would otherwise materialize.
             expect(existsSync(storePath)).toBe(false);
         } finally {
+            await view.goto('about:blank');
             renameSync(away, storePath);
         }
     }, 30_000);
@@ -1531,6 +1534,7 @@ describe('Collect channel yield over a seeded store (0319)', () => {
         const view: Page = page;
         const storePath = storeDbPath();
         const away = `${storePath}.away`;
+        await view.goto('about:blank');
         renameSync(storePath, away);
         try {
             await openModule('kk-collect', query({ tab: 'summary', range: '14d' }));
@@ -1539,7 +1543,9 @@ describe('Collect channel yield over a seeded store (0319)', () => {
             expect(await diagnostic.innerText()).toContain('no kk store at .works/kk.db');
             await waitForRunOption('r-a');
             expect(await view.locator('.kk-channel-yield-table').count()).toBe(0);
+            expect(existsSync(storePath)).toBe(false);
         } finally {
+            await view.goto('about:blank');
             renameSync(away, storePath);
         }
     }, 30_000);

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { COMPUTATION_RUNTIME, captureWikiInput, sha256Hex } from '@gobing-ai/kk-wiki';
@@ -32,6 +32,7 @@ function actionHeaders(overrides?: Record<string, string | null>): Record<string
 describe('board wiki computations read + guarded preview/confirm (task 0488)', () => {
     let vault1Root: string;
     let vault2Root: string;
+    let fixtureCli: string;
     let vault1Content: string;
     let vault2Content: string;
     const fs = createNodeFileSystem();
@@ -39,6 +40,11 @@ describe('board wiki computations read + guarded preview/confirm (task 0488)', (
     beforeEach(() => {
         vault1Root = realpathSync(mkdtempSync(join(tmpdir(), 'kk-board-comp-v1-')));
         vault2Root = realpathSync(mkdtempSync(join(tmpdir(), 'kk-board-comp-v2-')));
+        // Packaging tests rebuild the shared bundle; attest one private snapshot throughout this flow.
+        fixtureCli = join(vault1Root, 'cli/dist/index.js');
+        mkdirSync(dirname(fixtureCli), { recursive: true });
+        copyFileSync(BUILT_CLI, fixtureCli);
+        copyFileSync(join(REPO_ROOT, 'apps/cli/package.json'), join(vault1Root, 'cli/package.json'));
         vault1Content = join(vault1Root, 'content');
         vault2Content = join(vault2Root, 'content');
         mkdirSync(join(vault1Content, 'metrics'), { recursive: true });
@@ -173,7 +179,7 @@ describe('board wiki computations read + guarded preview/confirm (task 0488)', (
             vaults,
             allowActions: false,
             boardOrigin: ORIGIN,
-            cliEntryPath: BUILT_CLI,
+            cliEntryPath: fixtureCli,
             fileSystem: fs,
             runCli: async () => {
                 cliCalls += 1;
@@ -195,7 +201,7 @@ describe('board wiki computations read + guarded preview/confirm (task 0488)', (
             vaults,
             allowActions: true,
             boardOrigin: ORIGIN,
-            cliEntryPath: BUILT_CLI,
+            cliEntryPath: fixtureCli,
             fileSystem: fs,
             now: () => fakeNow,
         });
@@ -316,7 +322,7 @@ describe('board wiki computations read + guarded preview/confirm (task 0488)', (
                 computedValue?: { value: string; scale: number; unit: string };
             };
         };
-        expect(confRun.ok).toBe(true);
+        expect(confRun).toMatchObject({ ok: true });
         expect(confRun.status.historicalProof).toBe('pass');
         expect(confRun.status.eligible).toBe(true);
         expect(confRun.status.computedValue).toEqual({
