@@ -1,5 +1,85 @@
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-05
+
+### Added
+
+- feat(video-gen): bootstrap MuseTalk on a fresh Colab VM (0493) (324a8a8a)
+<!-- src: plugins/generations/video-gen/python/colab_musetalk.py:150 · confidence: HIGH -->
+
+- feat(video-gen): default Wan2.1 I2V to the 4-step distill LoRA (0492) (25b1ee47)
+<!-- src: plugins/generations/video-gen/python/colab_wan21_i2v.py:39 · confidence: HIGH -->
+
+- feat(wiki): author page tags through synthesize and add the tag backfill verb (4e17c268)
+<!-- src: apps/cli/src/commands/wiki.ts:304 · confidence: HIGH -->
+
+- feat(video-gen): make Wan2.1 Colab runs viable live (0453 R1-R3) (cd6bbd72)
+<!-- src: plugins/generations/video-gen/python/colab_wan21_i2v.py:65 · confidence: HIGH -->
+
+### Fixed
+
+- fix(wiki): measure kk wiki tag coverage in the fast tier (3eb825e8)
+<!-- src: apps/cli/src/wiki/tags.ts:137 · confidence: HIGH -->
+
+- fix(video-gen): strip proxy-token queries from the kept Colab worker log (5ab51be9)
+<!-- src: plugins/generations/video-gen/src/colab-runner.ts:288 · confidence: HIGH -->
+
+- fix(video-gen): install ftfy on stock Colab, default Wan2.1 to 25 steps (6924c990)
+<!-- src: plugins/generations/video-gen/python/colab_wan21_i2v.py:141 · confidence: HIGH -->
+
+- fix(spur): repoint the daily news jobs off the credit-exhausted executor (8010e59b)
+<!-- src: .spur/config.yaml:227 · confidence: HIGH -->
+
+- fix(kk): name the executor probe's JSON-enveloped cause in the launch refusal (ae110564)
+<!-- src: apps/cli/src/launch.ts:316 · confidence: HIGH -->
+
+- fix(video-gen): keep the cause line of a long colab CLI failure (9cdb3499)
+<!-- src: plugins/generations/video-gen/src/colab-runner.ts:248 · confidence: HIGH -->
+
+- fix(video-gen): stage H3 support files flat under /content (20e37f3a)
+<!-- src: plugins/generations/video-gen/src/colab-runner.ts:121 · confidence: HIGH -->
+
+- fix(video-gen): list skipped verified objects in the populate receipt (607eae3c)
+<!-- src: plugins/generations/video-gen/python/comfyui_model_cache.py:227 · confidence: HIGH -->
+
+### Other
+
+- chore: merge 7dd9a993 into main (5acc5af0)
+
+- test(schedule): repin the daily news jobs to the opencode executor (1348d575)
+<!-- src: apps/cli/tests/schedule-no-scripts.e2e.test.ts:27 · confidence: HIGH -->
+
+- chore: merge b02a9eb2 into main (7dd9a993)
+
+- docs(tasks): record the I7 wiki-tag verification evidence (c657422f)
+
+- test: keep suite fixtures off shared build output and store (638bec7e)
+<!-- src: scripts/test-suites.ts:177 · confidence: HIGH -->
+
+- chore(learnings): harvest the I7 wiki-tags batch (db1a66e3)
+
+- docs(context): close out the 2026-12-04 视频号 catch-up (409d8e7f)
+
+- docs(wiki): plan authored wiki tags with --skip-tags and backfill (f0006aee)
+
+- docs(context): record the 2026-12-04 daily news incident lessons (e7d1663d)
+
+- docs(tasks): close 0453 and split the leftovers into 0492 and 0493 (2d4bc38d)
+
+- docs(tasks): record the 0453 implement pass (R1-R3 code, live steps open) (b02a9eb2)
+
+- docs(video-gen): document the Wan2.1 Drive cache, perf knobs, worker log (794a93b9)
+
+- docs(video-gen): note that H3 runs on an L4 as well as an A100 (0d5932dd)
+
+- docs(tasks): close 0463 on the operator-confirmed H3 rehearsal host (851d8a55)
+
+- chore: merge 41c9ac7b into main (5485bca4)
+
+- docs(tasks): record the 0463 live L4 cold/warm H3 rehearsal as PARTIAL (e9150fbc)
+
+- docs(CHANGELOG.md): add change log (41c9ac7b)
+
 ## [0.1.33] - 2026-12-03
 
 ### Fixed
