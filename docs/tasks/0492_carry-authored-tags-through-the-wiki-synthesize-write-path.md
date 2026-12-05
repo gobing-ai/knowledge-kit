@@ -4,7 +4,7 @@ name: Carry authored tags through the wiki synthesize write path
 status: done
 template: feature-impl
 created_at: 2026-12-04T22:09:48.524Z
-updated_at: "2026-12-05T01:52:26.186Z"
+updated_at: "2026-12-05T22:15:24.588Z"
 feature_id: I7
 priority: P2
 tags:
@@ -131,23 +131,23 @@ Environment/concurrency: reconcile package-local dependencies with bun.lock firs
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/kk-wiki/src/tag.ts:12`; `packages/kk-wiki/tests/tag.test.ts:7` — Normalizer/error/union exports; deterministic slug rule and invalid-token refusal. Fresh focused run: 34 pass / 0 fail. |
-| R2 | MET | `packages/kk-wiki/src/synthesize.ts:91`; `apps/cli/tests/wiki-tags-dogfood.test.ts:66` — Persisted create/union/omission behavior uses actual frontmatter tags. Fresh focused run: 34 pass / 0 fail. |
-| R3 | MET | `apps/cli/src/wiki/write-verbs.ts:130`; `apps/cli/tests/wiki-tags-dogfood.test.ts:153` — Contradictory flags and invalid tags return 2 before context/material reads. Fresh focused run: 34 pass / 0 fail. |
-| R4 | MET | `apps/cli/src/wiki/write-verbs.ts:218`; `apps/cli/tests/wiki-tags-dogfood.test.ts:111` — JSON reports actual tags and explicit skip; summarize payload untouched. Fresh focused run: 34 pass / 0 fail. |
-| R5 | MET | `docs/04_DESIGN.md:1873`; `apps/cli/tests/wiki-tags-dogfood.test.ts:272` — Surface/skill documentation and compile/query/lint integration checked. Fresh focused run: 34 pass / 0 fail. |
+| R1 | MET | `packages/kk-wiki/src/tag.ts:12`; `packages/kk-wiki/src/index.ts:233`; `packages/kk-wiki/tests/tag.test.ts:7` — Shared normalizer, ordered dedupe/union and typed token rejection exported. Fresh I7 focused replay: 34 pass / 0 fail. Final configured verification: .spur/run/run_2d144b40-188b-4bcf-a1b2-1e0878acd307-feature-verification.log lines 1–472; 6682 fast + 516 heavy PASS, no failures. Fix-pass artifacts: .spur/run/0492-verify-answer.txt lines 1–62; .spur/run/0492-verdict.json lines 1–130; .spur/run/I7-verify-golden.json lines 1–101; .spur/run/I7-verify-report.md lines 1–82; .spur/run/I7-verify-report.json lines 1–169; .spur/run/I7-verify-artifacts.json lines 1–498; .spur/run/I7-final-build.log lines 1–25 (diagnostic paths and exact ranges are inventoried in the artifact index). |
+| R2 | MET | `packages/kk-wiki/src/synthesize.ts:91`; `apps/cli/tests/wiki-tags-dogfood.test.ts:57`; `apps/cli/tests/wiki-tags-dogfood.test.ts:83` — Create/extend persist the actual normalized tags; omission preserves existing values. Fresh I7 focused replay: 34 pass / 0 fail. |
+| R3 | MET | `apps/cli/src/wiki/write-verbs.ts:130`; `apps/cli/tests/wiki-tags-dogfood.test.ts:144`; `apps/cli/tests/wiki-tags-dogfood.test.ts:224` — Flag conflicts and invalid authored tokens refuse with exit 2 before context/material reads. Fresh I7 focused replay: 34 pass / 0 fail. |
+| R4 | MET | `apps/cli/src/wiki/write-verbs.ts:218`; `apps/cli/tests/wiki-tags-dogfood.test.ts:102`; `apps/cli/tests/wiki-tags-dogfood.test.ts:135` — Explicit skip and no-flags semantics/JSON verified; summarize payload unchanged. Fresh I7 focused replay: 34 pass / 0 fail. |
+| R5 | MET | `docs/04_DESIGN.md:1873`; `plugins/kk/skills/wiki-authoring/SKILL.md:36`; `apps/cli/tests/wiki-tags-dogfood.test.ts:240`; `apps/cli/tests/wiki-tags-dogfood.test.ts:277` — Documentation, compile annotations, query scoring and lint compatibility observed. Fresh I7 focused replay: 34 pass / 0 fail. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| R1 — A synthesized page carries the authored tags in its frontmatter | MET | test | `apps/cli/tests/wiki-tags-dogfood.test.ts:66`; fresh focused replay 34 pass / 0 fail; built CLI JSON golden replay .spur/run/I7-verify-golden.json lines 1–101. |
-| R2 — Extending a page unions new tags after the ones already there | MET | test | `apps/cli/tests/wiki-tags-dogfood.test.ts:92`; fresh focused replay 34 pass / 0 fail; built CLI JSON golden replay .spur/run/I7-verify-golden.json lines 1–101. |
-| R3 — `--skip-tags` suppresses tag writing and says so | MET | test | `apps/cli/tests/wiki-tags-dogfood.test.ts:111`; fresh focused replay 34 pass / 0 fail; built CLI JSON golden replay .spur/run/I7-verify-golden.json lines 1–101. |
-| R4 — `--skip-tags` with `--tag` is a usage error and writes nothing | MET | test | `apps/cli/tests/wiki-tags-dogfood.test.ts:153`; fresh focused replay 34 pass / 0 fail; built CLI JSON golden replay .spur/run/I7-verify-golden.json lines 1–101. |
-| R5 — Tag tokens normalise deterministically and duplicates collapse | MET | test | `apps/cli/tests/wiki-tags-dogfood.test.ts:184`; fresh focused replay 34 pass / 0 fail; built CLI JSON golden replay .spur/run/I7-verify-golden.json lines 1–101. |
-| R6 — An unusable tag token fails the write before any file changes | MET | test | `apps/cli/tests/wiki-tags-dogfood.test.ts:233`; fresh focused replay 34 pass / 0 fail; built CLI JSON golden replay .spur/run/I7-verify-golden.json lines 1–101. |
-| R10 — Compile groups a page under its tags in MAP.md | MET | test | `apps/cli/tests/wiki-tags-dogfood.test.ts:249`; fresh focused replay 34 pass / 0 fail; built CLI JSON golden replay .spur/run/I7-verify-golden.json lines 1–101. |
-| R11 — Lint keeps exiting 0 on a vault with untagged pages | MET | test | `apps/cli/tests/wiki-tags-dogfood.test.ts:272`; fresh focused replay 34 pass / 0 fail; built CLI JSON golden replay .spur/run/I7-verify-golden.json lines 1–101. |
-| R12 — The authoring contract and the command surface document the tag flags | MET | test | `apps/cli/tests/wiki-tags-dogfood.test.ts:286`; fresh focused replay 34 pass / 0 fail; built CLI JSON golden replay .spur/run/I7-verify-golden.json lines 1–101. |
+| R1 — A synthesized page carries the authored tags in its frontmatter | MET | test | `apps/cli/tests/wiki-tags-dogfood.test.ts:57`; current-tree focused replay: 34 pass / 0 fail, 164 assertions; .spur/run/I7-verify-current-focus.log. Built CLI golden JSON replay: .spur/run/I7-verify-golden.json lines 1–101. |
+| R2 — Extending a page unions new tags after the ones already there | MET | test | `apps/cli/tests/wiki-tags-dogfood.test.ts:83`; current-tree focused replay: 34 pass / 0 fail, 164 assertions; .spur/run/I7-verify-current-focus.log. Built CLI golden JSON replay: .spur/run/I7-verify-golden.json lines 1–101. |
+| R3 — `--skip-tags` suppresses tag writing and says so | MET | test | `apps/cli/tests/wiki-tags-dogfood.test.ts:102`; current-tree focused replay: 34 pass / 0 fail, 164 assertions; .spur/run/I7-verify-current-focus.log. Built CLI golden JSON replay: .spur/run/I7-verify-golden.json lines 1–101. |
+| R4 — `--skip-tags` with `--tag` is a usage error and writes nothing | MET | test | `apps/cli/tests/wiki-tags-dogfood.test.ts:144`; current-tree focused replay: 34 pass / 0 fail, 164 assertions; .spur/run/I7-verify-current-focus.log. Built CLI golden JSON replay: .spur/run/I7-verify-golden.json lines 1–101. |
+| R5 — Tag tokens normalise deterministically and duplicates collapse | MET | test | `apps/cli/tests/wiki-tags-dogfood.test.ts:175`; current-tree focused replay: 34 pass / 0 fail, 164 assertions; .spur/run/I7-verify-current-focus.log. Built CLI golden JSON replay: .spur/run/I7-verify-golden.json lines 1–101. |
+| R6 — An unusable tag token fails the write before any file changes | MET | test | `apps/cli/tests/wiki-tags-dogfood.test.ts:224`; current-tree focused replay: 34 pass / 0 fail, 164 assertions; .spur/run/I7-verify-current-focus.log. Built CLI golden JSON replay: .spur/run/I7-verify-golden.json lines 1–101. |
+| R10 — Compile groups a page under its tags in MAP.md | MET | test | `apps/cli/tests/wiki-tags-dogfood.test.ts:240`; current-tree focused replay: 34 pass / 0 fail, 164 assertions; .spur/run/I7-verify-current-focus.log. Built CLI golden JSON replay: .spur/run/I7-verify-golden.json lines 1–101. |
+| R11 — Lint keeps exiting 0 on a vault with untagged pages | MET | test | `apps/cli/tests/wiki-tags-dogfood.test.ts:263`; current-tree focused replay: 34 pass / 0 fail, 164 assertions; .spur/run/I7-verify-current-focus.log. Built CLI golden JSON replay: .spur/run/I7-verify-golden.json lines 1–101. |
+| R12 — The authoring contract and the command surface document the tag flags | MET | test | `apps/cli/tests/wiki-tags-dogfood.test.ts:277`; current-tree focused replay: 34 pass / 0 fail, 164 assertions; .spur/run/I7-verify-current-focus.log. Built CLI golden JSON replay: .spur/run/I7-verify-golden.json lines 1–101. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

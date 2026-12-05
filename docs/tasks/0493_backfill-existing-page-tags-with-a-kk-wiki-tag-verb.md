@@ -4,7 +4,7 @@ name: Backfill existing page tags with a kk wiki tag verb
 status: done
 template: feature-impl
 created_at: 2026-12-04T22:09:48.526Z
-updated_at: "2026-12-05T04:37:30.616Z"
+updated_at: "2026-12-05T22:15:26.212Z"
 feature_id: I7
 priority: P2
 tags:
@@ -119,17 +119,17 @@ Dependencies: 0492 must finish before execution, providing normalizeTags and Tag
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `apps/cli/src/wiki/tags.ts:97`; `apps/cli/tests/wiki/tags.test.ts:141` — Exclusive modes, reserved-kind filter, sorted pending including empty list. Fresh focused run: 34 pass / 0 fail. |
-| R2 | MET | `apps/cli/src/wiki/tags.ts:180`; `apps/cli/tests/wiki/tags.test.ts:203` — Stage without writes and real managed apply; setter semantics, correct nested absolute target after fix. Fresh focused run: 34 pass / 0 fail. |
-| R3 | MET | `apps/cli/src/wiki/tags.ts:67`; `apps/cli/tests/wiki/tags.test.ts:218` — Raw suffix/BOM/metadata preservation, including explicit false after fix. Fresh focused run: 34 pass / 0 fail. |
-| R4 | MET | `apps/cli/src/wiki/tags.ts:145`; `apps/cli/tests/wiki/tags.test.ts:243` — Usage/safe-path/symlink refusals, unchanged data; real preimage-race and held-lock checks at apps/cli/tests/wiki/tags.test.ts:84. Fresh focused run: 34 pass / 0 fail. |
-| R5 | MET | `docs/04_DESIGN.md:1895`; `apps/cli/tests/wiki-tags-dogfood.test.ts:299` — Setter modes/payload/errors/body guarantees and aligned satellite documented. Fresh focused run: 34 pass / 0 fail. |
+| R1 | MET | `apps/cli/src/wiki/tags.ts:97`; `apps/cli/tests/wiki/tags.test.ts:141`; `apps/cli/tests/wiki/tags.test.ts:166`; `apps/cli/tests/wiki/tags.test.ts:180` — Exclusive pending mode, ordered non-reserved enumeration and both human outputs verified. Fresh I7 focused replay: 34 pass / 0 fail. Final configured verification: .spur/run/run_2d144b40-188b-4bcf-a1b2-1e0878acd307-feature-verification.log lines 1–472; 6682 fast + 516 heavy PASS, no failures. Fix-pass artifacts: .spur/run/0493-verify-answer.txt lines 1–56; .spur/run/0493-verdict.json lines 1–94; .spur/run/I7-verify-golden.json lines 1–101; .spur/run/I7-verify-report.md lines 1–82; .spur/run/I7-verify-report.json lines 1–169; .spur/run/I7-verify-artifacts.json lines 1–498; .spur/run/I7-final-build.log lines 1–25 (diagnostic paths and exact ranges are inventoried in the artifact index). |
+| R2 | MET | `apps/cli/src/wiki/tags.ts:180`; `apps/cli/tests/wiki/tags.test.ts:203`; `apps/cli/tests/wiki/tags.test.ts:218`; `apps/cli/tests/wiki/tags.test.ts:278` — Dry-run/no journal, normalized setter/apply and correct absolute nested target verified. Fresh I7 focused replay: 34 pass / 0 fail. |
+| R3 | MET | `apps/cli/src/wiki/tags.ts:67`; `apps/cli/tests/wiki/tags.test.ts:218`; `apps/cli/tests/wiki/tags.test.ts:266` — Exact suffix/BOM/metadata preservation including explicit user_edited:false verified. Fresh I7 focused replay: 34 pass / 0 fail. |
+| R4 | MET | `apps/cli/src/wiki/tags.ts:145`; `apps/cli/tests/wiki/tags.test.ts:84`; `apps/cli/tests/wiki/tags.test.ts:102`; `apps/cli/tests/wiki/tags.test.ts:243`; `apps/cli/tests/wiki/tags.test.ts:292` — Usage/config/lock/preimage safety and path refusals exercised without changing target bytes; generic I/O error mapping inspected at apps/cli/src/wiki/tags.ts:207. Fresh I7 focused replay: 34 pass / 0 fail. |
+| R5 | MET | `docs/04_DESIGN.md:1895`; `apps/cli/tests/wiki-tags-dogfood.test.ts:299`; `apps/cli/tests/wiki-tags-dogfood.test.ts:314` — Setter surface, payload/errors and preservation limit documented; satellite aligned. Fresh I7 focused replay: 34 pass / 0 fail. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| R7 — `kk wiki tag --pending` lists the pages that carry no tags | MET | test | `apps/cli/tests/wiki/tags.test.ts:141`; fresh focused replay 34 pass / 0 fail; built CLI JSON golden replay .spur/run/I7-verify-golden.json lines 1–101. |
-| R8 — `kk wiki tag` stages by default and applies on `--apply` without touching the body | MET | test | `apps/cli/tests/wiki/tags.test.ts:203`; fresh focused replay 34 pass / 0 fail; built CLI JSON golden replay .spur/run/I7-verify-golden.json lines 1–101. |
-| R9 — `kk wiki tag` refuses an unknown page and a no-op invocation | MET | test | `apps/cli/tests/wiki/tags.test.ts:307`; fresh focused replay 34 pass / 0 fail; built CLI JSON golden replay .spur/run/I7-verify-golden.json lines 1–101. |
+| R7 — `kk wiki tag --pending` lists the pages that carry no tags | MET | test | `apps/cli/tests/wiki/tags.test.ts:141`; current-tree focused replay: 34 pass / 0 fail, 164 assertions; .spur/run/I7-verify-current-focus.log. Built CLI golden JSON replay: .spur/run/I7-verify-golden.json lines 1–101. |
+| R8 — `kk wiki tag` stages by default and applies on `--apply` without touching the body | MET | test | `apps/cli/tests/wiki/tags.test.ts:218`; current-tree focused replay: 34 pass / 0 fail, 164 assertions; .spur/run/I7-verify-current-focus.log. Built CLI golden JSON replay: .spur/run/I7-verify-golden.json lines 1–101. |
+| R9 — `kk wiki tag` refuses an unknown page and a no-op invocation | MET | test | `apps/cli/tests/wiki/tags.test.ts:243`; current-tree focused replay: 34 pass / 0 fail, 164 assertions; .spur/run/I7-verify-current-focus.log. Built CLI golden JSON replay: .spur/run/I7-verify-golden.json lines 1–101. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
