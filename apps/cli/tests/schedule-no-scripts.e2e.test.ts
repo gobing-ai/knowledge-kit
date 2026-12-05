@@ -19,12 +19,13 @@ import { project, repoRoot, runCli } from './launch-sandbox';
  * answers "Invalid credential", `agy-gemini` needs an expired Google login and `pi-dsv4.1-flash-volc`
  * is 429 until 2026-11-18 — so every 04:30 run failed in the executor probe. Pin what answers here;
  * the assertion this file exists for (a `kk` verb, no `scripts/` entry point, no bare `bun`) is
- * unchanged by the suffix.
+ * unchanged by the suffix. Repinned to `pi-dsv4.1-flash-opencode` 2026-12-04 with `.spur/config.yaml`
+ * (commit 8010e59b: the `-cc` relay ran out of credits).
  */
 const JOBS: Record<string, string> = {
-    'kk-daily-ai-voice': 'kk news generate --publish --skip-review --agent pi-dsv4.1-flash-cc',
-    'kk-daily-publish3': 'kk news publish --window overseas-rss --unattended --agent pi-dsv4.1-flash-cc',
-    'kk-daily-publish3-cn-peak': 'kk news publish --window cn-peak --unattended --agent pi-dsv4.1-flash-cc',
+    'kk-daily-ai-voice': 'kk news generate --publish --skip-review --agent pi-dsv4.1-flash-opencode',
+    'kk-daily-publish3': 'kk news publish --window overseas-rss --unattended --agent pi-dsv4.1-flash-opencode',
+    'kk-daily-publish3-cn-peak': 'kk news publish --window cn-peak --unattended --agent pi-dsv4.1-flash-opencode',
 };
 
 /**
