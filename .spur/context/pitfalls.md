@@ -469,3 +469,8 @@
   "a timeline whose post href reads as null still baselines to no id" failed once in `bun run test`
   (6673/1 — expected "receipt not confirmed", got "threads readiness was never probed") and passed
   isolated (47/0) and on a second full run (6674/0). Same class as the fanin wall-time flake above.
+
+## 2026-12-05 — Dependabot tier-1 on the TTS plugin locks
+- **`override-dependencies` must live in `pyproject.toml [tool.uv]`, never in the plugin's `uv.toml`.** On uv 0.12.5 a project `uv.toml` carrying `override-dependencies = [...]` is silently ignored — the resolver still searches the original cap (`uv lock -v` shows `Searching for a compatible version of pillow (>=8.0, <13.0)`). The same key in `[tool.uv]` works, but uv prints `warning: ... override-dependencies will be ignored in favor of the uv.toml file` — that warning is false; verify by reading the `Selecting:` lines, not the warning. Don't "fix" the warning by moving the key.
+- **A `uv lock --dry-run --upgrade-package X` "No lockfile changes detected" is trustworthy, but only against the constraints uv actually loaded** — the 57-alert pile-up was not a resolver quirk but two upstream hard pins (`vibevoice==0.0.1` → `transformers==4.51.3` → `huggingface-hub<1.0` → `gradio<=6.17.3` → `pillow<13`; `voxcpm==2.0.3` → `datasets<4` → `fsspec<=2025.3.0`). Find the chain with `uv lock --dry-run --upgrade-package X -v | grep 'Adding transitive dependency for'` before dismissing a stall as a uv bug.
+- `gh api PATCH .../dependabot/alerts/N -f dismissed_comment=` caps at **280 chars** (HTTP 422 otherwise, and an `&&` chain stops at the first failure so later alerts silently stay open). Keep the comment to the one-line verdict and put the full rationale in the owning `pyproject.toml` / commit body.
