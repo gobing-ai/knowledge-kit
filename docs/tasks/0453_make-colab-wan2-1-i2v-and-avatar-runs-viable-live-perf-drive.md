@@ -4,7 +4,7 @@ name: Make Colab Wan2.1 I2V and avatar runs viable live (perf, Drive cache, live
 status: done
 template: feature-impl
 created_at: 2026-11-28T02:45:19.738Z
-updated_at: "2026-12-04T19:08:49.302Z"
+updated_at: "2026-12-06T03:12:53.036Z"
 feature_id: D9
 
 dependencies: ["0463"]
@@ -178,7 +178,7 @@ Change map of the implement pass (2026-12-04, worktree `run-0453-8ce8`, base `0d
 
 - `bun test plugins/generations/video-gen/tests/colab-runner.test.ts` → 30 pass, 0 fail; `tests/colab-fallback.test.ts` + `tests/h3-provider.test.ts` → 21 pass.
 - `pytest tests/` in `plugins/generations/video-gen/python` → 42 passed, 4 subtests; `uv run --project . --offline --no-dev python -m unittest discover -s python/tests -p 'test_*.py'` → `OK`, 42 tests.
-- `spur task gate 0453 light` → PASS (10 changed files; format-lint:changed, rules:pre, typecheck, related tests; receipt `.spur/run/0453-check-receipt.json`).
+- `spur task gate 0453 light` → PASS (10 changed files; format-lint:changed, rules:pre, typecheck, related tests; the run-scoped receipt `.spur/run/0453-check-receipt.json` was LOST with the batch worktree, so this tree does not retain it).
 - `bun run test-pre-check` → all 60 rules pass.
 - Probe, worker (flat staging, faked ML modules): `KK_COLAB_SUPPORT_DIR=<staged> KK_DRIVE_TOKEN_FILE=<staged>/kk-drive-token.json KK_COLAB_CACHE_DIR=/content/drive/MyDrive/kk-video-cache python colab_wan21_i2v.py --images a.png --out-dir <tmp>` → `KK_COLAB_RESULT {"cache": "drive", …, "videos": 1}`, exit 0, restore destination `/content/kk-wan21`, token deleted.
 - Probe, script: `bun run wan21:cache:populate` without `KK_DRIVE_CACHE_FOLDER_ID` → exit 127 naming the variable; without `KK_WAN21_MODELS_DIR` → exit 127 naming it; with both and no Drive token → exit 1, "mint a fresh Drive token and re-run", nothing uploaded.
