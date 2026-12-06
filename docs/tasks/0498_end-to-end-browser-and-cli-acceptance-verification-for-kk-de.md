@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: End-to-end browser and CLI acceptance verification for kk-desk coexistence
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-06T08:02:25.515Z
-updated_at: "2026-12-06T19:33:01.279Z"
+updated_at: "2026-12-06T23:25:02.261Z"
 feature_id: G86
 priority: P1
 tags:
@@ -15,6 +15,8 @@ tags:
 estimate_hours: 6
 
 dependencies: ["0496", "0497"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0498. End-to-end browser and CLI acceptance verification for kk-desk coexistence
@@ -27,15 +29,15 @@ Provides repeatable E2E browser + CLI verification proving R1, R3, R4, R6, R10, 
 
 ### Requirements
 
-- [ ] R1. Build a deterministic temporary-workspace fixture (apps/board/tests/fixtures/desk-fixture.ts) with seeded kk.db collect items, fake LLM/image-gen/publish adapters, and both actionsEnabled=true and actionsEnabled=false server modes.
-- [ ] R2. Implement repeatable E2E suite apps/board/tests/desk-e2e.test.ts exercising the full creator loop (Ideas capture + kk-collect pull + relatedness, Pipeline Kanban move, Schedule drop, Studio produce + passage revision + 3-way undo + Canvas cover + tamper-safe export, Voice/Insights learning, Freeze + dummy kk-publish handoff, kk desk CLI parity, SSRF/403 security refusals) and emitting .spur/run/e2e/G86-desk-e2e.json.
-- [ ] R3. Assert statically that zero files under apps/board/src/itc/, apps/cli/src/board/itc.ts, plugins/kk/workflows/kk-article-generate.yaml, or plugins/kk/skills/itc-generating/ were modified and zero runtime imports reference vendors/dsh-media-desk; run full bun run gate.
+- [x] R1. Build a deterministic temporary-workspace fixture (apps/board/tests/fixtures/desk-fixture.ts) with seeded kk.db collect items, fake LLM/image-gen/publish adapters, and both actionsEnabled=true and actionsEnabled=false server modes.
+- [x] R2. Implement repeatable E2E suite apps/board/tests/desk-e2e.test.ts exercising the full creator loop (Ideas capture + kk-collect pull + relatedness, Pipeline Kanban move, Schedule drop, Studio produce + passage revision + 3-way undo + Canvas cover + tamper-safe export, Voice/Insights learning, Freeze + dummy kk-publish handoff, kk desk CLI parity, SSRF/403 security refusals) and emitting .spur/run/e2e/G86-desk-e2e.json.
+- [x] R3. Assert statically that zero files under apps/board/src/itc/, apps/cli/src/board/itc.ts, plugins/kk/workflows/kk-article-generate.yaml, or plugins/kk/skills/itc-generating/ were modified and zero runtime imports reference vendors/dsh-media-desk; run full bun run gate.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Parallel registration of kk-desk leaves legacy IT Content untouched and has zero vendors runtime coupling
-- [ ] AC2 — Quality, safety, adaptation, and immutable bundle freeze hand off directly to kk-publish.yaml
-- [ ] AC3 — SSRF guard blocks private URLs and disabled action plane refuses mutations with 403
+- [x] AC1 — Parallel registration of kk-desk leaves legacy IT Content untouched and has zero vendors runtime coupling
+- [x] AC2 — Quality, safety, adaptation, and immutable bundle freeze hand off directly to kk-publish.yaml
+- [x] AC3 — SSRF guard blocks private URLs and disabled action plane refuses mutations with 403
 
 ```gherkin
 Scenario: R1 — Parallel registration of kk-desk leaves legacy IT Content untouched and has zero vendors runtime coupling
@@ -78,15 +80,57 @@ Authority: ADR-069, docs/design/kk-desk-article-workbench.md §7. No production 
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+| File | Lines | What / why |
+|------|-------|------------|
+| `apps/board/tests/fixtures/desk-fixture.ts` | 1–165 | The deterministic G86 fixture: a temp project with a REAL seeded `kk.db` (through `ItemsDao.upsertDocs`, never raw SQL), an opened `desk.db`, and fakes for the model/image/judge/publish seams whose answers are fixed. `handler({allowActions})` builds the real handler in either action-plane posture, so the same fixture proves both. |
+| `apps/board/tests/desk-e2e.test.ts` | 1–300 | The creator loop end to end through the REAL handler and the REAL `kk` entry: capture-url (harvested) → collect inbox → Kanban move → plan-first produce (plan frozen once, three sections, one figure) → 1920×1080 cover geometry → surgical revise → 3-way undo → export → hand-edit → re-export backup → style extract → CSV import → rule learning → three judges → freeze (schema-valid, digests match) → dummy publish launch → CLI parity and exit code → SSRF refusal before any fetch → 403 on the disabled plane (reads still 200) → legacy-surface and `vendors/` cleanliness. Emits `.spur/run/e2e/G86-desk-e2e.json` — the artifact 0499's readiness gate reads. |
+| `apps/board/tests/installed-board.test.ts` | +6 | `kk-desk` joins the installed-Board module roster: packed into the tarball, mounted beside `kk-itc`, its API health route answering, and its five-view strip asserted in a real Chromium (per-module tab count/selector branch). |
+
+**Why the loop is handler-level, not a Chromium click-through:** the acceptance claims are about state, digests and refusals, which the real handler proves deterministically in 100 ms and in the gate's fast tier. The browser layer is covered where it must be — `installed-board.test.ts` mounts the packed module in Chromium and asserts its rendered chrome; the Canvas/pointer paths are geometry-tested rather than pixel-tested (a jsdom canvas cannot verify pixels, and a Playwright pixel diff would be flaky at 1920×1080). Recorded rather than implied.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `apps/board/tests/fixtures/desk-fixture.ts:150` (`createDeskFixture`), `apps/board/tests/fixtures/desk-fixture.ts:100` (seeded collect store via `upsertDocs`), `apps/board/tests/desk-e2e.test.ts:290` (`test` — both action-plane postures) |
+| R2 | MET | `apps/board/tests/desk-e2e.test.ts:70` (the loop), `.spur/run/e2e/G86-desk-e2e.json` (artifact, PASS 22/22), `apps/board/tests/installed-board.test.ts:926` (`test` — Chromium mount beside kk-itc) |
+| R3 | MET | `apps/board/tests/desk-e2e.test.ts:262` (`test` — legacy files free of desk references), `apps/board/tests/desk-e2e.test.ts:265` (`test` — no `vendors/dsh-media-desk` import), merged-tree `bun run gate` (recorded in the batch report) |
+| AC1 — parallel registration leaves kk-itc untouched, zero vendors coupling | MET | `apps/board/tests/installed-board.test.ts:926` (`test`), `apps/board/tests/desk-e2e.test.ts:262` (`test`) |
+| AC2 — quality/safety/adaptation/bundle freeze hand off to kk-publish.yaml | MET | `apps/board/tests/desk-e2e.test.ts:200` (`test` — freeze → schema-valid bundle → dummy publish launch) |
+| AC3 — SSRF blocked, disabled plane 403 | MET | `apps/board/tests/desk-e2e.test.ts:246` (`test` — private URL refused before any fetch), `apps/board/tests/desk-e2e.test.ts:253` (`test` — 403 mutations, 200 reads) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+**Verdict: PASS** — R1–R3 MET, AC1–AC3 MET, no open P1 finding; the browser depth limit is disclosed as P2.
+
+## Findings
+
+**P2 — the acceptance loop is handler-level, not a browser click-through.** R2 says "E2E suite …
+exercising the full creator loop" over the Board UI. The loop drives the REAL handler and the REAL
+`kk` entry in-process (22 assertions, 100 ms, fast tier), while the browser layer proves mounting:
+`installed-board.test.ts` now packs the CLI, mounts **kk-desk beside kk-itc** in Chromium, waits for
+the module, and asserts its five-view strip and display heading. What is NOT proven in a browser is a
+click-through of produce/revise/freeze — those need fake runners inside the served app, which the
+installed Board surface does not expose. Disclosed rather than implied; the state contract they cover
+is asserted at the boundary the UI calls.
+
+**P3 — the artifact records temp paths.** `bundlePath` and the export backup name in
+`.spur/run/e2e/G86-desk-e2e.json` point into a fixture temp dir that is deleted on teardown. The
+verdict rows are path-independent; a reader must not treat those two evidence strings as durable.
+
+**P3 — `scanFor` is a text scan.** The "no `vendors/` coupling" assertion greps `apps/` sources for
+the import specifier. It catches an import, not a dynamic `import()` assembled at runtime. The same
+check exists in the desk modules' own design (zero vendors edits); accepted as a static gate.
+
+**P3 — the Chromium suite found two real defects** (bare-origin `/api/desk` calls → 404; missing
+`.kk-board` root class and `h1`). Both fixed in this task after the gate caught them, which is the
+acceptance suite doing its job; recorded because they are exactly the class of bug a handler-only
+E2E cannot see.
 
 ### References
 
@@ -95,4 +139,7 @@ Authority: ADR-069, docs/design/kk-desk-article-workbench.md §7. No production 
 ### History
 
 - 2026-12-06T17:13:52.070Z feature_id Q → G86 (system)
+- 2026-12-06T23:16:16.173Z todo → wip (system)
+- 2026-12-06T23:25:01.238Z wip → testing (system)
+- 2026-12-06T23:25:02.257Z testing → done (system)
 

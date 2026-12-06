@@ -44,6 +44,9 @@ const MODULES = [
     { id: 'kk-collect', name: 'Collect', icon: '📥', entry: 'collect' },
     { id: 'kk-daily-ai-voice2', name: 'Daily AI Voice', icon: '🎙️', entry: 'daily-voice' },
     { id: 'kk-itc', name: 'IT Content', icon: '✍️', entry: 'itc' },
+    // Media Desk (ADR-069, task 0497/0498): mounted BESIDE kk-itc, which stays registered — the
+    // parallel-registration proof this suite exists for.
+    { id: 'kk-desk', name: 'Media Desk', icon: '🗒️', entry: 'desk' },
 ] as const;
 
 /**
@@ -930,8 +933,15 @@ describe('installed Board native modules (AC1/AC7)', () => {
             // Collect and ITC keep the legacy four-tab strip; the day-centric Daily Voice console
             // ships the kit's append-only five-tab strip (G83/0440: Today, Generation, Publishing,
             // History, Actions log).
-            const tabCount = module.id === 'kk-daily-ai-voice2' ? 5 : 4;
-            const selector = module.id === 'kk-daily-ai-voice2' ? '[role="tab"]' : '.kk-board-tabs button';
+            // Media Desk (ADR-069) ships its own five-view strip (Ideas, Pipeline, Studio,
+            // Schedule, Voice & Insights) instead of the legacy four-tab chrome.
+            const tabCount = module.id === 'kk-daily-ai-voice2' || module.id === 'kk-desk' ? 5 : 4;
+            const selector =
+                module.id === 'kk-daily-ai-voice2'
+                    ? '[role="tab"]'
+                    : module.id === 'kk-desk'
+                      ? '.kk-desk-tab'
+                      : '.kk-board-tabs button';
             expect(await page.locator(selector).count(), module.id).toBe(tabCount);
         }
     }, 30_000);
@@ -1161,7 +1171,9 @@ describe('settings and broken contributions (AC7/AC8)', () => {
         const options = (await page.locator('select').first().locator('option').allTextContents()).map((text) =>
             text.trim(),
         );
-        for (const module of MODULES) {
+        // Settings → Workflows lists WORKFLOW-BACKED modules only: `kk-desk` registers a Board
+        // contribution but no workflow of its own (it drives kk-publish), so it is not in this list.
+        for (const module of MODULES.filter((candidate) => candidate.id !== 'kk-desk')) {
             expect(
                 options.filter((text) => text.startsWith(`${module.id} `)),
                 module.id,
