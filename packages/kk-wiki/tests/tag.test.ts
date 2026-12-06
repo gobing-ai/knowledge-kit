@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { normalizeTag, normalizeTags, TagTokenError, unionTags } from '../src/tag';
 
-/** Feature I7 / ADR-068 (task 0492 R1): the authored-tag normalizer 0493 backfills through. */
+/** Feature I7 / ADR-068 (task 0505 R1): the authored-tag normalizer 0506 backfills through. */
 
 describe('normalizeTag', () => {
     it('trims, strips leading hashes and applies the page slug rule', () => {

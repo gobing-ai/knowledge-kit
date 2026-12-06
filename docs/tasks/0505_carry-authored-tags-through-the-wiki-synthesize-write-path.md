@@ -16,11 +16,11 @@ done_forced: "false"
 done_reason: unforced close
 ---
 
-## 0492. Carry authored tags through the wiki synthesize write path
+## 0505. Carry authored tags through the wiki synthesize write path
 
 ### Background
 
-I7 / ADR-068 adds authored tags to synthesize; 0493 consumes its shared normalizer for backfill. Current schema already accepts tags (packages/kk-wiki/src/page.ts:85), synthesize creates an empty list (packages/kk-wiki/src/synthesize.ts:98), compile annotates MAP entries by tag (packages/kk-wiki/src/compile.ts:59), and query scores tags (packages/kk-wiki/src/query.ts:42). Implementation is still absent.
+I7 / ADR-068 adds authored tags to synthesize; 0506 consumes its shared normalizer for backfill. Current schema already accepts tags (packages/kk-wiki/src/page.ts:85), synthesize creates an empty list (packages/kk-wiki/src/synthesize.ts:98), compile annotates MAP entries by tag (packages/kk-wiki/src/compile.ts:59), and query scores tags (packages/kk-wiki/src/query.ts:42). Implementation is still absent.
 
 **Refine corrections (2026-12-04)**
 
@@ -40,7 +40,7 @@ Concurrency: one main worktree at kickoff; only wip task 0463 concerns D91/Colab
 - [x] R2. SynthesizeInput.tags?: string[] and SynthesizeResult.tags: string[] carry actual persisted tags. Create normalizes authored tags; extend unions normalized existing and authored tags only when authored tags are nonempty. Omitted/empty tags leave existing tag values/order untouched. Invalid tokens fail before managed writes.
 - [x] R3. Register repeatable --tag <t> and boolean --skip-tags on synthesize. Their combination exits 2 naming both flags, before config/index/source/stdin access or any write. Invalid authored tokens exit 2 without changing page bytes.
 - [x] R4. --skip-tags creates tags: [] or preserves an existing page's tags; no flags retain current behavior. Successful synthesize JSON reports actual tags and tagsSkipped (true only for explicit --skip-tags). Summarize behavior and payload stay unchanged.
-- [x] R5. In the implementation commit, document synthesize flags/JSON in docs/04_DESIGN.md §1 and the authored-tag expectation, explicit opt-out, and examples in plugins/kk/skills/wiki-authoring/SKILL.md and affected references. Compile MAP annotations and tag-aware query continue working, and lint adds no missing-tag finding. Non-goals: extraction/model calls, schema/migration/lint changes, registries, caps, UI, backfill implementation (0493).
+- [x] R5. In the implementation commit, document synthesize flags/JSON in docs/04_DESIGN.md §1 and the authored-tag expectation, explicit opt-out, and examples in plugins/kk/skills/wiki-authoring/SKILL.md and affected references. Compile MAP annotations and tag-aware query continue working, and lint adds no missing-tag finding. Non-goals: extraction/model calls, schema/migration/lint changes, registries, caps, UI, backfill implementation (0506).
 
 ### Acceptance Criteria
 
@@ -61,7 +61,7 @@ Concurrency: one main worktree at kickoff; only wip task 0463 concerns D91/Colab
 - [x] AC8 — Lint keeps exiting 0 on a vault with untagged pages (req: R5)
   Given an otherwise lint-clean vault containing an untagged page, when lint runs, then exit is 0 with no tag finding.
 - [x] AC9 — The authoring contract and the command surface document the tag flags (req: R5)
-  Given shipped skill/reference text and docs/04_DESIGN.md, when reviewed, then synthesize flags, payload, authoring expectation and opt-out are documented. This task covers the synthesize/skill portion; 0493 completes the same feature scenario's wiki tag portion.
+  Given shipped skill/reference text and docs/04_DESIGN.md, when reviewed, then synthesize flags, payload, authoring expectation and opt-out are documented. This task covers the synthesize/skill portion; 0506 completes the same feature scenario's wiki tag portion.
 
 Observability: real main() and filesystem in apps/cli/tests/wiki-tags-dogfood.test.ts, following apps/cli/tests/wiki/write-verbs.test.ts; do not mock synthesizePage, normalization, indexing or managed writes. Save replay commands and assertions in .spur/run/0492-tags-e2e.json.
 
@@ -83,7 +83,7 @@ Observability: real main() and filesystem in apps/cli/tests/wiki-tags-dogfood.te
 
 - Closed (ready audit 2026-12-04): omission and skip preserve existing tags; a nonempty authored list opts into normalization/union. Only synthesize emits tagsSkipped; summarize is outside scope.
 - Closed: tag normalization is deterministic slug reuse; authored tag choice belongs to the agent. No model, extraction, cap, registry or lint requirement.
-- Closed: E2E checks precede production edits; 0493 consumes the exported helpers. Existing priority P2 is retained; estimate is 5 hours.
+- Closed: E2E checks precede production edits; 0506 consumes the exported helpers. Existing priority P2 is retained; estimate is 5 hours.
 
 ### Design
 
@@ -95,7 +95,7 @@ Algorithm: normalizeTag trims, removes leading #, calls resolveSlug, throws on e
 
 Preservation: retain source union, section placement, link rendering, user_edited guard, preimage and recovery behavior. Synthesizing still changes the body by design; do not use this verb for metadata-only backfill. Repeated calls guarantee tag-list idempotence, not whole-page idempotence. No edits to query, compile, lint or PageFrontmatterSchema are needed.
 
-Handoff: no upstream dependency; 0493 depends on these four exported helpers/error and uses setter semantics rather than union. 0492 owns synthesize registration plus skill updates; 0493 owns tag registration; both sequentially extend docs/04_DESIGN.md without overwriting each other. Design authority: I7, ADR-068, docs/design/kk-wiki-tags.md. No open decisions.
+Handoff: no upstream dependency; 0506 depends on these four exported helpers/error and uses setter semantics rather than union. 0505 owns synthesize registration plus skill updates; 0506 owns tag registration; both sequentially extend docs/04_DESIGN.md without overwriting each other. Design authority: I7, ADR-068, docs/design/kk-wiki-tags.md. No open decisions.
 
 Environment/concurrency: reconcile package-local dependencies with bun.lock first; installed Zod 4.4.3 differs from pinned 4.6.6. Preserve pre-existing planning edits; wip 0463 has no wiki overlap. No new toolchain, workflow or config changes.
 
@@ -106,7 +106,7 @@ Environment/concurrency: reconcile package-local dependencies with bun.lock firs
 2. Implement/export the normalizer and error in tag.ts/index.ts; thread tags through synthesizePage only on the explicit tagged branch, returning actual tags (R1/R2).
 3. Wire command option types/action/registration and runSynthesize early validation, code-2 mapping and successful JSON. Preserve summarize and all existing source/body guards (R3/R4).
 4. Extend the E2E flow to compile, query by a tag-only term, and lint an otherwise clean untagged vault; inspect real persisted files and MAP output (R5).
-5. Update the authoring skill, affected reference examples and docs/04_DESIGN.md synthesize surface in the same implementation commit. Keep the proposed I7 satellite aligned; leave wiki tag ownership to 0493 (R5).
+5. Update the authoring skill, affected reference examples and docs/04_DESIGN.md synthesize surface in the same implementation commit. Keep the proposed I7 satellite aligned; leave wiki tag ownership to 0506 (R5).
 6. Run the E2E replay, bun run lint, bun run test, bun run build and required Spur rule gates; inspect exit codes/coverage and final diff. Do not claim implementation verified during this spec-only refine.
 
 ### Solution
@@ -114,7 +114,7 @@ Environment/concurrency: reconcile package-local dependencies with bun.lock firs
 | File | Lines | What / why |
 | --- | --- | --- |
 | `packages/kk-wiki/src/tag.ts` | 1-44 (new) | `TagTokenError`, `normalizeTag`, `normalizeTags`, `unionTags`; reuses `resolveSlug` so a tag and the page it names agree on one slug rule, first-seen-wins dedupe, empty normalized token names the raw input. |
-| `packages/kk-wiki/src/index.ts` | 233 | Re-exports the four tag symbols for 0493 and any external consumer. |
+| `packages/kk-wiki/src/index.ts` | 233 | Re-exports the four tag symbols for 0506 and any external consumer. |
 | `packages/kk-wiki/src/synthesize.ts` | 24-25, 88-115, 116-142 | `SynthesizeInput.tags?` / `SynthesizeResult.tags`; authored tags normalize before any write decision, create writes them as given, extend unions them into existing order only on an explicit nonempty list, an untagged/skip call persists the page's tags verbatim. |
 | `apps/cli/src/wiki/write-verbs.ts` | 51-54, 128-145, 216-219 | `WikiWriteOptions.tags`/`skipTags`; contradictory flags and unusable tokens return code 2 before config/vault/source/stdin access; success payload reports persisted `tags` and `tagsSkipped`. |
 | `apps/cli/src/commands/wiki.ts` | 71-95, 274-284 | Registers repeatable `--tag <tag>` and boolean `--skip-tags` and maps them into the runner. |
@@ -152,7 +152,7 @@ Environment/concurrency: reconcile package-local dependencies with bun.lock firs
 
 ### Review
 
-#### Review Report — 0492
+#### Review Report — 0505
 
 **Scope:** task diff — `packages/kk-wiki/src/{tag,synthesize,index}.ts`, `apps/cli/src/{commands/wiki,wiki/write-verbs}.ts`, `apps/cli/tests/wiki-tags-dogfood.test.ts`, `packages/kk-wiki/tests/tag.test.ts`, `docs/04_DESIGN.md`, `plugins/kk/skills/wiki-authoring/{SKILL.md,references/page-shapes.md}`
 **Dimensions:** functional, security, efficiency, correctness, usability, architecture
@@ -201,12 +201,12 @@ Environment/concurrency: reconcile package-local dependencies with bun.lock firs
   `apps/cli/tests/commands/stage.test.ts:350` and `apps/cli/tests/content-publish.e2e.test.ts` pass in
   isolation (`1 pass`, `9 pass`) and only time out at 60 s under full-suite load.
 
-**Next:** task 0493 (backfill) consumes `normalizeTag`/`normalizeTags`/`unionTags`/`TagTokenError`.
+**Next:** task 0506 (backfill) consumes `normalizeTag`/`normalizeTags`/`unionTags`/`TagTokenError`.
 
 ### References
 
 - Feature I7; ADR-068 in docs/00_ADR.md; docs/design/kk-wiki-tags.md.
-- Dependent 0493 consumes tag.ts exports; no upstream dependencies.
+- Dependent 0506 consumes tag.ts exports; no upstream dependencies.
 - packages/kk-wiki/src/synthesize.ts:83, packages/kk-wiki/src/page.ts:270, apps/cli/src/wiki/write-verbs.ts:124, apps/cli/src/commands/wiki.ts:251.
 - Existing E2E style: apps/cli/tests/wiki/write-verbs.test.ts; package-local dependency drift observed 2026-12-04.
 - Ready audit/report: .spur/run/I7-refine-ready-report.json.
@@ -218,4 +218,4 @@ Environment/concurrency: reconcile package-local dependencies with bun.lock firs
 - 2026-12-05T00:45:49.302Z testing → done (system)
 
 - Run-scoped evidence LOST with the worktree evidence plane (ADR-131): `.spur/run/0492-verify-answer.txt` — gone, not owed; the durable record is `## Testing` plus `apps/cli/tests/wiki-tags-dogfood.test.ts`.
-
+- 2026-12-06 renumbered `0492` → `0505`: the D9 Colab batch already held `0492` (`0492_fit-colab-wan2-1-…`, created 19:04, two hours before this task), so the two collided and `spur task path 0492` resolved to the D9 task.

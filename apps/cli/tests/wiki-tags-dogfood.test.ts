@@ -7,7 +7,7 @@ import { runSynthesize } from '../src/wiki/write-verbs';
 import { captureOutput } from './capture';
 
 /**
- * Feature I7 / ADR-068 (task 0492): authored tags carried through `kk wiki synthesize`.
+ * Feature I7 / ADR-068 (task 0505): authored tags carried through `kk wiki synthesize`.
  *
  * Real `main()`, real filesystem, real scratch vaults — synthesizePage, tag normalization, vault
  * indexing and managed writes are never mocked. Replay: `bun test apps/cli/tests/wiki-tags-dogfood.test.ts`.

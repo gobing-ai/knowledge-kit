@@ -11,17 +11,17 @@ tags:
   - wiki
   - cli
 
-dependencies: ["0492"]
+dependencies: ["0505"]
 estimate_hours: 5
 done_forced: "false"
 done_reason: unforced close
 ---
 
-## 0493. Backfill existing page tags with a kk wiki tag verb
+## 0506. Backfill existing page tags with a kk wiki tag verb
 
 ### Background
 
-I7 / ADR-068 requires an explicit authored-tag backfill verb for valid existing pages. No wiki tag command exists in apps/cli/src/commands/wiki.ts. The existing applyManagedWrites seam (packages/kk-wiki/src/recovery.ts:259) checks a supplied raw preimage under a vault lock and journals writes; migrate-okf establishes dry-run-first behavior. Task 0492 owns shared tag normalization; this task owns pending enumeration and a setter.
+I7 / ADR-068 requires an explicit authored-tag backfill verb for valid existing pages. No wiki tag command exists in apps/cli/src/commands/wiki.ts. The existing applyManagedWrites seam (packages/kk-wiki/src/recovery.ts:259) checks a supplied raw preimage under a vault lock and journals writes; migrate-okf establishes dry-run-first behavior. Task 0505 owns shared tag normalization; this task owns pending enumeration and a setter.
 
 **Refine corrections (2026-12-04)**
 
@@ -38,7 +38,7 @@ Concurrency/environment: one main worktree at kickoff; wip 0463 is unrelated D91
 ### Requirements
 
 - [x] R1. Register wiki tag [page] with --pending, repeatable --tag <t>, --apply and --json; --pending is exclusive with page/tags/apply. Pending returns { pages: [{ path, title }] } for valid indexed non-reserved pages with empty tags, sorted by content-relative path, exit 0 including an empty list.
-- [x] R2. Editing requires a page and at least one --tag; normalize using 0492 exports, replace rather than union the list, and report { path, tags, applied: false } by default with no writes (including no lock/journal). --apply uses applyManagedWrites kind wiki-tag and reports applied: true plus operationId on completion.
+- [x] R2. Editing requires a page and at least one --tag; normalize using 0505 exports, replace rather than union the list, and report { path, tags, applied: false } by default with no writes (including no lock/journal). --apply uses applyManagedWrites kind wiki-tag and reports applied: true plus operationId on completion.
 - [x] R3. Preserve every byte after the original closing frontmatter fence, including its line ending, blank lines, trailing spaces and EOF state. Other frontmatter values/extensions are preserved semantically; canonical YAML formatting may change. Do not bump updated_at or bypass user_edited: metadata-only tagging is permitted because its body is unchanged.
 - [x] R4. Missing page/tags, mixed pending/edit modes, unknown/reserved/outside-content targets, invalid target frontmatter and unusable tags exit 2 with actionable diagnostics and no writes. Vault config, I/O, lock and managed-write conflicts exit 1; conflict includes operationId/conflicts, no page changes. Hash the same raw preimage used to plan the write.
 - [x] R5. Document invocation modes, setter semantics, payloads, errors, dry-run behavior and byte-preservation limits in docs/04_DESIGN.md §1 and keep docs/design/kk-wiki-tags.md aligned in the implementation commit. Non-goals: inference, batch JSON maps, tag registry/rename, migration of malformed/legacy pages, whole-file formatting preservation and persistent dry-run approvals.
@@ -72,11 +72,11 @@ Observability: apps/cli/tests/wiki-tags-dogfood.test.ts runs main() with real fi
 
 - Closed (ready audit 2026-12-04): this verb is a setter; synthesize is the union writer. --pending cannot combine with edit inputs. A dry-run is an ephemeral preview; --apply replans current bytes.
 - Closed: body preservation outranks a full renderPage rewrite. Canonicalize the header only, keep the original suffix exactly, and preserve other metadata semantically. Hash the same raw preimage.
-- Closed: malformed pages require existing repair/migration first; no automatic migration. Metadata-only tagging allows user_edited pages. 0492 is a real execution prerequisite; estimate 5 hours, P2 retained.
+- Closed: malformed pages require existing repair/migration first; no automatic migration. Metadata-only tagging allows user_edited pages. 0505 is a real execution prerequisite; estimate 5 hours, P2 retained.
 
 ### Design
 
-WHAT/WHY: thin apps/cli/src/wiki/tags.ts runner with a byte-preserving frontmatter setter over existing kk-wiki primitives. Primary files: that runner, commands/wiki.ts (options/action/registration), the two named E2E/integration test files and docs/04_DESIGN.md. No new package API or dependency beyond the tag helpers exported by 0492.
+WHAT/WHY: thin apps/cli/src/wiki/tags.ts runner with a byte-preserving frontmatter setter over existing kk-wiki primitives. Primary files: that runner, commands/wiki.ts (options/action/registration), the two named E2E/integration test files and docs/04_DESIGN.md. No new package API or dependency beyond the tag helpers exported by 0505.
 
 Frozen names: WikiTagOptions { cwd?, env?, pending?, target?, tags?, apply?, json?, fileSystem?: FileSystem }; WikiTagOutcome { ok: boolean, code: 0|1|2, payload }; runTag(options): Promise<WikiTagOutcome>; printTagOutcome(outcome, json). Success payloads: pending {pages:[{path,title}]}; edit {path,tags,applied,operationId?}. Errors {error,operationId?,conflicts?}. Command tag [page] accepts --pending, --tag <t> repeated, --apply, --json and maps page→target/tag→tags. Use house output and CommanderError mapping.
 
@@ -86,16 +86,16 @@ Plan from one raw read: read the selected file, parsePage(raw,path) to retain ex
 
 Apply: dry-run returns the computed tags with no managed-write call. --apply submits exactly one PlannedFileWrite {path,content,preimageSha256:sha256Hex(raw)} with vaultRoot/contentDir, kind:'wiki-tag', fileSystem:fs. Hash the same raw read used to construct content, never a post-plan reread. Map conflicted to code 1 with operationId/conflicts; catch lock/config/I/O failures as code 1. Unknown/reserved/invalid path/frontmatter/tag and mode failures map to code 2. A dry-run and a later --apply each plan from their own current raw input; no persisted approval identity is implied. Preserve recovery/path/symlink checks by using the existing seam.
 
-Dependencies: 0492 must finish before execution, providing normalizeTags and TagTokenError from @gobing-ai/kk-wiki; do not duplicate those exports or re-own synthesize. Share command/docs files sequentially after its changes. No downstream task; feature I7 remains unshipped until both complete. Wip 0463 has no overlap; recheck concurrent work at implementation. Decisions closed under ADR-068 and docs/design/kk-wiki-tags.md; no schema/lint/migration changes.
+Dependencies: 0505 must finish before execution, providing normalizeTags and TagTokenError from @gobing-ai/kk-wiki; do not duplicate those exports or re-own synthesize. Share command/docs files sequentially after its changes. No downstream task; feature I7 remains unshipped until both complete. Wip 0463 has no overlap; recheck concurrent work at implementation. Decisions closed under ADR-068 and docs/design/kk-wiki-tags.md; no schema/lint/migration changes.
 
 ### Plan
 
-0. Wait for 0492 completion/exports and preserve its changes; recheck Git/concurrency and package-local versions. Reconcile existing dependency install with bun install --frozen-lockfile if the recorded Zod mismatch remains. Tests must use checkout source or a rebuilt checkout bundle, not stale global kk.
+0. Wait for 0505 completion/exports and preserve its changes; recheck Git/concurrency and package-local versions. Reconcile existing dependency install with bun install --frozen-lockfile if the recorded Zod mismatch remains. Tests must use checkout source or a rebuilt checkout bundle, not stale global kk.
 1. Before production edits, extend apps/cli/tests/wiki-tags-dogfood.test.ts for real main()/filesystem pending→stage→apply, setter semantics, path/mode/error matrix and raw-suffix fixtures (LF/CRLF, multiple blank lines, trailing whitespace, no EOF newline, user_edited, extensions). Add deterministic race/lock cases in apps/cli/tests/wiki/tag.test.ts using the real recovery seam (R1–R4).
 2. Implement runTag/printTagOutcome and frozen options/outcome in wiki/tags.ts; reuse normalization, config, indexing and safe paths; pending excludes reserved docs explicitly (R1/R4).
 3. Plan replacement tags from a single fresh raw read, render only the new frontmatter and splice the exact original suffix; preserve metadata values and hash that same raw input. Stage without writes; apply via one managed operation, mapping conflicts/locks/errors (R2–R4).
 4. Register tag [page] options/action in commands/wiki.ts; verify JSON and human output plus actual main() exit codes using the failing cases from step 1 (R1/R2/R4).
-5. Sync docs/04_DESIGN.md command block/table, payload/usage notes and proposed I7 satellite; preserve 0492's synthesize/skill docs (R5).
+5. Sync docs/04_DESIGN.md command block/table, payload/usage notes and proposed I7 satellite; preserve 0505's synthesize/skill docs (R5).
 6. Produce .spur/run/0493-tags-e2e.json with replay commands, before/after suffix digests, staged vault equality and race/lock assertions. Run bun run lint, bun run test, bun run build and required Spur rule gates; inspect final diff/status and implementation verification separately from this refine.
 
 ### Solution
@@ -134,7 +134,7 @@ Dependencies: 0492 must finish before execution, providing normalizeTags and Tag
 
 ### Review
 
-#### Review Report — 0493
+#### Review Report — 0506
 
 **Scope:** task diff — `apps/cli/src/wiki/tags.ts` (new), `apps/cli/src/commands/wiki.ts`, `apps/cli/tests/wiki-tags-dogfood.test.ts`, `apps/cli/tests/wiki/tags.test.ts` (new), `apps/cli/tests/wiki-normalize-audio.e2e.test.ts` (environment fallback), `docs/04_DESIGN.md`, `docs/design/kk-wiki-tags.md` (verified)
 **Dimensions:** functional, security, efficiency, correctness, usability, architecture
@@ -178,7 +178,7 @@ format-lint, `rules:pre`, both typechecks, and both test scopes
 ### References
 
 - Feature I7; ADR-068 in docs/00_ADR.md; docs/design/kk-wiki-tags.md §4–§7.
-- Upstream 0492 owns normalizeTags/TagTokenError and synthesize contracts.
+- Upstream 0505 owns normalizeTags/TagTokenError and synthesize contracts.
 - packages/kk-wiki/src/page.ts:156, packages/kk-wiki/src/page.ts:236, packages/kk-wiki/src/recovery.ts:259, packages/kk-wiki/src/graph.ts:253.
 - Existing patterns: apps/cli/src/wiki/migrate-okf.ts and apps/cli/tests/wiki-migrate-okf-dogfood.test.ts.
 - Ready audit/report: .spur/run/I7-refine-ready-report.json.
@@ -188,5 +188,6 @@ format-lint, `rules:pre`, both typechecks, and both test scopes
 - 2026-12-05T00:49:18.029Z todo → wip (system)
 - 2026-12-05T00:55:50.290Z wip → testing (system)
 - 2026-12-05T00:55:51.676Z testing → done (system)
-- Run-scoped evidence LOST with the worktree evidence plane (ADR-131): `.spur/run/0493-verify-answer.txt`, `.spur/run/0493-check-receipt.json` — gone, not owed; the durable record is `## Testing` plus `apps/cli/tests/wiki/tags.test.ts`. (Marked by hand: this file shares WBS 0493 with `0493_bootstrap-musetalk-…`, so `spur task update 0493` resolves to the other task and cannot reach it.)
+- Run-scoped evidence LOST with the worktree evidence plane (ADR-131): `.spur/run/0493-verify-answer.txt`, `.spur/run/0493-check-receipt.json` — gone, not owed; the durable record is `## Testing` plus `apps/cli/tests/wiki/tags.test.ts`. (The paths keep their original `0493-` prefix: they name artifacts of the run, not the task.)
+- 2026-12-06 renumbered `0493` → `0506`: the D9 Colab batch already held `0493` (`0493_bootstrap-musetalk-…`, created 19:04, two hours before this task), so the two collided and `spur task path 0493` resolved to the D9 task. `dependencies: ["0492"]` became `["0505"]`.
 

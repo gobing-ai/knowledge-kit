@@ -173,7 +173,7 @@ Store repeatable replay evidence in `.spur/run/0492-tags-e2e.json` and `.spur/ru
 Implementation precondition (ready audit 2026-12-04): the checkout resolves Zod 4.4.3 while the
 package manifest and `bun.lock` specify 4.6.6. Reconcile existing dependencies with
 `bun install --frozen-lockfile` before implementation verification; do not change the dependency set.
-Task 0492 owns synthesize/helpers/skill; 0493 consumes its exports and owns the backfill setter.
+Task 0505 owns synthesize/helpers/skill; 0506 consumes its exports and owns the backfill setter.
 
 ## 8. Non-goals
 

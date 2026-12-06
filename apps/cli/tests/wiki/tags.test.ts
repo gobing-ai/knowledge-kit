@@ -19,7 +19,7 @@ import { runTag } from '../../src/wiki/tags';
 import { captureOutput } from '../capture';
 
 /**
- * Feature I7 / ADR-068 (task 0493 R4): the two write-safety paths of `kk wiki tag` that a
+ * Feature I7 / ADR-068 (task 0506 R4): the two write-safety paths of `kk wiki tag` that a
  * green-path CLI test cannot force — a preimage race and a held vault lock.
  *
  * The wrapper only interleaves a raw-file edit; `applyManagedWrites`, `renderPage` and the real

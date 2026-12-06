@@ -1,7 +1,7 @@
 import { resolveSlug } from './page';
 
 /**
- * Authored wiki tags (feature I7, ADR-068, task 0492).
+ * Authored wiki tags (feature I7, ADR-068, task 0505).
  *
  * Tags use the same slug rule as page paths (`resolveSlug`), so a tag and the page it would name
  * agree on what a lowercase Unicode slug is. Nothing here infers tags from text: the agent authors

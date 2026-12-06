@@ -20,7 +20,7 @@ import { consoleOutput, toJson } from '../output';
 import { resolveVaultConfig, WikiConfigError } from './config';
 
 /**
- * `kk wiki tag` (feature I7 / ADR-068, task 0493): the explicit authored-tag setter.
+ * `kk wiki tag` (feature I7 / ADR-068, task 0506): the explicit authored-tag setter.
  *
  * Setter, not union writer — `kk wiki synthesize --tag` owns the union. This verb replaces a page's
  * tag list byte-safely: only the frontmatter is re-rendered, and every byte after the original
