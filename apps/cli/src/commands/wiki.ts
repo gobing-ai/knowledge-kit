@@ -18,7 +18,7 @@ import { printMigrateOkfOutcome, runMigrateOkf } from '../wiki/migrate-okf';
 import { printOkfOutcome, runExportOkf, runImportOkf } from '../wiki/okf';
 import { printProposalOutcome, runProposalApply, runProposalValidate } from '../wiki/proposal';
 import { printRetrievalOutcome, runContext, runPublish, runQuery, runSync } from '../wiki/retrieval';
-import { printTagOutcome, runTag } from '../wiki/tags';
+import { printTagOutcome, runTag, type TagMode } from '../wiki/tags';
 import { printWriteOutcome, runSummarize, runSynthesize } from '../wiki/write-verbs';
 
 /** Options accepted by `kk wiki ingest`. */
@@ -55,8 +55,8 @@ async function linkAction(options: { fix?: boolean; json?: boolean }): Promise<v
 }
 
 /** `kk wiki lint`: audit the vault; exits 1 when findings exist. */
-async function lintAction(options: { json?: boolean }): Promise<void> {
-    const outcome = await runLint({ json: options.json === true });
+async function lintAction(options: { json?: boolean; strictTags?: boolean }): Promise<void> {
+    const outcome = await runLint({ json: options.json === true, strictTags: options.strictTags === true });
     printLintOutcome(outcome, options.json === true);
     if (outcome.code !== 0) throw new CommanderError(outcome.code, 'kk.wiki.lint', 'kk.wiki.lint findings');
 }
@@ -95,19 +95,36 @@ async function synthesizeAction(
     if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.synthesize', 'kk.wiki.synthesize failed');
 }
 
-/** `kk wiki tag [page] --pending | --tag <t>… [--apply]`: the explicit authored-tag setter. */
+/** `kk wiki tag [page] --pending | --vocabulary | --from <file> | --tag <t>… [--apply]`. */
 async function tagAction(
     page: string | undefined,
-    options: { pending?: boolean; tag?: string[]; apply?: boolean; json?: boolean },
+    options: {
+        pending?: boolean;
+        vocabulary?: boolean;
+        tag?: string[];
+        from?: string;
+        apply?: boolean;
+        json?: boolean;
+    },
 ): Promise<void> {
+    const mode: TagMode =
+        options.vocabulary === true
+            ? 'vocabulary'
+            : options.pending === true
+              ? 'pending'
+              : options.from !== undefined
+                ? 'batch'
+                : 'page';
     const outcome = await runTag({
         target: page,
         pending: options.pending === true,
+        vocabulary: options.vocabulary === true,
         tags: options.tag,
+        from: options.from,
         apply: options.apply === true,
         json: options.json === true,
     });
-    printTagOutcome(outcome, options.json === true, options.pending === true);
+    printTagOutcome(outcome, options.json === true, mode);
     if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.tag', 'kk.wiki.tag failed');
 }
 
@@ -118,9 +135,9 @@ async function mergeAction(source: string, target: string, options: { json?: boo
     if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.merge', 'kk.wiki.merge failed');
 }
 
-/** `kk wiki compile`. */
-async function compileAction(options: { json?: boolean }): Promise<void> {
-    const outcome = await runCompile({ json: options.json === true });
+/** `kk wiki compile [--dry-run]`. */
+async function compileAction(options: { dryRun?: boolean; json?: boolean }): Promise<void> {
+    const outcome = await runCompile({ dryRun: options.dryRun === true, json: options.json === true });
     printMaintenanceOutcome(outcome, options.json === true);
     if (!outcome.ok) throw new CommanderError(outcome.code, 'kk.wiki.compile', 'kk.wiki.compile failed');
 }
@@ -302,12 +319,17 @@ export function registerWikiCommand(parent: Command): void {
         .action(synthesizeAction);
 
     wiki.command('tag')
-        .description("Replace a page's tags, or list the pages that carry none (--pending)")
+        .description("Replace a page's tags, or read the vault's tag state (--pending, --vocabulary, --from)")
         .argument(
             '[page]',
             'Content-relative page path (content/-prefixed and absolute paths inside the vault are accepted)',
         )
-        .option('--pending', 'List valid pages whose tags are empty; exclusive with a page, --tag and --apply')
+        .option('--pending', 'List valid pages whose tags are empty; exclusive with a page, --tag, --from and --apply')
+        .option(
+            '--vocabulary',
+            'List the tags in use with their page counts; exclusive with every edit option and --pending',
+        )
+        .option('--from <file>', 'JSON mapping of {path, tags} entries written as one operation; - reads stdin')
         .option(
             '--tag <tag>',
             "Tag to write (repeatable); replaces the page's tags with the normalized set",
@@ -315,6 +337,22 @@ export function registerWikiCommand(parent: Command): void {
         )
         .option('--apply', 'Write the change through the managed write seam (previews the result by default)')
         .option('--json', 'Print one JSON document')
+        .addHelpText(
+            'after',
+            [
+                '',
+                'Tags are authored, never inferred from page text (ADR-068). 3-6 tags per page is the',
+                'house convention, and a tag is a routing signal: `kk wiki query` scores a tag hit above',
+                'body text and the compiled MAP.md lists every page with its tags. Tokens normalize to',
+                'slugs (`#Agent Skills`, `agent_skills` → `agent-skills`); Unicode is kept.',
+                '',
+                'Examples:',
+                '  $ kk wiki tag --pending --json',
+                '  $ kk wiki tag --vocabulary',
+                '  $ kk wiki tag concepts/vector-index.md --tag retrieval --tag hnsw --apply',
+                '  $ kk wiki tag --from tags.json --apply',
+            ].join('\n'),
+        )
         .action(tagAction);
 
     wiki.command('merge')
@@ -326,6 +364,7 @@ export function registerWikiCommand(parent: Command): void {
 
     wiki.command('compile')
         .description('Regenerate content/index.md and content/MAP.md from the vault structure')
+        .option('--dry-run', 'Report the files that would change without writing them')
         .option('--json', 'Print one JSON document')
         .action(compileAction);
 
@@ -364,6 +403,7 @@ export function registerWikiCommand(parent: Command): void {
 
     wiki.command('lint')
         .description('Audit the vault for broken links, orphan pages and frontmatter defects')
+        .option('--strict-tags', 'Also fail a page that carries no tags (a fail-closed authoring pipeline)')
         .option('--json', 'Print one JSON document')
         .action(lintAction);
 

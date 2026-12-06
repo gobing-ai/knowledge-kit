@@ -42,6 +42,8 @@ export interface WikiMaintenanceOptions {
     to?: string;
     /** gc: delete instead of printing the plan. */
     yes?: boolean;
+    /** compile: report the files that would change without writing them. */
+    dryRun?: boolean;
     /** recover: durable operation id to reconcile. */
     operationId?: string;
 }
@@ -152,14 +154,15 @@ export async function runCompile(options: WikiMaintenanceOptions): Promise<WikiM
             });
             written.push(name);
         }
-        if (writes.length > 0) {
+        if (writes.length > 0 && options.dryRun !== true) {
             const applied = await applyManagedWrites({ vaultRoot, contentDir, kind: 'compile', writes });
             if (applied.status === 'conflicted') {
                 return { error: `compile conflicted on ${applied.conflicts.map((c) => c.path).join(', ')}` };
             }
             return { written, skipped, operationId: applied.operationId };
         }
-        return { written, skipped };
+        // A dry run stops here: the plan is the same writes a real run would make, with no lock.
+        return { written, skipped, ...(options.dryRun === true ? { applied: false as const } : {}) };
     });
     if ('error' in result) return { ok: false, code: 1, payload: result };
     return { ok: true, code: 0, payload: { ok: true, ...result } };
@@ -240,6 +243,7 @@ export function printMaintenanceOutcome(outcome: WikiMaintenanceOutcome, json: b
         rewritten?: string[];
         written?: string[];
         skipped?: string[];
+        applied?: boolean;
         plan?: { delete: string[]; keep: string[]; skippedMirrors: string[] };
         deleted?: string[];
     };
@@ -260,6 +264,10 @@ export function printMaintenanceOutcome(outcome: WikiMaintenanceOutcome, json: b
         return;
     }
     for (const name of payload.skipped ?? []) consoleOutput.write(`skipped: ${name} (hand-written type: index page)`);
-    for (const name of payload.written ?? []) consoleOutput.write(`compiled: ${name}`);
+    const dryRun = payload.applied === false;
+    for (const name of payload.written ?? []) {
+        consoleOutput.write(`${dryRun ? 'would compile' : 'compiled'}: ${name}`);
+    }
     if ((payload.written ?? []).length === 0) consoleOutput.write('already up to date');
+    else if (dryRun) consoleOutput.write('dry run — re-run without --dry-run to write');
 }

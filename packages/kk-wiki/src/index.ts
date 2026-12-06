@@ -4,7 +4,7 @@ export {
     getComputationRunStatus,
     listPageComputationRuns,
 } from './attestation';
-export { type CompiledVault, compileIndex, needsWrite } from './compile';
+export { type CompiledVault, compileIndex, compileMap, lintCompiledMap, needsWrite } from './compile';
 export {
     buildComputationPlan,
     evaluateComputationProgram,
@@ -134,7 +134,7 @@ export {
     linkTitlesInText,
     type Mention,
 } from './link';
-export { lintExitCode, lintPages } from './lint';
+export { type LintOptions, lintExitCode, lintPages } from './lint';
 export {
     createMarkitdownRunner,
     type MarkitdownRunner,

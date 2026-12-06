@@ -3,6 +3,7 @@ import {
     existsSync,
     mkdirSync,
     mkdtempSync,
+    readdirSync,
     readFileSync,
     realpathSync,
     rmSync,
@@ -138,7 +139,7 @@ const suffixPage = (tags: string[], suffix: string, eol = '\n') =>
     ].join(eol) + suffix;
 
 describe('kk wiki tag (feature I7)', () => {
-    it('AC1 lists only untagged non-reserved pages in path order and exits 0 when empty', async () => {
+    it('AC1 lists untagged pages (a hand-written entry point included) in path order and exits 0 when empty', async () => {
         const dir = rawVault({
             'index.md': '---\ntitle: Home\ntype: index\n---\n\n[Alpha](./concepts/alpha.md)\n',
             'MAP.md': '# MAP\n',
@@ -154,6 +155,7 @@ describe('kk wiki tag (feature I7)', () => {
             pages: [
                 { path: 'concepts/beta.md', title: 'Beta' },
                 { path: 'entities/zeta.md', title: 'Zeta' },
+                { path: 'index.md', title: 'Home' },
             ],
         });
 
@@ -242,14 +244,17 @@ describe('kk wiki tag (feature I7)', () => {
 
     it('AC3 refuses unknown, reserved, escaping and malformed targets with exit 2 and no writes', async () => {
         const dir = rawVault({
-            'index.md': '---\ntitle: Home\ntype: index\n---\n\nbody\n',
+            'index.md': '# Vault index\n\nCompiled 2026-12-05. Do not edit by hand.\n',
+            'MAP.md': '# MAP\n',
+            'log.md': '---\ntitle: Log\ntype: index\n---\n\nentries\n',
             'a.md': page('Alpha', 'body'),
             'broken.md': '---\ntitle: Broken\n---\n\nno type here\n',
         });
         const before = readFileSync(join(dir, 'content', 'a.md'), 'utf8');
         for (const target of [
             'missing.md',
-            'index.md',
+            'MAP.md',
+            'log.md',
             '../outside.md',
             'concepts/../../outside.md',
             '/etc/passwd',
@@ -259,6 +264,10 @@ describe('kk wiki tag (feature I7)', () => {
             expect(result.code).toBe(2);
             expect(result.out).toContain('error');
         }
+        // A compiled `index.md` carries no frontmatter: refused by name, not as invalid YAML.
+        const compiled = await run(['wiki', 'tag', 'index.md', '--tag', 'x', '--json'], dir);
+        expect(compiled.code).toBe(2);
+        expect(compiled.out).toContain('compiled entry point');
         expect(readFileSync(join(dir, 'content', 'a.md'), 'utf8')).toBe(before);
         expect(existsSync(join(dir, '.kk', 'wiki', 'operations'))).toBe(false);
     });
@@ -327,5 +336,190 @@ describe('kk wiki tag (feature I7)', () => {
         expect(staged.code).toBe(0);
         expect(staged.out).toContain('a.md');
         expect(staged.out).toContain('agent-skills');
+    });
+});
+
+describe('kk wiki tag vocabulary and batch (--vocabulary, --from)', () => {
+    it('AC1 counts the tags in use by frequency then name, and reads an untagged vault as none', async () => {
+        const dir = rawVault({
+            'a.md': page('Alpha', 'body', 'tags:\n  - llm-agents\n  - evals\n'),
+            'b.md': page('Beta', 'body', 'tags:\n  - llm-agents\n'),
+            'c.md': page('Gamma', 'body'),
+        });
+        const result = await run(['wiki', 'tag', '--vocabulary', '--json'], dir);
+        expect(result.code).toBe(0);
+        expect(JSON.parse(result.out)).toEqual({
+            ok: true,
+            vocabulary: [
+                { tag: 'llm-agents', pages: 2 },
+                { tag: 'evals', pages: 1 },
+            ],
+            pages: 3,
+        });
+        const human = await run(['wiki', 'tag', '--vocabulary'], dir);
+        expect(human.code).toBe(0);
+        expect(human.out).toContain('2 tag(s):');
+        expect(human.out).toContain('llm-agents (2 pages)');
+        expect(human.out).toContain('evals (1 page)');
+
+        const empty = await run(['wiki', 'tag', '--vocabulary'], rawVault({ 'a.md': page('Alpha', 'body') }));
+        expect(empty.out).toContain('no tags in the vault');
+    });
+
+    it('AC1 refuses --vocabulary mixed with every other mode', async () => {
+        const dir = rawVault({ 'a.md': page('Alpha', 'body') });
+        for (const args of [
+            ['wiki', 'tag', '--vocabulary', '--pending', '--json'],
+            ['wiki', 'tag', 'a.md', '--vocabulary', '--json'],
+            ['wiki', 'tag', '--vocabulary', '--tag', 'x', '--json'],
+            ['wiki', 'tag', '--vocabulary', '--apply', '--json'],
+            ['wiki', 'tag', '--vocabulary', '--from', 'tags.json', '--json'],
+        ]) {
+            const result = await run(args, dir);
+            expect(result.code).toBe(2);
+            expect(result.out).toContain('--vocabulary');
+        }
+    });
+
+    it('AC2 stages a mapping and writes it as one operation on --apply', async () => {
+        const dir = rawVault({ 'a.md': page('Alpha', 'body'), 'b.md': page('Beta', 'body') });
+        writeFileSync(
+            join(dir, 'tags.json'),
+            JSON.stringify({
+                pages: [
+                    { path: 'a.md', tags: ['#Agent Skills', 'evals'] },
+                    { path: 'b.md', tags: ['agents', 'agent-skills'] },
+                ],
+            }),
+        );
+        const before = readFileSync(join(dir, 'content', 'a.md'), 'utf8');
+        const staged = await run(['wiki', 'tag', '--from', 'tags.json', '--json'], dir);
+        expect(staged.code).toBe(0);
+        expect(JSON.parse(staged.out)).toEqual({
+            ok: true,
+            pages: [
+                { path: 'a.md', tags: ['agent-skills', 'evals'] },
+                { path: 'b.md', tags: ['agents', 'agent-skills'] },
+            ],
+            applied: false,
+        });
+        expect(readFileSync(join(dir, 'content', 'a.md'), 'utf8')).toBe(before);
+        expect(existsSync(join(dir, '.kk', 'wiki', 'operations'))).toBe(false);
+        expect((await run(['wiki', 'tag', '--from', 'tags.json'], dir)).out).toContain('staged 2 page(s)');
+
+        const applied = await run(['wiki', 'tag', '--from', 'tags.json', '--apply', '--json'], dir);
+        expect(applied.code).toBe(0);
+        expect(JSON.parse(applied.out)).toMatchObject({ ok: true, applied: true });
+        expect(tagsBlock(readFileSync(join(dir, 'content', 'a.md'), 'utf8'))).toEqual(['agent-skills', 'evals']);
+        expect(tagsBlock(readFileSync(join(dir, 'content', 'b.md'), 'utf8'))).toEqual(['agents', 'agent-skills']);
+        // One lock, one journal entry for the whole mapping.
+        expect(readdirSync(join(dir, '.kk', 'wiki', 'operations'))).toHaveLength(1);
+        expect((await run(['wiki', 'tag', '--from', 'tags.json', '--apply'], dir)).out).toContain('tagged 2 page(s)');
+    });
+
+    it('AC2 accepts a bare array mapping, and stdin with --from -', async () => {
+        const dir = rawVault({ 'a.md': page('Alpha', 'body') });
+        writeFileSync(join(dir, 'tags.json'), JSON.stringify([{ path: 'a.md', tags: ['x'] }]));
+        expect((await run(['wiki', 'tag', '--from', 'tags.json', '--apply', '--json'], dir)).code).toBe(0);
+        expect(tagsBlock(readFileSync(join(dir, 'content', 'a.md'), 'utf8'))).toEqual(['x']);
+
+        const piped = rawVault({ 'a.md': page('Alpha', 'body') });
+        const outcome = await runTag({
+            cwd: piped,
+            env: {},
+            from: '-',
+            apply: true,
+            readStdin: async () => JSON.stringify({ pages: [{ path: 'a.md', tags: ['Y'] }] }),
+        });
+        expect(outcome.code).toBe(0);
+        expect(tagsBlock(readFileSync(join(piped, 'content', 'a.md'), 'utf8'))).toEqual(['y']);
+    });
+
+    it('AC3 refuses a malformed mapping, a bad entry, a repeated path and an unusable token', async () => {
+        const dir = rawVault({ 'a.md': page('Alpha', 'body') });
+        const before = readFileSync(join(dir, 'content', 'a.md'), 'utf8');
+        const cases: [string, string][] = [
+            ['not-json.json', 'nope'],
+            ['shape.json', JSON.stringify({ pages: 'nope' })],
+            ['entry.json', JSON.stringify({ pages: [null] })],
+            ['path.json', JSON.stringify({ pages: [{ tags: ['x'] }] })],
+            ['tags.json', JSON.stringify({ pages: [{ path: 'a.md' }] })],
+            ['tagtype.json', JSON.stringify({ pages: [{ path: 'a.md', tags: [1] }] })],
+            ['empty-tags.json', JSON.stringify({ pages: [{ path: 'a.md', tags: [] }] })],
+            ['empty.json', JSON.stringify({ pages: [] })],
+            [
+                'dup.json',
+                JSON.stringify({
+                    pages: [
+                        { path: 'a.md', tags: ['x'] },
+                        { path: 'a.md', tags: ['y'] },
+                    ],
+                }),
+            ],
+            ['token.json', JSON.stringify({ pages: [{ path: 'a.md', tags: ['#'] }] })],
+            ['missing.json', JSON.stringify({ pages: [{ path: 'nope.md', tags: ['x'] }] })],
+            ['escape.json', JSON.stringify({ pages: [{ path: '../outside.md', tags: ['x'] }] })],
+            ['reserved.json', JSON.stringify({ pages: [{ path: 'MAP.md', tags: ['x'] }] })],
+        ];
+        for (const [name, body] of cases) {
+            writeFileSync(join(dir, name), body);
+            const result = await run(['wiki', 'tag', '--from', name, '--apply', '--json'], dir);
+            expect(result.code).toBe(2);
+            expect(result.out).toContain('error');
+        }
+        // An unreadable mapping is an I/O failure; mixing modes is usage.
+        expect((await run(['wiki', 'tag', '--from', 'absent.json', '--apply', '--json'], dir)).code).toBe(1);
+        for (const args of [
+            ['wiki', 'tag', 'a.md', '--from', 'tags.json', '--json'],
+            ['wiki', 'tag', '--from', 'tags.json', '--tag', 'x', '--json'],
+            ['wiki', 'tag', '--from', 'tags.json', '--pending', '--json'],
+        ]) {
+            const result = await run(args, dir);
+            expect(result.code).toBe(2);
+            expect(result.out).toContain('error');
+        }
+        expect(readFileSync(join(dir, 'content', 'a.md'), 'utf8')).toBe(before);
+    });
+
+    it('AC4 writes no page when one entry of the mapping races, and names the conflict', async () => {
+        const dir = rawVault({ 'a.md': page('Alpha', 'body'), 'b.md': page('Beta', 'body') });
+        writeFileSync(
+            join(dir, 'map.json'),
+            JSON.stringify({
+                pages: [
+                    { path: 'a.md', tags: ['x'] },
+                    { path: 'b.md', tags: ['y'] },
+                ],
+            }),
+        );
+        const bBefore = readFileSync(join(dir, 'content', 'b.md'), 'utf8');
+        const outcome = await runTag({
+            cwd: dir,
+            env: {},
+            from: 'map.json',
+            apply: true,
+            fileSystem: racingFileSystem('content/a.md', page('Alpha', 'operator edit')),
+        });
+        expect(outcome.code).toBe(1);
+        const payload = outcome.payload as { error: string; conflicts?: unknown[] };
+        expect(payload.error).toContain('tag conflicted on');
+        expect(payload.conflicts).toHaveLength(1);
+        expect(readFileSync(join(dir, 'content', 'b.md'), 'utf8')).toBe(bBefore);
+    });
+
+    it('AC5 tags a hand-written index.md while MAP.md and log.md stay reserved', async () => {
+        const dir = rawVault({
+            'index.md': '---\ntitle: Home\ntype: index\n---\n\nCurated entry point\n',
+            'a.md': page('Alpha', 'body'),
+        });
+        const result = await run(
+            ['wiki', 'tag', 'index.md', '--tag', 'home', '--tag', 'index', '--apply', '--json'],
+            dir,
+        );
+        expect(result.code).toBe(0);
+        expect(JSON.parse(result.out)).toMatchObject({ path: 'index.md', tags: ['home', 'index'], applied: true });
+        const written = readFileSync(join(dir, 'content', 'index.md'), 'utf8');
+        expect(tagsBlock(written)).toEqual(['home', 'index']);
+        expect(written).toContain('Curated entry point');
     });
 });

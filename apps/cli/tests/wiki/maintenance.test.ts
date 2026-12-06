@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { main } from '../../src/main';
@@ -61,6 +61,30 @@ describe('kk wiki compile (CLI)', () => {
         const second = await run(['wiki', 'compile'], dir);
         expect(second.out).toContain('skipped: index.md (hand-written type: index page)');
         expect(second.out).toContain('already up to date');
+    });
+
+    it('reports the planned writes under --dry-run and leaves the vault untouched', async () => {
+        const dir = vault({ 'content/concepts/a.md': page('Alpha', 'summary line') });
+        const preview = await run(['wiki', 'compile', '--dry-run', '--json'], dir);
+        expect(preview.code).toBe(0);
+        expect(JSON.parse(preview.out)).toEqual({
+            ok: true,
+            written: ['index.md', 'MAP.md'],
+            skipped: [],
+            applied: false,
+        });
+        expect(existsSync(join(dir, 'content/MAP.md'))).toBe(false);
+        expect(existsSync(join(dir, '.kk', 'wiki', 'operations'))).toBe(false);
+
+        const human = await run(['wiki', 'compile', '--dry-run'], dir);
+        expect(human.out).toContain('would compile: MAP.md');
+        expect(human.out).toContain('dry run — re-run without --dry-run to write');
+
+        // Steady state: a compiled vault has nothing to preview.
+        expect((await run(['wiki', 'compile'], dir)).code).toBe(0);
+        const settled = await run(['wiki', 'compile', '--dry-run'], dir);
+        expect(settled.code).toBe(0);
+        expect(settled.out).toContain('already up to date');
     });
 });
 

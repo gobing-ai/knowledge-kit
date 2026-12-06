@@ -1,3 +1,4 @@
+import type { FindingRecord } from './findings';
 import type { VaultPageEntry } from './graph';
 import { formatRelativeMdLink } from './link';
 
@@ -52,15 +53,38 @@ export function compileIndex(pages: VaultPageEntry[], options: { date: string })
             );
         }
     }
+    return { index: `${indexLines.join('\n')}\n`, map: compileMap(pages) };
+}
+
+/** Render `MAP.md` alone: the routing table of page type and tags, with no generation date. */
+export function compileMap(pages: VaultPageEntry[]): string {
     const mapLines = ['# MAP', '', 'Routing table: page type and tags.'];
-    for (const [type, entries] of groups) {
+    for (const [type, entries] of groupByType(pages)) {
         mapLines.push('', `## ${type}`, '');
         for (const page of entries) {
             const tags = page.frontmatter.tags.length > 0 ? page.frontmatter.tags.join(', ') : '—';
             mapLines.push(`- ${page.path} → ${page.slug} (tags: ${tags})`);
         }
     }
-    return { index: `${indexLines.join('\n')}\n`, map: `${mapLines.join('\n')}\n` };
+    return `${mapLines.join('\n')}\n`;
+}
+
+/** Report a compiled routing table that no longer matches the page set (`lint`'s drift check).
+ *
+ * An absent file is not drift — a vault without `MAP.md` is complete before its first compile.
+ * `index.md` is deliberately excluded: its render embeds a generation date, and an operator-authored
+ * `type: index` page is one `compile` skips, so byte drift there says nothing about staleness.
+ */
+export function lintCompiledMap(pages: VaultPageEntry[], currentMap: string | null): FindingRecord[] {
+    if (currentMap === null || !needsWrite(currentMap, compileMap(pages))) return [];
+    return [
+        {
+            code: 'stale-compiled',
+            path: 'MAP.md',
+            line: 1,
+            message: 'compiled routing table is stale; run `kk wiki compile`',
+        },
+    ];
 }
 
 /** Compare a render against what is on disk; callers write only when it differs. */

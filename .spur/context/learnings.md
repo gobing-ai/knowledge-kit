@@ -818,3 +818,33 @@ the same text with one hedge adverb restored in the WeChat row → `{"ok":false,
 - **An LLM reviewer's probe is evidence, not a formality.** Every P1/P2 in this batch (type quoting,
   escaped-label round-trip, merge inbound rewrite, export anchor encoding, the splice corruption) came
   from a reviewer that reproduced the case in a temp vault instead of reading the diff.
+
+## I7 tag backfill dogfood (2026-12-05)
+
+- **A backfill verb without a census produces synonym sprawl.** Tagging 26 pages of a 28-page vault
+  authored 57 distinct tags, 40 of them singletons — the CLI offered `--pending` (who has none) but
+  nothing that showed what already existed, so every page's author invented from scratch. The census
+  (`kk wiki tag --vocabulary`) is the tag-quality feature; the setter is only the writer.
+- **`lint` clean did not mean the vault was well-formed.** The 26 untagged pages and a `MAP.md`
+  missing six pages both passed `vault is clean`, because the finding set covered links, orphans and
+  sources only. Compiled-artifact drift (`stale-compiled`) is cheap to check — `compileMap` is pure —
+  and it fired on the real treasury vault the moment a tag changed.
+- **A whole-vault verb that applies immediately is the odd one out.** `gc` plans unless `--yes`,
+  `tag` stages unless `--apply`, `migrate-okf`/`import-okf` stage too; `compile` wrote on sight. Its
+  `--dry-run` was a flag plus an early return because `needsWrite` already computes the plan.
+- **Only `MAP.md` is date-independent; `index.md` is not.** The compiled index embeds `Compiled <date>`,
+  so byte-drifting it proves nothing, and an operator-authored `type: index` page is one `compile`
+  skips anyway. Excluding it from the drift check is a decision to keep, not an oversight.
+- **`index.md` was reserved in the wrong verb.** `compile` skips a hand-written `type: index` page as
+  operator-owned, while `tag` refused the same file as reserved — so an entry point that lost its tags
+  could never be repaired through the seam. Reserved means `MAP.md` and `log.md`; the kind filter in
+  `--pending` has to match or the two verbs disagree about which files are pages.
+- **A scheduled authoring loop must carry the rule in its prompt, not only in the skill.** The
+  treasury loop dispatched `spur agent run` with a prompt that named `synthesize --source` but never
+  `--tag`, so the agent produced pages with `tags: []` while `kk wiki synthesize` accepted it
+  silently. The invariant needs three legs: the prompt names the tag census and `--tag`, `lint
+  --strict-tags` fails the run before the commit, and the preflight refuses a `kk` without the flag.
+- **"No finding" was the right default and the wrong only option.** Upstream `lint` reports coverage
+  without failing (a mid-backfill vault would block its nightly commit), while a pipeline that
+  *creates* pages unattended wants the opposite guarantee. `--strict-tags` splits the two without a
+  new verb: one flag, one finding code, default behaviour untouched.

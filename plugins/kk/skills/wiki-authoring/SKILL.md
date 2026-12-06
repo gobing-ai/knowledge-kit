@@ -1,8 +1,8 @@
 ---
 name: wiki-authoring
-version: 0.2.0
+version: 0.2.1
 requires: [cli:kk, local-fs]
-description: This skill should be used when a personal Markdown vault needs authored page text — "summarize this source into the vault", "synthesize a concept page for X", "extend the page about Y", "propose wiki changes for this captured input", or when a kk wiki pipeline step needs agent-written prose. Supplies text to `kk wiki summarize|synthesize` or a reviewable proposal to `kk wiki proposal-validate`; the CLI owns placement, the guard and the graph.
+description: This skill should be used when a personal Markdown vault needs authored page text — "summarize this source into the vault", "synthesize a concept page for X", "extend the page about Y", "backfill tags across the vault", "propose wiki changes for this captured input", or when a kk wiki pipeline step needs agent-written prose. Supplies text to `kk wiki summarize|synthesize` and tags to `kk wiki tag --pending|--vocabulary|--from`, or a reviewable proposal to `kk wiki proposal-validate`; the CLI owns placement, the guard and the graph.
 ---
 
 # wiki-authoring — author vault pages through the CLI
@@ -68,9 +68,31 @@ reported by lint.
 | `synthesize` (new) | `kk wiki synthesize "<Topic>" --from - --tag <t> --tag <t>` | A concept or entity the vault does not have |
 | `synthesize` (extend) | `kk wiki synthesize <page-path> --from - --tag <t>` | New material for an existing page |
 | `synthesize` (keep tags) | `kk wiki synthesize <page-path> --from - --skip-tags` | Placement only; the page's tags stay as they are |
+| `tag` (one page) | `kk wiki tag <page-path> --tag <t> --tag <t> --apply` | An existing page that carries no tags, or wrong ones |
+| `tag` (census) | `kk wiki tag --vocabulary --json` | Before naming a new tag: reuse the shelf instead of adding a synonym |
+| `tag` (backfill) | `kk wiki tag --pending --json` → `kk wiki tag --from tags.json --apply` | Several pages at once, written as one operation |
 | `summarize` | `kk wiki summarize <page-path> --from -` | A raw asset's summary placed into its page |
 
 | `proposal` | `kk wiki proposal-validate <file>` | Reviewable, source-backed changes for a captured input |
+
+## Backfilling tags across a vault
+
+You still choose every tag (`kk wiki tag` never infers one). The loop exists so that a vault-wide
+backfill stays one authoring pass instead of 26 hand-typed commands:
+
+```bash
+kk wiki tag --pending --json        # { pages: [{ path, title }] } — the pages that carry none
+kk wiki tag --vocabulary --json     # { vocabulary: [{ tag, pages }] } — what already exists, most-used first
+kk wiki tag --from tags.json --apply  # [{ path, tags }] or { pages: [...] }; `-` reads stdin
+```
+
+Draft 3–6 lowercase slug tags per page against the census, then hand the whole mapping to `--from`:
+it normalizes like `--tag`, validates every entry before writing (unknown, reserved, escaping,
+repeated or untaggable pages exit 2 with nothing written) and writes one managed operation with
+all-or-nothing preimage checks. Run `kk wiki compile` afterwards — `MAP.md` lists each page's tags and
+`kk wiki lint` reports it as `stale-compiled` until the routing table matches. A pipeline that must
+never ship an untagged page (a scheduled loop whose agent can forget `--tag`) gates on
+`kk wiki lint --strict-tags`, which turns every untagged page into a finding.
 
 ## Proposal flow (reviewed changes)
 

@@ -11,15 +11,35 @@ import { extractSourceTokens, isSnapshotClaim } from './page';
 /** Files exempt from the orphan rule: the vault entry points carry no inbound link by design. */
 const ORPHAN_EXEMPT_FILES = new Set(['index.md', 'MAP.md']);
 
+/** Options for the checks a vault opts into rather than inherits. */
+export interface LintOptions {
+    /** Report every page with an empty `tags` list as an `untagged` finding (a fail-closed pipeline). */
+    requireTags?: boolean;
+}
+
 /** Report broken links, orphan pages, frontmatter defects and dead sources over an index.
  *
  * Pure: everything it needs comes from the index plus the optional raw snapshot tokens. Pass
  * `rawSnapshots` (from {@link snapshotTokens} over {@link listRawSnapshotPaths}) to enable the
- * `dead-source` check; without it the check is skipped so legacy callers keep working.
+ * `dead-source` check; without it the check is skipped so legacy callers keep working. Tag coverage is
+ * reported only under `options.requireTags`, because an authored tag list is a convention: a vault
+ * that is mid-backfill would otherwise fail its nightly gate (`kk wiki tag --pending`).
  */
-export function lintPages(index: VaultIndex, rawSnapshots?: ReadonlySet<string>): FindingRecord[] {
+export function lintPages(
+    index: VaultIndex,
+    rawSnapshots?: ReadonlySet<string>,
+    options: LintOptions = {},
+): FindingRecord[] {
     const findings: FindingRecord[] = [...index.findings];
     for (const page of index.pages) {
+        if (options.requireTags === true && page.frontmatter.tags.length === 0 && page.kind === 'page') {
+            findings.push({
+                code: 'untagged',
+                path: page.path,
+                line: 1,
+                message: 'no tags; run `kk wiki tag --pending --json`',
+            });
+        }
         for (const link of page.links) {
             if (resolveLink(index, link, page.path) !== undefined) continue;
             findings.push({

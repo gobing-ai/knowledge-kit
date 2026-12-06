@@ -7,7 +7,9 @@ export type FindingCode =
     | 'duplicate-slug'
     | 'legacy-format'
     | 'redirect-cycle'
-    | 'dead-source';
+    | 'dead-source'
+    | 'stale-compiled'
+    | 'untagged';
 
 /** One defect with the page that carries it. */
 export interface FindingRecord {

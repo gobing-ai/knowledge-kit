@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { compileIndex, needsWrite } from '../src/compile';
+import { compileIndex, lintCompiledMap, needsWrite } from '../src/compile';
 import { buildVaultIndex } from '../src/graph';
 
 const dirs: string[] = [];
@@ -86,5 +86,23 @@ describe('compileIndex', () => {
         const findings = lintPages(afterCompile);
         expect(findings).toEqual([]);
         expect(lintExitCode(findings)).toBe(0);
+    });
+});
+
+describe('lintCompiledMap', () => {
+    it('reports a stale routing table, and nothing for an absent or matching one', async () => {
+        const content = vault({ 'concepts/a.md': page('Alpha', 'concept', 'body', 'tags:\n  - x\n') });
+        const index = await buildVaultIndex(content);
+        const { map } = compileIndex(index.pages, { date: '2026-12-05' });
+        expect(lintCompiledMap(index.pages, map)).toEqual([]);
+        expect(lintCompiledMap(index.pages, null)).toEqual([]);
+        expect(lintCompiledMap(index.pages, '# MAP\n')).toEqual([
+            {
+                code: 'stale-compiled',
+                path: 'MAP.md',
+                line: 1,
+                message: 'compiled routing table is stale; run `kk wiki compile`',
+            },
+        ]);
     });
 });

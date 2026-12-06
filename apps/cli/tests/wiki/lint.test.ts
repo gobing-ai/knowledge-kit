@@ -23,8 +23,8 @@ afterAll(() => {
     for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
 });
 
-const page = (title: string, body: string) =>
-    `---\ntitle: ${title}\ntype: concept\nupdated_at: 2026-11-10\n---\n\n${body}\n`;
+const page = (title: string, body: string, extra = '') =>
+    `---\ntitle: ${title}\ntype: concept\nupdated_at: 2026-11-10\n${extra}---\n\n${body}\n`;
 
 async function run(args: string[], cwd: string): Promise<{ code: number; out: string; err: string }> {
     const previous = process.cwd();
@@ -48,6 +48,66 @@ describe('kk wiki lint (CLI)', () => {
         const result = await run(['wiki', 'lint'], dir);
         expect(result.code).toBe(0);
         expect(result.out).toContain('vault is clean');
+        expect(result.out).toContain('tags: 0/2 pages tagged');
+    });
+
+    it('flags a stale compiled MAP.md and reports tag coverage without failing on it', async () => {
+        const tagged = '---\ntitle: Tagged\ntype: concept\ntags:\n  - x\nupdated_at: 2026-11-10\n---\n\n[A](./a.md)\n';
+        const dir = vault({
+            'MAP.md': '# MAP\n\nRouting table: page type and tags.\n',
+            'a.md': page('A', '[Tagged](./tagged.md)'),
+            'tagged.md': tagged,
+        });
+        const result = await run(['wiki', 'lint', '--json'], dir);
+        expect(result.code).toBe(1);
+        const payload = JSON.parse(result.out) as {
+            findings: { code: string; path: string; line: number; message: string }[];
+            tagCoverage: unknown;
+        };
+        expect(payload.findings).toEqual([
+            {
+                code: 'stale-compiled',
+                path: 'MAP.md',
+                line: 1,
+                message: 'compiled routing table is stale; run `kk wiki compile`',
+            },
+        ]);
+        expect(payload.tagCoverage).toEqual({ pages: 2, tagged: 1, untagged: 1 });
+        const human = await run(['wiki', 'lint'], dir);
+        expect(human.out).toContain('tags: 1/2 pages tagged');
+        expect(human.out).toContain('MAP.md:1 stale-compiled');
+
+        // Compiling the same vault clears the finding and leaves the pages alone.
+        expect((await run(['wiki', 'compile'], dir)).code).toBe(0);
+        const after = await run(['wiki', 'lint', '--json'], dir);
+        expect(after.code).toBe(0);
+        expect((JSON.parse(after.out) as { findings: unknown[] }).findings).toEqual([]);
+    });
+
+    it('fails an untagged page only under --strict-tags, naming the backfill verb', async () => {
+        const dir = vault({
+            'index.md': page('Home', '[A](./a.md)', 'tags:\n  - home\n'),
+            'a.md': page('A', '[Home](./index.md) and [B](./b.md)', 'tags:\n  - x\n'),
+            'b.md': page('B', '[Home](./index.md)'),
+        });
+        const lenient = await run(['wiki', 'lint', '--json'], dir);
+        expect(lenient.code).toBe(0);
+        expect((JSON.parse(lenient.out) as { tagCoverage: unknown }).tagCoverage).toEqual({
+            pages: 3,
+            tagged: 2,
+            untagged: 1,
+        });
+
+        const strict = await run(['wiki', 'lint', '--strict-tags', '--json'], dir);
+        expect(strict.code).toBe(1);
+        expect(JSON.parse(strict.out).findings).toEqual([
+            { code: 'untagged', path: 'b.md', line: 1, message: 'no tags; run `kk wiki tag --pending --json`' },
+        ]);
+        expect((await run(['wiki', 'lint', '--strict-tags'], dir)).out).toContain('b.md:1 untagged');
+
+        // The gate clears the moment the page is tagged.
+        expect((await run(['wiki', 'tag', 'b.md', '--tag', 'y', '--apply'], dir)).code).toBe(0);
+        expect((await run(['wiki', 'lint', '--strict-tags'], dir)).code).toBe(0);
     });
 
     it('exits 1 listing each finding with its path and line', async () => {

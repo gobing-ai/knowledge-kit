@@ -87,15 +87,21 @@ normalization and union. Repeated calls are tag-list idempotent, not whole-page 
 
 ```
 kk wiki tag --pending [--json]
+kk wiki tag --vocabulary [--json]
+kk wiki tag --from <file|-> [--apply] [--json]
 kk wiki tag <page-path> --tag <t>… [--apply] [--json]
 ```
 
 | Invocation | Behaviour |
 | --- | --- |
-| `--pending` | `{ pages: [{ path, title }] }` — every non-reserved page whose `tags` is empty; exit 0 even when the list is long |
+| `--pending` | `{ pages: [{ path, title }] }` — every valid indexed page whose `tags` is empty (an operator-authored `index.md` included); exit 0 even when the list is long |
+| `--vocabulary` | `{ vocabulary: [{ tag, pages }], pages }` — tag census, page count descending then tag; the reuse list an author reads before inventing a synonym |
+| `--from <file>` (no `--apply`) | Stages the whole mapping: `{ pages: [{ path, tags }], applied: false }`, writes nothing |
+| `--from <file> --apply` | One `applyManagedWrites` operation for every entry: one lock, one journal, all-or-nothing preimage checks |
 | `<page> --tag …` (no `--apply`) | Stages: renders the new frontmatter, reports `{ path, tags, applied: false }`, writes nothing |
 | `<page> --tag … --apply` | Writes through `applyManagedWrites` (`kind: 'wiki-tag'`): vault lock, preimage check, recovery journal, `applied: true` |
 | `<page>` with no `--tag` / `--apply` with no `--tag` / unknown page path | Usage error, exit 2 |
+| `--from` with a repeated page (any spelling), an empty tag list or an unusable token | Usage error, exit 2, nothing written |
 
 Dry-run by default matches the house pattern already shipped by `kk wiki migrate-okf` and
 `kk wiki import-okf`: a metadata rewrite of existing files is staged first and applied on an explicit
@@ -106,25 +112,36 @@ suffix after the original closing fence without parsing or re-rendering it: line
 trailing whitespace and EOF state all survive. Preserve BOM and other frontmatter values semantically,
 including explicit `user_edited: false`; YAML layout/comments may change. Do not bump `updated_at`.
 `--pending` is the enumerator a backfill run walks; kk never
-decides which pages deserve which tags.
+decides which pages deserve which tags. `--from` batches those decisions without moving them: the
+mapping states path → tags and the CLI only normalizes and writes, so a 26-page backfill costs one
+operation instead of 26.
 
-`--pending` is exclusive with a page, `--tag` and `--apply`. It filters valid indexed entries to
-`kind === 'page'` and empty tags, sorts by content-relative path and exits 0 for an empty list.
-Reserved files can appear in the index's `pages` when they have valid frontmatter, so an explicit
-kind filter is required. Targeted edits accept content-relative, `./`-prefixed,
-configured-content-basename-prefixed and absolute-inside-content paths, without slug/redirect
-resolution. Missing, reserved, outside-content and malformed target pages are usage errors (exit 2).
+`--pending` is exclusive with a page, `--tag`, `--from` and `--apply`; `--vocabulary` is exclusive with
+every other mode. `--pending` filters valid indexed entries to `kind` `page` or `index` and empty tags,
+sorts by content-relative path and exits 0 for an empty list. Reserved files can appear in the index's
+`pages` when they have valid frontmatter, so an explicit kind filter is required: an operator-authored
+`index.md` (`type: index`) is a page with tags of its own, while `MAP.md` and `log.md` are never
+taggable and a compiled `index.md` is refused by name ("compiled entry point"). Targeted edits accept
+content-relative, `./`-prefixed, configured-content-basename-prefixed and absolute-inside-content
+paths, without slug/redirect resolution. Missing, reserved, outside-content and malformed target pages
+are usage errors (exit 2).
 
 ## 5. Surfaces stay coherent
 
-- `kk wiki lint` gains **no** finding for missing tags. The downstream loop runs `lint` before its
-  nightly `git commit`, so such a rule would block every night until all legacy pages were
-  backfilled; tagging stays a chosen operation.
-- `kk wiki compile` needs no change: it already groups by `page.frontmatter.tags` and starts emitting
-  `(tags: a, b)` for tagged pages the moment tags exist.
+- `kk wiki lint` gains **no** finding for missing tags by default. The downstream loop runs `lint`
+  before its nightly `git commit`, so an always-on rule would block every night until all legacy pages
+  were backfilled; tagging stays a chosen operation. `--strict-tags` opts in when a caller wants the
+  opposite guarantee (the treasury loop does, because a scheduled agent can forget `--tag`), and what
+  it reports (2026-12-05) is a `stale-compiled` finding when `MAP.md` no longer matches the page set —
+  the routing table lists every page's tags, so it goes stale the moment a tag changes — plus a
+  `tagCoverage` count in the `--json` payload and a `tags: <tagged>/<pages> pages tagged` human line.
+  Coverage is measured always, enforced only on request.
+- `kk wiki compile` groups by `page.frontmatter.tags` and emits `(tags: a, b)`; it also accepts
+  `--dry-run` so the MAP refresh a backfill implies can be previewed.
 - `kk wiki query` already scores tag hits; no change.
-- `docs/04_DESIGN.md` §1 lists `--tag`, `--skip-tags` and `kk wiki tag`; the
-  `kk-wiki-authoring` skill's contract states the tag expectation for every page it authors, so a
+- `docs/04_DESIGN.md` §1 lists `--tag`, `--skip-tags`, `--pending`, `--vocabulary`, `--from` and
+  `kk wiki tag`; the `kk-wiki-authoring` skill's contract states the tag expectation for every page it
+  authors, and its Modes table now routes the backfill (`--pending` → `--vocabulary` → `--from`) so a
   downstream pipeline that defers to the skill produces tags with no downstream repo edit.
 
 ## 6. Failure and concurrency

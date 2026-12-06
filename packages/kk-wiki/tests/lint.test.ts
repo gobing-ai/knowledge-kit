@@ -110,4 +110,19 @@ describe('lintPages', () => {
         expect(readFileSync(join(dir, 'legacy.md'), 'utf8')).toBe(raw);
         expect(lintPages(index).filter((finding) => finding.code === 'dead-source')).toEqual([]);
     });
+
+    it('reports an untagged page only when tags are required, and never for a reserved document', async () => {
+        const dir = vault({
+            'index.md': page('Home', '[A](./a.md)', 'tags:\n  - home\n'),
+            'a.md': page('A', '[Home](./index.md)', 'tags:\n  - x\n'),
+            'b.md': page('B', '[Home](./index.md)'),
+        });
+        const index = await buildVaultIndex(dir);
+        expect(lintPages(index).filter((finding) => finding.code === 'untagged')).toEqual([]);
+        expect(lintPages(index, undefined, { requireTags: true }).filter((f) => f.code === 'untagged')).toEqual([
+            { code: 'untagged', path: 'b.md', line: 1, message: 'no tags; run `kk wiki tag --pending --json`' },
+        ]);
+        // The opt-in check is a finding like any other for the exit contract.
+        expect(lintExitCode(lintPages(index, undefined, { requireTags: true }))).toBe(1);
+    });
 });

@@ -108,13 +108,13 @@ kk wiki sync <remote> [--dry-run] [--json]
 kk wiki query <prompt> [--limit <n>] [--json]
 kk wiki context <topic> [--depth <n>] [--json]
 kk wiki merge <source> <target> [--json]
-kk wiki compile [--json]
+kk wiki compile [--dry-run] [--json]
 kk wiki gc [--yes] [--json]
 kk wiki summarize <page> --from <-|file> [--json]
 kk wiki synthesize <topic|page> --from <-|file> [--type <pageType>] [--section <heading>] [--source <id>]… [--tag <tag>]… [--skip-tags] [--json]
-kk wiki tag [<page>] [--pending] [--tag <tag>]… [--apply] [--json]
+kk wiki tag [<page>] [--pending] [--vocabulary] [--from <file>] [--tag <tag>]… [--apply] [--json]
 kk wiki link [--fix] [--json]
-kk wiki lint [--json]
+kk wiki lint [--strict-tags] [--json]
 kk wiki recover <operationId> [--json]
 kk wiki import-okf <bundle> [--apply] [--json]
 kk wiki export-okf --target <dir> [--json]
@@ -1892,20 +1892,35 @@ kk wiki synthesize "Agentic Evals" --from - --tag agent-ambition --tag agent-ski
 kk wiki synthesize concepts/vector-index.md --from notes.md --skip-tags
 ```
 
-### 1.17 `wiki tag` — shipped (I7, task 0493)
+### 1.17 `wiki tag` — shipped (I7, task 0493; amended 2026-12-05)
 
 The backfill setter for authored tags (ADR-068). It is the **setter**: `synthesize --tag` unions,
 `tag` replaces. Nothing is inferred from page text.
 
 ```bash
 kk wiki tag --pending --json                      # { pages: [{ path, title }] }, path-sorted, exit 0 when empty
+kk wiki tag --vocabulary --json                   # { vocabulary: [{ tag, pages }] }, most-used first
+kk wiki tag --from tags.json --apply              # a path→tags mapping written as one operation
 kk wiki tag concepts/vector-index.md --tag retrieval --tag hnsw        # staged: { path, tags, applied: false }
 kk wiki tag concepts/vector-index.md --tag retrieval --tag hnsw --apply  # writes, adds operationId
 ```
 
-- **`--pending`** — enumerates valid indexed non-reserved pages whose `tags` is empty. Exclusive with a
-  page, `--tag` and `--apply`; the mixed forms exit 2 naming `--pending`. A malformed page is `lint`'s
-  finding, never a candidate.
+- **`--pending`** — enumerates valid indexed pages whose `tags` is empty. Exclusive with a page,
+  `--tag`, `--from` and `--apply`; the mixed forms exit 2 naming `--pending`. A malformed page is
+  `lint`'s finding, never a candidate. An operator-authored `index.md` (frontmatter `type: index`) is
+  a page and is listed; a compiled `index.md`, `MAP.md` and `log.md` never are.
+- **`--vocabulary`** — the census an author reads before naming a new tag:
+  `{ vocabulary: [{ tag, pages }], pages }`, ordered by page count (descending) then tag, over every
+  frontmatter tag in the vault. Exclusive with every other mode. It exists because tag choice is
+  authored (ADR-068), so the reuse list is the only defence against a vault of one-off synonyms.
+- **`--from <file>`** — a JSON mapping of `[{ path, tags }]` entries (a bare array or `{ pages: […] }`,
+  `-` for stdin), normalized exactly like `--tag`, applied as **one** `applyManagedWrites` operation:
+  one lock, one recovery journal, one `operationId`, and all-or-nothing preimage checks — a conflict
+  on any page leaves every page unchanged (exit 1, `conflicts` naming the raced paths). Staged by
+  default (`{ pages: [{ path, tags }], applied: false }`). Every entry is validated before the first
+  byte is written: an unreadable page, a reserved document, an outside-content path, a repeated page
+  (including two spellings of one path), an empty tag list or an unusable token exits 2 with nothing
+  written. This is transport, not inference: the mapping states the decisions the agent made.
 - **Editing** — needs a page and at least one `--tag`; tokens normalize through the same slug rule the
   synthesize path uses (`#Agent Skills` → `agent-skills`), and the normalized list **replaces** the
   page's tags. `--tag` alone stages: it renders the frontmatter, reports the resulting `tags` and
@@ -1918,9 +1933,41 @@ kk wiki tag concepts/vector-index.md --tag retrieval --tag hnsw --apply  # write
   is spliced back unchanged, so the body is never reformatted. `updated_at` is not bumped, other
   metadata values (including `user_edited`) keep their values, and YAML layout/comments may
   canonicalize.
-- **Exit codes** — 2 for usage: missing page or tags, mixed `--pending`/edit modes, unknown, reserved
-  (`index.md`, `MAP.md`, `log.md`), outside-content or malformed target, unusable token. 1 for vault
-  config, I/O, lock and managed-write conflicts.
+- **Exit codes** — 2 for usage: missing page or tags, mixed modes, unknown, reserved (`MAP.md`,
+  `log.md`, a compiled `index.md`), outside-content or malformed target, unusable token, malformed
+  mapping. 1 for vault config, I/O, lock and managed-write conflicts.
+
+**`kk wiki tag --help`** carries the authoring convention (3–6 tags per page, a tag is a routing
+signal for `kk wiki query` and `MAP.md`) so a CLI-only caller does not have to read the skill to
+learn what a good tag set looks like.
+
+### 1.17a `wiki lint` compiled drift and tag coverage — shipped (2026-12-05)
+
+`lint` gains one finding code and one reported metric, both driven by state it already indexes:
+
+- **`stale-compiled`** — `content/MAP.md` no longer matches `compileMap(pages)`, reported at
+  `MAP.md:1` with the remedy `run `kk wiki compile``. An absent file is not drift (a vault is valid
+  before its first compile). `index.md` is deliberately excluded: its render embeds a generation date
+  and an operator-authored `type: index` page is one `compile` skips, so byte drift there proves
+  nothing. This is the finding that a tag backfill needs — `MAP.md` lists every page's tags, so it goes
+  stale the moment tags change, and until now `lint` called such a vault clean.
+- **`tagCoverage`** — `{ pages, tagged, untagged }` in the `--json` payload, plus a
+  `tags: <tagged>/<pages> pages tagged` line in the human output. Reported, never a finding: a
+  missing tag list is a convention gap and blocking the nightly loop on it would fight §1.16's
+  "tagging is a chosen operation". Exit code is unchanged.
+- **`--strict-tags`** — opts that same gap into a finding: every page with an empty `tags` list is
+  reported as `untagged` (`page:1 no tags; run `kk wiki tag --pending --json``) and the exit code
+  follows. Default off, because a vault mid-backfill legitimately carries untagged pages; a pipeline
+  that must never ship one (a scheduled authoring loop whose agent can forget `--tag`) turns it on and
+  keeps the default fail-open for everybody else. Reserved documents are never `untagged` — a compiled
+  `index.md` has no tags slot to fill.
+
+### 1.17b `wiki compile --dry-run` — shipped (2026-12-05)
+
+`kk wiki compile` was the only corpus-wide write verb that applied immediately; `gc` plans unless
+`--yes` and `tag` stages unless `--apply`. `--dry-run` reports `{ written, skipped, applied: false }`
+from the same `needsWrite` comparison a real run makes, prints `would compile: <file>` plus
+`dry run — re-run without --dry-run to write`, and takes no lock.
 
 ## 2. Configuration keys
 
