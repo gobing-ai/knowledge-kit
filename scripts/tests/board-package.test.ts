@@ -94,6 +94,20 @@ describe('buildBoard', () => {
         }
     });
 
+    it('emits the kk-desk module beside kk-itc with the same externalization contract', () => {
+        const desk = BOARD_ENTRIES.find((entry) => entry.name === 'desk');
+        expect(desk).toBeDefined();
+        for (const outRoot of BOARD_OUTPUT_DIRS) {
+            expect(existsSync(join(REPO_ROOT, outRoot, 'desk', 'index.js'))).toBe(true);
+        }
+        const bundle = readFileSync(join(REPO_ROOT, 'apps/board/dist/desk/index.js'), 'utf-8');
+        // Same facade set as every other module: no bundled React runtime, no private Board imports.
+        expect(new Set(externalSpecifiers(bundle))).toEqual(new Set(['react', 'react/jsx-runtime']));
+        expect(bundle).toContain('webModule');
+        // The endpoint contract the module calls must survive bundling verbatim.
+        expect(bundle).toContain('/api/desk/');
+    });
+
     it('externalizes only the manifest-advertised React facades and never calls createRoot', () => {
         const bundle = readFileSync(join(REPO_ROOT, 'apps/board/dist/collect/index.js'), 'utf-8');
         const imports = externalSpecifiers(bundle);

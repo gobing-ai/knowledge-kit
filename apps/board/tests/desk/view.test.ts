@@ -1,0 +1,205 @@
+/**
+ * Media Desk view model (task 0497 R2/R3) — every rule proven without a DOM.
+ *
+ * Failure-first list:
+ * 1. an unknown status must land in the idea column, never vanish;
+ * 2. relatedness must join paraphrases in BOTH scripts and must not join unrelated topics;
+ * 3. a streak must survive a day with no capture yet, and must not count a gap;
+ * 4. the cover layout must fit a long CJK title inside the 1920×1080 frame;
+ * 5. metric series are days-ascending and platform-total-descending.
+ */
+import { describe, expect, it } from 'bun:test';
+import {
+    COVER_HEIGHT,
+    COVER_WIDTH,
+    clusterIdeas,
+    coverLayout,
+    DESK_STAGES,
+    type DeskViewItem,
+    dayKey,
+    filterItems,
+    groupByStage,
+    ideaStreak,
+    metricSeries,
+    STAGE_LABELS,
+    similarity,
+    sortItems,
+    stageCounts,
+    stageOf,
+    tokensOf,
+} from '../../src/desk/view';
+
+function item(overrides: Partial<DeskViewItem> & { id: string }): DeskViewItem {
+    return {
+        slug: overrides.id,
+        title: `title ${overrides.id}`,
+        body: '',
+        status: 'idea',
+        stage: null,
+        tagsJson: '[]',
+        coverJson: null,
+        updatedAt: 1_700_000_000_000,
+        ...overrides,
+    };
+}
+
+describe('stageOf / groupByStage / counts', () => {
+    it('maps known stages and sends an unknown status to the idea column', () => {
+        expect(stageOf({ status: 'drafting', stage: null })).toBe('drafting');
+        expect(stageOf({ status: 'idea', stage: 'published' })).toBe('published');
+        expect(stageOf({ status: 'weird', stage: null })).toBe('idea');
+        expect(Object.keys(STAGE_LABELS).sort()).toEqual([...DESK_STAGES].sort());
+    });
+
+    it('groups newest-first inside each column and counts them', () => {
+        const groups = groupByStage([
+            item({ id: 'a', status: 'idea', updatedAt: 1 }),
+            item({ id: 'b', status: 'idea', updatedAt: 3 }),
+            item({ id: 'c', status: 'ready', updatedAt: 2 }),
+        ]);
+        expect(groups.idea.map((row) => row.id)).toEqual(['b', 'a']);
+        expect(groups.ready.map((row) => row.id)).toEqual(['c']);
+        expect(stageCounts([item({ id: 'x' })])).toMatchObject({ idea: 1, published: 0 });
+    });
+});
+
+describe('filterItems / sortItems', () => {
+    const items = [
+        item({ id: 'a', title: 'Café notes', tagsJson: '["ai"]', updatedAt: 1 }),
+        item({ id: 'b', title: 'Other', body: 'mentions CAFÉ', updatedAt: 2 }),
+        item({ id: 'c', title: 'Third', updatedAt: 3, status: 'ready' }),
+    ];
+
+    it('searches title, body and tags case-insensitively', () => {
+        expect(filterItems(items, 'café').map((row) => row.id)).toEqual(['a', 'b']);
+        expect(filterItems(items, 'ai').map((row) => row.id)).toEqual(['a']);
+        expect(filterItems(items, '   ').length).toBe(3);
+    });
+
+    it('sorts by updated, title and stage deterministically', () => {
+        expect(sortItems(items, 'updated').map((row) => row.id)).toEqual(['c', 'b', 'a']);
+        expect(sortItems(items, 'title').map((row) => row.id)).toEqual(['a', 'b', 'c']);
+        expect(sortItems(items, 'stage').map((row) => row.id)).toEqual(['a', 'b', 'c']);
+    });
+});
+
+describe('relatedness clustering', () => {
+    it('tokenizes latin words and CJK bigrams', () => {
+        const tokens = tokensOf('向量检索 vector search 检索');
+        expect(tokens.has('vector')).toBe(true);
+        expect(tokens.has('search')).toBe(true);
+        expect(tokens.has('检索')).toBe(true);
+        expect(tokens.has('ab')).toBe(false);
+    });
+
+    it('scores empty sets as 0 and identical sets as 1', () => {
+        expect(similarity(new Set(), new Set(['a']))).toBe(0);
+        expect(similarity(new Set(['a', 'b']), new Set(['a', 'b']))).toBe(1);
+        expect(similarity(new Set(['a', 'b']), new Set(['b', 'c']))).toBeCloseTo(1 / 3, 5);
+    });
+
+    it('joins paraphrases in English and Chinese and keeps unrelated topics apart', () => {
+        const clusters = clusterIdeas([
+            item({ id: 'en1', title: 'vector search for small teams', updatedAt: 5 }),
+            item({ id: 'en2', title: 'vector search in production', updatedAt: 4 }),
+            item({ id: 'zh1', title: '向量检索的工程实践', updatedAt: 3 }),
+            item({ id: 'zh2', title: '向量检索在团队里', updatedAt: 2 }),
+            item({ id: 'other', title: 'podcast cover art direction', updatedAt: 1 }),
+        ]);
+        const ids = clusters.map((cluster) => [cluster.lead.id, ...cluster.members.map((member) => member.id)]);
+        expect(ids).toContainEqual(['en1', 'en2']);
+        expect(ids).toContainEqual(['zh1', 'zh2']);
+        expect(ids).toContainEqual(['other']);
+        expect(clusters.find((cluster) => cluster.lead.id === 'en1')?.score).toBeGreaterThan(0.2);
+    });
+
+    it('is deterministic and handles an empty set', () => {
+        expect(clusterIdeas([])).toEqual([]);
+        const one = [item({ id: 'solo', title: 'solo idea' })];
+        expect(clusterIdeas(one)[0]?.score).toBe(1);
+    });
+});
+
+describe('ideaStreak', () => {
+    const at = (day: string): number => new Date(`${day}T12:00:00`).getTime();
+
+    it('counts consecutive days ending today', () => {
+        const now = at('2026-12-06');
+        const streak = ideaStreak(
+            [item({ id: 'a', updatedAt: at('2026-12-06') }), item({ id: 'b', updatedAt: at('2026-12-05') })],
+            now,
+        );
+        expect(streak.streak).toBe(2);
+        expect(streak.days).toEqual(['2026-12-05', '2026-12-06']);
+    });
+
+    it('survives a day with no capture yet and stops at a gap', () => {
+        const now = at('2026-12-06');
+        expect(
+            ideaStreak(
+                [item({ id: 'a', updatedAt: at('2026-12-05') }), item({ id: 'b', updatedAt: at('2026-12-04') })],
+                now,
+            ).streak,
+        ).toBe(2);
+        expect(
+            ideaStreak(
+                [item({ id: 'a', updatedAt: at('2026-12-01') }), item({ id: 'b', updatedAt: at('2026-12-05') })],
+                now,
+            ).streak,
+        ).toBe(1);
+    });
+
+    it('reports zero for no items and formats the day key', () => {
+        expect(ideaStreak([], Date.now())).toEqual({ days: [], streak: 0 });
+        expect(dayKey(new Date(2026, 0, 9, 8).getTime())).toBe('2026-01-09');
+    });
+});
+
+describe('coverLayout', () => {
+    it('fits a short title and its subtitle inside the 1920×1080 frame', () => {
+        const layout = coverLayout('Media Desk', 'One backend seam');
+        expect(layout.width).toBe(COVER_WIDTH);
+        expect(layout.height).toBe(COVER_HEIGHT);
+        expect(layout.title).toHaveLength(1);
+        expect(layout.title[0]?.y).toBeGreaterThan(0);
+        expect(layout.subtitle?.text).toBe('One backend seam');
+    });
+
+    it('shrinks a short CJK title to one line and splits one that cannot shrink further', () => {
+        // Fits on one readable line: that is the correct layout.
+        expect(coverLayout('向量检索在团队里', '').title).toHaveLength(1);
+        // Readability caps a line at 24 characters, so a 28-character title wraps instead of one
+        // unreadably long line.
+        expect(
+            coverLayout('向量检索在小型内容团队里的工程实践与取舍以及它的维护成本', '').title.length,
+        ).toBeGreaterThan(1);
+        // Longer than the frame at the 48px floor: it must wrap rather than overflow.
+        const long = coverLayout('向量检索在小型内容团队里的工程实践与取舍以及它在真实生产环境中的长期维护成本', '');
+        expect(long.title.length).toBeGreaterThan(1);
+        expect(long.title.length).toBeLessThanOrEqual(3);
+        for (const line of long.title) expect(line.size).toBeGreaterThanOrEqual(48);
+        expect(long.subtitle).toBeNull();
+    });
+
+    it('drops an over-long subtitle to the frame width', () => {
+        const layout = coverLayout('T', 'x'.repeat(200));
+        expect(layout.subtitle?.text.length).toBe(80);
+    });
+});
+
+describe('metricSeries', () => {
+    it('aggregates per platform, days ascending and totals descending', () => {
+        const series = metricSeries([
+            { itemId: '', platform: 'xhs', day: '2026-12-06', views: 10, likes: 0 },
+            { itemId: '', platform: 'xhs', day: '2026-12-05', views: 5, likes: 0 },
+            { itemId: '', platform: 'medium', day: '2026-12-06', views: 30, likes: 0 },
+        ]);
+        expect(series.map((entry) => entry.platform)).toEqual(['medium', 'xhs']);
+        expect(series[1]?.points).toEqual([
+            { day: '2026-12-05', views: 5 },
+            { day: '2026-12-06', views: 10 },
+        ]);
+        expect(series[1]?.total).toBe(15);
+        expect(metricSeries([])).toEqual([]);
+    });
+});

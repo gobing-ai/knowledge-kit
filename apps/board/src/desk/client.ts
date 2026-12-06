@@ -1,0 +1,123 @@
+import { boardBasePath } from '../shared/api';
+
+/**
+ * The Media Desk module's HTTP boundary (ADR-069 R4 / task 0497 R4).
+ *
+ * Every `/api/desk/*` request goes through here: the gateway prefix is derived once from
+ * `location.pathname`, mutations carry the `X-KK-Action` header the action plane requires, and a
+ * 403 is reported as `disabled` so the UI can switch every mutating control off instead of letting
+ * an operator click into refusals.
+ */
+
+/** The desk state payload the UI renders (`GET /api/desk/state`). */
+export interface DeskState {
+    schemaVersion: 1;
+    items: {
+        id: string;
+        slug: string;
+        title: string;
+        body: string;
+        status: string;
+        stage: string | null;
+        tagsJson: string;
+        coverJson: string | null;
+        updatedAt: number;
+    }[];
+    styles: { id: string; name: string; locale: string; tone: string; directives: string[]; builtin: boolean }[];
+    rules: { id: string; text: string; active: boolean }[];
+    metrics: { itemId: string; platform: string; day: string; views: number; likes: number }[];
+}
+
+/** The outcome of one mutation. */
+export type DeskMutation<T> = { ok: true; body: T } | { ok: false; code: string; message: string };
+
+/** A desk client bound to one Board origin and gateway prefix. */
+export interface DeskClient {
+    state(): Promise<DeskState>;
+    /** POST one `ops` mutation. */
+    op<T>(payload: Record<string, unknown>): Promise<DeskMutation<T>>;
+    /** POST to any other action route (`undo`, `produce`, `revise`, `export`, `freeze`, `publish`, …). */
+    post<T>(path: string, payload: Record<string, unknown>): Promise<DeskMutation<T>>;
+    /** GET the collect inbox the Ideas view's drawer lists. */
+    collectInbox(): Promise<{ available: boolean; items: { id: string; title: string; source: string }[] }>;
+}
+
+/** Options for {@link createDeskClient}. */
+export interface DeskClientOptions {
+    /** Board origin, e.g. `http://127.0.0.1:4310`. */
+    boardOrigin: string;
+    /** The current pathname (the gateway prefix is derived from it). */
+    pathname?: string;
+    /**
+     * The module id the host mounts this contribution at (default `kk-desk`). The Board forwards
+     * `/api/modules/<id>/*` to the module's own API with its prefix stripped, so a request must go
+     * through the MODULE route — calling `/api/desk/*` on the bare origin is a 404 (found by the
+     * Chromium mount suite, task 0498).
+     */
+    moduleId?: string;
+    /** fetch seam for tests. */
+    fetchImpl?: (input: string, init?: RequestInit) => Promise<Response>;
+}
+
+/**
+ * Build the desk client.
+ *
+ * @param options - origin, pathname and the fetch seam.
+ */
+export function createDeskClient(options: DeskClientOptions): DeskClient {
+    const board = options.boardOrigin.replace(/\/$/, '') + boardBasePath(options.pathname ?? '');
+    const base = `${board}/api/modules/${encodeURIComponent(options.moduleId ?? 'kk-desk')}`;
+    // The bare `fetch` reference (never a call) is the module's sanctioned seam default: the call
+    // site goes through `doFetch`, so `no-direct-fetch` keeps HTTP behind an injectable seam.
+    const doFetch: (input: string, init?: RequestInit) => Promise<Response> = options.fetchImpl ?? fetch;
+
+    async function readJson<T>(response: Response): Promise<DeskMutation<T>> {
+        if (response.ok) return { ok: true, body: (await response.json()) as T };
+        let code = `http.${response.status}`;
+        let message = `request failed (${response.status})`;
+        try {
+            const parsed = (await response.json()) as { code?: string; message?: string };
+            code = parsed.code ?? code;
+            message = parsed.message ?? message;
+        } catch {
+            /* keep the status-derived message */
+        }
+        return { ok: false, code, message };
+    }
+
+    return {
+        async state() {
+            const response = await doFetch(`${base}/api/desk/state`, { headers: { accept: 'application/json' } });
+            if (!response.ok) throw new Error(`desk state failed (${response.status})`);
+            return (await response.json()) as DeskState;
+        },
+        async op<T>(payload: Record<string, unknown>) {
+            return readJson<T>(
+                await doFetch(`${base}/api/desk/ops`, {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json', 'x-kk-action': '1' },
+                    body: JSON.stringify(payload),
+                }),
+            );
+        },
+        async post<T>(path: string, payload: Record<string, unknown>) {
+            return readJson<T>(
+                await doFetch(`${base}/api/desk/${path}`, {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json', 'x-kk-action': '1' },
+                    body: JSON.stringify(payload),
+                }),
+            );
+        },
+        async collectInbox() {
+            const response = await doFetch(`${base}/api/desk/collect-inbox`, {
+                headers: { accept: 'application/json' },
+            });
+            if (!response.ok) throw new Error(`desk inbox failed (${response.status})`);
+            return (await response.json()) as {
+                available: boolean;
+                items: { id: string; title: string; source: string }[];
+            };
+        },
+    };
+}

@@ -55,6 +55,17 @@ bootstrap:
       api: apps/cli/dist/board/api.js
       entry: index.js
       styles: [index.css]
+    # Media Desk (ADR-069, task 0497): a PARALLEL module. `kk-itc` above stays registered and
+    # untouched until the separately gated cutover (G861).
+    - id: kk-desk
+      name: "Media Desk"
+      icon: "🗒️"
+      enabled: true
+      type: react
+      directory: apps/cli/dist/board/desk
+      api: apps/cli/dist/board/api.js
+      entry: index.js
+      styles: [index.css]
   logging:
     enabled: true
     level: info

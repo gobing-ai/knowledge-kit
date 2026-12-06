@@ -48,6 +48,7 @@ export const BOARD_ENTRIES: readonly BoardEntry[] = [
     },
     { name: 'itc', entry: 'apps/board/src/itc/index.tsx', css: 'apps/board/src/shared/board.css' },
     { name: 'wiki', entry: 'apps/board/src/wiki/index.tsx', css: 'apps/board/src/shared/board.css' },
+    { name: 'desk', entry: 'apps/board/src/desk/index.tsx', css: 'apps/board/src/shared/board.css' },
 ];
 
 /** The host facades the bundle must externalize (never inline a second React runtime).
