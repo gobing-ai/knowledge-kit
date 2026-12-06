@@ -456,10 +456,12 @@ describe('kk job — recorded-provider heavy E2E', () => {
         expect(runId).toBeDefined();
 
         // The worker is gone while the job is still running: that is the daemon-wait contract.
+        // `running` is written by the detached supervisor after submit returns (job-detached.ts), so
+        // poll instead of sampling — under CI load the supervisor has not opened the store yet.
         const running = jobRows(h);
         expect(running).toHaveLength(1);
         const jobId = running[0]?.job_id as string;
-        expect(status(h, jobId).state).toBe('running');
+        await waitForState(h, jobId, 'running');
 
         await waitForState(h, jobId, 'succeeded', 60_000);
         clearSlowExec(h);
