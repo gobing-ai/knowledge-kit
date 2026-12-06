@@ -4,7 +4,7 @@ name: Voice and Insights account-sync UI, top-post style extraction, and E2E cov
 status: todo
 template: feature-impl
 created_at: 2026-12-06T18:49:56.018Z
-updated_at: "2026-12-06T18:51:02.341Z"
+updated_at: "2026-12-06T22:49:57.325Z"
 feature_id: G863
 priority: P2
 tags:
@@ -22,7 +22,9 @@ dependencies: ["0503", "0498"]
 
 ### Background
 
-Implements R4 (Voice & Insights UI controls for Connect account, Refresh metrics, and Extract style from top posts wired to style extraction and rule learning) plus E2E fixture coverage for feature G863. Current-tree premises: docs/design/kk-desk-account-importer.md §3–§4 defines the Voice & Insights UI controls and E2E checks; scripts/build-board.ts:39-68 builds Board modules; scripts/tests/board-package.test.ts:1 enforces packaging invariants. External upstream prerequisites: G86 tasks 0497–0498 and G863 task 1.
+Implements R4 (Voice & Insights UI controls for Connect account, Refresh metrics, and Extract style from top posts wired to style extraction and rule learning) plus E2E fixture coverage for feature G863. Current-tree premises: docs/design/kk-desk-account-importer.md §3–§4 defines the Voice & Insights UI controls and E2E checks; scripts/build-board.ts:39-65 builds `BOARD_ENTRIES` externalizing `BOARD_EXTERNAL`; apps/board/src/shared/api.ts:22-33 provides the `FetchLike` gateway-prefix HTTP seam; scripts/tests/board-package.test.ts:1 enforces packaging invariants. External upstream prerequisites: G86 tasks 0497–0498 and G863 task 0503.
+
+**Refine corrections (2026-12-06):** Replaced "G863 task 1" with explicit WBS `0503`; pinned `desk-client.ts` (`FetchLike` / gateway-prefix at `apps/board/src/shared/api.ts:22-33`) and `actionsEnabled` gating on all account-sync controls.
 
 ### Requirements
 

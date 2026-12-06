@@ -4,7 +4,7 @@ name: Storyboard plan schema, parallel line-art rendering, shot revision, and st
 status: todo
 template: feature-impl
 created_at: 2026-12-06T18:26:11.703Z
-updated_at: "2026-12-06T18:26:36.812Z"
+updated_at: "2026-12-06T22:40:29.209Z"
 feature_id: G862
 priority: P2
 tags:
@@ -21,7 +21,9 @@ dependencies: ["0496"]
 
 ### Background
 
-Implements R1 (opt-in script-storyboard mode + shotCount without altering default article mode), R2 (consistent characters sheet + parallel kk:image-gen desk-storyboard rendering), and R4 (storyboard.md table + SHA-256 tamper-checked backup) plus backend shot revision/regen for feature G862. Current-tree premises: docs/design/kk-desk-storyboard-mode.md §1–§2 defines the additive schema, preset, revision, and export contracts; docs/design/kk-desk-article-workbench.md §2, §4 defines the G86 desk.db, produce, revise, and export architecture; plugins/kk/skills/image-authoring/SKILL.md:1 documents kk:image-gen preset handling. External upstream prerequisite: G86 tasks 0494–0496.
+Implements R1 (opt-in script-storyboard mode + shotCount without altering default article mode), R2 (consistent characters sheet + parallel kk:image-gen desk-storyboard rendering), and R4 (storyboard.md table + SHA-256 tamper-checked backup) plus backend shot revision/regen for feature G862. Current-tree premises: docs/design/kk-desk-storyboard-mode.md §1–§2 defines the additive schema, preset, revision, and export contracts; docs/design/kk-desk-article-workbench.md §2, §4 defines the G86 desk.db, produce, revise, and export architecture; plugins/generations/image-gen/presets/styles/sketch.yaml:1-3 provides the shipped pencil-sketch style; plugins/generations/image-gen/tests/sample-gallery.test.ts:19-44 enforces a 1:1 sample JPEG + provenance + README entry for every YAML under `plugins/generations/image-gen/presets/styles/`. External upstream prerequisite: G86 tasks 0494–0496.
+
+**Refine corrections (2026-12-06):** Live audit of `plugins/generations/image-gen/tests/sample-gallery.test.ts:19-44` showed that adding a new YAML file to `plugins/generations/image-gen/presets/styles/` breaks the sample-gallery gate unless 6 paid sample JPEGs + `provenance.json` + README embeds are generated. Keep `plugins/generations/image-gen/presets/` untouched: invoke `kk:image-gen` with shipped `format: 'illustration'` + `style: 'sketch'` and apply the 16:9 black-and-white line-art `desk-storyboard` prompt modifier in `apps/cli/src/desk/storyboard-prompt.ts` (allowing optional user preset override in `~/.config/kk/image-presets/`).
 
 ### Requirements
 
@@ -63,9 +65,9 @@ Scenario: R4 — Local export emits storyboard.md table with embedded shot image
 
 ### Design
 
-WHAT/WHY: Provide the backend, CLI, preset, and export mechanics for opt-in script-storyboard production over G86's kk-desk engine.
-WHERE: additive updates in apps/cli/src/desk/{schemas.ts,store.ts,produce.ts,revise.ts,export.ts}, apps/cli/src/commands/desk.ts, apps/cli/src/board/desk.ts, image-gen preset desk-storyboard, docs/04_DESIGN.md surface update, new test apps/cli/tests/desk-storyboard.test.ts.
-Contracts: default mode='article' emits shots=[] and makes zero storyboard image-gen calls; mode='script-storyboard' defaults shotCount=6, validates characters + shots[], prefixes characters onto every shot prompt, supports 3-way undo on shots_json, and backs up externally modified storyboard.md on re-export.
+WHAT/WHY: Provide the backend, CLI, storyboard prompt composer, and export mechanics for opt-in script-storyboard production over G86's kk-desk engine without breaking `image-gen`'s sample-gallery contract.
+WHERE: additive updates in apps/cli/src/desk/{schemas.ts,store.ts,produce.ts,revise.ts,export.ts}, new apps/cli/src/desk/storyboard-prompt.ts, additive updates in apps/cli/src/commands/desk.ts and apps/cli/src/board/desk.ts, docs/04_DESIGN.md surface update, new test apps/cli/tests/desk-storyboard.test.ts. Do NOT add a YAML under `plugins/generations/image-gen/presets/styles/` (blocked by `sample-gallery.test.ts:19-44`).
+Contracts: default mode='article' emits shots=[] and makes zero storyboard image-gen calls; mode='script-storyboard' defaults shotCount=6, validates characters + shots[], composes each shot prompt via `storyboard-prompt.ts` (prefixing locked `characters` + 16:9 B&W pencil line-art framing) and invokes `kk:image-gen` with shipped `format: 'illustration'` + `style: 'sketch'` (or operator `~/.config/kk/image-presets/desk-storyboard` override), supports 3-way undo on shots_json, and backs up externally modified storyboard.md on re-export.
 Authority: ADR-069, docs/design/kk-desk-storyboard-mode.md §1–§2. Write failing tests first before implementation.
 
 ### Plan

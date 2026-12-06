@@ -4,7 +4,7 @@ name: Retire legacy kk-itc Board module, backend projection, tests, and cutover 
 status: todo
 template: feature-impl
 created_at: 2026-12-06T18:19:59.915Z
-updated_at: "2026-12-06T18:21:12.219Z"
+updated_at: "2026-12-06T19:36:04.238Z"
 feature_id: G861
 priority: P1
 tags:
@@ -22,7 +22,9 @@ dependencies: ["0499"]
 
 ### Background
 
-Implements R3 (clean removal of legacy kk-itc Board UI, backend projection, manifest, and config/build registrations), R4 (preservation of shared kk-publish.yaml and skills), and R5 (updated Board packaging/installed tests and same-commit ADR-069/design/features docs sync) for feature G861. Current-tree premises: .spur/config.yaml:21-57 registers kk-itc; scripts/build-board.ts:39-68 builds BOARD_ENTRIES including itc; apps/board/src/itc/index.tsx:1 and apps/cli/src/board/itc.ts:1 own the legacy module; apps/cli/src/board/manifest.ts:625-712 declares ITC_ARTIFACTS; scripts/tests/board-package.test.ts:1 and apps/board/tests/installed-board.test.ts:1 test packaged Board modules.
+Implements R3 (clean removal of legacy kk-itc Board UI, backend projection, manifest, and config/build registrations), R4 (preservation of shared kk-publish.yaml and skills), and R5 (updated Board packaging/installed tests and same-commit ADR-069/design/features docs sync) for feature G861. Current-tree premises: .spur/config.yaml:45 registers `apps/cli/dist/board/itc`; scripts/build-board.ts:49 builds `itc`; apps/board/src/itc/index.tsx:39 and apps/cli/src/board/itc.ts:347,423 own the legacy module; apps/cli/src/board/reader.ts:37,394,426-427, apps/cli/src/board/manifest.ts:21,27,32,79,110,625,711, apps/cli/src/commands/board.ts:63, and apps/board/src/contracts.ts:11 carry `kk-itc` Board wiring; Board tests referencing `kk-itc` live in scripts/tests/board-package.test.ts, apps/board/tests/installed-board.test.ts:46,327,1019,1201, apps/board/tests/itc/view.test.ts, apps/cli/tests/board/itc.test.ts, apps/cli/tests/board/manifest.test.ts, and apps/cli/tests/board/reader.test.ts:225.
+
+**Refine corrections (2026-12-06):** Live caller audit surfaced `apps/cli/src/commands/board.ts:63` (`workflowFamily(workflow) === 'kk-itc'`) plus four Board test files (`apps/cli/tests/board/{itc,manifest,reader}.test.ts` and `apps/board/tests/itc/view.test.ts`) that must be removed/updated alongside `apps/board/src/itc/` and `apps/cli/src/board/itc.ts`. Confirmed non-Board legacy CLI/ledger callers (`apps/cli/src/itc-config.ts`, `apps/cli/src/itc-topic.ts`, `apps/cli/tests/ledger.test.ts`) stay untouched so `kk article` / `kk ledger` remain green.
 
 ### Requirements
 
@@ -64,8 +66,13 @@ Scenario: R5 — Board packaging tests, installed-board tests, and ADR-069 and d
 ### Design
 
 WHAT/WHY: Complete the operator-requested replacement of IT Content by removing the dead/drifted kk-itc Board code once G86 is proven and existing articles are migrated.
-WHERE: remove apps/board/src/itc/* and apps/cli/src/board/itc.ts; edit .spur/config.yaml, scripts/build-board.ts, apps/cli/src/board/{reader.ts,manifest.ts}, apps/board/src/contracts.ts, scripts/tests/board-package.test.ts, apps/board/tests/installed-board.test.ts, docs/00_ADR.md, docs/04_DESIGN.md, docs/05_FEATURES.md.
-Contracts: bun scripts/build-board.ts emits exactly collect, daily-voice, desk, wiki plus api.js with zero itc artifacts; kk-publish.yaml and plugins/kk/skills/* are untouched; full bun run gate exits 0.
+WHERE:
+- Remove: `apps/board/src/itc/*`, `apps/board/tests/itc/view.test.ts`, `apps/cli/src/board/itc.ts`, `apps/cli/tests/board/itc.test.ts`.
+- Edit (Board wiring): `.spur/config.yaml:45`, `scripts/build-board.ts:49`, `apps/cli/src/board/reader.ts:37,394,426-427`, `apps/cli/src/board/manifest.ts:21,27,32,79,110,625,711`, `apps/cli/src/commands/board.ts:63`, `apps/board/src/contracts.ts:11`.
+- Edit (Board tests): `scripts/tests/board-package.test.ts`, `apps/board/tests/installed-board.test.ts:46,327,1019,1201`, `apps/cli/tests/board/manifest.test.ts`, `apps/cli/tests/board/reader.test.ts:225`.
+- Edit (Docs, same commit T3/T4): `docs/00_ADR.md` (ADR-069 cutover note), `docs/04_DESIGN.md`, `docs/05_FEATURES.md`.
+- Preserve untouched: `plugins/kk/workflows/kk-publish.yaml`, `plugins/kk/skills/*`, `apps/cli/src/itc-config.ts`, `apps/cli/src/itc-topic.ts`, `apps/cli/tests/ledger.test.ts`.
+Contracts: `bun scripts/build-board.ts` emits exactly `collect`, `daily-voice`, `desk`, `wiki` plus `api.js` with zero `itc` artifacts; `kk-desk` freeze + dummy publish passes; full `bun run gate` exits 0.
 Authority: ADR-035, ADR-053, ADR-069, docs/design/kk-desk-itc-cutover.md §3–§4.
 
 ### Plan

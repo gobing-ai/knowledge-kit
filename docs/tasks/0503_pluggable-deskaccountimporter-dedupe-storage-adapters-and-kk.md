@@ -4,7 +4,7 @@ name: Pluggable DeskAccountImporter, dedupe storage, adapters, and kk desk insig
 status: todo
 template: feature-impl
 created_at: 2026-12-06T18:49:56.015Z
-updated_at: "2026-12-06T18:50:15.216Z"
+updated_at: "2026-12-06T22:49:57.014Z"
 feature_id: G863
 priority: P2
 tags:
@@ -22,7 +22,9 @@ dependencies: ["0496"]
 
 ### Background
 
-Implements R1 (pluggable DeskAccountImporter with external_id dedupe and cumulative-vs-manual metric separation), R2 (first-party bot-readback adapter + opt-in no-shell external-cli adapter degrading gracefully without paid credentials), and R3 (kk desk insights sync CLI parity + guarded /api/desk/accounts/* routes) for feature G863. Current-tree premises: docs/design/kk-desk-account-importer.md §1–§3 locks the adapter interface, accounts table, dedupe index, and API/CLI contracts; docs/design/kk-desk-article-workbench.md §2–§4 defines G86 desk.db, learn.ts, style-extract.ts, and guarded /api/desk/*. External upstream prerequisites: G86 tasks 0494–0496.
+Implements R1 (pluggable DeskAccountImporter with external_id dedupe and cumulative-vs-manual metric separation), R2 (first-party bot-readback adapter + opt-in no-shell external-cli adapter degrading gracefully without paid credentials), and R3 (kk desk insights sync CLI parity + guarded /api/desk/accounts/* routes) for feature G863. Current-tree premises: docs/design/kk-desk-account-importer.md §1–§3 locks the adapter interface, accounts table, dedupe index, and API/CLI contracts; docs/design/kk-desk-article-workbench.md §2–§4 defines G86 desk.db, learn.ts, style-extract.ts, and guarded /api/desk/*; .spur/rules/strict/runtime-boundaries.yaml:32-33 forbids `node:child_process`; apps/cli/src/board/reader.ts:13,764 uses `NodeProcessExecutor` from `@gobing-ai/ts-runtime` as the canonical no-shell process seam. External upstream prerequisites: G86 tasks 0494–0496.
+
+**Refine corrections (2026-12-06):** Live audit of `.spur/rules/strict/runtime-boundaries.yaml:32-33` and `apps/cli/src/board/reader.ts:13,764` confirmed `NodeProcessExecutor` / `ProcessExecutor` (`@gobing-ai/ts-runtime`) is the canonical no-shell subprocess seam. Updated `0503` Design so `external-cli.ts` injects `ProcessExecutor` (default `new NodeProcessExecutor()`) rather than calling raw `Bun.spawn` or `node:child_process`, ensuring `spur rule run` passes and unit tests stay 100% deterministic.
 
 ### Requirements
 
@@ -63,10 +65,10 @@ Scenario: R3 — kk desk insights sync CLI and guarded /api/desk/accounts routes
 
 ### Design
 
-WHAT/WHY: Enable automated account post/metrics ingestion and top-post voice cloning in kk-desk through a clean pluggable seam with zero paid-dependency lock-in.
+WHAT/WHY: Enable automated account post/metrics ingestion and top-post voice cloning in kk-desk through a clean pluggable seam with zero paid-dependency lock-in and full `runtime-boundaries` compliance.
 WHERE: new apps/cli/src/desk/importers/{types.ts,bot-readback.ts,external-cli.ts,service.ts,index.ts}, additive updates in apps/cli/src/desk/{store.ts,learn.ts}, apps/cli/src/board/desk.ts, apps/cli/src/commands/desk.ts, docs/04_DESIGN.md, new test apps/cli/tests/desk-importers.test.ts.
-Contracts: DeskAccountImporter.probe() never throws on missing binary; external-cli spawns [bin, ...args] with shell disabled; re-syncing identical (platform, external_id) updates cumulative metrics in place without duplicating items or double-counting manual rows; postsToStyleMaterial sorts by views + likes*5 + comments*10 + shares*15 descending capped at 6000 chars.
-Authority: ADR-069, docs/design/kk-desk-account-importer.md §1–§3. Write failing tests first before implementation.
+Contracts: DeskAccountImporter.probe() never throws on missing binary; external-cli invokes the configured binary via injectable `ProcessExecutor` (default `new NodeProcessExecutor()` from `@gobing-ai/ts-runtime`, no shell, never `node:child_process`), validating JSON stdout with Zod; re-syncing identical (platform, external_id) updates cumulative metrics in place without duplicating items or double-counting manual rows; postsToStyleMaterial sorts by views + likes*5 + comments*10 + shares*15 descending capped at 6000 chars.
+Authority: ADR-069, docs/design/kk-desk-account-importer.md §1–§3, .spur/rules/strict/runtime-boundaries.yaml. Write failing tests first before implementation.
 
 ### Plan
 

@@ -4,7 +4,7 @@ name: Studio Storyboard bento tile, lightbox per-shot revision UI, and E2E cover
 status: todo
 template: feature-impl
 created_at: 2026-12-06T18:26:11.706Z
-updated_at: "2026-12-06T18:27:27.372Z"
+updated_at: "2026-12-06T22:40:29.538Z"
 feature_id: G862
 priority: P2
 tags:
@@ -22,7 +22,9 @@ dependencies: ["0501", "0498"]
 
 ### Background
 
-Implements R3 (Studio Storyboard bento tile, lightbox per-shot chat revision with 3-way undo, and selective single-shot regeneration) and extends repeatable E2E coverage for feature G862. Current-tree premises: docs/design/kk-desk-storyboard-mode.md §3–§4 defines the Studio Storyboard tile, lightbox controls, and E2E checks; scripts/build-board.ts:39-68 builds Board modules; scripts/tests/board-package.test.ts:1 enforces packaging invariants. External upstream prerequisites: G86 tasks 0497–0498 and G862 task 1.
+Implements R3 (Studio Storyboard bento tile, lightbox per-shot chat revision with 3-way undo, and selective single-shot regeneration) and extends repeatable E2E coverage for feature G862. Current-tree premises: docs/design/kk-desk-storyboard-mode.md §3–§4 defines the Studio Storyboard tile, lightbox controls, and E2E checks; scripts/build-board.ts:39-65 builds `BOARD_ENTRIES` externalizing `BOARD_EXTERNAL`; apps/board/src/shared/api.ts:22-33 owns the `FetchLike` gateway-prefix HTTP seam; scripts/tests/board-package.test.ts:1 enforces packaging invariants. External upstream prerequisites: G86 tasks 0497–0498 and G862 task 0501.
+
+**Refine corrections (2026-12-06):** Verified `scripts/build-board.ts:39-65` and `apps/board/src/shared/api.ts:22-33` seams; confirmed all Storyboard lightbox API calls route through `desk-client.ts` (`FetchLike` / gateway-prefix) and disable cleanly when `actionsEnabled` is `false`. Replaced "G862 task 1" with explicit WBS `0501`.
 
 ### Requirements
 

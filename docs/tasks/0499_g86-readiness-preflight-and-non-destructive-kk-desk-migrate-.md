@@ -4,7 +4,7 @@ name: G86 readiness preflight and non-destructive kk desk migrate-itc importer
 status: todo
 template: feature-impl
 created_at: 2026-12-06T18:19:59.905Z
-updated_at: "2026-12-06T18:20:22.311Z"
+updated_at: "2026-12-06T19:36:03.574Z"
 feature_id: G861
 priority: P1
 tags:
@@ -21,7 +21,9 @@ dependencies: ["0498"]
 
 ### Background
 
-Implements R1 (G86 readiness preflight gate) and R2 (dry-run-by-default idempotent kk desk migrate-itc importer leaving source directories untouched) for feature G861. Current-tree premises: apps/cli/src/commands/content-generate-article.ts:580-585 writes 4-publish/bundle.json under <works_dir>/kk-article-generate/<slug>/; docs/design/kk-desk-itc-cutover.md §1–§2 defines the readiness gate and slug-keyed migration contract; docs/00_ADR.md:2335-2345 (ADR-069) locks cutover gating behind G86. External upstream prerequisite: G86 tasks 0494–0498 (kk-desk store, CLI, Board, and .spur/run/e2e/G86-desk-e2e.json).
+Implements R1 (G86 readiness preflight gate) and R2 (dry-run-by-default idempotent kk desk migrate-itc importer leaving source directories untouched) for feature G861. Current-tree premises: apps/cli/src/commands/content.ts:342-369 writes `request.json` and copies cover to `4-illustrations/cover.*` under `<works_dir>/kk-article-generate/<slug>/`; apps/cli/src/commands/content-generate-article.ts:566-585 writes schema-validated `4-publish/bundle.json` (`BundleSchema`: `{schemaVersion:1, runId, runDate, contentType, title, parentRunId, runs, variants}`); docs/design/kk-desk-itc-cutover.md §1–§2 defines the readiness gate and slug-keyed migration contract; docs/00_ADR.md:2335-2345 (ADR-069) locks cutover gating behind G86. External upstream prerequisite: G86 tasks 0494–0498 (kk-desk store, CLI, Board, and .spur/run/e2e/G86-desk-e2e.json).
+
+**Refine corrections (2026-12-06):** Verified exact source workspace layout against `apps/cli/src/commands/content.ts:342-369` (`request.json`, `4-illustrations/cover.*`) and `apps/cli/src/commands/content-generate-article.ts:566-585` (`BundleSchema` `4-publish/bundle.json`). Confirmed `migrate-itc` reads both files defensively with fallback when `request.json` or `bundle.json` is absent on partial drafts.
 
 ### Requirements
 
