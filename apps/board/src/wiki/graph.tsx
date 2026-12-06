@@ -87,8 +87,12 @@ export function WikiGraphPanel({
 }) {
     const [depth, setDepth] = useState<0 | 1 | 2>(1);
     const [root, setRoot] = useState<string | null>(rootPath);
-    const [neighborhood, setNeighborhood] = useState<GraphNeighborhood | null>(null);
-    const [loading, setLoading] = useState(false);
+    // The projection and the request it belongs to are one value. A neighborhood that does not
+    // match the requested root/depth is stale: drawing it under the new root label showed the
+    // previous page's neighbors after Open/Recenter, which also fed the e2e races on 2026-12-06.
+    const [loaded, setLoaded] = useState<{ path: string; depth: 0 | 1 | 2; value: GraphNeighborhood | null } | null>(
+        null,
+    );
     const [error, setError] = useState<string | null>(null);
 
     // Following the reader: opening another page makes that page the graph's root.
@@ -98,18 +102,15 @@ export function WikiGraphPanel({
 
     const load = useCallback(
         async (path: string, nextDepth: 0 | 1 | 2, signal: { cancelled: boolean }) => {
-            setLoading(true);
             setError(null);
             try {
                 const next = await fetchNeighborhood(source, path, nextDepth);
-                if (!signal.cancelled) setNeighborhood(next);
+                if (!signal.cancelled) setLoaded({ path, depth: nextDepth, value: next });
             } catch (cause) {
                 if (!signal.cancelled) {
-                    setNeighborhood(null);
+                    setLoaded({ path, depth: nextDepth, value: null });
                     setError(cause instanceof Error ? cause.message : String(cause));
                 }
-            } finally {
-                if (!signal.cancelled) setLoading(false);
             }
         },
         [source],
@@ -117,7 +118,7 @@ export function WikiGraphPanel({
 
     useEffect(() => {
         if (root === null) {
-            setNeighborhood(null);
+            setLoaded(null);
             return;
         }
         const signal = { cancelled: false };
@@ -126,6 +127,13 @@ export function WikiGraphPanel({
             signal.cancelled = true;
         };
     }, [depth, load, root]);
+
+    const settled = loaded !== null && loaded.path === root && loaded.depth === depth;
+    const neighborhood = settled ? loaded.value : null;
+    // Derived, not stored: the loading state has to cover the whole in-flight window, including the
+    // frame between the root label changing and the fetch starting. A `setLoading(true)` inside the
+    // effect leaves that frame showing the previous neighborhood as if it were the new one.
+    const loading = root !== null && !settled;
 
     const positions = useMemo(() => (neighborhood === null ? new Map() : ringPositions(neighborhood)), [neighborhood]);
     const adjacency = useMemo(() => {
@@ -165,7 +173,7 @@ export function WikiGraphPanel({
             </header>
 
             {loading && <p aria-busy="true">Loading neighborhood…</p>}
-            {error !== null && (
+            {!loading && error !== null && (
                 <div role="alert" className="kk-board-error" data-testid="wiki-graph-error">
                     {error}
                 </div>
