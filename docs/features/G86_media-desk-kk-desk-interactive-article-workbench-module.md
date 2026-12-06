@@ -2,18 +2,18 @@
 schema_version: 1
 id: "G86"
 name: "Media Desk (kk-desk): interactive article workbench module"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-06T07:57:42.191Z"
-updated_at: "2026-12-06T19:26:14.362Z"
+updated_at: "2026-12-06T22:04:14.002Z"
 ---
 
 # G86: Media Desk (kk-desk): interactive article workbench module
 
 ## Goal
 
-Deliver `kk-desk` ("Media Desk"), a native Spur Board interactive article workbench, `kk desk` CLI surface, and authoring workflow that combines the creator-centric ergonomics of `vendors/dsh-media-desk` (idea capture, relatedness clustering, Kanban/Table pipeline, split-pane Studio with passage-targeted surgical chat revision and 3-way merge undo, plan-first parallel drafting + anchored illustrations + Canvas cover compositing, two-layer voice/style fidelity, schedule calendar, edit-ratio learning, and tamper-safe local export) with `knowledge-kit`'s native `kk-collect` supply, quality/safety skills, and shared `kk-publish.yaml` multi-channel publishing core — built cleanly in parallel while keeping the existing `IT Content` (`kk-itc`) module completely untouched until a separate post-readiness cutover.
+Deliver `kk-desk` ("Media Desk"), a native Spur Board interactive article workbench, `kk desk` CLI surface, and authoring workflow that combines the creator-centric ergonomics of `vendors/dsh-media-desk` (idea capture, relatedness clustering, Kanban/Table pipeline, split-pane Studio with passage-targeted surgical chat revision and 3-way merge undo, plan-first parallel drafting + anchored illustrations + Canvas cover compositing, two-layer voice/style fidelity, schedule calendar, edit-ratio learning, and tamper-safe local export) with `knowledge-kit`'s native `kk-collect` supply, quality/safety skills, and shared the shared `kk-publish` workflow multi-channel publishing core — built cleanly in parallel while keeping the existing `IT Content` (`kk-itc`) module completely untouched until a separate post-readiness cutover.
 
 ## Scope
 
@@ -146,4 +146,5 @@ Feature: Media Desk (kk-desk) interactive article workbench module
 ## History
 
 - 2026-12-06T17:13:52.070Z moved Q → G86 (system)
+- 2026-12-06T19:37:06.343Z backlog → active (system)
 

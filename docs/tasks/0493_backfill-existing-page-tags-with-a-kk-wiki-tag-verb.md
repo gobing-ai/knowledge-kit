@@ -188,4 +188,5 @@ format-lint, `rules:pre`, both typechecks, and both test scopes
 - 2026-12-05T00:49:18.029Z todo → wip (system)
 - 2026-12-05T00:55:50.290Z wip → testing (system)
 - 2026-12-05T00:55:51.676Z testing → done (system)
+- Run-scoped evidence LOST with the worktree evidence plane (ADR-131): `.spur/run/0493-verify-answer.txt`, `.spur/run/0493-check-receipt.json` — gone, not owed; the durable record is `## Testing` plus `apps/cli/tests/wiki/tags.test.ts`. (Marked by hand: this file shares WBS 0493 with `0493_bootstrap-musetalk-…`, so `spur task update 0493` resolves to the other task and cannot reach it.)
 

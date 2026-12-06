@@ -6,14 +6,14 @@ status: backlog
 priority: P2
 tags: []
 created_at: "2026-12-06T07:57:49.697Z"
-updated_at: "2026-12-06T19:26:33.869Z"
+updated_at: "2026-12-06T22:04:14.277Z"
 ---
 
 # G861: Cutover and retirement of legacy IT Content (kk-itc) module after kk-desk readiness
 
 ## Goal
 
-Replace the legacy `IT Content` (`kk-itc`) Spur Board module with `kk-desk` ("Media Desk") once `G86` passes production dogfooding and E2E verification, migrating existing `kk-article-generate` drafts non-destructively into `kk-desk` and retiring legacy `kk-itc` Board UI and backend projection without breaking `kk-publish.yaml` or shared skills.
+Replace the legacy `IT Content` (`kk-itc`) Spur Board module with `kk-desk` ("Media Desk") once `G86` passes production dogfooding and E2E verification, migrating existing `kk-article-generate` drafts non-destructively into `kk-desk` and retiring legacy `kk-itc` Board UI and backend projection without breaking the shared `kk-publish` workflow or shared skills.
 
 ## Scope
 

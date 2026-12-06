@@ -77,6 +77,19 @@ export {
     SelectionsDao,
 } from './dao/selections';
 export { type OpenStoreOptions, openStore, SQLITE_BUSY_TIMEOUT_MS, type Store } from './db';
+export {
+    type DeskChatRecord,
+    type DeskItemPatch,
+    type DeskItemRecord,
+    type DeskMetricRecord,
+    type DeskProductionRecord,
+    type DeskRevertResult,
+    type DeskStore,
+    type DeskUndoRecord,
+    type OpenDeskStoreOptions,
+    openDeskStore,
+} from './desk/store';
+export { DESK_UNDO_LIMIT, type FieldRevert, jsonEqual, revertField } from './desk/undo';
 export { type ItemFacts, itemFacts, type SourceTier } from './facts';
 export { KK_MIGRATIONS, type KkMigration, unknownKkMigrationIds } from './migrations';
 export {

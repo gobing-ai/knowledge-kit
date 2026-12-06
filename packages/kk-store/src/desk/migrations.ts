@@ -1,0 +1,77 @@
+import type { KkMigration } from '../migrations';
+
+/**
+ * The kk-desk workbench schema (ADR-069, ADR-042).
+ *
+ * A SECOND SQLite file (`<works_dir>/kk-desk/desk.db`), never `.works/kk.db`: interactive editor and
+ * chat churn must not share a write lock with the collector's ingestion store. The DDL is frozen
+ * here rather than derived from `defineTable` builders because desk.db is disposable workbench
+ * state with no back-compat obligation — one `CREATE TABLE IF NOT EXISTS` per table is the whole
+ * contract.
+ *
+ * WHY the store package and not `apps/cli/src/desk/`: the repo's `raw-sql-only-in-kk-store` and
+ * `ts-db-only-in-kk-store` rules (ADR-030) confine SQL and the ts-db adapter to this package, so
+ * every app-side desk module reaches persistence through {@link openDeskStore}.
+ */
+export const DESK_MIGRATIONS: readonly KkMigration[] = [
+    {
+        id: '0001_desk_init',
+        sql: `CREATE TABLE IF NOT EXISTS "items" (
+  "id" text PRIMARY KEY NOT NULL,
+  "slug" text NOT NULL,
+  "title" text NOT NULL DEFAULT '',
+  "body" text NOT NULL DEFAULT '',
+  "status" text NOT NULL DEFAULT 'idea',
+  "stage" text,
+  "tags_json" text NOT NULL DEFAULT '[]',
+  "cover_json" text,
+  "voice_card_id" text,
+  "created_at" integer NOT NULL DEFAULT 0,
+  "updated_at" integer NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "items_slug" ON "items" ("slug");
+CREATE TABLE IF NOT EXISTS "productions" (
+  "id" text PRIMARY KEY NOT NULL,
+  "item_id" text NOT NULL,
+  "kind" text NOT NULL,
+  "status" text NOT NULL DEFAULT 'queued',
+  "output_json" text,
+  "error" text,
+  "created_at" integer NOT NULL DEFAULT 0,
+  "updated_at" integer NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS "productions_item" ON "productions" ("item_id");
+CREATE TABLE IF NOT EXISTS "chat_messages" (
+  "id" text PRIMARY KEY NOT NULL,
+  "item_id" text NOT NULL,
+  "role" text NOT NULL,
+  "body" text NOT NULL,
+  "patch_json" text,
+  "created_at" integer NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS "chat_messages_item" ON "chat_messages" ("item_id");
+CREATE TABLE IF NOT EXISTS "metrics" (
+  "id" text PRIMARY KEY NOT NULL,
+  "item_id" text NOT NULL DEFAULT '',
+  "platform" text NOT NULL,
+  "day" text NOT NULL,
+  "views" integer NOT NULL DEFAULT 0,
+  "likes" integer NOT NULL DEFAULT 0,
+  "comments" integer NOT NULL DEFAULT 0,
+  "shares" integer NOT NULL DEFAULT 0,
+  "source" text NOT NULL DEFAULT 'manual',
+  "created_at" integer NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "metrics_identity" ON "metrics" ("platform", "item_id", "day");
+CREATE TABLE IF NOT EXISTS "undo_log" (
+  "seq" integer PRIMARY KEY AUTOINCREMENT,
+  "item_id" text NOT NULL,
+  "field" text NOT NULL,
+  "before_json" text,
+  "after_json" text NOT NULL,
+  "created_at" integer NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS "undo_log_item" ON "undo_log" ("item_id", "seq");
+`,
+    },
+];

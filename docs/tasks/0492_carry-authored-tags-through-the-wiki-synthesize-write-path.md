@@ -4,7 +4,7 @@ name: Carry authored tags through the wiki synthesize write path
 status: done
 template: feature-impl
 created_at: 2026-12-04T22:09:48.524Z
-updated_at: "2026-12-05T22:15:24.588Z"
+updated_at: "2026-12-06T19:49:00.926Z"
 feature_id: I7
 priority: P2
 tags:
@@ -216,4 +216,6 @@ Environment/concurrency: reconcile package-local dependencies with bun.lock firs
 - 2026-12-05T00:07:43.371Z todo → wip (system)
 - 2026-12-05T00:45:47.767Z wip → testing (system)
 - 2026-12-05T00:45:49.302Z testing → done (system)
+
+- Run-scoped evidence LOST with the worktree evidence plane (ADR-131): `.spur/run/0492-verify-answer.txt` — gone, not owed; the durable record is `## Testing` plus `apps/cli/tests/wiki-tags-dogfood.test.ts`.
 

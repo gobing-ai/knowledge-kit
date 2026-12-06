@@ -11,7 +11,9 @@ import type {
 import { ITEM_DECISION_IDS } from '@gobing-ai/kk-store';
 import type { BoardModuleApiHandler } from '@gobing-ai/spur/board';
 import { createNodeFileSystem, type FileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
+import { resolveKkConfigPath } from '../invoke';
 import { resolveVaultConfig } from '../wiki/config';
+import { resolveWorksDir } from '../works-dir';
 import { type ActionPlane, actionsEnabledFromConfig, defaultActionPlane } from './action-plane';
 import { captureRecordPath, markerPath, readCaptureRecord, readOwnerMarker } from './capture';
 import {
@@ -34,6 +36,7 @@ import {
 } from './collect-store';
 import { dagProducerState, projectDailyResults, sanitizeFunnelArtifact } from './daily-voice';
 import { dayArtifact, isDayKey, isEditableArtifact, listDays, MAX_DAY_RANGE, projectDay } from './day';
+import { createDeskBoardHandler, type DeskBoardHandler } from './desk';
 import { itcResultSpecs, projectItcResults } from './itc';
 import {
     type ArtifactSpec,
@@ -773,12 +776,37 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
         return wikiHandlers;
     };
 
+    // The `kk-desk` module (ADR-069): a parallel route family that shares this reader's Origin guard
+    // and the `board.actions.enabled` switch. Legacy `kk-itc` (`board/itc.ts`) is untouched until the
+    // separately gated cutover (G861).
+    let deskHandler: Promise<DeskBoardHandler> | null = null;
+    const deskFor = (selfOrigin: string) => {
+        deskHandler ??= (async () => {
+            const allowActions = await actionsEnabledFromConfig(fs);
+            return createDeskBoardHandler({
+                projectPath,
+                worksDir: resolveWorksDir(),
+                configPath: resolveKkConfigPath(),
+                boardOrigin: selfOrigin,
+                allowActions,
+                fs,
+                resolveDns: resolveHostAddresses,
+            });
+        })();
+        return deskHandler;
+    };
+
     const handle = async (request: Request): Promise<Response> => {
         const url = new URL(request.url);
         const selfOrigin = options.boardOrigin ?? url.origin;
         const origin = request.headers.get('origin');
         if (origin !== null && origin !== selfOrigin) {
             return jsonResponse({ code: 'board.origin.refused', message: 'Origin is not the Board origin.' }, 403);
+        }
+        if (url.pathname === '/api/desk' || url.pathname.startsWith('/api/desk/')) {
+            const desk = await deskFor(selfOrigin);
+            const answer = await desk.handleRequest(request);
+            if (answer !== null) return answer;
         }
         if (url.pathname.startsWith('/api/wiki/')) {
             const wiki = await wikiFor(selfOrigin);
