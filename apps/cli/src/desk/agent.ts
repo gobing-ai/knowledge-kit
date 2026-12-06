@@ -11,9 +11,16 @@ import type { StyleRunners } from './style-extract';
  * {@link AgentRun}, so no test spawns an agent and no provider is ever called from a suite.
  */
 
-/** One agent invocation: a skill name and a prompt, returning the parsed JSON the skill emitted. */
+/**
+ * One agent invocation: a skill name and a prompt.
+ *
+ * `run` parses the answer as JSON; `runText` returns the raw prose. Drafting is prose, so it must
+ * not go through the JSON parser — a model that answered a paragraph would otherwise be a hard
+ * failure (`kk.desk.agent.json: the answer carried no JSON`).
+ */
 export interface AgentRun {
     run(input: { skill: string; prompt: string }): Promise<unknown>;
+    runText(input: { skill: string; prompt: string }): Promise<string>;
 }
 
 /** The skills the desk calls (all shipped in `plugins/kk/skills/`). */
@@ -53,19 +60,25 @@ export function spurAgentRunner(
 ): AgentRun {
     const executor = options.executor ?? new NodeProcessExecutor();
     const bin = options.bin ?? 'spur';
+    async function invoke(skill: string, prompt: string): Promise<string> {
+        const result = await executor.run({
+            command: bin,
+            args: ['agent', 'run', skill, '--prompt', prompt, '--json'],
+            timeout: options.timeoutMs ?? 600_000,
+        });
+        if (result.exitCode !== 0) {
+            throw new Error(
+                `kk.desk.agent.failed: ${skill} exited ${result.exitCode}: ${result.stderr.trim().slice(0, 400)}`,
+            );
+        }
+        return result.stdout;
+    }
     return {
+        async runText({ skill, prompt }) {
+            return (await invoke(skill, prompt)).trim();
+        },
         async run({ skill, prompt }) {
-            const result = await executor.run({
-                command: bin,
-                args: ['agent', 'run', skill, '--prompt', prompt, '--json'],
-                timeout: options.timeoutMs ?? 600_000,
-            });
-            if (result.exitCode !== 0) {
-                throw new Error(
-                    `kk.desk.agent.failed: ${skill} exited ${result.exitCode}: ${result.stderr.trim().slice(0, 400)}`,
-                );
-            }
-            return extractJson(result.stdout);
+            return extractJson(await invoke(skill, prompt));
         },
     };
 }
@@ -99,7 +112,7 @@ export function deskRunnersFromAgent(agent: AgentRun): {
             plan: ({ item, voice }) =>
                 agent.run({ skill: DESK_SKILLS.authoring, prompt: planPrompt(item.title, item.body, voice) }),
             draft: async ({ plan, section, voice }) => {
-                const answer = await agent.run({
+                const answer = await agent.runText({
                     skill: DESK_SKILLS.authoring,
                     prompt: [
                         `Draft the section "${section}" of the article "${plan.title}".`,

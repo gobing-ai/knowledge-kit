@@ -326,8 +326,17 @@ export function registerDeskCommand(parent: Command): void {
         .option('--preset <name>', 'Publish preset', 'desk')
         .option('--channels <list>', 'Comma-separated channel override')
         .option('--live', 'Send for real (default is a dummy window)')
+        .option('--agent-bin <bin>', 'spur binary to launch the workflow with', 'spur')
         .action(
-            async (options: CommonOptions & { item: string; preset?: string; channels?: string; live?: boolean }) => {
+            async (
+                options: CommonOptions & {
+                    item: string;
+                    preset?: string;
+                    channels?: string;
+                    live?: boolean;
+                    agentBin?: string;
+                },
+            ) => {
                 const launcher: PublishLauncher = {
                     launch: async (input) => {
                         // kk-desk owns no transport: the shared workflow is launched as a child, exactly
@@ -341,7 +350,7 @@ export function registerDeskCommand(parent: Command): void {
                             dummy: input.dummy,
                         });
                         const child = await new NodeProcessExecutor().run({
-                            command: 'spur',
+                            command: options.agentBin ?? 'spur',
                             args: ['workflow', 'run', workflowPath, '--vars', vars, '--async', '--json'],
                             timeout: 60_000,
                         });

@@ -27,16 +27,21 @@ describe('spurAgentRunner', () => {
         });
         expect(await runner.run({ skill: 'kk:desk-authoring', prompt: 'p' })).toEqual({ ok: true });
         expect(calls[0]?.slice(0, 3)).toEqual(['agent', 'run', 'kk:desk-authoring']);
+        // Prose answers bypass the JSON parser entirely.
+        expect(await runner.runText({ skill: 'x', prompt: 'p' })).toBe('{"ok":true}');
 
         const failing = spurAgentRunner({
             executor: { run: async () => ({ exitCode: 3, stdout: '', stderr: 'boom' }) } as never,
         });
         await expect(failing.run({ skill: 'x', prompt: 'p' })).rejects.toThrow(/exited 3: boom/);
+        await expect(failing.runText({ skill: 'x', prompt: 'p' })).rejects.toThrow(/exited 3: boom/);
     });
 });
 
 describe('deskRunnersFromAgent', () => {
     const agent = {
+        runText: async ({ prompt }: { skill: string; prompt: string }) =>
+            prompt.includes('Draft the section') ? 'section body' : 'plain answer',
         run: async ({ prompt }: { skill: string; prompt: string }) => {
             if (prompt.includes('Produce ONE article plan')) {
                 return {

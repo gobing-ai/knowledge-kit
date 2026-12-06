@@ -174,6 +174,7 @@ export function ideaStreak(items: readonly DeskViewItem[], now = Date.now()): { 
 
 /** The cover compositor's fixed frame (1920×1080, the platform crop the design specifies). */
 export const COVER_WIDTH = 1920;
+/** Frame height of the cover compositor (the 16:9 platform crop). */
 export const COVER_HEIGHT = 1080;
 
 /** One laid-out line of cover text. */

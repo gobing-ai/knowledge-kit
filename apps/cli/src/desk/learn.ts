@@ -15,6 +15,7 @@ import { readDeskConfig, writeDeskRules } from './config';
 
 /** Edit ratios outside this band produce a proposal; inside it, the draft matched the writer. */
 export const EDIT_RATIO_LOWER = 0.85;
+/** Above this human/AI length ratio the writer consistently expands, so a lengthening rule is proposed. */
 export const EDIT_RATIO_UPPER = 1.15;
 /** How many finished articles a proposal needs before it is worth stating. */
 export const LEARN_MIN_SAMPLES = 3;
