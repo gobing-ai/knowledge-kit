@@ -69,6 +69,11 @@ export const HEAVY_TEST_PATTERNS: readonly string[] = [
     'plugins/kk/tests/safety-retry-preserves-artifacts.test.ts',
     'plugins/kk/tests/news-localize-bundle.test.ts',
     'plugins/kk/tests/daily-script-retry-regression.test.ts',
+    // 0306/0466/0468: the real-Chromium half of the publish-harness replay suite. It launched a
+    // browser per case inside the fast tier's --parallel=8 pool and every case crossed its 30s/60s
+    // budget on 2026-12-05 (bun then killed the hung processes). The browser-free half keeps the
+    // module's fast-tier coverage; this half runs serially.
+    'packages/publish-harness/tests/bot-replay-browser.test.ts',
 ];
 
 export type TestSuiteMode = 'fast' | 'heavy';
