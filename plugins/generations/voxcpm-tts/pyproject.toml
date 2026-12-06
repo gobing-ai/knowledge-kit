@@ -9,8 +9,8 @@ dependencies = ["voxcpm==2.0.3"]
 dev = ["pytest"]
 
 [tool.uv]
-# Dependabot tier-1 (2026-12-05): voxcpm==2.0.3 pins datasets<4 → datasets 3.6.0 → fsspec[http]<=2025.3.0
-# (CVE-2026-104851 SSTI RCE). fsspec is imported by 0 files in voxcpm; datasets only by training/data.py,
-# which the worker never loads. Must live here, not uv.toml: uv 0.12.5 ignores override-dependencies
-# from uv.toml.
-override-dependencies = ["fsspec>=2026.6.0"]
+# voxcpm==2.0.3 pins datasets<4 → datasets 3.6.0 (CVE-2026-66007) → fsspec[http]<=2025.3.0
+# (CVE-2026-104851 SSTI RCE). One floor clears both: datasets 5.x drops the fsspec cap. datasets is
+# imported only by training/data.py, which the worker never loads (`import voxcpm` pulls no datasets).
+# Must live here, not uv.toml: uv 0.12.5 ignores override-dependencies from uv.toml.
+override-dependencies = ["datasets>=5.0.1"]
