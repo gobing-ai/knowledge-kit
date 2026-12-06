@@ -1,5 +1,46 @@
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-05
+
+### Added
+
+- feat(wiki): refresh index marker blocks and add hub page type (08c3ac40)
+<!-- src: packages/kk-wiki/src/compile.ts:215 · confidence: HIGH -->
+
+- feat(wiki): add tag census, batch mapping and tag-strict lint (0342f797)
+<!-- src: apps/cli/src/wiki/tags.ts:269 · confidence: HIGH -->
+
+### Fixed
+
+- fix(job): poll for running in the daemon-wait heavy test instead of sampling (9743fbea)
+<!-- src: apps/cli/tests/commands/job.heavy.test.ts:464 · confidence: HIGH -->
+
+- fix(vibe-voice-tts): floor transformers>=4.52.1,<4.53 to clear Dependabot #76 #77 (907bad0d)
+<!-- src: plugins/generations/vibe-voice-tts/pyproject.toml:28 · confidence: HIGH -->
+
+- fix(tasks): mark 0453's lost check receipt (430ab957)
+<!-- src: docs/tasks/0453_make-colab-wan2-1-i2v-and-avatar-runs-viable-live-perf-drive.md:181 · confidence: HIGH -->
+
+- fix(voxcpm-tts): floor datasets>=5.0.1, replacing the fsspec override (934ed930)
+<!-- src: plugins/generations/voxcpm-tts/pyproject.toml:16 · confidence: HIGH -->
+
+- fix(voxcpm-tts): floor fsspec>=2026.6 to clear CVE-2026-104851, later collapsed into the datasets floor (89baa759)
+<!-- src: plugins/generations/voxcpm-tts/pyproject.toml:13 · confidence: HIGH -->
+
+- fix(vibe-voice-tts): floor pillow>=13 to clear 43 Dependabot alerts (3e2594f4)
+<!-- src: plugins/generations/vibe-voice-tts/pyproject.toml:13 · confidence: HIGH -->
+
+### Other
+
+- test(bot): run the real-Chromium replay suite in the heavy tier (6a0facdb)
+<!-- src: scripts/test-suites.ts:76 · confidence: HIGH -->
+
+- chore: merge 9743fbea into main (d4b1c625)
+
+- docs(context): record tier-2 TTS lock pitfalls (baseline-first, 4.53 MPS cliff) (0d7be3e7)
+
+- docs(context): record uv.toml override and dependabot-comment pitfalls (f92f76e3)
+
 ## [0.2.0] - 2026-12-05
 
 ### Added
