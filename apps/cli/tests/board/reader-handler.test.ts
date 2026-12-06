@@ -111,6 +111,21 @@ describe('createBoardHandler (native module API)', () => {
         }
     });
 
+    it('mounts the kk-desk route family beside the wiki routes', async () => {
+        const root = project();
+        const handler = createBoardHandler({ projectPath: root });
+        // GET reaches the desk reader (state is empty on a fresh works root).
+        const state = await handler.fetch(request('/api/desk/state'));
+        expect(state.status).toBe(200);
+        const body = (await state.json()) as { items: unknown[]; styles: unknown[] };
+        expect(body.items).toEqual([]);
+        expect(body.styles.length).toBeGreaterThan(0);
+        // POST without X-KK-Action is refused by the desk action plane, not by the GET-only gate.
+        const refused = await handler.fetch(request('/api/desk/ops', 'http://127.0.0.1:4310', 'POST'));
+        expect(refused.status).toBe(403);
+        expect(((await refused.json()) as { code: string }).code).toBe('desk.csrf.refused');
+    });
+
     it('lists no wiki vault when the project has no content directory', async () => {
         const handler = createBoardHandler({ projectPath: project() });
         const vaults = await handler.fetch(request('/api/wiki/vaults'));
