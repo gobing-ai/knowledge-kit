@@ -1,0 +1,119 @@
+import { createHash } from 'node:crypto';
+import { dirname, join } from 'node:path';
+import type { DeskStore } from '@gobing-ai/kk-store';
+import type { FileSystem } from '@gobing-ai/ts-runtime';
+import { BundleSchema, resolveBundlePath } from '../publish-matrix';
+import { bodyDigest, bundleSafetyFor, type QualityOutcome } from './quality';
+
+/**
+ * Immutable bundle freeze for kk-desk (ADR-069 R10 / task 0496 R2).
+ *
+ * A frozen article is the SAME contract every other content noun publishes: `4-publish/bundle.json`
+ * with per-variant `{path, sha256}`, resolved by `kk-publish.yaml` (ADR-053). kk-desk therefore ships
+ * no transport of its own — it writes one variant file per locale, hashes it, and hands the bundle
+ * over. "Immutable" is the digest: a variant edited after the freeze no longer matches its sha256,
+ * and the publish matrix refuses it.
+ */
+
+/** The adaptation seam (`kk:article-adapt`): one locale-specific rewrite of the article. */
+export interface AdaptRunner {
+    adapt(input: { title: string; body: string; locale: string }): Promise<{ title: string; body: string }>;
+}
+
+/** Options for {@link freezeDeskArticle}. */
+export interface FreezeOptions {
+    itemId: string;
+    /** The article directory root (`<works_dir>/kk-desk/articles`). */
+    articlesDir: string;
+    fs: FileSystem;
+    /** Locales to adapt into; omit to ship the source article alone. */
+    locales?: readonly string[];
+    adapt?: AdaptRunner;
+    /** Quality outcome to carry as safety evidence; omit for a bundle with no safety block. */
+    quality?: Pick<QualityOutcome, 'status' | 'verdicts'>;
+    /** Clock seam for the run date (`YYYYMMDD`); tests pin it. */
+    now?: () => Date;
+}
+
+/** What a freeze leaves on disk and on the production row. */
+export interface FreezeResult {
+    /** Absolute path of the frozen bundle. */
+    bundlePath: string;
+    /** The article directory holding the bundle and its variants. */
+    workDir: string;
+    runId: string;
+    /** `variant key → sha256`, as recorded in the bundle. */
+    variants: Record<string, string>;
+    productionId: string;
+}
+
+/** `YYYYMMDD` in the machine's local zone (the publish matrix's run-date shape). */
+function runDateOf(now: Date): string {
+    const year = now.getFullYear();
+    const month = `${now.getMonth() + 1}`.padStart(2, '0');
+    const day = `${now.getDate()}`.padStart(2, '0');
+    return `${year}${month}${day}`;
+}
+
+/**
+ * Freeze one desk article into a schema-valid bundle.
+ *
+ * @param store - the desk store.
+ * @param options - item, article directory, seams and the optional safety evidence.
+ * @throws when the item is unknown, has no article, or the assembled bundle fails its schema.
+ */
+export async function freezeDeskArticle(store: DeskStore, options: FreezeOptions): Promise<FreezeResult> {
+    const item = await store.getItem(options.itemId);
+    if (item === null) throw new Error(`kk.desk.freeze: unknown item '${options.itemId}'`);
+    if (item.body.trim() === '') throw new Error('kk.desk.freeze: the item has no article to freeze');
+    if (options.quality !== undefined && options.quality.status !== 'pass') {
+        throw new Error('kk.desk.freeze: the quality gates did not pass — a blocked article cannot freeze');
+    }
+
+    const { fs } = options;
+    const runId = item.id;
+    const workDir = join(options.articlesDir, item.slug === '' ? item.id : item.slug);
+    await fs.ensureDir(workDir);
+
+    const variants: Record<string, { path: string; sha256: string }> = {};
+    const writeVariant = async (key: string, filename: string, text: string): Promise<void> => {
+        await fs.writeFile(join(workDir, filename), text);
+        variants[key] = { path: filename, sha256: createHash('sha256').update(text).digest('hex') };
+    };
+
+    await writeVariant('article', 'article.md', item.body);
+    for (const locale of options.locales ?? []) {
+        if (options.adapt === undefined)
+            throw new Error('kk.desk.freeze: a locale was requested without an adapt runner');
+        const adapted = await options.adapt.adapt({ title: item.title, body: item.body, locale });
+        const text = adapted.body.startsWith('# ') ? adapted.body : `# ${adapted.title}\n\n${adapted.body}\n`;
+        await writeVariant(`${locale}-article`, `article.${locale}.md`, text);
+    }
+
+    const digestByKey: Record<string, string> = {};
+    for (const [key, variant] of Object.entries(variants)) digestByKey[key] = variant.sha256;
+    const bundlePath = await resolveBundlePath(fs, workDir);
+    const parsed = BundleSchema.safeParse({
+        schemaVersion: 1,
+        runId,
+        runDate: runDateOf((options.now ?? (() => new Date()))()),
+        contentType: 'article',
+        title: item.title,
+        parentRunId: runId,
+        runs: [runId],
+        variants,
+        ...(options.quality === undefined ? {} : { safety: bundleSafetyFor(options.quality, digestByKey) }),
+    });
+    if (!parsed.success) {
+        throw new Error(`kk.desk.freeze: the article bundle is invalid: ${parsed.error.message}`);
+    }
+    await fs.ensureDir(dirname(bundlePath));
+    await fs.writeFile(bundlePath, `${JSON.stringify(parsed.data, null, 2)}\n`);
+
+    const production = await store.createProduction(options.itemId, 'freeze');
+    await store.completeProduction(
+        production.id,
+        JSON.stringify({ bundlePath, workDir, variants: digestByKey, bodyDigest: bodyDigest(item.body) }),
+    );
+    return { bundlePath, workDir, runId, variants: digestByKey, productionId: production.id };
+}

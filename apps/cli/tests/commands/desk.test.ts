@@ -1,0 +1,148 @@
+/**
+ * `kk desk` at the CLI level (task 0496 R3, ADR-069).
+ *
+ * Asserted through `main()` and the ts-utils output seam, never by calling verb bodies: the
+ * requirement is about the registered surface, the `--json` document and the exit codes. Every verb
+ * is pointed at a temp works dir, so no test touches the operator's real desk.
+ */
+import { afterAll, describe, expect, it } from 'bun:test';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createProgram } from '../../src/cli';
+import { main } from '../../src/main';
+import { captureOutput } from '../capture';
+
+const dirs: string[] = [];
+
+function workspace(): { works: string; config: string } {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kk-desk-cli-')));
+    dirs.push(dir);
+    return { works: join(dir, '.works'), config: join(dir, 'config.yaml') };
+}
+
+afterAll(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+async function run(args: string[]): Promise<{ code: number; out: string; err: string }> {
+    const capture = captureOutput();
+    try {
+        const code = await main(['node', 'test', ...args]);
+        return { code, out: capture.read(), err: capture.readErr() };
+    } finally {
+        capture.restore();
+    }
+}
+
+describe('kk desk surface', () => {
+    it('registers every documented subcommand', () => {
+        const desk = createProgram().commands.find((command) => command.name() === 'desk');
+        expect(desk).toBeDefined();
+        const names = (desk?.commands ?? []).map((command) => command.name()).sort();
+        for (const verb of [
+            'capture',
+            'export',
+            'freeze',
+            'insights',
+            'list',
+            'produce',
+            'publish',
+            'quality',
+            'revise',
+            'style',
+        ]) {
+            expect(names).toContain(verb);
+        }
+    });
+
+    it('captures, lists and exports with --json, and exits non-zero on a guard failure', async () => {
+        const { works, config } = workspace();
+        const common = ['--works-dir', works, '--config', config, '--json'];
+
+        const captured = await run(['desk', 'capture', '--title', 'An idea', ...common]);
+        expect(captured.code).toBe(0);
+        const item = (JSON.parse(captured.out) as { item: { id: string; title: string } }).item;
+        expect(item.title).toBe('An idea');
+
+        const listed = await run(['desk', 'list', ...common]);
+        expect(listed.code).toBe(0);
+        expect((JSON.parse(listed.out) as { items: unknown[] }).items).toHaveLength(1);
+
+        // No article yet: export refuses with exit 1 and names the reason.
+        const refused = await run(['desk', 'export', '--item', item.id, ...common]);
+        expect(refused.code).toBe(1);
+        expect(refused.err).toContain('no article');
+
+        // Freeze also refuses: there is nothing to freeze.
+        const freeze = await run(['desk', 'freeze', '--item', item.id, ...common]);
+        expect(freeze.code).toBe(1);
+    });
+
+    it('manages style cards and writing rules, and reports usage errors non-zero', async () => {
+        const { works, config } = workspace();
+        const common = ['--works-dir', works, '--config', config, '--json'];
+
+        const added = await run([
+            'desk',
+            'style',
+            'add',
+            '--name',
+            'Mine',
+            '--tone',
+            'dry',
+            '--directive',
+            'short sentences',
+            ...common,
+        ]);
+        expect(added.code).toBe(0);
+        const styles = (JSON.parse(added.out) as { styles: { id: string }[] }).styles;
+        expect(styles.some((card) => card.id === 'custom-mine')).toBe(true);
+
+        const listed = await run(['desk', 'style', 'list', ...common]);
+        expect((JSON.parse(listed.out) as { styles: unknown[] }).styles.length).toBeGreaterThan(12);
+
+        const rule = await run([
+            'desk',
+            'insights',
+            'rule',
+            '--id',
+            'r1',
+            '--text',
+            'avoid em dashes',
+            '--activate',
+            ...common,
+        ]);
+        expect(rule.code).toBe(0);
+        expect((JSON.parse(rule.out) as { rules: { active: boolean }[] }).rules[0]?.active).toBe(true);
+
+        const learn = await run(['desk', 'insights', 'learn', ...common]);
+        expect(learn.code).toBe(0);
+
+        // A capture with neither --url nor --title is a usage failure.
+        const usage = await run(['desk', 'capture', ...common]);
+        expect(usage.code).toBe(1);
+        expect(usage.err).toContain('--url or --title');
+    });
+
+    it('imports an insights CSV from stdin', async () => {
+        const { works, config } = workspace();
+        const csv = join(realpathSync(mkdtempSync(join(tmpdir(), 'kk-desk-csv-'))), 'm.csv');
+        dirs.push(join(csv, '..'));
+        await Bun.write(csv, 'platform,day,views,likes,comments,shares\nxhs,2026-12-06,10,1,0,0\n');
+        const result = await run([
+            'desk',
+            'insights',
+            'import',
+            '--csv',
+            csv,
+            '--works-dir',
+            works,
+            '--config',
+            config,
+            '--json',
+        ]);
+        expect(result.code).toBe(0);
+        expect((JSON.parse(result.out) as { imported: number }).imported).toBe(1);
+    });
+});

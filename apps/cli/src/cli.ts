@@ -2,6 +2,7 @@ import { Command } from 'commander';
 import { registerBoardCommand } from './commands/board';
 import { registerBotCommand } from './commands/bot';
 import { registerContentVerbs } from './commands/content';
+import { registerDeskCommand } from './commands/desk';
 import { registerExecutorCommand } from './commands/executor';
 import { registerItcCommand } from './commands/itc';
 import { registerJobCommand } from './commands/job';
@@ -33,6 +34,7 @@ export function createProgram(): Command {
     registerBotCommand(program);
     registerContentVerbs(program, 'article', 'itc');
     registerContentVerbs(program, 'news', 'news');
+    registerDeskCommand(program);
     registerExecutorCommand(program);
     registerJobCommand(program);
     registerItcCommand(program);

@@ -169,8 +169,10 @@ describe('runtime-requires (task 0342 / feature F81 R1, R2, R3)', () => {
         // 2026-11-22 adds `skills/daily-news-cover/SKILL.md` (0424 R1) and
         // `skills/daily-news-illustrations/SKILL.md` (0425 R1) — both [cli:kk, local-fs]: they read the
         // package skills in place and render through `kk`, and dispatch nothing.
-        expect(entities.length).toBe(23);
-        expect(byPath.size).toBe(23);
+        // 2026-12-06 adds `skills/desk-authoring/SKILL.md` (G86 / task 0495): [cli:kk, local-fs] — it
+        // supplies prose to `kk desk` and dispatches no other skill.
+        expect(entities.length).toBe(24);
+        expect(byPath.size).toBe(24);
     });
 
     test('AC1: every entity declares a valid, sorted, de-duplicated requires list equal to the derived closure', () => {
@@ -191,9 +193,8 @@ describe('runtime-requires (task 0342 / feature F81 R1, R2, R3)', () => {
             // 10 after 0402: music-authoring invokes `kk music` directly and inherits spur through its
             // `kk:content-judge` dispatch.
             'cli:kk,cli:spur,local-fs': 10,
-            // 8 after 0424/0425: the cover and card-series direction skills render through `kk` and
-            // dispatch nothing.
-            'cli:kk,local-fs': 8,
+            // 9 after G86/0495: desk-authoring renders through `kk desk` and dispatches nothing.
+            'cli:kk,local-fs': 9,
             'local-fs': 5,
         });
         // No kk entity may claim hooks or subagents (kk ships none).

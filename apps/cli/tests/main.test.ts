@@ -77,6 +77,7 @@ describe('kk main exit seam', () => {
             expect(out).toContain('ledger');
             expect(out).toContain('schedule');
             expect(out).toContain('music');
+            expect(out).toContain('desk');
             // Exact visible command list: the kk nouns plus Commander's built-in
             // `help` command (`kk help executor` is a shipped path). No legacy names
             // (add/invoke/fanin/fanout/plugins) and no alias rendering such as
@@ -85,6 +86,7 @@ describe('kk main exit seam', () => {
                 'article',
                 'board',
                 'bot',
+                'desk',
                 'executor',
                 'help',
                 'job',
@@ -195,11 +197,16 @@ describe('kk command tree shape (0275 AC1 — A22 R1)', () => {
         const visible = nodes.filter((n) => !n.hidden);
         for (const node of visible) {
             const words = node.path.split(' ');
-            if (words.length === 1 || node.path === 'wiki computation') {
-                // A group owns verbs and never runs data itself (ADR-065 allows `wiki computation <verb>`).
+            // Two documented three-word groups: `wiki computation` (ADR-065) and the Media Desk's
+            // `desk style` / `desk insights` families (ADR-069), whose verbs read as
+            // `<noun> <family> <verb>` by design.
+            const threeWordGroups = ['wiki computation', 'desk style', 'desk insights'];
+            const threeWordGroup = threeWordGroups.find((group) => node.path === group);
+            if (words.length === 1 || threeWordGroup !== undefined) {
+                // A group owns verbs and never runs data itself.
                 expect(`${node.path}: subs=${node.subs}`).toBe(`${node.path}: subs=${Math.max(node.subs, 1)}`);
                 expect(node.hasAction).toBe(false);
-            } else if (node.path.startsWith('wiki computation ')) {
+            } else if (threeWordGroups.some((group) => node.path.startsWith(`${group} `))) {
                 expect(`${node.path}: words=${words.length} action=${node.hasAction}`).toBe(
                     `${node.path}: words=3 action=true`,
                 );
@@ -241,6 +248,21 @@ describe('kk command tree shape (0275 AC1 — A22 R1)', () => {
             'bot record',
             'bot refresh',
             'bot replay',
+            // Media Desk (G86, ADR-069, tasks 0496/0497): the CLI parity surface for /api/desk/*.
+            'desk capture',
+            'desk export',
+            'desk freeze',
+            'desk insights import',
+            'desk insights learn',
+            'desk insights rule',
+            'desk list',
+            'desk produce',
+            'desk publish',
+            'desk quality',
+            'desk revise',
+            'desk style add',
+            'desk style extract',
+            'desk style list',
             'executor fan-in',
             'executor fan-out',
             'executor run',

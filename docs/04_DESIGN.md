@@ -1981,6 +1981,37 @@ from the same `needsWrite` comparison a real run makes, prints `would compile: <
 - `kk wiki publish` copies compiled frontmatter-less `index.md` (`index.reserved` with `kind === 'index'`)
   alongside `index.pages` so Quartz always receives `content/index.md`.
 
+### 1.18 `desk` — shipped (G86, tasks 0494–0496, ADR-069)
+
+The Media Desk workbench: an interactive article pipeline over its own disposable store
+(`<works_dir>/kk-desk/desk.db`) with durable voice config under `~/.config/kk/desk/` (ADR-042).
+
+| Verb | Shape | What it does |
+| ------ | ------- | -------------- |
+| `kk desk list [--limit n] [--json]` | read | Items, newest first |
+| `kk desk capture (--url <url> \| --title <t>) [--body <b>] [--json]` | write | Create an idea; `--url` goes through the SSRF-safe harvester |
+| `kk desk produce --item <id> [--stage plan\|draft] [--style <card>] [--reference <text>] [--json]` | write | Plan-first production: stage 1 freezes the plan (facts/outline/anchors), stage 2 drafts sections + figures with ≤3 calls in flight and stores the immutable `ai_body` baseline |
+| `kk desk revise --item <id> --message <text> [--quote <passage>] [--json]` | write | One scoped chat turn as surgical `{find, replace}` patches: one undo entry, only changed images regenerated, an ambiguous patch refuses the whole turn |
+| `kk desk quality --item <id> [--json]` | write | `kk:taste-unslop` → `kk:content-judge` → `kk:content-safety`; verdicts land on a production row; any non-PASS is `exclude` |
+| `kk desk freeze --item <id> [--locale <l>]... [--json]` | write | Adapts requested locales, hashes each variant, writes `<works_dir>/kk-desk/articles/<slug>/4-publish/bundle.json` (`BundleSchema`); a non-passing quality outcome cannot freeze |
+| `kk desk publish --item <id> [--preset <name>] [--channels <list>] [--live] [--json]` | write | Launches the shared `kk-publish.yaml` over the frozen bundle; `--dummy` is the default window (ADR-022) |
+| `kk desk export --item <id> [--json]` | write | Writes `article.md` + figures with per-file SHA-256; a hand-edited file is `*.backup-<ts>`-renamed first |
+| `kk desk style list \| add \| extract [--sample/--url]` | read/write | Merged card catalog (12 shipped bilingual presets + operator cards) and extraction from samples or a public URL |
+| `kk desk insights import --csv <path\|-> \| learn \| rule --id --text [--activate]` | read/write | CSV metrics upsert, edit-ratio/platform rule proposals (stored INACTIVE), rule activation |
+
+- Roots: `--works-dir` / `--config` override the resolved workspace and kk config; `resolveDeskRoots`
+  is the one resolver the CLI and the Board share.
+- Model stages go through `spur agent run` (`apps/cli/src/desk/agent.ts`), never an in-process
+  provider (ADR-007). `--agent-bin` points it at another spur binary.
+- Exit codes: `0` done, `1` an engine refusal (message printed, nothing half-applied).
+- Board parity: `/api/desk/*` exposes `state, items, items/:id, collect-inbox, insights, files/:path`
+  (GET) and `ops, undo, capture-url, upload, produce, produce/regen, revise, export, style/extract,
+  insights/import, insights/learn, quality, freeze, publish` (POST). Every POST fails closed with 403
+  when `board.actions.enabled` is false, requires `X-KK-Action: 1`, refuses a cross-origin request or
+  a `Host` ≠ `Origin`, parses its body through a strict Zod schema under a 512 KB cap, and serves
+  media only through a `realpath` jail (403 on escape, 404 on absence). A model/launcher seam that is
+  not configured answers 503 `desk.runner.unavailable`.
+
 ## 2. Configuration keys
 
 Product file: `$KK_CONFIG` (default `~/.config/kk/config.yaml`). Spur harness config stays under
