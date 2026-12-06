@@ -94,5 +94,65 @@ export const DeskUploadSchema = z
     })
     .strict();
 
+/** The largest pasted reference text the desk accepts (the prompt layer caps it again at 6000). */
+export const VOICE_REFERENCE_MAX_INPUT = 50_000;
+
+/** `POST /api/desk/produce` — start a plan-first production run. */
+export const DeskProduceSchema = z
+    .object({
+        id: z.string().min(1),
+        /** Style card id from the merged catalog; omitted means "no style layer". */
+        styleId: z.string().min(1).max(120).optional(),
+        /** Raw reference text the operator pasted as sample material. */
+        reference: z.string().max(VOICE_REFERENCE_MAX_INPUT).optional(),
+        concurrency: z.number().int().min(1).max(3).optional(),
+    })
+    .strict();
+
+/** `POST /api/desk/produce/regen` — regenerate exactly one figure. */
+export const DeskRegenSchema = z.object({ id: z.string().min(1), anchor: z.string().min(1).max(200) }).strict();
+
+/** `POST /api/desk/revise` — one scoped Studio chat turn. */
+export const DeskReviseSchema = z
+    .object({
+        id: z.string().min(1),
+        message: z.string().min(1).max(20_000),
+        quote: z.string().max(20_000).optional(),
+    })
+    .strict();
+
+/** `POST /api/desk/export` — write the local Markdown bundle. */
+export const DeskExportSchema = z.object({ id: z.string().min(1) }).strict();
+
+/** `POST /api/desk/style/extract` — learn a style card from a public URL or pasted samples. */
+export const DeskStyleExtractSchema = z
+    .object({
+        url: z.string().min(1).max(2048).optional(),
+        samples: z.array(z.string().min(1).max(50_000)).max(5).optional(),
+        locale: z.enum(['zh-CN', 'en']).optional(),
+    })
+    .strict();
+
+/** `POST /api/desk/insights/import` — import the insights CSV. */
+export const DeskInsightsImportSchema = z.object({ csv: z.string().min(1).max(200_000) }).strict();
+
+/** `POST /api/desk/quality` — run the voice/quality/safety judges. */
+export const DeskQualitySchema = z.object({ id: z.string().min(1) }).strict();
+
+/** `POST /api/desk/freeze` — write the immutable publish bundle. */
+export const DeskFreezeSchema = z
+    .object({ id: z.string().min(1), locales: z.array(z.string().min(2).max(20)).max(6).optional() })
+    .strict();
+
+/** `POST /api/desk/publish` — launch the shared publish workflow (draft unless `live`). */
+export const DeskPublishSchema = z
+    .object({
+        id: z.string().min(1),
+        preset: z.string().min(1).max(80).optional(),
+        channels: z.string().max(400).optional(),
+        live: z.boolean().optional(),
+    })
+    .strict();
+
 /** A parsed `ops` mutation. */
 export type DeskOp = z.infer<typeof DeskOpSchema>;

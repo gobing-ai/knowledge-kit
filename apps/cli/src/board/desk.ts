@@ -4,14 +4,39 @@ import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import type { ZodType } from 'zod';
 import { readCollectInbox } from '../desk/collect-inbox';
 import { readDeskConfig } from '../desk/config';
+import { exportProduction } from '../desk/export';
+import { type AdaptRunner, freezeDeskArticle } from '../desk/freeze';
 import { harvestPublicUrl } from '../desk/harvest';
+import { importMetrics, learnRules, parseMetricsCsv } from '../desk/learn';
+import type { ProduceRunners } from '../desk/produce';
+import { deskImageWriter, produceArticle } from '../desk/produce';
+import { type PublishLauncher, publishDeskArticle } from '../desk/publish';
+import { type QualityRunners, runQualityGates } from '../desk/quality';
+import type { ReviseRunners } from '../desk/revise';
+import { applyRevision } from '../desk/revise';
 import {
     DeskCaptureUrlSchema,
+    DeskExportSchema,
+    DeskFreezeSchema,
+    DeskInsightsImportSchema,
     DeskOpSchema,
+    DeskProduceSchema,
+    DeskPublishSchema,
+    DeskQualitySchema,
+    DeskRegenSchema,
+    DeskReviseSchema,
+    DeskStyleExtractSchema,
     DeskUndoSchema,
     DeskUploadSchema,
     MAX_DESK_BODY_BYTES,
 } from '../desk/schemas';
+import {
+    composeVoicePrompt,
+    extractStyleFromSamples,
+    extractStyleFromUrl,
+    resolveStyleCard,
+    type StyleRunners,
+} from '../desk/style-extract';
 
 /**
  * Native Spur Board backend for `kk-desk` ("Media Desk", ADR-069 R11/R12).
@@ -50,6 +75,20 @@ export interface DeskBoardOptions {
     fetchImpl?: (input: string, init?: RequestInit) => Promise<Response>;
     /** Store opener seam; defaults to `openDeskStore` over `<worksDir>/kk-desk/desk.db`. */
     openStore?: (path: string) => Promise<DeskStore>;
+    /**
+     * Model and image seams for production, revision and style extraction. Absent means the route
+     * answers 503 `desk.runner.unavailable` — the authoring workflow owns the real runners, and a
+     * backend that invented its own would bypass the workflow contract (ADR-053).
+     */
+    runners?: {
+        produce?: ProduceRunners;
+        revise?: ReviseRunners;
+        style?: StyleRunners;
+        judge?: QualityRunners;
+        adapt?: AdaptRunner;
+    };
+    /** The publish launcher; absent means `/api/desk/publish` answers 503. */
+    publishLauncher?: PublishLauncher;
 }
 
 /** The desk workbench's on-disk layout under the works root (ADR-042: disposable). */
@@ -385,6 +424,213 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             return json({ path: `files/${item.id}/${safeFileName(upload.name)}`, bytes: bytes.byteLength }, 201);
         }
 
+        if (path === '/api/desk/produce') {
+            const request = parse(DeskProduceSchema, body);
+            if (request instanceof Response) return request;
+            const runners = options.runners?.produce;
+            if (runners === undefined)
+                return refusal('desk.runner.unavailable', 'No production runner is configured', 503);
+            const desk = await store();
+            const item = await desk.getItem(request.id);
+            if (item === null) return refusal('desk.item.unknown', `Unknown item '${request.id}'`, 404);
+            const config = await readDeskConfig(fs, options.configPath);
+            const card =
+                request.styleId === undefined
+                    ? undefined
+                    : await resolveStyleCard(fs, options.configPath, request.styleId);
+            const voice =
+                card === undefined
+                    ? composeVoicePrompt(
+                          {
+                              id: 'none',
+                              name: 'No style card',
+                              locale: 'zh-CN',
+                              tone: '',
+                              directives: [],
+                              builtin: false,
+                          },
+                          config.rules,
+                          request.reference,
+                      )
+                    : composeVoicePrompt(card, config.rules, request.reference);
+            try {
+                const result = await produceArticle(desk, {
+                    itemId: request.id,
+                    voice: voice.prompt,
+                    runners,
+                    ...(request.concurrency === undefined ? {} : { concurrency: request.concurrency }),
+                    saveImage: deskImageWriter(paths.files, fs),
+                });
+                return json({ productionId: result.productionId, plan: result.plan, images: result.images });
+            } catch (error) {
+                return refusal('desk.produce.failed', error instanceof Error ? error.message : String(error), 400);
+            }
+        }
+
+        if (path === '/api/desk/produce/regen') {
+            const request = parse(DeskRegenSchema, body);
+            if (request instanceof Response) return request;
+            const runners = options.runners?.produce;
+            if (runners === undefined) return refusal('desk.runner.unavailable', 'No image runner is configured', 503);
+            const desk = await store();
+            const item = await desk.getItem(request.id);
+            if (item === null) return refusal('desk.item.unknown', `Unknown item '${request.id}'`, 404);
+            const cover = parseCover(item.coverJson);
+            const index = cover.images.findIndex((image) => image.anchor === request.anchor);
+            if (index < 0) return refusal('desk.image.unknown', `No figure anchored to '${request.anchor}'`, 404);
+            const figure = cover.images[index] as {
+                anchor: string;
+                caption: string;
+                filename: string;
+                prompt?: string;
+            };
+            const bytes = await runners.image({ prompt: figure.prompt ?? figure.caption, filename: figure.filename });
+            await deskImageWriter(paths.files, fs)(request.id, { filename: figure.filename, bytes });
+            return json({ regenerated: figure.filename, anchor: figure.anchor }, 202);
+        }
+
+        if (path === '/api/desk/revise') {
+            const request = parse(DeskReviseSchema, body);
+            if (request instanceof Response) return request;
+            const runners = options.runners?.revise;
+            if (runners === undefined)
+                return refusal('desk.runner.unavailable', 'No revision runner is configured', 503);
+            const desk = await store();
+            const item = await desk.getItem(request.id);
+            if (item === null) return refusal('desk.item.unknown', `Unknown item '${request.id}'`, 404);
+            try {
+                const result = await applyRevision(desk, {
+                    itemId: request.id,
+                    message: request.message,
+                    ...(request.quote === undefined ? {} : { quote: request.quote }),
+                    runners,
+                    saveImage: deskImageWriter(paths.files, fs),
+                });
+                return json(result);
+            } catch (error) {
+                return refusal('desk.revise.failed', error instanceof Error ? error.message : String(error), 400);
+            }
+        }
+
+        if (path === '/api/desk/export') {
+            const request = parse(DeskExportSchema, body);
+            if (request instanceof Response) return request;
+            const desk = await store();
+            const item = await desk.getItem(request.id);
+            if (item === null) return refusal('desk.item.unknown', `Unknown item '${request.id}'`, 404);
+            const outDir = join(paths.articles, item.slug === '' ? request.id : item.slug);
+            const figuresDir = join(paths.files, request.id.replace(/[^A-Za-z0-9_-]/g, '_'));
+            try {
+                const result = await exportProduction(desk, { itemId: request.id, outDir, figuresDir, fs });
+                return json({ outDir: result.outDir, files: result.files, backedUp: result.backedUp });
+            } catch (error) {
+                return refusal('desk.export.refused', error instanceof Error ? error.message : String(error), 400);
+            }
+        }
+
+        if (path === '/api/desk/style/extract') {
+            const request = parse(DeskStyleExtractSchema, body);
+            if (request instanceof Response) return request;
+            // A request that cannot describe an extraction is refused on its own merits, before the
+            // runner question: 400 tells the caller what to fix, 503 would only say "try later".
+            if (request.url === undefined && request.samples === undefined) {
+                return refusal('desk.style.invalid', 'Supply either a url or samples', 400);
+            }
+            const runners = options.runners?.style;
+            if (runners === undefined) return refusal('desk.runner.unavailable', 'No style runner is configured', 503);
+            try {
+                const card =
+                    request.url !== undefined
+                        ? await extractStyleFromUrl(request.url, {
+                              fs,
+                              configPath: options.configPath,
+                              runners,
+                              ...(request.locale === undefined ? {} : { locale: request.locale }),
+                              ...(options.resolveDns === undefined ? {} : { resolveDns: options.resolveDns }),
+                              ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+                          })
+                        : await extractStyleFromSamples(request.samples ?? [], {
+                              fs,
+                              configPath: options.configPath,
+                              runners,
+                              ...(request.locale === undefined ? {} : { locale: request.locale }),
+                          });
+                return json({ card }, 201);
+            } catch (error) {
+                return refusal('desk.style.failed', error instanceof Error ? error.message : String(error), 400);
+            }
+        }
+
+        if (path === '/api/desk/insights/import') {
+            const request = parse(DeskInsightsImportSchema, body);
+            if (request instanceof Response) return request;
+            let metrics: ReturnType<typeof parseMetricsCsv>;
+            try {
+                metrics = parseMetricsCsv(request.csv);
+            } catch (error) {
+                return refusal('desk.metrics.invalid', error instanceof Error ? error.message : String(error), 400);
+            }
+            const result = await importMetrics(await store(), metrics);
+            return json(result, 201);
+        }
+
+        if (path === '/api/desk/quality') {
+            const request = parse(DeskQualitySchema, body);
+            if (request instanceof Response) return request;
+            const judge = options.runners?.judge;
+            if (judge === undefined) return refusal('desk.runner.unavailable', 'No judge runner is configured', 503);
+            try {
+                return json(await runQualityGates(await store(), { itemId: request.id, runners: judge }));
+            } catch (error) {
+                return refusal('desk.quality.failed', error instanceof Error ? error.message : String(error), 400);
+            }
+        }
+
+        if (path === '/api/desk/freeze') {
+            const request = parse(DeskFreezeSchema, body);
+            if (request instanceof Response) return request;
+            const desk = await store();
+            try {
+                const result = await freezeDeskArticle(desk, {
+                    itemId: request.id,
+                    articlesDir: paths.articles,
+                    fs,
+                    ...(request.locales === undefined ? {} : { locales: request.locales }),
+                    ...(options.runners?.adapt === undefined ? {} : { adapt: options.runners.adapt }),
+                });
+                return json(result, 201);
+            } catch (error) {
+                return refusal('desk.freeze.refused', error instanceof Error ? error.message : String(error), 400);
+            }
+        }
+
+        if (path === '/api/desk/publish') {
+            const request = parse(DeskPublishSchema, body);
+            if (request instanceof Response) return request;
+            const launcher = options.publishLauncher;
+            if (launcher === undefined)
+                return refusal('desk.runner.unavailable', 'No publish launcher is configured', 503);
+            try {
+                const result = await publishDeskArticle(await store(), {
+                    itemId: request.id,
+                    articlesDir: paths.articles,
+                    fs,
+                    launcher,
+                    ...(request.preset === undefined ? {} : { preset: request.preset }),
+                    ...(request.channels === undefined ? {} : { channels: request.channels }),
+                    ...(request.live === undefined ? {} : { live: request.live }),
+                });
+                return json(result, 202);
+            } catch (error) {
+                return refusal('desk.publish.refused', error instanceof Error ? error.message : String(error), 400);
+            }
+        }
+
+        if (path === '/api/desk/insights/learn') {
+            const result = await learnRules(await store(), fs, options.configPath);
+            return json(result);
+        }
+
         return refusal('desk.route.unknown', 'Unknown desk action route', 404);
     }
 
@@ -414,6 +660,29 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             return writeAction(request, path);
         },
     };
+}
+
+/** Read the `{ cover, images[] }` blob `produce.ts` writes; malformed reads as empty. */
+function parseCover(raw: string | null): {
+    cover: string;
+    images: { anchor: string; caption: string; filename: string; prompt?: string }[];
+} {
+    if (raw === null) return { cover: '', images: [] };
+    try {
+        const parsed = JSON.parse(raw) as { cover?: unknown; images?: unknown };
+        const images = Array.isArray(parsed.images)
+            ? parsed.images.filter(
+                  (image): image is { anchor: string; caption: string; filename: string; prompt?: string } =>
+                      typeof image === 'object' &&
+                      image !== null &&
+                      typeof (image as { anchor?: unknown }).anchor === 'string' &&
+                      typeof (image as { filename?: unknown }).filename === 'string',
+              )
+            : [];
+        return { cover: typeof parsed.cover === 'string' ? parsed.cover : '', images };
+    } catch {
+        return { cover: '', images: [] };
+    }
 }
 
 /** The first non-empty line of harvested text, trimmed to 500 characters. */

@@ -24,13 +24,29 @@ export interface DeskItemRecord {
     tagsJson: string;
     coverJson: string | null;
     voiceCardId: string | null;
+    /** The immutable AI draft the human edits are measured against (R9 edit-ratio learning). */
+    aiBody: string | null;
+    /** SHA-256 per exported file at the last local export (R6 tamper check). */
+    savedHashesJson: string | null;
     createdAt: number;
     updatedAt: number;
 }
 
 /** Fields a caller may patch on an item. Anything else is ignored — never interpolated into SQL. */
 export type DeskItemPatch = Partial<
-    Pick<DeskItemRecord, 'slug' | 'title' | 'body' | 'status' | 'stage' | 'tagsJson' | 'coverJson' | 'voiceCardId'>
+    Pick<
+        DeskItemRecord,
+        | 'slug'
+        | 'title'
+        | 'body'
+        | 'status'
+        | 'stage'
+        | 'tagsJson'
+        | 'coverJson'
+        | 'voiceCardId'
+        | 'aiBody'
+        | 'savedHashesJson'
+    >
 >;
 
 /** One asynchronous production attached to an item. */
@@ -99,11 +115,13 @@ const ITEM_COLUMNS: Record<keyof DeskItemPatch, string> = {
     tagsJson: 'tags_json',
     coverJson: 'cover_json',
     voiceCardId: 'voice_card_id',
+    aiBody: 'ai_body',
+    savedHashesJson: 'saved_hashes_json',
 };
 
 const ITEM_SELECT = `SELECT id, slug, title, body, status, stage, tags_json AS tagsJson,
-        cover_json AS coverJson, voice_card_id AS voiceCardId,
-        created_at AS createdAt, updated_at AS updatedAt
+        cover_json AS coverJson, voice_card_id AS voiceCardId, ai_body AS aiBody,
+        saved_hashes_json AS savedHashesJson, created_at AS createdAt, updated_at AS updatedAt
  FROM items`;
 
 const PRODUCTION_SELECT = `SELECT id, item_id AS itemId, kind, status, output_json AS outputJson, error,

@@ -74,4 +74,12 @@ CREATE TABLE IF NOT EXISTS "undo_log" (
 CREATE INDEX IF NOT EXISTS "undo_log_item" ON "undo_log" ("item_id", "seq");
 `,
     },
+    {
+        // 0495: the AI baseline the human edits are measured against (edit-ratio rule learning) and
+        // the hashes of the last local export (tamper check / backup decision).
+        id: '0002_desk_authoring',
+        sql: `ALTER TABLE "items" ADD COLUMN "ai_body" text;
+ALTER TABLE "items" ADD COLUMN "saved_hashes_json" text;
+`,
+    },
 ];

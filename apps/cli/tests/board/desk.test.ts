@@ -283,6 +283,143 @@ describe('kk-desk action plane (R11/R12)', () => {
         expect(inbox.items).toEqual([]);
     });
 
+    it('wires the authoring routes: 503 without runners, 400 on a bad body, 404 on an unknown item', async () => {
+        const { handler } = harness();
+        // style/extract refuses on its own merits first (see emptyStyle below), so it is not in this
+        // loop: its 503 needs a well-formed request.
+        for (const [path, payload] of [
+            ['/api/desk/produce', { id: 'x' }],
+            ['/api/desk/revise', { id: 'x', message: 'm' }],
+            ['/api/desk/produce/regen', { id: 'x', anchor: 'a' }],
+        ] as const) {
+            const answer = await handler.handleRequest(post(path, payload));
+            expect((answer as Response).status).toBe(503);
+            expect(await body<{ code: string }>(answer as Response)).toMatchObject({ code: 'desk.runner.unavailable' });
+        }
+        // No runner needed: both are deterministic.
+        const learned = await handler.handleRequest(post('/api/desk/insights/learn', {}));
+        expect((learned as Response).status).toBe(200);
+        const badCsv = await handler.handleRequest(
+            post('/api/desk/insights/import', { csv: 'platform,day\nxhs,2026-12-06' }),
+        );
+        expect((badCsv as Response).status).toBe(400);
+        const noArticle = await handler.handleRequest(post('/api/desk/export', { id: 'absent' }));
+        expect((noArticle as Response).status).toBe(404);
+        const emptyStyle = await handler.handleRequest(post('/api/desk/style/extract', { locale: 'en' }));
+        expect((emptyStyle as Response).status).toBe(400);
+    });
+
+    it('produces, revises and exports through the routes when runners are injected', async () => {
+        const projectPath = tempDir();
+        const calls: string[] = [];
+        const handler = createDeskBoardHandler({
+            projectPath,
+            worksDir: join(projectPath, '.works'),
+            configPath: join(projectPath, 'config.yaml'),
+            boardOrigin: ORIGIN,
+            allowActions: true,
+            fs,
+            runners: {
+                produce: {
+                    plan: async () => ({
+                        title: 'Routed title',
+                        coverText: 'cover',
+                        facts: ['a', 'b', 'c'],
+                        outline: ['One', 'Two', 'Three'],
+                        cover: 'lamp',
+                        images: [{ anchor: 'One', caption: 'c1', prompt: 'p1' }],
+                    }),
+                    draft: async ({ section }) => {
+                        calls.push(`draft:${section}`);
+                        return `body ${section}`;
+                    },
+                    image: async () => new Uint8Array([1]),
+                },
+                revise: {
+                    revise: async () => ({ patches: [{ find: 'body One', replace: 'body 1' }] }),
+                },
+                style: { extract: async () => ({ name: 'Routed', tone: 'dry' }) },
+            },
+        });
+
+        const created = await handler.handleRequest(post('/api/desk/ops', { op: 'item.create', title: 'x' }));
+        const item = await body<{ item: { id: string } }>(created);
+        const produced = await handler.handleRequest(
+            post('/api/desk/produce', { id: item.item.id, styleId: 'en-opinion' }),
+        );
+        expect((produced as Response).status).toBe(200);
+        expect(calls).toEqual(['draft:One', 'draft:Two', 'draft:Three']);
+
+        const revised = await handler.handleRequest(post('/api/desk/revise', { id: item.item.id, message: 'tighten' }));
+        expect(await body<{ applied: boolean }>(revised)).toMatchObject({ applied: true });
+
+        const exported = await handler.handleRequest(post('/api/desk/export', { id: item.item.id }));
+        expect((exported as Response).status).toBe(200);
+        expect((await body<{ files: { path: string }[] }>(exported)).files.map((file) => file.path)).toContain(
+            'article.md',
+        );
+
+        const card = await handler.handleRequest(post('/api/desk/style/extract', { samples: ['prose'] }));
+        expect((card as Response).status).toBe(201);
+        const regen = await handler.handleRequest(
+            post('/api/desk/produce/regen', { id: item.item.id, anchor: 'absent' }),
+        );
+        expect((regen as Response).status).toBe(404);
+    });
+
+    it('wires quality/freeze/publish: 503 without a seam, 400 on a refusal', async () => {
+        const { handler } = harness();
+        for (const [path, payload] of [
+            ['/api/desk/quality', { id: 'x' }],
+            ['/api/desk/publish', { id: 'x' }],
+        ] as const) {
+            const answer = await handler.handleRequest(post(path, payload));
+            expect((answer as Response).status).toBe(503);
+        }
+        // Freeze needs no seam, so an unknown item is a refusal rather than an availability answer.
+        const freeze = await handler.handleRequest(post('/api/desk/freeze', { id: 'absent' }));
+        expect((freeze as Response).status).toBe(400);
+        expect(await body<{ code: string }>(freeze as Response)).toMatchObject({ code: 'desk.freeze.refused' });
+    });
+
+    it('runs quality, freeze and publish through the routes with seams injected', async () => {
+        const projectPath = tempDir();
+        const launched: string[] = [];
+        const handler = createDeskBoardHandler({
+            projectPath,
+            worksDir: join(projectPath, '.works'),
+            configPath: join(projectPath, 'config.yaml'),
+            boardOrigin: ORIGIN,
+            allowActions: true,
+            fs,
+            runners: {
+                judge: { judge: async ({ skill }) => ({ skill, verdict: 'PASS', findings: [] }) },
+            },
+            publishLauncher: {
+                launch: async (input) => {
+                    launched.push(`${input.noun}:${input.dummy}`);
+                    return { runId: 'run-9', status: 'launched' };
+                },
+            },
+        });
+        const created = await handler.handleRequest(post('/api/desk/ops', { op: 'item.create', title: 'x' }));
+        const item = await body<{ item: { id: string } }>(created);
+        // Give it an article so the gates and the freeze have something to read.
+        await handler.handleRequest(
+            post('/api/desk/ops', { op: 'item.update', id: item.item.id, patch: { body: '# t\n\nbody\n' } }),
+        );
+
+        const quality = await handler.handleRequest(post('/api/desk/quality', { id: item.item.id }));
+        expect(await body<{ status: string }>(quality as Response)).toMatchObject({ status: 'pass' });
+
+        const freeze = await handler.handleRequest(post('/api/desk/freeze', { id: item.item.id }));
+        expect((freeze as Response).status).toBe(201);
+
+        const publish = await handler.handleRequest(post('/api/desk/publish', { id: item.item.id }));
+        expect((publish as Response).status).toBe(202);
+        expect(launched).toEqual(['article:--dummy']);
+    });
+
     it('serves the collect inbox shape even when the collect store is absent', async () => {
         const { handler } = harness();
         const response = await handler.handleRequest(get('/api/desk/collect-inbox'));

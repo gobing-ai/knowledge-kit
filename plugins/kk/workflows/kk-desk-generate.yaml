@@ -1,0 +1,69 @@
+---
+name: kk-desk-generate
+kind: dag
+version: "1"
+description: >-
+  Plan-first article production for kk-desk ("Media Desk", ADR-069 / feature G86). WS: one item's
+  article is produced in three single-verb steps: `plan` freezes the structured plan (title,
+  coverText, shared facts, H2 outline, H2-anchored image prompts); `produce` drafts the sections and
+  generates the figures against that frozen plan; `export` writes the SHA-256-recorded local
+  Markdown bundle. Plan-first is the point: every section and every image is composed against the
+  same facts and outline, so a late section cannot invent a different thesis.
+  Re-enter a failed run with
+  `spur workflow run plugins/kk/workflows/kk-desk-generate.yaml --vars '{"item":"<id>"}'` — the plan
+  step is idempotent on the item's stored plan, so a rerun after a draft failure does not re-plan.
+
+# ADR-053: `kk` owns the steps, the workflow owns the order. Each node is exactly one `kk desk`
+# verb, so a node never re-implements authoring logic and a rerun re-executes one step.
+vars:
+  # The kk-desk item id (uuid). Required; the launcher (`kk desk produce`) always overrides it.
+  item: ""
+  # Style card id from the merged catalog (~/.config/kk/desk/styles.json + shipped presets). Empty
+  # means "produce with the active writing rules only".
+  style: ""
+  # Works root; empty lets the verb resolve the configured `works_dir`.
+  works_dir: ""
+  agent: inline
+
+nodes:
+  # ── 1. plan: the only node that binds the facts and the outline ───────────────────────────────
+  - id: plan
+    description: >-
+      `kk desk produce --stage plan` — asks the model for ONE structured plan and validates it
+      against `DeskPlanSchema` (3–6 facts, 3–5 H2 sections, ≤5 anchored images) before any prose
+      exists. A plan that fails validation exits 1 here, which is the cheapest possible failure:
+      stage 2 has spent nothing yet.
+    action:
+      kind: shell
+      options:
+        command: >-
+          kk desk produce --item "${vars.item}" --stage plan --style="${vars.style}"
+          --works-dir="${vars.works_dir}"
+
+  # ── 2. produce: parallel drafting + figures over the frozen plan ─────────────────────────────
+  - id: produce
+    description: >-
+      `kk desk produce --stage draft` — drafts every H2 section and generates every anchored figure
+      with at most three calls in flight, then stores the assembled article plus the immutable
+      `ai_body` baseline the edit-ratio learner measures against. Blocked on `plan`: without a
+      frozen plan there is nothing to be parallel against.
+    dependsOn: [plan]
+    action:
+      kind: shell
+      options:
+        command: >-
+          kk desk produce --item "${vars.item}" --stage draft --style="${vars.style}"
+          --works-dir="${vars.works_dir}"
+
+  # ── 3. export: the tamper-checked local bundle ───────────────────────────────────────────────
+  - id: export
+    description: >-
+      `kk desk export` — writes `article.md` and the figure files into
+      `<works_dir>/kk-desk/articles/<slug>/` and records each file's SHA-256 on the item. A file the
+      operator edited outside the workbench is backed up as `*.backup-<ts>` before it is overwritten,
+      so publishing never destroys a hand edit silently.
+    dependsOn: [produce]
+    action:
+      kind: shell
+      options:
+        command: kk desk export --item "${vars.item}" --works-dir="${vars.works_dir}"
