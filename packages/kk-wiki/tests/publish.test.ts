@@ -48,4 +48,17 @@ describe('publishVault', () => {
         expect(result.refused).toBe('target-inside-vault');
         expect(result.files).toEqual([]);
     });
+
+    it('projects a compiled frontmatter-less index.md alongside frontmatter pages', async () => {
+        const dir = vault({
+            'content/index.md': '# Vault index\n\n- [Alpha](./concepts/a.md) — alpha\n',
+            'content/MAP.md': '# MAP\n',
+            'content/concepts/a.md': page('Alpha', 'alpha'),
+        });
+        const index = await buildVaultIndex(join(dir, 'content'));
+        const target = join(dir, 'out', 'quartz');
+        const result = await publishVault(index, { target, fileSystem: createNodeFileSystem() });
+        expect(result.files).toEqual([join('content', 'concepts/a.md'), join('content', 'index.md')]);
+        expect(readFileSync(join(target, 'content', 'index.md'), 'utf8')).toContain('# Vault index');
+    });
 });

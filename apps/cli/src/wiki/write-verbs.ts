@@ -4,7 +4,6 @@ import {
     buildVaultIndex,
     listRawSnapshotPaths,
     normalizeTags,
-    type PageType,
     type SynthesizeResult,
     SynthesizeTargetError,
     sha256Hex,
@@ -170,7 +169,7 @@ export async function runSynthesize(options: WikiWriteOptions): Promise<WikiWrit
     }
     const material = await readMaterial(options);
     const date = options.date ?? new Date().toISOString().slice(0, 10);
-    const type = options.type as PageType | undefined;
+    const type = options.type?.trim() || undefined;
     let result: SynthesizeResult;
     try {
         result = synthesizePage(context.index, {

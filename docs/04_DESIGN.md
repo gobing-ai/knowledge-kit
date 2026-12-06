@@ -1969,6 +1969,18 @@ learn what a good tag set looks like.
 from the same `needsWrite` comparison a real run makes, prints `would compile: <file>` plus
 `dry run — re-run without --dry-run to write`, and takes no lock.
 
+### 1.17c `wiki compile` hybrid index markers & `synthesize --type hub|moc` — shipped (2026-12-05)
+
+- An operator-authored `content/index.md` (`type: index`) may embed deterministic marker blocks
+  delimited by `<!-- kk:index:<kind> [limit=N] -->` and `<!-- kk:index:end -->` (`kind`: `stats`,
+  `hubs`, `recent`, `top-linked`, `by-type`). `kk wiki compile` refreshes only those blocks in place
+  while preserving frontmatter and all surrounding prose verbatim; a `type: index` page with no
+  recognized markers is still skipped as before.
+- `kk wiki synthesize --type <pageType>` accepts open `type` strings (ADR-067) and places `hub` /
+  `moc` pages under `hubs/<slug>.md`.
+- `kk wiki publish` copies compiled frontmatter-less `index.md` (`index.reserved` with `kind === 'index'`)
+  alongside `index.pages` so Quartz always receives `content/index.md`.
+
 ## 2. Configuration keys
 
 Product file: `$KK_CONFIG` (default `~/.config/kk/config.yaml`). Spur harness config stays under

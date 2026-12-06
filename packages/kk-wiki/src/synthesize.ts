@@ -1,7 +1,7 @@
 import { basename, isAbsolute, relative } from 'node:path';
 import type { VaultIndex } from './graph';
 import { linkTitlesInText } from './link';
-import { type PageType, renderPage, resolveSlug, unionSourceRefs, type WikiSourceRef } from './page';
+import { renderPage, resolveSlug, unionSourceRefs, type WikiSourceRef } from './page';
 import { normalizeTags, unionTags } from './tag';
 import { applyWrite, type GuardDecision } from './write';
 
@@ -42,8 +42,8 @@ export interface SynthesizeInput {
      */
     target: string;
     material: string;
-    /** Page class for a page this call creates; defaults to `concept`. */
-    type?: PageType;
+    /** Page class for a page this call creates; defaults to `concept` (open string per ADR-067). */
+    type?: string;
     /** Target heading text (without `#`s); ignored on a guarded page. */
     section?: string;
     /**
@@ -59,9 +59,10 @@ export interface SynthesizeInput {
     date: string;
 }
 
-function folderFor(type: PageType): string {
+function folderFor(type: string): string {
     if (type === 'entity') return 'entities';
     if (type === 'source') return 'sources';
+    if (type === 'hub' || type === 'moc') return 'hubs';
     return 'concepts';
 }
 

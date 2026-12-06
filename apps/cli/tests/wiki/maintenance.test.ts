@@ -63,6 +63,38 @@ describe('kk wiki compile (CLI)', () => {
         expect(second.out).toContain('already up to date');
     });
 
+    it('refreshes kk:index marker blocks inside a type: index page and stays idempotent', async () => {
+        const home = [
+            '---',
+            'title: Home',
+            'type: index',
+            'updated_at: 2026-12-05',
+            '---',
+            '',
+            'Welcome to the vault.',
+            '',
+            '<!-- kk:index:hubs -->',
+            'stale',
+            '<!-- kk:index:end -->',
+            '',
+        ].join('\n');
+        const dir = vault({
+            'content/index.md': home,
+            'content/hubs/core.md':
+                '---\ntitle: Core Hub\ntype: hub\nupdated_at: 2026-12-05\n---\n\nCore domain hub.\n',
+        });
+        const first = await run(['wiki', 'compile', '--json'], dir);
+        expect(first.code).toBe(0);
+        expect(JSON.parse(first.out)).toMatchObject({ written: ['index.md', 'MAP.md'], skipped: [] });
+        const updated = readFileSync(join(dir, 'content/index.md'), 'utf8');
+        expect(updated).toContain('Welcome to the vault.');
+        expect(updated).toContain('- [Core Hub](./hubs/core.md) — Core domain hub.');
+
+        const second = await run(['wiki', 'compile', '--json'], dir);
+        expect(second.code).toBe(0);
+        expect(JSON.parse(second.out)).toMatchObject({ written: [], skipped: [] });
+    });
+
     it('reports the planned writes under --dry-run and leaves the vault untouched', async () => {
         const dir = vault({ 'content/concepts/a.md': page('Alpha', 'summary line') });
         const preview = await run(['wiki', 'compile', '--dry-run', '--json'], dir);

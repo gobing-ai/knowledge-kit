@@ -49,6 +49,27 @@ describe('synthesizePage', () => {
         expect(result.path).toBe('entities/karakeep.md');
     });
 
+    it('places hub and moc pages under hubs/ and accepts open page types', async () => {
+        const dir = vault({ 'index.md': page('Home', 'x') });
+        const index = await buildVaultIndex(dir);
+        const hub = synthesizePage(index, {
+            target: 'AI Engineering',
+            material: 'Domain hub.',
+            type: 'hub',
+            date: '2026-12-05',
+        });
+        expect(hub.path).toBe('hubs/ai-engineering.md');
+        expect(parsePage(hub.text, hub.path).frontmatter.type).toBe('hub');
+
+        const moc = synthesizePage(index, {
+            target: 'Systems MOC',
+            material: 'Map of content.',
+            type: 'moc',
+            date: '2026-12-05',
+        });
+        expect(moc.path).toBe('hubs/systems-moc.md');
+    });
+
     it('extends an existing page without discarding its sections', async () => {
         const dir = vault({ 'a.md': page('Alpha', 'intro\n\n## Detail\n\nkept') });
         const index = await buildVaultIndex(dir);

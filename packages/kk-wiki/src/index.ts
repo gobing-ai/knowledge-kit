@@ -4,7 +4,15 @@ export {
     getComputationRunStatus,
     listPageComputationRuns,
 } from './attestation';
-export { type CompiledVault, compileIndex, compileMap, lintCompiledMap, needsWrite } from './compile';
+export {
+    type CompiledVault,
+    compileIndex,
+    compileMap,
+    lintCompiledMap,
+    needsWrite,
+    type RenderedIndexMarkers,
+    renderIndexMarkers,
+} from './compile';
 export {
     buildComputationPlan,
     evaluateComputationProgram,

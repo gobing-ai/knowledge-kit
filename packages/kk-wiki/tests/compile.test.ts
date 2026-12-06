@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { compileIndex, lintCompiledMap, needsWrite } from '../src/compile';
+import { compileIndex, lintCompiledMap, needsWrite, renderIndexMarkers } from '../src/compile';
 import { buildVaultIndex } from '../src/graph';
 
 const dirs: string[] = [];
@@ -104,5 +104,102 @@ describe('lintCompiledMap', () => {
                 message: 'compiled routing table is stale; run `kk wiki compile`',
             },
         ]);
+    });
+});
+
+describe('renderIndexMarkers', () => {
+    it('refreshes hubs, recent, top-linked, by-type and stats blocks while preserving surrounding prose', async () => {
+        const contentDir = vault({
+            'index.md': [
+                '---',
+                'title: Home',
+                'type: index',
+                'updated_at: 2026-12-05',
+                '---',
+                '',
+                'Curated intro.',
+                '',
+                '<!-- kk:index:stats -->',
+                'old stats',
+                '<!-- kk:index:end -->',
+                '',
+                '<!-- kk:index:hubs -->',
+                'old hubs',
+                '<!-- kk:index:end -->',
+                '',
+                '<!-- kk:index:recent limit=2 -->',
+                'old recent',
+                '<!-- kk:index:end -->',
+                '',
+                '<!-- kk:index:top-linked limit=2 -->',
+                'old top',
+                '<!-- kk:index:end -->',
+                '',
+                '<!-- kk:index:by-type -->',
+                'old types',
+                '<!-- kk:index:end -->',
+                '',
+                '<!-- kk:index:unknown -->',
+                'leave me alone',
+                '<!-- kk:index:end -->',
+                '',
+            ].join('\n'),
+            'hubs/ai.md':
+                '---\ntitle: AI Hub\ntype: hub\ntags:\n  - ai\nupdated_at: 2026-12-05\n---\n\nOverview of [Alpha](../concepts/a.md) and [Beta](../entities/b.md).\n',
+            'concepts/a.md':
+                '---\ntitle: Alpha\ntype: concept\ntags:\n  - ai\n  - agents\nupdated_at: 2026-12-04\n---\n\nAlpha concept linked to [Beta](../entities/b.md).\n',
+            'entities/b.md':
+                '---\ntitle: Beta\ntype: entity\ntags:\n  - tools\nupdated_at: 2026-12-03\n---\n\nBeta entity.\n',
+        });
+        const index = await buildVaultIndex(contentDir);
+        const raw = await Bun.file(join(contentDir, 'index.md')).text();
+        const first = renderIndexMarkers(raw, index.pages, { backlinks: index.backlinks });
+        expect(first.updatedBlocks).toBe(5);
+        expect(first.rendered).toContain('Curated intro.');
+        expect(first.rendered).toContain('**3 pages** (1 concept, 1 entity, 1 hub) · **3 tags**');
+        expect(first.rendered).toContain('- [AI Hub](./hubs/ai.md) — Overview of Alpha and Beta.');
+        expect(first.rendered).toContain('- [AI Hub](./hubs/ai.md) (2026-12-05) — Overview of Alpha and Beta.');
+        expect(first.rendered).toContain('- [Alpha](./concepts/a.md) (2026-12-04) — Alpha concept linked to Beta.');
+        expect(first.rendered).not.toContain('(2026-12-03)');
+        expect(first.rendered).toContain('- [Beta](./entities/b.md) (2 links) — Beta entity.');
+        expect(first.rendered).toContain('- [Alpha](./concepts/a.md) (1 link) — Alpha concept linked to Beta.');
+        expect(first.rendered).toContain('### hub');
+        expect(first.rendered).toContain('<!-- kk:index:unknown -->\nleave me alone\n<!-- kk:index:end -->');
+
+        // Idempotent second pass, and `exclude=hub` filters hubs out of recent.
+        const second = renderIndexMarkers(first.rendered, index.pages, { backlinks: index.backlinks });
+        expect(second.rendered).toBe(first.rendered);
+        const excluded = renderIndexMarkers(
+            '<!-- kk:index:recent limit=2 exclude=hub -->\n<!-- kk:index:end -->\n',
+            index.pages,
+        );
+        expect(excluded.rendered).not.toContain('AI Hub');
+        expect(excluded.rendered).toContain('[Alpha](./concepts/a.md)');
+    });
+
+    it('renders empty fallbacks and reports updatedBlocks: 0 when no recognized markers exist', async () => {
+        const index = await buildVaultIndex(vault({ 'index.md': page('Home', 'index', 'plain curated page') }));
+        const plain = renderIndexMarkers('plain curated page', index.pages);
+        expect(plain.updatedBlocks).toBe(0);
+        expect(plain.rendered).toBe('plain curated page');
+
+        const emptyMarkers = [
+            '<!-- kk:index:stats -->',
+            '<!-- kk:index:end -->',
+            '<!-- kk:index:hubs -->',
+            '<!-- kk:index:end -->',
+            '<!-- kk:index:recent -->',
+            '<!-- kk:index:end -->',
+            '<!-- kk:index:top-linked -->',
+            '<!-- kk:index:end -->',
+            '<!-- kk:index:by-type -->',
+            '<!-- kk:index:end -->',
+        ].join('\n');
+        const res = renderIndexMarkers(emptyMarkers, index.pages);
+        expect(res.updatedBlocks).toBe(5);
+        expect(res.rendered).toContain('**0 pages** · **0 tags**');
+        expect(res.rendered).toContain('_No hubs yet._');
+        expect(res.rendered).toContain('_No pages yet._');
+        expect(res.rendered).toContain('_No linked pages yet._');
     });
 });

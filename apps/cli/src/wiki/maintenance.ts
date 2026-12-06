@@ -10,6 +10,7 @@ import {
     parseFrontmatter,
     planGc,
     recoverOperation,
+    renderIndexMarkers,
     sha256Hex,
 } from '@gobing-ai/kk-wiki';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
@@ -140,10 +141,21 @@ export async function runCompile(options: WikiMaintenanceOptions): Promise<WikiM
         ] as const) {
             const path = join(contentDir, name);
             const current = (await fs.exists(path)) ? await fs.readFile(path) : null;
-            // The compiled index carries no frontmatter, so a `type: index` page is operator-authored
-            // and owns the entry point; compile keeps only MAP.md in step with the page set.
+            // A `type: index` page is operator-authored: if it contains `<!-- kk:index:* -->` marker
+            // blocks, refresh only those blocks deterministically; otherwise leave it untouched.
             if (name === 'index.md' && current !== null && parseFrontmatter(current).data.type === 'index') {
-                skipped.push(name);
+                const marked = renderIndexMarkers(current, index.pages, { backlinks: index.backlinks });
+                if (marked.updatedBlocks === 0) {
+                    skipped.push(name);
+                    continue;
+                }
+                if (!needsWrite(current, marked.rendered)) continue;
+                writes.push({
+                    path: name,
+                    content: marked.rendered,
+                    preimageSha256: sha256Hex(current),
+                });
+                written.push(name);
                 continue;
             }
             if (!needsWrite(current, rendered)) continue;

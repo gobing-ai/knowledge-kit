@@ -299,7 +299,10 @@ export function registerWikiCommand(parent: Command): void {
             'Topic title or vault-relative page path (relative to the content dir; content/-prefixed and absolute paths inside the vault are accepted)',
         )
         .requiredOption('--from <source>', 'Text source: - for stdin, or a file path')
-        .option('--type <pageType>', 'Page class for a created page: concept | entity | source | index')
+        .option(
+            '--type <pageType>',
+            'Page class for a created page (open string, e.g. concept | entity | hub | source | index)',
+        )
         .option(
             '--section <heading>',
             'Heading text (without #s) to place the material under; ignored on a guarded page',

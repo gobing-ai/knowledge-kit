@@ -24,7 +24,8 @@ prose; `kk wiki` does everything else. Never edit a page file directly.
    TEXT
    ```
 
-   Use `--type entity` for a tool, project or framework page; the default is `concept`.
+   Use `--type entity` for a tool, project or framework page, `--type hub` (or `moc`) for a domain
+   hub/MOC page (`hubs/<slug>.md`), or any open page type; the default is `concept`.
    Pass `--source <id>` (repeatable) for every raw snapshot the text came from — the id or path
    `kk wiki ingest` printed. It lands as a structured `sources[]` entry (`id` + `uri`), keeps
    `kk wiki gc` from deleting the snapshot, and an id that matches no snapshot under `raw/` fails
@@ -49,7 +50,9 @@ prose; `kk wiki` does everything else. Never edit a page file directly.
 - Never pass a "replace anyway" intent, never rewrite the file with an editor tool, and never strip
   `user_edited`.
 - `MAP.md` is compiled — never author it; run `kk wiki compile`. `index.md` is compiled too, unless
-  it is a hand-written page with `type: index`: compile then leaves it alone (reported as `skipped`).
+  it is a hand-written page with `type: index`: compile then leaves it alone (reported as `skipped`),
+  or refreshes only `<!-- kk:index:<kind> --> ... <!-- kk:index:end -->` blocks (`stats`, `hubs`,
+  `recent`, `top-linked`, `by-type`) if present.
 
 ## Frontmatter you may rely on
 

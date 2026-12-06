@@ -31,12 +31,16 @@ export async function publishVault(
     if (isInside(resolve(index.contentDir), targetRoot)) return { files: [], refused: 'target-inside-vault' };
     const fs = options.fileSystem;
     const files: string[] = [];
-    for (const page of index.pages) {
-        const source = join(index.contentDir, page.path);
-        const destination = join(targetRoot, 'content', page.path);
+    const copyPaths = [
+        ...index.pages.map((page) => page.path),
+        ...index.reserved.filter((doc) => doc.kind === 'index').map((doc) => doc.path),
+    ];
+    for (const relPath of copyPaths) {
+        const source = join(index.contentDir, relPath);
+        const destination = join(targetRoot, 'content', relPath);
         await fs.ensureDir(dirname(destination));
         await fs.writeFile(destination, await fs.readFile(source));
-        files.push(join('content', page.path));
+        files.push(join('content', relPath));
     }
     return { files: files.sort() };
 }
