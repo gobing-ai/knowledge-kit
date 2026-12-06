@@ -13,6 +13,16 @@ dev = ["pytest"]
 # → gradio<=6.17.3 → pillow<13.0 (43 alerts incl. 5 critical image-decoder CVEs). gradio is never
 # imported by vibevoice and nothing on the inference path calls Image.open(), so the cap is safe to
 # override. Must live here, not uv.toml: uv 0.12.5 silently ignores override-dependencies from uv.toml
-# (and warns this one is ignored — it is not). Deferred (tier 2): transformers>=5.10 clears 10 more but
-# needs a render test first; vibevoice 0.0.1 was written against 4.51.3.
-override-dependencies = ["pillow>=13"]
+# (and warns this one is ignored — it is not).
+# transformers: vibevoice 0.0.1 was written against 4.51.3; the ceilings below were each measured with
+# the worker on this Mac (MPS, fp32, reference mode, 13-step loop), 2026-12-06:
+#   4.52.4  ok   1.5 s/step (clears #76 #77)
+#   4.53.x  60 s/step — 4.53's attention-interface/masking rewrite lands on an MPS slow path; the
+#               worker pins sdpa for non-cuda, so #78-#81 are blocked by this cliff, not by the API
+#   4.56+   breaks: GenerationMixin._prepare_cache_for_generation lost `assistant_model`/`device`
+#   5.x     cannot import: transformers ships VibeVoice natively, so vibevoice's import-time
+#           AutoModel.register raises "already used by a Transformers model" (#82 #84 #85 #87 need
+#           the worker ported off vibevoice onto the native model)
+# The full path beyond the loop (diffusion head + decode) was not rendered end to end at any version:
+# MPS runs the uncapped loop at ~75 s/step, ~10 h per episode. CUDA was not tested.
+override-dependencies = ["pillow>=13", "transformers>=4.52.1,<4.53"]
