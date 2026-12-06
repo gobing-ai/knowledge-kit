@@ -7,3 +7,12 @@ dependencies = ["vibevoice==0.0.1"]
 
 [dependency-groups]
 dev = ["pytest"]
+
+[tool.uv]
+# Dependabot tier-1 (2026-12-05): vibevoice==0.0.1 hard-pins transformers==4.51.3 → huggingface-hub<1.0
+# → gradio<=6.17.3 → pillow<13.0 (43 alerts incl. 5 critical image-decoder CVEs). gradio is never
+# imported by vibevoice and nothing on the inference path calls Image.open(), so the cap is safe to
+# override. Must live here, not uv.toml: uv 0.12.5 silently ignores override-dependencies from uv.toml
+# (and warns this one is ignored — it is not). Deferred (tier 2): transformers>=5.10 clears 10 more but
+# needs a render test first; vibevoice 0.0.1 was written against 4.51.3.
+override-dependencies = ["pillow>=13"]
