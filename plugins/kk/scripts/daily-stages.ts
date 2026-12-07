@@ -2552,7 +2552,9 @@ const WECHAT_BRAND = {
     // label (`个人观点，仅供参考`, the 2026-10-10 choice) declares nothing about AI generation, so the
     // variants safety gate blocked every daily run (2026-11-19). The article is AI-drafted and the
     // audio is AI-synthesized; declare it. The field is single-select — one label per draft.
-    claimSource: '内容由AI生成',
+    // The radio label is matched verbatim, and the platform renamed it: `内容由AI生成` until the
+    // 2026-12-07 run failed, `含AI生成内容` in the same dialog slot from 2026-12-07 on.
+    claimSource: '含AI生成内容',
     coverSource: 'library',
 } as const;
 

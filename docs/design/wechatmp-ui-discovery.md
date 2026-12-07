@@ -78,7 +78,8 @@
 >    `#js_original i.read-more__icon__more-inactive` into a dialog ("原创 声明类型 文字原创/无需声明 ·
 >    作者 · 白名单 · 快捷转载 · 我已阅读并同意《微信公众平台原创声明及相关功能使用协议》(the checkbox is
 >    present but hidden) · 确定/取消"); 创作来源 opens from `#js_claim_source_area .allow_click_opr`
->    into a dialog whose 声明类型 radios are `内容由AI生成` / `素材来源官方媒体/网络新闻` /
+>    into a dialog whose 声明类型 radios are `含AI生成内容` (renamed by the platform; `内容由AI生成`
+>    until the 2026-12-07 run, whose exact-text match then failed) / `素材来源官方媒体/网络新闻` /
 >    `内容剧情演绎，仅供娱乐` / **`个人观点，仅供参考`** (the daily stage's stance exists) /
 >    `健康医疗分享，仅供参考` / `投资观点，仅供参考` / `无需声明`, confirmed with **`确认`**;
 >    原文链接's `allow_click_opr` ("未添加") did nothing in an empty editor and the row's

@@ -58,7 +58,7 @@ describe('daily 公众号 metadata — reward off, 今日要点, stripped H1, cl
         expect(wechatmp.reward).toBe(false);
         expect(wechatmp.original).toBe(true);
         expect(wechatmp.collection).toBe('每日AI资讯');
-        expect(wechatmp.claimSource).toBe('内容由AI生成');
+        expect(wechatmp.claimSource).toBe('含AI生成内容');
         expect(wechatmp.coverSource).toBe('library');
         expect(typeof wechatmp.author).toBe('string');
         expect((wechatmp.author as string).length).toBeGreaterThan(0);
