@@ -127,6 +127,12 @@ export function StudioPanel(props: StudioPanelProps) {
     const [lightbox, setLightbox] = useState<number | null>(null);
     const [shotPrompt, setShotPrompt] = useState('');
 
+    // Keep the editor in sync when a server-side mutation (revise, undo, produce) updates the item.
+    useEffect(() => {
+        setDraftTitle(props.item.title);
+        setDraftBody(props.item.body);
+    }, [props.item.title, props.item.body]);
+
     const loadShots = useCallback(async (): Promise<void> => {
         try {
             const detail = await props.client.item(props.item.id);

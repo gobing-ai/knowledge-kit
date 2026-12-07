@@ -208,7 +208,12 @@ export function VoiceInsights({ client, accounts, onChanged, disabled = false }:
                         ? 'Reads what this workstation already captured — no credentials.'
                         : 'Runs a vendor CLI argv-only. If it is missing or unauthenticated the account is registered and reported unavailable; nothing else is affected.'}
                 </p>
-                <Button type="submit" variant="primary" size="sm" disabled={busy || disabled || handle.trim() === ''}>
+                <Button
+                    type="submit"
+                    variant="primary"
+                    size="sm"
+                    disabled={busy || effectiveDisabled || handle.trim() === ''}
+                >
                     Connect
                 </Button>
             </form>
