@@ -432,32 +432,50 @@ export async function pendingAudioFlow(input: AudioFlowInput, metadata: Record<s
     const submit = page.locator('button:has-text("发表音频")').first();
     if ((await submit.count()) === 0) return stageFail('发表音频 submit control not found', 'audio-submit', metadata);
     if (await submit.isDisabled()) return stageFail('发表音频 submit control is disabled', 'audio-submit', metadata);
-    await submit.click({ timeout: stepTimeoutMs });
-
     // Some submissions raise a confirmation; click it once when it appears.
-    await page.waitForTimeout(3_000);
-    for (const label of ['确认发表', '确定']) {
-        const confirm = page.locator(`button:text-is("${label}")`).first();
-        if ((await confirm.count()) > 0 && (await confirm.isVisible().catch(() => false))) {
-            await confirm.click({ timeout: 5_000 }).catch(() => {});
-            break;
+    const clickSubmit = async () => {
+        await submit.click({ timeout: stepTimeoutMs });
+        await page.waitForTimeout(3_000);
+        for (const label of ['确认发表', '确定']) {
+            const confirm = page.locator(`button:text-is("${label}")`).first();
+            if ((await confirm.count()) > 0 && (await confirm.isVisible().catch(() => false))) {
+                await confirm.click({ timeout: 5_000 }).catch(() => {});
+                break;
+            }
         }
-    }
+    };
+    await clickSubmit();
 
     // A form that stays on the create route after the submit did not submit: the platform renders its
     // client-side validation inline (measured 2026-11-18: 「请上传封面」 under the cover tile while the
     // page never left /platform/post/createAudio). Reading it turns an opaque `unknown` into the one
     // line that names the fix — the 2026-11-15/17/18 runs all died as "no works row ever observed".
-    if (page.url().includes(SHP_AUDIO_CREATE_PATH)) {
-        const refusal = await readSubmitRefusal(page);
-        if (refusal !== null) {
-            return stageFail(
-                `shipinhao 音频 submit was refused by the form: 「${refusal}」 — nothing was published`,
-                'audio-submit-validation',
-                metadata,
-                `inline validation: ${refusal}`,
-            );
+    const refusalNow = async () => (page.url().includes(SHP_AUDIO_CREATE_PATH) ? await readSubmitRefusal(page) : null);
+    let refusal = await refusalNow();
+    // 2026-12-06 (intermittent since 11/30): the crop dialog had closed and the collection was
+    // selected, yet the submit was refused with 「请上传封面」. The cropped image is its own upload, and
+    // the form's validation line only renders once a submit asks for the cover — so no check before
+    // this click could see it in flight. The line clears when the form re-validates on commit: wait
+    // for that and submit once more. A client-side refusal publishes nothing, so the fresh-row
+    // baseline taken above still guards against a double post.
+    if (refusal === '请上传封面') {
+        const committed = await expectOutcome(
+            async () => ((await page.locator('text=请上传封面').count()) === 0 ? 'cover committed' : null),
+            stepTimeoutMs,
+            '音频 封面 commit after a refused submit',
+        );
+        if (committed.ok) {
+            await clickSubmit();
+            refusal = await refusalNow();
         }
+    }
+    if (refusal !== null) {
+        return stageFail(
+            `shipinhao 音频 submit was refused by the form: 「${refusal}」 — nothing was published`,
+            'audio-submit-validation',
+            metadata,
+            `inline validation: ${refusal}`,
+        );
     }
 
     // Receipt: the 音频 list row. The site returns to /platform/post/audioManager and renders the
