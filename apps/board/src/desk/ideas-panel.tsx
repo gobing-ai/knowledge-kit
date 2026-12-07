@@ -145,7 +145,7 @@ export function IdeasPanel(props: IdeasPanelProps) {
                     {props.inbox.items.map((item) => (
                         <li key={item.id}>
                             <strong>{item.title === '' ? '(untitled)' : item.title}</strong>
-                            <small>{item.canonicalUrl ?? item.source}</small>
+                            <small title={item.canonicalUrl ?? item.source}>{item.canonicalUrl ?? item.source}</small>
                             <Button
                                 variant="ghost"
                                 size="xs"

@@ -561,8 +561,13 @@ async function seedCollectStore(): Promise<void> {
             id: `g81-seed-${index}`,
             title: `Seeded collect item ${index + 1}`,
             body: `Seeded body ${index + 1}`,
-            // One item carries a canonical URL so the Items tab renders a link; the rest are text.
-            ...(index === 0 ? { sourceUri: 'https://example.com/collect/first' } : {}),
+            // One item carries a canonical URL so the Items tab renders a link, and a second carries a long
+            // unbroken URL so the Media Desk Collect inbox overflow regression stays covered.
+            ...(index === 0
+                ? { sourceUri: 'https://example.com/collect/first' }
+                : index === 1
+                  ? { sourceUri: `https://news.google.com/rss/articles/${'CBMi'.repeat(70)}` }
+                  : {}),
             metadata: { source: index < 20 ? 'aihot-ingest' : 'horizon-ingest' },
         }));
         const stored = await store.items.upsertDocs('r-a', docs);
@@ -1100,6 +1105,47 @@ describe('Media Desk shell and Studio (G864)', () => {
                 'Insights',
                 'Styles',
             ]);
+
+            // Ideas: Collect inbox rows, capture inputs, and KPI cards stay bounded inside ModuleShell.
+            await target.locator('.kk-desk-inbox > li').first().waitFor({ timeout: 15_000 });
+            const ideasLayout = await target.evaluate(() => {
+                const shell = document.querySelector('.kk-board-desk > div');
+                if (shell === null) throw new Error('missing ModuleShell');
+                const shellRect = shell.getBoundingClientRect();
+                const rows = Array.from(document.querySelectorAll('.kk-desk-inbox > li'));
+                const maxRowRight = Math.max(...rows.map((row) => row.getBoundingClientRect().right));
+                const buttons = Array.from(document.querySelectorAll('.kk-desk-inbox > li button'));
+                const buttonsVisible =
+                    buttons.length === rows.length &&
+                    buttons.every((btn) => {
+                        const rect = btn.getBoundingClientRect();
+                        return rect.width > 0 && rect.right <= shellRect.right + 1;
+                    });
+                const inputs = Array.from(document.querySelectorAll('.kk-desk-capture .input'));
+                const captureBtn = document.querySelector('.kk-desk-capture button[type="submit"]');
+                if (inputs.length !== 2 || captureBtn === null) throw new Error('missing capture controls');
+                const firstInputRect = (inputs[0] as Element).getBoundingClientRect();
+                const secondInputRect = (inputs[1] as Element).getBoundingClientRect();
+                const captureBtnRect = captureBtn.getBoundingClientRect();
+                const card = document.querySelector('.kk-desk-hero .card-bordered');
+                if (card === null) throw new Error('missing hero card');
+                return {
+                    docScrollWidth: document.documentElement.scrollWidth,
+                    innerWidth: window.innerWidth,
+                    shellRight: shellRect.right,
+                    maxRowRight,
+                    buttonsVisible,
+                    gapInput1To2: secondInputRect.left - firstInputRect.right,
+                    gapInput2ToBtn: captureBtnRect.left - secondInputRect.right,
+                    cardBorderTopWidth: Number.parseFloat(getComputedStyle(card).borderTopWidth),
+                };
+            });
+            expect(ideasLayout.docScrollWidth).toBeLessThanOrEqual(ideasLayout.innerWidth + 1);
+            expect(ideasLayout.maxRowRight).toBeLessThanOrEqual(ideasLayout.shellRight + 1);
+            expect(ideasLayout.buttonsVisible).toBe(true);
+            expect(ideasLayout.gapInput1To2).toBeLessThanOrEqual(24);
+            expect(ideasLayout.gapInput2ToBtn).toBeLessThanOrEqual(24);
+            expect(ideasLayout.cardBorderTopWidth).toBeGreaterThanOrEqual(1);
 
             // Content: Board is the default and Table replaces it (never both at once).
             await target.locator('[role="tab"]', { hasText: 'Content' }).click();
