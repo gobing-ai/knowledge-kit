@@ -126,6 +126,38 @@ describe('createBoardHandler (native module API)', () => {
         expect(((await refused.json()) as { code: string }).code).toBe('desk.csrf.refused');
     });
 
+    it('routes the Collect store views and refuses a non-collect workflow', async () => {
+        const root = project();
+        // A store-backed view answers from an absent `.works/kk.db` as an unavailable projection,
+        // never a 404 — the route exists, the data is missing.
+        mkdirSync(join(root, '.works'), { recursive: true });
+        const handler = createBoardHandler({ projectPath: root });
+        for (const path of [
+            // `/store/channels` and `/store/selections` declare their own required parameters, so
+            // only the unparameterised items route is exercised here.
+            '/api/workflows/kk-collect/store/items',
+            '/api/workflows/kk-collect/store/overview?runs=run-1',
+        ]) {
+            const response = await handler.fetch(request(path));
+            expect(response.status, path).toBe(200);
+        }
+        const unknown = await handler.fetch(request('/api/workflows/kk-itc/store/items'));
+        expect(unknown.status).toBe(404);
+        expect(((await unknown.json()) as { code: string }).code).toBe('board.route.unknown');
+    });
+
+    it('serves the editable day artifact routes and their two refusals', async () => {
+        const root = project();
+        const handler = createBoardHandler({ projectPath: root });
+        const invalid = await handler.fetch(request(`/api/days/${DAY}/artifacts/notes`));
+        expect(invalid.status).toBe(400);
+        expect(((await invalid.json()) as { code: string }).code).toBe('board.day.artifact.unknown');
+
+        const missingDay = await handler.fetch(request('/api/days/20990101/artifacts/article'));
+        expect(missingDay.status).toBe(404);
+        expect(((await missingDay.json()) as { code: string }).code).toBe('board.day.not-found');
+    });
+
     it('lists no wiki vault when the project has no content directory', async () => {
         const handler = createBoardHandler({ projectPath: project() });
         const vaults = await handler.fetch(request('/api/wiki/vaults'));

@@ -154,6 +154,33 @@ describe('kk desk surface', () => {
         expect((JSON.parse(after.out) as { items: unknown[] }).items).toHaveLength(1);
     }, 30_000);
 
+    it('syncs an account through the importer and reports unavailability as data', async () => {
+        const { works, config } = workspace();
+        const common = ['--works-dir', works, '--config', config, '--json'];
+        const sync = await run(['desk', 'insights', 'sync', '--platform', 'xhs', '--handle', 'robin', ...common]);
+        expect(sync.code).toBe(0);
+        expect(JSON.parse(sync.out)).toMatchObject({ available: false, inserted: 0 });
+
+        const badCli = await run([
+            'desk',
+            'insights',
+            'sync',
+            '--platform',
+            'xhs',
+            '--handle',
+            'robin',
+            '--importer',
+            'external-cli',
+            ...common,
+        ]);
+        expect(badCli.code).toBe(1);
+        expect(badCli.err).toContain('--bin');
+
+        const badShots = await run(['desk', 'produce', '--item', 'x', '--shots', '3', ...common]);
+        expect(badShots.code).toBe(1);
+        expect(badShots.err).toContain('--mode script-storyboard');
+    });
+
     it('imports an insights CSV from stdin', async () => {
         const { works, config } = workspace();
         const csv = join(realpathSync(mkdtempSync(join(tmpdir(), 'kk-desk-csv-'))), 'm.csv');

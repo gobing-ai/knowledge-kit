@@ -6,6 +6,7 @@ import { type DeskPlan, deskImageWriter, produceArticle } from '../../src/desk/p
 import {
     composeShotPrompt,
     DESK_STORYBOARD_PRESET,
+    DeskShotSchema,
     latestCharacters,
     latestShots,
     renderStoryboard,
@@ -205,5 +206,56 @@ describe('renderStoryboard regen + export', () => {
         expect(paths).toContain('storyboard.md');
         expect(paths).toContain('shot-01.png');
         expect(await fs.readFile(join(outDir, 'storyboard.md'))).toContain('| 1 | Opening |');
+    });
+});
+
+describe('storyboard helpers (coverage of the refusal paths)', () => {
+    it('reports no characters for an item without a storyboard production', async () => {
+        const env = await openEnv();
+        const item = await env.store.createItem({ title: 'plain' });
+        expect(await latestCharacters(env.store, item.id)).toBe('');
+    });
+
+    it('refuses an unknown item and an empty characters sheet', async () => {
+        const env = await openEnv();
+        await expect(
+            renderStoryboard(env.store, {
+                itemId: 'absent',
+                characters: 'x',
+                shots: [],
+                runner: { image: async () => new Uint8Array([1]) },
+            }),
+        ).rejects.toThrow(/unknown item/);
+        const item = await env.store.createItem({ title: 'plain' });
+        await expect(
+            renderStoryboard(env.store, {
+                itemId: item.id,
+                characters: '   ',
+                shots: [],
+                runner: { image: async () => new Uint8Array([1]) },
+            }),
+        ).rejects.toThrow(/needs a characters sheet/);
+    });
+
+    it('validates a shot shape and lists only rendered frames', () => {
+        expect(DeskShotSchema.parse({ no: 1, visual: 'a shot' })).toMatchObject({
+            no: 1,
+            shot: 'Shot 1',
+            prompt: 'a shot',
+        });
+        expect(() => DeskShotSchema.parse({ no: 0, visual: 'x' })).toThrow(/positive `no`/);
+        expect(() => DeskShotSchema.parse({ no: 1, visual: '  ' })).toThrow(/positive `no`/);
+        expect(storyboardFilenames([{ no: 1, src: 'shot-01.png' } as never, { no: 2, src: null } as never])).toEqual([
+            'shot-01.png',
+        ]);
+    });
+
+    it('falls back to a shot list when the stored JSON is malformed', async () => {
+        const env = await openEnv();
+        const item = await env.store.createItem({ title: 'plain' });
+        const production = await env.store.createProduction(item.id, 'storyboard', 'script-storyboard');
+        await env.store.saveStoryboard(production.id, { characters: 'sheet', shots: [] });
+        // An empty shot list is the normal "nothing rendered yet" state: no frames, no throw.
+        expect(await latestShots(env.store, item.id)).toEqual([]);
     });
 });

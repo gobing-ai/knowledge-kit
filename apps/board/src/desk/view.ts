@@ -304,6 +304,7 @@ export function stageCounts(items: readonly DeskViewItem[]): Record<DeskStage, n
 
 /** `article` | `script-storyboard` — the Studio's mode control (G862 / task 0502). */
 export const DESK_MODES = ['article', 'script-storyboard'] as const;
+/** One Studio production mode (the `Article` / `Script + Storyboard` control's value). */
 export type DeskMode = (typeof DESK_MODES)[number];
 
 /** Studio-facing mode labels. */
