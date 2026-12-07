@@ -1338,6 +1338,68 @@ describe('surfdash-pub operations (0096)', () => {
         }
     });
 
+    // 2026-12-07: the site gate validates the working tree — posts AND a locally edited topic map —
+    // but the publish commit carried only the post dirs, so CI regenerated the digest without the
+    // map entry and failed `check:all` with "frontmatter differs from regenerated output (drift)"
+    // on every deploy from 2026-11-27 to 2026-12-07.
+    test('pushPostGit carries a locally edited topic map with the post and never an unrelated file', async () => {
+        const base = join(process.cwd(), `.tmp-sdpush-map-${Date.now()}`);
+        await mkdir(base, { recursive: true });
+        const origin = join(base, 'origin.git');
+        const work = join(base, 'work');
+        const topicMap = join('scripts', 'seo', 'daily-topics.json');
+        const git = async (args: string[], cwd: string): Promise<string> => {
+            const proc = Bun.spawn(['git', ...args], { cwd, stdout: 'pipe', stderr: 'pipe' });
+            const [code, out, err] = await Promise.all([
+                proc.exited,
+                new Response(proc.stdout).text(),
+                new Response(proc.stderr).text(),
+            ]);
+            if (code !== 0) throw new Error(`git ${args.join(' ')} exited ${code}: ${err}`);
+            return out;
+        };
+        try {
+            await git(['init', '--bare', '-b', 'main', 'origin.git'], base);
+            await git(['init', '-b', 'main', 'work'], base);
+            await git(['config', 'user.email', 'test@test'], work);
+            await git(['config', 'user.name', 'test'], work);
+            await mkdir(join(work, 'scripts', 'seo'), { recursive: true });
+            await writeFile(join(work, topicMap), '{"seed":true}');
+            await git(['add', '.'], work);
+            await git(['commit', '-m', 'seed'], work);
+            await git(['remote', 'add', 'origin', origin], work);
+            await git(['push', '-u', 'origin', 'main'], work);
+
+            // Edited map + new post: both must reach origin, the staged decoy must not.
+            await writeFile(join(work, topicMap), '{"seed":true,"20261207-entry":{}}');
+            await writeFile(join(work, 'decoy.md'), 'decoy');
+            await git(['add', 'decoy.md'], work);
+            const postRel = join('content', 'posts', 'articles', 'zh', '20261207-x');
+            await mkdir(join(work, postRel), { recursive: true });
+            await writeFile(join(work, postRel, 'index.md'), 'post');
+
+            const edited = await pushPostGit(work, postRel, 'content: with map');
+            expect(edited.ok).toBe(true);
+            const pushedMap = await git(['--git-dir', origin, 'show', `main:${topicMap}`], base);
+            expect(pushedMap.trim()).toBe('{"seed":true,"20261207-entry":{}}');
+            const pushedTree = await git(['--git-dir', origin, 'ls-tree', '-r', '--name-only', 'main'], base);
+            expect(pushedTree).toContain(postRel);
+            expect(pushedTree).toContain(topicMap);
+            expect(pushedTree).not.toContain('decoy');
+
+            // Untouched map + another post: the commit holds the post alone.
+            const post2 = join('content', 'posts', 'articles', 'zh', '20261208-x');
+            await mkdir(join(work, post2), { recursive: true });
+            await writeFile(join(work, post2, 'index.md'), 'post2');
+            const untouched = await pushPostGit(work, post2, 'content: without map');
+            expect(untouched.ok).toBe(true);
+            const changed = await git(['diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD'], work);
+            expect(changed.trim().split('\n')).toEqual([join(post2, 'index.md')]);
+        } finally {
+            await rm(base, { recursive: true, force: true });
+        }
+    });
+
     test('pushPostGit refuses to push from a non-main branch', async () => {
         const base = join(process.cwd(), `.tmp-sdpush-branch-${Date.now()}`);
         await mkdir(base, { recursive: true });

@@ -2167,6 +2167,15 @@ cut-over readiness; the latter still requires real Mac mini evidence.
 
 **Detail:** `plugins/publishings/surfdash-pub/src/media-upload.ts`, `apps/cli/src/publish-matrix.ts`, `plugins/kk/scripts/series-names.ts`, and `surfdash` `ADR-022`.
 
+### Amendment — 2026-12-07 (a locally edited topic map travels with the publish commit; ADR-056)
+
+Decision 2 stands on the part that failed: no code writes `daily-topics.json` during publish, and `runDailyTopicsSync`
+has no production caller. It is narrowed on the last clause. When a curated entry is needed to pass the digest gate
+(the unmapped derivation fell under the two-key-point floor from 2026-11-27 on), the entry is part of the state the
+site gate validated, so `commitPostPaths` folds a locally edited map into every publish and patch commit. Dropping it
+left CI regenerating the digest without the entry: `check:all` failed "frontmatter differs from regenerated output
+(drift)" on every deploy for ten days while the local gate stayed green, because the local gate ran against the map.
+
 ---
 
 ## ADR-057: Daily news cover and illustration art direction lives in dedicated skills

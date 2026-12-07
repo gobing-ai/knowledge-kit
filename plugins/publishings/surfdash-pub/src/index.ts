@@ -544,8 +544,22 @@ export async function runListenLinkBackfill(surfdashRoot: string): Promise<strin
 /** Outcome of {@link runDailyTopicsSync} — `paths` are checkout-relative for the commit pathspec. */
 export type DailyTopicsSyncOutcome = { ok: true; paths: string[] } | { ok: false; error: string };
 
+/** The digest topic map — part of the state the site gate validated when this checkout edited it. */
+const TOPIC_MAP_GIT_PATH = 'scripts/seo/daily-topics.json';
+
 /** Paths the sync's git diff watches: the map file plus everything the retitle may rewrite. */
-const DAILY_TOPICS_GIT_PATHS = ['scripts/seo/daily-topics.json', 'content/posts'] as const;
+const DAILY_TOPICS_GIT_PATHS = [TOPIC_MAP_GIT_PATH, 'content/posts'] as const;
+
+/**
+ * The topic map when it carries local edits, else nothing. The site gate validates the working
+ * tree — posts AND a locally edited map — so a publish commit that dropped the map left CI
+ * regenerating the digest without its entry: `check:all` failed "frontmatter differs from
+ * regenerated output (drift)" on every deploy from 2026-11-27 to 2026-12-07 (ADR-056 amdt).
+ */
+async function editedTopicMapPaths(surfdashRoot: string): Promise<string[]> {
+    const status = await spawnCli(['git', 'status', '--porcelain', '--', TOPIC_MAP_GIT_PATH], surfdashRoot);
+    return status.exitCode === 0 && status.stdout.trim() !== '' ? [TOPIC_MAP_GIT_PATH] : [];
+}
 
 /**
  * Maps a digest post's three refined locale posts into the site's daily-topics map and runs
@@ -815,24 +829,22 @@ export async function commitPostPaths(
     if (!branch.ok) return branch;
     const base = await fastForwardToOrigin(surfdashRoot);
     if (!base.ok) return base;
-    const add = await spawnCli(['git', 'add', '--', ...relPaths], surfdashRoot);
+    const paths = [...new Set([...relPaths, ...(await editedTopicMapPaths(surfdashRoot))])];
+    const add = await spawnCli(['git', 'add', '--', ...paths], surfdashRoot);
     if (add.exitCode !== 0) return { ok: false, error: `surfdash git add failed: ${cliErrorText(add)}` };
-    const staged = await spawnCli(['git', 'diff', '--cached', '--quiet', '--', ...relPaths], surfdashRoot);
+    const staged = await spawnCli(['git', 'diff', '--cached', '--quiet', '--', ...paths], surfdashRoot);
     if (staged.exitCode === 0) {
         if (!push) {
             const hash = await spawnCli(['git', 'rev-parse', '--short', 'HEAD'], surfdashRoot);
             return { ok: true, hash: hash.stdout.trim() || 'unknown' };
         }
-        const unpushed = await spawnCli(
-            ['git', 'diff', '--quiet', 'origin/main..HEAD', '--', ...relPaths],
-            surfdashRoot,
-        );
+        const unpushed = await spawnCli(['git', 'diff', '--quiet', 'origin/main..HEAD', '--', ...paths], surfdashRoot);
         if (unpushed.exitCode === 0) {
             const hash = await spawnCli(['git', 'rev-parse', '--short', 'HEAD'], surfdashRoot);
             return { ok: true, hash: hash.stdout.trim() || 'unknown' };
         }
     } else {
-        const commit = await spawnCli(['git', 'commit', '-m', message, '--', ...relPaths], surfdashRoot);
+        const commit = await spawnCli(['git', 'commit', '-m', message, '--', ...paths], surfdashRoot);
         if (commit.exitCode !== 0) return { ok: false, error: `surfdash git commit failed: ${cliErrorText(commit)}` };
     }
     if (!push) {
