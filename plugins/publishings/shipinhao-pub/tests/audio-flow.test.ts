@@ -63,6 +63,12 @@ interface FakeOptions {
     coverUploading?: boolean;
     /** Inline validation the form renders when the submit is refused (page never leaves the form). */
     submitRefusal?: string;
+    /**
+     * Submits refused with `submitRefusal` before the cover commits; the cover lands between the
+     * refusal read and the next poll, and later submits go through. Undefined: every submit is
+     * refused (the cover never commits).
+     */
+    refusedSubmits?: number;
     /** Reads of the crop dialog's cropper image that come back empty: the dialog mounts first. */
     cropperMountReads?: number;
     cropProbesDetach?: boolean;
@@ -80,6 +86,8 @@ function fakePage(options: FakeOptions = {}): { page: Page; calls: string[] } {
     const collections = options.collections ?? [];
     let afterForm = false;
     let submitted = false;
+    let submitClicks = 0;
+    let refusalReads = 0;
     let chip = '';
     let titleValue = '';
     let descriptionValue = '';
@@ -91,7 +99,10 @@ function fakePage(options: FakeOptions = {}): { page: Page; calls: string[] } {
     const detachedProbes = new Set<string>();
     let confirmClicked = false;
     let picked = '';
-
+    // The refusal renders only while the form is refusing: past `refusedSubmits` the cover has
+    // committed and the same page accepts the next submit.
+    const refused = () =>
+        submitted && options.submitRefusal !== undefined && submitClicks <= (options.refusedSubmits ?? Infinity);
     const api = (selector: string) => {
         const self: Record<string, unknown> = {
             first: () => self,
@@ -126,7 +137,10 @@ function fakePage(options: FakeOptions = {}): { page: Page; calls: string[] } {
                 }
                 if (selector.includes('%')) return options.coverUploading === true ? 1 : 0;
                 if (options.submitRefusal !== undefined && selector === `text=${options.submitRefusal}`) {
-                    return submitted ? 1 : 0;
+                    if (!refused()) return 0;
+                    // The line stays while the cover is in flight; a bounded `refusedSubmits` lands it
+                    // between the refusal read and the commit poll.
+                    return options.refusedSubmits === undefined || refusalReads++ === 0 ? 1 : 0;
                 }
                 if (selector.includes('请上传封面')) return coverDirty ? 1 : 0;
                 if (selector.includes('确认发表')) return options.confirm === true ? (confirmClicked ? 0 : 1) : 0;
@@ -144,8 +158,12 @@ function fakePage(options: FakeOptions = {}): { page: Page; calls: string[] } {
                 calls.push(`click ${selector}`);
                 if (selector.includes('拖拽到此处上传')) {
                 } else if (selector.includes('button:has-text("发表音频")') && !selector.includes('a:has')) {
-                    if (afterForm) submitted = true;
-                    else afterForm = true;
+                    if (afterForm) {
+                        submitted = true;
+                        submitClicks++;
+                        refusalReads = 0;
+                        calls.push('submit');
+                    } else afterForm = true;
                 } else if (selector.includes('div.display-text') && selector.includes('选择合集')) {
                     pickerOpen = true;
                 } else if (selector.includes('确认发表')) {
@@ -205,13 +223,7 @@ function fakePage(options: FakeOptions = {}): { page: Page; calls: string[] } {
         // A refused submit never leaves the create form (measured 2026-11-18); a successful one
         // lands back on 音频管理, which is where the receipt is read.
         url: () =>
-            submitted
-                ? options.submitRefusal !== undefined
-                    ? CREATE
-                    : MANAGER
-                : afterForm && options.openForm !== false
-                  ? CREATE
-                  : MANAGER,
+            submitted ? (refused() ? CREATE : MANAGER) : afterForm && options.openForm !== false ? CREATE : MANAGER,
         waitForTimeout: async (ms: number) => {
             calls.push(`wait ${ms}`);
         },
@@ -356,6 +368,18 @@ describe('pendingAudioFlow (recon-grounded steps)', () => {
         expect(result.ok).toBe(false);
         expect(result.metadata?.stage).toBe('audio-submit-validation');
         expect(String(result.error)).toContain('请上传封面');
+    });
+
+    it('submits once more when the cover commits after a refused submit', async () => {
+        // 2026-12-06 (intermittent since 11/30): the crop dialog had closed and the collection was
+        // selected, yet the submit was refused with 「请上传封面」 — the cropped image's own upload
+        // was still in flight. The refusal line is the form's own verdict and clears when the cover
+        // commits, so the flow waits for that and submits again; a client-side refusal publishes
+        // nothing, so the fresh-row receipt still guards against a double post.
+        const { run, calls } = pending({}, { coverAccepted: true, submitRefusal: '请上传封面', refusedSubmits: 1 });
+        const result = await run();
+        expect(result.ok).toBe(true);
+        expect(calls.filter((call) => call === 'submit')).toHaveLength(2);
     });
 
     it('fails the upload step when the drop zone is absent', async () => {
