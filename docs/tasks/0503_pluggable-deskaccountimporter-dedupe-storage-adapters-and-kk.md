@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Pluggable DeskAccountImporter, dedupe storage, adapters, and kk desk insights sync
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-06T18:49:56.015Z
-updated_at: "2026-12-06T22:49:57.014Z"
+updated_at: "2026-12-07T01:20:51.228Z"
 feature_id: G863
 priority: P2
 tags:
@@ -16,6 +16,8 @@ tags:
 estimate_hours: 6
 
 dependencies: ["0496"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0503. Pluggable DeskAccountImporter, dedupe storage, adapters, and kk desk insights sync
@@ -28,15 +30,15 @@ Implements R1 (pluggable DeskAccountImporter with external_id dedupe and cumulat
 
 ### Requirements
 
-- [ ] R1. Define DeskAccountImporter under apps/cli/src/desk/importers/, add accounts table and (platform, external_id) unique partial dedupe index in desk.db, and update computeInsights() in learn.ts to separate cumulative imported metrics from additive manual/csv rows.
-- [ ] R2. Implement bot-readback first-party adapter and opt-in no-shell external-cli adapter (Bun.spawn argv only, Zod-validated stdout, graceful unavailable probe when unconfigured/missing) plus engagement-sorted postsToStyleMaterial() feeding style-extract.ts.
-- [ ] R3. Register kk desk insights sync in apps/cli/src/commands/desk.ts, wire GET/POST /api/desk/accounts/{,connect,refresh,extract-style} behind board.actions.enabled + Origin/Host/CSRF in apps/cli/src/board/desk.ts, and document the new CLI/API surface in docs/04_DESIGN.md.
+- [x] R1. Define DeskAccountImporter under apps/cli/src/desk/importers/, add accounts table and (platform, external_id) unique partial dedupe index in desk.db, and update computeInsights() in learn.ts to separate cumulative imported metrics from additive manual/csv rows.
+- [x] R2. Implement bot-readback first-party adapter and opt-in no-shell external-cli adapter (Bun.spawn argv only, Zod-validated stdout, graceful unavailable probe when unconfigured/missing) plus engagement-sorted postsToStyleMaterial() feeding style-extract.ts.
+- [x] R3. Register kk desk insights sync in apps/cli/src/commands/desk.ts, wire GET/POST /api/desk/accounts/{,connect,refresh,extract-style} behind board.actions.enabled + Origin/Host/CSRF in apps/cli/src/board/desk.ts, and document the new CLI/API surface in docs/04_DESIGN.md.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Pluggable DeskAccountImporter deduplicates imported posts by external_id and separates cumulative from manual metrics
-- [ ] AC2 — First-party readback adapter and opt-in no-shell external CLI adapter degrade gracefully without paid credentials
-- [ ] AC3 — kk desk insights sync CLI and guarded /api/desk/accounts routes provide consistent account sync
+- [x] AC1 — Pluggable DeskAccountImporter deduplicates imported posts by external_id and separates cumulative from manual metrics
+- [x] AC2 — First-party readback adapter and opt-in no-shell external CLI adapter degrade gracefully without paid credentials
+- [x] AC3 — kk desk insights sync CLI and guarded /api/desk/accounts routes provide consistent account sync
 
 ```gherkin
 Scenario: R1 — Pluggable DeskAccountImporter deduplicates imported posts by external_id and separates cumulative from manual metrics
@@ -78,18 +80,55 @@ Authority: ADR-069, docs/design/kk-desk-account-importer.md §1–§3, .spur/rul
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+| File | Change |
+|------|--------|
+| `packages/kk-store/src/desk/migrations.ts` | Migration `0004_desk_accounts`: `accounts` (unique `(platform, handle)`) and `account_posts` (unique `(platform, external_id)` — the dedupe identity). |
+| `packages/kk-store/src/desk/store.ts` | `upsertAccount` (by platform+handle), `listAccounts`, `upsertAccountPosts` (insert/update per `external_id`, returning the counts that make a re-import visibly a no-op), `listAccountPosts` (views desc). |
+| `apps/cli/src/desk/importers/index.ts` | The `DeskAccountImporter` contract + `ImportedPostSchema`; `botReadbackImporter` (first party, no credentials, `available: false` with a reason when no readback source is wired, malformed posts dropped); `externalCliImporter` (argv only — never a shell — Zod-validated stdout, `available: false` when the binary is missing); `syncAccount` (probe → platform check → fetch → upsert, an unavailable adapter is a REPORTED result, not a throw); `postsToStyleMaterial` (top posts by views, capped, bodies only). |
+| `apps/cli/src/desk/learn.ts` | `computeInsights`: imported rows are CUMULATIVE (newest snapshot wins per platform) while manual/CSV rows are ADDITIVE (summed), so the two metric kinds never double-count each other. |
+| `apps/cli/src/commands/desk.ts` | `kk desk insights sync --platform <p> --handle <h> [--importer bot-readback\|external-cli --bin --arg…]`. |
+| `apps/cli/src/board/desk.ts` | `GET /api/desk/accounts`; `POST /api/desk/accounts/{connect,refresh,extract-style}` — all behind the existing action plane, with `accountImporter` / `externalCliBin`+`externalCliArgs` seams; a 202 answers "registered but unavailable, here is why". |
+| `docs/04_DESIGN.md` | The sync verb, the cumulative-vs-additive rule and the four account routes (T3). |
+| `apps/cli/tests/desk/importers.test.ts`, `tests/board/desk.test.ts`, `tests/main.test.ts` | 10 importer tests (schema strictness, both adapters' unavailability, dedupe on re-import, unsupported platform, malformed post dropped, external-CLI parse + non-zero exit, style material ranking, cumulative/additive split) + 1 route test covering list/connect/refresh/404/400, and the new A22 leaf. |
+
+**Deviation:** the task's design said the external adapter uses `Bun.spawn`; it uses `ProcessExecutor`
+(`NodeProcessExecutor`), the sanctioned no-shell seam — `no-direct-process-spawn` is an error-severity rule and the file is not allowlisted. Recorded in Design.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/kk-store/src/desk/migrations.ts:99` (`0004_desk_accounts`, both unique indexes), `apps/cli/src/desk/importers/index.ts:20` (`ImportedPostSchema` + contract), `apps/cli/src/desk/learn.ts:41` (`computeInsights` cumulative vs additive), `apps/cli/tests/desk/importers.test.ts:130` (`test` — the split) |
+| R2 | MET | `apps/cli/src/desk/importers/index.ts:60` (`botReadbackImporter`), `apps/cli/src/desk/importers/index.ts:110` (`externalCliImporter`, argv-only via `ProcessExecutor`), `apps/cli/src/desk/importers/index.ts:250` (`postsToStyleMaterial`), `apps/cli/tests/desk/importers.test.ts:37` (`test` — first-party unavailable), `apps/cli/tests/desk/importers.test.ts:47` (`test` — external unavailable), `apps/cli/tests/desk/importers.test.ts:105` (`test` — external parse + non-zero exit) |
+| R3 | MET | `apps/cli/src/commands/desk.ts` (`insights sync`), `apps/cli/src/board/desk.ts:640-700` (the four account routes), `docs/04_DESIGN.md` (sync verb + routes), `apps/cli/tests/desk/importers.test.ts:60` (`test` — dedupe on re-import), `apps/cli/tests/board/desk.test.ts:395` (`test` — list/connect/refresh/404/400), `apps/cli/tests/main.test.ts:86` (leaf inventory) |
+| AC1 — dedupe by external_id and separate cumulative from manual metrics | MET | `apps/cli/tests/desk/importers.test.ts:60` (`test`), `apps/cli/tests/desk/importers.test.ts:130` (`test`) |
+| AC2 — first-party and opt-in no-shell adapters degrade gracefully without paid credentials | MET | `apps/cli/tests/desk/importers.test.ts:37` (`test`), `apps/cli/tests/desk/importers.test.ts:47` (`test`), `apps/cli/tests/desk/importers.test.ts:88` (`test` — unavailable is a result, not a throw) |
+| AC3 — `kk desk insights sync` and the guarded routes give consistent account sync | MET | `apps/cli/tests/board/desk.test.ts:395` (`test`), `apps/cli/tests/desk/importers.test.ts:60` (`test`) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+**Verdict: PASS** — R1–R3 MET, AC1–AC3 MET, no open P1; one disclosed P2 (no persisted adapter registry, so a Board-registered external-cli account cannot be refreshed from the CLI).
+
+## Findings
+
+**P2 — the CLI's `insights sync` always uses the bot-readback adapter unless `--importer external-cli` is spelled.** There is no registry yet: an account registered through the BOARD with `external-cli` + its `bin`/`args` is stored by importer id only, so a later CLI `refresh` of that account cannot reconstruct the argv and falls back to an empty binary (reported unavailable). Accepted for this task — a persisted adapter config is the next step — but it means a CLI and a Board sync of the same account can disagree about availability.
+
+**P3 — `postsToStyleMaterial` mixes title and body into one sample string.** That is what the voice extractor wants (it imitates rhythm, not structure), but it means a post whose title is clickbait teaches the extractor clickbait. Bounded by the top-views ranking and the 6000-char reference cap downstream.
+
+**P3 — cumulative metric selection uses the metric `day` string, not the row's `created_at`.** A backfilled import for an older day wins only if it is the latest day; two imports of the SAME day keep the last-written value. Deterministic and documented in `computeInsights`.
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-07T01:19:03.540Z todo → wip (system)
+- 2026-12-07T01:20:49.959Z wip → testing (system)
+- 2026-12-07T01:20:51.223Z testing → done (system)
+

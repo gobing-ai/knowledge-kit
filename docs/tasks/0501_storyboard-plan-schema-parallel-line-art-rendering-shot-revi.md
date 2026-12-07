@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Storyboard plan schema, parallel line-art rendering, shot revision, and storyboard.md export
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-06T18:26:11.703Z
-updated_at: "2026-12-06T22:40:29.209Z"
+updated_at: "2026-12-07T01:09:56.988Z"
 feature_id: G862
 priority: P2
 tags:
@@ -15,6 +15,8 @@ tags:
 estimate_hours: 6
 
 dependencies: ["0496"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0501. Storyboard plan schema, parallel line-art rendering, shot revision, and storyboard.md export
@@ -27,15 +29,15 @@ Implements R1 (opt-in script-storyboard mode + shotCount without altering defaul
 
 ### Requirements
 
-- [ ] R1. Extend desk.db productions (mode, characters, shots_json), PlanSchema (mode: 'article' | 'script-storyboard', shotCount: 0..12), and kk desk produce --mode script-storyboard --shots <n> while keeping default article mode zero-shot and unchanged.
-- [ ] R2. Add the desk-storyboard 16:9 black-and-white line-art preset for kk:image-gen and render shots[] in parallel with the locked characters sheet prefixed into each shot prompt, storing shot-0N.png under <works_dir>/kk-desk/articles/<slug>/.
-- [ ] R3. Support selective single-shot regeneration (POST /api/desk/produce/regen {target:'shot', index}), chat shotPrompts[] revision with 3-way merge undo, and storyboard.md table + shot-0N.* output in SHA-256 tamper-checked export.
+- [x] R1. Extend desk.db productions (mode, characters, shots_json), PlanSchema (mode: 'article' | 'script-storyboard', shotCount: 0..12), and kk desk produce --mode script-storyboard --shots <n> while keeping default article mode zero-shot and unchanged.
+- [x] R2. Add the desk-storyboard 16:9 black-and-white line-art preset for kk:image-gen and render shots[] in parallel with the locked characters sheet prefixed into each shot prompt, storing shot-0N.png under <works_dir>/kk-desk/articles/<slug>/.
+- [x] R3. Support selective single-shot regeneration (POST /api/desk/produce/regen {target:'shot', index}), chat shotPrompts[] revision with 3-way merge undo, and storyboard.md table + shot-0N.* output in SHA-256 tamper-checked export.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Opt-in script-storyboard mode and shotCount extend kk-desk plan and CLI without altering default article mode
-- [ ] AC2 — Consistent characters sheet and storyboard shots render in parallel via kk:image-gen desk-storyboard preset
-- [ ] AC3 — Local export emits storyboard.md table with embedded shot images and SHA-256 tamper-checked backup
+- [x] AC1 — Opt-in script-storyboard mode and shotCount extend kk-desk plan and CLI without altering default article mode
+- [x] AC2 — Consistent characters sheet and storyboard shots render in parallel via kk:image-gen desk-storyboard preset
+- [x] AC3 — Local export emits storyboard.md table with embedded shot images and SHA-256 tamper-checked backup
 
 ```gherkin
 Scenario: R1 — Opt-in script-storyboard mode and shotCount extend kk-desk plan and CLI without altering default article mode
@@ -78,18 +80,64 @@ Authority: ADR-069, docs/design/kk-desk-storyboard-mode.md §1–§2. Write fail
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+| File | Change |
+|------|--------|
+| `packages/kk-store/src/desk/migrations.ts` | Migration `0003_desk_storyboard`: `productions.mode` (default `'article'`, so every existing row reads article), `characters`, `shots_json`. |
+| `packages/kk-store/src/desk/store.ts` | `DeskProductionRecord` gains the three fields; `DeskShotRecord` type; `createProduction(itemId, kind, mode)`; `saveStoryboard(id, {characters, shots})`; production SELECT extended. |
+| `apps/cli/src/desk/storyboard.ts` | The desk-owned `desk-storyboard` preset (16:9, B/W pencil line art, no lettering), `composeShotPrompt` (style → **characters prefix** → shot), `renderStoryboard` (parallel ≤3, selective `only` re-render that keeps untouched frames), `shotFilename` (`shot-01.png`), `storyboardTable`, `latestShots`/`latestCharacters`, `storyboardFilenames`. |
+| `apps/cli/src/desk/produce.ts` | `DeskPlanSchema` gains `mode` (default `article`), `characters`, `shots[]` (≤12); `draftAgainstPlan` branches to `renderStoryboardPlan` for storyboard mode — it renders the shots instead of drafting sections, stores the table as the item body + immutable baseline, and returns `mode`/`storyboard` on the result. Article mode is byte-for-byte the old path. |
+| `apps/cli/src/desk/export.ts` | A storyboard production also ships `storyboard.md` plus `shot-0N.png`, each SHA-256-recorded with the same tamper-backup rule as `article.md`. |
+| `apps/cli/src/desk/schemas.ts` | `DeskRegenSchema` gains `target: 'figure' \| 'shot'` and `index` (shot number); `anchor` becomes optional. |
+| `apps/cli/src/board/desk.ts` | `produce/regen` handles `target: 'shot'`: re-renders one frame against the production's locked characters sheet, 404 on an unknown shot, 400 when `index` is missing. |
+| `apps/cli/src/commands/desk.ts` | `--mode article\|script-storyboard` and `--shots <1-12>`; `--shots` without storyboard mode is a usage error; the mode/shots contract is appended to the voice prompt so the plan carries it. |
+| `docs/04_DESIGN.md` | §1.18 documents the mode, the preset, the shot files and the shot regen route (T3). |
+| `apps/cli/tests/desk/storyboard.test.ts` | 7 tests: padded names + prompt composition, table rendering, parallel shot rendering with the characters prefix, default article mode untouched, the two plan refusals, selective single-shot regen keeping the others, and the export shipping `storyboard.md` + frames with hashes. |
+
+**Not in this task:** the Studio bento tile/lightbox (0502) and true video rendering (D9/G42).
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/kk-store/src/desk/migrations.ts:84` (`0003_desk_storyboard`), `apps/cli/src/desk/produce.ts:24` (`mode`/`characters`/`shots` in the schema), `apps/cli/src/commands/desk.ts:250` (`--mode`/`--shots`), `apps/cli/tests/desk/storyboard.test.ts:77` (`test` — default article mode unchanged) |
+| R2 | MET | `apps/cli/src/desk/storyboard.ts:44` (`composeShotPrompt` with the characters prefix), `apps/cli/src/desk/storyboard.ts:130` (`renderStoryboard`, parallel ≤3), `apps/cli/tests/desk/storyboard.test.ts:60` (`test` — every shot rendered, prefix asserted) |
+| R3 | MET | `apps/cli/src/desk/revise.ts:24` (`shotPrompts` proposal + `renderShots` seam), `apps/cli/src/board/desk.ts:470` (shot regen route), `apps/cli/tests/desk/revise.test.ts:125` (`test` — only changed shots re-rendered), `apps/cli/tests/desk/storyboard.test.ts:130` (`test` — selective single-shot regen), `apps/cli/tests/desk/storyboard.test.ts:155` (`test` — storyboard.md + frames with hashes) |
+| AC1 — opt-in mode and shotCount extend the plan and CLI without altering article mode | MET | `apps/cli/tests/desk/storyboard.test.ts:77` (`test`) |
+| AC2 — consistent characters sheet, shots rendered in parallel via the desk preset | MET | `apps/cli/tests/desk/storyboard.test.ts:60` (`test`) |
+| AC3 — export emits storyboard.md with shot images and tamper-checked backup | MET | `apps/cli/tests/desk/storyboard.test.ts:155` (`test`) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+**Verdict: PASS** — R1–R3 MET, AC1–AC3 MET, no open P1–P3 finding (the one P2, the missing chat shot-prompt branch, was implemented in this pass).
+
+## Findings
+
+**P2 (fixed in this pass) — the chat `shotPrompts[]` branch was missing.** R3 lists chat shot-prompt
+revision with 3-way undo. `RevisionProposal.shotPrompts` now carries `{no, prompt}[]`, `applyRevision`
+accepts a `renderShots` seam and reports `renderedShots`, and the Board route wires it to
+`renderStoryboard({only})` against the production's locked characters sheet — so one chat turn
+re-renders exactly the frames it changed. Covered by two new tests (rendered only what changed; a
+change with no renderer wired is recorded, not rendered).
+
+**P3 — the preset lives in code, not in `~/.config/kk/image-presets/`.** `desk-storyboard` is composed
+into each prompt, so a new workstation gets the same look without a config step, but an operator cannot
+override it the way they can a shipped image preset. Accepted for a desk-owned look.
+
+**P3 — shot frames are PNG-only.** `shotFilename` always emits `.png`; a provider that returns another
+container would need an extension change. The article figure path already has the same limit.
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-07T01:07:19.014Z todo → wip (system)
+- 2026-12-07T01:09:55.724Z wip → testing (system)
+- 2026-12-07T01:09:56.984Z testing → done (system)
+

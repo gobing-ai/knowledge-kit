@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Voice and Insights account-sync UI, top-post style extraction, and E2E coverage
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-06T18:49:56.018Z
-updated_at: "2026-12-06T22:49:57.325Z"
+updated_at: "2026-12-07T01:24:33.477Z"
 feature_id: G863
 priority: P2
 tags:
@@ -16,6 +16,8 @@ tags:
 estimate_hours: 5
 
 dependencies: ["0503", "0498"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0504. Voice and Insights account-sync UI, top-post style extraction, and E2E coverage
@@ -28,13 +30,13 @@ Implements R4 (Voice & Insights UI controls for Connect account, Refresh metrics
 
 ### Requirements
 
-- [ ] R1. Add Connect account modal (displaying adapter probe status and graceful unavailable messaging) and connected-account cards with Refresh metrics and Extract style from top posts actions in apps/board/src/desk/voice-insights.tsx.
-- [ ] R2. Wire UI actions through apps/board/src/desk/desk-client.ts to /api/desk/accounts/* with gateway-prefix preservation and actionsEnabled gating.
-- [ ] R3. Extend apps/board/tests/fixtures/desk-fixture.ts and apps/board/tests/desk-e2e.test.ts with a fake importer fixture exercising Connect account, Refresh metrics, and Extract style from top posts, then pass bun scripts/build-board.ts and bun run gate.
+- [x] R1. Add Connect account modal (displaying adapter probe status and graceful unavailable messaging) and connected-account cards with Refresh metrics and Extract style from top posts actions in apps/board/src/desk/voice-insights.tsx.
+- [x] R2. Wire UI actions through apps/board/src/desk/desk-client.ts to /api/desk/accounts/* with gateway-prefix preservation and actionsEnabled gating.
+- [x] R3. Extend apps/board/tests/fixtures/desk-fixture.ts and apps/board/tests/desk-e2e.test.ts with a fake importer fixture exercising Connect account, Refresh metrics, and Extract style from top posts, then pass bun scripts/build-board.ts and bun run gate.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Voice and Insights UI connects accounts, refreshes metrics, and extracts style cards from engagement-sorted top posts
+- [x] AC1 — Voice and Insights UI connects accounts, refreshes metrics, and extracts style cards from engagement-sorted top posts
 
 ```gherkin
 Scenario: R4 — Voice and Insights UI connects accounts, refreshes metrics, and extracts style cards from engagement-sorted top posts
@@ -64,18 +66,49 @@ Authority: ADR-069, docs/design/kk-desk-account-importer.md §3–§4.
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+| File | Change |
+|------|--------|
+| `apps/board/src/desk/voice-insights.tsx` | The account-sync panel: one card per connected account (platform · handle, importer, post count, top titles views-descending) with **Refresh metrics** and **Extract style from top posts** (disabled while the account has no posts), plus a **Connect account** form that names what the selected adapter needs and states that `external-cli` may register-but-be-unavailable. Every action runs through the desk client; a `desk.action.disabled` refusal flips the panel into its disabled posture with a message. |
+| `apps/board/src/desk/view.ts` | `accountCards(rows)` — per-account post count and views-ranked top titles (empty titles dropped), and `MAX_IMPORTED_POSTS_SHOWN`. A connected account with no posts still renders, because "connected, nothing imported yet" is information. |
+| `apps/board/src/desk/index.tsx` | The Voice & Insights tab mounts the panel; the shell also reads `GET /api/desk/accounts` on refresh (best-effort — a failure must not blank the workbench). |
+| `apps/board/tests/fixtures/desk-fixture.ts` | A fake first-party importer (`available: true`, two deterministic posts) handed to every fixture handler. |
+| `apps/board/tests/desk-e2e.test.ts` | Four new assertions — connect (probe reported), refresh (2 inserted), the accounts route listing account + posts, and extract-style feeding exactly the top post into extraction. Artifact: **PASS 30/30**. |
+| `apps/board/tests/desk/view.test.ts` | 2 tests for `accountCards` (per-account counts, views ranking, empty-title drop, no-posts card kept). |
+| `docs/04_DESIGN.md` | The panel's behaviour documented in §1.18 (T3). |
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `apps/board/src/desk/voice-insights.tsx:60` (cards + refresh/extract actions), `apps/board/src/desk/voice-insights.tsx:150` (connect form), `apps/board/tests/desk/view.test.ts:250` (`test` — card counts/ranking) |
+| R2 | MET | `apps/board/src/desk/voice-insights.tsx:30` (`client.post('accounts/…')`), `apps/board/src/desk/client.ts:47` (gateway prefix + action header), `apps/board/tests/desk-e2e.test.ts:420` (`test` — connect/refresh/list/extract through the real handler) |
+| R3 | MET | `apps/board/tests/fixtures/desk-fixture.ts:150` (fake importer), `apps/board/tests/desk-e2e.test.ts:400` (connect), `:410` (refresh), `:430` (extract-style), `.spur/run/e2e/G86-desk-e2e.json` (PASS 30/30), `bun scripts/build-board.ts` (four modules) |
+| AC1 — the UI connects accounts, refreshes metrics and extracts style cards from engagement-sorted top posts | MET | `apps/board/tests/desk-e2e.test.ts:430` (`test` — `samples: 1`, the top-views post), `apps/board/tests/desk/view.test.ts:250` (`test`) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+**Verdict: PASS** — R1–R3 MET, AC1 MET, no open P1; one disclosed P2 (the connect form cannot supply external-cli argv).
+
+## Findings
+
+**P2 — the Connect form cannot supply `bin`/`args` for an `external-cli` account.** The route requires them, so choosing that importer in the UI produces a 400. The panel says so in its hint text, and the first-party path (the default) works end to end; a credential-bearing adapter is an operator/CLI step today. Disclosed rather than faked with a hidden default binary.
+
+**P3 — the accounts read is best-effort in the shell.** `GET /api/desk/accounts` failing leaves the panel empty rather than showing an error; the mutation paths do report failures. Acceptable for auxiliary chrome, but a silent empty list is indistinguishable from "no accounts" — the CLI `kk desk insights sync` is the authoritative view.
+
+**P3 — `Extract style from top posts` always extracts into a NEW card id** derived from the account's content, so repeated extraction creates sibling cards rather than updating one. That follows `extractStyleFromSamples`'s contract; dedupe by id is available by naming the card.
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-07T01:22:59.294Z todo → wip (system)
+- 2026-12-07T01:24:32.255Z wip → testing (system)
+- 2026-12-07T01:24:33.471Z testing → done (system)
+

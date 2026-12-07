@@ -108,6 +108,54 @@ export async function importMetrics(
     return { imported: metrics.length };
 }
 
+/** Per-platform insight totals, with the two metric kinds kept apart. */
+export interface InsightSummary {
+    platform: string;
+    /** The newest imported CUMULATIVE snapshot (imported counters are absolute, never summed). */
+    cumulative: number;
+    /** The sum of ADDITIVE manual/CSV rows (each row is a delta the operator typed in). */
+    additive: number;
+    rows: number;
+}
+
+/**
+ * Separate cumulative imported metrics from additive manual rows (task 0503 R1).
+ *
+ * A vendor export reports an absolute view count per post per day, so summing two snapshots
+ * double-counts; a hand-typed row is a delta, so summing is exactly right. Mixing the two made the
+ * Insights chart meaningless, so the two kinds are totalled independently and the chart reads
+ * `cumulative + additive`.
+ *
+ * @param metrics - the store's metric rows (`source` distinguishes them).
+ */
+export function computeInsights(
+    metrics: readonly { platform: string; day: string; views: number; source?: string }[],
+): InsightSummary[] {
+    const byPlatform = new Map<string, InsightSummary & { latestDay: string }>();
+    for (const metric of metrics) {
+        const entry = byPlatform.get(metric.platform) ?? {
+            platform: metric.platform,
+            cumulative: 0,
+            additive: 0,
+            rows: 0,
+            latestDay: '',
+        };
+        entry.rows += 1;
+        if (metric.source === 'import') {
+            if (metric.day >= entry.latestDay) {
+                entry.latestDay = metric.day;
+                entry.cumulative = metric.views;
+            }
+        } else {
+            entry.additive += metric.views;
+        }
+        byPlatform.set(metric.platform, entry);
+    }
+    return [...byPlatform.values()]
+        .map(({ latestDay: _latestDay, ...summary }) => summary)
+        .sort((left, right) => right.cumulative + right.additive - (left.cumulative + left.additive));
+}
+
 /** Length ratio of human text to the AI baseline, in code points. */
 export function editRatio(aiBody: string, humanBody: string): number {
     const ai = [...aiBody].length;

@@ -15,9 +15,17 @@ export interface RevisionPatch {
     replace: string;
 }
 
+/** One shot whose prompt the revision changed (storyboard mode, task 0501 R3). */
+export interface ShotPromptChange {
+    no: number;
+    prompt: string;
+}
+
 /** What the revision runner returns for one chat turn. */
 export interface RevisionProposal {
     patches: RevisionPatch[];
+    /** Storyboard shot prompts this turn rewrote; only these frames are re-rendered. */
+    shotPrompts?: ShotPromptChange[];
     /** Optional plan-level updates; absent means "unchanged". */
     title?: string;
     coverText?: string;
@@ -40,6 +48,11 @@ export interface ReviseOptions {
     runners: ReviseRunners;
     /** Called for each image whose prompt changed, so the caller can persist the new bytes. */
     saveImage?: (itemId: string, image: { filename: string; bytes: Uint8Array }) => Promise<void>;
+    /**
+     * Re-render the storyboard shots whose prompt changed, against the production's locked
+     * characters sheet. Omitted means "no storyboard wiring" and the change is recorded only.
+     */
+    renderShots?: (input: { itemId: string; changes: readonly ShotPromptChange[] }) => Promise<number[]>;
 }
 
 /** The outcome of one revision. */
@@ -49,6 +62,8 @@ export interface ReviseResult {
     applied: boolean;
     /** Image anchors whose prompts changed and were regenerated. */
     regen: string[];
+    /** Storyboard shot numbers whose prompt changed and were re-rendered. */
+    renderedShots: number[];
     /** The item body after the revision. */
     body: string;
 }
@@ -121,7 +136,7 @@ export async function applyRevision(store: DeskStore, options: ReviseOptions): P
                 body: `revision refused — ${result.reason}`,
                 patchJson: JSON.stringify(proposal),
             });
-            return { patches: [], applied: false, regen: [], body: item.body };
+            return { patches: [], applied: false, regen: [], renderedShots: [], body: item.body };
         }
         body = result.body;
         applied.push(patch);
@@ -142,6 +157,11 @@ export async function applyRevision(store: DeskStore, options: ReviseOptions): P
         regen.push(anchor);
     }
 
+    const renderedShots =
+        proposal.shotPrompts === undefined || proposal.shotPrompts.length === 0 || options.renderShots === undefined
+            ? []
+            : await options.renderShots({ itemId: options.itemId, changes: proposal.shotPrompts });
+
     const patch: Record<string, unknown> = {};
     if (body !== item.body) patch.body = body;
     if (proposal.title !== undefined) patch.title = proposal.title;
@@ -159,5 +179,5 @@ export async function applyRevision(store: DeskStore, options: ReviseOptions): P
         patchJson: JSON.stringify(proposal),
     });
 
-    return { patches: applied, applied: applied.length > 0, regen, body };
+    return { patches: applied, applied: applied.length > 0, regen, renderedShots, body };
 }

@@ -55,10 +55,31 @@ export interface DeskProductionRecord {
     itemId: string;
     kind: string;
     status: string;
+    /** `article` (default) | `script-storyboard` — the production's shape (0501). */
+    mode: string;
+    /** The locked character/setting sheet every storyboard shot prompt is prefixed with. */
+    characters: string | null;
+    /** The ordered storyboard shot list, JSON-encoded (null for an article production). */
+    shotsJson: string | null;
     outputJson: string | null;
     error: string | null;
     createdAt: number;
     updatedAt: number;
+}
+
+/** One storyboard shot as stored in `productions.shots_json`. */
+export interface DeskShotRecord {
+    no: number;
+    shot: string;
+    visual: string;
+    voice: string;
+    seconds: number;
+    prompt: string;
+    /** `pending` | `done` | `failed`. */
+    status: string;
+    /** Figure file name inside the item's file dir (`shot-01.png`). */
+    src: string | null;
+    error: string | null;
 }
 
 /** One chat turn in an item's Studio thread. */
@@ -82,6 +103,33 @@ export interface DeskMetricRecord {
     comments: number;
     shares: number;
     source: string;
+    createdAt: number;
+}
+
+/** One imported social account. */
+export interface DeskAccountRecord {
+    id: string;
+    platform: string;
+    handle: string;
+    importer: string;
+    createdAt: number;
+    updatedAt: number;
+}
+
+/** One imported post, deduplicated by `(platform, external_id)`. */
+export interface DeskAccountPostRecord {
+    id: string;
+    accountId: string;
+    platform: string;
+    externalId: string;
+    title: string;
+    body: string;
+    url: string | null;
+    publishedAt: string | null;
+    views: number;
+    likes: number;
+    comments: number;
+    shares: number;
     createdAt: number;
 }
 
@@ -124,7 +172,8 @@ const ITEM_SELECT = `SELECT id, slug, title, body, status, stage, tags_json AS t
         saved_hashes_json AS savedHashesJson, created_at AS createdAt, updated_at AS updatedAt
  FROM items`;
 
-const PRODUCTION_SELECT = `SELECT id, item_id AS itemId, kind, status, output_json AS outputJson, error,
+const PRODUCTION_SELECT = `SELECT id, item_id AS itemId, kind, status, mode, characters,
+        shots_json AS shotsJson, output_json AS outputJson, error,
         created_at AS createdAt, updated_at AS updatedAt
  FROM productions`;
 
@@ -161,8 +210,10 @@ export interface DeskStore {
      * while it still holds the value that edit wrote, so a concurrent production survives.
      */
     revert(itemId: string, seq?: number): Promise<DeskRevertResult>;
-    /** Create a queued production. */
-    createProduction(itemId: string, kind: string): Promise<DeskProductionRecord>;
+    /** Create a queued production; `mode` selects the article (default) or storyboard shape. */
+    createProduction(itemId: string, kind: string, mode?: string): Promise<DeskProductionRecord>;
+    /** Store the locked characters sheet and the ordered shot list on a production. */
+    saveStoryboard(id: string, input: { characters: string; shots: readonly DeskShotRecord[] }): Promise<void>;
     /** Mark a production done and persist its output. */
     completeProduction(id: string, outputJson: string): Promise<DeskProductionRecord | null>;
     /** Productions for one item, newest first. */
@@ -189,6 +240,20 @@ export interface DeskStore {
     }): Promise<DeskMetricRecord>;
     /** Metric rows, newest day first; all items when `itemId` is omitted. */
     listMetrics(itemId?: string): Promise<DeskMetricRecord[]>;
+    /** Insert or update an account by `(platform, handle)`. */
+    upsertAccount(input: { platform: string; handle: string; importer?: string }): Promise<DeskAccountRecord>;
+    /** Every imported account. */
+    listAccounts(): Promise<DeskAccountRecord[]>;
+    /**
+     * Insert or update posts by `(platform, externalId)`. Returns the number of NEW rows, which is
+     * what makes a re-import visibly a no-op.
+     */
+    upsertAccountPosts(
+        accountId: string,
+        posts: readonly Omit<DeskAccountPostRecord, 'id' | 'accountId' | 'createdAt'>[],
+    ): Promise<{ inserted: number; updated: number }>;
+    /** Posts for one account, engagement-sorted (views desc), newest first on a tie. */
+    listAccountPosts(accountId?: string): Promise<DeskAccountPostRecord[]>;
     /** Migrations applied by this open (`0` when the journal was already complete). */
     appliedMigrations: number;
     /** Release the connection. */
@@ -358,21 +423,32 @@ function createDeskStore(adapter: DbAdapter, appliedMigrations: number): DeskSto
             return { reverted: true, entry, reason: 'restored' };
         },
 
-        async createProduction(itemId, kind) {
+        async createProduction(itemId, kind, mode = 'article') {
             const now = Date.now();
             const id = randomUUID();
             await adapter.run(
-                `INSERT INTO productions (id, item_id, kind, status, created_at, updated_at)
-                 VALUES (?, ?, ?, 'queued', ?, ?)`,
+                `INSERT INTO productions (id, item_id, kind, status, mode, created_at, updated_at)
+                 VALUES (?, ?, ?, 'queued', ?, ?, ?)`,
                 id,
                 itemId,
                 kind,
+                mode,
                 now,
                 now,
             );
             const row = await adapter.queryFirst<DeskProductionRecord>(`${PRODUCTION_SELECT} WHERE id = ?`, id);
             if (row === undefined) throw new Error(`desk.productions.create: ${id} unreadable`);
             return row;
+        },
+
+        async saveStoryboard(id, input) {
+            await adapter.run(
+                `UPDATE productions SET characters = ?, shots_json = ?, updated_at = ? WHERE id = ?`,
+                input.characters,
+                JSON.stringify(input.shots),
+                Date.now(),
+                id,
+            );
         },
 
         async completeProduction(id, outputJson) {
@@ -455,6 +531,112 @@ function createDeskStore(adapter: DbAdapter, appliedMigrations: number): DeskSto
             return itemId === undefined
                 ? adapter.queryAll<DeskMetricRecord>(`${METRIC_SELECT} ORDER BY day DESC`)
                 : adapter.queryAll<DeskMetricRecord>(`${METRIC_SELECT} WHERE item_id = ? ORDER BY day DESC`, itemId);
+        },
+
+        async upsertAccount(input) {
+            const now = Date.now();
+            const existing = await adapter.queryFirst<DeskAccountRecord>(
+                `SELECT id, platform, handle, importer, created_at AS createdAt, updated_at AS updatedAt
+                 FROM accounts WHERE platform = ? AND handle = ?`,
+                input.platform,
+                input.handle,
+            );
+            if (existing !== undefined) {
+                await adapter.run(
+                    `UPDATE accounts SET importer = ?, updated_at = ? WHERE id = ?`,
+                    input.importer ?? existing.importer,
+                    now,
+                    existing.id,
+                );
+                return { ...existing, importer: input.importer ?? existing.importer, updatedAt: now };
+            }
+            const id = randomUUID();
+            await adapter.run(
+                `INSERT INTO accounts (id, platform, handle, importer, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?)`,
+                id,
+                input.platform,
+                input.handle,
+                input.importer ?? 'manual',
+                now,
+                now,
+            );
+            return {
+                id,
+                platform: input.platform,
+                handle: input.handle,
+                importer: input.importer ?? 'manual',
+                createdAt: now,
+                updatedAt: now,
+            };
+        },
+
+        async listAccounts() {
+            return adapter.queryAll<DeskAccountRecord>(
+                `SELECT id, platform, handle, importer, created_at AS createdAt, updated_at AS updatedAt
+                 FROM accounts ORDER BY updated_at DESC`,
+            );
+        },
+
+        async upsertAccountPosts(accountId, posts) {
+            let inserted = 0;
+            let updated = 0;
+            const now = Date.now();
+            for (const post of posts) {
+                const existing = await adapter.queryFirst<{ id: string }>(
+                    `SELECT id FROM account_posts WHERE platform = ? AND external_id = ?`,
+                    post.platform,
+                    post.externalId,
+                );
+                if (existing !== undefined) {
+                    await adapter.run(
+                        `UPDATE account_posts SET account_id = ?, title = ?, body = ?, url = ?, published_at = ?,
+                             views = ?, likes = ?, comments = ?, shares = ? WHERE id = ?`,
+                        accountId,
+                        post.title,
+                        post.body,
+                        post.url,
+                        post.publishedAt,
+                        post.views,
+                        post.likes,
+                        post.comments,
+                        post.shares,
+                        existing.id,
+                    );
+                    updated += 1;
+                    continue;
+                }
+                await adapter.run(
+                    `INSERT INTO account_posts (id, account_id, platform, external_id, title, body, url,
+                         published_at, views, likes, comments, shares, created_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                    randomUUID(),
+                    accountId,
+                    post.platform,
+                    post.externalId,
+                    post.title,
+                    post.body,
+                    post.url,
+                    post.publishedAt,
+                    post.views,
+                    post.likes,
+                    post.comments,
+                    post.shares,
+                    now,
+                );
+                inserted += 1;
+            }
+            return { inserted, updated };
+        },
+
+        async listAccountPosts(accountId) {
+            const select = `SELECT id, account_id AS accountId, platform, external_id AS externalId, title, body,
+                    url, published_at AS publishedAt, views, likes, comments, shares, created_at AS createdAt
+             FROM account_posts`;
+            const order = 'ORDER BY views DESC, created_at DESC';
+            return accountId === undefined
+                ? adapter.queryAll<DeskAccountPostRecord>(`${select} ${order}`)
+                : adapter.queryAll<DeskAccountPostRecord>(`${select} WHERE account_id = ? ${order}`, accountId);
         },
 
         close() {

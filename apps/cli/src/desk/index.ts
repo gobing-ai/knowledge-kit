@@ -40,10 +40,25 @@ export {
     htmlToText,
 } from './harvest';
 export {
+    botReadbackImporter,
+    type DeskAccountImporter,
+    ExternalCliOutputSchema,
+    externalCliImporter,
+    type ImportedPost,
+    ImportedPostSchema,
+    type ImporterProbe,
+    postsToStyleMaterial,
+    type SyncOptions,
+    type SyncResult,
+    syncAccount,
+} from './importers';
+export {
+    computeInsights,
     EDIT_RATIO_LOWER,
     EDIT_RATIO_UPPER,
     editRatio,
     type ImportedMetric,
+    type InsightSummary,
     importMetrics,
     LEARN_MIN_SAMPLES,
     learnRules,
@@ -85,6 +100,21 @@ export {
     DeskUploadSchema,
     MAX_DESK_BODY_BYTES,
 } from './schemas';
+export {
+    composeShotPrompt,
+    DESK_STORYBOARD_PRESET,
+    type DeskProductionMode,
+    type DeskShotSchema,
+    latestCharacters,
+    latestShots,
+    renderStoryboard,
+    type StoryboardImageRunner,
+    type StoryboardOptions,
+    type StoryboardResult,
+    shotFilename,
+    storyboardFilenames,
+    storyboardTable,
+} from './storyboard';
 export {
     composeVoicePrompt,
     extractStyleFromSamples,

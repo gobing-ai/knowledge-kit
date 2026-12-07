@@ -43,9 +43,8 @@ const PROJECT_NAME = 'kk-installed-board-fixture';
 const MODULES = [
     { id: 'kk-collect', name: 'Collect', icon: '📥', entry: 'collect' },
     { id: 'kk-daily-ai-voice2', name: 'Daily AI Voice', icon: '🎙️', entry: 'daily-voice' },
-    { id: 'kk-itc', name: 'IT Content', icon: '✍️', entry: 'itc' },
-    // Media Desk (ADR-069, task 0497/0498): mounted BESIDE kk-itc, which stays registered — the
-    // parallel-registration proof this suite exists for.
+    // Media Desk (ADR-069) replaced `IT Content`; task 0500 retired `kk-itc` after the G861
+    // readiness gate passed, so the roster is the four post-cutover modules.
     { id: 'kk-desk', name: 'Media Desk', icon: '🗒️', entry: 'desk' },
 ] as const;
 
@@ -327,7 +326,7 @@ function writeWorkflows(): void {
             { id: 'run-report', actions: 1 },
         ]),
     );
-    writeFileSync(join(dir, 'kk-itc.yaml'), stateMachine('kk-itc', [{ id: 'prepare', actions: 1 }]));
+    writeFileSync(join(dir, 'kk-desk.yaml'), stateMachine('kk-desk', [{ id: 'prepare', actions: 1 }]));
     // 0390 R3: the current news family. One state per producer node the news artifact manifest
     // names (`apps/cli/src/board/manifest.ts` NEWS_GENERATE_ARTIFACTS), so each hand-written file
     // is authorized by a real recorded producer success. Its run is created LAST (see
@@ -923,7 +922,7 @@ afterAll(async () => {
 });
 
 describe('installed Board native modules (AC1/AC7)', () => {
-    it('serves all three modules at distinct host routes', async () => {
+    it('serves all four post-cutover modules at distinct host routes', async () => {
         if (!ready || page === null) throw new Error('setup did not complete');
         for (const module of MODULES) {
             await openModule(module.id, query());
@@ -1024,11 +1023,17 @@ describe('run selection and deep links (AC2)', () => {
 });
 
 describe('explicit states (AC3)', () => {
-    it('states "no runs recorded" when a workflow has none', async () => {
+    it('states an empty workbench as empty, never with invented items or counts', async () => {
         if (!ready || page === null) throw new Error('setup did not complete');
-        await openModule('kk-itc', query());
+        // G861: the retired `kk-itc` was the module that rendered "No runs recorded …". The desk is
+        // the surviving article module, so the explicit-empty-state assertion moves to it: an empty
+        // workbench must say so (0 streak, no items) rather than fabricate activity.
+        await openModule('kk-desk', query());
         await page.waitForTimeout(600);
-        expect(await page.locator('.kk-board-empty').textContent()).toContain('No runs recorded for kk-itc');
+        const body = (await page.locator('.kk-board-desk').innerText()).replace(/\s+/g, ' ');
+        expect(body).toContain('0 day streak');
+        expect(body).toContain('0 capture day(s)');
+        expect(await page.locator('.kk-desk-column .kk-desk-card').count()).toBe(0);
     }, 30_000);
 
     it('marks a selected run with no artifacts as missing, never invented counts', async () => {
@@ -1152,7 +1157,7 @@ describe('truthful refresh, usability and media (AC6/AC7)', () => {
 });
 
 describe('settings and broken contributions (AC7/AC8)', () => {
-    it('lists the three workflows once each under Settings → Workflows and links there from a module', async () => {
+    it('lists the workflow-backed modules once each under Settings → Workflows and links there from a module', async () => {
         if (!ready || page === null) throw new Error('setup did not complete');
         await page.goto(`${boardOrigin}/board/settings/workflows`, { waitUntil: 'domcontentloaded' });
         // The dropdown lists workflows only after the registry loads ("Loading registered
@@ -1210,8 +1215,8 @@ describe('settings and broken contributions (AC7/AC8)', () => {
             await navLink.waitFor({ state: 'visible', timeout: 15_000 });
             expect(await page.locator('a[href^="/board"]').count()).toBeGreaterThan(0);
             // A sibling contribution still renders.
-            await openModule('kk-itc', query());
-            expect((await page.locator('h1').first().textContent())?.trim()).toBe('IT Content');
+            await openModule('kk-desk', query());
+            expect((await page.locator('h1').first().textContent())?.trim()).toBe('Media Desk');
         } finally {
             writeFileSync(bundle, original);
         }

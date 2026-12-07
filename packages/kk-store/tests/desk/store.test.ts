@@ -19,7 +19,7 @@ async function openDeskDb(name = 'desk.db'): Promise<DeskStore> {
 describe('openDeskStore', () => {
     it('creates the workbench schema in its own file and reports the migration it applied', async () => {
         const store = await openDeskDb();
-        expect(store.appliedMigrations).toBe(2);
+        expect(store.appliedMigrations).toBe(4);
         expect(await store.listItems()).toEqual([]);
         expect(await store.listMetrics()).toEqual([]);
     });

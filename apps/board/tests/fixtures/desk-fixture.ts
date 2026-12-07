@@ -25,6 +25,17 @@ export const FIXTURE_PLAN = {
     images: [{ anchor: 'Why one seam', caption: 'One cable', prompt: 'a single cable into a wall' }],
 };
 
+/** The storyboard plan the fixture answers with when `storyboard: true`. */
+export const FIXTURE_STORYBOARD = {
+    ...FIXTURE_PLAN,
+    mode: 'script-storyboard' as const,
+    characters: 'One engineer, grey hoodie, same desk, same lamp',
+    shots: [
+        { no: 1, shot: 'Opening', visual: 'wide shot of the desk', voice: 'voice one', seconds: 3 },
+        { no: 2, shot: 'Turn', visual: 'close on the lamp', voice: 'voice two', seconds: 4 },
+    ],
+};
+
 /** A fake answer keyed by prompt keyword, so a test can prove which stage ran. */
 export interface FakeCalls {
     plan: number;
@@ -36,7 +47,7 @@ export interface FakeCalls {
 }
 
 /** The fakes the suite installs. */
-export function fakeRunners(calls: FakeCalls): {
+export function fakeRunners(calls: FakeCalls, options: { storyboard?: boolean } = {}): {
     produce: ProduceRunners;
     revise: ReviseRunners;
     style: StyleRunners;
@@ -46,7 +57,7 @@ export function fakeRunners(calls: FakeCalls): {
         produce: {
             plan: async () => {
                 calls.plan += 1;
-                return FIXTURE_PLAN;
+                return options.storyboard === true ? FIXTURE_STORYBOARD : FIXTURE_PLAN;
             },
             draft: async ({ section }) => {
                 calls.draft.push(section);
@@ -61,8 +72,12 @@ export function fakeRunners(calls: FakeCalls): {
             },
         },
         revise: {
-            revise: async ({ body }) => {
+            revise: async ({ body, message }) => {
                 calls.revise += 1;
+                // A storyboard turn rewrites one shot prompt instead of the prose.
+                if (message.toLowerCase().includes('shot')) {
+                    return { patches: [], shotPrompts: [{ no: 2, prompt: 'the desk at dusk' }] };
+                }
                 const sentence = body.includes('How undo works')
                     ? '## How undo works'
                     : body.split('\n').find((line) => line.trim() !== '' && !line.startsWith('#')) ?? 'x';
@@ -99,6 +114,14 @@ export interface DeskFixture {
     configPath: string;
     store: DeskStore;
     calls: FakeCalls;
+    /** The accounts a fixture importer reports (task 0504). */
+    accountImporter: {
+        id: 'bot-readback';
+        label: string;
+        platforms: string[];
+        probe(): Promise<{ available: boolean; reason?: string }>;
+        fetchAccount(handle: string): Promise<{ externalId: string; platform: string; title: string; body: string; views: number; likes: number; comments: number; shares: number }[]>;
+    };
     /** Build a handler; `actionsEnabled` selects the action-plane posture. */
     handler(options?: Partial<DeskBoardOptions>): ReturnType<typeof createDeskBoardHandler>;
     cleanup(): void;
@@ -109,7 +132,10 @@ export interface DeskFixture {
  *
  * @param boardOrigin - the origin the handler answers for.
  */
-export async function createDeskFixture(boardOrigin = 'http://127.0.0.1:4319'): Promise<DeskFixture> {
+export async function createDeskFixture(
+    boardOrigin = 'http://127.0.0.1:4319',
+    options: { storyboard?: boolean } = {},
+): Promise<DeskFixture> {
     const projectPath = realpathSync(mkdtempSync(join(tmpdir(), 'kk-desk-e2e-')));
     const worksDir = join(projectPath, '.works');
     mkdirSync(join(worksDir, 'kk-desk'), { recursive: true });
@@ -122,7 +148,35 @@ export async function createDeskFixture(boardOrigin = 'http://127.0.0.1:4319'): 
 
     const store = await openDeskStore({ path: join(worksDir, 'kk-desk', 'desk.db') });
     const calls: FakeCalls = { plan: 0, draft: [], image: [], revise: 0, style: 0, judge: [] };
-    const runners = fakeRunners(calls);
+    const runners = fakeRunners(calls, options);
+    const accountImporter: DeskFixture['accountImporter'] = {
+        id: 'bot-readback',
+        label: 'Fixture readback',
+        platforms: ['xhs', 'medium'],
+        probe: async () => ({ available: true }),
+        fetchAccount: async (handle) => [
+            {
+                externalId: `${handle}-1`,
+                platform: 'xhs',
+                title: 'Top post',
+                body: 'the best performing post body',
+                views: 900,
+                likes: 10,
+                comments: 1,
+                shares: 0,
+            },
+            {
+                externalId: `${handle}-2`,
+                platform: 'xhs',
+                title: 'Second post',
+                body: 'another post body',
+                views: 100,
+                likes: 1,
+                comments: 0,
+                shares: 0,
+            },
+        ],
+    };
 
     return {
         projectPath,
@@ -130,6 +184,7 @@ export async function createDeskFixture(boardOrigin = 'http://127.0.0.1:4319'): 
         configPath: join(projectPath, 'config.yaml'),
         store,
         calls,
+        accountImporter,
         handler(options = {}) {
             return createDeskBoardHandler({
                 projectPath,
@@ -139,6 +194,7 @@ export async function createDeskFixture(boardOrigin = 'http://127.0.0.1:4319'): 
                 allowActions: true,
                 fs: options.fs,
                 runners,
+                accountImporter,
                 ...options,
             });
         },

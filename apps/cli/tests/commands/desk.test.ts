@@ -6,9 +6,9 @@
  * is pointed at a temp works dir, so no test touches the operator's real desk.
  */
 import { afterAll, describe, expect, it } from 'bun:test';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createProgram } from '../../src/cli';
 import { main } from '../../src/main';
 import { captureOutput } from '../capture';
@@ -124,6 +124,35 @@ describe('kk desk surface', () => {
         expect(usage.code).toBe(1);
         expect(usage.err).toContain('--url or --title');
     });
+
+    it('gates the cutover on readiness and previews a legacy migration without writing', async () => {
+        const { works, config } = workspace();
+        const project = dirname(works);
+        const common = ['--works-dir', works, '--config', config, '--json'];
+
+        // No acceptance evidence and no live corpus in the temp project: the gate must refuse.
+        const readiness = await run(['desk', 'readiness', '--project', project, ...common]);
+        expect(readiness.code).toBe(1);
+        expect(readiness.err).toContain('cutover refused');
+
+        // A legacy workspace: the dry run reports it and writes nothing.
+        mkdirSync(join(works, 'kk-article-generate', 'legacy-one'), { recursive: true });
+        writeFileSync(
+            join(works, 'kk-article-generate', 'legacy-one', '3-draft-draft-article.md'),
+            '# Legacy\n\nbody\n',
+        );
+        const dry = await run(['desk', 'migrate-itc', ...common]);
+        expect(dry.code).toBe(0);
+        expect((JSON.parse(dry.out) as { dryRun: boolean }).dryRun).toBe(true);
+        const listed = await run(['desk', 'list', ...common]);
+        expect((JSON.parse(listed.out) as { items: unknown[] }).items).toHaveLength(0);
+
+        const applied = await run(['desk', 'migrate-itc', '--apply', ...common]);
+        expect(applied.code).toBe(0);
+        expect((JSON.parse(applied.out) as { imported: string[] }).imported).toEqual(['legacy-one']);
+        const after = await run(['desk', 'list', ...common]);
+        expect((JSON.parse(after.out) as { items: unknown[] }).items).toHaveLength(1);
+    }, 30_000);
 
     it('imports an insights CSV from stdin', async () => {
         const { works, config } = workspace();

@@ -7,12 +7,16 @@ import { deskRunnersFromAgent, extractJson, spurAgentRunner } from '../desk/agen
 import { readDeskConfig, upsertDeskRule, writeDeskStyles } from '../desk/config';
 import { exportProduction } from '../desk/export';
 import { type AdaptRunner, freezeDeskArticle } from '../desk/freeze';
+import { botReadbackImporter, externalCliImporter, syncAccount } from '../desk/importers';
 import { importMetrics, learnRules, parseMetricsCsv } from '../desk/learn';
+import { applyMigration, LEGACY_ITC_DIR, planMigration } from '../desk/migrate-itc';
 import { deskImageWriter, produceArticle, produceDraft, producePlan } from '../desk/produce';
 import { type PublishLauncher, publishDeskArticle } from '../desk/publish';
 import { runQualityGates } from '../desk/quality';
+import { checkCutoverReadiness } from '../desk/readiness';
 import { applyRevision } from '../desk/revise';
 import { resolveDeskRoots } from '../desk/roots';
+import { latestCharacters, latestShots, renderStoryboard } from '../desk/storyboard';
 import {
     composeVoicePrompt,
     extractStyleFromSamples,
@@ -101,6 +105,16 @@ async function voiceFor(ctx: DeskContext, styleId: string | undefined, reference
     return composeVoicePrompt(card, config.rules, reference).prompt;
 }
 
+/** The storyboard instruction appended to the voice prompt, so the plan carries `mode`/`shots`. */
+function storyboardHint(mode: string | undefined, shots: number | undefined): string {
+    if (mode !== 'script-storyboard') return '';
+    return [
+        'MODE: script-storyboard.',
+        `Produce exactly ${shots ?? 6} shots, each with {no, shot, visual, voice, seconds, prompt}.`,
+        'Also produce `characters`: the locked character and setting sheet shared by every frame.',
+    ].join('\n');
+}
+
 /** The agent seam every model-bearing verb uses; `--agent-bin` points it at another spur binary. */
 function agentFor(options: { agentBin?: string }) {
     return deskRunnersFromAgent(
@@ -158,6 +172,8 @@ export function registerDeskCommand(parent: Command): void {
         .description('Run plan-first production: --stage plan freezes the plan, --stage draft writes it')
         .requiredOption('--item <id>', 'Item id')
         .option('--stage <stage>', 'plan (freeze the plan only) | draft (write from the stored plan) | all')
+        .option('--mode <mode>', 'article (default) | script-storyboard')
+        .option('--shots <n>', 'Storyboard shot count (1-12) — requires --mode script-storyboard')
         .option('--style <card>', 'Style card id')
         .option('--reference <text>', 'Raw sample text for the voice reference layer')
         .option('--agent-bin <bin>', 'spur binary to invoke for the agent stages', 'spur')
@@ -166,6 +182,8 @@ export function registerDeskCommand(parent: Command): void {
                 options: CommonOptions & {
                     item: string;
                     stage?: string;
+                    mode?: string;
+                    shots?: string;
                     style?: string;
                     reference?: string;
                     agentBin?: string;
@@ -175,8 +193,24 @@ export function registerDeskCommand(parent: Command): void {
                 if (stage !== 'plan' && stage !== 'draft' && stage !== 'all') {
                     fail("--stage must be 'plan', 'draft' or 'all'");
                 }
+                if (options.mode !== undefined && options.mode !== 'article' && options.mode !== 'script-storyboard') {
+                    fail("--mode must be 'article' or 'script-storyboard'");
+                }
+                const shotCount = options.shots === undefined ? undefined : Number(options.shots);
+                if (shotCount !== undefined && (!Number.isInteger(shotCount) || shotCount < 1 || shotCount > 12)) {
+                    fail('--shots must be an integer between 1 and 12');
+                }
+                if (shotCount !== undefined && options.mode !== 'script-storyboard') {
+                    fail('--shots requires --mode script-storyboard');
+                }
                 const result = await withContext(options, async (ctx) => {
-                    const voice = await voiceFor(ctx, options.style, options.reference);
+                    const voice = await voiceFor(
+                        ctx,
+                        options.style,
+                        [options.reference ?? '', storyboardHint(options.mode, shotCount)]
+                            .filter((part) => part !== '')
+                            .join('\n\n'),
+                    );
                     // `--stage plan` stops after the frozen plan: the operator approves the facts and
                     // outline before any prose is paid for (the workflow's plan node). `draft` reads
                     // that stored plan, so the two stages cannot drift apart.
@@ -231,6 +265,34 @@ export function registerDeskCommand(parent: Command): void {
                         ...(options.quote === undefined ? {} : { quote: options.quote }),
                         runners: agentFor(options).revise,
                         saveImage: deskImageWriter(ctx.filesDir, ctx.fs),
+                        // A storyboard turn that rewrites shot prompts re-renders exactly those
+                        // frames, against the production's locked characters sheet.
+                        renderShots: async ({ itemId, changes }) => {
+                            const shots = await latestShots(ctx.store, itemId);
+                            const characters = await latestCharacters(ctx.store, itemId);
+                            if (characters === '' || shots.length === 0) return [];
+                            const wanted = changes.map((change) => change.no);
+                            const next = shots
+                                .filter((shot) => wanted.includes(shot.no))
+                                .map((shot) => ({
+                                    no: shot.no,
+                                    shot: shot.shot,
+                                    visual: shot.visual,
+                                    voice: shot.voice,
+                                    seconds: shot.seconds,
+                                    prompt: changes.find((change) => change.no === shot.no)?.prompt ?? shot.prompt,
+                                }));
+                            if (next.length === 0) return [];
+                            const rendered = await renderStoryboard(ctx.store, {
+                                itemId,
+                                characters,
+                                shots: next,
+                                runner: { image: (input) => agentFor(options).produce.image(input) },
+                                saveImage: deskImageWriter(ctx.filesDir, ctx.fs),
+                                only: wanted,
+                            });
+                            return rendered.rendered;
+                        },
                     }),
                 );
                 emit(
@@ -394,6 +456,42 @@ export function registerDeskCommand(parent: Command): void {
             emit(options, result, `exported ${result.files.length} file(s) to ${result.outDir}`);
         });
 
+    common(desk.command('readiness'))
+        .description('G861 cutover gate: G86 tasks done and the G86 acceptance artifact PASS')
+        .option('--project <path>', 'Project root owning .spur/run (default: cwd)')
+        .action(async (options: CommonOptions & { project?: string }) => {
+            const projectPath = options.project ?? process.cwd();
+            const result = await checkCutoverReadiness({ projectPath, fs: createNodeFileSystem() });
+            if (!result.ready) {
+                const failures = result.checks.filter((check) => !check.ok).map((check) => check.detail);
+                fail(`cutover refused:\n- ${failures.join('\n- ')}`);
+            }
+            emit(options, result, result.checks.map((check) => check.detail).join(' · '));
+        });
+
+    common(desk.command('migrate-itc'))
+        .description(`Import legacy ${LEGACY_ITC_DIR} workspaces (dry run unless --apply)`)
+        .option('--apply', 'Write the import (the legacy workspace is only ever read)')
+        .action(async (options: CommonOptions & { apply?: boolean }) => {
+            const result = await withContext(options, async (ctx) => {
+                if (options.apply !== true) {
+                    return { dryRun: true as const, rows: await planMigration({ worksDir: ctx.worksDir, fs: ctx.fs }) };
+                }
+                const applied = await applyMigration({
+                    worksDir: ctx.worksDir,
+                    fs: ctx.fs,
+                    store: ctx.store,
+                    filesDir: ctx.filesDir,
+                });
+                return { dryRun: false as const, ...applied };
+            });
+            const rows = result.rows;
+            const summary = result.dryRun
+                ? `${rows.filter((row) => row.status === 'importable').length} importable, ${rows.filter((row) => row.status === 'skipped').length} skipped (dry run)`
+                : `${result.imported.length} imported, ${result.skipped.length} skipped`;
+            emit(options, result, summary);
+        });
+
     const style = desk.command('style').description('Voice cards: list, add, extract from samples or a URL');
     common(style.command('list'))
         .description('List the merged card catalog (shipped presets + your cards)')
@@ -487,6 +585,47 @@ export function registerDeskCommand(parent: Command): void {
             const result = await withContext(options, (ctx) => importMetrics(ctx.store, parseMetricsCsv(text)));
             emit(options, result, `imported ${result.imported} metric row(s)`);
         });
+    common(insights.command('sync'))
+        .description('Sync one social account through a pluggable importer (bot readback by default)')
+        .requiredOption('--platform <platform>', 'xhs | wechat | juejin | medium | x | manual')
+        .requiredOption('--handle <handle>', 'Account handle')
+        .option('--importer <id>', 'bot-readback (default) | external-cli')
+        .option('--bin <bin>', 'external-cli: the vendor binary (argv only, never a shell)')
+        .option(
+            '--arg <value>',
+            'external-cli: one argv entry ({handle} is substituted)',
+            (value: string, previous: string[]) => [...previous, value],
+            [],
+        )
+        .action(
+            async (
+                options: CommonOptions & {
+                    platform: string;
+                    handle: string;
+                    importer?: string;
+                    bin?: string;
+                    arg?: string[];
+                },
+            ) => {
+                const importer =
+                    options.importer === 'external-cli'
+                        ? options.bin === undefined || (options.arg ?? []).length === 0
+                            ? fail('external-cli needs --bin and at least one --arg')
+                            : externalCliImporter({ bin: options.bin, args: options.arg ?? [] })
+                        : botReadbackImporter();
+                const result = await withContext(options, (ctx) =>
+                    syncAccount(ctx.store, { importer, platform: options.platform, handle: options.handle }),
+                );
+                emit(
+                    options,
+                    result,
+                    result.available
+                        ? `${result.platform}/${result.handle}: ${result.inserted} new, ${result.updated} updated`
+                        : `${result.platform}/${result.handle}: unavailable — ${result.reason ?? 'unknown reason'}`,
+                );
+            },
+        );
+
     common(insights.command('learn'))
         .description('Propose writing rules from edit ratios and imported metrics (stored inactive)')
         .action(async (options: CommonOptions) => {

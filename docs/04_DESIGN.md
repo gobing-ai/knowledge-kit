@@ -517,7 +517,8 @@ empty; run rows are still served). Messages are bounded and never carry raw SQLi
 2. Declare each module in `.spur/config.yaml` under `bootstrap.modules`: `type: react`,
    `directory: apps/cli/dist/board/<entry>`, `api: apps/cli/dist/board/api.js`,
    `entry: index.js`, `styles: [index.css]`, and one of
-   `id: kk-collect | kk-daily-ai-voice2 | kk-itc`. This checkout ships the declarations **enabled**
+   `id: kk-collect | kk-daily-ai-voice2 | kk-wiki | kk-desk` (the four post-G861 modules). This
+   checkout ships the declarations **enabled**
    — G8/0255, made safe by step 1. The host validates every `directory` at *server start*, so a
    checkout that skipped lifecycle scripts (or ran `git clean -xdf`) still needs one
    `bun scripts/build-board.ts` before serving; otherwise `spur self serve` fails with
@@ -683,7 +684,15 @@ mode `align`), **per-target adaptation is the plugin's**.
 | Public corrections (0396) | `## 本期更正说明` + `<!--kk:corrections-->` block rendered from the snapshot's `corrections`/`preamble` — never fabricated (no frozen judgment ⇒ no block); also projected per target as `delivered\|pending\|manual\|blocked\|unsupported` | `plugins/publishings/podcast-pub/src/corrections.ts` |
 | Board evidence route (0390/0391) | read-only `/api/workflows/<workflow>/runs/<runId>/evidence` envelope plus the three-view Daily AI Voice module (Summary/Generation/Publishing) driven by `NEWS_GENERATE_ARTIFACTS`; absence is `unavailable`/`unknown`, never a zero | `apps/cli/src/board/{reader,news,manifest}.ts`, `apps/board/src/daily-voice/` |
 
-### `kk-itc` Board capture + the IT Content module (G8, task 0254)
+### Retired: `kk-itc` Board capture + the IT Content module (G8/0254, retired by G861/0500)
+
+> **RETIRED (ADR-069 cutover, 2026-12-06).** The `IT Content` Board module, its backend projection
+> (`apps/cli/src/board/itc.ts`), its `build-board` / `.spur/config.yaml` registrations and its
+> `kk-itc`-projected results rendering are gone; the Media Desk module (1.18) replaces them, and
+> legacy workspaces move through `kk desk migrate-itc`. The **capture** contract below is unchanged
+> and still live for `kk-article-generate`, which keeps the `kk-itc` manifest family
+> (`ITC_ARTIFACTS` and the section 9 setting allowlist). An article run now renders through the
+> generic manifest projection instead of the retired projector.
 
 `kk-itc` is a state machine. Its `prepare` node now declares and forwards `vars.__runId` and
 `vars.__definitionDigest`, so after the existing `prepare-itc` staging succeeds it binds the run to
@@ -1990,15 +1999,35 @@ The Media Desk workbench: an interactive article pipeline over its own disposabl
 | ------ | ------- | -------------- |
 | `kk desk list [--limit n] [--json]` | read | Items, newest first |
 | `kk desk capture (--url <url> \| --title <t>) [--body <b>] [--json]` | write | Create an idea; `--url` goes through the SSRF-safe harvester |
-| `kk desk produce --item <id> [--stage plan\|draft] [--style <card>] [--reference <text>] [--json]` | write | Plan-first production: stage 1 freezes the plan (facts/outline/anchors), stage 2 drafts sections + figures with ≤3 calls in flight and stores the immutable `ai_body` baseline |
+| `kk desk produce --item <id> [--stage plan\|draft\|all] [--mode article\|script-storyboard] [--shots <1-12>] [--style <card>] [--reference <text>] [--json]` | write | Plan-first production: stage 1 freezes the plan (facts/outline/anchors), stage 2 drafts sections + figures with ≤3 calls in flight and stores the immutable `ai_body` baseline |
 | `kk desk revise --item <id> --message <text> [--quote <passage>] [--json]` | write | One scoped chat turn as surgical `{find, replace}` patches: one undo entry, only changed images regenerated, an ambiguous patch refuses the whole turn |
 | `kk desk quality --item <id> [--json]` | write | `kk:taste-unslop` → `kk:content-judge` → `kk:content-safety`; verdicts land on a production row; any non-PASS is `exclude` |
 | `kk desk freeze --item <id> [--locale <l>]... [--json]` | write | Adapts requested locales, hashes each variant, writes `<works_dir>/kk-desk/articles/<slug>/4-publish/bundle.json` (`BundleSchema`); a non-passing quality outcome cannot freeze |
 | `kk desk publish --item <id> [--preset <name>] [--channels <list>] [--live] [--json]` | write | Launches the shared `kk-publish.yaml` over the frozen bundle; `--dummy` is the default window (ADR-022) |
 | `kk desk export --item <id> [--json]` | write | Writes `article.md` + figures with per-file SHA-256; a hand-edited file is `*.backup-<ts>`-renamed first |
 | `kk desk style list \| add \| extract [--sample/--url]` | read/write | Merged card catalog (12 shipped bilingual presets + operator cards) and extraction from samples or a public URL |
-| `kk desk insights import --csv <path\|-> \| learn \| rule --id --text [--activate]` | read/write | CSV metrics upsert, edit-ratio/platform rule proposals (stored INACTIVE), rule activation |
+| `kk desk insights import --csv <path\|-> \| learn \| rule --id --text [--activate] \| sync --platform <p> --handle <h> [--importer bot-readback\|external-cli --bin --arg]` | read/write | CSV metrics upsert, edit-ratio/platform rule proposals (stored INACTIVE), rule activation, and pluggable account sync. `import`ed counters are CUMULATIVE (newest snapshot wins); `manual`/CSV rows are ADDITIVE. Accounts dedupe posts by `(platform, external_id)`; a paid-credential `external-cli` adapter is argv-only (no shell) and reports `unavailable` with a reason instead of failing the sync |
+| `kk desk readiness [--project <path>] [--json]` | read | The G861 cutover gate: every G86 task `done` **and** `.spur/run/e2e/G86-desk-e2e.json` at `status: PASS`. Fails closed (exit 1) naming each unmet condition |
+| `kk desk migrate-itc [--apply] [--json]` | read/write | Imports legacy `<works_dir>/kk-article-generate/<slug>/` workspaces into the desk store, figures and `articles/<slug>/4-publish/` evidence. **Dry run unless `--apply`**; idempotent by slug; the legacy workspace is read, never written |
 
+- **Voice & Insights UI (G863, task 0504):** the tab renders one card per connected account
+  (platform · handle, importer, post count, top titles views-descending) with **Refresh metrics** and
+  **Extract style from top posts**, plus a **Connect account** modal that states what the chosen
+  adapter needs (`bot-readback` needs nothing; `external-cli` is argv-only and may report
+  unavailable). Every action goes through the desk client, so a disabled action plane disables the
+  controls instead of letting them fail.
+- **Account routes (G863, task 0503):** `GET /api/desk/accounts` lists accounts + posts; `POST
+  /api/desk/accounts/connect` registers `{platform, handle, importer}` (`external-cli` also needs
+  `bin` + `args`); `POST /api/desk/accounts/refresh` syncs one account now; `POST
+  /api/desk/accounts/extract-style` feeds the account's top posts (views-sorted, capped) into style
+  extraction. All four sit behind the same action-plane guard as every other desk mutation.
+- **Storyboard mode (G862, task 0501):** `--mode script-storyboard --shots <n>` asks the plan for a
+  locked `characters` sheet plus an ordered `shots[]` list; stage 2 renders each shot 16:9 as
+  black-and-white line art (the desk-owned `desk-storyboard` preset, composed into every prompt with
+  the characters prefix) at ≤3 in flight, stores them as `productions.shots_json` with
+  `shot-01.png…`, and the export writes `storyboard.md` (shot / visual / voice / seconds / frame)
+  beside the frames. `POST /api/desk/produce/regen {target: 'shot', index}` re-renders ONE frame
+  against the same characters sheet. Default `article` mode is unchanged: no chars sheet, no shots.
 - Roots: `--works-dir` / `--config` override the resolved workspace and kk config; `resolveDeskRoots`
   is the one resolver the CLI and the Board share.
 - Model stages go through `spur agent run` (`apps/cli/src/desk/agent.ts`), never an in-process

@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: G86 readiness preflight and non-destructive kk desk migrate-itc importer
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-06T18:19:59.905Z
-updated_at: "2026-12-06T19:36:03.574Z"
+updated_at: "2026-12-07T00:56:15.106Z"
 feature_id: G861
 priority: P1
 tags:
@@ -15,6 +15,8 @@ tags:
 estimate_hours: 6
 
 dependencies: ["0498"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0499. G86 readiness preflight and non-destructive kk desk migrate-itc importer
@@ -27,14 +29,14 @@ Implements R1 (G86 readiness preflight gate) and R2 (dry-run-by-default idempote
 
 ### Requirements
 
-- [ ] R1. Implement a cutover readiness preflight check that verifies G86 tasks 0494–0498 are done and .spur/run/e2e/G86-desk-e2e.json exists with status PASS, failing closed with exit code 1 and an actionable diagnostic when unmet.
-- [ ] R2. Implement kk desk migrate-itc [--apply] [--works-dir <path>] [--json] dry-run by default: discover <works_dir>/kk-article-generate/<slug>/ workspaces, map request.json, 3-draft-draft-article.md, 4-illustrations/*, 4-publish/bundle.json, and 4-publish/receipts/*.json into <works_dir>/kk-desk/ (desk.db + articles/<slug>/) keyed by slug.
-- [ ] R3. Guarantee idempotency (second --apply skips already-imported slugs with zero duplicate rows) and strict non-destruction (source <works_dir>/kk-article-generate/<slug>/ files remain byte-identical on disk).
+- [x] R1. Implement a cutover readiness preflight check that verifies G86 tasks 0494–0498 are done and .spur/run/e2e/G86-desk-e2e.json exists with status PASS, failing closed with exit code 1 and an actionable diagnostic when unmet.
+- [x] R2. Implement kk desk migrate-itc [--apply] [--works-dir <path>] [--json] dry-run by default: discover <works_dir>/kk-article-generate/<slug>/ workspaces, map request.json, 3-draft-draft-article.md, 4-illustrations/*, 4-publish/bundle.json, and 4-publish/receipts/*.json into <works_dir>/kk-desk/ (desk.db + articles/<slug>/) keyed by slug.
+- [x] R3. Guarantee idempotency (second --apply skips already-imported slugs with zero duplicate rows) and strict non-destruction (source <works_dir>/kk-article-generate/<slug>/ files remain byte-identical on disk).
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Cutover readiness gate refuses retirement until G86 tasks and G86-desk-e2e.json pass
-- [ ] AC2 — Dry-run-by-default kk desk migrate-itc imports legacy article workspaces idempotently without modifying source directories
+- [x] AC1 — Cutover readiness gate refuses retirement until G86 tasks and G86-desk-e2e.json pass
+- [x] AC2 — Dry-run-by-default kk desk migrate-itc imports legacy article workspaces idempotently without modifying source directories
 
 ```gherkin
 Scenario: R1 — Cutover readiness gate refuses retirement until G86 tasks and G86-desk-e2e.json pass
@@ -71,18 +73,59 @@ Authority: ADR-069, docs/design/kk-desk-itc-cutover.md §1–§2. Write failing 
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+| File | Lines | What / why |
+|------|-------|------------|
+| `apps/cli/src/desk/readiness.ts` | 1–160 | `checkCutoverReadiness` reads the two live facts G861 needs — every G86 task `done` and `.spur/run/e2e/G86-desk-e2e.json` at `status: PASS` — and fails CLOSED: an unreadable task, a missing artifact, a non-PASS status or malformed JSON each become a named refusal, never a pass. `spurTaskStatus` shells `spur task show <wbs> --json` rather than reading the corpus directly, so folder resolution and the duplicate-WBS guard stay in one place. |
+| `apps/cli/src/desk/migrate-itc.ts` | 1–200 | `planMigration` (pure read) + `applyMigration` for legacy `<works_dir>/kk-article-generate/<slug>/`: the draft becomes a desk item keyed by slug, illustrations are byte-copied into `files/<item>/`, and `4-publish/bundle.json` + receipts are copied into `articles/<slug>/4-publish/` as audit evidence. DRY RUN unless `--apply`, idempotent by slug (`getItemBySlug` first), and the legacy workspace is only ever READ — the test digests the whole source tree before and after. |
+| `apps/cli/src/commands/desk.ts` | +45 | `kk desk readiness` (exit 1 naming every unmet condition) and `kk desk migrate-itc [--apply] [--json]`. |
+| `docs/04_DESIGN.md` | §1.18 | Both verbs documented (T3, same commit). |
+| `apps/cli/tests/desk/{readiness,migrate-itc}.test.ts`, `tests/commands/desk.test.ts`, `tests/main.test.ts` | 12 + 2 CLI assertions | Readiness passes only on done+PASS, refuses on a wip task / missing / FAIL / malformed artifact / unreadable task corpus; the migration dry run writes nothing, `--apply` imports once, the second apply skips, the source tree digest is unchanged, a title falls back to the draft heading; the new leaves join the A22 inventory. |
+
+**Not in this task:** the actual retirement (0500). `readiness` is the gate it calls.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `apps/cli/src/desk/readiness.ts:100` (`checkCutoverReadiness`), `apps/cli/src/commands/desk.ts:430` (`readiness` verb, exit 1), `apps/cli/tests/desk/readiness.test.ts:25` (`test` — ready on done+PASS), `apps/cli/tests/desk/readiness.test.ts:35` (`test` — refuses a wip task), `apps/cli/tests/desk/readiness.test.ts:46` (`test` — missing/FAIL/malformed) |
+| R2 | MET | `apps/cli/src/desk/migrate-itc.ts:96` (`planMigration`), `apps/cli/src/desk/migrate-itc.ts:146` (`applyMigration`), `apps/cli/src/commands/desk.ts:444` (`migrate-itc` verb, dry run default), `apps/cli/tests/desk/migrate-itc.test.ts:47` (`test` — dry run writes nothing), `apps/cli/tests/desk/migrate-itc.test.ts:80` (`test` — import + evidence copies) |
+| R3 | MET | `apps/cli/tests/desk/migrate-itc.test.ts:80` (`test` — source tree digest unchanged), `apps/cli/tests/desk/migrate-itc.test.ts:105` (`test` — second apply imports nothing, one row) |
+| AC1 — readiness gate refuses retirement until G86 tasks and the E2E artifact pass | MET | `apps/cli/tests/desk/readiness.test.ts:25` (`test`), `apps/cli/tests/commands/desk.test.ts:118` (`test` — CLI exits 1 with "cutover refused") |
+| AC2 — dry-run by default, idempotent, source untouched | MET | `apps/cli/tests/desk/migrate-itc.test.ts:47` (`test`), `apps/cli/tests/desk/migrate-itc.test.ts:80` (`test`), `apps/cli/tests/desk/migrate-itc.test.ts:105` (`test`), `apps/cli/tests/commands/desk.test.ts:118` (`test` — CLI dry run then apply) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+**Verdict: PASS** — R1–R3 MET, AC1–AC2 MET, no open P1; one disclosed P2 (imported item does not carry legacy publish state).
+
+## Findings
+
+**P2 — `migrate-itc` does not preserve the legacy item's publish state.** An imported item lands at
+`status: drafting` with its figures attached and the legacy bundle copied as evidence, but the desk
+item does not record that the legacy article was already published, and its `savedHashesJson` is empty
+so the first desk export sees "no previous export". Accepted for an import whose job is to make the
+draft editable in the Desk; 0500 (retirement) must not assume a migrated item is unpublished — the
+copied `4-publish/bundle.json` is the authority, and it is present.
+
+**P3 — illustrations get an empty `anchor`.** A legacy illustration has no H2 anchor, so the imported
+`coverJson` records `anchor: ''` — it renders in the Studio tile list but not inline in the article.
+Importing without inventing an anchor is the honest choice; a later pass can map them.
+
+**P3 — the readiness gate reads the evidence path, not its content digest.** A PASS artifact from an
+earlier commit satisfies the gate even if the suite would fail now. That is what the task asks (the
+artifact is the acceptance record), and the suite is re-run by `bun run gate` before any landing.
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-07T00:55:30.496Z todo → wip (system)
+- 2026-12-07T00:56:13.996Z wip → testing (system)
+- 2026-12-07T00:56:15.102Z testing → done (system)
+

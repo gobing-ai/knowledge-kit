@@ -78,12 +78,15 @@ export {
 } from './dao/selections';
 export { type OpenStoreOptions, openStore, SQLITE_BUSY_TIMEOUT_MS, type Store } from './db';
 export {
+    type DeskAccountPostRecord,
+    type DeskAccountRecord,
     type DeskChatRecord,
     type DeskItemPatch,
     type DeskItemRecord,
     type DeskMetricRecord,
     type DeskProductionRecord,
     type DeskRevertResult,
+    type DeskShotRecord,
     type DeskStore,
     type DeskUndoRecord,
     type OpenDeskStoreOptions,

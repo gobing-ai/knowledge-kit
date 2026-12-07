@@ -673,7 +673,9 @@ describe('the board confidence vocabulary copies stay in lockstep', () => {
     // G83/0440 retired the run-centric daily-voice view: the day-centric console consumes a
     // `DailyDigest` whose judge verdict the CLI projection already validated against the enum
     // (`apps/cli/src/board/day.ts`), so it no longer holds a browser-side copy to keep in lockstep.
-    const VOCABULARY_FILES = ['apps/cli/src/board/manifest.ts', 'apps/board/src/itc/view.ts'];
+    // G861/0500 retired `apps/board/src/itc/view.ts`, so `apps/cli/src/board/manifest.ts` is the only
+    // remaining declaration; the browser-side lockstep obligation left with the module.
+    const VOCABULARY_FILES = ['apps/cli/src/board/manifest.ts'];
     const VOCABULARY = "['HIGH', 'MEDIUM', 'LOW']";
 
     it('every vocabulary copy declares exactly HIGH/MEDIUM/LOW', () => {
@@ -689,9 +691,10 @@ describe('the board confidence vocabulary copies stay in lockstep', () => {
         // Both views must keep the out-of-vocabulary value explicit as unknown: the echo is always
         // `confidence: isConfidenceLevel(<bag>.confidence) ? <bag>.confidence : null`, never a raw
         // pass-through of the recorded string.
-        // Only the ITC view still reads a raw verdict bag (the daily-voice console reads the
-        // already-guarded digest), so it is the single remaining guard site.
-        const views = ['apps/board/src/itc/view.ts'];
+        // G861/0500 retired the last browser view that read a raw verdict bag, so no guard site is
+        // left to check; the assertion stays in place (empty list ⇒ no offenders) so a future view
+        // that starts reading a raw bag is added here deliberately.
+        const views: string[] = [];
         const guarded = /confidence: isConfidenceLevel\((\w+)\.confidence\) \? \1\.confidence : null/;
         const offenders = views.filter((rel) => !guarded.test(readFileSync(join(REPO, rel), 'utf-8')));
         const detail = `${views.length} views, offenders: ${offenders.join(',') || 'none'}`;

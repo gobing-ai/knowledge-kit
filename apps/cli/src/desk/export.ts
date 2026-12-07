@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import type { DeskStore } from '@gobing-ai/kk-store';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
+import { latestShots, storyboardTable } from './storyboard';
 
 /**
  * SHA-256 tamper-checked local Markdown export (ADR-069 R6 / task 0495 R3).
@@ -136,6 +137,31 @@ export async function exportProduction(store: DeskStore, options: ExportOptions)
         await backupIfDiverged(filename, digest, onDisk === null ? null : sha256(onDisk));
         await Bun.file(target).write(bytes);
         files.push({ path: filename, sha256: digest });
+    }
+
+    // A storyboard production also ships its table and its frames (task 0501 R3): the table is the
+    // only place a shot's voice-over and duration are legible next to the frame it belongs to.
+    const shots = await latestShots(store, options.itemId);
+    if (shots.length > 0) {
+        const table = `${storyboardTable(shots)}\n`;
+        const tableDigest = sha256(table);
+        const tablePath = join(options.outDir, 'storyboard.md');
+        const existingTable = (await fs.exists(tablePath)) ? await fs.readFile(tablePath) : null;
+        await backupIfDiverged('storyboard.md', tableDigest, existingTable === null ? null : sha256(existingTable));
+        await fs.writeFile(tablePath, table);
+        files.push({ path: 'storyboard.md', sha256: tableDigest });
+        for (const shot of shots) {
+            if (shot.src === null) continue;
+            const source = join(options.figuresDir, shot.src);
+            if (!(await fs.exists(source))) continue;
+            const bytes = new Uint8Array(await Bun.file(source).arrayBuffer());
+            const digest = sha256(bytes);
+            const target = join(options.outDir, shot.src);
+            const onDisk = (await fs.exists(target)) ? new Uint8Array(await Bun.file(target).arrayBuffer()) : null;
+            await backupIfDiverged(shot.src, digest, onDisk === null ? null : sha256(onDisk));
+            await Bun.file(target).write(bytes);
+            files.push({ path: shot.src, sha256: digest });
+        }
     }
 
     const recorded: Record<string, string> = {};

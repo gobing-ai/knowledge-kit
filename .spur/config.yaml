@@ -37,15 +37,6 @@ bootstrap:
       api: apps/cli/dist/board/api.js
       entry: index.js
       styles: [index.css]
-    - id: kk-itc
-      name: IT Content
-      icon: "✍️"
-      enabled: true
-      type: react
-      directory: apps/cli/dist/board/itc
-      api: apps/cli/dist/board/api.js
-      entry: index.js
-      styles: [index.css]
     - id: kk-wiki
       name: Wiki
       icon: "📚"
@@ -55,8 +46,9 @@ bootstrap:
       api: apps/cli/dist/board/api.js
       entry: index.js
       styles: [index.css]
-    # Media Desk (ADR-069, task 0497): a PARALLEL module. `kk-itc` above stays registered and
-    # untouched until the separately gated cutover (G861).
+    # Media Desk (ADR-069): the article workbench that replaced `IT Content` (`kk-itc`), retired in
+    # task 0500 after the G861 readiness gate passed. `kk-article-generate` and `kk-publish.yaml`
+    # remain live workflows.
     - id: kk-desk
       name: "Media Desk"
       icon: "🗒️"

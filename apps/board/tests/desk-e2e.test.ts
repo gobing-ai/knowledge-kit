@@ -317,19 +317,128 @@ describe('G86 desk acceptance', () => {
             String((readOnly as Response).status),
         );
 
-        // ── R3: legacy surface untouched, no vendors coupling ─────────────────────────────────
-        const legacy = [
-            'apps/cli/src/board/itc.ts',
-            'plugins/kk/workflows/kk-article-generate.yaml',
-            'plugins/kk/skills/itc-generating/SKILL.md',
-            'apps/board/src/itc/index.tsx',
-        ];
-        const touched = legacy.filter((path) => readFileSync(join(REPO_ROOT, path), 'utf-8').includes('kk-desk'));
+        // ── Storyboard mode (G862 / 0502): produce, revise one shot, regen one shot, export ──────
+        const storyboard = await createDeskFixture(ORIGIN, { storyboard: true });
+        try {
+            const boardHandler = storyboard.handler();
+            const created = await boardHandler.handleRequest(post('/ops', { op: 'item.create', title: 'board' }));
+            const boardItem = await json<{ item: { id: string } }>(created as Response);
+            const producedBoard = await boardHandler.handleRequest(post('/produce', { id: boardItem.item.id }));
+            expect((producedBoard as Response).status).toBe(200);
+            const detail = await json<{ productions: { kind: string; shotsJson: string | null }[] }>(
+                (await boardHandler.handleRequest(get(`/items/${boardItem.item.id}`))) as Response,
+            );
+            const shotsRow = detail.productions.find((row) => row.kind === 'storyboard');
+            const shots = JSON.parse(shotsRow?.shotsJson ?? '[]') as { no: number; src: string | null }[];
+            record(
+                'storyboard',
+                'script-storyboard production renders every shot with a frame',
+                shots.length === 2 && shots.every((shot) => shot.src !== null),
+                shots.map((shot) => shot.src).join(','),
+            );
+
+            const revisedShot = await boardHandler.handleRequest(
+                post('/revise', { id: boardItem.item.id, message: 'revise shot 2' }),
+            );
+            const revisedBody = await json<{ renderedShots: number[]; applied: boolean }>(revisedShot as Response);
+            record(
+                'storyboard-revise',
+                'a shot-scoped chat turn re-renders exactly that shot',
+                JSON.stringify(revisedBody.renderedShots) === '[2]',
+                JSON.stringify(revisedBody.renderedShots),
+            );
+
+            const regen = await boardHandler.handleRequest(
+                post('/produce/regen', { id: boardItem.item.id, target: 'shot', index: 1 }),
+            );
+            record(
+                'storyboard-regen',
+                'single-shot regeneration re-renders one frame',
+                (regen as Response).status === 202,
+                String((regen as Response).status),
+            );
+
+            const exportedBoard = await boardHandler.handleRequest(post('/export', { id: boardItem.item.id }));
+            const exportedBody = await json<{ files: { path: string }[]; outDir: string }>(exportedBoard as Response);
+            const paths = exportedBody.files.map((file) => file.path);
+            record(
+                'storyboard-export',
+                'the export ships storyboard.md beside the frames',
+                paths.includes('storyboard.md') && paths.some((path) => path.startsWith('shot-')),
+                paths.join(','),
+            );
+        } finally {
+            storyboard.cleanup();
+        }
+
+        // ── Account sync (G863 / 0504): connect → refresh → extract style from top posts ────────
+        const syncFixture = await createDeskFixture(ORIGIN);
+        try {
+            const syncHandler = syncFixture.handler({
+                runners: {
+                    style: {
+                        extract: async ({ samples }) => ({ name: `Voice ${samples.length}`, tone: 'from top posts' }),
+                    },
+                },
+            });
+            const connected = await syncHandler.handleRequest(
+                post('/accounts/connect', { platform: 'xhs', handle: 'robin' }),
+            );
+            const account = await json<{ account: { id: string }; available: boolean }>(connected as Response);
+            record(
+                'account-connect',
+                'connect registers an account and reports the adapter probe',
+                account.available === true,
+                account.account.id,
+            );
+
+            const refreshed = await syncHandler.handleRequest(
+                post('/accounts/refresh', { accountId: account.account.id }),
+            );
+            const refreshedBody = await json<{ inserted: number; available: boolean }>(refreshed as Response);
+            record(
+                'account-refresh',
+                'refresh imports the account posts once',
+                refreshedBody.available && refreshedBody.inserted === 2,
+                `inserted=${refreshedBody.inserted}`,
+            );
+
+            const accounts = await json<{ accounts: unknown[]; posts: unknown[] }>(
+                (await syncHandler.handleRequest(get('/accounts'))) as Response,
+            );
+            record(
+                'account-list',
+                'the accounts route lists the account and its posts',
+                accounts.accounts.length === 1 && accounts.posts.length === 2,
+                `${accounts.accounts.length}/${accounts.posts.length}`,
+            );
+
+            const extracted = await syncHandler.handleRequest(
+                post('/accounts/extract-style', { accountId: account.account.id, limit: 1 }),
+            );
+            const extractedBody = await json<{ card: { name: string }; samples: number }>(extracted as Response);
+            record(
+                'account-style',
+                'extract-style feeds the top-ranked post into style extraction',
+                (extracted as Response).status === 201 && extractedBody.samples === 1,
+                extractedBody.card.name,
+            );
+        } finally {
+            syncFixture.cleanup();
+        }
+
+        // ── R3: the retired itc module is gone, the retained article workflow is clean ─────────
+        // G861/0500 deleted the itc projection and UI; `kk-article-generate` and its skill stay live
+        // and must not have grown a desk dependency.
+        const retained = ['plugins/kk/workflows/kk-article-generate.yaml', 'plugins/kk/skills/itc-generating/SKILL.md'];
+        const touched = retained.filter((path) => readFileSync(join(REPO_ROOT, path), 'utf-8').includes('kk-desk'));
+        const retired = ['apps/cli/src/board/itc.ts', 'apps/board/src/itc/index.tsx'];
+        const stillThere = retired.filter((path) => existsSync(join(REPO_ROOT, path)));
         record(
             'legacy',
-            'no legacy kk-itc file references the desk module',
-            touched.length === 0,
-            touched.join(',') || 'clean',
+            'the retired itc module is gone and the retained article workflow is untouched',
+            touched.length === 0 && stillThere.length === 0,
+            [...touched, ...stillThere].join(',') || 'clean',
         );
 
         const vendorRefs = scanFor(join(REPO_ROOT, 'apps'), 'vendors/dsh-media-desk');

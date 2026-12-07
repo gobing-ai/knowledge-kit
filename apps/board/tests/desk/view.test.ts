@@ -10,8 +10,10 @@
  */
 import { describe, expect, it } from 'bun:test';
 import {
+    accountCards,
     COVER_HEIGHT,
     COVER_WIDTH,
+    clampShotCount,
     clusterIdeas,
     coverLayout,
     DESK_STAGES,
@@ -20,12 +22,18 @@ import {
     filterItems,
     groupByStage,
     ideaStreak,
+    lightboxShot,
+    MAX_IMPORTED_POSTS_SHOWN,
+    MAX_SHOTS,
+    MODE_LABELS,
     metricSeries,
     STAGE_LABELS,
+    shotTiles,
     similarity,
     sortItems,
     stageCounts,
     stageOf,
+    storyboardVisible,
     tokensOf,
 } from '../../src/desk/view';
 
@@ -201,5 +209,66 @@ describe('metricSeries', () => {
         ]);
         expect(series[1]?.total).toBe(15);
         expect(metricSeries([])).toEqual([]);
+    });
+});
+
+describe('storyboard view model (0502)', () => {
+    const shots = [
+        { no: 2, shot: 'Turn', visual: 'b'.repeat(200), voice: 'v2', seconds: 4, status: 'done', src: 'shot-02.png' },
+        { no: 1, shot: 'Opening', visual: 'wide shot', voice: 'v1', seconds: 3, status: 'pending', src: null },
+    ];
+
+    it('labels the two modes and clamps the shot count', () => {
+        expect(MODE_LABELS.article).toBe('Article');
+        expect(MODE_LABELS['script-storyboard']).toBe('Script + Storyboard');
+        expect(clampShotCount(0)).toBe(0);
+        expect(clampShotCount(-2)).toBe(0);
+        expect(clampShotCount(Number.NaN)).toBe(0);
+        expect(clampShotCount(99)).toBe(MAX_SHOTS);
+        expect(clampShotCount(3.7)).toBe(3);
+    });
+
+    it('hides the bento tile outside storyboard mode or with no shots', () => {
+        expect(storyboardVisible('article', shots)).toBe(false);
+        expect(storyboardVisible('script-storyboard', [])).toBe(false);
+        expect(storyboardVisible('script-storyboard', shots)).toBe(true);
+    });
+
+    it('orders tiles by shot number, truncates the summary and keeps the status', () => {
+        const tiles = shotTiles(shots);
+        expect(tiles.map((tile) => tile.no)).toEqual([1, 2]);
+        expect(tiles[1]?.label).toBe('02 · 4s');
+        expect([...(tiles[1]?.visual ?? '')].length).toBe(120);
+        expect(tiles[0]?.status).toBe('pending');
+        expect(tiles[1]?.frame).toBe('shot-02.png');
+    });
+
+    it('opens the lightbox on exactly one shot', () => {
+        expect(lightboxShot(shots, null)).toBeNull();
+        expect(lightboxShot(shots, 2)?.shot).toBe('Turn');
+        expect(lightboxShot(shots, 9)).toBeNull();
+    });
+});
+
+describe('account cards (0504)', () => {
+    it('counts posts per account and ranks the top titles by views', () => {
+        const cards = accountCards({
+            accounts: [
+                { id: 'a1', platform: 'xhs', handle: 'robin', importer: 'bot-readback' },
+                { id: 'a2', platform: 'medium', handle: 'other', importer: 'external-cli' },
+            ],
+            posts: [
+                { accountId: 'a1', title: 'low', views: 5 },
+                { accountId: 'a1', title: 'high', views: 500 },
+                { accountId: 'a1', title: '', views: 400 },
+            ],
+        });
+        expect(cards[0]).toMatchObject({ id: 'a1', posts: 3, topTitles: ['high', 'low'] });
+        expect(cards[1]).toMatchObject({ id: 'a2', posts: 0, topTitles: [] });
+        expect(MAX_IMPORTED_POSTS_SHOWN).toBe(3);
+    });
+
+    it('is empty for no accounts', () => {
+        expect(accountCards({ accounts: [], posts: [] })).toEqual([]);
     });
 });

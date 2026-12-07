@@ -37,7 +37,6 @@ import {
 import { dagProducerState, projectDailyResults, sanitizeFunnelArtifact } from './daily-voice';
 import { dayArtifact, isDayKey, isEditableArtifact, listDays, MAX_DAY_RANGE, projectDay } from './day';
 import { createDeskBoardHandler, type DeskBoardHandler } from './desk';
-import { itcResultSpecs, projectItcResults } from './itc';
 import {
     type ArtifactSpec,
     allowlistedKeys,
@@ -377,25 +376,17 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
         return dagProducerState(evidence.actions, spec.producerNode, spec.producerFallbackNodes);
     }
 
-    /** The captured publish plan's text, or undefined when it is absent/unavailable (ITC). */
-    async function planTextOf(record: RunCapture, specs: readonly ArtifactSpec[]): Promise<string | undefined> {
-        const planSpec = specs.find((spec) => spec.id === 'publish-plan');
-        if (planSpec === undefined) return undefined;
-        const observation = await observe(record, planSpec);
-        return observation.state === 'present' ? observation.text : undefined;
-    }
-
     async function resultsFor(workflow: WorkflowName, runId: string, selfOrigin: string): Promise<BoardResponse> {
         const authorized = await authorize(workflow, runId, selfOrigin);
         if (!authorized.ok) return authorized.response;
         const { record, detail } = authorized;
         const baseSpecs = artifactsFor(workflow);
         const family = workflowFamily(workflow);
-        // §9: ITC target names are open-ended, so the run's own plan names the per-target result
-        // files. Deriving them from the plan (never a client path) keeps the manifest fixed while
-        // still exposing real publisher results.
-        const resultSpecs = family === 'kk-itc' ? itcResultSpecs(await planTextOf(record, baseSpecs)) : [];
-        const allSpecs = [...baseSpecs, ...resultSpecs.map((entry) => entry.spec)];
+        // G861 (task 0500): the `kk-itc` projector is retired with the module, so an article run now
+        // renders through the generic manifest projection — the same fixed-artifact discipline, no
+        // plan-derived target list. The manifest itself stays: `kk-article-generate` is still a live
+        // workflow and `collect.ts` resolves its artifact specs through the same family.
+        const allSpecs = [...baseSpecs];
         const evidence = await producerEvidence(workflow, runId, allSpecs, selfOrigin);
         const observations = new Map<string, ArtifactObservation>();
         for (const spec of allSpecs) {
@@ -426,8 +417,6 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
             });
         } else if (family === 'kk-daily-ai-voice2') {
             results = projectDailyResults({ ...projection, actions: evidence.actions });
-        } else if (family === 'kk-itc') {
-            results = projectItcResults({ ...projection, resultSpecs, progress: evidence.progress });
         } else {
             results = projectCollectResults(projection);
         }
@@ -777,7 +766,7 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
     };
 
     // The `kk-desk` module (ADR-069): a parallel route family that shares this reader's Origin guard
-    // and the `board.actions.enabled` switch. Legacy `kk-itc` (`board/itc.ts`) is untouched until the
+    // and the `board.actions.enabled` switch. Legacy `kk-itc` (`board/itc.ts`) was retired here (G861);
     // separately gated cutover (G861).
     let deskHandler: Promise<DeskBoardHandler> | null = null;
     const deskFor = (selfOrigin: string) => {

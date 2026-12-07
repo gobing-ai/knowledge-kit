@@ -14,6 +14,7 @@ import { cleanupEnv, fs, openEnv } from './helpers';
 afterAll(cleanupEnv);
 
 const PLAN: DeskPlan = {
+    mode: 'article',
     title: 'The desk owns the write lock',
     coverText: 'One backend seam for every authoring step',
     facts: ['SQL lives in the store package', 'WAL keeps readers unblocked', 'Undo is field-level'],

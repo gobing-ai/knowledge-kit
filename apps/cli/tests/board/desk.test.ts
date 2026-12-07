@@ -420,6 +420,49 @@ describe('kk-desk action plane (R11/R12)', () => {
         expect(launched).toEqual(['article:--dummy']);
     });
 
+    it('lists and connects accounts, and answers the guarded account routes', async () => {
+        const projectPath = tempDir();
+        const handler = createDeskBoardHandler({
+            projectPath,
+            worksDir: join(projectPath, '.works'),
+            configPath: join(projectPath, 'config.yaml'),
+            boardOrigin: ORIGIN,
+            allowActions: true,
+            fs,
+            accountImporter: {
+                id: 'bot-readback',
+                label: 'test',
+                platforms: ['xhs'],
+                probe: async () => ({ available: false, reason: 'test: no source' }),
+                fetchAccount: async () => [],
+            },
+        });
+        const listed = await handler.handleRequest(get('/api/desk/accounts'));
+        expect((listed as Response).status).toBe(200);
+        expect(await body<{ accounts: unknown[] }>(listed as Response)).toMatchObject({ accounts: [] });
+
+        const connected = await handler.handleRequest(
+            post('/api/desk/accounts/connect', { platform: 'xhs', handle: 'robin' }),
+        );
+        expect((connected as Response).status).toBe(201);
+        const account = await body<{ account: { id: string }; available: boolean }>(connected as Response);
+        expect(account.available).toBe(false);
+
+        const refreshed = await handler.handleRequest(
+            post('/api/desk/accounts/refresh', { accountId: account.account.id }),
+        );
+        expect((refreshed as Response).status).toBe(202);
+        expect(await body<{ reason: string }>(refreshed as Response)).toMatchObject({ reason: 'test: no source' });
+
+        const missing = await handler.handleRequest(post('/api/desk/accounts/refresh', { accountId: 'absent' }));
+        expect((missing as Response).status).toBe(404);
+
+        const badCli = await handler.handleRequest(
+            post('/api/desk/accounts/connect', { platform: 'xhs', handle: 'robin', importer: 'external-cli' }),
+        );
+        expect((badCli as Response).status).toBe(400);
+    });
+
     it('serves the collect inbox shape even when the collect store is absent', async () => {
         const { handler } = harness();
         const response = await handler.handleRequest(get('/api/desk/collect-inbox'));

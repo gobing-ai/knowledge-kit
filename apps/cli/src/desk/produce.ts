@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import type { DeskItemRecord, DeskStore } from '@gobing-ai/kk-store';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { z } from 'zod';
+import { renderStoryboard, storyboardTable } from './storyboard';
 
 /**
  * Plan-first article production for kk-desk (ADR-069 R5 / task 0495 R1).
@@ -16,6 +17,24 @@ import { z } from 'zod';
 /** The structured plan stage 1 must produce; anything else is refused before stage 2 spends money. */
 export const DeskPlanSchema = z
     .object({
+        /** `article` (default) or the opt-in `script-storyboard` mode (G862 / task 0501). */
+        mode: z.enum(['article', 'script-storyboard']).default('article'),
+        /** The locked character/setting sheet every storyboard frame shares. */
+        characters: z.string().max(4000).optional(),
+        /** The storyboard shot list (storyboard mode only). */
+        shots: z
+            .array(
+                z.object({
+                    no: z.number().int().positive(),
+                    shot: z.string().min(1).max(200),
+                    visual: z.string().min(1).max(2000),
+                    voice: z.string().max(2000).default(''),
+                    seconds: z.number().min(0).max(600).default(0),
+                    prompt: z.string().max(2000).optional(),
+                }),
+            )
+            .max(12)
+            .optional(),
         title: z.string().min(1).max(200),
         coverText: z.string().max(200),
         facts: z.array(z.string().min(1)).min(3).max(6),
@@ -35,6 +54,20 @@ export const DeskPlanSchema = z
 
 /** A validated production plan. */
 export type DeskPlan = z.infer<typeof DeskPlanSchema>;
+
+/** What a storyboard production leaves behind (empty for an article production). */
+export interface ProduceStoryboard {
+    characters: string;
+    shots: {
+        no: number;
+        shot: string;
+        visual: string;
+        voice: string;
+        seconds: number;
+        status: string;
+        src: string | null;
+    }[];
+}
 
 /** One generated image: the file name it is saved under plus the bytes the runner produced. */
 export interface DeskImage {
@@ -83,6 +116,10 @@ export interface ProduceResult {
     article: string;
     /** The immutable AI baseline (`items.ai_body`), written once per run. */
     aiArticle: string;
+    /** `article` (default) or `script-storyboard`. */
+    mode: 'article' | 'script-storyboard';
+    /** The rendered storyboard, when the plan carried one. */
+    storyboard?: ProduceStoryboard;
     images: { anchor: string; caption: string; filename: string }[];
     productionId: string;
 }
@@ -201,6 +238,10 @@ async function draftAgainstPlan(
     if (item === null) throw new Error(`kk.desk.produce: unknown item '${options.itemId}'`);
     const plan = options.plan;
 
+    if (plan.mode === 'script-storyboard') {
+        return renderStoryboardPlan(store, { ...options, plan });
+    }
+
     const production = await store.createProduction(options.itemId, 'draft');
     const limit = Math.min(options.concurrency ?? 3, 3);
     const saveImage = options.saveImage;
@@ -235,7 +276,72 @@ async function draftAgainstPlan(
         JSON.stringify({ plan, images: images.map((image) => image.filename) }),
     );
 
-    return { plan, article, aiArticle: article, images, productionId: production.id };
+    return { plan, article, aiArticle: article, images, productionId: production.id, mode: 'article' };
+}
+
+/**
+ * The storyboard branch of stage 2: render the plan's shots in parallel against the locked
+ * characters sheet, then store the article as the shot table (the Studio renders it) plus the
+ * immutable baseline.
+ *
+ * @param store - the desk store.
+ * @param options - the validated plan and the render seams.
+ */
+async function renderStoryboardPlan(
+    store: DeskStore,
+    options: ProduceStageOptions & { plan: DeskPlan },
+): Promise<ProduceResult> {
+    const plan = options.plan;
+    const characters = plan.characters ?? '';
+    if (characters.trim() === '') throw new Error('kk.desk.plan.invalid: a storyboard plan needs `characters`');
+    const shots = (plan.shots ?? []).map((shot) => ({
+        no: shot.no,
+        shot: shot.shot,
+        visual: shot.visual,
+        voice: shot.voice,
+        seconds: shot.seconds,
+        prompt: shot.prompt ?? shot.visual,
+    }));
+    if (shots.length === 0) throw new Error('kk.desk.plan.invalid: a storyboard plan needs at least one shot');
+
+    const rendered = await renderStoryboard(store, {
+        itemId: options.itemId,
+        characters,
+        shots,
+        runner: { image: (input) => options.runners.image(input) },
+        ...(options.saveImage === undefined ? {} : { saveImage: options.saveImage }),
+        ...(options.concurrency === undefined ? {} : { concurrency: options.concurrency }),
+    });
+
+    const article = [`# ${plan.title}`, '', '> ' + plan.coverText, '', storyboardTable(rendered.shots)].join('\n');
+    await store.updateItem(
+        options.itemId,
+        { title: plan.title, body: article, savedHashesJson: null },
+        { recordUndo: false },
+    );
+    await store.updateItem(options.itemId, { aiBody: article }, { recordUndo: false });
+    return {
+        plan,
+        article,
+        aiArticle: article,
+        images: rendered.shots
+            .filter((shot) => shot.src !== null)
+            .map((shot) => ({ anchor: shot.shot, caption: shot.shot, filename: shot.src as string })),
+        productionId: rendered.productionId,
+        mode: 'script-storyboard',
+        storyboard: {
+            characters,
+            shots: rendered.shots.map((shot) => ({
+                no: shot.no,
+                shot: shot.shot,
+                visual: shot.visual,
+                voice: shot.voice,
+                seconds: shot.seconds,
+                status: shot.status,
+                src: shot.src,
+            })),
+        },
+    };
 }
 
 /** Default figure writer: `<filesDir>/<itemId>/<filename>` through Bun's binary file handle. */

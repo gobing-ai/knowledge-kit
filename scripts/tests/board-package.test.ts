@@ -94,7 +94,7 @@ describe('buildBoard', () => {
         }
     });
 
-    it('emits the kk-desk module beside kk-itc with the same externalization contract', () => {
+    it('emits the kk-desk module with the same externalization contract as every survivor', () => {
         const desk = BOARD_ENTRIES.find((entry) => entry.name === 'desk');
         expect(desk).toBeDefined();
         for (const outRoot of BOARD_OUTPUT_DIRS) {
@@ -211,7 +211,7 @@ function packCli(dest: string): { files: string[]; read: (entry: string) => stri
 describe('packed CLI distribution (G8/0255 AC1/AC7)', () => {
     let packDir = '';
     let packed: { files: string[]; read: (entry: string) => string };
-    const ENTRIES = ['collect', 'daily-voice', 'itc'];
+    const ENTRIES = ['collect', 'daily-voice', 'desk', 'wiki'];
 
     beforeAll(async () => {
         packDir = realpathSync(mkdtempSync(join(tmpdir(), 'kk-cli-pack-')));
@@ -222,7 +222,7 @@ describe('packed CLI distribution (G8/0255 AC1/AC7)', () => {
         if (packDir !== '') rmSync(packDir, { recursive: true, force: true, maxRetries: 3 });
     });
 
-    it.serial('ships the three native board entry trees (assets + CSS) and the native API bundle', () => {
+    it.serial('ships the four native board entry trees (assets + CSS) and the native API bundle', () => {
         for (const entry of ENTRIES) {
             expect(packed.files, entry).toContain(`package/dist/board/${entry}/index.js`);
             expect(packed.files, entry).toContain(`package/dist/board/${entry}/index.css`);

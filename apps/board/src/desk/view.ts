@@ -301,3 +301,124 @@ export function stageCounts(items: readonly DeskViewItem[]): Record<DeskStage, n
         published: groups.published.length,
     };
 }
+
+/** `article` | `script-storyboard` — the Studio's mode control (G862 / task 0502). */
+export const DESK_MODES = ['article', 'script-storyboard'] as const;
+export type DeskMode = (typeof DESK_MODES)[number];
+
+/** Studio-facing mode labels. */
+export const MODE_LABELS: Record<DeskMode, string> = {
+    article: 'Article',
+    'script-storyboard': 'Script + Storyboard',
+};
+
+/** One storyboard shot as the Studio renders it (a subset of `productions.shots_json`). */
+export interface DeskViewShot {
+    no: number;
+    shot: string;
+    visual: string;
+    voice: string;
+    seconds: number;
+    status: string;
+    src: string | null;
+}
+
+/** The largest shot count the Studio may request (mirrors the plan schema's 12). */
+export const MAX_SHOTS = 12;
+
+/** Clamp a shot count into the contract; a non-number is 0 (article mode). */
+export function clampShotCount(value: number): number {
+    if (!Number.isFinite(value) || value <= 0) return 0;
+    return Math.min(MAX_SHOTS, Math.trunc(value));
+}
+
+/**
+ * Whether the Storyboard bento tile is shown: storyboard mode with at least one shot.
+ *
+ * This is the rule the task states ("hidden when shots is empty") in one place, so the component
+ * cannot drift from the test.
+ */
+export function storyboardVisible(mode: DeskMode, shots: readonly DeskViewShot[]): boolean {
+    return mode === 'script-storyboard' && shots.length > 0;
+}
+
+/** One bento tile's derived facts. */
+export interface ShotTile {
+    no: number;
+    /** `01 · 1.5s` style label. */
+    label: string;
+    shot: string;
+    /** Truncated visual summary for the card face. */
+    visual: string;
+    voice: string;
+    seconds: number;
+    /** `done` | `pending` | `failed` — the image's state. */
+    status: string;
+    frame: string | null;
+}
+
+/** Build the bento tiles: numbered, 16:9, each carrying the shot's size, summary and status. */
+export function shotTiles(shots: readonly DeskViewShot[]): ShotTile[] {
+    return [...shots]
+        .sort((left, right) => left.no - right.no)
+        .map((shot) => ({
+            no: shot.no,
+            label: `${`${shot.no}`.padStart(2, '0')} · ${shot.seconds}s`,
+            shot: shot.shot,
+            visual: [...shot.visual].slice(0, 120).join(''),
+            voice: [...shot.voice].slice(0, 80).join(''),
+            seconds: shot.seconds,
+            status: shot.status,
+            frame: shot.src,
+        }));
+}
+
+/** Which shot a lightbox has open, or `null` when closed (the lightbox is one shot at a time). */
+export function lightboxShot(shots: readonly DeskViewShot[], open: number | null): DeskViewShot | null {
+    if (open === null) return null;
+    return shots.find((shot) => shot.no === open) ?? null;
+}
+
+/** One connected account as the Insights panel lists it. */
+export interface AccountCard {
+    id: string;
+    platform: string;
+    handle: string;
+    importer: string;
+    /** Imported post count for this account. */
+    posts: number;
+    /** The account's top post titles, views-descending. */
+    topTitles: string[];
+}
+
+/** How many top titles a card shows. */
+export const MAX_IMPORTED_POSTS_SHOWN = 3;
+
+/** Raw account + post rows as `/api/desk/accounts` returns them. */
+export interface AccountRows {
+    accounts: { id: string; platform: string; handle: string; importer: string }[];
+    posts: { accountId: string; title: string; views: number }[];
+}
+
+/**
+ * Build the Insights cards: one per account, its posts counted, its top titles views-descending.
+ *
+ * A card with no posts still renders — "connected, nothing imported yet" is information the operator
+ * needs, and hiding it would look like the connection failed.
+ *
+ * @param rows - the accounts payload.
+ */
+export function accountCards(rows: AccountRows): AccountCard[] {
+    return rows.accounts.map((account) => {
+        const posts = rows.posts.filter((post) => post.accountId === account.id);
+        const ranked = [...posts].sort((left, right) => right.views - left.views);
+        return {
+            id: account.id,
+            platform: account.platform,
+            handle: account.handle,
+            importer: account.importer,
+            posts: posts.length,
+            topTitles: ranked.map((post) => post.title).filter((title) => title !== ''),
+        };
+    });
+}

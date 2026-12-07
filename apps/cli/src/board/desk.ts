@@ -7,6 +7,13 @@ import { readDeskConfig } from '../desk/config';
 import { exportProduction } from '../desk/export';
 import { type AdaptRunner, freezeDeskArticle } from '../desk/freeze';
 import { harvestPublicUrl } from '../desk/harvest';
+import {
+    botReadbackImporter,
+    type DeskAccountImporter,
+    externalCliImporter,
+    postsToStyleMaterial,
+    syncAccount,
+} from '../desk/importers';
 import { importMetrics, learnRules, parseMetricsCsv } from '../desk/learn';
 import type { ProduceRunners } from '../desk/produce';
 import { deskImageWriter, produceArticle } from '../desk/produce';
@@ -15,6 +22,9 @@ import { type QualityRunners, runQualityGates } from '../desk/quality';
 import type { ReviseRunners } from '../desk/revise';
 import { applyRevision } from '../desk/revise';
 import {
+    DeskAccountConnectSchema,
+    DeskAccountExtractStyleSchema,
+    DeskAccountRefreshSchema,
     DeskCaptureUrlSchema,
     DeskExportSchema,
     DeskFreezeSchema,
@@ -30,6 +40,7 @@ import {
     DeskUploadSchema,
     MAX_DESK_BODY_BYTES,
 } from '../desk/schemas';
+import { latestCharacters, latestShots, renderStoryboard } from '../desk/storyboard';
 import {
     composeVoicePrompt,
     extractStyleFromSamples,
@@ -89,6 +100,11 @@ export interface DeskBoardOptions {
     };
     /** The publish launcher; absent means `/api/desk/publish` answers 503. */
     publishLauncher?: PublishLauncher;
+    /** First-party account importer; defaults to the bot-readback adapter. */
+    accountImporter?: DeskAccountImporter;
+    /** The opt-in external CLI, used only for accounts registered with `external-cli`. */
+    externalCliBin?: string;
+    externalCliArgs?: readonly string[];
 }
 
 /** The desk workbench's on-disk layout under the works root (ADR-042: disposable). */
@@ -275,6 +291,10 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             return json(await readCollectInbox({ projectPath: options.projectPath, configPath: options.configPath }));
         }
         if (path === '/api/desk/insights') return json({ metrics: await (await store()).listMetrics() });
+        if (path === '/api/desk/accounts') {
+            const desk = await store();
+            return json({ accounts: await desk.listAccounts(), posts: await desk.listAccountPosts() });
+        }
         if (path.startsWith('/api/desk/files/')) {
             const relative = decodeURIComponent(path.slice('/api/desk/files/'.length));
             if (relative === '' || relative.includes('..')) {
@@ -294,6 +314,17 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
         }
         void request;
         return null;
+    }
+
+    /** Resolve the importer an account-connect request names, or `null` when it is unusable. */
+    function importerFor(request: {
+        importer: 'bot-readback' | 'external-cli';
+        bin?: string;
+        args?: string[];
+    }): DeskAccountImporter | null {
+        if (request.importer === 'bot-readback') return options.accountImporter ?? botReadbackImporter();
+        if (request.bin === undefined || request.args === undefined || request.args.length === 0) return null;
+        return externalCliImporter({ bin: request.bin, args: request.args });
     }
 
     /** Attachment, so `noUnusedParameters` never forces the handler off the request shape. */
@@ -475,6 +506,42 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             const desk = await store();
             const item = await desk.getItem(request.id);
             if (item === null) return refusal('desk.item.unknown', `Unknown item '${request.id}'`, 404);
+
+            // Storyboard: one shot re-renders against the production's locked characters sheet, so a
+            // revised frame still belongs to the same film (task 0501 R3).
+            if (request.target === 'shot') {
+                if (request.index === undefined) {
+                    return refusal('desk.regen.invalid', 'target shot needs `index`', 400);
+                }
+                const shots = await latestShots(desk, request.id);
+                const shot = shots.find((row) => row.no === request.index);
+                if (shot === undefined) {
+                    return refusal('desk.shot.unknown', `No shot ${request.index} on this item`, 404);
+                }
+                const characters = await latestCharacters(desk, request.id);
+                const rendered = await renderStoryboard(desk, {
+                    itemId: request.id,
+                    characters,
+                    shots: [
+                        {
+                            no: shot.no,
+                            shot: shot.shot,
+                            visual: shot.visual,
+                            voice: shot.voice,
+                            seconds: shot.seconds,
+                            prompt: shot.prompt,
+                        },
+                    ],
+                    runner: { image: (input) => runners.image(input) },
+                    saveImage: deskImageWriter(paths.files, fs),
+                    only: [shot.no],
+                });
+                return json({ regenerated: shot.src, index: shot.no, rendered: rendered.rendered }, 202);
+            }
+
+            if (request.anchor === undefined) {
+                return refusal('desk.regen.invalid', 'target figure needs `anchor`', 400);
+            }
             const cover = parseCover(item.coverJson);
             const index = cover.images.findIndex((image) => image.anchor === request.anchor);
             if (index < 0) return refusal('desk.image.unknown', `No figure anchored to '${request.anchor}'`, 404);
@@ -505,6 +572,37 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
                     ...(request.quote === undefined ? {} : { quote: request.quote }),
                     runners,
                     saveImage: deskImageWriter(paths.files, fs),
+                    renderShots: async ({ itemId, changes }) => {
+                        // One image seam: a revision may only carry the text runner, so fall back to
+                        // the production runner's image before declaring "no renderer".
+                        const image = runners.image ?? options.runners?.produce?.image;
+                        if (image === undefined) return [];
+                        const render = image;
+                        const shots = await latestShots(desk, itemId);
+                        const characters = await latestCharacters(desk, itemId);
+                        if (characters === '' || shots.length === 0) return [];
+                        const wanted = new Set(changes.map((change) => change.no));
+                        const next = shots
+                            .filter((shot) => wanted.has(shot.no))
+                            .map((shot) => ({
+                                no: shot.no,
+                                shot: shot.shot,
+                                visual: shot.visual,
+                                voice: shot.voice,
+                                seconds: shot.seconds,
+                                prompt: changes.find((change) => change.no === shot.no)?.prompt ?? shot.prompt,
+                            }));
+                        if (next.length === 0) return [];
+                        const rendered = await renderStoryboard(desk, {
+                            itemId,
+                            characters,
+                            shots: next,
+                            runner: { image: (input) => render(input) },
+                            saveImage: deskImageWriter(paths.files, fs),
+                            only: next.map((shot) => shot.no),
+                        });
+                        return rendered.rendered;
+                    },
                 });
                 return json(result);
             } catch (error) {
@@ -559,6 +657,61 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             } catch (error) {
                 return refusal('desk.style.failed', error instanceof Error ? error.message : String(error), 400);
             }
+        }
+
+        if (path === '/api/desk/accounts/connect') {
+            const request = parse(DeskAccountConnectSchema, body);
+            if (request instanceof Response) return request;
+            const importer = importerFor(request);
+            if (importer === null) {
+                return refusal('desk.importer.invalid', 'external-cli needs `bin` and `args`', 400);
+            }
+            const desk = await store();
+            const account = await desk.upsertAccount({
+                platform: request.platform,
+                handle: request.handle,
+                importer: importer.id,
+            });
+            return json({ account, available: (await importer.probe()).available }, 201);
+        }
+
+        if (path === '/api/desk/accounts/refresh') {
+            const request = parse(DeskAccountRefreshSchema, body);
+            if (request instanceof Response) return request;
+            const desk = await store();
+            const accounts = await desk.listAccounts();
+            const account = accounts.find((row) => row.id === request.accountId);
+            if (account === undefined) return refusal('desk.account.unknown', 'Unknown account', 404);
+            const importer =
+                account.importer === 'external-cli'
+                    ? externalCliImporter({ bin: options.externalCliBin ?? '', args: options.externalCliArgs ?? [] })
+                    : (options.accountImporter ?? botReadbackImporter());
+            const result = await syncAccount(desk, {
+                importer,
+                platform: account.platform,
+                handle: account.handle,
+            });
+            return json(result, result.available ? 200 : 202);
+        }
+
+        if (path === '/api/desk/accounts/extract-style') {
+            const request = parse(DeskAccountExtractStyleSchema, body);
+            if (request instanceof Response) return request;
+            const runners = options.runners?.style;
+            if (runners === undefined) return refusal('desk.runner.unavailable', 'No style runner is configured', 503);
+            const desk = await store();
+            const account = (await desk.listAccounts()).find((row) => row.id === request.accountId);
+            if (account === undefined) return refusal('desk.account.unknown', 'Unknown account', 404);
+            const material = await postsToStyleMaterial(desk, request.accountId, request.limit ?? 5);
+            if (material.samples.length === 0) {
+                return refusal('desk.account.empty', 'No imported posts with a body to learn from', 409);
+            }
+            const card = await extractStyleFromSamples(material.samples, {
+                fs,
+                configPath: options.configPath,
+                runners,
+            });
+            return json({ card, samples: material.samples.length }, 201);
         }
 
         if (path === '/api/desk/insights/import') {

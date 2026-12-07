@@ -82,4 +82,47 @@ CREATE INDEX IF NOT EXISTS "undo_log_item" ON "undo_log" ("item_id", "seq");
 ALTER TABLE "items" ADD COLUMN "saved_hashes_json" text;
 `,
     },
+    {
+        // 0501 (G862): opt-in script-storyboard productions. `mode` keeps the default article
+        // pipeline untouched (every existing row reads 'article'), `characters` is the locked visual
+        // sheet every shot prompt is prefixed with, and `shots_json` is the ordered shot list.
+        id: '0003_desk_storyboard',
+        sql: `ALTER TABLE "productions" ADD COLUMN "mode" text NOT NULL DEFAULT 'article';
+ALTER TABLE "productions" ADD COLUMN "characters" text;
+ALTER TABLE "productions" ADD COLUMN "shots_json" text;
+`,
+    },
+    {
+        // 0503 (G863): imported social accounts and their posts. `(platform, external_id)` is the
+        // dedupe identity, so re-importing a post is an upsert, never a duplicate row. `source`
+        // separates cumulative imported counters from additive manual/CSV rows (see learn.ts).
+        id: '0004_desk_accounts',
+        sql: `CREATE TABLE IF NOT EXISTS "accounts" (
+  "id" text PRIMARY KEY NOT NULL,
+  "platform" text NOT NULL,
+  "handle" text NOT NULL,
+  "importer" text NOT NULL DEFAULT 'manual',
+  "created_at" integer NOT NULL DEFAULT 0,
+  "updated_at" integer NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "accounts_identity" ON "accounts" ("platform", "handle");
+CREATE TABLE IF NOT EXISTS "account_posts" (
+  "id" text PRIMARY KEY NOT NULL,
+  "account_id" text NOT NULL,
+  "platform" text NOT NULL,
+  "external_id" text NOT NULL,
+  "title" text NOT NULL DEFAULT '',
+  "body" text NOT NULL DEFAULT '',
+  "url" text,
+  "published_at" text,
+  "views" integer NOT NULL DEFAULT 0,
+  "likes" integer NOT NULL DEFAULT 0,
+  "comments" integer NOT NULL DEFAULT 0,
+  "shares" integer NOT NULL DEFAULT 0,
+  "created_at" integer NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "account_posts_identity" ON "account_posts" ("platform", "external_id");
+CREATE INDEX IF NOT EXISTS "account_posts_account" ON "account_posts" ("account_id");
+`,
+    },
 ];

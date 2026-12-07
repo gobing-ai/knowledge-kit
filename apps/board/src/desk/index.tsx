@@ -1,22 +1,35 @@
 import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { boardBasePath } from '../shared/api';
 import { createDeskClient, type DeskClient, type DeskState } from './client';
 import {
+    type AccountRows,
+    accountCards,
     COVER_HEIGHT,
     COVER_WIDTH,
+    clampShotCount,
     clusterIdeas,
     coverLayout,
+    DESK_MODES,
     DESK_STAGES,
+    type DeskMode,
     type DeskSortKey,
     type DeskViewItem,
+    type DeskViewShot,
     filterItems,
     groupByStage,
     ideaStreak,
+    lightboxShot,
+    MAX_SHOTS,
+    MODE_LABELS,
     metricSeries,
     STAGE_LABELS,
+    shotTiles,
     sortItems,
     stageCounts,
     stageOf,
+    storyboardVisible,
 } from './view';
+import { VoiceInsights } from './voice-insights';
 
 /**
  * Media Desk — the `kk-desk` Board module (ADR-069 / task 0497).
@@ -147,6 +160,12 @@ function DeskModule() {
     const [draftBody, setDraftBody] = useState('');
     const [quote, setQuote] = useState('');
     const [revising, setRevising] = useState(false);
+    const [mode, setMode] = useState<DeskMode>('article');
+    const [shotCount, setShotCount] = useState(0);
+    const [shots, setShots] = useState<DeskViewShot[]>([]);
+    const [lightbox, setLightbox] = useState<number | null>(null);
+    const [shotPrompt, setShotPrompt] = useState('');
+    const [accountRows, setAccountRows] = useState<AccountRows>({ accounts: [], posts: [] });
 
     const client: DeskClient = useMemo(
         () =>
@@ -165,6 +184,15 @@ function DeskModule() {
             setError(null);
         } catch (cause) {
             setError(messageOf(cause));
+        }
+        try {
+            const response = await fetch(
+                `${window.location.origin}${boardBasePath(window.location.pathname)}/api/modules/kk-desk/api/desk/accounts`,
+                { headers: { accept: 'application/json' } },
+            );
+            if (response.ok) setAccountRows((await response.json()) as AccountRows);
+        } catch {
+            /* the account panel is optional chrome; a failure must not blank the workbench */
         }
     }, [client]);
 
@@ -238,6 +266,60 @@ function DeskModule() {
         );
         setRevising(false);
         setQuote('');
+    };
+
+    const loadShots = useCallback(async (id: string): Promise<void> => {
+        try {
+            const response = await fetch(
+                `${window.location.origin}${boardBasePath(window.location.pathname)}/api/modules/kk-desk/api/desk/items/${encodeURIComponent(id)}`,
+                { headers: { accept: 'application/json' } },
+            );
+            if (!response.ok) return;
+            const detail = (await response.json()) as { productions?: { kind: string; shotsJson: string | null }[] };
+            const storyboard = (detail.productions ?? []).find(
+                (row) => row.kind === 'storyboard' && row.shotsJson !== null,
+            );
+            if (storyboard?.shotsJson == null) {
+                setShots([]);
+                return;
+            }
+            setShots(JSON.parse(storyboard.shotsJson) as DeskViewShot[]);
+            setMode('script-storyboard');
+        } catch {
+            setShots([]);
+        }
+    }, []);
+
+    useEffect(() => {
+        if (selected === null) {
+            setShots([]);
+            return;
+        }
+        void loadShots(selected.id);
+    }, [selected?.id, loadShots, selected]);
+
+    const reviseShot = async (shot: DeskViewShot): Promise<void> => {
+        if (selected === null || shotPrompt.trim() === '') return;
+        await run(
+            () =>
+                client.post('revise', {
+                    id: selected.id,
+                    message: `Revise shot ${shot.no}: ${shotPrompt}`,
+                    quote: shot.visual,
+                }),
+            `shot ${shot.no} revised`,
+        );
+        setShotPrompt('');
+        if (selected !== null) await loadShots(selected.id);
+    };
+
+    const regenerateShot = async (shot: DeskViewShot): Promise<void> => {
+        if (selected === null) return;
+        await run(
+            () => client.post('produce/regen', { id: selected.id, target: 'shot', index: shot.no }),
+            `shot ${shot.no} regenerated`,
+        );
+        await loadShots(selected.id);
     };
 
     const act = async (path: string, okMessage: string): Promise<void> => {
@@ -423,6 +505,98 @@ function DeskModule() {
                                     {revising ? 'Revising…' : 'Revise selection'}
                                 </button>
                             </div>
+                            <fieldset className="kk-desk-mode">
+                                <legend>Production</legend>
+                                <label>
+                                    Mode
+                                    <select value={mode} onChange={(event) => setMode(event.target.value as DeskMode)}>
+                                        {DESK_MODES.map((candidate) => (
+                                            <option key={candidate} value={candidate}>
+                                                {MODE_LABELS[candidate]}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </label>
+                                {mode === 'script-storyboard' ? (
+                                    <label>
+                                        Shots
+                                        <input
+                                            type="number"
+                                            min={0}
+                                            max={MAX_SHOTS}
+                                            value={shotCount}
+                                            onChange={(event) =>
+                                                setShotCount(clampShotCount(Number(event.target.value)))
+                                            }
+                                            aria-label="Shot count"
+                                        />
+                                    </label>
+                                ) : null}
+                            </fieldset>
+                            {storyboardVisible(mode, shots) ? (
+                                <section className="kk-desk-storyboard" aria-label="Storyboard">
+                                    <h3>Storyboard ({shots.length} shots)</h3>
+                                    <ul className="kk-desk-bento">
+                                        {shotTiles(shots).map((tile) => (
+                                            <li key={tile.no} className={`kk-desk-shot is-${tile.status}`}>
+                                                <button type="button" onClick={() => setLightbox(tile.no)}>
+                                                    <span className="kk-desk-shot-no">{tile.label}</span>
+                                                    <strong>{tile.shot}</strong>
+                                                    <p>{tile.visual}</p>
+                                                    {tile.frame === null ? null : (
+                                                        <img
+                                                            src={`${boardBasePath(window.location.pathname)}/api/modules/kk-desk/api/desk/files/${encodeURIComponent(`${selected.id}/${tile.frame}`)}`}
+                                                            alt={`Shot ${tile.no}`}
+                                                        />
+                                                    )}
+                                                    <small>{tile.status}</small>
+                                                </button>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </section>
+                            ) : null}
+                            {lightboxShot(shots, lightbox) === null ? null : (
+                                <div role="dialog" aria-label={`Shot ${lightbox}`} className="kk-desk-lightbox">
+                                    <h3>
+                                        Shot {lightbox} · {lightboxShot(shots, lightbox)?.seconds}s
+                                    </h3>
+                                    <p>{lightboxShot(shots, lightbox)?.visual}</p>
+                                    <p>{lightboxShot(shots, lightbox)?.voice}</p>
+                                    <label>
+                                        Revise this shot
+                                        <textarea
+                                            value={shotPrompt}
+                                            rows={2}
+                                            onChange={(event) => setShotPrompt(event.target.value)}
+                                            aria-label="Shot revision"
+                                        />
+                                    </label>
+                                    <div className="kk-desk-actions">
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                const shot = lightboxShot(shots, lightbox);
+                                                if (shot !== null) void reviseShot(shot);
+                                            }}
+                                        >
+                                            Revise shot
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                const shot = lightboxShot(shots, lightbox);
+                                                if (shot !== null) void regenerateShot(shot);
+                                            }}
+                                        >
+                                            Regenerate
+                                        </button>
+                                        <button type="button" onClick={() => setLightbox(null)}>
+                                            Close
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
                             <CoverCompositor title={draftTitle} coverText={selected.title} />
                         </>
                     )}
@@ -477,6 +651,12 @@ function DeskModule() {
                             </li>
                         ))}
                     </ul>
+                    <VoiceInsights
+                        client={client}
+                        accounts={accountCards(accountRows).map((card) => card)}
+                        disabled={error === 'Mutations are disabled (board.actions.enabled is false).'}
+                        onChanged={() => void refresh()}
+                    />
                     <h3>Insights</h3>
                     {series.length === 0 ? (
                         <p>No metrics imported yet.</p>

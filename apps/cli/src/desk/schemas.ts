@@ -109,8 +109,17 @@ export const DeskProduceSchema = z
     })
     .strict();
 
-/** `POST /api/desk/produce/regen` — regenerate exactly one figure. */
-export const DeskRegenSchema = z.object({ id: z.string().min(1), anchor: z.string().min(1).max(200) }).strict();
+/** `POST /api/desk/produce/regen` — regenerate one figure (`anchor`) or one storyboard shot (`index`). */
+export const DeskRegenSchema = z
+    .object({
+        id: z.string().min(1),
+        target: z.enum(['figure', 'shot']).default('figure'),
+        /** The figure anchor (`target: 'figure'`). */
+        anchor: z.string().min(1).max(200).optional(),
+        /** The shot number (`target: 'shot'`). */
+        index: z.number().int().positive().max(99).optional(),
+    })
+    .strict();
 
 /** `POST /api/desk/revise` — one scoped Studio chat turn. */
 export const DeskReviseSchema = z
@@ -152,6 +161,28 @@ export const DeskPublishSchema = z
         channels: z.string().max(400).optional(),
         live: z.boolean().optional(),
     })
+    .strict();
+
+/** `POST /api/desk/accounts/connect` — register an account for sync. */
+export const DeskAccountConnectSchema = z
+    .object({
+        platform: z.enum(['xhs', 'wechat', 'juejin', 'medium', 'x', 'manual']),
+        handle: z.string().min(1).max(120),
+        /** `bot-readback` (default) or `external-cli`. */
+        importer: z.enum(['bot-readback', 'external-cli']).default('bot-readback'),
+        /** Required for `external-cli`: the vendor binary, invoked argv-only. */
+        bin: z.string().min(1).max(200).optional(),
+        /** Args template for `external-cli`; `{handle}` is substituted. */
+        args: z.array(z.string().max(200)).max(12).optional(),
+    })
+    .strict();
+
+/** `POST /api/desk/accounts/refresh` — sync one registered account now. */
+export const DeskAccountRefreshSchema = z.object({ accountId: z.string().min(1) }).strict();
+
+/** `POST /api/desk/accounts/extract-style` — feed an account's top posts into style extraction. */
+export const DeskAccountExtractStyleSchema = z
+    .object({ accountId: z.string().min(1), limit: z.number().int().min(1).max(20).optional() })
     .strict();
 
 /** A parsed `ops` mutation. */

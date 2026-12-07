@@ -125,6 +125,40 @@ describe('applyRevision', () => {
         expect(JSON.parse(stored?.coverJson ?? '{}').cover).toBe('New cover');
     });
 
+    it('re-renders only the storyboard shots whose prompt changed', async () => {
+        const { env, item } = await itemWithBody();
+        const calls: number[][] = [];
+        const result = await applyRevision(env.store, {
+            itemId: item.id,
+            message: 'make shot 2 dusk',
+            runners: {
+                revise: async () => ({
+                    patches: [{ find: 'Another sentence.', replace: 'Dusk falls.' }],
+                    shotPrompts: [{ no: 2, prompt: 'the desk at dusk' }],
+                }),
+            },
+            renderShots: async ({ changes }) => {
+                calls.push(changes.map((change) => change.no));
+                return [2];
+            },
+        });
+        expect(result.renderedShots).toEqual([2]);
+        expect(calls).toEqual([[2]]);
+    });
+
+    it('records a shot-prompt change without rendering when no renderer is wired', async () => {
+        const { env, item } = await itemWithBody();
+        const result = await applyRevision(env.store, {
+            itemId: item.id,
+            message: 'retitle',
+            runners: {
+                revise: async () => ({ patches: [], shotPrompts: [{ no: 1, prompt: 'new prompt' }] }),
+            },
+        });
+        expect(result.renderedShots).toEqual([]);
+        expect(result.applied).toBe(false);
+    });
+
     it('refuses an unknown item', async () => {
         const env = await openEnv();
         await expect(
