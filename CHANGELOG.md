@@ -1,5 +1,22 @@
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-07
+
+### Added
+
+- feat(desk): rebuild the Media Desk Board module on the Spur Board UI kit (G864) (e98b6b2b)
+<!-- src: apps/board/src/desk/index.tsx:266 · confidence: HIGH -->
+
+### Fixed
+
+- fix(desk): sync Studio draft on server refresh and lock Connect on 403 (G864) (a63df173)
+<!-- src: apps/board/src/desk/studio-panel.tsx:130 · confidence: HIGH -->
+
+### Other
+
+- docs(desk): plan the G864 Media Desk Board UI redesign feature and tasks (5814962d)
+<!-- src: docs/design/kk-desk-board-ui.md:22 · confidence: HIGH -->
+
 ## [0.2.2] - 2026-12-06
 
 ### Added
