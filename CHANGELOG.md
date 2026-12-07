@@ -1,5 +1,70 @@
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-06
+
+### Added
+
+- feat(desk): workbench storage, 3-way undo, and the guarded `/api/desk` plane (ed7198a0)
+<!-- src: packages/kk-store/src/desk/store.ts:277 · confidence: HIGH -->
+
+- feat(desk): plan-first production, surgical revision, voice learning, safe export (89734082)
+<!-- src: apps/cli/src/desk/produce.ts:225 · confidence: HIGH -->
+
+- feat(desk): quality gates, bundle freeze, publish handoff, and the `kk desk` CLI (603941ce)
+<!-- src: apps/cli/src/commands/desk.ts:131 · confidence: HIGH -->
+
+- feat(desk): the Media Desk Board module (Ideas, Pipeline, Studio, Schedule, Insights) (b503efa5)
+<!-- src: apps/board/src/desk/index.tsx:727 · confidence: HIGH -->
+
+- feat(desk): G861 cutover gate and non-destructive `kk desk migrate-itc` (7c4b91c6)
+<!-- src: apps/cli/src/desk/readiness.ts:84 · confidence: HIGH -->
+
+- feat(desk): G862 opt-in script-storyboard mode with line-art shot rendering (7c4b91c6)
+<!-- src: apps/cli/src/desk/storyboard.ts:129 · confidence: HIGH -->
+
+- feat(desk): G863 pluggable account importers with `(platform, external_id)` dedupe (7c4b91c6)
+<!-- src: apps/cli/src/desk/importers/index.ts:181 · confidence: HIGH -->
+
+### Fixed
+
+- fix(desk): jail article slugs, harden media responses, fix undo stack-pop (f68a430d)
+<!-- src: apps/cli/src/desk/roots.ts:32 · confidence: HIGH -->
+
+- fix(desk): server-owned importer config, per-item metric totals, resilient shots (bbebcf08)
+<!-- src: apps/cli/src/board/desk.ts:328 · confidence: HIGH -->
+
+- fix(wiki): stop duplicating `user_edited`, close fences strictly, map tag errors (8b997aad)
+<!-- src: apps/cli/src/wiki/tags.ts:100 · confidence: HIGH -->
+
+### Other
+
+- test(desk): drive the model-bearing CLI verbs against a stubbed agent (fbe7661e)
+<!-- src: apps/cli/tests/commands/desk-agent.test.ts:69 · confidence: HIGH -->
+
+- test(desk): the G86 acceptance suite and its repeatable artifact (12489626)
+<!-- src: apps/board/tests/desk-e2e.test.ts:68 · confidence: HIGH -->
+
+- test(desk): cover the reader mount and the inbox item projection (9887ceb5)
+<!-- src: apps/cli/tests/board/reader-handler.test.ts:114 · confidence: HIGH -->
+
+- test(desk): close the merged-tree coverage and TSDoc gaps (acb35d92)
+<!-- src: apps/cli/tests/desk/storyboard.test.ts:243 · confidence: HIGH -->
+
+- docs(desk): plan the G86 Media Desk workbench under ADR-069 (3348c356)
+<!-- src: docs/00_ADR.md:2335 · confidence: HIGH -->
+
+- docs(tasks): renumber the I7 wiki tasks to 0505/0506, freeing 0492/0493 (b50b1b62)
+<!-- src: docs/tasks/0505_carry-authored-tags-through-the-wiki-synthesize-write-path.md:19 · confidence: HIGH -->
+
+- docs(tasks): refine corrections on the G86 follow-up tasks (8870819d)
+<!-- src: docs/tasks/0499_g86-readiness-preflight-and-non-destructive-kk-desk-migrate-.md:28 · confidence: HIGH -->
+
+- docs(features): G86, G861, G862 and G863 done, with the ADR-069 cutover note (00b4ab56, d99d0926, f0510649, 4247e610)
+<!-- src: docs/05_FEATURES.md:117 · confidence: HIGH -->
+
+- docs(desk): correct the §1.18 account/storyboard surface (f4f882d3)
+<!-- src: docs/04_DESIGN.md:2020 · confidence: HIGH -->
+
 ## [0.2.1] - 2026-12-05
 
 ### Added
