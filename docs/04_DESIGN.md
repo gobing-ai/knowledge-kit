@@ -2017,17 +2017,19 @@ The Media Desk workbench: an interactive article pipeline over its own disposabl
   unavailable). Every action goes through the desk client, so a disabled action plane disables the
   controls instead of letting them fail.
 - **Account routes (G863, task 0503):** `GET /api/desk/accounts` lists accounts + posts; `POST
-  /api/desk/accounts/connect` registers `{platform, handle, importer}` (`external-cli` also needs
-  `bin` + `args`); `POST /api/desk/accounts/refresh` syncs one account now; `POST
-  /api/desk/accounts/extract-style` feeds the account's top posts (views-sorted, capped) into style
-  extraction. All four sit behind the same action-plane guard as every other desk mutation.
-- **Storyboard mode (G862, task 0501):** `--mode script-storyboard --shots <n>` asks the plan for a
-  locked `characters` sheet plus an ordered `shots[]` list; stage 2 renders each shot 16:9 as
-  black-and-white line art (the desk-owned `desk-storyboard` preset, composed into every prompt with
-  the characters prefix) at ≤3 in flight, stores them as `productions.shots_json` with
-  `shot-01.png…`, and the export writes `storyboard.md` (shot / visual / voice / seconds / frame)
-  beside the frames. `POST /api/desk/produce/regen {target: 'shot', index}` re-renders ONE frame
-  against the same characters sheet. Default `article` mode is unchanged: no chars sheet, no shots.
+  /api/desk/accounts/connect` registers `{platform, handle, importer}` (`external-cli` resolves its
+  binary and arguments strictly from server configuration, never from the HTTP request body); `POST
+  /api/desk/accounts/refresh` syncs one account now; `POST /api/desk/accounts/extract-style` feeds
+  the account's top posts (engagement-sorted, 6,000-char capped) into style extraction. All three
+  POST routes sit behind the same action-plane guard as every other desk mutation.
+- **Storyboard mode (G862, task 0501–0502):** `--mode script-storyboard --shots <n>` (and `POST
+  /api/desk/produce` with optional `mode` and `shots`) asks the plan for a locked `characters` sheet
+  plus an ordered `shots[]` list; stage 2 renders each shot 16:9 as black-and-white line art (the
+  desk-owned `desk-storyboard` preset, composed into every prompt with the characters prefix) at ≤3
+  in flight, stores them as `productions.shots_json` with `shot-01.png…`, and the export writes
+  `storyboard.md` (shot / visual / voice / seconds / frame) beside the frames. `POST
+  /api/desk/produce/regen {target: 'shot', index}` re-renders ONE frame against the same characters
+  sheet. Default `article` mode is unchanged: no chars sheet, no shots.
 - Roots: `--works-dir` / `--config` override the resolved workspace and kk config; `resolveDeskRoots`
   is the one resolver the CLI and the Board share.
 - Model stages go through `spur agent run` (`apps/cli/src/desk/agent.ts`), never an in-process
