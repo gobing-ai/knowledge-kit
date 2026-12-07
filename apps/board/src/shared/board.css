@@ -1319,6 +1319,11 @@
     border: 1px solid var(--color-spur-border);
 }
 
+.kk-board-desk div[role="status"].m-4,
+.kk-board-desk div[role="alert"].m-4 {
+    margin: 0;
+}
+
 .kk-board-desk .kk-desk-filters {
     display: flex;
     align-items: center;
@@ -1382,6 +1387,7 @@
 
 .kk-board-desk .kk-desk-ideas,
 .kk-board-desk .kk-desk-insights,
+.kk-board-desk .kk-desk-accounts,
 .kk-board-desk .kk-desk-styles-panel {
     display: flex;
     flex-direction: column;
@@ -1391,6 +1397,7 @@
 
 .kk-board-desk .kk-desk-ideas > h3,
 .kk-board-desk .kk-desk-insights > h3,
+.kk-board-desk .kk-desk-accounts > h3,
 .kk-board-desk .kk-desk-styles-panel > h3 {
     margin: 0.5rem 0 0;
     font-size: 0.9375rem;

@@ -1129,6 +1129,22 @@ describe('Media Desk shell and Studio (G864)', () => {
                 const captureBtnRect = captureBtn.getBoundingClientRect();
                 const card = document.querySelector('.kk-desk-hero .card-bordered');
                 if (card === null) throw new Error('missing hero card');
+                const header = document.querySelector('.kk-board-desk > div > div:first-child');
+                const diagnostic = document.querySelector('.kk-board-desk div[role="status"].m-4');
+                const hero = document.querySelector('.kk-desk-hero');
+                const capture = document.querySelector('.kk-desk-capture');
+                const inbox = document.querySelector('.kk-desk-inbox');
+                if (header === null || diagnostic === null || hero === null || capture === null || inbox === null) {
+                    throw new Error('missing layout block for alignment check');
+                }
+                const headerRect = header.getBoundingClientRect();
+                const alignDelta = (el: Element) => {
+                    const rect = el.getBoundingClientRect();
+                    return {
+                        left: Math.abs(rect.left - headerRect.left),
+                        right: Math.abs(rect.right - headerRect.right),
+                    };
+                };
                 return {
                     docScrollWidth: document.documentElement.scrollWidth,
                     innerWidth: window.innerWidth,
@@ -1138,6 +1154,12 @@ describe('Media Desk shell and Studio (G864)', () => {
                     gapInput1To2: secondInputRect.left - firstInputRect.right,
                     gapInput2ToBtn: captureBtnRect.left - secondInputRect.right,
                     cardBorderTopWidth: Number.parseFloat(getComputedStyle(card).borderTopWidth),
+                    alignment: {
+                        diagnostic: alignDelta(diagnostic),
+                        hero: alignDelta(hero),
+                        capture: alignDelta(capture),
+                        inbox: alignDelta(inbox),
+                    },
                 };
             });
             expect(ideasLayout.docScrollWidth).toBeLessThanOrEqual(ideasLayout.innerWidth + 1);
@@ -1146,6 +1168,14 @@ describe('Media Desk shell and Studio (G864)', () => {
             expect(ideasLayout.gapInput1To2).toBeLessThanOrEqual(24);
             expect(ideasLayout.gapInput2ToBtn).toBeLessThanOrEqual(24);
             expect(ideasLayout.cardBorderTopWidth).toBeGreaterThanOrEqual(1);
+            expect(ideasLayout.alignment.diagnostic.left).toBeLessThanOrEqual(1);
+            expect(ideasLayout.alignment.diagnostic.right).toBeLessThanOrEqual(1);
+            expect(ideasLayout.alignment.hero.left).toBeLessThanOrEqual(1);
+            expect(ideasLayout.alignment.hero.right).toBeLessThanOrEqual(1);
+            expect(ideasLayout.alignment.capture.left).toBeLessThanOrEqual(1);
+            expect(ideasLayout.alignment.capture.right).toBeLessThanOrEqual(1);
+            expect(ideasLayout.alignment.inbox.left).toBeLessThanOrEqual(1);
+            expect(ideasLayout.alignment.inbox.right).toBeLessThanOrEqual(1);
 
             // Content: Board is the default and Table replaces it (never both at once).
             await target.locator('[role="tab"]', { hasText: 'Content' }).click();
