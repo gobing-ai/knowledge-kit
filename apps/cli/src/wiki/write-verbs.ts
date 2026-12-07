@@ -182,7 +182,7 @@ export async function runSynthesize(options: WikiWriteOptions): Promise<WikiWrit
             date,
         });
     } catch (error) {
-        if (error instanceof SynthesizeTargetError) {
+        if (error instanceof SynthesizeTargetError || error instanceof TagTokenError) {
             return { ok: false, code: 2, payload: { error: error.message } };
         }
         throw error;

@@ -81,8 +81,8 @@ function closingFenceEnd(text: string): number {
     let offset = 0;
     let index = 0;
     for (const line of text.split(/(?<=\n)/)) {
-        if (line.trim() === '---') {
-            if (index > 0) return offset + line.indexOf('---') + 3;
+        if (line === '---\n' || line === '---\r\n' || line === '---') {
+            if (index > 0) return offset + 3;
         }
         offset += line.length;
         index += 1;
@@ -95,12 +95,13 @@ function rewriteFrontmatter(raw: string, page: VaultPage, tags: string[]): strin
     const bom = raw.startsWith('\uFEFF') ? '\uFEFF' : '';
     const original = raw.slice(bom.length);
     const rendered = renderPage({ ...page, frontmatter: { ...page.frontmatter, tags } });
-    // The shared renderer omits explicit false; tagging must retain that metadata value.
+    // The shared renderer omits explicit false; tagging must retain that metadata value without duplicating it.
     const header = rendered.slice(0, closingFenceEnd(rendered) - 3);
+    const injectUserEdited = page.frontmatter.user_edited === false && !header.includes('\nuser_edited:');
     return (
         bom +
         header +
-        (page.frontmatter.user_edited === false ? 'user_edited: false\n' : '') +
+        (injectUserEdited ? 'user_edited: false\n' : '') +
         '---' +
         original.slice(closingFenceEnd(original))
     );
@@ -194,7 +195,7 @@ function parseMapping(text: string): TagMappingEntry[] | { error: string } {
 }
 
 /** Read the `--from` mapping: stdin for `-`, otherwise a path resolved against the invocation cwd. */
-async function readMapping(options: WikiTagOptions): Promise<string> {
+async function readMapping(options: WikiTagOptions, fs: FileSystem): Promise<string> {
     const from = options.from ?? '';
     if (from === '-') {
         if (options.readStdin !== undefined) return options.readStdin();
@@ -203,7 +204,7 @@ async function readMapping(options: WikiTagOptions): Promise<string> {
         return Buffer.concat(chunks).toString('utf8');
     }
     const path = isAbsolute(from) ? from : join(options.cwd ?? process.cwd(), from);
-    return createNodeFileSystem().readFile(path);
+    return fs.readFile(path);
 }
 
 /** `kk wiki tag`: an explicit authored-tag setter over the vault's managed write seam. */
@@ -232,12 +233,13 @@ export async function runTag(options: WikiTagOptions): Promise<WikiTagOutcome> {
         if ((options.tags ?? []).length === 0) return usage('kk wiki tag needs at least one --tag');
     }
 
+    const fs = options.fileSystem ?? createNodeFileSystem();
     let tags: string[] = [];
     let mapping: TagMappingEntry[] = [];
     if (!vocabulary && !pending) {
         try {
             if (batch) {
-                const parsed = parseMapping(await readMapping(options));
+                const parsed = parseMapping(await readMapping(options, fs));
                 if ('error' in parsed) return usage(parsed.error);
                 mapping = parsed;
             } else {
@@ -250,7 +252,6 @@ export async function runTag(options: WikiTagOptions): Promise<WikiTagOutcome> {
         }
     }
 
-    const fs = options.fileSystem ?? createNodeFileSystem();
     let config: Awaited<ReturnType<typeof resolveVaultConfig>>;
     try {
         config = await resolveVaultConfig({ cwd: options.cwd, env: options.env });
@@ -313,6 +314,7 @@ export async function runTag(options: WikiTagOptions): Promise<WikiTagOutcome> {
                 contentDir: config.content,
                 kind: 'wiki-tag',
                 writes: [{ path: first.path, content: first.content, preimageSha256: first.preimageSha256 }],
+                fileSystem: fs,
             });
             if (applied.status === 'conflicted') {
                 return {
@@ -344,6 +346,7 @@ export async function runTag(options: WikiTagOptions): Promise<WikiTagOutcome> {
                 content: plan.content,
                 preimageSha256: plan.preimageSha256,
             })),
+            fileSystem: fs,
         });
         if (applied.status === 'conflicted') {
             return {
