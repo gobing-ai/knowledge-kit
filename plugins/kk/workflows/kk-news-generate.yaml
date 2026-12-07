@@ -99,7 +99,7 @@ nodes:
 
   # ── 3–6. curate: the agent call, its two guards and the documented fallback ──────────────────
   - id: curate
-    description: "Curate the QC candidates into a translated plan + exclusion list via the writer skill's `curate` mode (10 min behind, so it is guarded below)"
+    description: "Curate the QC candidates into a translated plan + exclusion list via the writer skill's `curate` mode (15 min: 0384 added the align + judgment ledger to this one run, lifting the step's p75 to 8.8 min, and the old 10 min cap timed out on 12/05 and 12/06)"
     dependsOn: [prepare]
     condition:
       kind: shell
@@ -111,7 +111,7 @@ nodes:
       options:
         role: scribe
         agent: ${vars.agent}
-        timeoutMs: 600000
+        timeoutMs: 900000
         # ADR-115 error tier: keep this prompt <= 1000 chars.
         input: |
           Follow mode `curate` in ${vars.skill_dir}/SKILL.md (read references/selection.md and references/style-contract.zh.md first).
@@ -152,7 +152,7 @@ nodes:
       options:
         role: reviewer
         agent: ${vars.agent}
-        timeoutMs: 600000
+        timeoutMs: 900000
         # ADR-115 error tier: keep this prompt <= 1000 chars.
         input: |
           Follow mode `curate --fix` in ${vars.skill_dir}/SKILL.md (read references/selection.md and references/style-contract.zh.md first).
