@@ -21,6 +21,26 @@ export interface DeskRoots {
     configPath: string;
 }
 
+const SAFE_SLUG = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
+
+/**
+ * Resolve one article's workspace directory under `articlesDir`, refusing traversal slugs.
+ *
+ * @param articlesDir - the desk `articles/` root.
+ * @param slug - the item slug.
+ */
+export function safeArticleDir(articlesDir: string, slug: string): string {
+    if (!SAFE_SLUG.test(slug) || slug.includes('..')) {
+        throw new Error(`kk.desk.slug: invalid article slug '${slug}'`);
+    }
+    const base = resolve(articlesDir);
+    const target = resolve(base, slug);
+    if (!target.startsWith(`${base}/`) && target !== base) {
+        throw new Error(`kk.desk.slug: article slug '${slug}' escapes desk articles root`);
+    }
+    return target;
+}
+
 /**
  * Resolve the desk roots.
  *
@@ -28,13 +48,16 @@ export interface DeskRoots {
  * @param worksDir - works root override; defaults to the configured (or compiled) works dir.
  */
 export function resolveDeskRoots(configPath?: string, worksDir?: string): DeskRoots {
-    const root = resolve(worksDir ?? resolveAbsoluteWorksDir(), 'kk-desk');
+    const cleanWorks = worksDir?.trim() ? worksDir.trim() : undefined;
+    const cleanConfig = configPath?.trim() ? configPath.trim() : undefined;
+    const resolvedWorks = resolve(cleanWorks ?? resolveAbsoluteWorksDir());
+    const root = resolve(resolvedWorks, 'kk-desk');
     return {
-        worksDir: resolve(worksDir ?? resolveAbsoluteWorksDir()),
+        worksDir: resolvedWorks,
         root,
         dbPath: join(root, 'desk.db'),
         filesDir: join(root, 'files'),
         articlesDir: join(root, 'articles'),
-        configPath: configPath ?? resolveKkConfigPath(),
+        configPath: cleanConfig ?? resolveKkConfigPath(),
     };
 }

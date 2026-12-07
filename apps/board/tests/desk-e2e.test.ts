@@ -235,7 +235,13 @@ describe('G86 desk acceptance', () => {
         const frozenBody = await json<{ bundlePath: string; variants: Record<string, string> }>(frozen as Response);
         const bundle = BundleSchema.parse(JSON.parse(readFileSync(frozenBody.bundlePath, 'utf-8')));
         expect(bundle.variants.article?.sha256).toBe(frozenBody.variants.article ?? '');
-        record('freeze', 'the frozen bundle is schema-valid and hashes match', true, frozenBody.bundlePath);
+        expect(bundle.safety?.status).toBe('pass');
+        record(
+            'freeze',
+            'the frozen bundle is schema-valid, embeds safety pass, and hashes match',
+            true,
+            frozenBody.bundlePath,
+        );
 
         const launched: string[] = [];
         const publishHandler = fixture.handler({
@@ -310,11 +316,30 @@ describe('G86 desk acceptance', () => {
             String((refused as Response).status),
         );
         const readOnly = await disabled.handleRequest(get('/state'));
+        const readOnlyBody = await json<{ actionsEnabled?: boolean }>(readOnly as Response);
         record(
             'disabled-read',
-            'a disabled action plane still serves reads',
-            (readOnly as Response).status === 200,
+            'a disabled action plane still serves reads and advertises actionsEnabled: false',
+            (readOnly as Response).status === 200 && readOnlyBody.actionsEnabled === false,
             String((readOnly as Response).status),
+        );
+
+        const traversal = await handler.handleRequest(
+            post('/ops', { op: 'item.create', title: 'bad', slug: '../../pwn' }),
+        );
+        record(
+            'slug-traversal',
+            'a path-traversal slug is refused with 400',
+            (traversal as Response).status === 400,
+            String((traversal as Response).status),
+        );
+
+        const cancelled = await handler.handleRequest(post('/produce/cancel', { id: item.id }));
+        record(
+            'produce-cancel',
+            'produce/cancel answers 200 on a known item',
+            (cancelled as Response).status === 200,
+            String((cancelled as Response).status),
         );
 
         // ── Storyboard mode (G862 / 0502): produce, revise one shot, regen one shot, export ──────

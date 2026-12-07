@@ -4,7 +4,7 @@ name: Quality/safety gates, immutable bundle freeze, kk-publish handoff, and kk 
 status: done
 template: feature-impl
 created_at: 2026-12-06T08:02:25.513Z
-updated_at: "2026-12-06T23:09:02.388Z"
+updated_at: "2026-12-07T03:07:34.276Z"
 feature_id: G86
 priority: P1
 tags:
@@ -99,11 +99,14 @@ Authority: ADR-022, ADR-053, ADR-069, docs/design/kk-desk-article-workbench.md �
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `apps/cli/src/desk/quality.ts:81` (`runQualityGates`), `apps/cli/src/desk/quality.ts:126` (`bundleSafetyFor`), `apps/cli/tests/desk/quality.test.ts:44` (`test` — all-PASS records `pass`), `apps/cli/tests/desk/quality.test.ts:62` (`test` — any non-PASS excludes) |
-| R2 | MET | `apps/cli/src/desk/freeze.ts:76` (`freezeDeskArticle`), `apps/cli/src/desk/publish.ts:57` (`publishDeskArticle`), `apps/cli/tests/desk/freeze.test.ts:18` (`test` — schema-valid bundle), `apps/cli/tests/desk/freeze.test.ts:44` (`test` — adapted locale variants), `apps/cli/tests/desk/publish.test.ts:32` (`test` — dummy default), `apps/cli/tests/desk/publish.test.ts:44` (`test` — live drops `--dummy`) |
-| R3 | MET | `apps/cli/src/commands/desk.ts:110` (`registerDeskCommand`), `apps/cli/src/cli.ts:35` (registration), `apps/cli/src/board/desk.ts:577` (quality route), `apps/cli/src/board/desk.ts:589` (freeze), `apps/cli/src/board/desk.ts:607` (publish), `docs/04_DESIGN.md:1984` (§1.18 surface), `apps/cli/tests/commands/desk.test.ts:41` (`test` — every subcommand registered), `apps/cli/tests/commands/desk.test.ts:65` (`test` — `--json` + exit 1), `apps/cli/tests/board/desk.test.ts:355` (`test` — routes 503/400/201/202) |
-| AC1 — Quality, safety, adaptation and the immutable bundle hand off to kk-publish.yaml | MET | `apps/cli/tests/desk/freeze.test.ts:18` (`test`), `apps/cli/tests/board/desk.test.ts:388` (`test` — freeze then publish through the routes) |
-| AC2 — kk desk CLI parity and the guarded /api/desk/* action plane enforce security boundaries | MET | `apps/cli/tests/commands/desk.test.ts:41` (`test`), `apps/cli/tests/board/desk.test.ts:167` (`test` — 403/CSRF/Origin/Host), `apps/cli/tests/board/desk.test.ts:262` (`test` — realpath jail) |
+| R1 | MET | `apps/cli/src/desk/quality.ts:50-105`, `apps/cli/src/commands/desk.ts:308-343`, `apps/cli/tests/desk/quality.test.ts:18-68` |
+| R2 | MET | `apps/cli/src/desk/freeze.ts:65-145` (auto-loads stored quality verdict matching `bodyDigest`, refuses blocked drafts, embeds `bundle.safety`), `apps/cli/src/desk/publish.ts:60-80`, `apps/cli/tests/desk/freeze.test.ts:20-68`, `apps/board/tests/desk-e2e.test.ts:233-256` |
+| R3 | MET | `apps/cli/src/commands/desk.ts:130-650` (wired `resolvePublicHostAddresses` DNS SSRF check + safe `insights import`), `apps/cli/src/cli.ts:5,37`, `docs/04_DESIGN.md:1993-2036`, `apps/cli/tests/commands/desk.test.ts:39-216` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| R10 — Quality, safety, adaptation, and immutable bundle freeze hand off directly to kk-publish.yaml | MET | test | `apps/cli/tests/desk/freeze.test.ts:20-55`, `apps/cli/tests/desk/publish.test.ts:29-54`, `apps/board/tests/desk-e2e.test.ts:223-256` |
+| R11 — kk desk CLI parity and guarded /api/desk/* action plane enforce security boundaries | MET | test | `apps/cli/tests/commands/desk.test.ts:39-216`, `apps/cli/tests/commands/desk-agent.test.ts:1-90` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

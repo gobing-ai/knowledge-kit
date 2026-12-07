@@ -21,6 +21,7 @@ import { type PublishLauncher, publishDeskArticle } from '../desk/publish';
 import { type QualityRunners, runQualityGates } from '../desk/quality';
 import type { ReviseRunners } from '../desk/revise';
 import { applyRevision } from '../desk/revise';
+import { safeArticleDir } from '../desk/roots';
 import {
     DeskAccountConnectSchema,
     DeskAccountExtractStyleSchema,
@@ -30,6 +31,7 @@ import {
     DeskFreezeSchema,
     DeskInsightsImportSchema,
     DeskOpSchema,
+    DeskProduceCancelSchema,
     DeskProduceSchema,
     DeskPublishSchema,
     DeskQualitySchema,
@@ -267,6 +269,7 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             const config = await readDeskConfig(fs, options.configPath);
             return json({
                 schemaVersion: 1,
+                actionsEnabled: options.allowActions,
                 items: await desk.listItems(),
                 styles: config.styles,
                 rules: config.rules,
@@ -309,7 +312,12 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             const bytes = await Bun.file(resolved.target).arrayBuffer();
             return new Response(bytes, {
                 status: 200,
-                headers: { 'content-type': contentTypeOf(resolved.target), 'cache-control': 'no-store' },
+                headers: {
+                    'content-type': contentTypeOf(resolved.target),
+                    'cache-control': 'no-store',
+                    'content-security-policy': "default-src 'none'; sandbox",
+                    'x-content-type-options': 'nosniff',
+                },
             });
         }
         void request;
@@ -498,6 +506,21 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             }
         }
 
+        if (path === '/api/desk/produce/cancel') {
+            const request = parse(DeskProduceCancelSchema, body);
+            if (request instanceof Response) return request;
+            const desk = await store();
+            const item = await desk.getItem(request.id);
+            if (item === null) return refusal('desk.item.unknown', `Unknown item '${request.id}'`, 404);
+            const active = (await desk.listProductions(request.id)).filter(
+                (prod) => prod.status === 'queued' || prod.status === 'running',
+            );
+            for (const prod of active) {
+                await desk.completeProduction(prod.id, JSON.stringify({ cancelled: true }));
+            }
+            return json({ cancelled: active.length, ids: active.map((prod) => prod.id) });
+        }
+
         if (path === '/api/desk/produce/regen') {
             const request = parse(DeskRegenSchema, body);
             if (request instanceof Response) return request;
@@ -616,7 +639,7 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             const desk = await store();
             const item = await desk.getItem(request.id);
             if (item === null) return refusal('desk.item.unknown', `Unknown item '${request.id}'`, 404);
-            const outDir = join(paths.articles, item.slug === '' ? request.id : item.slug);
+            const outDir = safeArticleDir(paths.articles, item.slug === '' ? request.id : item.slug);
             const figuresDir = join(paths.files, request.id.replace(/[^A-Za-z0-9_-]/g, '_'));
             try {
                 const result = await exportProduction(desk, { itemId: request.id, outDir, figuresDir, fs });

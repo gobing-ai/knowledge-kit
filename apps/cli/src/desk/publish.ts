@@ -1,7 +1,7 @@
-import { join } from 'node:path';
 import type { DeskStore } from '@gobing-ai/kk-store';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { resolveBundlePath } from '../publish-matrix';
+import { safeArticleDir } from './roots';
 
 /**
  * Hand a frozen desk article to the shared publish engine (ADR-069 R10 / task 0496 R2).
@@ -61,7 +61,7 @@ export async function publishDeskArticle(store: DeskStore, options: PublishOptio
     const item = await store.getItem(options.itemId);
     if (item === null) throw new Error(`kk.desk.publish: unknown item '${options.itemId}'`);
 
-    const workDir = join(options.articlesDir, item.slug === '' ? item.id : item.slug);
+    const workDir = safeArticleDir(options.articlesDir, item.slug === '' ? item.id : item.slug);
     const bundlePath = await resolveBundlePath(options.fs, workDir);
     if (!(await options.fs.exists(bundlePath))) {
         throw new Error(`kk.desk.publish: no frozen bundle at ${bundlePath} — run freeze first`);

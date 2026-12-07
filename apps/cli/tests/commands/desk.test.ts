@@ -200,5 +200,19 @@ describe('kk desk surface', () => {
         ]);
         expect(result.code).toBe(0);
         expect((JSON.parse(result.out) as { imported: number }).imported).toBe(1);
+
+        const blocked = await run([
+            'desk',
+            'capture',
+            '--url',
+            'http://127.0.0.1/secret',
+            '--works-dir',
+            works,
+            '--config',
+            config,
+            '--json',
+        ]);
+        expect(blocked.code).toBe(1);
+        expect(blocked.err).toContain('kk.desk.url.blocked');
     });
 });

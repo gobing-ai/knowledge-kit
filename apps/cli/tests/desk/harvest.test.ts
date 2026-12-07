@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'bun:test';
-import { assertPublicUrl, DESK_HARVEST_MAX_BYTES, harvestPublicUrl, htmlToText } from '../../src/desk/harvest';
+import {
+    assertPublicUrl,
+    DESK_HARVEST_MAX_BYTES,
+    harvestPublicUrl,
+    htmlToText,
+    resolvePublicHostAddresses,
+} from '../../src/desk/harvest';
 
 describe('kk-desk SSRF guard (R12)', () => {
     it('rejects loopback, private, link-local and non-HTTP targets', async () => {
@@ -111,5 +117,11 @@ describe('htmlToText', () => {
             '<div><script>evil()</script><!-- note --><p>a &lt;b&gt; &quot;c&quot; &#39;d&#39;&nbsp;e</p><br/><p>f</p></div>',
         );
         expect(text).toBe('a <b> "c" \'d\' e\n\nf');
+    });
+
+    it('resolves localhost addresses via resolvePublicHostAddresses', async () => {
+        const addresses = await resolvePublicHostAddresses('localhost');
+        expect(addresses.length).toBeGreaterThan(0);
+        expect(addresses.some((addr) => addr === '127.0.0.1' || addr === '::1')).toBe(true);
     });
 });

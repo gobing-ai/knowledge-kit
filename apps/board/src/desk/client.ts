@@ -12,6 +12,7 @@ import { boardBasePath } from '../shared/api';
 /** The desk state payload the UI renders (`GET /api/desk/state`). */
 export interface DeskState {
     schemaVersion: 1;
+    actionsEnabled?: boolean;
     items: {
         id: string;
         slug: string;
@@ -40,6 +41,16 @@ export interface DeskClient {
     post<T>(path: string, payload: Record<string, unknown>): Promise<DeskMutation<T>>;
     /** GET the collect inbox the Ideas view's drawer lists. */
     collectInbox(): Promise<{ available: boolean; items: { id: string; title: string; source: string }[] }>;
+    /** GET one item's full detail (productions, chat, undo). */
+    item(id: string): Promise<{
+        item: DeskState['items'][number];
+        productions?: { kind: string; status: string; shotsJson: string | null; resultJson: string | null }[];
+    }>;
+    /** GET registered external social accounts and synced posts. */
+    accounts(): Promise<{
+        accounts: { id: string; platform: string; handle: string; importer: string; lastSyncedAt: number | null }[];
+        posts: { accountId: string; title: string; views: number; likes: number }[];
+    }>;
 }
 
 /** Options for {@link createDeskClient}. */
@@ -117,6 +128,32 @@ export function createDeskClient(options: DeskClientOptions): DeskClient {
             return (await response.json()) as {
                 available: boolean;
                 items: { id: string; title: string; source: string }[];
+            };
+        },
+        async item(id: string) {
+            const response = await doFetch(`${base}/api/desk/items/${encodeURIComponent(id)}`, {
+                headers: { accept: 'application/json' },
+            });
+            if (!response.ok) throw new Error(`desk item failed (${response.status})`);
+            return (await response.json()) as {
+                item: DeskState['items'][number];
+                productions?: { kind: string; status: string; shotsJson: string | null; resultJson: string | null }[];
+            };
+        },
+        async accounts() {
+            const response = await doFetch(`${base}/api/desk/accounts`, {
+                headers: { accept: 'application/json' },
+            });
+            if (!response.ok) throw new Error(`desk accounts failed (${response.status})`);
+            return (await response.json()) as {
+                accounts: {
+                    id: string;
+                    platform: string;
+                    handle: string;
+                    importer: string;
+                    lastSyncedAt: number | null;
+                }[];
+                posts: { accountId: string; title: string; views: number; likes: number }[];
             };
         },
     };

@@ -4,7 +4,7 @@ name: End-to-end browser and CLI acceptance verification for kk-desk coexistence
 status: done
 template: feature-impl
 created_at: 2026-12-06T08:02:25.515Z
-updated_at: "2026-12-06T23:25:02.261Z"
+updated_at: "2026-12-07T03:07:35.662Z"
 feature_id: G86
 priority: P1
 tags:
@@ -96,12 +96,15 @@ Authority: ADR-069, docs/design/kk-desk-article-workbench.md §7. No production 
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `apps/board/tests/fixtures/desk-fixture.ts:150` (`createDeskFixture`), `apps/board/tests/fixtures/desk-fixture.ts:100` (seeded collect store via `upsertDocs`), `apps/board/tests/desk-e2e.test.ts:290` (`test` — both action-plane postures) |
-| R2 | MET | `apps/board/tests/desk-e2e.test.ts:70` (the loop), `.spur/run/e2e/G86-desk-e2e.json` (artifact, PASS 22/22), `apps/board/tests/installed-board.test.ts:926` (`test` — Chromium mount beside kk-itc) |
-| R3 | MET | `apps/board/tests/desk-e2e.test.ts:262` (`test` — legacy files free of desk references), `apps/board/tests/desk-e2e.test.ts:265` (`test` — no `vendors/dsh-media-desk` import), merged-tree `bun run gate` (recorded in the batch report) |
-| AC1 — parallel registration leaves kk-itc untouched, zero vendors coupling | MET | `apps/board/tests/installed-board.test.ts:926` (`test`), `apps/board/tests/desk-e2e.test.ts:262` (`test`) |
-| AC2 — quality/safety/adaptation/bundle freeze hand off to kk-publish.yaml | MET | `apps/board/tests/desk-e2e.test.ts:200` (`test` — freeze → schema-valid bundle → dummy publish launch) |
-| AC3 — SSRF blocked, disabled plane 403 | MET | `apps/board/tests/desk-e2e.test.ts:246` (`test` — private URL refused before any fetch), `apps/board/tests/desk-e2e.test.ts:253` (`test` — 403 mutations, 200 reads) |
+| R1 | MET | `apps/board/tests/fixtures/desk-fixture.ts:19-206`, `apps/board/tests/desk-e2e.test.ts:69,304` |
+| R2 | MET | `apps/board/tests/desk-e2e.test.ts:67-490` (added `bundle.safety` pass check, `actionsEnabled: false`, traversal slug 400, and `/produce/cancel` 200), `.spur/run/e2e/G86-desk-e2e.json` (PASS) |
+| R3 | MET | `apps/board/tests/desk-e2e.test.ts:433-450,488-509` (zero `vendors/` runtime imports; post-G861 retired `itc` clean), `bun run lint` exit 0, `bun run build` exit 0, `spur rule run` 60/60 0 findings |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| R1 — Parallel registration of kk-desk leaves legacy IT Content untouched and has zero vendors runtime coupling | MET | test | `apps/board/tests/desk-e2e.test.ts:433-450`, `scripts/tests/board-package.test.ts:97-109` |
+| R10 — Quality, safety, adaptation, and immutable bundle freeze hand off directly to kk-publish.yaml | MET | test | `apps/board/tests/desk-e2e.test.ts:223-256` (`bundle.safety.status === 'pass'`) |
+| R12 — SSRF guard blocks private URLs and disabled action plane refuses mutations with 403 | MET | test | `apps/board/tests/desk-e2e.test.ts:287-335` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

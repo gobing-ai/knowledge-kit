@@ -1,4 +1,11 @@
+import { lookup } from 'node:dns/promises';
 import { validateInboxUrl } from '../board/wiki-actions';
+
+/** Default DNS resolver for the SSRF guard: resolves all A/AAAA records for a host. */
+export async function resolvePublicHostAddresses(host: string): Promise<string[]> {
+    const records = await lookup(host, { all: true });
+    return records.map((entry) => entry.address);
+}
 
 /**
  * URL harvesting for kk-desk (ADR-069 R12): SSRF-safe outbound fetch with a size, time and redirect

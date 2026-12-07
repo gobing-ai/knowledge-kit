@@ -4,6 +4,7 @@ import type { DeskStore } from '@gobing-ai/kk-store';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { BundleSchema, resolveBundlePath } from '../publish-matrix';
 import { bodyDigest, bundleSafetyFor, type QualityOutcome } from './quality';
+import { safeArticleDir } from './roots';
 
 /**
  * Immutable bundle freeze for kk-desk (ADR-069 R10 / task 0496 R2).
@@ -66,13 +67,42 @@ export async function freezeDeskArticle(store: DeskStore, options: FreezeOptions
     const item = await store.getItem(options.itemId);
     if (item === null) throw new Error(`kk.desk.freeze: unknown item '${options.itemId}'`);
     if (item.body.trim() === '') throw new Error('kk.desk.freeze: the item has no article to freeze');
-    if (options.quality !== undefined && options.quality.status !== 'pass') {
+    // Resolve stored quality evidence when the caller did not inject one explicitly:
+    // a blocked/failed quality verdict on the current draft refuses freeze, and a fresh PASS
+    // embeds its `safety` block into 4-publish/bundle.json automatically.
+    let effectiveQuality = options.quality;
+    if (effectiveQuality === undefined) {
+        const currentDigest = bodyDigest(item.body);
+        const latestQuality = (await store.listProductions(options.itemId)).find(
+            (prod) => prod.kind === 'quality' && prod.status === 'done' && prod.outputJson !== null,
+        );
+        if (latestQuality?.outputJson !== null && latestQuality?.outputJson !== undefined) {
+            try {
+                const stored = JSON.parse(latestQuality.outputJson) as Partial<QualityOutcome> & {
+                    digest?: string;
+                };
+                if (
+                    stored.status !== undefined &&
+                    Array.isArray(stored.verdicts) &&
+                    (stored.digest === undefined || stored.digest === currentDigest)
+                ) {
+                    effectiveQuality = {
+                        status: stored.status,
+                        verdicts: stored.verdicts,
+                    };
+                }
+            } catch {
+                // Ignore malformed historical quality rows.
+            }
+        }
+    }
+    if (effectiveQuality !== undefined && effectiveQuality.status !== 'pass') {
         throw new Error('kk.desk.freeze: the quality gates did not pass — a blocked article cannot freeze');
     }
 
     const { fs } = options;
     const runId = item.id;
-    const workDir = join(options.articlesDir, item.slug === '' ? item.id : item.slug);
+    const workDir = safeArticleDir(options.articlesDir, item.slug === '' ? item.id : item.slug);
     await fs.ensureDir(workDir);
 
     const variants: Record<string, { path: string; sha256: string }> = {};
@@ -102,7 +132,7 @@ export async function freezeDeskArticle(store: DeskStore, options: FreezeOptions
         parentRunId: runId,
         runs: [runId],
         variants,
-        ...(options.quality === undefined ? {} : { safety: bundleSafetyFor(options.quality, digestByKey) }),
+        ...(effectiveQuality === undefined ? {} : { safety: bundleSafetyFor(effectiveQuality, digestByKey) }),
     });
     if (!parsed.success) {
         throw new Error(`kk.desk.freeze: the article bundle is invalid: ${parsed.error.message}`);

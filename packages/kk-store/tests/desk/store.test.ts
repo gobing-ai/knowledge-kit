@@ -142,6 +142,8 @@ describe('DeskStore revert (R8 — undo never clobbers a concurrent production)'
 
         expect((await store.revert(item.id)).reverted).toBe(true);
         expect((await store.getItem(item.id))?.title).toBe('v1');
+        expect((await store.revert(item.id)).reverted).toBe(true);
+        expect((await store.getItem(item.id))?.title).toBe('v0');
 
         expect((await store.revert(item.id, 9999)).reason).toBe('missing');
         expect((await store.revert('absent')).reason).toBe('missing');

@@ -186,11 +186,7 @@ function DeskModule() {
             setError(messageOf(cause));
         }
         try {
-            const response = await fetch(
-                `${window.location.origin}${boardBasePath(window.location.pathname)}/api/modules/kk-desk/api/desk/accounts`,
-                { headers: { accept: 'application/json' } },
-            );
-            if (response.ok) setAccountRows((await response.json()) as AccountRows);
+            setAccountRows(await client.accounts());
         } catch {
             /* the account panel is optional chrome; a failure must not blank the workbench */
         }
@@ -237,7 +233,6 @@ function DeskModule() {
     const createItem = async (title: string, body: string): Promise<void> => {
         if (title.trim() === '' && body.trim() === '') return;
         await run(() => client.op({ op: 'item.create', title, body }), 'idea captured');
-        await refresh();
     };
 
     const moveItem = async (id: string, stage: string): Promise<void> => {
@@ -268,27 +263,25 @@ function DeskModule() {
         setQuote('');
     };
 
-    const loadShots = useCallback(async (id: string): Promise<void> => {
-        try {
-            const response = await fetch(
-                `${window.location.origin}${boardBasePath(window.location.pathname)}/api/modules/kk-desk/api/desk/items/${encodeURIComponent(id)}`,
-                { headers: { accept: 'application/json' } },
-            );
-            if (!response.ok) return;
-            const detail = (await response.json()) as { productions?: { kind: string; shotsJson: string | null }[] };
-            const storyboard = (detail.productions ?? []).find(
-                (row) => row.kind === 'storyboard' && row.shotsJson !== null,
-            );
-            if (storyboard?.shotsJson == null) {
+    const loadShots = useCallback(
+        async (id: string): Promise<void> => {
+            try {
+                const detail = await client.item(id);
+                const storyboard = (detail.productions ?? []).find(
+                    (row) => row.kind === 'storyboard' && row.shotsJson !== null,
+                );
+                if (storyboard?.shotsJson == null) {
+                    setShots([]);
+                    return;
+                }
+                setShots(JSON.parse(storyboard.shotsJson) as DeskViewShot[]);
+                setMode('script-storyboard');
+            } catch {
                 setShots([]);
-                return;
             }
-            setShots(JSON.parse(storyboard.shotsJson) as DeskViewShot[]);
-            setMode('script-storyboard');
-        } catch {
-            setShots([]);
-        }
-    }, []);
+        },
+        [client],
+    );
 
     useEffect(() => {
         if (selected === null) {
@@ -326,6 +319,9 @@ function DeskModule() {
         if (selected === null) return;
         await run(() => client.post(path, { id: selected.id }), okMessage);
     };
+
+    const mutationsDisabled =
+        state?.actionsEnabled === false || error === 'Mutations are disabled (board.actions.enabled is false).';
 
     return (
         <div className="kk-board kk-board-desk">
@@ -368,7 +364,9 @@ function DeskModule() {
                     >
                         <input name="title" placeholder="Idea, URL or quote…" aria-label="New idea" />
                         <input name="body" placeholder="Notes (optional)" aria-label="Idea notes" />
-                        <button type="submit">Capture</button>
+                        <button type="submit" disabled={mutationsDisabled}>
+                            Capture
+                        </button>
                     </form>
                     <p className="kk-desk-streak">
                         {streak.streak} day streak · {streak.days.length} capture day(s)
@@ -424,7 +422,7 @@ function DeskModule() {
                                 items={groups[stage]}
                                 onOpen={setSelectedId}
                                 onMove={(id, next) => void moveItem(id, next)}
-                                disabled={error === 'Mutations are disabled (board.actions.enabled is false).'}
+                                disabled={mutationsDisabled}
                             />
                         ))}
                     </div>
@@ -473,22 +471,42 @@ function DeskModule() {
                                     aria-label="Article body"
                                 />
                                 <div className="kk-desk-actions">
-                                    <button type="button" onClick={() => void saveDraft()}>
+                                    <button type="button" disabled={mutationsDisabled} onClick={() => void saveDraft()}>
                                         Save
                                     </button>
-                                    <button type="button" onClick={() => void act('undo', 'reverted the last edit')}>
+                                    <button
+                                        type="button"
+                                        disabled={mutationsDisabled}
+                                        onClick={() => void act('undo', 'reverted the last edit')}
+                                    >
                                         Undo
                                     </button>
-                                    <button type="button" onClick={() => void act('quality', 'quality gates ran')}>
+                                    <button
+                                        type="button"
+                                        disabled={mutationsDisabled}
+                                        onClick={() => void act('quality', 'quality gates ran')}
+                                    >
                                         Quality gates
                                     </button>
-                                    <button type="button" onClick={() => void act('freeze', 'article frozen')}>
+                                    <button
+                                        type="button"
+                                        disabled={mutationsDisabled}
+                                        onClick={() => void act('freeze', 'article frozen')}
+                                    >
                                         Freeze
                                     </button>
-                                    <button type="button" onClick={() => void act('publish', 'draft publish launched')}>
+                                    <button
+                                        type="button"
+                                        disabled={mutationsDisabled}
+                                        onClick={() => void act('publish', 'draft publish launched')}
+                                    >
                                         Publish (draft)
                                     </button>
-                                    <button type="button" onClick={() => void act('export', 'exported locally')}>
+                                    <button
+                                        type="button"
+                                        disabled={mutationsDisabled}
+                                        onClick={() => void act('export', 'exported locally')}
+                                    >
                                         Export
                                     </button>
                                 </div>
@@ -501,7 +519,11 @@ function DeskModule() {
                                         aria-label="Selected passage"
                                     />
                                 </label>
-                                <button type="button" disabled={revising} onClick={() => void reviseSelection()}>
+                                <button
+                                    type="button"
+                                    disabled={mutationsDisabled || revising}
+                                    onClick={() => void reviseSelection()}
+                                >
                                     {revising ? 'Revising…' : 'Revise selection'}
                                 </button>
                             </div>

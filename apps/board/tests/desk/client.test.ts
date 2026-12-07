@@ -60,9 +60,41 @@ describe('createDeskClient', () => {
         await expect(client.state()).rejects.toThrow(/desk state failed \(500\)/);
     });
 
-    it('reads the collect inbox', async () => {
-        const rec = recorder(() => Response.json({ available: true, items: [{ id: 'a', title: 't', source: 's' }] }));
+    it('reads the collect inbox, item detail, and accounts', async () => {
+        const rec = recorder((url) => {
+            if (url.endsWith('/collect-inbox')) {
+                return Response.json({ available: true, items: [{ id: 'a', title: 't', source: 's' }] });
+            }
+            if (url.includes('/items/item-1')) {
+                return Response.json({
+                    item: {
+                        id: 'item-1',
+                        slug: 's',
+                        title: 't',
+                        body: '',
+                        status: 'idea',
+                        stage: null,
+                        tagsJson: '[]',
+                        coverJson: null,
+                        updatedAt: 1,
+                    },
+                    productions: [],
+                });
+            }
+            if (url.endsWith('/accounts')) {
+                return Response.json({ accounts: [], posts: [] });
+            }
+            return new Response('missing', { status: 404 });
+        });
         const client = createDeskClient({ boardOrigin: 'http://h:1', fetchImpl: rec.fetchImpl });
         expect((await client.collectInbox()).items).toHaveLength(1);
+        expect((await client.item('item-1')).item.id).toBe('item-1');
+        expect((await client.accounts()).accounts).toEqual([]);
+        await expect(client.item('missing')).rejects.toThrow(/desk item failed \(404\)/);
+        const failClient = createDeskClient({
+            boardOrigin: 'http://h:1',
+            fetchImpl: async () => new Response('err', { status: 500 }),
+        });
+        await expect(failClient.accounts()).rejects.toThrow(/desk accounts failed \(500\)/);
     });
 });

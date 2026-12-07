@@ -313,7 +313,7 @@ async function renderStoryboardPlan(
         ...(options.concurrency === undefined ? {} : { concurrency: options.concurrency }),
     });
 
-    const article = [`# ${plan.title}`, '', '> ' + plan.coverText, '', storyboardTable(rendered.shots)].join('\n');
+    const article = [`# ${plan.title}`, '', `> ${plan.coverText}`, '', storyboardTable(rendered.shots)].join('\n');
     await store.updateItem(
         options.itemId,
         { title: plan.title, body: article, savedHashesJson: null },

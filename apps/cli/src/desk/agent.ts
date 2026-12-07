@@ -153,6 +153,17 @@ export function deskRunnersFromAgent(agent: AgentRun): {
                         .filter((line) => line !== '')
                         .join('\n\n'),
                 }) as Promise<{ patches: { find: string; replace: string }[] }>,
+            image: async ({ prompt }) => {
+                const answer = await agent.run({
+                    skill: 'kk:image-gen',
+                    prompt: `Render one figure (no text in the image): ${prompt}. Answer with {"path"} pointing at the written file.`,
+                });
+                const path = (answer as { path?: string }).path;
+                if (typeof path !== 'string' || path.trim() === '') {
+                    throw new Error('kk.desk.image.invalid: the runner returned no path');
+                }
+                return new Uint8Array(await Bun.file(path).arrayBuffer());
+            },
         },
         style: {
             extract: async ({ samples, locale }) => {

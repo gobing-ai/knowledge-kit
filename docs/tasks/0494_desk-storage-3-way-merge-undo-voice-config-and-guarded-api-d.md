@@ -4,7 +4,7 @@ name: Desk storage, 3-way merge undo, voice config, and guarded /api/desk backen
 status: done
 template: feature-impl
 created_at: 2026-12-06T08:02:25.509Z
-updated_at: "2026-12-06T21:59:45.723Z"
+updated_at: "2026-12-07T03:07:32.581Z"
 feature_id: G86
 priority: P1
 tags:
@@ -94,13 +94,16 @@ Authority: ADR-030, ADR-035, ADR-042, ADR-069, docs/design/kk-desk-article-workb
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/kk-store/src/desk/migrations.ts:1` (desk.db DDL), `packages/kk-store/src/desk/store.ts:194` (openDeskStore over `<works_dir>/kk-desk/desk.db`), `apps/cli/src/desk/config.ts:67` (durable `~/.config/kk/desk` root), `apps/cli/tests/desk/config.test.ts:26` (split asserted: styles.json under the config dir, nothing in the works root), `apps/cli/tests/desk/collect-inbox.test.ts:23` (`.works/kk.db` untouched, read-only) |
-| R2 | MET | `packages/kk-store/src/desk/undo.ts:55` (revertField 3-way rule), `packages/kk-store/src/desk/store.ts:312` (revert reads the live column), `packages/kk-store/tests/desk/store.test.ts:139` (title edit reverted while the completed production keeps `outputJson`), `packages/kk-store/tests/desk/store.test.ts:166` (diverged field kept) |
-| R3 | MET | `apps/cli/src/board/desk.ts:93` (handler), `apps/cli/src/board/reader.ts:806` (mount), `apps/cli/src/board/desk.ts:281` (403 when disabled), `apps/cli/src/board/desk.ts:411` (`X-KK-Action`), `apps/cli/src/board/desk.ts:125` (realpath jail), `apps/cli/tests/board/desk.test.ts:150` (full item lifecycle through the API), `apps/cli/tests/board/desk.test.ts:262` (403/CSRF/Origin/Host) |
-| AC1 — ADR-042 storage split isolates durable voice config from disposable workbench state | MET | `apps/cli/tests/desk/config.test.ts:26` (`test`), `packages/kk-store/tests/desk/store.test.ts:60` (`test`) |
-| AC2 — Three-way merge undo reverts an earlier edit without clobbering concurrent async completions | MET | `packages/kk-store/tests/desk/store.test.ts:139` (`test`), `packages/kk-store/tests/desk/undo.test.ts:7` (`test`) |
-| AC3 — Guarded /api/desk/* action plane enforces its security boundaries (403 when disabled, CSRF, Origin/Host, SSRF, realpath jail); `kk desk` CLI parity is 0496's deliverable | MET | `apps/cli/tests/board/desk.test.ts:167` (`test`) — 403 when disabled, CSRF refusal, Origin/Host mismatch, realpath jail; `apps/cli/tests/desk/harvest.test.ts:17` (`test`) — SSRF |
-| AC4 — SSRF guard blocks private URLs and disabled action plane refuses mutations with 403 | MET | `apps/cli/tests/desk/harvest.test.ts:17` (`test`), `apps/cli/tests/board/desk.test.ts:167` (`test`) |
+| R1 | MET | `packages/kk-store/src/desk/store.ts:277-293`, `apps/cli/src/desk/config.ts:51-172`, `apps/cli/src/desk/roots.ts:24-52`, `apps/cli/tests/desk/config.test.ts:23` |
+| R2 | MET | `packages/kk-store/src/desk/undo.ts:17-58`, `packages/kk-store/src/desk/store.ts:395-431` (fixed stack-pop undo deletion), `packages/kk-store/tests/desk/store.test.ts:137-148` |
+| R3 | MET | `apps/cli/src/board/reader.ts:771-799`, `apps/cli/src/board/desk.ts:265-355,509-522`, `apps/cli/src/desk/schemas.ts:21-26` (tightened Slugish + SVG CSP sandbox + actionsEnabled), `apps/cli/tests/board/desk.test.ts:61-275`, `apps/board/tests/desk-e2e.test.ts:320-335` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| R2 — ADR-042 storage split isolates durable voice config from disposable workbench state | MET | test | `apps/cli/tests/desk/config.test.ts:23`, `packages/kk-store/tests/desk/store.test.ts:20` |
+| R8 — Three-way merge undo reverts an earlier edit without clobbering concurrent async completions | MET | test | `packages/kk-store/tests/desk/store.test.ts:110-148`, `packages/kk-store/tests/desk/undo.test.ts:5-21` |
+| R11 — kk desk CLI parity and guarded /api/desk/* action plane enforce security boundaries | MET | test | `apps/cli/tests/board/desk.test.ts:71-220`, `apps/board/tests/desk-e2e.test.ts:320-335` |
+| R12 — SSRF guard blocks private URLs and disabled action plane refuses mutations with 403 | MET | test | `apps/cli/tests/desk/harvest.test.ts:5-125`, `apps/board/tests/desk-e2e.test.ts:287-318` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

@@ -18,7 +18,12 @@ export const DESK_ITEM_STATUSES = ['idea', 'drafting', 'review', 'ready', 'publi
 /** Production kinds the workbench can queue. */
 export const DESK_PRODUCTION_KINDS = ['illustration', 'cover', 'draft', 'style-extract'] as const;
 
-const Slugish = z.string().min(1).max(120);
+const Slugish = z
+    .string()
+    .min(1)
+    .max(120)
+    .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/, 'Slug must contain only letters, digits, dots, underscores, or hyphens')
+    .refine((value) => !value.includes('..'), 'Slug must not contain parent-directory traversal');
 const Textish = z.string().max(200_000);
 
 /** The item patch whitelist — mirrors `DeskItemPatch`, minus `slug` (identity is not patchable). */
@@ -132,6 +137,9 @@ export const DeskReviseSchema = z
 
 /** `POST /api/desk/export` — write the local Markdown bundle. */
 export const DeskExportSchema = z.object({ id: z.string().min(1) }).strict();
+
+/** `POST /api/desk/produce/cancel` — cancel any running production for an item. */
+export const DeskProduceCancelSchema = z.object({ id: z.string().min(1) }).strict();
 
 /** `POST /api/desk/style/extract` — learn a style card from a public URL or pasted samples. */
 export const DeskStyleExtractSchema = z

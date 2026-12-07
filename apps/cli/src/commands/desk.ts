@@ -15,7 +15,7 @@ import { type PublishLauncher, publishDeskArticle } from '../desk/publish';
 import { runQualityGates } from '../desk/quality';
 import { checkCutoverReadiness } from '../desk/readiness';
 import { applyRevision } from '../desk/revise';
-import { resolveDeskRoots } from '../desk/roots';
+import { resolveDeskRoots, safeArticleDir } from '../desk/roots';
 import { latestCharacters, latestShots, renderStoryboard } from '../desk/storyboard';
 import {
     composeVoicePrompt,
@@ -97,11 +97,12 @@ async function withContext<T>(options: CommonOptions, body: (ctx: DeskContext) =
 /** The composed voice prompt for a style id + optional reference text. */
 async function voiceFor(ctx: DeskContext, styleId: string | undefined, reference: string | undefined): Promise<string> {
     const config = await readDeskConfig(ctx.fs, ctx.configPath);
+    const cleanStyle = styleId?.trim() ? styleId.trim() : undefined;
     const card =
-        styleId === undefined
+        cleanStyle === undefined
             ? { id: 'none', name: 'No style card', locale: 'zh-CN' as const, tone: '', directives: [], builtin: false }
-            : await resolveStyleCard(ctx.fs, ctx.configPath, styleId);
-    if (card === undefined) fail(`unknown style card '${styleId}' — run \`kk desk style list\``);
+            : await resolveStyleCard(ctx.fs, ctx.configPath, cleanStyle);
+    if (card === undefined) fail(`unknown style card '${cleanStyle}' — run \`kk desk style list\``);
     return composeVoicePrompt(card, config.rules, reference).prompt;
 }
 
@@ -152,8 +153,8 @@ export function registerDeskCommand(parent: Command): void {
         .action(async (options: CommonOptions & { url?: string; title?: string; body?: string }) => {
             const created = await withContext(options, async (ctx) => {
                 if (options.url !== undefined) {
-                    const { harvestPublicUrl } = await import('../desk/harvest');
-                    const harvested = await harvestPublicUrl(options.url);
+                    const { harvestPublicUrl, resolvePublicHostAddresses } = await import('../desk/harvest');
+                    const harvested = await harvestPublicUrl(options.url, { resolveDns: resolvePublicHostAddresses });
                     return ctx.store.createItem({
                         title: options.title ?? harvested.text.split('\n')[0]?.slice(0, 500) ?? options.url,
                         body: harvested.text,
@@ -445,7 +446,7 @@ export function registerDeskCommand(parent: Command): void {
             const result = await withContext(options, async (ctx) => {
                 const item = await ctx.store.getItem(options.item);
                 if (item === null) fail(`unknown item '${options.item}'`);
-                const outDir = join(ctx.articlesDir, item.slug === '' ? item.id : item.slug);
+                const outDir = safeArticleDir(ctx.articlesDir, item.slug === '' ? item.id : item.slug);
                 return exportProduction(ctx.store, {
                     itemId: options.item,
                     outDir,
@@ -555,13 +556,15 @@ export function registerDeskCommand(parent: Command): void {
             ) => {
                 const locale: DeskStyleLocale = options.locale === 'en' ? 'en' : 'zh-CN';
                 const runners = agentFor(options).style;
-                const card = await withContext(options, (ctx) => {
+                const card = await withContext(options, async (ctx) => {
                     if (options.url !== undefined) {
+                        const { resolvePublicHostAddresses } = await import('../desk/harvest');
                         return extractStyleFromUrl(options.url, {
                             fs: ctx.fs,
                             configPath: ctx.configPath,
                             runners,
                             locale,
+                            resolveDns: resolvePublicHostAddresses,
                         });
                     }
                     return extractStyleFromSamples(options.sample ?? [], {
@@ -580,9 +583,10 @@ export function registerDeskCommand(parent: Command): void {
         .description('Import the insights CSV (platform,day,views,likes,comments,shares[,item_id])')
         .requiredOption('--csv <path>', 'CSV file, or - for stdin')
         .action(async (options: CommonOptions & { csv: string }) => {
-            const fs = createNodeFileSystem();
-            const text = options.csv === '-' ? await Bun.stdin.text() : await fs.readFile(options.csv);
-            const result = await withContext(options, (ctx) => importMetrics(ctx.store, parseMetricsCsv(text)));
+            const result = await withContext(options, async (ctx) => {
+                const text = options.csv === '-' ? await Bun.stdin.text() : await ctx.fs.readFile(options.csv);
+                return importMetrics(ctx.store, parseMetricsCsv(text));
+            });
             emit(options, result, `imported ${result.imported} metric row(s)`);
         });
     common(insights.command('sync'))

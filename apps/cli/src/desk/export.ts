@@ -62,15 +62,20 @@ export function exportHashesOf(raw: string | null): Record<string, string> {
     }
 }
 
+const SAFE_FILENAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/** True only when `name` is a single safe path segment with no traversal. */
+function isSafeFilename(name: unknown): name is string {
+    return typeof name === 'string' && SAFE_FILENAME.test(name) && !name.includes('..');
+}
+
 /** The figure file names recorded in `items.cover_json` (empty when the item has none). */
 export function figureNamesOf(coverJson: string | null): string[] {
     if (coverJson === null) return [];
     try {
         const parsed = JSON.parse(coverJson) as { images?: unknown };
         if (!Array.isArray(parsed.images)) return [];
-        return parsed.images
-            .map((image) => (image as { filename?: unknown }).filename)
-            .filter((filename): filename is string => typeof filename === 'string' && filename !== '');
+        return parsed.images.map((image) => (image as { filename?: unknown }).filename).filter(isSafeFilename);
     } catch {
         return [];
     }
@@ -151,7 +156,7 @@ export async function exportProduction(store: DeskStore, options: ExportOptions)
         await fs.writeFile(tablePath, table);
         files.push({ path: 'storyboard.md', sha256: tableDigest });
         for (const shot of shots) {
-            if (shot.src === null) continue;
+            if (!isSafeFilename(shot.src)) continue;
             const source = join(options.figuresDir, shot.src);
             if (!(await fs.exists(source))) continue;
             const bytes = new Uint8Array(await Bun.file(source).arrayBuffer());

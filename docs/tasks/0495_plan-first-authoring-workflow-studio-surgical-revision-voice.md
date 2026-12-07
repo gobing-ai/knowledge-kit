@@ -4,7 +4,7 @@ name: Plan-first authoring workflow, Studio surgical revision, voice learning, a
 status: done
 template: feature-impl
 created_at: 2026-12-06T08:02:25.512Z
-updated_at: "2026-12-06T23:00:52.923Z"
+updated_at: "2026-12-07T03:07:33.611Z"
 feature_id: G86
 priority: P1
 tags:
@@ -93,14 +93,17 @@ Authority: ADR-069, docs/design/kk-desk-article-workbench.md §4. Write failing 
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `apps/cli/src/desk/produce.ts:120` (`produceArticle`), `plugins/kk/workflows/kk-desk-generate.yaml:28` (plan node), `plugins/kk/skills/desk-authoring/SKILL.md:11` (plan contract), `apps/cli/tests/desk/produce.test.ts:60` (`test` — plan refusal before stage 2, parallel drafting, ai baseline), `apps/cli/tests/desk/produce.test.ts:120` (`test` — 3-worker cap) |
-| R2 | MET | `apps/cli/src/desk/revise.ts:103` (`applyRevision`), `apps/cli/src/desk/revise.ts:41` (`applyPatch` ambiguity refusal), `apps/cli/tests/desk/revise.test.ts:33` (`test` — one undo entry per turn), `apps/cli/tests/desk/revise.test.ts:86` (`test` — selective regen) |
-| R3 | MET | `apps/cli/src/desk/style-extract.ts:33` (`composeVoicePrompt`), `apps/cli/src/desk/learn.ts:171` (`learnRules`), `apps/cli/src/desk/export.ts:95` (`exportProduction`), `apps/cli/tests/desk/style-extract.test.ts:18` (`test`), `apps/cli/tests/desk/learn.test.ts:47` (`test`), `apps/cli/tests/desk/export.test.ts:47` (`test`) |
-| R4 | MET | `apps/cli/src/board/desk.ts:520` (produce route), `apps/cli/src/board/desk.ts:600` (revise), `apps/cli/src/board/desk.ts:640` (export), `apps/cli/tests/board/desk.test.ts:280` (`test` — 503 without runners), `apps/cli/tests/board/desk.test.ts:312` (`test` — produce→revise→export round trip) |
-| AC1 — Plan-first production locks facts and outline before parallel drafting and visuals | MET | `apps/cli/tests/desk/produce.test.ts:92` (`test`), `apps/cli/tests/desk/produce.test.ts:35` (`test` — assembly keeps order and anchors) |
-| AC2 — SHA-256 tamper-checked export writes article + figures and backs up a hand-edited file (Canvas compositing is 0497's) | MET | `apps/cli/tests/desk/export.test.ts:77` (`test` — backup on re-export), `apps/cli/tests/desk/export.test.ts:93` (`test` — figure backup), `apps/cli/tests/desk/export.test.ts:47` (`test` — hashes recorded) |
-| AC3 — Revision backend applies passage-scoped patches with one undo and regenerates only changed images (split-pane UI is 0497) | MET | `apps/cli/tests/desk/revise.test.ts:33` (`test`), `apps/cli/tests/desk/revise.test.ts:57` (`test` — ambiguous turn refused atomically), `apps/cli/tests/desk/revise.test.ts:86` (`test`) |
-| AC4 — Two-layer voice fidelity and edit-ratio rule learning with manual and CSV insights | MET | `apps/cli/tests/desk/style-extract.test.ts:18` (`test` — 6000-char data layer), `apps/cli/tests/desk/learn.test.ts:8` (`test` — CSV), `apps/cli/tests/desk/learn.test.ts:64` (`test` — ratio proposals), `apps/cli/tests/desk/learn.test.ts:96` (`test` — persisted inactive) |
+| R1 | MET | `plugins/kk/workflows/kk-desk-generate.yaml:1-69`, `plugins/kk/skills/desk-authoring/SKILL.md:1-68`, `apps/cli/src/desk/produce.ts:144-320` (Biome template fix), `apps/cli/tests/desk/produce.test.ts:36-205` |
+| R2 | MET | `apps/cli/src/desk/revise.ts:72-183`, `apps/cli/src/desk/agent.ts:141-168` (attached `revise.image`), `apps/cli/tests/desk/revise.test.ts:26-162` |
+| R3 | MET | `apps/cli/src/desk/style-extract.ts:35-56` (`</reference` escaped), `apps/cli/src/desk/learn.ts:17-244`, `apps/cli/src/desk/export.ts:65-172` (filename traversal sanitized), `apps/cli/tests/desk/export.test.ts:29-101` |
+| R4 | MET | `apps/cli/src/board/desk.ts:464-785` (including `POST /api/desk/produce/cancel`), `apps/cli/tests/board/desk.test.ts:286-312`, `apps/board/tests/desk-e2e.test.ts:328-334` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| R5 — Plan-first article production locks shared facts and outline before parallel drafting and kk:image-gen visuals | MET | test | `apps/cli/tests/desk/produce.test.ts:61-186` |
+| R6 — Client-side Canvas cover compositing and SHA-256 tamper-checked local Markdown export | MET | test | `apps/cli/tests/desk/export.test.ts:41-89` |
+| R7 — Studio split-pane supports inline editing, passage-highlighted surgical chat revision, and selective image regeneration | MET | test | `apps/cli/tests/desk/revise.test.ts:39-90` |
+| R9 — Two-layer voice fidelity and closed-loop edit-ratio rule learning with manual and CSV insights | MET | test | `apps/cli/tests/desk/style-extract.test.ts:25-113`, `apps/cli/tests/desk/learn.test.ts:14-86` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

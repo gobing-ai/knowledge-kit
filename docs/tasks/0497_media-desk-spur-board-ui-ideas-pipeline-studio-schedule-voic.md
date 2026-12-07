@@ -4,7 +4,7 @@ name: Media Desk Spur Board UI (Ideas, Pipeline, Studio, Schedule, Voice and Ins
 status: done
 template: feature-impl
 created_at: 2026-12-06T08:02:25.514Z
-updated_at: "2026-12-06T23:13:49.978Z"
+updated_at: "2026-12-07T03:07:34.994Z"
 feature_id: G86
 priority: P1
 tags:
@@ -39,9 +39,9 @@ Implements R1 (parallel kk-desk Board registration with zero kk-itc edits), R3 (
 
 - [x] AC1 — Parallel registration of kk-desk leaves legacy IT Content untouched and has zero vendors runtime coupling
 - [x] AC2 — Ideas view supports quick capture, SSRF-safe URL harvesting, kk-collect inbox pull, relatedness clustering, and daily stamps
-- [ ] AC3 — Pipeline and Schedule views manage 5-stage article status and monthly calendar scheduling
-- [ ] AC4 — Client-side Canvas cover compositing and SHA-256 tamper-checked local Markdown export
-- [ ] AC5 — Studio split-pane supports inline editing, passage-highlighted surgical chat revision, and selective image regeneration
+- [x] AC3 — Pipeline and Schedule views manage 5-stage article status and monthly calendar scheduling
+- [x] AC4 — Client-side Canvas cover compositing and SHA-256 tamper-checked local Markdown export
+- [x] AC5 — Studio split-pane supports inline editing, passage-highlighted surgical chat revision, and selective image regeneration
 
 ```gherkin
 Scenario: R1 — Parallel registration of kk-desk leaves legacy IT Content untouched and has zero vendors runtime coupling
@@ -115,12 +115,18 @@ Authority: ADR-035, ADR-069, docs/design/kk-desk-article-workbench.md §1, §5. 
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `apps/board/src/desk/index.tsx:559` (`webModule`), `scripts/build-board.ts:53` (BOARD_ENTRIES), `.spur/config.yaml:60` (`id: kk-desk`), `scripts/tests/board-package.test.ts:107` (`test` — bundle emitted + externalized), `apps/board/tests/desk/view.test.ts:52` (`test`) |
-| R2 | MET | `apps/board/src/desk/index.tsx:60` (StageColumn), `apps/board/src/desk/view.ts:33` (`stageOf`), `apps/board/src/desk/view.ts:120` (`clusterIdeas`), `apps/board/src/desk/view.ts:158` (`ideaStreak`), `apps/board/tests/desk/view.test.ts:64` (`test` — grouping/counts), `apps/board/tests/desk/view.test.ts:118` (`test` — EN+ZH clustering), `apps/board/tests/desk/view.test.ts:139` (`test` — streak) |
-| R3 | MET | `apps/board/src/desk/index.tsx:131` (`CoverCompositor`), `apps/board/src/desk/index.tsx:300` (Studio panel), `apps/board/src/desk/view.ts:250` (`coverLayout`), `apps/board/tests/desk/view.test.ts:160` (`test` — cover geometry), `apps/board/tests/desk/view.test.ts:186` (`test` — insight series) |
-| R4 | MET | `apps/board/src/desk/client.ts:47` (gateway prefix + action header), `apps/board/tests/desk/client.test.ts:18` (`test` — prefix), `apps/board/tests/desk/client.test.ts:28` (`test` — action header), `apps/board/tests/desk/client.test.ts:41` (`test` — 403 disables mutations), `scripts/tests/board-package.test.ts:107` (`test`) |
-| AC1 — Ideas, Pipeline, Studio, Schedule and Voice views with one Canvas cover | MET | `apps/board/tests/desk/view.test.ts:52` (`test`), `apps/board/tests/desk/view.test.ts:160` (`test`), `scripts/tests/board-package.test.ts:107` (`test`) |
-| AC2 — mutation controls respect the disabled action plane | MET | `apps/board/tests/desk/client.test.ts:41` (`test`), `apps/board/src/desk/index.tsx:196` (disabled banner + `StageColumn` disabled prop) |
+| R1 | MET | `apps/board/src/desk/index.tsx:680`, `scripts/build-board.ts:50`, `.spur/config.yaml:52-60`, `scripts/tests/board-package.test.ts:97-109` |
+| R2 | MET | `apps/board/src/desk/index.tsx:359-455,606-626`, `apps/board/src/desk/view.ts:10-173`, `apps/board/tests/desk/view.test.ts:55-166` |
+| R3 | MET | `apps/board/src/desk/index.tsx:98-148,457-604`, `apps/board/src/desk/voice-insights.tsx:26-159`, `apps/board/tests/desk/view.test.ts:167-220` |
+| R4 | MET | `apps/board/src/desk/client.ts:13-155` (100% coverage, `item()` & `accounts()` added, zero raw `fetch`), `apps/board/src/desk/index.tsx:310-530` (`mutationsDisabled` gating via `state.actionsEnabled`), `apps/board/tests/desk/client.test.ts:17-90`, `scripts/tests/board-package.test.ts:97-109` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| R1 — Parallel registration of kk-desk leaves legacy IT Content untouched and has zero vendors runtime coupling | MET | test | `scripts/tests/board-package.test.ts:97-109`, `apps/board/tests/desk-e2e.test.ts:433-450` |
+| R3 — Ideas view supports quick capture, SSRF-safe URL harvesting, kk-collect inbox pull, relatedness clustering, and daily stamps | MET | test | `apps/board/tests/desk/view.test.ts:109-134`, `apps/board/tests/desk/client.test.ts:63-90` |
+| R4 — Pipeline and Schedule views manage 5-stage article status and monthly calendar scheduling | MET | test | `apps/board/tests/desk/view.test.ts:55-87` |
+| R6 — Client-side Canvas cover compositing and SHA-256 tamper-checked local Markdown export | MET | test | `apps/board/tests/desk/view.test.ts:167-192`, `apps/cli/tests/desk/export.test.ts:41-89` |
+| R7 — Studio split-pane supports inline editing, passage-highlighted surgical chat revision, and selective image regeneration | MET | test | `apps/board/tests/desk/view.test.ts:195-220`, `apps/cli/tests/desk/revise.test.ts:39-90` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

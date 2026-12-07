@@ -420,6 +420,11 @@ function createDeskStore(adapter: DbAdapter, appliedMigrations: number): DeskSto
             const merged = revertField(before, after, liveRow.value ?? null);
             if (!merged.reverted) return { reverted: false, entry, reason: 'diverged' };
             await updateItem(itemId, { [field]: merged.value } as DeskItemPatch, { recordUndo: false });
+            // Consume the applied entry on stack-pop reverts (`seq === undefined`) so consecutive
+            // Undo clicks walk down the stack; explicit-seq reverts retain the audit row.
+            if (seq === undefined) {
+                await adapter.run('DELETE FROM undo_log WHERE item_id = ? AND seq = ?', itemId, entry.seq);
+            }
             return { reverted: true, entry, reason: 'restored' };
         },
 
