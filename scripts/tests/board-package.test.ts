@@ -101,11 +101,24 @@ describe('buildBoard', () => {
             expect(existsSync(join(REPO_ROOT, outRoot, 'desk', 'index.js'))).toBe(true);
         }
         const bundle = readFileSync(join(REPO_ROOT, 'apps/board/dist/desk/index.js'), 'utf-8');
-        // Same facade set as every other module: no bundled React runtime, no private Board imports.
-        expect(new Set(externalSpecifiers(bundle))).toEqual(new Set(['react', 'react/jsx-runtime']));
+        // Same facade set as every other kit-based module: no bundled React runtime, no private
+        // Board imports, and the host UI kit facade stays external (ADR-150).
+        expect(new Set(externalSpecifiers(bundle))).toEqual(
+            new Set(['react', 'react/jsx-runtime', '@gobing-ai/spur/board/ui']),
+        );
         expect(bundle).toContain('webModule');
         // The endpoint contract the module calls must survive bundling verbatim.
         expect(bundle).toContain('/api/desk/');
+        // G864: `vendors/dsh-media-desk` is a UX reference ONLY. Nothing from it may be imported,
+        // inlined or shelled into the emitted module or its stylesheet.
+        const deskCss = readFileSync(join(REPO_ROOT, 'apps/board/dist/desk/index.css'), 'utf-8');
+        for (const [label, text] of [
+            ['bundle', bundle],
+            ['stylesheet', deskCss],
+        ] as const) {
+            expect(text.toLowerCase(), label).not.toContain('dsh-media-desk');
+            expect(text, label).not.toContain('vendors/');
+        }
     });
 
     it('externalizes only the manifest-advertised React facades and never calls createRoot', () => {

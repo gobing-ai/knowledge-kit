@@ -40,7 +40,12 @@ export interface DeskClient {
     /** POST to any other action route (`undo`, `produce`, `revise`, `export`, `freeze`, `publish`, …). */
     post<T>(path: string, payload: Record<string, unknown>): Promise<DeskMutation<T>>;
     /** GET the collect inbox the Ideas view's drawer lists. */
-    collectInbox(): Promise<{ available: boolean; items: { id: string; title: string; source: string }[] }>;
+    collectInbox(): Promise<{
+        available: boolean;
+        /** Present only when the projection failed (a Board diagnostic line). */
+        diagnostic?: string;
+        items: { id: string; title: string; source: string; canonicalUrl: string | null }[];
+    }>;
     /** GET one item's full detail (productions, chat, undo). */
     item(id: string): Promise<{
         item: DeskState['items'][number];
@@ -127,7 +132,8 @@ export function createDeskClient(options: DeskClientOptions): DeskClient {
             if (!response.ok) throw new Error(`desk inbox failed (${response.status})`);
             return (await response.json()) as {
                 available: boolean;
-                items: { id: string; title: string; source: string }[];
+                diagnostic?: string;
+                items: { id: string; title: string; source: string; canonicalUrl: string | null }[];
             };
         },
         async item(id: string) {

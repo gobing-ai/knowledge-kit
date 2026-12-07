@@ -110,7 +110,7 @@
             ├── [done] **G861**: Cutover and retirement of legacy IT Content (kk-itc) module after kk-desk readiness ([G861_cutover-and-retirement-of-legacy-it-content-kk-itc-module-after-kk-desk-readiness.md](./G861_cutover-and-retirement-of-legacy-it-content-kk-itc-module-after-kk-desk-readiness.md))
             ├── [done] **G862**: Optional video storyboard mode for kk-desk ([G862_optional-video-storyboard-mode-for-kk-desk.md](./G862_optional-video-storyboard-mode-for-kk-desk.md))
             ├── [done] **G863**: External social-account metrics and post importer for kk-desk ([G863_external-social-account-metrics-and-post-importer-for-kk-desk.md](./G863_external-social-account-metrics-and-post-importer-for-kk-desk.md))
-            └── [backlog] **G864**: Media Desk Board UI Redesign ([G864_media-desk-board-ui-redesign.md](./G864_media-desk-board-ui-redesign.md))
+            └── [active] **G864**: Media Desk Board UI Redesign ([G864_media-desk-board-ui-redesign.md](./G864_media-desk-board-ui-redesign.md))
     └── [active] **G9**: kk-smart-seo: evidence-grounded SEO and GEO audits ([G9_kk-smart-seo-evidence-grounded-seo-and-geo-audits.md](./G9_kk-smart-seo-evidence-grounded-seo-and-geo-audits.md))
 [cancelled] **H**: Real STORM generator and wt generator harvest ([H_real-storm-generator-and-wt-generator-harvest.md](./H_real-storm-generator-and-wt-generator-harvest.md))
 [active] **I**: LLM wiki ([I_llm-wiki.md](./I_llm-wiki.md))

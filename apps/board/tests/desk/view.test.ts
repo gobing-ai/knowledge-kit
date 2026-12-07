@@ -17,8 +17,12 @@ import {
     clusterIdeas,
     coverLayout,
     DESK_STAGES,
+    DESK_TAB_LABELS,
+    DESK_TABS,
     type DeskViewItem,
+    dailyViewBuckets,
     dayKey,
+    deskHash,
     filterItems,
     groupByStage,
     ideaStreak,
@@ -27,7 +31,11 @@ import {
     MAX_SHOTS,
     MODE_LABELS,
     metricSeries,
+    monthGrid,
+    parseDeskHash,
+    platformShares,
     STAGE_LABELS,
+    scheduleRail,
     shotTiles,
     similarity,
     sortItems,
@@ -35,6 +43,7 @@ import {
     stageOf,
     storyboardVisible,
     tokensOf,
+    topPieces,
 } from '../../src/desk/view';
 
 function item(overrides: Partial<DeskViewItem> & { id: string }): DeskViewItem {
@@ -270,5 +279,128 @@ describe('account cards (0504)', () => {
 
     it('is empty for no accounts', () => {
         expect(accountCards({ accounts: [], posts: [] })).toEqual([]);
+    });
+});
+
+describe('month grid / buckets / shares / rail (0507 R3)', () => {
+    const at = (year: number, month: number, day: number, hour = 12): number =>
+        new Date(year, month, day, hour).getTime();
+
+    it('lays a month out Monday-first with the out-of-month edges marked', () => {
+        // December 2026 starts on a Tuesday and ends on a Thursday.
+        const grid = monthGrid(2026, 11, [], at(2026, 11, 10));
+        expect(grid.label).toBe('December 2026');
+        expect(grid.weekdayLabels).toHaveLength(7);
+        expect(grid.weeks.every((week) => week.length === 7)).toBe(true);
+        expect(grid.weeks[0]?.[0]).toMatchObject({ key: '2026-11-30', inMonth: false });
+        expect(grid.weeks[0]?.[1]).toMatchObject({ key: '2026-12-01', day: 1, inMonth: true });
+        const cells = grid.weeks.flat();
+        expect(cells.filter((cell) => cell.inMonth)).toHaveLength(31);
+        expect(cells.filter((cell) => cell.isToday).map((cell) => cell.key)).toEqual(['2026-12-10']);
+    });
+
+    it('places items on their day and flags a capture day as a streak day', () => {
+        const nov30 = item({ id: 'a', updatedAt: at(2026, 10, 30) });
+        const dec1 = item({ id: 'b', status: 'ready', updatedAt: at(2026, 11, 1) });
+        const dec2 = item({ id: 'c', updatedAt: at(2026, 11, 2) });
+        const grid = monthGrid(2026, 11, [nov30, dec1, dec2], at(2026, 11, 2));
+        const cells = new Map(grid.weeks.flat().map((cell) => [cell.key, cell]));
+        expect(cells.get('2026-11-30')?.items.map((row) => row.id)).toEqual(['a']);
+        expect(cells.get('2026-12-01')?.items.map((row) => row.id)).toEqual(['b']);
+        expect(cells.get('2026-12-01')?.streak).toBe(true);
+        expect(cells.get('2026-12-02')?.streak).toBe(true);
+        // A day with no capture is not a streak day, even inside the month.
+        expect(cells.get('2026-12-03')?.streak).toBe(false);
+        expect(cells.get('2026-12-03')?.items).toEqual([]);
+    });
+
+    it('pads February 2026 into whole Monday-first weeks without a spare week', () => {
+        // Feb 2026 starts on a Sunday, so Monday-first needs six leading January days and one
+        // trailing March day: 6 + 28 + 1 = 35 cells, exactly five weeks.
+        const grid = monthGrid(2026, 1, [], at(2026, 1, 15));
+        expect(grid.weeks).toHaveLength(5);
+        expect(grid.weeks[0]?.[0]?.key).toBe('2026-01-26');
+        expect(grid.weeks[4]?.[5]?.key).toBe('2026-02-28');
+        expect(grid.weeks[4]?.[6]).toMatchObject({ key: '2026-03-01', inMonth: false });
+    });
+
+    it('buckets views and likes per day, zero-filling the window and ending today', () => {
+        const buckets = dailyViewBuckets(
+            [
+                { itemId: 'a', platform: 'xhs', day: '2026-12-09', views: 10, likes: 1 },
+                { itemId: 'b', platform: 'medium', day: '2026-12-09', views: 5, likes: 2 },
+                { itemId: 'a', platform: 'xhs', day: '2026-12-10', views: 7, likes: 0 },
+                { itemId: 'a', platform: 'xhs', day: '2026-11-01', views: 99, likes: 9 },
+            ],
+            3,
+            at(2026, 11, 10),
+        );
+        expect(buckets).toEqual([
+            { day: '2026-12-08', views: 0, likes: 0 },
+            { day: '2026-12-09', views: 15, likes: 3 },
+            { day: '2026-12-10', views: 7, likes: 0 },
+        ]);
+    });
+
+    it('ranks platform shares by views with fractions of the total', () => {
+        expect(platformShares([])).toEqual([]);
+        const shares = platformShares([
+            { itemId: 'a', platform: 'xhs', day: '2026-12-09', views: 75, likes: 0 },
+            { itemId: 'b', platform: 'medium', day: '2026-12-09', views: 25, likes: 0 },
+        ]);
+        expect(shares).toEqual([
+            { platform: 'xhs', views: 75, share: 0.75 },
+            { platform: 'medium', views: 25, share: 0.25 },
+        ]);
+        expect(platformShares([{ itemId: 'a', platform: 'xhs', day: '2026-12-09', views: 0, likes: 0 }])).toEqual([
+            { platform: 'xhs', views: 0, share: 0 },
+        ]);
+    });
+
+    it('ranks top pieces by total views, dropping metrics for a missing item', () => {
+        const items = [item({ id: 'a', title: 'Alpha' }), item({ id: 'b', title: 'Beta' })];
+        const ranked = topPieces(
+            [
+                { itemId: 'a', platform: 'xhs', day: '2026-12-09', views: 10, likes: 1 },
+                { itemId: 'b', platform: 'xhs', day: '2026-12-09', views: 30, likes: 2 },
+                { itemId: 'a', platform: 'medium', day: '2026-12-10', views: 25, likes: 0 },
+                { itemId: 'gone', platform: 'xhs', day: '2026-12-10', views: 999, likes: 0 },
+            ],
+            items,
+            1,
+        );
+        expect(ranked).toHaveLength(1);
+        expect(ranked[0]?.item.id).toBe('a');
+        expect(ranked[0]?.views).toBe(35);
+        expect(topPieces([], items)).toEqual([]);
+    });
+
+    it('splits the rail into oldest-ready up next and newest unscheduled', () => {
+        const rail = scheduleRail([
+            item({ id: 'ready-old', status: 'ready', updatedAt: 300 }),
+            item({ id: 'ready-new', status: 'ready', updatedAt: 900 }),
+            item({ id: 'idea-new', status: 'idea', updatedAt: 800 }),
+            item({ id: 'draft', status: 'drafting', updatedAt: 100 }),
+            item({ id: 'review', status: 'review', updatedAt: 500 }),
+            item({ id: 'live', status: 'published', updatedAt: 950 }),
+        ]);
+        expect(rail.upNext.map((row) => row.id)).toEqual(['ready-old', 'ready-new']);
+        expect(rail.unscheduled.map((row) => row.id)).toEqual(['idea-new', 'review', 'draft']);
+    });
+});
+
+describe('desk hash navigation (0507 R1)', () => {
+    it('defaults to ideas and refuses an unknown tab while keeping the item', () => {
+        expect(parseDeskHash('')).toEqual({ tab: 'ideas', itemId: null });
+        expect(parseDeskHash('#tab=styles')).toEqual({ tab: 'styles', itemId: null });
+        expect(parseDeskHash('#tab=nope&item=x7')).toEqual({ tab: 'ideas', itemId: 'x7' });
+        expect(Object.keys(DESK_TAB_LABELS)).toEqual([...DESK_TABS]);
+    });
+
+    it('round-trips the tab and the selected item', () => {
+        expect(deskHash('schedule')).toBe('#tab=schedule');
+        expect(parseDeskHash(deskHash('content', 'i9'))).toEqual({ tab: 'content', itemId: 'i9' });
+        expect(deskHash('insights', '')).toBe('#tab=insights');
+        expect(deskHash('insights', null)).toBe('#tab=insights');
     });
 });

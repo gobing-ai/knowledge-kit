@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G864"
 name: "Media Desk Board UI Redesign"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-07T07:44:05.451Z"
-updated_at: "2026-12-07T08:12:32.246Z"
+updated_at: "2026-12-07T08:30:19.156Z"
 ---
 
 # G864: Media Desk Board UI Redesign
@@ -95,9 +95,12 @@ Feature: Media Desk Board UI Redesign
 | --- | ---- | ------ |
 | 0508 | Media Desk five-tab views (Ideas, Content, Schedule, Insights, Styles) on Spur UI kit | todo |
 | 0509 | Media Desk Studio split workbench, action-plane verification, and live Board check | todo |
-| 0507 | Media Desk Spur Board shell, view-model helpers, and DaisyUI theme-token stylesheet | todo |
+| 0507 | Media Desk Spur Board shell, view-model helpers, and DaisyUI theme-token stylesheet | testing |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
 
 ## History
+
+- 2026-12-07T08:30:19.156Z backlog → active (system)
+

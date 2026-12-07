@@ -32,7 +32,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { openStore } from '@gobing-ai/kk-store';
+import { openDeskStore, openStore } from '@gobing-ai/kk-store';
 import { type Browser, type ConsoleMessage, chromium, type Locator, type Page, type Request } from 'playwright';
 import { spurPackageRootOf } from '../../../scripts/spur-env';
 
@@ -184,6 +184,11 @@ function childEnv(): NodeJS.ProcessEnv {
     const env: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'production' };
     delete env.SPUR_WORKFLOW_RUN_ACTIVE;
     delete env.SPUR_EXPECTED_DEFINITION_DIGEST;
+    // The kk-desk module resolves its store from the CLI's managed works root
+    // (`KK_WORKS_DIR` > config `works_dir` > `<cwd>/.works`). The operator's own config carries an
+    // absolute `works_dir`, which would point the throwaway Board at the REAL desk store: pin the
+    // fixture's own root so a seeded item is visible and no operator data is read or written.
+    if (project !== '') env.KK_WORKS_DIR = join(project, '.works');
     return env;
 }
 
@@ -511,6 +516,31 @@ no-content: the episode was refused (${variant})`,
 /** The throwaway project's kk store — the file the seeded DAOs write and the reader reads. */
 function storeDbPath(): string {
     return join(project, '.works/kk.db');
+}
+
+/**
+ * G864/0509 — seed one desk item into the throwaway project's kk-desk store.
+ *
+ * The Studio walkthrough needs an item to open; writing it through the real `openDeskStore` seam (not
+ * the HTTP action plane) keeps the case independent of `board.actions.enabled`, which the fixture
+ * leaves off precisely so the lock banner is also exercised.
+ */
+async function seedDeskItem(): Promise<void> {
+    const dir = join(project, '.works/kk-desk');
+    mkdirSync(dir, { recursive: true });
+    const store = await openDeskStore({ path: join(dir, 'desk.db') });
+    try {
+        const item = await store.createItem({
+            title: 'Seeded Media Desk idea',
+            body: 'Seed body for the Studio walkthrough.',
+        });
+        // One imported metric row so the Insights tab renders its chart, bars and top pieces
+        // instead of the empty state: the AC is about those views, not about being empty.
+        const day = new Date().toISOString().slice(0, 10);
+        await store.upsertMetric({ itemId: item.id, platform: 'xhs', day, views: 120, likes: 7 });
+    } finally {
+        store.close();
+    }
 }
 
 /**
@@ -930,17 +960,14 @@ describe('installed Board native modules (AC1/AC7)', () => {
             const heading = await page.locator('h1').first().textContent();
             expect(heading?.trim(), module.id).toBe(module.name);
             // Collect and ITC keep the legacy four-tab strip; the day-centric Daily Voice console
-            // ships the kit's append-only five-tab strip (G83/0440: Today, Generation, Publishing,
-            // History, Actions log).
-            // Media Desk (ADR-069) ships its own five-view strip (Ideas, Pipeline, Studio,
-            // Schedule, Voice & Insights) instead of the legacy four-tab chrome.
+            // and Media Desk both ship the kit's append-only five-tab strip: Daily Voice (G83/0440:
+            // Today, Generation, Publishing, History, Actions log) and Media Desk (G864/0507: Ideas,
+            // Content, Schedule, Insights, Styles) on the same `ModuleTabs` component.
             const tabCount = module.id === 'kk-daily-ai-voice2' || module.id === 'kk-desk' ? 5 : 4;
             const selector =
-                module.id === 'kk-daily-ai-voice2'
+                module.id === 'kk-daily-ai-voice2' || module.id === 'kk-desk'
                     ? '[role="tab"]'
-                    : module.id === 'kk-desk'
-                      ? '.kk-desk-tab'
-                      : '.kk-board-tabs button';
+                    : '.kk-board-tabs button';
             expect(await page.locator(selector).count(), module.id).toBe(tabCount);
         }
     }, 30_000);
@@ -1055,6 +1082,86 @@ describe('explicit states (AC3)', () => {
         await page.locator('.kk-modal-footer').getByRole('button', { name: 'Close' }).click();
         await page.locator('.kk-modal-backdrop').waitFor({ state: 'detached' });
     }, 30_000);
+});
+
+describe('Media Desk shell and Studio (G864)', () => {
+    it('drives the five kit tabs, both Content modes, the month grid and the Studio workbench in both themes', async () => {
+        if (!ready || page === null) throw new Error('setup did not complete');
+        const target = page;
+        await seedDeskItem();
+        const errors = await consoleErrorsDuring(async () => {
+            await openModule('kk-desk', query());
+
+            // The strip is the kit's `ModuleTabs`, in contract order.
+            expect((await target.locator('[role="tab"]').allTextContents()).map((text) => text.trim())).toEqual([
+                'Ideas',
+                'Content',
+                'Schedule',
+                'Insights',
+                'Styles',
+            ]);
+
+            // Content: Board is the default and Table replaces it (never both at once).
+            await target.locator('[role="tab"]', { hasText: 'Content' }).click();
+            expect(await target.locator('.kk-desk-column').count()).toBe(5);
+            expect(await target.locator('.kk-desk-kanban .kk-desk-card').count()).toBeGreaterThan(0);
+            await target.locator('.kk-desk-toggle button', { hasText: 'Table' }).click();
+            expect(await target.locator('.kk-desk-kanban').count()).toBe(0);
+            expect(await target.locator('table.kk-desk-table').count()).toBe(1);
+
+            // Schedule: a real seven-column month table beside the publish rail.
+            await target.locator('[role="tab"]', { hasText: 'Schedule' }).click();
+            expect(await target.locator('table.kk-desk-month').count()).toBe(1);
+            expect(await target.locator('table.kk-desk-month th').count()).toBe(7);
+            expect(await target.locator('.kk-desk-rail').count()).toBe(1);
+
+            // Insights: the KPI cards, then the chart/table toggle.
+            await target.locator('[role="tab"]', { hasText: 'Insights' }).click();
+            expect(await target.locator('.kk-desk-kpi-value').count()).toBe(3);
+            expect(await target.locator('.kk-desk-chart svg').count()).toBe(1);
+
+            // Styles: the extraction form is the tab's one action.
+            await target.locator('[role="tab"]', { hasText: 'Styles' }).click();
+            expect(await target.locator('.kk-desk-extract input').count()).toBe(1);
+
+            // Studio: opened from the Ideas grid, carrying the selection in the hash.
+            await target.locator('[role="tab"]', { hasText: 'Ideas' }).click();
+            await target.locator('.kk-desk-card').first().click();
+            await target.waitForSelector('.kk-desk-studio', { timeout: 15_000 });
+            expect(new URL(target.url()).hash).toContain('item=');
+            expect(await target.locator('.kk-desk-studio-rail textarea').count()).toBe(1);
+            expect(await target.locator('.kk-desk-hero-header canvas').count()).toBe(1);
+            expect(
+                (await target.locator('.kk-desk-hero-header .kk-desk-actions button').allTextContents()).map((text) =>
+                    text.trim(),
+                ),
+            ).toEqual(['Save', 'Undo', 'Quality gates', 'Freeze', 'Publish (draft)', 'Export']);
+            expect(await target.locator('.kk-desk-studio-body textarea').count()).toBe(1);
+            expect(await target.locator('.kk-desk-production select').count()).toBe(1);
+
+            // The action plane is off in this fixture, so the lock banner is the visible contract.
+            expect((await target.locator('.kk-board-desk').innerText()).replace(/\s+/g, ' ')).toContain(
+                'Mutations are disabled',
+            );
+
+            // Back returns to the tab the item was opened from.
+            await target.locator('.kk-desk-studio-head button').first().click();
+            await target.locator('.kk-desk-studio').waitFor({ state: 'detached' });
+            expect(new URL(target.url()).hash).not.toContain('item=');
+            expect(await target.locator('.kk-desk-hero').count()).toBe(1);
+
+            // Both host themes: the module still renders and no console error is raised.
+            for (const theme of ['light', 'dark']) {
+                await target.evaluate((value) => document.documentElement.setAttribute('data-theme', value), theme);
+                expect(await target.locator('.kk-board-desk .kk-desk-capture').count(), theme).toBe(1);
+                const ink = await target.evaluate(
+                    () => getComputedStyle(document.querySelector('.kk-board-desk') as Element).color,
+                );
+                expect(ink, theme).not.toBe('');
+            }
+        });
+        expect(errors).toEqual([]);
+    }, 120_000);
 });
 
 describe('workspace supersession and reader isolation (AC4/AC5)', () => {

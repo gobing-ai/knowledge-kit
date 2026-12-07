@@ -1303,3 +1303,620 @@
 .kk-search-input:focus {
     border-color: var(--color-spur-accent);
 }
+
+/* ── Media Desk (`kk-desk`, G864/0507 shell + 0508 panels) ─────────────── */
+/* Every rule is scoped to the module and consumes only `--color-spur-*` tokens, so the workbench
+   follows the host theme (light and dark) exactly like the native modules. Structure only: the
+   controls themselves are the host kit's DaisyUI components. */
+
+.kk-board-desk .kk-desk-filters {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+/* ── Shared shell bits ────────────────────────────────────────────────── */
+
+.kk-board-desk .kk-desk-hint {
+    margin: 0;
+    font-size: 0.75rem;
+    color: var(--color-spur-text-muted);
+}
+
+.kk-board-desk .kk-desk-streak,
+.kk-board-desk .kk-desk-kpi-label {
+    margin: 0;
+    font-size: 0.8125rem;
+    color: var(--color-spur-text-muted);
+}
+
+.kk-board-desk .kk-desk-content-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.kk-board-desk .kk-desk-toggle {
+    display: inline-flex;
+    gap: 0.25rem;
+}
+
+.kk-board-desk .kk-desk-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+}
+
+/* Hero summary strip: three KPI cards, responsive down to one column. */
+.kk-board-desk .kk-desk-hero {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+    gap: 0.75rem;
+    margin-bottom: 0.75rem;
+}
+
+.kk-board-desk .kk-desk-kpi-value {
+    font-size: 1.5rem;
+    line-height: 1.2;
+    color: var(--color-spur-text);
+}
+
+/* ── Ideas ────────────────────────────────────────────────────────────── */
+
+.kk-board-desk .kk-desk-capture {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+}
+
+.kk-board-desk .kk-desk-idea-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+    gap: 0.75rem;
+}
+
+.kk-board-desk .kk-desk-cluster-meta {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0.375rem 0 0;
+    font-size: 0.75rem;
+    color: var(--color-spur-text-muted);
+}
+
+.kk-board-desk .kk-desk-cluster-members {
+    margin: 0.375rem 0 0;
+    padding-left: 1rem;
+    list-style: none;
+    display: grid;
+    gap: 0.25rem;
+}
+
+.kk-board-desk .kk-desk-inbox {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.kk-board-desk .kk-desk-inbox > li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.5rem 0.625rem;
+    background: var(--color-spur-surface);
+    border: 1px solid var(--color-spur-border);
+    border-radius: 0.375rem;
+}
+
+.kk-board-desk .kk-desk-inbox small {
+    color: var(--color-spur-text-muted);
+}
+
+/* ── Content: five-column Kanban, one scrolling row ───────────────────── */
+
+.kk-board-desk .kk-desk-kanban {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(15rem, 1fr);
+    gap: 0.75rem;
+    overflow-x: auto;
+    padding-bottom: 0.5rem;
+    margin-top: 0.75rem;
+}
+
+.kk-board-desk .kk-desk-column {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.625rem;
+    background: var(--color-spur-surface-2);
+    border: 1px solid var(--color-spur-border);
+    border-radius: 0.5rem;
+}
+
+.kk-board-desk .kk-desk-column header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.kk-board-desk .kk-desk-column h3 {
+    margin: 0;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--color-spur-text);
+}
+
+.kk-board-desk .kk-desk-column ul {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.kk-board-desk .kk-desk-card {
+    display: grid;
+    gap: 0.25rem;
+    width: 100%;
+    padding: 0.5rem 0.625rem;
+    text-align: left;
+    color: var(--color-spur-text);
+    background: var(--color-spur-surface);
+    border: 1px solid var(--color-spur-border);
+    border-radius: 0.375rem;
+    cursor: pointer;
+}
+
+.kk-board-desk .kk-desk-card:hover {
+    border-color: var(--color-spur-accent);
+}
+
+.kk-board-desk .kk-desk-card small {
+    color: var(--color-spur-text-faint);
+}
+
+/* The table's own chrome is DaisyUI's (`table table-sm`); the module only spaces it. */
+.kk-board-desk .kk-desk-table {
+    width: 100%;
+    margin-top: 1rem;
+}
+
+/* ── Schedule: month grid beside the publish rail ─────────────────────── */
+
+.kk-board-desk .kk-desk-schedule {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(14rem, 20rem);
+    align-items: start;
+    gap: 1rem;
+}
+
+.kk-board-desk .kk-desk-calendar-head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+}
+
+.kk-board-desk .kk-desk-calendar-head h3 {
+    margin: 0 auto 0 0;
+    font-size: 0.9375rem;
+}
+
+.kk-board-desk .kk-desk-month {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: separate;
+    border-spacing: 2px;
+    font-size: 0.75rem;
+}
+
+.kk-board-desk .kk-desk-month th {
+    padding: 0.25rem 0.125rem;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    text-align: center;
+    color: var(--color-spur-text-muted);
+}
+
+.kk-board-desk .kk-desk-day {
+    height: 5.5rem;
+    padding: 0.25rem;
+    vertical-align: top;
+    background: var(--color-spur-surface);
+    border: 1px solid var(--color-spur-border);
+    border-radius: 0.25rem;
+}
+
+.kk-board-desk .kk-desk-day.is-outside {
+    background: var(--color-spur-surface-2);
+    color: var(--color-spur-text-faint);
+}
+
+.kk-board-desk .kk-desk-day.is-today {
+    border-color: var(--color-spur-accent);
+}
+
+.kk-board-desk .kk-desk-day-no {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    color: var(--color-spur-text-muted);
+}
+
+.kk-board-desk .kk-desk-streak-dot {
+    width: 0.375rem;
+    height: 0.375rem;
+    border-radius: 999px;
+    background: var(--color-spur-accent);
+}
+
+.kk-board-desk .kk-desk-pill {
+    display: block;
+    width: 100%;
+    margin-top: 0.125rem;
+    padding: 0.0625rem 0.25rem;
+    overflow: hidden;
+    font-size: 0.625rem;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--color-spur-text);
+    background: var(--color-spur-surface-2);
+    border: 1px solid var(--color-spur-border);
+    border-radius: 0.25rem;
+    cursor: pointer;
+}
+
+.kk-board-desk .kk-desk-pill:hover {
+    border-color: var(--color-spur-accent);
+}
+
+.kk-board-desk .kk-desk-rail {
+    display: grid;
+    gap: 0.75rem;
+    align-content: start;
+}
+
+.kk-board-desk .kk-desk-rail h3 {
+    margin: 0 0 0.375rem;
+    font-size: 0.8125rem;
+}
+
+.kk-board-desk .kk-desk-rail-list {
+    display: grid;
+    gap: 0.25rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+/* ── Insights: KPIs, SVG chart, platform bars, top pieces ─────────────── */
+
+.kk-board-desk .kk-desk-chart {
+    margin: 0;
+    padding: 0.5rem;
+    background: var(--color-spur-surface);
+    border: 1px solid var(--color-spur-border);
+    border-radius: 0.5rem;
+}
+
+.kk-board-desk .kk-desk-chart svg {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+.kk-board-desk .kk-desk-chart-area {
+    fill: none;
+    stroke: var(--color-spur-accent);
+    stroke-width: 2;
+    stroke-linejoin: round;
+}
+
+.kk-board-desk .kk-desk-chart-fill {
+    fill: var(--color-spur-accent);
+    opacity: 0.18;
+    stroke: none;
+}
+
+.kk-board-desk .kk-desk-chart figcaption {
+    padding-top: 0.375rem;
+    font-size: 0.6875rem;
+    color: var(--color-spur-text-muted);
+}
+
+.kk-board-desk .kk-desk-bars {
+    display: grid;
+    gap: 0.375rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.kk-board-desk .kk-desk-bars > li {
+    display: grid;
+    grid-template-columns: 7rem minmax(0, 1fr) 6rem;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.75rem;
+}
+
+.kk-board-desk .kk-desk-bar-label {
+    color: var(--color-spur-text);
+}
+
+.kk-board-desk .kk-desk-bar-track {
+    height: 0.5rem;
+    background: var(--color-spur-surface-2);
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+.kk-board-desk .kk-desk-bar-fill {
+    display: block;
+    height: 100%;
+    background: var(--color-spur-accent);
+}
+
+.kk-board-desk .kk-desk-bar-value {
+    text-align: right;
+    color: var(--color-spur-text-muted);
+}
+
+.kk-board-desk .kk-desk-top {
+    display: grid;
+    gap: 0.25rem;
+    margin: 0;
+    padding-left: 1.25rem;
+    font-size: 0.8125rem;
+}
+
+/* ── Styles: cards, rules, extraction ────────────────────────────────── */
+
+.kk-board-desk .kk-desk-style-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+    gap: 0.75rem;
+}
+
+.kk-board-desk .kk-desk-style-head {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+}
+
+.kk-board-desk .kk-desk-directives,
+.kk-board-desk .kk-desk-rules {
+    display: grid;
+    gap: 0.25rem;
+    margin: 0.375rem 0 0;
+    padding-left: 1rem;
+    font-size: 0.8125rem;
+}
+
+.kk-board-desk .kk-desk-rules {
+    padding-left: 0;
+    list-style: none;
+}
+
+.kk-board-desk .kk-desk-extract {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.375rem;
+}
+
+/* ── Connected accounts (voice-insights, restyled) ───────────────────── */
+
+.kk-board-desk .kk-desk-account-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+    gap: 0.75rem;
+}
+
+.kk-board-desk .kk-desk-account-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+}
+
+.kk-board-desk .kk-desk-connect {
+    display: grid;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+    padding: 0.75rem;
+    background: var(--color-spur-surface-2);
+    border: 1px solid var(--color-spur-border);
+    border-radius: 0.5rem;
+}
+
+.kk-board-desk .kk-desk-connect h4 {
+    margin: 0;
+    font-size: 0.875rem;
+}
+
+/* ── Studio: revision rail beside the workspace, editor beside production */
+
+.kk-board-desk .kk-desk-studio {
+    display: grid;
+    grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr);
+    align-items: start;
+    gap: 1rem;
+}
+
+.kk-board-desk .kk-desk-studio-head {
+    display: flex;
+    grid-column: 1 / -1;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.kk-board-desk .kk-desk-studio-head h2 {
+    margin: 0;
+    font-size: 1.0625rem;
+}
+
+.kk-board-desk .kk-desk-studio-rail {
+    display: grid;
+    gap: 0.5rem;
+    align-content: start;
+    padding: 0.75rem;
+    background: var(--color-spur-surface-2);
+    border: 1px solid var(--color-spur-border);
+    border-radius: 0.5rem;
+}
+
+.kk-board-desk .kk-desk-studio-main {
+    display: grid;
+    gap: 0.75rem;
+}
+
+.kk-board-desk .kk-desk-studio-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 0.75rem;
+}
+
+.kk-board-desk .kk-desk-title {
+    width: 100%;
+    font-size: 0.9375rem;
+    font-weight: 600;
+}
+
+.kk-board-desk .kk-desk-editor {
+    width: 100%;
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+    line-height: 1.5;
+}
+
+.kk-board-desk .kk-desk-production,
+.kk-board-desk .kk-desk-mode {
+    display: grid;
+    gap: 0.5rem;
+    align-content: start;
+}
+
+.kk-board-desk .kk-desk-mode {
+    padding: 0.625rem;
+    border: 1px solid var(--color-spur-border);
+    border-radius: 0.5rem;
+}
+
+/* The Studio hero header: title + action bar beside the 1920×1080 cover preview. */
+.kk-board-desk .kk-desk-hero-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem);
+    align-items: start;
+    gap: 0.75rem;
+    padding: 0.75rem;
+    background: var(--color-spur-surface-2);
+    border: 1px solid var(--color-spur-border);
+    border-radius: 0.5rem;
+}
+
+.kk-board-desk .kk-desk-hero-fields {
+    display: grid;
+    gap: 0.5rem;
+    align-content: start;
+}
+
+/* The 6-frame storyboard: two rows of three 16:9 tiles. */
+.kk-board-desk .kk-desk-bento {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.kk-board-desk .kk-desk-shot button {
+    display: grid;
+    gap: 0.25rem;
+    width: 100%;
+    padding: 0.5rem;
+    text-align: left;
+    color: var(--color-spur-text);
+    background: var(--color-spur-surface);
+    border: 1px solid var(--color-spur-border);
+    border-radius: 0.375rem;
+    cursor: pointer;
+}
+
+.kk-board-desk .kk-desk-shot.is-failed button {
+    border-color: var(--color-spur-error);
+}
+
+.kk-board-desk .kk-desk-shot.is-done button {
+    border-color: var(--color-spur-success);
+}
+
+.kk-board-desk .kk-desk-shot img {
+    aspect-ratio: 16 / 9;
+    width: 100%;
+    object-fit: cover;
+    border-radius: 0.25rem;
+}
+
+.kk-board-desk .kk-desk-shot-no,
+.kk-board-desk .kk-desk-shot-voice,
+.kk-board-desk .kk-desk-shot small {
+    font-size: 0.6875rem;
+    color: var(--color-spur-text-muted);
+}
+
+.kk-board-desk .kk-desk-cover {
+    display: grid;
+    gap: 0.375rem;
+    margin: 0;
+}
+
+.kk-board-desk .kk-desk-cover canvas {
+    aspect-ratio: 16 / 9;
+    width: 100%;
+    border: 1px solid var(--color-spur-border);
+    border-radius: 0.5rem;
+}
+
+.kk-board-desk .kk-desk-cover figcaption {
+    font-size: 0.6875rem;
+    color: var(--color-spur-text-muted);
+}
+
+.kk-board-desk .kk-desk-lightbox {
+    display: grid;
+    gap: 0.5rem;
+    padding: 0.875rem;
+    background: var(--color-spur-surface);
+    border: 1px solid var(--color-spur-accent);
+    border-radius: 0.5rem;
+}
+
+.kk-board-desk .kk-desk-lightbox h3 {
+    margin: 0;
+    font-size: 0.9375rem;
+}
+
+@media (max-width: 960px) {
+    .kk-board-desk .kk-desk-capture,
+    .kk-board-desk .kk-desk-studio,
+    .kk-board-desk .kk-desk-studio-body,
+    .kk-board-desk .kk-desk-hero-header,
+    .kk-board-desk .kk-desk-schedule,
+    .kk-board-desk .kk-desk-extract {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

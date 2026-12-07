@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Media Desk Spur Board shell, view-model helpers, and DaisyUI theme-token stylesheet
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-07T07:48:41.200Z
-updated_at: "2026-12-07T08:05:35.038Z"
+updated_at: "2026-12-07T08:30:19.589Z"
 feature_id: G864
 priority: P2
 tags:
@@ -14,6 +14,8 @@ tags:
   - G864
 estimate_hours: 4
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0507. Media Desk Spur Board shell, view-model helpers, and DaisyUI theme-token stylesheet
@@ -28,13 +30,13 @@ Implements R1 (Spur Board shell, UI kit, and theme-token styling) and the pure v
 
 ### Requirements
 
-- [ ] R1. Refactor apps/board/src/desk/index.tsx to mount inside .kk-board.kk-board-desk using ModuleShell, ModuleHeader, ModuleTabs, Badge, Button, Diagnostic, EmptyState, and Loading from @gobing-ai/spur/board/ui, with hash-persisted navigation across the five top-level tabs (ideas, content, schedule, insights, styles) plus Studio item selection.
-- [ ] R2. Add scoped .kk-board-desk layout rules in apps/board/src/shared/board.css consuming only --color-spur-* theme tokens and host DaisyUI classes (zero hardcoded palette colors, zero imports or copied CSS/assets from vendors/dsh-media-desk).
-- [ ] R3. Extend apps/board/src/desk/view.ts with pure, DOM-free helpers monthGrid(), dailyViewBuckets(), platformShares(), topPieces(), and scheduleRail(), cover them in apps/board/tests/desk/view.test.ts at >= 90% per-file line and function coverage, and update scripts/tests/board-package.test.ts:105 (add '@gobing-ai/spur/board/ui' to expected externals) and apps/board/tests/installed-board.test.ts:938-944 (use '[role="tab"]' for kk-desk).
+- [x] R1. Refactor apps/board/src/desk/index.tsx to mount inside .kk-board.kk-board-desk using ModuleShell, ModuleHeader, ModuleTabs, Badge, Button, Diagnostic, EmptyState, and Loading from @gobing-ai/spur/board/ui, with hash-persisted navigation across the five top-level tabs (ideas, content, schedule, insights, styles) plus Studio item selection.
+- [x] R2. Add scoped .kk-board-desk layout rules in apps/board/src/shared/board.css consuming only --color-spur-* theme tokens and host DaisyUI classes (zero hardcoded palette colors, zero imports or copied CSS/assets from vendors/dsh-media-desk).
+- [x] R3. Extend apps/board/src/desk/view.ts with pure, DOM-free helpers monthGrid(), dailyViewBuckets(), platformShares(), topPieces(), and scheduleRail(), cover them in apps/board/tests/desk/view.test.ts at >= 90% per-file line and function coverage, and update scripts/tests/board-package.test.ts:105 (add '@gobing-ai/spur/board/ui' to expected externals) and apps/board/tests/installed-board.test.ts:938-944 (use '[role="tab"]' for kk-desk).
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Spur Board shell, UI kit, and theme-token styling
+- [x] AC1 — Spur Board shell, UI kit, and theme-token styling
 
 ```gherkin
 Scenario: R1 Spur Board shell, UI kit, and theme-token styling
@@ -68,18 +70,85 @@ Authority: ADR-069, docs/design/kk-desk-board-ui.md §1–§3.
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+What changed, by requirement:
+
+**R1 — Spur Board shell (`apps/board/src/desk/index.tsx`).** The module now mounts `ModuleShell` >
+`ModuleHeader` (`icon`, `title="Media Desk"` as the route's only `h1`, `subtitle`, `status` Badge, and a
+`filters` slot carrying the search input + Reload `Button`) > `ModuleTabs` (`idPrefix="desk-workbench"`,
+`tabs` in contract order `ideas, content, schedule, insights, styles`, `label="Media Desk views"`).
+`index.tsx:67` owns the `TABS_ID`; `index.tsx:185` replaces the old local `tab`/`selectedId` pair with one
+`DeskLocation` state hydrated from `parseDeskHash(location.hash)`, mirrored back by a `deskHash` effect and
+kept live by a `hashchange` listener, so `#tab=<tab>&item=<id>` survives reloads and the browser's Back
+button leaves Studio. `index.tsx:393` (`tabPanel`) maps the five tab ids onto the previous panel bodies;
+`index.tsx:600` (`studio`) renders whenever an item id is in the hash, with a `← Back to <tab>` ghost
+Button in its header, so Studio is no longer a tab. Failures render as `Diagnostic`, the mutation lock as a
+`tone="warning"` `Diagnostic` (`board.actions.enabled is false`), a cold load as `Loading`, and an empty
+view as `EmptyState`; every button is the kit `Button` and selects/inputs/textareas carry the host's
+DaisyUI classes.
+
+**R2 — Theme-token stylesheet (`apps/board/src/shared/board.css:1307`).** One `.kk-board.kk-board-desk`
+section (55 scoped selectors) for the shell's layout: header filters, quick-capture row, 5-column Kanban
+strip that scrolls instead of stacking, calendar rows, the Studio rail/workspace split, the editor beside
+production, the 2×3 storyboard bento, the cover frame, the lightbox and the table spacing. Every colour is
+a `--color-spur-*` token; no palette literal and no `vendors/` reference enters the stylesheet. The Canvas
+cover reads its two colours from the same tokens through `getComputedStyle` (`index.tsx` `CoverCompositor`)
+because Canvas paint is outside CSS.
+
+**R3 — Pure view model (`apps/board/src/desk/view.ts:435`).** `DESK_TABS` / `DESK_TAB_LABELS` /
+`DeskLocation`, `parseDeskHash` + `deskHash` (unknown tab falls back to `ideas`, unknown item id is kept for
+the state payload to judge), `monthGrid` (Monday-first whole weeks, `inMonth` padding flags, `isToday`,
+streak days from `ideaStreak`, items placed oldest-first on their capture day), `dailyViewBuckets`
+(per-day views+likes, zero-filled window ending today), `platformShares` (views-descending fractions),
+`topPieces` (item totals, unknown ids dropped, limit clamped) and `scheduleRail` (`ready` oldest-first as
+Up next, everything unpublishable newest-first as Unscheduled). All are DOM-free and injectable `now`, so
+0508's panels consume them without touching React or a clock.
+
+Coverage: `apps/board/tests/desk/view.test.ts:285` and `:392` add 9 cases (month edges, streak placement,
+whole-week padding, bucket zero-fill/window, share fractions, top-piece ranking, rail split, hash parse and
+round-trip); `view.ts` measures 100.00 % functions / 98.77 % lines (only the pre-existing CJK wrap branch at
+`view.ts:214-217` is uncovered). Test contracts updated as the task named: `scripts/tests/board-package.test.ts:104`
+now expects the desk bundle to externalize `@gobing-ai/spur/board/ui` beside React, and
+`apps/board/tests/installed-board.test.ts:934` reads the desk strip through `[role="tab"]` like Daily AI
+Voice.
+
+Deliberately out of scope (0508/0509): the five dedicated panel files, the Content Board/Table toggle, the
+monthly calendar UI, the restyled `VoiceInsights`, and `studio-panel.tsx` with the hero header. `index.tsx`
+keeps the panel bodies inline so that extraction has a single owner.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 — mount inside `.kk-board.kk-board-desk` with ModuleShell, ModuleHeader, ModuleTabs, Badge, Button, Diagnostic, EmptyState, Loading; hash-persisted navigation across the five tabs plus Studio selection | MET | `apps/board/src/desk/index.tsx:830-893` (`ModuleShell` > `ModuleHeader` icon/title/subtitle/status Badge/filters with kit `Button`/`ModuleTabs` `idPrefix="desk-workbench"`; `Diagnostic` ×2; `Loading`; `role="tabpanel"` always present); `apps/board/src/desk/index.tsx:185-215` (one `DeskLocation` state from `parseDeskHash`, `deskHash` mirror effect, `hashchange` listener); `apps/board/src/desk/index.tsx:600-612` (Studio with `← Back to <tab>`); `EmptyState` at `:430,:545,:613`; kit `Button` for every action |
+| R2 — scoped `.kk-board-desk` rules using only `--color-spur-*` and host DaisyUI classes; no copied vendor code/CSS/assets | MET | `apps/board/src/shared/board.css:1307-1608` (55 `.kk-board-desk`-scoped selectors; `grep -n '#[0-9a-fA-F]{3,6}\|rgb('` over that range returns nothing); DaisyUI classes on the controls (`input input-sm`, `select select-xs`, `textarea textarea-sm`, `table table-sm`, `checkbox checkbox-xs`) in `index.tsx`; bundle scan `grep -c 'vendors/' apps/board/dist/desk/index.js` = 0 |
+| R3 — extend `view.ts` with `monthGrid`, `dailyViewBuckets`, `platformShares`, `topPieces`, `scheduleRail` covered at ≥90 %/file, and update `board-package.test.ts:105` + `installed-board.test.ts:938-944` | MET | `apps/board/src/desk/view.ts:435-710`; coverage `bun test apps/board/tests/desk/view.test.ts` → `view.ts 100.00 % funcs / 98.77 % lines`; tests `apps/board/tests/desk/view.test.ts:285-402`; `scripts/tests/board-package.test.ts:104-108` (kit facade added to the desk bundle's expected externals); `apps/board/tests/installed-board.test.ts:931-940` (`[role="tab"]` for `kk-desk`) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 — Spur Board shell, UI kit, and theme-token styling | MET | command | `apps/board/src/desk/index.tsx:830-893`; `apps/board/src/shared/board.css:1307`; `bun scripts/build-board.ts` → `apps/board/dist/desk/{index.js,index.css}` + `apps/cli/dist/board/desk/*`; `spur task gate 0507 light` → PASS (format-lint:changed, rules:pre, typecheck ×2, test:apps/board) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-07T08:25:06.997Z todo → wip (system)
+- 2026-12-07T08:30:18.428Z wip → testing (system)
+- 2026-12-07T08:30:19.585Z testing → done (system)
+

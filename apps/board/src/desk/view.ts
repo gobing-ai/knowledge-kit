@@ -423,3 +423,277 @@ export function accountCards(rows: AccountRows): AccountCard[] {
         };
     });
 }
+
+/* ── G864 / task 0507: shell navigation and panel projections ───────────────────────────── */
+
+/**
+ * The five top-level Desk views, in contract order.
+ *
+ * Append-only: `ModuleTabs` renders this order verbatim and the hash stores the id, so reordering
+ * rewrites every bookmarked `#tab=` link.
+ */
+export const DESK_TABS = ['ideas', 'content', 'schedule', 'insights', 'styles'] as const;
+
+/** One Desk tab id. */
+export type DeskTab = (typeof DESK_TABS)[number];
+
+/** Tab labels as `ModuleTabs` shows them. */
+export const DESK_TAB_LABELS: Record<DeskTab, string> = {
+    ideas: 'Ideas',
+    content: 'Content',
+    schedule: 'Schedule',
+    insights: 'Insights',
+    styles: 'Styles',
+};
+
+/** The Desk location a hash encodes: the active tab plus the item open in Studio, if any. */
+export interface DeskLocation {
+    tab: DeskTab;
+    itemId: string | null;
+}
+
+/**
+ * Read `#tab=<tab>&item=<id>` back into a location.
+ *
+ * An unknown or absent tab falls back to `ideas` (never an empty module); an unknown item id is kept
+ * because only the state payload can say whether it still exists, and dropping it here would lose the
+ * operator's link on a slow first load.
+ *
+ * @param hash - `location.hash`, with or without the leading `#`.
+ */
+export function parseDeskHash(hash: string): DeskLocation {
+    const params = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
+    const tab = params.get('tab');
+    const itemId = params.get('item');
+    return {
+        tab: tab !== null && (DESK_TABS as readonly string[]).includes(tab) ? (tab as DeskTab) : 'ideas',
+        itemId: itemId === null || itemId === '' ? null : itemId,
+    };
+}
+
+/**
+ * Encode a location as the module's hash.
+ *
+ * @param tab - the active tab.
+ * @param itemId - the Studio item; `null`/empty omits the parameter entirely.
+ */
+export function deskHash(tab: DeskTab, itemId: string | null = null): string {
+    const params = new URLSearchParams();
+    params.set('tab', tab);
+    if (itemId !== null && itemId !== '') params.set('item', itemId);
+    return `#${params.toString()}`;
+}
+
+/** Monday-first weekday headings, matching the calendar's column order. */
+export const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+
+/** One day cell of the Schedule month grid. */
+export interface MonthCell {
+    /** `YYYY-MM-DD` in local time — the key items are placed by. */
+    key: string;
+    /** Day of month, as displayed. */
+    day: number;
+    /** False for the leading/trailing days that pad the grid to whole weeks. */
+    inMonth: boolean;
+    isToday: boolean;
+    /** An item was captured that day (the same day set `ideaStreak` counts). */
+    streak: boolean;
+    /** Items captured that day, oldest first. */
+    items: DeskViewItem[];
+}
+
+/** A whole month laid out for the 7-column calendar. */
+export interface MonthGrid {
+    year: number;
+    /** Zero-based, like `Date#getMonth`. */
+    month: number;
+    /** `December 2026` — the month navigator's label. */
+    label: string;
+    weekdayLabels: readonly string[];
+    /** Whole weeks, seven cells each, Monday first. */
+    weeks: MonthCell[][];
+}
+
+/**
+ * Lay out one month as Monday-first weeks, placing each item on its capture day.
+ *
+ * Padding days belong to the neighbouring months and are flagged `inMonth: false` so the panel can
+ * mute them without recomputing the calendar. An empty month still renders its full weeks — the grid
+ * is the calendar's shape, not its content.
+ *
+ * @param year - calendar year.
+ * @param month - zero-based month, like `Date#getMonth`.
+ * @param items - the items to place (the panel decides which stages are scheduled).
+ * @param now - reference instant for `isToday` and the streak days; injectable for tests.
+ */
+export function monthGrid(year: number, month: number, items: readonly DeskViewItem[], now = Date.now()): MonthGrid {
+    const first = new Date(year, month, 1);
+    // JS weeks start Sunday (0); the calendar starts Monday, so Sunday shifts to index 6.
+    const lead = (first.getDay() + 6) % 7;
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const cellCount = Math.ceil((lead + daysInMonth) / 7) * 7;
+    const start = new Date(year, month, 1 - lead);
+    const streakDays = new Set(ideaStreak(items, now).days);
+    const todayKey = dayKey(now);
+    const byDay = new Map<string, DeskViewItem[]>();
+    for (const item of [...items].sort(
+        (left, right) => left.updatedAt - right.updatedAt || left.id.localeCompare(right.id),
+    )) {
+        const key = dayKey(item.updatedAt);
+        const bucket = byDay.get(key);
+        if (bucket === undefined) byDay.set(key, [item]);
+        else bucket.push(item);
+    }
+    const weeks: MonthCell[][] = [];
+    for (let index = 0; index < cellCount; index += 1) {
+        const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + index);
+        const key = dayKey(date.getTime());
+        if (index % 7 === 0) weeks.push([]);
+        weeks[weeks.length - 1]?.push({
+            key,
+            day: date.getDate(),
+            inMonth: date.getMonth() === month && date.getFullYear() === year,
+            isToday: key === todayKey,
+            streak: streakDays.has(key),
+            items: byDay.get(key) ?? [],
+        });
+    }
+    return {
+        year,
+        month,
+        label: `${first.toLocaleString('en-US', { month: 'long' })} ${year}`,
+        weekdayLabels: WEEKDAY_LABELS,
+        weeks,
+    };
+}
+
+/** One day of the Insights chart: the platform-independent totals for that day. */
+export interface DailyViewBucket {
+    day: string;
+    views: number;
+    likes: number;
+}
+
+/**
+ * Aggregate imported metrics into one total per day, zero-filling the window.
+ *
+ * A chart that silently omits a quiet day draws a straight line through a gap and overstates the
+ * trend, so every day in the window is present even when nothing was imported. Metrics outside the
+ * window are dropped — the chart's x-axis is the window, not the data's extent.
+ *
+ * @param metrics - imported metric rows.
+ * @param days - window length, ending today.
+ * @param now - reference instant; injectable for tests.
+ */
+export function dailyViewBuckets(metrics: readonly DeskViewMetric[], days = 7, now = Date.now()): DailyViewBucket[] {
+    const span = Math.max(1, Math.trunc(days));
+    const totals = new Map<string, { views: number; likes: number }>();
+    for (const metric of metrics) {
+        const cell = totals.get(metric.day) ?? { views: 0, likes: 0 };
+        cell.views += metric.views;
+        cell.likes += metric.likes;
+        totals.set(metric.day, cell);
+    }
+    const cursor = new Date(now);
+    const buckets: DailyViewBucket[] = [];
+    for (let offset = span - 1; offset >= 0; offset -= 1) {
+        const date = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() - offset);
+        const key = dayKey(date.getTime());
+        const cell = totals.get(key) ?? { views: 0, likes: 0 };
+        buckets.push({ day: key, views: cell.views, likes: cell.likes });
+    }
+    return buckets;
+}
+
+/** One platform's slice of the total views, for the breakdown bars. */
+export interface PlatformShare {
+    platform: string;
+    views: number;
+    /** Fraction of all views, 3 decimals; `0` when nothing was imported. */
+    share: number;
+}
+
+/**
+ * Rank platforms by views and express each as a fraction of the total.
+ *
+ * @param metrics - imported metric rows.
+ */
+export function platformShares(metrics: readonly DeskViewMetric[]): PlatformShare[] {
+    const totals = new Map<string, number>();
+    for (const metric of metrics) totals.set(metric.platform, (totals.get(metric.platform) ?? 0) + metric.views);
+    const total = [...totals.values()].reduce((sum, views) => sum + views, 0);
+    return [...totals.entries()]
+        .map(([platform, views]) => ({
+            platform,
+            views,
+            share: total === 0 ? 0 : Number((views / total).toFixed(3)),
+        }))
+        .sort((left, right) => right.views - left.views || left.platform.localeCompare(right.platform));
+}
+
+/** One ranked item in the Top pieces list. */
+export interface TopPiece {
+    item: DeskViewItem;
+    views: number;
+    likes: number;
+}
+
+/**
+ * Rank items by total views across platforms.
+ *
+ * Metrics for an item that is no longer in the state payload are dropped: there is no title to show,
+ * and a nameless row is noise rather than information.
+ *
+ * @param metrics - imported metric rows.
+ * @param items - the items rows resolve against.
+ * @param limit - how many pieces to keep (at least one).
+ */
+export function topPieces(metrics: readonly DeskViewMetric[], items: readonly DeskViewItem[], limit = 5): TopPiece[] {
+    const totals = new Map<string, { views: number; likes: number }>();
+    for (const metric of metrics) {
+        const cell = totals.get(metric.itemId) ?? { views: 0, likes: 0 };
+        cell.views += metric.views;
+        cell.likes += metric.likes;
+        totals.set(metric.itemId, cell);
+    }
+    const byId = new Map(items.map((item) => [item.id, item]));
+    return [...totals.entries()]
+        .flatMap(([itemId, row]) => {
+            const item = byId.get(itemId);
+            return item === undefined ? [] : [{ item, views: row.views, likes: row.likes }];
+        })
+        .sort((left, right) => right.views - left.views || left.item.id.localeCompare(right.item.id))
+        .slice(0, Math.max(1, Math.trunc(limit)));
+}
+
+/** The Schedule tab's side rail: what publishes next, and what still needs a slot. */
+export interface ScheduleRail {
+    /** Items staged `ready`, oldest first — the publish queue in order. */
+    upNext: DeskViewItem[];
+    /** Everything not yet schedulable (idea, drafting, review), newest first. */
+    unscheduled: DeskViewItem[];
+}
+
+/**
+ * Split the items into the rail's Up next and Unscheduled lists.
+ *
+ * `ready` is the publish queue, so it is ordered oldest-first: the item that waited longest publishes
+ * next. Published items appear in neither list — they are already out.
+ *
+ * @param items - the items to split.
+ */
+export function scheduleRail(items: readonly DeskViewItem[]): ScheduleRail {
+    const byOldest = (left: DeskViewItem, right: DeskViewItem): number =>
+        left.updatedAt - right.updatedAt || left.id.localeCompare(right.id);
+    const byNewest = (left: DeskViewItem, right: DeskViewItem): number =>
+        right.updatedAt - left.updatedAt || left.id.localeCompare(right.id);
+    return {
+        upNext: items.filter((item) => stageOf(item) === 'ready').sort(byOldest),
+        unscheduled: items
+            .filter((item) => {
+                const stage = stageOf(item);
+                return stage !== 'ready' && stage !== 'published';
+            })
+            .sort(byNewest),
+    };
+}

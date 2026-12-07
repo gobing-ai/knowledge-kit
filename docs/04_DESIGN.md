@@ -26,6 +26,7 @@ sync: [T3]
 | [kk-smart-seo.md](design/kk-smart-seo.md) | SEO/GEO audit workflow, decision catalogs, stages and one skill | partially shipped (G9, ADR-039; 0281-0284 collection, assessments, typed catalogs and enrichment shipped, 0285 the `kk-smart-seo` workflow + validated narrative + terminal status, 0286 the one `smart-seo` skill + its installed acceptance and documented consumer setup; a live-site audit and feature-level verification remain) |
 | [kk-noun-verb-bots.md](design/kk-noun-verb-bots.md) | Strict noun/verb operations + named browser sessions | shipped (A22, ADR-037/038; tasks 0275–0278; surface §1.8/§1.12) |
 | [kk-cli-surface.md](design/kk-cli-surface.md) | Operator `kk` binary + two-noun tree | shipped (A2/A21) |
+| [kk-desk-board-ui.md](design/kk-desk-board-ui.md) | Media Desk Board module: kit shell, five views, Studio workbench, theme-token stylesheet | shipped (G864, ADR-069; tasks 0507–0509) |
 | [kk-bot-record-codegen.md](design/kk-bot-record-codegen.md) | `kk bot record` / `codegen` / `replay`: transcript schema, ranked-selector normalizer, response-derived receipt, rail-transcript rule | shipped verbs (0382, ADR-038 amdt 2026-11-17); recorder proven in real headless Chromium against a loopback page, live x/threads replay pending operator sessions |
 | [kk-plugin-check.md](design/kk-plugin-check.md) | `kk plugin check` / `login` live readiness probe (ADR-032) | shipped verbs + all fifteen channels (E93, 0215+0216; E94 adds `weibo-pub`, 0291 adds `jike-pub`, 0292 adds `csdn-pub`, 0293 adds `cnblogs-pub`, 0294 adds `sspai-pub`, 0295 adds `xiaoyuzhou-pub`, 0296 adds `shipinhao-pub`, 0297 adds `bilibili-pub`, 0328 adds `linkedin-pub`) |
 | [fan-in-and-fan-out-specification.md](design/fan-in-and-fan-out-specification.md) | `executor fan-in` merge and concurrent `executor fan-out` | shipped (B6) |
@@ -2042,6 +2043,20 @@ The Media Desk workbench: an interactive article pipeline over its own disposabl
   a `Host` ≠ `Origin`, parses its body through a strict Zod schema under a 512 KB cap, and serves
   media only through a `realpath` jail (403 on escape, 404 on absence). A model/launcher seam that is
   not configured answers 503 `desk.runner.unavailable`.
+
+- **Board module UI (G864).** `apps/board/src/desk/` renders on the host kit
+  (`@gobing-ai/spur/board/ui`: `ModuleShell`/`ModuleHeader`/`ModuleTabs` + `Card`/`Button`/`Badge`/
+  `Diagnostic`/`EmptyState`/`Loading`) inside `.kk-board.kk-board-desk`, with the append-only tab strip
+  `ideas · content · schedule · insights · styles` and the Studio workbench opened by selecting an item
+  (the panel element persists so `ModuleTabs`' `aria-controls` never orphans). `#tab=<tab>&item=<id>`
+  is the module's state, so reload and Back preserve both. One file per view —
+  `ideas-panel`/`content-panel`/`schedule-panel`/`insights-panel`/`styles-panel`/`studio-panel`, plus
+  `voice-insights` — over the pure projections in `view.ts` (`monthGrid`, `dailyViewBuckets`,
+  `platformShares`, `topPieces`, `scheduleRail`, stage/series/cover rules) and the single HTTP seam
+  `client.ts`. All layout rules live in `apps/board/src/shared/board.css` scoped to
+  `.kk-board-desk` and consume only `--color-spur-*` tokens, so light and dark follow the host theme;
+  `vendors/dsh-media-desk` is a UX reference only and `scripts/tests/board-package.test.ts` asserts
+  neither the emitted bundle nor its stylesheet mentions it.
 
 ## 2. Configuration keys
 
