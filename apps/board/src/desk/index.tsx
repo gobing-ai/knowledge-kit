@@ -284,12 +284,29 @@ function DeskModule() {
     );
 
     useEffect(() => {
-        if (selected === null) {
+        setLightbox(null);
+        setShotPrompt('');
+        setMode('article');
+        if (selectedId === null) {
             setShots([]);
             return;
         }
-        void loadShots(selected.id);
-    }, [selected?.id, loadShots, selected]);
+        void loadShots(selectedId);
+    }, [selectedId, loadShots]);
+
+    const produceItem = async (): Promise<void> => {
+        if (selected === null) return;
+        await run(
+            () =>
+                client.post('produce', {
+                    id: selected.id,
+                    mode,
+                    ...(mode === 'script-storyboard' ? { shots: shotCount } : {}),
+                }),
+            mode === 'script-storyboard' ? 'storyboard produced' : 'article produced',
+        );
+        await loadShots(selected.id);
+    };
 
     const reviseShot = async (shot: DeskViewShot): Promise<void> => {
         if (selected === null || shotPrompt.trim() === '') return;
@@ -554,6 +571,9 @@ function DeskModule() {
                                         />
                                     </label>
                                 ) : null}
+                                <button type="button" disabled={mutationsDisabled} onClick={() => void produceItem()}>
+                                    Produce
+                                </button>
                             </fieldset>
                             {storyboardVisible(mode, shots) ? (
                                 <section className="kk-desk-storyboard" aria-label="Storyboard">
@@ -565,6 +585,9 @@ function DeskModule() {
                                                     <span className="kk-desk-shot-no">{tile.label}</span>
                                                     <strong>{tile.shot}</strong>
                                                     <p>{tile.visual}</p>
+                                                    {tile.voice === '' ? null : (
+                                                        <p className="kk-desk-shot-voice">{tile.voice}</p>
+                                                    )}
                                                     {tile.frame === null ? null : (
                                                         <img
                                                             src={`${boardBasePath(window.location.pathname)}/api/modules/kk-desk/api/desk/files/${encodeURIComponent(`${selected.id}/${tile.frame}`)}`}
@@ -597,6 +620,7 @@ function DeskModule() {
                                     <div className="kk-desk-actions">
                                         <button
                                             type="button"
+                                            disabled={mutationsDisabled}
                                             onClick={() => {
                                                 const shot = lightboxShot(shots, lightbox);
                                                 if (shot !== null) void reviseShot(shot);
@@ -606,6 +630,7 @@ function DeskModule() {
                                         </button>
                                         <button
                                             type="button"
+                                            disabled={mutationsDisabled}
                                             onClick={() => {
                                                 const shot = lightboxShot(shots, lightbox);
                                                 if (shot !== null) void regenerateShot(shot);
@@ -676,7 +701,7 @@ function DeskModule() {
                     <VoiceInsights
                         client={client}
                         accounts={accountCards(accountRows).map((card) => card)}
-                        disabled={error === 'Mutations are disabled (board.actions.enabled is false).'}
+                        disabled={mutationsDisabled}
                         onChanged={() => void refresh()}
                     />
                     <h3>Insights</h3>

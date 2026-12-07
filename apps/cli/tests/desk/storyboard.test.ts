@@ -206,6 +206,37 @@ describe('renderStoryboard regen + export', () => {
         expect(paths).toContain('storyboard.md');
         expect(paths).toContain('shot-01.png');
         expect(await fs.readFile(join(outDir, 'storyboard.md'))).toContain('| 1 | Opening |');
+
+        // Tampering with storyboard.md triggers a backup on re-export (0501 AC3).
+        await fs.writeFile(join(outDir, 'storyboard.md'), 'hand-edited storyboard\n');
+        const reExported = await exportProduction(env.store, {
+            itemId: item.id,
+            outDir,
+            figuresDir: join(env.filesDir, item.id),
+            fs,
+        });
+        expect(
+            reExported.backedUp.some((entry) => entry.startsWith('storyboard.backup-') && entry.endsWith('.md')),
+        ).toBe(true);
+    });
+
+    it('records a failed shot instead of leaving an orphaned queued production when image render throws', async () => {
+        const env = await openEnv();
+        const item = await env.store.createItem({ title: 'draft' });
+        const result = await renderStoryboard(env.store, {
+            itemId: item.id,
+            characters: 'one engineer',
+            shots: [{ no: 1, shot: 'Opening | wide', visual: 'line1\nline2', voice: 'v', seconds: 3, prompt: 'p' }],
+            runner: {
+                image: async () => {
+                    throw new Error('image backend down');
+                },
+            },
+        });
+        expect(result.shots[0]?.status).toBe('failed');
+        expect(result.shots[0]?.error).toContain('image backend down');
+        expect(storyboardTable(result.shots)).toContain('Opening \\| wide');
+        expect(storyboardTable(result.shots)).toContain('line1 line2');
     });
 });
 

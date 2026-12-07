@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import type { DeskStore } from '@gobing-ai/kk-store';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
+import { safeArticleDir } from './roots';
 
 /**
  * Non-destructive import of legacy `kk-article-generate` workspaces (ADR-069 / task 0499 R2/R3).
@@ -161,7 +162,8 @@ export async function applyMigration(options: ApplyOptions): Promise<MigrationRe
 
         const workspace = join(options.worksDir, LEGACY_ITC_DIR, plan.slug);
         const body = await fs.readFile(join(workspace, LEGACY_BODY_FILE));
-        const item = await store.createItem({ slug: plan.slug, title: plan.title, body, status: 'drafting' });
+        const inferredStatus = plan.receipts.length > 0 ? 'published' : plan.hasBundle ? 'ready' : 'drafting';
+        const item = await store.createItem({ slug: plan.slug, title: plan.title, body, status: inferredStatus });
 
         // Illustrations are byte-copied: the FileSystem seam is text-only and a decode round trip
         // would corrupt them. The desk figure root is per item, exactly as production writes it.
@@ -189,7 +191,7 @@ export async function applyMigration(options: ApplyOptions): Promise<MigrationRe
             ...plan.receipts.map((name) => join('4-publish', 'receipts', name)),
         ];
         for (const relative of copies) {
-            const target = join(articlesDir, plan.slug, relative);
+            const target = join(safeArticleDir(articlesDir, plan.slug), relative);
             await fs.ensureDir(join(target, '..'));
             await fs.copy(join(workspace, relative), target);
         }

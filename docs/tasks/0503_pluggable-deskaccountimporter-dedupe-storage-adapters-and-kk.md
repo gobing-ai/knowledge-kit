@@ -4,7 +4,7 @@ name: Pluggable DeskAccountImporter, dedupe storage, adapters, and kk desk insig
 status: done
 template: feature-impl
 created_at: 2026-12-06T18:49:56.015Z
-updated_at: "2026-12-07T01:20:51.228Z"
+updated_at: "2026-12-07T03:53:11.355Z"
 feature_id: G863
 priority: P2
 tags:
@@ -102,12 +102,15 @@ Authority: ADR-069, docs/design/kk-desk-account-importer.md §1–§3, .spur/rul
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/kk-store/src/desk/migrations.ts:99` (`0004_desk_accounts`, both unique indexes), `apps/cli/src/desk/importers/index.ts:20` (`ImportedPostSchema` + contract), `apps/cli/src/desk/learn.ts:41` (`computeInsights` cumulative vs additive), `apps/cli/tests/desk/importers.test.ts:130` (`test` — the split) |
-| R2 | MET | `apps/cli/src/desk/importers/index.ts:60` (`botReadbackImporter`), `apps/cli/src/desk/importers/index.ts:110` (`externalCliImporter`, argv-only via `ProcessExecutor`), `apps/cli/src/desk/importers/index.ts:250` (`postsToStyleMaterial`), `apps/cli/tests/desk/importers.test.ts:37` (`test` — first-party unavailable), `apps/cli/tests/desk/importers.test.ts:47` (`test` — external unavailable), `apps/cli/tests/desk/importers.test.ts:105` (`test` — external parse + non-zero exit) |
-| R3 | MET | `apps/cli/src/commands/desk.ts` (`insights sync`), `apps/cli/src/board/desk.ts:640-700` (the four account routes), `docs/04_DESIGN.md` (sync verb + routes), `apps/cli/tests/desk/importers.test.ts:60` (`test` — dedupe on re-import), `apps/cli/tests/board/desk.test.ts:395` (`test` — list/connect/refresh/404/400), `apps/cli/tests/main.test.ts:86` (leaf inventory) |
-| AC1 — dedupe by external_id and separate cumulative from manual metrics | MET | `apps/cli/tests/desk/importers.test.ts:60` (`test`), `apps/cli/tests/desk/importers.test.ts:130` (`test`) |
-| AC2 — first-party and opt-in no-shell adapters degrade gracefully without paid credentials | MET | `apps/cli/tests/desk/importers.test.ts:37` (`test`), `apps/cli/tests/desk/importers.test.ts:47` (`test`), `apps/cli/tests/desk/importers.test.ts:88` (`test` — unavailable is a result, not a throw) |
-| AC3 — `kk desk insights sync` and the guarded routes give consistent account sync | MET | `apps/cli/tests/board/desk.test.ts:395` (`test`), `apps/cli/tests/desk/importers.test.ts:60` (`test`) |
+| R1 | MET | `apps/cli/src/desk/importers/index.ts` (`DeskAccountImporter`, `syncAccount`, dedupe by `external_id`), `packages/kk-store/src/desk/store.ts` (`upsertMetric` / `importedPosts`), `apps/cli/tests/desk/importers.test.ts` |
+| R2 | MET | `apps/cli/src/desk/importers/index.ts` (`botReadbackImporter`, `externalCliImporter` using `execFile`-style no-shell argv), `apps/cli/src/board/desk.ts:327-339` (server-config-only `externalCliBin`/`externalCliArgs` — no HTTP-supplied binary execution) |
+| R3 | MET | `apps/cli/src/commands/desk.ts` (`kk desk insights sync`), `apps/cli/src/board/desk.ts` (`/api/desk/accounts/*` guarded by `allowActions`, Origin/Host/CSRF, and `try/catch`), `apps/cli/tests/board/desk.test.ts`, `apps/cli/tests/commands/desk.test.ts` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| R1 — Pluggable DeskAccountImporter deduplicates imported posts by external_id and separates cumulative from manual metrics | MET | test | `apps/cli/tests/desk/importers.test.ts`, `packages/kk-store/tests/desk/store.test.ts` (`apps/cli/src/desk/importers/index.ts` 100% funcs / 98.76% lines) |
+| R2 — First-party readback adapter and opt-in no-shell external CLI adapter degrade gracefully without paid credentials | MET | test | `apps/cli/tests/desk/importers.test.ts`, `apps/cli/src/board/desk.ts:327-339` |
+| R3 — kk desk insights sync CLI and guarded /api/desk/accounts routes provide consistent account sync | MET | test | `apps/cli/tests/board/desk.test.ts`, `apps/cli/tests/commands/desk.test.ts` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

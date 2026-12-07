@@ -4,7 +4,7 @@ name: Retire legacy kk-itc Board module, backend projection, tests, and cutover 
 status: done
 template: feature-impl
 created_at: 2026-12-06T18:19:59.915Z
-updated_at: "2026-12-07T01:04:09.232Z"
+updated_at: "2026-12-07T03:53:32.011Z"
 feature_id: G861
 priority: P1
 tags:
@@ -98,12 +98,15 @@ Authority: ADR-035, ADR-053, ADR-069, docs/design/kk-desk-itc-cutover.md §3–�
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | Removed: the Board UI (`apps/board/src/itc/`), the projector (`apps/cli/src/board/itc.ts` + its test), the reader branch, the `build-board` entry and the `.spur/config.yaml` declaration. **Not** removed, deliberately: `ITC_ARTIFACTS` / the `kk-itc` manifest family, because the retained `kk-article-generate` resolves through it (see P2). Evidence: `apps/cli/src/board/reader.ts:388` (no itc branch), `scripts/build-board.ts:41` (four entries), `.spur/config.yaml:49` (desk only) |
-| R2 | MET | `kk-publish.yaml` and the skills are untouched (`git status` shows no change under `plugins/kk/`); the desk freeze → dummy-publish path is covered by `apps/board/tests/desk-e2e.test.ts` and `apps/cli/tests/desk/publish.test.ts`; `bun test scripts/tests/board-package.test.ts` 13/13 |
-| R3 | MET | `scripts/tests/board-package.test.ts:214` (four ENTRIES), `apps/board/tests/installed-board.test.ts:43` (four-module roster), `docs/00_ADR.md` (ADR-069 cutover), `docs/04_DESIGN.md` (RETIRED block + four ids), `docs/05_FEATURES.md:105,117`; `apps/board/tests/installed-board.test.ts` 24/24 in Chromium; `bun run gate` on the merged tree (batch report) |
-| AC1 — legacy UI, projection and build/config registrations cleanly removed (family retained by the corrected R1) | MET | UI + projection + `build-board` + config removed and `bunx tsc --noEmit` is clean; the manifest family is retained by the P2 decision |
-| AC2 — shared publish workflow and authoring/quality skills still functional | MET | `apps/board/tests/desk-e2e.test.ts` (freeze → dummy publish through the real handler), `scripts/tests/board-package.test.ts` (packed CLI ships the four trees) |
-| AC3 — packaging/installed-board tests and ADR-069/design docs reflect the cutover | MET | `apps/board/tests/installed-board.test.ts:43`, `scripts/tests/board-package.test.ts:214`, `docs/00_ADR.md` (Cutover paragraph), `docs/04_DESIGN.md` (RETIRED + four ids), `docs/05_FEATURES.md:105` |
+| R1 | MET | Removed `apps/board/src/itc/` and `apps/cli/src/board/itc.ts`; removed `kk-itc` Board module from `.spur/config.yaml`, `scripts/build-board.ts`, `apps/cli/src/board/reader.ts`, `apps/board/src/contracts.ts` (deliberately retaining `ITC_ARTIFACTS` family for live `kk-article-generate` per Q&A 2026-12-06) |
+| R2 | MET | `plugins/kk/workflows/kk-publish.yaml` and authoring/quality/publish skills intact; `apps/board/tests/desk-e2e.test.ts` (freeze + publish handoff pass) |
+| R3 | MET | `scripts/tests/board-package.test.ts` (13/13 pass, 4 modules: `collect`, `daily-voice`, `desk`, `wiki`), `docs/00_ADR.md:2337,2347` (ADR-069 status updated to `Shipped (G86 + G861 cutover complete)` + cutover note), `docs/04_DESIGN.md`, `docs/05_FEATURES.md`, `bun run lint && bun run build` exit 0 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 — Legacy kk-itc Board UI, backend projection, and its build/config registrations are cleanly removed (the `kk-itc` manifest family stays for the retained `kk-article-generate` workflow) | MET | test | `scripts/tests/board-package.test.ts` (13/13 pass; `buildBoard` emits 4 modules + `api.js` with zero `itc` assets) |
+| AC2 — Shared kk-publish.yaml workflow and authoring or quality skills remain functional after kk-itc retirement | MET | test | `apps/board/tests/desk-e2e.test.ts` (`runs the whole creator loop through the real handler and CLI` pass) |
+| AC3 — Board packaging tests, installed-board tests, and ADR-069 and design docs reflect the completed cutover | MET | test | `scripts/tests/board-package.test.ts`, `docs/00_ADR.md:2337,2347`, `docs/04_DESIGN.md`, `docs/05_FEATURES.md` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

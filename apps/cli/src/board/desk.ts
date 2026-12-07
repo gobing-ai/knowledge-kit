@@ -324,15 +324,18 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
         return null;
     }
 
-    /** Resolve the importer an account-connect request names, or `null` when it is unusable. */
-    function importerFor(request: {
-        importer: 'bot-readback' | 'external-cli';
-        bin?: string;
-        args?: string[];
-    }): DeskAccountImporter | null {
+    /** Resolve the importer an account-connect request names from server config only, never HTTP bin/args. */
+    function importerFor(request: { importer: 'bot-readback' | 'external-cli' }): DeskAccountImporter | null {
         if (request.importer === 'bot-readback') return options.accountImporter ?? botReadbackImporter();
-        if (request.bin === undefined || request.args === undefined || request.args.length === 0) return null;
-        return externalCliImporter({ bin: request.bin, args: request.args });
+        if (
+            options.externalCliBin === undefined ||
+            options.externalCliBin.trim() === '' ||
+            options.externalCliArgs === undefined ||
+            options.externalCliArgs.length === 0
+        ) {
+            return null;
+        }
+        return externalCliImporter({ bin: options.externalCliBin, args: options.externalCliArgs });
     }
 
     /** Attachment, so `noUnusedParameters` never forces the handler off the request shape. */
@@ -492,15 +495,24 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
                           request.reference,
                       )
                     : composeVoicePrompt(card, config.rules, request.reference);
+            const modeHint =
+                request.mode === 'script-storyboard'
+                    ? `\n\nProduction mode: script-storyboard${request.shots === undefined ? '' : ` (${request.shots} shots)`}.`
+                    : '';
             try {
                 const result = await produceArticle(desk, {
                     itemId: request.id,
-                    voice: voice.prompt,
+                    voice: `${voice.prompt}${modeHint}`.trim(),
                     runners,
                     ...(request.concurrency === undefined ? {} : { concurrency: request.concurrency }),
                     saveImage: deskImageWriter(paths.files, fs),
                 });
-                return json({ productionId: result.productionId, plan: result.plan, images: result.images });
+                return json({
+                    productionId: result.productionId,
+                    mode: result.mode,
+                    plan: result.plan,
+                    images: result.images,
+                });
             } catch (error) {
                 return refusal('desk.produce.failed', error instanceof Error ? error.message : String(error), 400);
             }
@@ -687,7 +699,11 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             if (request instanceof Response) return request;
             const importer = importerFor(request);
             if (importer === null) {
-                return refusal('desk.importer.invalid', 'external-cli needs `bin` and `args`', 400);
+                return refusal(
+                    'desk.importer.unconfigured',
+                    'external-cli importer is not configured on the server',
+                    400,
+                );
             }
             const desk = await store();
             const account = await desk.upsertAccount({
@@ -695,7 +711,11 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
                 handle: request.handle,
                 importer: importer.id,
             });
-            return json({ account, available: (await importer.probe()).available }, 201);
+            const probe = await importer.probe();
+            return json(
+                { account, available: probe.available, ...(probe.reason ? { reason: probe.reason } : {}) },
+                201,
+            );
         }
 
         if (path === '/api/desk/accounts/refresh') {
@@ -705,16 +725,20 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             const accounts = await desk.listAccounts();
             const account = accounts.find((row) => row.id === request.accountId);
             if (account === undefined) return refusal('desk.account.unknown', 'Unknown account', 404);
-            const importer =
-                account.importer === 'external-cli'
-                    ? externalCliImporter({ bin: options.externalCliBin ?? '', args: options.externalCliArgs ?? [] })
-                    : (options.accountImporter ?? botReadbackImporter());
-            const result = await syncAccount(desk, {
-                importer,
-                platform: account.platform,
-                handle: account.handle,
-            });
-            return json(result, result.available ? 200 : 202);
+            const isExternal = account.importer === 'external-cli' || account.importer.startsWith('external-cli:');
+            const importer = isExternal
+                ? externalCliImporter({ bin: options.externalCliBin ?? '', args: options.externalCliArgs ?? [] })
+                : (options.accountImporter ?? botReadbackImporter());
+            try {
+                const result = await syncAccount(desk, {
+                    importer,
+                    platform: account.platform,
+                    handle: account.handle,
+                });
+                return json(result, result.available ? 200 : 202);
+            } catch (error) {
+                return refusal('desk.account.sync_failed', error instanceof Error ? error.message : String(error), 400);
+            }
         }
 
         if (path === '/api/desk/accounts/extract-style') {
@@ -729,12 +753,16 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             if (material.samples.length === 0) {
                 return refusal('desk.account.empty', 'No imported posts with a body to learn from', 409);
             }
-            const card = await extractStyleFromSamples(material.samples, {
-                fs,
-                configPath: options.configPath,
-                runners,
-            });
-            return json({ card, samples: material.samples.length }, 201);
+            try {
+                const card = await extractStyleFromSamples(material.samples, {
+                    fs,
+                    configPath: options.configPath,
+                    runners,
+                });
+                return json({ card, samples: material.samples.length }, 201);
+            } catch (error) {
+                return refusal('desk.style.failed', error instanceof Error ? error.message : String(error), 400);
+            }
         }
 
         if (path === '/api/desk/insights/import') {

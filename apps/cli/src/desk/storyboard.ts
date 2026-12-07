@@ -142,12 +142,21 @@ export async function renderStoryboard(store: DeskStore, options: StoryboardOpti
 
     const rendered = await pool(targets, Math.min(options.concurrency ?? 3, 3), async (shot) => {
         const filename = shotFilename(shot.no);
-        const bytes = await options.runner.image({
-            prompt: composeShotPrompt(options.characters, shot.prompt === '' ? shot.visual : shot.prompt),
-            filename,
-        });
-        await options.saveImage?.(options.itemId, { filename, bytes });
-        return { ...shot, status: 'done', src: filename, error: null } as DeskShotRecord;
+        try {
+            const bytes = await options.runner.image({
+                prompt: composeShotPrompt(options.characters, shot.prompt === '' ? shot.visual : shot.prompt),
+                filename,
+            });
+            await options.saveImage?.(options.itemId, { filename, bytes });
+            return { ...shot, status: 'done', src: filename, error: null } as DeskShotRecord;
+        } catch (error) {
+            return {
+                ...shot,
+                status: 'failed',
+                src: null,
+                error: error instanceof Error ? error.message : String(error),
+            } as DeskShotRecord;
+        }
     });
 
     // Merge: a selective pass keeps the shots it did not touch, in plan order.
@@ -163,6 +172,11 @@ export async function renderStoryboard(store: DeskStore, options: StoryboardOpti
     return { shots, rendered: rendered.map((row) => row.no), productionId: production.id };
 }
 
+/** Escape Markdown table cell separators and line breaks. */
+function escapeCell(value: string): string {
+    return value.replaceAll('|', '\\|').replace(/\r?\n/g, ' ');
+}
+
 /** The `storyboard.md` table an export writes (shot, voice, seconds, rendered frame). */
 export function storyboardTable(shots: readonly DeskShotRecord[]): string {
     const lines = [
@@ -170,7 +184,7 @@ export function storyboardTable(shots: readonly DeskShotRecord[]): string {
         '|---|------|--------|-------|---------|-------|',
         ...shots.map(
             (shot) =>
-                `| ${shot.no} | ${shot.shot} | ${shot.visual} | ${shot.voice} | ${shot.seconds} | ${shot.src ?? '—'} |`,
+                `| ${shot.no} | ${escapeCell(shot.shot)} | ${escapeCell(shot.visual)} | ${escapeCell(shot.voice)} | ${shot.seconds} | ${shot.src ?? '—'} |`,
         ),
     ];
     return lines.join('\n');

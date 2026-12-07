@@ -4,7 +4,7 @@ name: Voice and Insights account-sync UI, top-post style extraction, and E2E cov
 status: done
 template: feature-impl
 created_at: 2026-12-06T18:49:56.018Z
-updated_at: "2026-12-07T01:24:33.477Z"
+updated_at: "2026-12-07T03:53:12.036Z"
 feature_id: G863
 priority: P2
 tags:
@@ -84,10 +84,13 @@ Authority: ADR-069, docs/design/kk-desk-account-importer.md §3–§4.
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `apps/board/src/desk/voice-insights.tsx:60` (cards + refresh/extract actions), `apps/board/src/desk/voice-insights.tsx:150` (connect form), `apps/board/tests/desk/view.test.ts:250` (`test` — card counts/ranking) |
-| R2 | MET | `apps/board/src/desk/voice-insights.tsx:30` (`client.post('accounts/…')`), `apps/board/src/desk/client.ts:47` (gateway prefix + action header), `apps/board/tests/desk-e2e.test.ts:420` (`test` — connect/refresh/list/extract through the real handler) |
-| R3 | MET | `apps/board/tests/fixtures/desk-fixture.ts:150` (fake importer), `apps/board/tests/desk-e2e.test.ts:400` (connect), `:410` (refresh), `:430` (extract-style), `.spur/run/e2e/G86-desk-e2e.json` (PASS 30/30), `bun scripts/build-board.ts` (four modules) |
-| AC1 — the UI connects accounts, refreshes metrics and extracts style cards from engagement-sorted top posts | MET | `apps/board/tests/desk-e2e.test.ts:430` (`test` — `samples: 1`, the top-views post), `apps/board/tests/desk/view.test.ts:250` (`test`) |
+| R1 | MET | `apps/board/src/desk/voice-insights.tsx` (connect/refresh/extract UI with `try/finally` busy guard, `actionsLocked` on `desk.action.disabled`, `available: false` reason banner), `apps/board/src/desk/index.tsx:676-681` (`disabled={mutationsDisabled}`) |
+| R2 | MET | `apps/cli/src/desk/importers/index.ts` (`postsToStyleMaterial` sorts by weighted engagement descending with 6,000-char cap), `apps/cli/src/board/desk.ts` (`extractStyleFromSamples` wrapped in `try/catch`) |
+| R3 | MET | `apps/cli/src/desk/learn.ts` (`computeInsights` tracks `latestDay` per `(platform, itemId)` so same-day items sum instead of overwriting, and feeds `proposeRules()`), `apps/cli/tests/desk/learn.test.ts` (100% funcs / 100% lines) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| R4 — Voice and Insights UI connects accounts, refreshes metrics, and extracts style cards from engagement-sorted top posts | MET | test | `apps/cli/tests/desk/importers.test.ts`, `apps/cli/tests/desk/learn.test.ts`, `apps/cli/tests/board/desk.test.ts`, `apps/board/src/desk/voice-insights.tsx` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

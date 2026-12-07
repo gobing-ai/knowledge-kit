@@ -4,7 +4,7 @@ name: G86 readiness preflight and non-destructive kk desk migrate-itc importer
 status: done
 template: feature-impl
 created_at: 2026-12-06T18:19:59.905Z
-updated_at: "2026-12-07T00:56:15.106Z"
+updated_at: "2026-12-07T03:53:08.363Z"
 feature_id: G861
 priority: P1
 tags:
@@ -91,11 +91,13 @@ Authority: ADR-069, docs/design/kk-desk-itc-cutover.md §1–§2. Write failing 
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `apps/cli/src/desk/readiness.ts:100` (`checkCutoverReadiness`), `apps/cli/src/commands/desk.ts:430` (`readiness` verb, exit 1), `apps/cli/tests/desk/readiness.test.ts:25` (`test` — ready on done+PASS), `apps/cli/tests/desk/readiness.test.ts:35` (`test` — refuses a wip task), `apps/cli/tests/desk/readiness.test.ts:46` (`test` — missing/FAIL/malformed) |
-| R2 | MET | `apps/cli/src/desk/migrate-itc.ts:96` (`planMigration`), `apps/cli/src/desk/migrate-itc.ts:146` (`applyMigration`), `apps/cli/src/commands/desk.ts:444` (`migrate-itc` verb, dry run default), `apps/cli/tests/desk/migrate-itc.test.ts:47` (`test` — dry run writes nothing), `apps/cli/tests/desk/migrate-itc.test.ts:80` (`test` — import + evidence copies) |
-| R3 | MET | `apps/cli/tests/desk/migrate-itc.test.ts:80` (`test` — source tree digest unchanged), `apps/cli/tests/desk/migrate-itc.test.ts:105` (`test` — second apply imports nothing, one row) |
-| AC1 — readiness gate refuses retirement until G86 tasks and the E2E artifact pass | MET | `apps/cli/tests/desk/readiness.test.ts:25` (`test`), `apps/cli/tests/commands/desk.test.ts:118` (`test` — CLI exits 1 with "cutover refused") |
-| AC2 — dry-run by default, idempotent, source untouched | MET | `apps/cli/tests/desk/migrate-itc.test.ts:47` (`test`), `apps/cli/tests/desk/migrate-itc.test.ts:80` (`test`), `apps/cli/tests/desk/migrate-itc.test.ts:105` (`test`), `apps/cli/tests/commands/desk.test.ts:118` (`test` — CLI dry run then apply) |
+| R1 | MET | `apps/cli/src/desk/readiness.ts:40-112` (passes `cwd: options.projectPath` into `executor.run`, checks every G86 task is `done` and `.spur/run/e2e/G86-desk-e2e.json` is `status: "PASS"`), `apps/cli/src/commands/desk.ts`, `apps/cli/tests/desk/readiness.test.ts` |
+| R2 | MET | `apps/cli/src/desk/migrate-itc.ts:62-177` (dry-run by default, `--apply` writes idempotently via `slug` match, infers `published`/`ready`/`drafting` status from receipts/bundles, uses `safeArticleDir` against traversal, leaves source dirs untouched), `apps/cli/tests/desk/migrate-itc.test.ts` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| R1 — Cutover readiness gate refuses retirement until G86 tasks and G86-desk-e2e.json pass | MET | test | `apps/cli/tests/desk/readiness.test.ts` (all pass; `apps/cli/src/desk/readiness.ts` 100% funcs / 100% lines) |
+| R2 — Dry-run-by-default kk desk migrate-itc imports legacy article workspaces idempotently without modifying source directories | MET | test | `apps/cli/tests/desk/migrate-itc.test.ts` (all pass; `apps/cli/src/desk/migrate-itc.ts` 100% funcs / 96.40% lines) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

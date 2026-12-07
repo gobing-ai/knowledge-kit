@@ -4,7 +4,7 @@ name: Storyboard plan schema, parallel line-art rendering, shot revision, and st
 status: done
 template: feature-impl
 created_at: 2026-12-06T18:26:11.703Z
-updated_at: "2026-12-07T01:09:56.988Z"
+updated_at: "2026-12-07T03:53:09.805Z"
 feature_id: G862
 priority: P2
 tags:
@@ -103,12 +103,15 @@ Authority: ADR-069, docs/design/kk-desk-storyboard-mode.md §1–§2. Write fail
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/kk-store/src/desk/migrations.ts:84` (`0003_desk_storyboard`), `apps/cli/src/desk/produce.ts:24` (`mode`/`characters`/`shots` in the schema), `apps/cli/src/commands/desk.ts:250` (`--mode`/`--shots`), `apps/cli/tests/desk/storyboard.test.ts:77` (`test` — default article mode unchanged) |
-| R2 | MET | `apps/cli/src/desk/storyboard.ts:44` (`composeShotPrompt` with the characters prefix), `apps/cli/src/desk/storyboard.ts:130` (`renderStoryboard`, parallel ≤3), `apps/cli/tests/desk/storyboard.test.ts:60` (`test` — every shot rendered, prefix asserted) |
-| R3 | MET | `apps/cli/src/desk/revise.ts:24` (`shotPrompts` proposal + `renderShots` seam), `apps/cli/src/board/desk.ts:470` (shot regen route), `apps/cli/tests/desk/revise.test.ts:125` (`test` — only changed shots re-rendered), `apps/cli/tests/desk/storyboard.test.ts:130` (`test` — selective single-shot regen), `apps/cli/tests/desk/storyboard.test.ts:155` (`test` — storyboard.md + frames with hashes) |
-| AC1 — opt-in mode and shotCount extend the plan and CLI without altering article mode | MET | `apps/cli/tests/desk/storyboard.test.ts:77` (`test`) |
-| AC2 — consistent characters sheet, shots rendered in parallel via the desk preset | MET | `apps/cli/tests/desk/storyboard.test.ts:60` (`test`) |
-| AC3 — export emits storyboard.md with shot images and tamper-checked backup | MET | `apps/cli/tests/desk/storyboard.test.ts:155` (`test`) |
+| R1 | MET | `apps/cli/src/desk/schemas.ts:106-120` (`mode` + `shots` on `DeskProduceSchema`), `apps/cli/src/desk/produce.ts`, `apps/cli/src/board/desk.ts:498-515`, `apps/cli/tests/desk/storyboard.test.ts:112-155` |
+| R2 | MET | `apps/cli/src/desk/storyboard.ts` (`composeShotPrompt`, `DESK_STORYBOARD_PRESET`, parallel `renderStoryboard` with per-shot `try/catch` failure recording), `apps/cli/tests/desk/storyboard.test.ts:48-187,220-237` |
+| R3 | MET | `apps/cli/src/desk/export.ts:149-170` (`storyboard.md` table with pipe/newline escaping + shot frames + SHA-256 tamper backup), `apps/cli/tests/desk/storyboard.test.ts:189-221` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| R1 — Opt-in script-storyboard mode and shotCount extend kk-desk plan and CLI without altering default article mode | MET | test | `apps/cli/tests/desk/storyboard.test.ts:112-155`, `apps/cli/src/desk/schemas.ts:106-120` |
+| R2 — Consistent characters sheet and storyboard shots render in parallel via kk:image-gen desk-storyboard preset | MET | test | `apps/cli/tests/desk/storyboard.test.ts:48-110,159-187,222-237` (`apps/cli/src/desk/storyboard.ts` 96.43% funcs / 98.26% lines) |
+| R4 — Local export emits storyboard.md table with embedded shot images and SHA-256 tamper-checked backup | MET | test | `apps/cli/tests/desk/storyboard.test.ts:189-221` (including tamper-backup assertion for `storyboard.backup-*.md`) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

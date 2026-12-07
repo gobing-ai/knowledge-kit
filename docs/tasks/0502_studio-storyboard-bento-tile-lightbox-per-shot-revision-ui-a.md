@@ -4,7 +4,7 @@ name: Studio Storyboard bento tile, lightbox per-shot revision UI, and E2E cover
 status: done
 template: feature-impl
 created_at: 2026-12-06T18:26:11.706Z
-updated_at: "2026-12-07T01:16:45.083Z"
+updated_at: "2026-12-07T03:53:10.601Z"
 feature_id: G862
 priority: P2
 tags:
@@ -84,10 +84,13 @@ Authority: ADR-069, docs/design/kk-desk-storyboard-mode.md §3–§4.
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `apps/board/src/desk/index.tsx:420` (mode + shot-count controls), `apps/board/src/desk/view.ts:340` (`clampShotCount`), `apps/board/tests/desk/view.test.ts:205` (`test` — labels + clamp) |
-| R2 | MET | `apps/board/src/desk/view.ts:360` (`shotTiles`), `apps/board/src/desk/index.tsx:460` (lightbox revise/regenerate), `apps/board/tests/desk/view.test.ts:222` (`test` — tile order/truncation/status), `apps/board/tests/desk-e2e.test.ts:340` (`test` — shot revision re-renders exactly shot 2), `apps/board/tests/desk-e2e.test.ts:360` (`test` — single-shot regen 202) |
-| R3 | MET | `apps/board/tests/desk-e2e.test.ts:320` (storyboard production assertion), `apps/board/tests/desk-e2e.test.ts:395` (`test` — export ships storyboard.md + frames), `.spur/run/e2e/G86-desk-e2e.json` (PASS 26/26), `bun scripts/build-board.ts` (four modules emitted) |
-| AC1 — bento tile supports lightbox per-shot chat revision with 3-way undo and selective single-shot regeneration | MET | `apps/board/tests/desk-e2e.test.ts:340` (`test`), `apps/board/tests/desk-e2e.test.ts:360` (`test`), `apps/cli/tests/desk/revise.test.ts:125` (`test` — the revision records one undoable body edit) |
+| R1 | MET | `apps/board/src/desk/index.tsx:286-309,530-585` (Studio mode/shots selector wired to Produce button posting `/api/desk/produce`, storyboard bento grid rendering `tile.voice`, state reset on item switch), `apps/board/src/desk/view.ts` |
+| R2 | MET | `apps/board/src/desk/index.tsx:586-635` (lightbox per-shot chat revision + selective single-shot regeneration with `disabled={mutationsDisabled}` guard), `apps/cli/src/board/desk.ts:538-575`, `apps/cli/src/desk/revise.ts` |
+| R3 | MET | `apps/board/tests/desk/view.test.ts`, `apps/cli/tests/board/desk.test.ts`, `bun run build` (emits `apps/cli/dist/board/desk/index.js` + CSS cleanly) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| R3 — Studio Storyboard bento tile supports lightbox per-shot chat revision with 3-way undo and selective single-shot regeneration | MET | test | `apps/board/tests/desk/view.test.ts`, `apps/cli/tests/board/desk.test.ts`, `apps/board/src/desk/index.tsx:286-330,530-635` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

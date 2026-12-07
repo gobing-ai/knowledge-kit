@@ -30,29 +30,49 @@ export function VoiceInsights({ client, accounts, onChanged, disabled = false }:
     const [notice, setNotice] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
+    const [actionsLocked, setActionsLocked] = useState(false);
+    const effectiveDisabled = disabled || actionsLocked;
     const cards = accounts;
 
-    const run = async (action: () => Promise<{ ok: boolean; code?: string; message?: string }>, ok: string) => {
+    const run = async (
+        action: () => Promise<{ ok: boolean; code?: string; message?: string; body?: Record<string, unknown> }>,
+        ok: string,
+    ) => {
         setBusy(true);
-        const result = await action();
-        setBusy(false);
-        if (result.ok) {
-            setNotice(ok);
-            setError(null);
-            await onChanged?.();
-            return;
+        try {
+            const result = await action();
+            if (result.ok) {
+                const body = result.body;
+                if (body !== undefined && body.available === false) {
+                    setNotice(
+                        typeof body.reason === 'string' && body.reason !== ''
+                            ? `${ok} (adapter unavailable: ${body.reason})`
+                            : `${ok} (adapter unavailable)`,
+                    );
+                } else {
+                    setNotice(ok);
+                }
+                setError(null);
+                await onChanged?.();
+                return;
+            }
+            if (result.code === 'desk.action.disabled') {
+                setActionsLocked(true);
+                setError('Mutations are disabled (board.actions.enabled is false).');
+                return;
+            }
+            setError(result.message ?? 'refused');
+        } catch (cause) {
+            setError(cause instanceof Error ? cause.message : String(cause));
+        } finally {
+            setBusy(false);
         }
-        setError(
-            result.code === 'desk.action.disabled'
-                ? 'Mutations are disabled (board.actions.enabled is false).'
-                : (result.message ?? 'refused'),
-        );
     };
 
     return (
         <section className="kk-desk-accounts" aria-label="Connected accounts">
             <h3>Connected accounts</h3>
-            {disabled ? <p className="kk-desk-error">Mutations are disabled for this workspace.</p> : null}
+            {effectiveDisabled ? <p className="kk-desk-error">Mutations are disabled for this workspace.</p> : null}
             {error === null ? null : (
                 <p role="alert" className="kk-desk-error">
                     {error}
@@ -83,7 +103,7 @@ export function VoiceInsights({ client, accounts, onChanged, disabled = false }:
                         <div className="kk-desk-actions">
                             <button
                                 type="button"
-                                disabled={busy || disabled}
+                                disabled={busy || effectiveDisabled}
                                 onClick={() =>
                                     void run(
                                         () => client.post('accounts/refresh', { accountId: card.id }),
@@ -95,7 +115,7 @@ export function VoiceInsights({ client, accounts, onChanged, disabled = false }:
                             </button>
                             <button
                                 type="button"
-                                disabled={busy || disabled || card.posts === 0}
+                                disabled={busy || effectiveDisabled || card.posts === 0}
                                 onClick={() =>
                                     void run(
                                         () => client.post('accounts/extract-style', { accountId: card.id }),

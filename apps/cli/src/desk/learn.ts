@@ -129,22 +129,25 @@ export interface InsightSummary {
  * @param metrics - the store's metric rows (`source` distinguishes them).
  */
 export function computeInsights(
-    metrics: readonly { platform: string; day: string; views: number; source?: string }[],
+    metrics: readonly { platform: string; itemId?: string; day: string; views: number; source?: string }[],
 ): InsightSummary[] {
-    const byPlatform = new Map<string, InsightSummary & { latestDay: string }>();
+    const byPlatform = new Map<
+        string,
+        { platform: string; additive: number; rows: number; latestByItem: Map<string, { day: string; views: number }> }
+    >();
     for (const metric of metrics) {
         const entry = byPlatform.get(metric.platform) ?? {
             platform: metric.platform,
-            cumulative: 0,
             additive: 0,
             rows: 0,
-            latestDay: '',
+            latestByItem: new Map(),
         };
         entry.rows += 1;
         if (metric.source === 'import') {
-            if (metric.day >= entry.latestDay) {
-                entry.latestDay = metric.day;
-                entry.cumulative = metric.views;
+            const itemKey = metric.itemId ?? '';
+            const prev = entry.latestByItem.get(itemKey);
+            if (prev === undefined || metric.day >= prev.day) {
+                entry.latestByItem.set(itemKey, { day: metric.day, views: metric.views });
             }
         } else {
             entry.additive += metric.views;
@@ -152,7 +155,11 @@ export function computeInsights(
         byPlatform.set(metric.platform, entry);
     }
     return [...byPlatform.values()]
-        .map(({ latestDay: _latestDay, ...summary }) => summary)
+        .map(({ platform, additive, rows, latestByItem }) => {
+            let cumulative = 0;
+            for (const snap of latestByItem.values()) cumulative += snap.views;
+            return { platform, cumulative, additive, rows };
+        })
         .sort((left, right) => right.cumulative + right.additive - (left.cumulative + left.additive));
 }
 
@@ -194,15 +201,11 @@ export function proposeRules(
             });
         }
     }
-    const byPlatform = new Map<string, number>();
-    for (const metric of metrics) {
-        byPlatform.set(metric.platform, (byPlatform.get(metric.platform) ?? 0) + metric.views);
-    }
-    const best = [...byPlatform.entries()].sort((left, right) => right[1] - left[1])[0];
-    if (best !== undefined && best[1] > 0) {
+    const best = computeInsights(metrics)[0];
+    if (best !== undefined && best.cumulative + best.additive > 0) {
         proposals.push({
-            id: `learn-platform-${best[0]}`,
-            text: `Open with the hook shape that performed on ${best[0]} (its imported views lead every platform).`,
+            id: `learn-platform-${best.platform}`,
+            text: `Open with the hook shape that performed on ${best.platform} (its imported views lead every platform).`,
             active: false,
         });
     }

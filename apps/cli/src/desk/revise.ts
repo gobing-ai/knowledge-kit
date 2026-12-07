@@ -172,12 +172,13 @@ export async function applyRevision(store: DeskStore, options: ReviseOptions): P
         });
     }
     if (Object.keys(patch).length > 0) await store.updateItem(options.itemId, patch, { recordUndo: true });
+    const didApply = applied.length > 0 || renderedShots.length > 0 || regen.length > 0;
     await store.appendChat({
         itemId: options.itemId,
         role: 'assistant',
-        body: applied.length > 0 ? `applied ${applied.length} edit(s)` : 'no edit applied',
+        body: didApply ? `applied ${applied.length + renderedShots.length + regen.length} edit(s)` : 'no edit applied',
         patchJson: JSON.stringify(proposal),
     });
 
-    return { patches: applied, applied: applied.length > 0, regen, renderedShots, body };
+    return { patches: applied, applied: didApply, regen, renderedShots, body };
 }

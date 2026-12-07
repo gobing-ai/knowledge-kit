@@ -56,11 +56,18 @@ export interface ReadinessOptions {
  * Shelling the CLI (not reading the corpus directly) keeps the corpus's own folder resolution and
  * the duplicate-WBS guard in one place — the lesson of the 0492/0493 collision.
  */
-export function spurTaskStatus(options: { bin?: string; executor?: NodeProcessExecutor } = {}): TaskStatusReader {
+export function spurTaskStatus(
+    options: { bin?: string; cwd?: string; executor?: NodeProcessExecutor } = {},
+): TaskStatusReader {
     const executor = options.executor ?? new NodeProcessExecutor();
     const bin = options.bin ?? 'spur';
     return async (wbs) => {
-        const result = await executor.run({ command: bin, args: ['task', 'show', wbs, '--json'], timeout: 30_000 });
+        const result = await executor.run({
+            command: bin,
+            args: ['task', 'show', wbs, '--json'],
+            ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
+            timeout: 30_000,
+        });
         if (result.exitCode !== 0) throw new Error(`spur task show ${wbs} exited ${result.exitCode}`);
         const parsed = JSON.parse(result.stdout) as { status?: unknown };
         return typeof parsed.status === 'string' ? parsed.status : 'unknown';
@@ -76,7 +83,7 @@ export function spurTaskStatus(options: { bin?: string; executor?: NodeProcessEx
  */
 export async function checkCutoverReadiness(options: ReadinessOptions): Promise<ReadinessResult> {
     const { fs } = options;
-    const readStatus = options.taskStatus ?? spurTaskStatus();
+    const readStatus = options.taskStatus ?? spurTaskStatus({ cwd: options.projectPath });
     const tasks = options.tasks ?? G86_TASKS;
     const checks: ReadinessCheck[] = [];
 

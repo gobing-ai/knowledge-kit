@@ -110,6 +110,10 @@ export const DeskProduceSchema = z
         styleId: z.string().min(1).max(120).optional(),
         /** Raw reference text the operator pasted as sample material. */
         reference: z.string().max(VOICE_REFERENCE_MAX_INPUT).optional(),
+        /** Optional production mode; defaults to `article`. */
+        mode: z.enum(['article', 'script-storyboard']).optional(),
+        /** Target shot count when `mode` is `script-storyboard`. */
+        shots: z.number().int().min(0).max(20).optional(),
         concurrency: z.number().int().min(1).max(3).optional(),
     })
     .strict();
@@ -176,12 +180,8 @@ export const DeskAccountConnectSchema = z
     .object({
         platform: z.enum(['xhs', 'wechat', 'juejin', 'medium', 'x', 'manual']),
         handle: z.string().min(1).max(120),
-        /** `bot-readback` (default) or `external-cli`. */
+        /** `bot-readback` (default) or server-configured `external-cli`. */
         importer: z.enum(['bot-readback', 'external-cli']).default('bot-readback'),
-        /** Required for `external-cli`: the vendor binary, invoked argv-only. */
-        bin: z.string().min(1).max(200).optional(),
-        /** Args template for `external-cli`; `{handle}` is substituted. */
-        args: z.array(z.string().max(200)).max(12).optional(),
     })
     .strict();
 

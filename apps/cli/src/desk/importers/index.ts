@@ -236,11 +236,15 @@ export async function syncAccount(store: DeskStore, options: SyncOptions): Promi
     };
 }
 
+const STYLE_MATERIAL_MAX_CHARS = 6_000;
+
+/** Weighted engagement score used to rank imported posts for voice extraction. */
+function engagementScore(post: { views: number; likes: number; comments?: number; shares?: number }): number {
+    return post.views + post.likes * 5 + (post.comments ?? 0) * 10 + (post.shares ?? 0) * 15;
+}
+
 /**
- * Build the style material from an account's best posts, engagement-sorted.
- *
- * The extractor imitates the operator's own winners rather than their average: only the top half
- * (by views) is used, capped at `limit` posts, so a single viral post does not become the whole voice.
+ * Build the style material from an account's best posts, engagement-sorted and capped at 6,000 chars.
  *
  * @param store - the desk store.
  * @param accountId - the account to read.
@@ -254,10 +258,18 @@ export async function postsToStyleMaterial(
     const posts = await store.listAccountPosts(accountId);
     const ranked = posts
         .filter((post) => post.body.trim() !== '')
-        .sort((left, right) => right.views - left.views || right.createdAt - left.createdAt)
+        .sort((left, right) => engagementScore(right) - engagementScore(left) || right.createdAt - left.createdAt)
         .slice(0, Math.max(1, limit));
-    return {
-        samples: ranked.map((post) => [post.title, post.body].filter((part) => part !== '').join('\n\n')),
-        titles: ranked.map((post) => post.title),
-    };
+    const samples: string[] = [];
+    const titles: string[] = [];
+    let used = 0;
+    for (const post of ranked) {
+        const text = [post.title, post.body].filter((part) => part !== '').join('\n\n');
+        const remaining = STYLE_MATERIAL_MAX_CHARS - used;
+        if (remaining <= 0) break;
+        samples.push(text.slice(0, remaining));
+        titles.push(post.title);
+        used += Math.min(text.length, remaining);
+    }
+    return { samples, titles };
 }
