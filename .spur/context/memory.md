@@ -410,8 +410,12 @@ Batch: sequential task-pipeline v9 runs, all three → done, each verdict PASS /
   digest pre-check mirrors the site's 2-key-point floor; `c580ab61` docs/fixture label sync.
 - **Out-of-band**: WeChat draft `100001829` repaired in place (claim radio enabled, 5,180-char body
   intact); the receipt stays `uncertain` by design — a resend opens a second draft. Robin publishes.
-- **Open**: shipinhao needs a QR scan, then `publish-matrix-send … --retry`; spur 0.4.56 is behind
-  0.4.58 (deferred: engine release G82, not right before a 04:30 tick); untracked 118 B placeholder
-  `surfdash/content/posts/articles/zh/20261125-ai/` (not ours, left alone).
+- **视频号 catch-up (Robin scanned the QR)**: `check` → `verified`; the after-generate `--retry` resent only
+  `shipinhao-pub.audio` (66 s, `retry-1`, `publishStatus: public`, `confirmedBy: audio-list-row`,
+  `publicUrlVerified: false` — confirmation is the in-platform audio list row); settle re-run: marked
+  published (final), 7/8 `confirmed`, wechatmp `uncertain` by design.
+- **Open**: spur 0.4.56 is behind 0.4.58 (deferred: engine release G82, not right before a 04:30 tick);
+  untracked 118 B placeholder `surfdash/content/posts/articles/zh/20261125-ai/` (not ours, left alone);
+  5 local commits await push approval.
 - **Gate**: `bun run gate` 0 — 6875/0 on the final tree; lint 0 at HEAD; Deploy CI `47903473462` and
   `47903951884` green (first green deploy since 11-27); `kk news generate --dry-run` exit 0 at `c580ab61`.
