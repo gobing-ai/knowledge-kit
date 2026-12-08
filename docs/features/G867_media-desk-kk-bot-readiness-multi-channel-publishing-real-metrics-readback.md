@@ -6,7 +6,7 @@ status: backlog
 priority: P2
 tags: []
 created_at: "2026-12-07T20:33:58.229Z"
-updated_at: "2026-12-08T00:05:23.756Z"
+updated_at: "2026-12-08T05:06:32.937Z"
 ---
 
 # G867: Media Desk kk bot readiness, multi-channel publishing & real metrics readback
@@ -60,11 +60,6 @@ Feature: Media Desk kk bot readiness, multi-channel publishing & real metrics re
     Then the drawer displays per-channel readiness badges, a bot refresh action, dummy, draft, and live mode selection, and links to recorded publish receipts
     And mutating controls disable gracefully when board.actions.enabled is false
 ```
-
-- [ ] R1 Manifest-driven canonical platform IDs replacing hardcoded 6-platform enum
-- [ ] R2 Channel readiness API GET /api/desk/channels and guarded bot refresh
-- [ ] R3 First-party botReadbackImporter over kk bot plan and exec for real metrics
-- [ ] R4 Channel-aware Studio Publish drawer with bot readiness, mode selection, and receipt links
 
 ## Tasks
 
