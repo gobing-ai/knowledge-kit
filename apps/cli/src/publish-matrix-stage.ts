@@ -1,4 +1,4 @@
-import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
+import { createNodeFileSystem, type FileSystem, type ProcessExecutor } from '@gobing-ai/ts-runtime';
 import {
     checkPublishMatrix,
     planPublishMatrix,
@@ -16,10 +16,14 @@ import {
  *
  * Returns the process exit code for an intercepted matrix stage, or `undefined` for any other stage
  * name (which then falls through to the generic stage runner in `commands/stage.ts`).
+ *
+ * `executor` reaches settle's `kk store` calls; tests inject it so the dispatcher never spawns whatever
+ * `kk` is on PATH against the operator's real store.
  */
 export async function runPublishMatrixStage(
     args: string[],
     fs: FileSystem = createNodeFileSystem(),
+    executor?: ProcessExecutor,
 ): Promise<number | undefined> {
     const [stageName, ...rest] = args;
     switch (stageName) {
@@ -40,7 +44,7 @@ export async function runPublishMatrixStage(
         case 'publish-matrix-wait-until':
             return runPublishMatrixWaitUntil(rest);
         case 'publish-matrix-settle':
-            return runPublishMatrixSettle(rest, { fs });
+            return runPublishMatrixSettle(rest, { fs, ...(executor === undefined ? {} : { executor }) });
         default:
             return undefined;
     }

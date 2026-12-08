@@ -575,8 +575,24 @@ describe('publish-matrix-partial stage (0333 R5)', () => {
         seedPublishArtifacts(fx, [{ id: 'stub-pub.post', plugin: 'stub-pub', tier: 0, mode: 'live', required: true }], {
             'stub-pub.post': liveReceipt('voice3-run-1', join(fx.workDir, '3-generate/aggregate/article.md')),
         });
-        const code = await runPublishMatrixStage(['publish-matrix-settle', fx.workDir, '--window', 'after-generate']);
+        const calls: string[][] = [];
+        const executor = {
+            run: async (spec: { args: string[] }) => {
+                calls.push(spec.args);
+                return { exitCode: 0, stdout: '{"published":1}', stderr: '' };
+            },
+            runStreaming: () => {
+                throw new Error('not used');
+            },
+        } as never;
+        const code = await runPublishMatrixStage(
+            ['publish-matrix-settle', fx.workDir, '--window', 'after-generate'],
+            undefined,
+            executor,
+        );
         expect(code).toBe(0);
+        // The injected executor, never the `kk` on PATH, receives the store promotion.
+        expect(calls[0]?.slice(0, 2)).toEqual(['store', 'mark-published']);
         const settlement = readJson(join(fx.workDir, '4-publish', 'settlement.after-generate.json')) as Record<
             string,
             unknown
