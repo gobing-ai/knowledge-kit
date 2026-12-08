@@ -1230,14 +1230,18 @@ describe('Media Desk shell and Studio (G864)', () => {
             await target.waitForSelector('.kk-desk-studio', { timeout: 15_000 });
             expect(new URL(target.url()).hash).toContain('item=');
             expect(await target.locator('.kk-desk-studio-rail textarea').count()).toBe(1);
-            expect(await target.locator('.kk-desk-hero-header canvas').count()).toBe(1);
+            // G868 R6: the cover compositor moved into the format body (`studio-article`), so the
+            // cover is located by its own class rather than by the header it used to sit in.
+            expect(await target.locator('.kk-desk-cover canvas').count()).toBe(1);
             expect(
                 (await target.locator('.kk-desk-hero-header .kk-desk-actions button').allTextContents()).map((text) =>
                     text.trim(),
                 ),
             ).toEqual(['Save', 'Undo', 'Quality gates', 'Freeze', 'Publish (draft)', 'Export']);
             expect(await target.locator('.kk-desk-studio-body textarea').count()).toBe(1);
-            expect(await target.locator('.kk-desk-production select').count()).toBe(1);
+            // An article item renders the editor/preview toggle; the production mode picker is gone
+            // because the body itself is chosen by the item's format (G868 R6).
+            expect(await target.locator('.kk-desk-studio-article .kk-desk-toggle button').count()).toBe(2);
 
             // The action plane is off in this fixture, so the lock banner is the visible contract.
             expect((await target.locator('.kk-board-desk').innerText()).replace(/\s+/g, ' ')).toContain(

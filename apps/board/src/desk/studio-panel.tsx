@@ -1,30 +1,24 @@
 import { Badge, Button } from '@gobing-ai/spur/board/ui';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { DeskClient, DeskProductionRow } from './client';
 import { PublishDrawer } from './publish-drawer';
-import {
-    COVER_HEIGHT,
-    COVER_WIDTH,
-    clampShotCount,
-    coverLayout,
-    DESK_MODES,
-    type DeskMode,
-    type DeskViewItem,
-    type DeskViewShot,
-    lightboxShot,
-    MAX_SHOTS,
-    MODE_LABELS,
-    shotTiles,
-    storyboardVisible,
-} from './view';
+import { StudioArticle } from './studio-article';
+import { StudioImage } from './studio-image';
+import { StudioMedia } from './studio-media';
+import { StudioStoryboard } from './studio-storyboard';
+import { clampShotCount, type DeskViewItem, type DeskViewShot, MAX_SHOTS, mediaFileOf, studioFormatOf } from './view';
 
 /**
- * Studio — the split workbench: conversational revision rail beside the article workspace
- * (G864/0509 R1, design §3 `studio-panel.tsx`).
+ * Studio — the split workbench: conversational revision rail beside the format's own body
+ * (G864/0509 R1; format-adaptive in G868 R6).
  *
- * The panel owns the edit state for exactly one item and the shell mounts it with `key={item.id}`, so
+ * The panel owns the state for exactly one item and the shell mounts it with `key={item.id}`, so
  * switching items can never leak a half-edited draft into the next one. Every mutation goes back
  * through the shell's guarded `run`, which keeps the lock mapping and the refresh in one place.
+ *
+ * The body is chosen by `studioFormatOf(item)` and delegated to `studio-article`, `studio-image`,
+ * `studio-storyboard` or `studio-media`; this file keeps only what all four share — the title/save
+ * header, the action row, the revision rail and the publish drawer.
  */
 
 /** What the shell reports back for one mutation. */
@@ -50,83 +44,16 @@ export interface StudioPanelProps {
     frameUrl: (frame: string) => string;
 }
 
-/** The storyboard renders six 16:9 tiles as a 2×3 bento, per the design. */
-const STORYBOARD_TILES = 6;
-
-/** The 1920×1080 cover compositor: an HTML5 Canvas with a typographic fallback. */
-function CoverCompositor(props: { title: string; coverText: string; imageSrc?: string }) {
-    const canvasRef = useRef<HTMLCanvasElement | null>(null);
-    const layout = useMemo(() => coverLayout(props.title, props.coverText), [props.title, props.coverText]);
-
-    useEffect(() => {
-        const canvas = canvasRef.current;
-        if (canvas === null) return;
-        canvas.width = COVER_WIDTH;
-        canvas.height = COVER_HEIGHT;
-        const context = canvas.getContext('2d');
-        if (context === null) return;
-        // Canvas paint is outside CSS, so the frame's colors are read from the host's tokens instead
-        // of being hardcoded here (the stylesheet's token rule, on the one surface CSS cannot reach).
-        const styles = getComputedStyle(canvas);
-        const backdrop = styles.getPropertyValue('--color-spur-surface-2').trim() || '#101418';
-        const ink = styles.getPropertyValue('--color-spur-text').trim() || '#f7f8fa';
-        const muted = styles.getPropertyValue('--color-spur-text-muted').trim() || '#c3c9d4';
-        context.fillStyle = backdrop;
-        context.fillRect(0, 0, COVER_WIDTH, COVER_HEIGHT);
-        if (props.imageSrc !== undefined && props.imageSrc !== '') {
-            const image = new Image();
-            image.crossOrigin = 'anonymous';
-            image.onload = () => {
-                context.drawImage(image, 0, 0, COVER_WIDTH, COVER_HEIGHT);
-                // A translucent scrim over the photo so the type stays legible: the surface token at
-                // half alpha, not a literal palette color.
-                context.globalAlpha = 0.55;
-                context.fillStyle = backdrop;
-                context.fillRect(0, COVER_HEIGHT / 2 - 220, COVER_WIDTH, 440);
-                context.globalAlpha = 1;
-                paintText(context);
-            };
-            image.src = props.imageSrc;
-            return;
-        }
-        paintText(context);
-
-        function paintText(target: CanvasRenderingContext2D): void {
-            target.textAlign = 'center';
-            target.fillStyle = ink;
-            for (const line of layout.title) {
-                target.font = `700 ${line.size}px system-ui, -apple-system, "PingFang SC", sans-serif`;
-                target.fillText(line.text, COVER_WIDTH / 2, line.y, COVER_WIDTH - 240);
-            }
-            if (layout.subtitle !== null) {
-                target.fillStyle = muted;
-                target.font = `400 ${layout.subtitle.size}px system-ui, -apple-system, "PingFang SC", sans-serif`;
-                target.fillText(layout.subtitle.text, COVER_WIDTH / 2, layout.subtitle.y, COVER_WIDTH - 240);
-            }
-        }
-    }, [layout, props.imageSrc]);
-
-    return (
-        <figure className="kk-desk-cover">
-            <canvas ref={canvasRef} width={COVER_WIDTH} height={COVER_HEIGHT} aria-label="Cover preview" />
-            <figcaption>
-                {COVER_WIDTH}×{COVER_HEIGHT} — Typographic fallback when no cover image was generated.
-            </figcaption>
-        </figure>
-    );
-}
-
 /** The Studio workbench for one item. */
 export function StudioPanel(props: StudioPanelProps) {
+    const format = studioFormatOf(props.item);
     const [draftTitle, setDraftTitle] = useState(props.item.title);
     const [draftBody, setDraftBody] = useState(props.item.body);
     const [quote, setQuote] = useState('');
     const [revising, setRevising] = useState(false);
-    const [mode, setMode] = useState<DeskMode>('article');
+    const [preview, setPreview] = useState(false);
     const [shotCount, setShotCount] = useState(0);
     const [shots, setShots] = useState<DeskViewShot[]>([]);
-    const [lightbox, setLightbox] = useState<number | null>(null);
-    const [shotPrompt, setShotPrompt] = useState('');
     const [productions, setProductions] = useState<DeskProductionRow[]>([]);
     /** The item revision whose detail is already on screen, so a refresh cannot re-read it twice. */
     const [loadedRevision, setLoadedRevision] = useState<number | null>(null);
@@ -137,20 +64,14 @@ export function StudioPanel(props: StudioPanelProps) {
         setDraftBody(props.item.body);
     }, [props.item.title, props.item.body]);
 
-    const loadShots = useCallback(async (): Promise<void> => {
+    const loadDetail = useCallback(async (): Promise<void> => {
         try {
             const detail = await props.client.item(props.item.id);
-            // The drawer lists publish receipts from the same read, so one detail fetch serves both.
             setProductions(detail.productions ?? []);
             const storyboard = (detail.productions ?? []).find(
                 (row) => row.kind === 'storyboard' && row.shotsJson !== null,
             );
-            if (storyboard?.shotsJson == null) {
-                setShots([]);
-                return;
-            }
-            setShots(JSON.parse(storyboard.shotsJson) as DeskViewShot[]);
-            setMode('script-storyboard');
+            setShots(storyboard?.shotsJson == null ? [] : (JSON.parse(storyboard.shotsJson) as DeskViewShot[]));
         } catch {
             setShots([]);
             setProductions([]);
@@ -162,8 +83,8 @@ export function StudioPanel(props: StudioPanelProps) {
     useEffect(() => {
         if (loadedRevision === props.item.updatedAt) return;
         setLoadedRevision(props.item.updatedAt);
-        void loadShots();
-    }, [loadShots, props.item.updatedAt, loadedRevision]);
+        void loadDetail();
+    }, [loadDetail, props.item.updatedAt, loadedRevision]);
 
     const save = async (): Promise<void> => {
         await props.run(
@@ -197,32 +118,51 @@ export function StudioPanel(props: StudioPanelProps) {
         setQuote('');
     };
 
-    const produce = async (): Promise<void> => {
+    const produceStoryboard = async (): Promise<void> => {
         await props.run(
-            () =>
-                props.client.post('produce', {
-                    id: props.item.id,
-                    mode,
-                    ...(mode === 'script-storyboard' ? { shots: shotCount } : {}),
-                }),
-            mode === 'script-storyboard' ? 'storyboard produced' : 'article produced',
+            () => props.client.post('produce', { id: props.item.id, mode: 'script-storyboard', shots: shotCount }),
+            'storyboard produced',
         );
-        await loadShots();
+        await loadDetail();
     };
 
-    const reviseShot = async (shot: DeskViewShot): Promise<void> => {
-        if (shotPrompt.trim() === '') return;
+    const produceImage = async (job: {
+        kind: 'cover' | 'illustration' | 'free';
+        prompt?: string;
+        format?: string;
+        style?: string;
+    }): Promise<void> => {
+        await props.run(
+            () => props.client.post('produce', { id: props.item.id, mode: 'image', imageJob: job }),
+            'image rendered',
+        );
+        await loadDetail();
+    };
+
+    const generateMedia = async (): Promise<void> => {
+        await props.run(() => props.client.post('generate', { id: props.item.id }), 'generation launched');
+        await loadDetail();
+    };
+
+    const continueRun = async (runId: string, answer: 'yes' | 'no'): Promise<void> => {
+        await props.run(
+            () => props.client.continueRun(runId, { answer }),
+            answer === 'yes' ? `run ${runId} continued` : `run ${runId} cancelled`,
+        );
+        await loadDetail();
+    };
+
+    const reviseShot = async (shot: DeskViewShot, prompt: string): Promise<void> => {
         await props.run(
             () =>
                 props.client.post('revise', {
                     id: props.item.id,
-                    message: `Revise shot ${shot.no}: ${shotPrompt}`,
+                    message: `Revise shot ${shot.no}: ${prompt}`,
                     quote: shot.visual,
                 }),
             `shot ${shot.no} revised`,
         );
-        setShotPrompt('');
-        await loadShots();
+        await loadDetail();
     };
 
     const regenerateShot = async (shot: DeskViewShot): Promise<void> => {
@@ -230,11 +170,95 @@ export function StudioPanel(props: StudioPanelProps) {
             () => props.client.post('produce/regen', { id: props.item.id, target: 'shot', index: shot.no }),
             `shot ${shot.no} regenerated`,
         );
-        await loadShots();
+        await loadDetail();
     };
 
-    const open = lightboxShot(shots, lightbox);
-    const tiles = shotTiles(shots).slice(0, STORYBOARD_TILES);
+    /** The image gallery: every image file the item's productions rendered. */
+    const gallery = useMemo(
+        () =>
+            productions
+                .map((row) => mediaFileOf(row.outputJson))
+                .filter((file): file is string => file !== null && /\.(png|jpe?g|webp)$/i.test(file)),
+        [productions],
+    );
+    /** The article's figures: the plan's rendered files, unless the item produced an image gallery. */
+    const figures = useMemo(
+        () =>
+            productions
+                .flatMap((row) => {
+                    if (row.outputJson === null) return [];
+                    try {
+                        const parsed = JSON.parse(row.outputJson) as { images?: unknown };
+                        return Array.isArray(parsed.images)
+                            ? parsed.images.filter((entry): entry is string => typeof entry === 'string')
+                            : [];
+                    } catch {
+                        return [];
+                    }
+                })
+                .map((filename) => ({ filename })),
+        [productions],
+    );
+
+    const hasMedia = productions.some((row) => mediaFileOf(row.outputJson) !== null);
+
+    const body = () => {
+        if (format === 'image') {
+            return (
+                <StudioImage
+                    itemId={props.item.id}
+                    title={draftTitle}
+                    client={props.client}
+                    disabled={props.disabled}
+                    fileUrl={props.frameUrl}
+                    gallery={gallery}
+                    onProduce={produceImage}
+                />
+            );
+        }
+        if (format === 'storyboard') {
+            return (
+                <StudioStoryboard
+                    shots={shots}
+                    disabled={props.disabled}
+                    frameUrl={props.frameUrl}
+                    onRevise={reviseShot}
+                    onRegenerate={regenerateShot}
+                    onProduce={produceStoryboard}
+                    shotCount={shotCount}
+                    onShotCount={(count) => setShotCount(clampShotCount(count))}
+                    maxShots={MAX_SHOTS}
+                />
+            );
+        }
+        if (format === 'media') {
+            return (
+                <StudioMedia
+                    item={props.item}
+                    client={props.client}
+                    disabled={props.disabled}
+                    productions={productions}
+                    fileUrl={props.frameUrl}
+                    onContinue={continueRun}
+                    onGenerate={generateMedia}
+                    hasMedia={hasMedia}
+                />
+            );
+        }
+        return (
+            <StudioArticle
+                title={draftTitle}
+                body={draftBody}
+                onChange={setDraftBody}
+                onSelectQuote={setQuote}
+                figures={figures}
+                fileUrl={props.frameUrl}
+                preview={preview}
+                onTogglePreview={() => setPreview((prior) => !prior)}
+                disabled={props.disabled}
+            />
+        );
+    };
 
     return (
         <section className="kk-desk-studio" aria-label="Studio">
@@ -244,7 +268,7 @@ export function StudioPanel(props: StudioPanelProps) {
                 </Button>
                 <h2>Studio</h2>
                 <Badge variant="outline" size="xs">
-                    {MODE_LABELS[mode]}
+                    {props.item.outputType ?? 'article'}
                 </Badge>
             </header>
 
@@ -258,7 +282,7 @@ export function StudioPanel(props: StudioPanelProps) {
                         value={quote}
                         onChange={(event) => setQuote(event.target.value)}
                         rows={3}
-                        placeholder="Paste or select the sentence to rewrite…"
+                        placeholder="Select a sentence in the editor, or paste one here…"
                         aria-label="Selected passage"
                     />
                 </label>
@@ -283,7 +307,7 @@ export function StudioPanel(props: StudioPanelProps) {
                 </p>
             </aside>
 
-            {/* Right workspace: hero header over the editor/production split. */}
+            {/* Right workspace: the shared header, then the format's own body. */}
             <div className="kk-desk-studio-main">
                 <header className="kk-desk-hero-header">
                     <div className="kk-desk-hero-fields">
@@ -339,122 +363,10 @@ export function StudioPanel(props: StudioPanelProps) {
                             </Button>
                         </div>
                     </div>
-                    <CoverCompositor title={draftTitle} coverText={props.item.title} />
                 </header>
 
-                <div className="kk-desk-studio-body">
-                    <textarea
-                        className="textarea textarea-sm kk-desk-editor"
-                        value={draftBody}
-                        onChange={(event) => setDraftBody(event.target.value)}
-                        rows={20}
-                        aria-label={mode === 'article' ? 'Article body' : 'Script'}
-                    />
-                    <div className="kk-desk-production">
-                        <fieldset className="kk-desk-mode">
-                            <legend>Production</legend>
-                            <label>
-                                Mode
-                                <select
-                                    className="select select-xs"
-                                    value={mode}
-                                    onChange={(event) => setMode(event.target.value as DeskMode)}
-                                >
-                                    {DESK_MODES.map((candidate) => (
-                                        <option key={candidate} value={candidate}>
-                                            {MODE_LABELS[candidate]}
-                                        </option>
-                                    ))}
-                                </select>
-                            </label>
-                            {mode === 'script-storyboard' ? (
-                                <label>
-                                    Shots
-                                    <input
-                                        className="input input-xs"
-                                        type="number"
-                                        min={0}
-                                        max={MAX_SHOTS}
-                                        value={shotCount}
-                                        onChange={(event) => setShotCount(clampShotCount(Number(event.target.value)))}
-                                        aria-label="Shot count"
-                                    />
-                                </label>
-                            ) : null}
-                            <Button variant="ghost" size="sm" disabled={props.disabled} onClick={() => void produce()}>
-                                Produce
-                            </Button>
-                        </fieldset>
+                <div className="kk-desk-studio-body">{body()}</div>
 
-                        {storyboardVisible(mode, shots) ? (
-                            <section className="kk-desk-storyboard" aria-label="Storyboard">
-                                <h3>
-                                    Storyboard ({tiles.length}
-                                    {shots.length > STORYBOARD_TILES ? ` of ${shots.length}` : ''} shots)
-                                </h3>
-                                <ul className="kk-desk-bento">
-                                    {tiles.map((tile) => (
-                                        <li key={tile.no} className={`kk-desk-shot is-${tile.status}`}>
-                                            <button type="button" onClick={() => setLightbox(tile.no)}>
-                                                <span className="kk-desk-shot-no">{tile.label}</span>
-                                                <strong>{tile.shot}</strong>
-                                                <p>{tile.visual}</p>
-                                                {tile.voice === '' ? null : (
-                                                    <p className="kk-desk-shot-voice">{tile.voice}</p>
-                                                )}
-                                                {tile.frame === null ? null : (
-                                                    <img src={props.frameUrl(tile.frame)} alt={`Shot ${tile.no}`} />
-                                                )}
-                                                <small>{tile.status}</small>
-                                            </button>
-                                        </li>
-                                    ))}
-                                </ul>
-                            </section>
-                        ) : null}
-                    </div>
-                </div>
-
-                {open === null ? null : (
-                    <div role="dialog" aria-label={`Shot ${open.no}`} className="kk-desk-lightbox">
-                        <h3>
-                            Shot {open.no} · {open.seconds}s
-                        </h3>
-                        <p>{open.visual}</p>
-                        <p>{open.voice}</p>
-                        <label>
-                            Revise this shot
-                            <textarea
-                                className="textarea textarea-sm"
-                                value={shotPrompt}
-                                rows={2}
-                                onChange={(event) => setShotPrompt(event.target.value)}
-                                aria-label="Shot revision"
-                            />
-                        </label>
-                        <div className="kk-desk-actions">
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                disabled={props.disabled || shotPrompt.trim() === ''}
-                                onClick={() => void reviseShot(open)}
-                            >
-                                Revise shot
-                            </Button>
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                disabled={props.disabled}
-                                onClick={() => void regenerateShot(open)}
-                            >
-                                Regenerate
-                            </Button>
-                            <Button variant="ghost" size="sm" onClick={() => setLightbox(null)}>
-                                Close
-                            </Button>
-                        </div>
-                    </div>
-                )}
                 <PublishDrawer
                     client={props.client}
                     itemId={props.item.id}
