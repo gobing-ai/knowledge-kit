@@ -64,7 +64,8 @@ function messageOf(error: unknown): string {
 /** The whole module. */
 function DeskModule() {
     const [state, setState] = useState<DeskState | null>(null);
-    const [error, setError] = useState<string | null>(null);
+    // The refusal code rides with the message so the hint can tell a lock from a rejected payload.
+    const [error, setError] = useState<{ code?: string; message: string } | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
     const [location, setLocation] = useState<DeskLocation>(() =>
         parseDeskHash(typeof globalThis.location === 'undefined' ? '' : globalThis.location.hash),
@@ -108,7 +109,7 @@ function DeskModule() {
             setState(await client.state());
             setError(null);
         } catch (cause) {
-            setError(messageOf(cause));
+            setError({ message: messageOf(cause) });
         }
         try {
             setAccountRows(await client.accounts());
@@ -177,10 +178,10 @@ function DeskModule() {
                 return true;
             }
             if (result.code === 'desk.action.disabled') {
-                setError(MUTATION_LOCK);
+                setError({ code: result.code, message: MUTATION_LOCK });
                 return false;
             }
-            setError(result.message ?? 'the action was refused');
+            setError({ code: result.code, message: result.message ?? 'the action was refused' });
             return false;
         },
         [refresh],
@@ -251,7 +252,7 @@ function DeskModule() {
         await run(() => client.post('style/extract', { url }), 'style card extracted');
     };
 
-    const mutationsDisabled = state?.actionsEnabled === false || error === MUTATION_LOCK;
+    const mutationsDisabled = state?.actionsEnabled === false || error?.code === 'desk.action.disabled';
 
     const openTab = (tab: DeskTab): void =>
         setLocation((prior) => ({ tab, itemId: null, outputType: prior.outputType }));
@@ -297,7 +298,12 @@ function DeskModule() {
         }
         if (location.tab === 'schedule') {
             return (
-                <SchedulePanel items={items} onOpen={openItem} disabled={mutationsDisabled} onSchedule={scheduleItem} />
+                <SchedulePanel
+                    items={visible}
+                    onOpen={openItem}
+                    disabled={mutationsDisabled}
+                    onSchedule={scheduleItem}
+                />
             );
         }
         if (location.tab === 'insights') {
@@ -388,8 +394,8 @@ function DeskModule() {
                 {error === null ? null : (
                     <Diagnostic
                         title="The workbench reported a failure"
-                        detail={error}
-                        hint={errorHintFor({ message: error }) ?? undefined}
+                        detail={error.message}
+                        hint={errorHintFor(error) ?? undefined}
                     />
                 )}
                 {mutationsDisabled ? (

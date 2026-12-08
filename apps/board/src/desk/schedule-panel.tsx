@@ -161,7 +161,9 @@ export function SchedulePanel(props: SchedulePanelProps) {
                                                     <button
                                                         type="button"
                                                         draggable={canMutate}
-                                                        onDragStart={() => {
+                                                        onDragStart={(event) => {
+                                                            // Firefox starts no drag without a payload.
+                                                            event.dataTransfer.setData('text/plain', item.id);
                                                             if (canMutate) setPicked(item.id);
                                                         }}
                                                         onDragEnd={() => setPicked(null)}
@@ -211,7 +213,9 @@ export function SchedulePanel(props: SchedulePanelProps) {
                                     <li
                                         key={item.id}
                                         draggable={canMutate}
-                                        onDragStart={() => {
+                                        onDragStart={(event) => {
+                                            // Firefox starts no drag without a payload.
+                                            event.dataTransfer.setData('text/plain', item.id);
                                             if (canMutate) setPicked(item.id);
                                         }}
                                         onDragEnd={() => setPicked(null)}
@@ -242,7 +246,9 @@ export function SchedulePanel(props: SchedulePanelProps) {
                                     <li
                                         key={item.id}
                                         draggable={canMutate}
-                                        onDragStart={() => {
+                                        onDragStart={(event) => {
+                                            // Firefox starts no drag without a payload.
+                                            event.dataTransfer.setData('text/plain', item.id);
                                             if (canMutate) setPicked(item.id);
                                         }}
                                         onDragEnd={() => setPicked(null)}

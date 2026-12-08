@@ -2113,8 +2113,11 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
   the same `sortItems` the table uses, and filters by tag chips derived from `tags_json` plus the
   format filter. The Schedule calendar places a pill on `scheduled_at`, then `published_at`, then
   `updated_at`, and drag/click scheduling (or the pill's clear control) writes `scheduledAt` through
-  the guarded `ops item.update` seam. Status notices are dismissible and each failure renders a
-  classified hint (`offline`, `board.actions.enabled` lock, 400 payload, 503 unconfigured runner).
+  the guarded `ops item.update` seam; the calendar and its rails take the same search + format filter
+  as the Kanban, and every drag source sets a `dataTransfer` payload (Firefox starts no drag without
+  one). Status notices are dismissible and each failure renders a classified hint (`offline`,
+  `board.actions.enabled` lock, 400 payload, 503 unconfigured runner) keyed on the refusal's `code`,
+  which the shell keeps beside the message.
 - **Channel-aware Publish drawer (G867 R4):** `apps/board/src/desk/publish-drawer.tsx` mounts inside
   Studio (`studio-panel.tsx`) and renders the channel catalog from `client.channels()`: one readiness
   badge per channel (`ready` / `needs-login` / `unavailable` / `unknown`, with the reason), a

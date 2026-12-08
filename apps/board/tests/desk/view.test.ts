@@ -573,6 +573,32 @@ describe('contextual error hints (G868 R1)', () => {
         // An unknown code still gets a usable sentence rather than an empty string.
         expect(errorHintFor({ code: 'desk.something.new', message: 'boom' })).toContain('boom');
     });
+
+    it('receives the refusal code from the workbench, so a lock or a rejected payload gets its own hint', async () => {
+        // The shell is kit JSX that `bun test` cannot load; assert its wiring. Passing only the
+        // message drops `code`, and every refusal collapses into the generic "The action failed" line.
+        const { readFileSync } = await import('node:fs');
+        const { join } = await import('node:path');
+        const shell = readFileSync(join(import.meta.dir, '../../src/desk/index.tsx'), 'utf8');
+        expect(shell).toContain('setError({ code: result.code, message: result.message');
+        expect(shell).toContain('hint={errorHintFor(error)');
+        expect(shell).not.toContain('errorHintFor({ message: error })');
+        // The calendar and its rails honour search + format filter like the Kanban does.
+        expect(shell).toMatch(/<SchedulePanel\s+items=\{visible\}/);
+    });
+});
+
+describe('drag sources (G868 R2/R3)', () => {
+    it('give every drag a dataTransfer payload, without which Firefox never starts the drag', async () => {
+        const { readFileSync } = await import('node:fs');
+        const { join } = await import('node:path');
+        for (const file of ['content-panel.tsx', 'schedule-panel.tsx']) {
+            const source = readFileSync(join(import.meta.dir, '../../src/desk', file), 'utf8');
+            const starts = source.match(/onDragStart=/g)?.length ?? 0;
+            expect(starts).toBeGreaterThan(0);
+            expect(source.match(/event\.dataTransfer\.setData\(/g)?.length ?? 0).toBe(starts);
+        }
+    });
 });
 
 describe('Kanban filters and badges (G868 R2)', () => {

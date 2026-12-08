@@ -131,7 +131,11 @@ export function ContentPanel(props: ContentPanelProps) {
                                             <li
                                                 key={item.id}
                                                 draggable={!props.disabled}
-                                                onDragStart={() => setDragging(item.id)}
+                                                onDragStart={(event) => {
+                                                    // Firefox starts no drag without a payload.
+                                                    event.dataTransfer.setData('text/plain', item.id);
+                                                    setDragging(item.id);
+                                                }}
                                                 onDragEnd={() => setDragging(null)}
                                             >
                                                 <button
