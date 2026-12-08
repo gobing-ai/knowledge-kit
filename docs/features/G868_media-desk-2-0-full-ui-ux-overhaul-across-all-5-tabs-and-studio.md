@@ -6,7 +6,7 @@ status: backlog
 priority: P2
 tags: []
 created_at: "2026-12-07T20:33:58.861Z"
-updated_at: "2026-12-08T00:20:21.234Z"
+updated_at: "2026-12-08T06:01:29.748Z"
 ---
 
 # G868: Media Desk 2.0 full UI/UX overhaul across all 5 tabs and Studio
@@ -75,13 +75,6 @@ Feature: Media Desk 2.0 full UI/UX overhaul across all 5 tabs and Studio
     Then article renders live Markdown preview, selection-triggered revision chat, and cover and figure controls
     And image renders prompt and preset selection with a generated gallery, storyboard renders the full shot grid with rendered frame images in the lightbox, and song, podcast, and video render HTML5 audio or video players beside the Spur run, HITL continue, and shared ExternalJobsPanel GPU timeline
 ```
-
-- [ ] R1 Unified Media Desk shell with output_type filter, dismissible notices, and accurate error hints
-- [ ] R2 Content drag-and-drop Kanban with working Board sort, tag and format filters, and status badges
-- [ ] R3 Interactive Schedule calendar keyed on scheduled_at and published_at with drag and click scheduling
-- [ ] R4 Insights TimeRangePresets, CSV and manual metrics modals, Learn rules, and Channels and Bots cards
-- [ ] R5 Styles and Presets with editable writing rules, full style CRUD, and preset browsers
-- [ ] R6 Format-adaptive Studio for article, image, storyboard, and song, podcast, and video formats
 
 ## Tasks
 
