@@ -10,6 +10,7 @@ import {
     dailyViewBuckets,
     type ManualMetricForm,
     manualMetricPayload,
+    metricsInWindow,
     OUTPUT_TYPE_LABELS,
     platformShares,
     TIME_RANGE_PRESETS,
@@ -198,8 +199,9 @@ export function InsightsPanel(props: InsightsPanelProps) {
     };
 
     const buckets = useMemo(() => dailyViewBuckets(props.metrics, windowDays), [props.metrics, windowDays]);
-    const shares = useMemo(() => platformShares(props.metrics), [props.metrics]);
-    const pieces = useMemo(() => topPieces(props.metrics, props.items, 5), [props.metrics, props.items]);
+    const windowed = useMemo(() => metricsInWindow(props.metrics, windowDays), [props.metrics, windowDays]);
+    const shares = useMemo(() => platformShares(windowed), [windowed]);
+    const pieces = useMemo(() => topPieces(windowed, props.items, 5), [windowed, props.items]);
     const totals = buckets.reduce(
         (sum, bucket) => ({ views: sum.views + bucket.views, likes: sum.likes + bucket.likes }),
         { views: 0, likes: 0 },

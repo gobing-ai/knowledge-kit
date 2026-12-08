@@ -893,6 +893,23 @@ export function dailyViewBuckets(metrics: readonly DeskViewMetric[], days = 7, n
     return buckets;
 }
 
+/**
+ * The folded metric rows inside the last `days` local days — the same rows `dailyViewBuckets` charts,
+ * so the platform KPI and the top pieces follow the time-range preset with the chart (G868 R4).
+ */
+export function metricsInWindow(metrics: readonly DeskViewMetric[], days = 7, now = Date.now()): DeskViewMetric[] {
+    const cursor = new Date(now);
+    const first = dayKey(
+        new Date(
+            cursor.getFullYear(),
+            cursor.getMonth(),
+            cursor.getDate() - (Math.max(1, Math.trunc(days)) - 1),
+        ).getTime(),
+    );
+    const last = dayKey(now);
+    return effectiveMetrics(metrics).filter((metric) => metric.day >= first && metric.day <= last);
+}
+
 /** One platform's slice of the total views, for the breakdown bars. */
 export interface PlatformShare {
     platform: string;

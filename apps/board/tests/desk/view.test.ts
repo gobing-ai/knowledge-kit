@@ -44,6 +44,7 @@ import {
     MAX_SHOTS,
     MODE_LABELS,
     metricSeries,
+    metricsInWindow,
     monthGrid,
     OUTPUT_FILTER_LABELS,
     parseDeskHash,
@@ -732,6 +733,27 @@ describe('insights time-range presets (G868 R4)', () => {
         const buckets = dailyViewBuckets([{ itemId: 'a', platform: 'xhs', day: '2026-12-01', views: 5, likes: 1 }], 30);
         expect(buckets).toHaveLength(30);
         expect(buckets[buckets.length - 1]?.day).toBe(new Date().toISOString().slice(0, 10));
+    });
+    it('scopes the platform KPI and top pieces to the same window as the chart', async () => {
+        const now = new Date('2026-12-08T12:00:00').getTime();
+        const metrics = [
+            { itemId: 'old', platform: 'juejin', day: '2026-11-01', views: 900, likes: 9, source: 'manual' },
+            { itemId: 'new', platform: 'xhs', day: '2026-12-05', views: 40, likes: 2, source: 'manual' },
+            // A cumulative row folds to its newest snapshot BEFORE windowing, exactly as the chart does.
+            { itemId: 'c', platform: 'x', day: '2026-11-20', views: 10, likes: 0, source: 'import' },
+            { itemId: 'c', platform: 'x', day: '2026-12-07', views: 30, likes: 0, source: 'import' },
+        ];
+        const week = metricsInWindow(metrics, 7, now);
+        expect(platformShares(week).map((share) => share.platform)).toEqual(['xhs', 'x']);
+        expect(week.reduce((sum, metric) => sum + metric.views, 0)).toBe(
+            dailyViewBuckets(metrics, 7, now).reduce((sum, bucket) => sum + bucket.views, 0),
+        );
+        expect(platformShares(metricsInWindow(metrics, 90, now)).map((share) => share.platform)).toContain('juejin');
+        const { readFileSync } = await import('node:fs');
+        const { join } = await import('node:path');
+        const panel = readFileSync(join(import.meta.dir, '../../src/desk/insights-panel.tsx'), 'utf8');
+        expect(panel).toContain('platformShares(windowed)');
+        expect(panel).toContain('topPieces(windowed,');
     });
 });
 
