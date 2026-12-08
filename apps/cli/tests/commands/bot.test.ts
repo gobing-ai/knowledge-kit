@@ -253,7 +253,9 @@ describe('kk bot registration and argv shape (A22 R1)', () => {
             ]),
         );
         expect(flags).toEqual({
-            list: [],
+            // G867 R2: `--json` lets the desk channel catalog read the inventory without importing
+            // the browser harness.
+            list: ['--json'],
             login: ['--save'],
             logout: [],
             open: ['--login'],
@@ -1402,5 +1404,40 @@ describe('kk bot record / codegen / replay (0382)', () => {
 
         expect(result.code).toBe(0);
         expect(seen).toEqual([{ submit: true, submitText: 'Post', outDir: 'dir', filePath: '/tmp/a.png' }]);
+    });
+});
+
+describe('bot list --json (G867 R2)', () => {
+    it('prints the inventory as JSON for the desk channel catalog', async () => {
+        const entry = {
+            name: 'xhs',
+            state: 'cached',
+            defaultUrl: 'https://www.xiaohongshu.com',
+            metadata: null,
+            lastLoginAt: null,
+            expiresAt: null,
+            identity: null,
+        };
+        const result = await runInjected(
+            ['bot', 'list', '--json'],
+            fakeHarness({ calls: [], list: async () => [entry] }),
+        );
+        expect(result.code).toBe(0);
+        expect(JSON.parse(result.out)).toEqual({ bots: [entry] });
+    });
+
+    it('keeps the tab-separated rows when --json is absent', async () => {
+        const entry = {
+            name: 'xhs',
+            state: 'cached',
+            defaultUrl: null,
+            metadata: null,
+            lastLoginAt: null,
+            expiresAt: null,
+            identity: null,
+        };
+        const result = await runInjected(['bot', 'list'], fakeHarness({ calls: [], list: async () => [entry] }));
+        expect(result.code).toBe(0);
+        expect(result.out.trim().split('\t')).toEqual(['xhs', 'cached', 'unknown', 'unknown', 'unknown', 'unknown']);
     });
 });

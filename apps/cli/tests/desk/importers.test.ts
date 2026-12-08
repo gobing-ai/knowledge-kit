@@ -190,3 +190,139 @@ describe('computeInsights', () => {
         expect(computeInsights([])).toEqual([]);
     });
 });
+
+describe('first-party bot readback over kk bot plan / kk bot exec (G867 R3)', () => {
+    const readyBot = {
+        name: 'xhs',
+        state: 'cached',
+        defaultUrl: 'https://www.xiaohongshu.com',
+        metadata: null,
+        lastLoginAt: null,
+        expiresAt: null,
+        identity: null,
+    } as const;
+
+    /** A no-shell executor fake: records argv, answers by the first two tokens. */
+    function fakeExecutor(answers: Record<string, { exitCode: number; stdout: string; stderr: string }>) {
+        const calls: string[][] = [];
+        return {
+            calls,
+            executor: {
+                run: async (input: { command: string; args: string[] }) => {
+                    calls.push([input.command, ...input.args]);
+                    const key = input.args.slice(0, 2).join(' ');
+                    const answer = answers[key];
+                    if (answer === undefined) throw new Error(`unexpected argv: ${key}`);
+                    return answer;
+                },
+            } as never,
+        };
+    }
+
+    it('collects posts through kk bot plan and validates them with ImportedPostSchema', async () => {
+        const fake = fakeExecutor({
+            'bot plan': {
+                exitCode: 0,
+                stdout: JSON.stringify({
+                    ok: true,
+                    steps: [],
+                    artifacts: [
+                        { id: 'notes', kind: 'text', body: 'not json' },
+                        {
+                            id: 'posts',
+                            kind: 'text',
+                            body: JSON.stringify({ posts: [{ ...POST, externalId: 'xhs-1', platform: 'xhs' }] }),
+                        },
+                    ],
+                }),
+                stderr: '',
+            },
+        });
+        const importer = botReadbackImporter({
+            plans: { xhs: '/plans/xhs.json' },
+            bin: 'kk-test',
+            executor: fake.executor,
+            listBots: async () => [readyBot],
+        });
+        expect((await importer.probe()).available).toBe(true);
+        const posts = await importer.fetchAccount('robin', 'xhs');
+        expect(posts).toHaveLength(1);
+        expect(posts[0]).toMatchObject({ externalId: 'xhs-1', platform: 'xhs', views: 120 });
+        // No shell string: one argv array, the plan path passed verbatim.
+        expect(fake.calls[0]).toEqual(['kk-test', 'bot', 'plan', 'xhs', '/plans/xhs.json']);
+    });
+
+    it('collects posts through kk bot exec for a platform with a JSON endpoint', async () => {
+        const fake = fakeExecutor({
+            'bot exec': {
+                exitCode: 0,
+                stdout: JSON.stringify({ posts: [{ ...POST, externalId: 'juejin-1', platform: 'juejin' }] }),
+                stderr: '',
+            },
+        });
+        const importer = botReadbackImporter({
+            endpoints: { juejin: 'https://api.juejin.cn/feed/{handle}' },
+            bin: 'kk-test',
+            executor: fake.executor,
+            listBots: async () => [{ ...readyBot, name: 'juejin' }],
+        });
+        const posts = await importer.fetchAccount('robin', 'juejin');
+        expect(posts[0]?.externalId).toBe('juejin-1');
+        expect(fake.calls[0]).toEqual(['kk-test', 'bot', 'exec', 'juejin', 'https://api.juejin.cn/feed/robin']);
+    });
+
+    it('degrades to unavailable with login guidance when the bound bot profile is missing or expired', async () => {
+        const missing = botReadbackImporter({
+            plans: { xhs: '/plans/xhs.json' },
+            executor: fakeExecutor({}).executor,
+            listBots: async () => [],
+        });
+        const probe = await missing.probe();
+        expect(probe.available).toBe(false);
+        expect(probe.reason).toContain('kk bot login');
+
+        const expired = botReadbackImporter({
+            plans: { xhs: '/plans/xhs.json' },
+            executor: fakeExecutor({}).executor,
+            listBots: async () => [{ ...readyBot, expiresAt: '2020-01-01T00:00:00Z' }],
+            now: () => new Date('2026-12-07T00:00:00Z'),
+        });
+        expect((await expired.probe()).available).toBe(false);
+    });
+
+    it('throws an actionable error for a platform with no configured source', async () => {
+        const importer = botReadbackImporter({
+            plans: { xhs: '/plans/xhs.json' },
+            executor: fakeExecutor({}).executor,
+            listBots: async () => [readyBot],
+        });
+        await expect(importer.fetchAccount('robin', 'wechatmp')).rejects.toThrow(/no collection plan or endpoint/);
+    });
+
+    it('dedupes on (platform, external_id) and keeps imported counters cumulative', async () => {
+        const env = await openEnv();
+        let views = 100;
+        const importer = botReadbackImporter({
+            plans: { xhs: '/plans/xhs.json' },
+            executor: fakeExecutor({
+                'bot plan': { exitCode: 0, stdout: '', stderr: '' },
+            }).executor,
+            listBots: async () => [readyBot],
+        });
+        // Drive the same post through two syncs with the in-process seam so the counters are the
+        // only thing changing; the bot-plan path is covered above.
+        const live = botReadbackImporter({ readPosts: async () => [{ ...POST, views }] });
+        const first = await syncAccount(env.store, { importer: live, platform: 'xhs', handle: 'robin' });
+        expect(first).toMatchObject({ available: true, inserted: 1, updated: 0 });
+        views = 260;
+        const second = await syncAccount(env.store, { importer: live, platform: 'xhs', handle: 'robin' });
+        expect(second).toMatchObject({ available: true, inserted: 0, updated: 1 });
+        const rows = await env.store.listAccountPosts();
+        expect(rows).toHaveLength(1);
+        expect(rows[0]?.views).toBe(260);
+        // The import stays cumulative (newest snapshot wins), never additive.
+        const summary = computeInsights([{ platform: 'xhs', day: '2026-12-06', views: 260, source: 'import' }]);
+        expect(summary[0]).toMatchObject({ platform: 'xhs', cumulative: 260, additive: 0 });
+        expect(importer.id).toBe('bot-readback');
+    });
+});
