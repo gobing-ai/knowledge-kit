@@ -43,8 +43,8 @@ export interface StudioPanelProps {
     /** The tab the Back button names. */
     backLabel: string;
     onBack: () => void;
-    /** Execute one guarded mutation through the shell (lock mapping + refresh). */
-    run: (action: () => Promise<MutationResult>, okMessage: string) => Promise<void>;
+    /** Execute one guarded mutation through the shell (lock mapping + refresh); `false` when refused. */
+    run: (action: () => Promise<MutationResult>, okMessage: string) => Promise<boolean>;
     /** Gateway-prefixed URL for a storyboard frame file. */
     frameUrl: (frame: string) => string;
 }

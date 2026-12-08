@@ -1,17 +1,18 @@
-import { join } from 'node:path';
-import type { DeskStore } from '@gobing-ai/kk-store';
+import { join, resolve } from 'node:path';
+import type { DeskItemRecord, DeskStore } from '@gobing-ai/kk-store';
 import { openDeskStore } from '@gobing-ai/kk-store';
-import { createNodeFileSystem, type FileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
+import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import { type Command, CommanderError } from 'commander';
-import { deskRunnersFromAgent, extractJson, spurAgentRunner } from '../desk/agent';
+import { deskRunnersFromAgent, spurAgentRunner } from '../desk/agent';
 import { readDeskConfig, upsertDeskRule, writeDeskStyles } from '../desk/config';
 import { exportProduction } from '../desk/export';
 import { type AdaptRunner, freezeDeskArticle } from '../desk/freeze';
 import { botReadbackImporter, externalCliImporter, syncAccount } from '../desk/importers';
 import { importMetrics, learnRules, parseMetricsCsv } from '../desk/learn';
+import { syncDeskStore, withDeskIdeaPersistence } from '../desk/markdown-store';
 import { applyMigration, LEGACY_ITC_DIR, planMigration } from '../desk/migrate-itc';
 import { deskImageWriter, produceArticle, produceDraft, producePlan } from '../desk/produce';
-import { type PublishLauncher, publishDeskArticle } from '../desk/publish';
+import { createWorkflowPublishLauncher, type PublishLauncher, publishDeskArticle } from '../desk/publish';
 import { runQualityGates } from '../desk/quality';
 import { checkCutoverReadiness } from '../desk/readiness';
 import { applyRevision } from '../desk/revise';
@@ -24,8 +25,8 @@ import {
     resolveStyleCard,
 } from '../desk/style-extract';
 import type { DeskStyleLocale } from '../desk/style-presets';
+import { DESK_OUTPUT_TYPES, listDeskTemplates, pickDeskTemplate, renderDeskTemplate } from '../desk/templates';
 import { consoleOutput, toJson } from '../output';
-import { resolvePackageRoot } from '../package-root';
 
 /**
  * `kk desk` — the Media Desk CLI noun (ADR-069 R11 / task 0496 R3).
@@ -42,7 +43,9 @@ interface DeskContext {
     store: DeskStore;
     worksDir: string;
     articlesDir: string;
+    exportsDir: string;
     filesDir: string;
+    ideasRoot: string;
     configPath: string;
     fs: FileSystem;
 }
@@ -50,6 +53,7 @@ interface DeskContext {
 /** Options every verb accepts. */
 interface CommonOptions {
     worksDir?: string;
+    deskRoot?: string;
     config?: string;
     json?: boolean;
 }
@@ -67,11 +71,14 @@ function emit(options: CommonOptions, payload: unknown, line: string): void {
 
 /** Open the context for one invocation: resolve the config path, the works root and the store. */
 async function contextFor(options: CommonOptions): Promise<DeskContext> {
-    const roots = resolveDeskRoots(options.config, options.worksDir);
+    const roots = resolveDeskRoots(options.config, options.worksDir, options.deskRoot);
     const fs = createNodeFileSystem();
     await fs.ensureDir(roots.filesDir);
     await fs.ensureDir(roots.articlesDir);
-    const store = await openDeskStore({ path: roots.dbPath });
+    const store = withDeskIdeaPersistence(await openDeskStore({ path: roots.dbPath }), {
+        ideasRoot: roots.ideasRoot,
+        fs,
+    });
     return { store, fs, ...roots };
 }
 
@@ -90,8 +97,20 @@ async function withContext<T>(options: CommonOptions, body: (ctx: DeskContext) =
         if (error instanceof CommanderError) throw error;
         return fail(error instanceof Error ? error.message : String(error));
     } finally {
-        ctx?.store.close();
+        await ctx?.store.close();
     }
+}
+
+/**
+ * Resolve `--item <id|slug>`: the id first, then the URL slug.
+ *
+ * Every item verb accepts either, so an operator can type the slug from the article URL instead of
+ * copying a UUID out of the Board (0513 R3).
+ */
+async function resolveDeskItem(ctx: DeskContext, idOrSlug: string): Promise<DeskItemRecord> {
+    const item = (await ctx.store.getItem(idOrSlug)) ?? (await ctx.store.getItemBySlug(idOrSlug));
+    if (item === null) fail(`kk.desk.item.unknown: unknown item '${idOrSlug}'`);
+    return item;
 }
 
 /** The composed voice prompt for a style id + optional reference text. */
@@ -134,14 +153,24 @@ export function registerDeskCommand(parent: Command): void {
     const common = (command: Command): Command =>
         command
             .option('--works-dir <dir>', 'Works root override (default: the configured works_dir)')
+            .option('--desk-root <dir>', 'Durable ideas root override (default: config desk.root)')
             .option('--config <path>', 'kk config file override')
             .option('--json', 'Print one JSON document instead of a one-line summary');
 
     common(desk.command('list'))
         .description('List workbench items, newest first')
         .option('--limit <n>', 'Maximum items', '50')
-        .action(async (options: CommonOptions & { limit?: string }) => {
-            const items = await withContext(options, (ctx) => ctx.store.listItems(Number(options.limit ?? 50)));
+        .option('--status <status>', 'Only items in this status (idea|drafting|review|ready|published|archived)')
+        .option('--type <type>', 'Only items of this output_type (article|image|storyboard|song|podcast|video)')
+        .action(async (options: CommonOptions & { limit?: string; status?: string; type?: string }) => {
+            const items = await withContext(options, async (ctx) => {
+                const listed = await ctx.store.listItems(Number(options.limit ?? 50));
+                return listed.filter(
+                    (item) =>
+                        (options.status === undefined || item.status === options.status) &&
+                        (options.type === undefined || item.outputType === options.type),
+                );
+            });
             emit(options, { items }, `${items.length} item(s)`);
         });
 
@@ -149,24 +178,91 @@ export function registerDeskCommand(parent: Command): void {
         .description('Create an idea from a public URL or a title')
         .option('--url <url>', 'Public page to harvest')
         .option('--title <title>', 'Idea title')
-        .option('--body <body>', 'Idea body')
-        .action(async (options: CommonOptions & { url?: string; title?: string; body?: string }) => {
-            const created = await withContext(options, async (ctx) => {
-                if (options.url !== undefined) {
-                    const { harvestPublicUrl, resolvePublicHostAddresses } = await import('../desk/harvest');
-                    const harvested = await harvestPublicUrl(options.url, { resolveDns: resolvePublicHostAddresses });
-                    return ctx.store.createItem({
-                        title: options.title ?? harvested.text.split('\n')[0]?.slice(0, 500) ?? options.url,
-                        body: harvested.text,
-                    });
+        .option('--body <body>', "Idea body (default: the output type's template)")
+        .option('--type <type>', 'output_type: article|image|storyboard|song|podcast|video', 'article')
+        .option('--template <id>', "Template id (default: the output type's own template)")
+        .option(
+            '--ref <ref>',
+            'Reference to attach: a URL or a collect item id (repeatable)',
+            (value: string, all: string[]) => [...all, value],
+            [] as string[],
+        )
+        .action(
+            async (
+                options: CommonOptions & {
+                    url?: string;
+                    title?: string;
+                    body?: string;
+                    type?: string;
+                    template?: string;
+                    ref?: string[];
+                },
+            ) => {
+                const outputType = options.type ?? 'article';
+                if (!DESK_OUTPUT_TYPES.includes(outputType as (typeof DESK_OUTPUT_TYPES)[number])) {
+                    fail(`--type must be one of ${DESK_OUTPUT_TYPES.join('|')}`);
                 }
-                if (options.title === undefined) fail('capture needs --url or --title');
-                return ctx.store.createItem({
-                    title: options.title,
-                    ...(options.body === undefined ? {} : { body: options.body }),
+                const refs = (options.ref ?? []).map((ref) =>
+                    /^https?:\/\//i.test(ref)
+                        ? { kind: 'url' as const, url: ref }
+                        : { kind: 'collect' as const, itemId: ref },
+                );
+                const created = await withContext(options, async (ctx) => {
+                    let title = options.title;
+                    let body = options.body;
+                    if (options.url !== undefined) {
+                        const { harvestPublicUrl, resolvePublicHostAddresses } = await import('../desk/harvest');
+                        const harvested = await harvestPublicUrl(options.url, {
+                            resolveDns: resolvePublicHostAddresses,
+                        });
+                        title = title ?? harvested.text.split('\n')[0]?.slice(0, 500) ?? options.url;
+                        body = body ?? harvested.text;
+                        refs.push({ kind: 'url', url: options.url });
+                    }
+                    if (title === undefined) fail('capture needs --url or --title');
+                    if (body === undefined) {
+                        const templates = await listDeskTemplates(ctx.fs, ctx.configPath);
+                        const template = pickDeskTemplate(
+                            templates,
+                            outputType as (typeof DESK_OUTPUT_TYPES)[number],
+                            options.template,
+                        );
+                        body = renderDeskTemplate(template.body, { title });
+                    }
+                    return ctx.store.createItem({
+                        title,
+                        body,
+                        outputType,
+                        ...(options.template === undefined ? {} : { templateId: options.template }),
+                        ...(refs.length === 0 ? {} : { refsJson: JSON.stringify(refs) }),
+                    });
                 });
+                emit(options, { item: created }, `created item ${created.id}`);
+            },
+        );
+
+    common(desk.command('sync'))
+        .description('Reconcile the durable desk.root Markdown with the SQLite index (both directions)')
+        .action(async (options: CommonOptions) => {
+            const result = await withContext(options, (ctx) => syncDeskStore(ctx.store, ctx.ideasRoot, ctx.fs));
+            emit(
+                options,
+                result,
+                `scanned ${result.scanned}: ${result.adopted} adopted, ${result.updated} updated, ${result.pruned} pruned`,
+            );
+        });
+
+    common(desk.command('delete'))
+        .description('Delete one item and its durable Markdown file')
+        .requiredOption('--item <id|slug>', 'Item id or slug')
+        .action(async (options: CommonOptions & { item: string }) => {
+            const result = await withContext(options, async (ctx) => {
+                const item = await resolveDeskItem(ctx, options.item);
+                const deleted = await ctx.store.deleteItem(item.id);
+                if (!deleted) fail(`kk.desk.item.unknown: unknown item '${options.item}'`);
+                return { id: item.id, slug: item.slug, deleted };
             });
-            emit(options, { item: created }, `created item ${created.id}`);
+            emit(options, result, `deleted item ${result.id}`);
         });
 
     common(desk.command('produce'))
@@ -217,7 +313,7 @@ export function registerDeskCommand(parent: Command): void {
                     // that stored plan, so the two stages cannot drift apart.
                     if (stage === 'plan') {
                         const planned = await producePlan(ctx.store, {
-                            itemId: options.item,
+                            itemId: (await resolveDeskItem(ctx, options.item)).id,
                             voice,
                             runners: agentFor(options).produce,
                         });
@@ -229,7 +325,7 @@ export function registerDeskCommand(parent: Command): void {
                     }
                     if (stage === 'draft') {
                         const drafted = await produceDraft(ctx.store, {
-                            itemId: options.item,
+                            itemId: (await resolveDeskItem(ctx, options.item)).id,
                             voice,
                             runners: agentFor(options).produce,
                             saveImage: deskImageWriter(ctx.filesDir, ctx.fs),
@@ -237,7 +333,7 @@ export function registerDeskCommand(parent: Command): void {
                         return { productionId: drafted.productionId, plan: drafted.plan, images: drafted.images };
                     }
                     return produceArticle(ctx.store, {
-                        itemId: options.item,
+                        itemId: (await resolveDeskItem(ctx, options.item)).id,
                         voice,
                         runners: agentFor(options).produce,
                         saveImage: deskImageWriter(ctx.filesDir, ctx.fs),
@@ -259,9 +355,9 @@ export function registerDeskCommand(parent: Command): void {
         .option('--agent-bin <bin>', 'spur binary to invoke for the agent stage', 'spur')
         .action(
             async (options: CommonOptions & { item: string; message: string; quote?: string; agentBin?: string }) => {
-                const result = await withContext(options, (ctx) =>
+                const result = await withContext(options, async (ctx) =>
                     applyRevision(ctx.store, {
-                        itemId: options.item,
+                        itemId: (await resolveDeskItem(ctx, options.item)).id,
                         message: options.message,
                         ...(options.quote === undefined ? {} : { quote: options.quote }),
                         runners: agentFor(options).revise,
@@ -311,9 +407,9 @@ export function registerDeskCommand(parent: Command): void {
         .requiredOption('--item <id>', 'Item id')
         .option('--agent-bin <bin>', 'spur binary to invoke for the agent stages', 'spur')
         .action(async (options: CommonOptions & { item: string; agentBin?: string }) => {
-            const outcome = await withContext(options, (ctx) =>
+            const outcome = await withContext(options, async (ctx) =>
                 runQualityGates(ctx.store, {
-                    itemId: options.item,
+                    itemId: (await resolveDeskItem(ctx, options.item)).id,
                     runners: {
                         judge: async ({ skill, title, body }) => {
                             const answer = (await spurAgentRunner({
@@ -371,9 +467,9 @@ export function registerDeskCommand(parent: Command): void {
                               return { title: answer.title ?? title, body: answer.body };
                           },
                       };
-            const result = await withContext(options, (ctx) =>
+            const result = await withContext(options, async (ctx) =>
                 freezeDeskArticle(ctx.store, {
-                    itemId: options.item,
+                    itemId: (await resolveDeskItem(ctx, options.item)).id,
                     articlesDir: ctx.articlesDir,
                     fs: ctx.fs,
                     ...(options.locale === undefined ? {} : { locales: options.locale }),
@@ -400,33 +496,12 @@ export function registerDeskCommand(parent: Command): void {
                     agentBin?: string;
                 },
             ) => {
-                const launcher: PublishLauncher = {
-                    launch: async (input) => {
-                        // kk-desk owns no transport: the shared workflow is launched as a child, exactly
-                        // as `kk article publish` does. `dummy` is a FLAG WORD (see content-launch.ts).
-                        const workflowPath = join(await resolvePackageRoot(), 'plugins/kk/workflows/kk-publish.yaml');
-                        const vars = JSON.stringify({
-                            work_dir: input.workDir,
-                            noun: input.noun,
-                            preset: input.preset,
-                            channels: input.channels ?? '',
-                            dummy: input.dummy,
-                        });
-                        const child = await new NodeProcessExecutor().run({
-                            command: options.agentBin ?? 'spur',
-                            args: ['workflow', 'run', workflowPath, '--vars', vars, '--async', '--json'],
-                            timeout: 60_000,
-                        });
-                        if (child.exitCode !== 0) {
-                            fail(`kk-publish launch failed: ${child.stderr.trim().slice(0, 400)}`);
-                        }
-                        const launched = extractJson(child.stdout) as { runId?: string };
-                        return { runId: launched.runId ?? '', status: 'launched' };
-                    },
-                };
-                const result = await withContext(options, (ctx) =>
+                const launcher: PublishLauncher = createWorkflowPublishLauncher({
+                    ...(options.agentBin === undefined ? {} : { bin: options.agentBin }),
+                });
+                const result = await withContext(options, async (ctx) =>
                     publishDeskArticle(ctx.store, {
-                        itemId: options.item,
+                        itemId: (await resolveDeskItem(ctx, options.item)).id,
                         articlesDir: ctx.articlesDir,
                         fs: ctx.fs,
                         launcher,
@@ -442,13 +517,17 @@ export function registerDeskCommand(parent: Command): void {
     common(desk.command('export'))
         .description('Write the SHA-256-recorded local Markdown bundle, backing up hand edits')
         .requiredOption('--item <id>', 'Item id')
-        .action(async (options: CommonOptions & { item: string }) => {
+        .option('--out <dir>', 'Export directory (default: <works_dir>/kk-desk/exports/<slug>)')
+        .action(async (options: CommonOptions & { item: string; out?: string }) => {
             const result = await withContext(options, async (ctx) => {
-                const item = await ctx.store.getItem(options.item);
-                if (item === null) fail(`unknown item '${options.item}'`);
-                const outDir = safeArticleDir(ctx.articlesDir, item.slug === '' ? item.id : item.slug);
+                const item = await resolveDeskItem(ctx, options.item);
+                // Exports are human-readable copies: they never land in the frozen
+                // `articles/<slug>/` workspace, whose digests a later publish verifies (0512 R2).
+                const outDir = options.out?.trim()
+                    ? resolve(options.out.trim())
+                    : safeArticleDir(ctx.exportsDir, item.slug === '' ? item.id : item.slug);
                 return exportProduction(ctx.store, {
-                    itemId: options.item,
+                    itemId: (await resolveDeskItem(ctx, options.item)).id,
                     outDir,
                     figuresDir: join(ctx.filesDir, options.item.replace(/[^A-Za-z0-9_-]/g, '_')),
                     fs: ctx.fs,
@@ -497,7 +576,7 @@ export function registerDeskCommand(parent: Command): void {
     common(style.command('list'))
         .description('List the merged card catalog (shipped presets + your cards)')
         .action(async (options: CommonOptions) => {
-            const config = await withContext(options, (ctx) => readDeskConfig(ctx.fs, ctx.configPath));
+            const config = await withContext(options, async (ctx) => readDeskConfig(ctx.fs, ctx.configPath));
             emit(
                 options,
                 { styles: config.styles, rules: config.rules },
@@ -617,7 +696,7 @@ export function registerDeskCommand(parent: Command): void {
                             ? fail('external-cli needs --bin and at least one --arg')
                             : externalCliImporter({ bin: options.bin, args: options.arg ?? [] })
                         : botReadbackImporter();
-                const result = await withContext(options, (ctx) =>
+                const result = await withContext(options, async (ctx) =>
                     syncAccount(ctx.store, { importer, platform: options.platform, handle: options.handle }),
                 );
                 emit(
@@ -633,7 +712,7 @@ export function registerDeskCommand(parent: Command): void {
     common(insights.command('learn'))
         .description('Propose writing rules from edit ratios and imported metrics (stored inactive)')
         .action(async (options: CommonOptions) => {
-            const result = await withContext(options, (ctx) => learnRules(ctx.store, ctx.fs, ctx.configPath));
+            const result = await withContext(options, async (ctx) => learnRules(ctx.store, ctx.fs, ctx.configPath));
             emit(options, result, `${result.proposed.length} rule proposal(s)`);
         });
     common(insights.command('rule'))
@@ -642,7 +721,7 @@ export function registerDeskCommand(parent: Command): void {
         .requiredOption('--text <text>', 'Rule text')
         .option('--activate', 'Mark the rule active')
         .action(async (options: CommonOptions & { id: string; text: string; activate?: boolean }) => {
-            const rules = await withContext(options, (ctx) =>
+            const rules = await withContext(options, async (ctx) =>
                 upsertDeskRule(ctx.fs, ctx.configPath, {
                     id: options.id,
                     text: options.text,

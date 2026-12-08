@@ -32,6 +32,12 @@ export interface DeskViewItem {
     tagsJson: string;
     coverJson: string | null;
     updatedAt: number;
+    /** When the idea was captured; the streak counts captures, not edits (0511 R4). */
+    createdAt?: number;
+    /** `article` | `image` | `storyboard` | `song` | `podcast` | `video` (0514). */
+    outputType?: string;
+    /** The `desk-idea/v1` reference list, JSON-encoded (0514). */
+    refsJson?: string;
 }
 
 /** One imported metric row. */
@@ -41,6 +47,127 @@ export interface DeskViewMetric {
     day: string;
     views: number;
     likes: number;
+    /** `manual`/`csv` rows are additive deltas; anything else is an absolute snapshot. */
+    source?: string;
+}
+
+/**
+ * True for an imported cumulative snapshot. A vendor export repeats absolute counters per post per
+ * day, so summing two snapshots double-counts; a `manual`/`csv` row is a delta and sums correctly.
+ */
+function isCumulative(metric: DeskViewMetric): boolean {
+    const source = metric.source ?? 'manual';
+    return source !== 'manual' && source !== 'csv';
+}
+
+/**
+ * Fold metric rows down to the ones whose views may be summed.
+ *
+ * Cumulative rows collapse to the newest snapshot per `(platform, item)`; additive rows all survive.
+ * Every aggregator below folds first — otherwise one imported post's views are counted once per day
+ * it appeared in the export.
+ *
+ * @param metrics - the state payload's metric rows.
+ */
+export function effectiveMetrics(metrics: readonly DeskViewMetric[]): DeskViewMetric[] {
+    const latest = new Map<string, DeskViewMetric>();
+    const additive: DeskViewMetric[] = [];
+    for (const metric of metrics) {
+        if (!isCumulative(metric)) {
+            additive.push(metric);
+            continue;
+        }
+        const key = `${metric.platform}\u0000${metric.itemId ?? ''}`;
+        const previous = latest.get(key);
+        if (previous === undefined || metric.day > previous.day) latest.set(key, metric);
+    }
+    return [...additive, ...latest.values()];
+}
+
+/** The six output types the capture bar offers (mirrors `apps/cli/src/desk/templates.ts`). */
+export const DESK_OUTPUT_TYPES = ['article', 'image', 'storyboard', 'song', 'podcast', 'video'] as const;
+/** One output type the capture bar offers. */
+export type DeskOutputType = (typeof DESK_OUTPUT_TYPES)[number];
+
+/** Short labels for the capture selector and the idea badges. */
+export const OUTPUT_TYPE_LABELS: Record<DeskOutputType, string> = {
+    article: 'Article',
+    image: 'Image',
+    storyboard: 'Storyboard',
+    song: 'Song',
+    podcast: 'Podcast',
+    video: 'Video',
+};
+
+/** One `desk-idea/v1` reference (a Collect item, a URL, or another desk item). */
+export interface DeskRef {
+    kind: 'collect' | 'url' | 'item';
+    itemId?: string;
+    url?: string;
+    title?: string;
+}
+
+/**
+ * How a capture input is routed: a trimmed `http(s)://` title harvests, anything else creates an idea.
+ *
+ * Pure so the rule is testable without a browser or a network (0514 R1).
+ */
+export function captureRoute(title: string): 'url' | 'idea' {
+    return /^https?:\/\//i.test(title.trim()) ? 'url' : 'idea';
+}
+
+/** Parse an item's `refsJson`; malformed or absent reads as an empty list. */
+export function parseRefs(refsJson: string | null | undefined): DeskRef[] {
+    if (refsJson === null || refsJson === undefined || refsJson === '') return [];
+    try {
+        const parsed = JSON.parse(refsJson) as unknown;
+        if (!Array.isArray(parsed)) return [];
+        return parsed.filter(
+            (entry): entry is DeskRef =>
+                typeof entry === 'object' &&
+                entry !== null &&
+                ((entry as DeskRef).kind === 'collect' ||
+                    (entry as DeskRef).kind === 'url' ||
+                    (entry as DeskRef).kind === 'item'),
+        );
+    } catch {
+        return [];
+    }
+}
+
+/** True when `refs` already points at this inbox row (by collect id, or by URL when it has one). */
+export function hasRef(refs: readonly DeskRef[], ref: DeskRef): boolean {
+    return refs.some(
+        (existing) =>
+            existing.kind === ref.kind &&
+            ((ref.itemId !== undefined && existing.itemId === ref.itemId) ||
+                (ref.url !== undefined && existing.url === ref.url)),
+    );
+}
+
+/**
+ * Append an inbox row to an idea's refs, deduped.
+ *
+ * The same Collect item attached twice must not double the reference list, so identity is
+ * `(kind,itemId)` — or the URL when the row carries one (0514 R3).
+ */
+export function appendDeskRef(
+    refs: readonly DeskRef[],
+    inbox: { id: string; canonicalUrl: string | null; title: string },
+): DeskRef[] {
+    const ref: DeskRef = {
+        kind: 'collect',
+        itemId: inbox.id,
+        ...(inbox.canonicalUrl === null ? {} : { url: inbox.canonicalUrl }),
+        ...(inbox.title === '' ? {} : { title: inbox.title }),
+    };
+    if (hasRef(refs, ref)) return [...refs];
+    return [...refs, ref];
+}
+
+/** Archived items leave the active board rather than collapsing into the `idea` column. */
+export function isArchived(item: Pick<DeskViewItem, 'status' | 'stage'>): boolean {
+    return (item.stage ?? item.status).toLowerCase() === 'archived';
 }
 
 /** Map a free-form item status onto a column; an unknown status is an idea, never dropped. */
@@ -59,6 +186,7 @@ export function groupByStage(items: readonly DeskViewItem[]): Record<DeskStage, 
         published: [],
     };
     for (const item of [...items].sort((left, right) => right.updatedAt - left.updatedAt)) {
+        if (isArchived(item)) continue;
         groups[stageOf(item)].push(item);
     }
     return groups;
@@ -159,7 +287,7 @@ export function dayKey(timestamp: number): string {
 
 /** Distinct capture days plus the current run of consecutive days ending today (or yesterday). */
 export function ideaStreak(items: readonly DeskViewItem[], now = Date.now()): { days: string[]; streak: number } {
-    const days = [...new Set(items.map((item) => dayKey(item.updatedAt)))].sort();
+    const days = [...new Set(items.map((item) => dayKey(item.createdAt ?? item.updatedAt)))].sort();
     if (days.length === 0) return { days, streak: 0 };
     const cursor = new Date(now);
     // A streak survives "today has no capture yet": count back from yesterday in that case.
@@ -275,7 +403,7 @@ export interface MetricSeries {
 /** Aggregate imported metrics into per-platform daily series, days ascending. */
 export function metricSeries(metrics: readonly DeskViewMetric[]): MetricSeries[] {
     const byPlatform = new Map<string, Map<string, number>>();
-    for (const metric of metrics) {
+    for (const metric of effectiveMetrics(metrics)) {
         const days = byPlatform.get(metric.platform) ?? new Map<string, number>();
         days.set(metric.day, (days.get(metric.day) ?? 0) + metric.views);
         byPlatform.set(metric.platform, days);
@@ -588,7 +716,7 @@ export interface DailyViewBucket {
 export function dailyViewBuckets(metrics: readonly DeskViewMetric[], days = 7, now = Date.now()): DailyViewBucket[] {
     const span = Math.max(1, Math.trunc(days));
     const totals = new Map<string, { views: number; likes: number }>();
-    for (const metric of metrics) {
+    for (const metric of effectiveMetrics(metrics)) {
         const cell = totals.get(metric.day) ?? { views: 0, likes: 0 };
         cell.views += metric.views;
         cell.likes += metric.likes;
@@ -620,7 +748,9 @@ export interface PlatformShare {
  */
 export function platformShares(metrics: readonly DeskViewMetric[]): PlatformShare[] {
     const totals = new Map<string, number>();
-    for (const metric of metrics) totals.set(metric.platform, (totals.get(metric.platform) ?? 0) + metric.views);
+    for (const metric of effectiveMetrics(metrics)) {
+        totals.set(metric.platform, (totals.get(metric.platform) ?? 0) + metric.views);
+    }
     const total = [...totals.values()].reduce((sum, views) => sum + views, 0);
     return [...totals.entries()]
         .map(([platform, views]) => ({
@@ -650,7 +780,7 @@ export interface TopPiece {
  */
 export function topPieces(metrics: readonly DeskViewMetric[], items: readonly DeskViewItem[], limit = 5): TopPiece[] {
     const totals = new Map<string, { views: number; likes: number }>();
-    for (const metric of metrics) {
+    for (const metric of effectiveMetrics(metrics)) {
         const cell = totals.get(metric.itemId) ?? { views: 0, likes: 0 };
         cell.views += metric.views;
         cell.likes += metric.likes;

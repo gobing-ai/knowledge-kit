@@ -11,6 +11,9 @@ import type {
 import { ITEM_DECISION_IDS } from '@gobing-ai/kk-store';
 import type { BoardModuleApiHandler } from '@gobing-ai/spur/board';
 import { createNodeFileSystem, type FileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
+import { deskRunnersFromAgent, spurAgentRunner } from '../desk/agent';
+import { botReadbackImporter } from '../desk/importers';
+import { createWorkflowPublishLauncher } from '../desk/publish';
 import { resolveKkConfigPath } from '../invoke';
 import { resolveVaultConfig } from '../wiki/config';
 import { resolveWorksDir } from '../works-dir';
@@ -772,6 +775,10 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
     const deskFor = (selfOrigin: string) => {
         deskHandler ??= (async () => {
             const allowActions = await actionsEnabledFromConfig(fs);
+            // The real seams (0511 R1): without them every `/api/desk/*` mutation answered
+            // 503 `desk.runner.unavailable`, so the live Board could never produce, revise, judge or
+            // publish. Tests still inject their own fakes through `DeskBoardOptions`.
+            const runners = deskRunnersFromAgent(spurAgentRunner());
             return createDeskBoardHandler({
                 projectPath,
                 worksDir: resolveWorksDir(),
@@ -780,6 +787,15 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
                 allowActions,
                 fs,
                 resolveDns: resolveHostAddresses,
+                runners: {
+                    produce: runners.produce,
+                    revise: runners.revise,
+                    style: runners.style,
+                    judge: runners.judge,
+                    adapt: runners.adapt,
+                },
+                publishLauncher: createWorkflowPublishLauncher(),
+                accountImporter: botReadbackImporter(),
             });
         })();
         return deskHandler;

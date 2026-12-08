@@ -15,10 +15,12 @@ import { captureOutput } from '../capture';
 
 const dirs: string[] = [];
 
-function workspace(): { works: string; config: string } {
+function workspace(): { works: string; config: string; ideas: string } {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kk-desk-cli-')));
     dirs.push(dir);
-    return { works: join(dir, '.works'), config: join(dir, 'config.yaml') };
+    // `--desk-root` pins the durable ideas root: left unset it resolves to the operator's
+    // `~/kk-desk/ideas`, so `sync` would adopt their real vault into this throwaway store.
+    return { works: join(dir, '.works'), config: join(dir, 'config.yaml'), ideas: join(dir, 'ideas') };
 }
 
 afterAll(() => {
@@ -57,26 +59,74 @@ describe('kk desk surface', () => {
     });
 
     it('captures, lists and exports with --json, and exits non-zero on a guard failure', async () => {
-        const { works, config } = workspace();
-        const common = ['--works-dir', works, '--config', config, '--json'];
+        const { works, config, ideas } = workspace();
+        const common = ['--works-dir', works, '--desk-root', ideas, '--config', config, '--json'];
 
         const captured = await run(['desk', 'capture', '--title', 'An idea', ...common]);
         expect(captured.code).toBe(0);
-        const item = (JSON.parse(captured.out) as { item: { id: string; title: string } }).item;
+        const item = (JSON.parse(captured.out) as { item: { id: string; title: string; body: string } }).item;
         expect(item.title).toBe('An idea');
+        // A captur without `--body` starts from its output type's template (0513 R1/R3).
+        expect(item.body.startsWith('# An idea')).toBe(true);
+        expect(item.body).toContain('## Thesis / Core Angle');
+
+        // An `image` capture uses the image template and records the format.
+        const image = (
+            await run([
+                'desk',
+                'capture',
+                '--title',
+                'A cover',
+                '--type',
+                'image',
+                '--ref',
+                'https://example.com/a',
+                ...common,
+            ])
+        ).out;
+        const imageItem = JSON.parse(image).item as { id: string; outputType: string; body: string; refsJson: string };
+        expect(imageItem.outputType).toBe('image');
+        expect(imageItem.body).toContain('Job: free');
+        expect(JSON.parse(imageItem.refsJson)).toEqual([{ kind: 'url', url: 'https://example.com/a' }]);
 
         const listed = await run(['desk', 'list', ...common]);
         expect(listed.code).toBe(0);
-        expect((JSON.parse(listed.out) as { items: unknown[] }).items).toHaveLength(1);
+        expect((JSON.parse(listed.out) as { items: unknown[] }).items).toHaveLength(2);
+        const filtered = JSON.parse((await run(['desk', 'list', '--type', 'image', ...common])).out) as {
+            items: { id: string }[];
+        };
+        expect(filtered.items.map((row) => row.id)).toEqual([imageItem.id]);
+        const byStatus = JSON.parse((await run(['desk', 'list', '--status', 'idea', ...common])).out) as {
+            items: unknown[];
+        };
+        expect(byStatus.items).toHaveLength(2);
 
-        // No article yet: export refuses with exit 1 and names the reason.
-        const refused = await run(['desk', 'export', '--item', item.id, ...common]);
+        // `--item <slug>` resolves: the id is the default slug.
+        const viaSlug = await run(['desk', 'export', '--item', item.id, ...common]);
+        expect(viaSlug.code, viaSlug.err).toBe(0);
+
+        // An empty body is the guard: export refuses with exit 1 and names the reason.
+        const empty = (await run(['desk', 'capture', '--title', 'Empty', '--body', '', ...common])).out;
+        const emptyItem = JSON.parse(empty).item as { id: string };
+        const refused = await run(['desk', 'export', '--item', emptyItem.id, ...common]);
         expect(refused.code).toBe(1);
         expect(refused.err).toContain('no article');
 
         // Freeze also refuses: there is nothing to freeze.
-        const freeze = await run(['desk', 'freeze', '--item', item.id, ...common]);
+        const freeze = await run(['desk', 'freeze', '--item', emptyItem.id, ...common]);
         expect(freeze.code).toBe(1);
+
+        // `sync` is idempotent against the durable Markdown the mutations wrote.
+        const synced = JSON.parse((await run(['desk', 'sync', ...common])).out) as { scanned: number; pruned: number };
+        expect(synced.scanned).toBe(3);
+        expect(synced.pruned).toBe(0);
+
+        // `delete` removes the item and its Markdown file.
+        const deleted = await run(['desk', 'delete', '--item', imageItem.id, ...common]);
+        expect(deleted.code, deleted.err).toBe(0);
+        expect(JSON.parse((await run(['desk', 'list', ...common])).out).items).toHaveLength(2);
+        const missing = await run(['desk', 'delete', '--item', imageItem.id, ...common]);
+        expect(missing.code).toBe(1);
     });
 
     it('manages style cards and writing rules, and reports usage errors non-zero', async () => {

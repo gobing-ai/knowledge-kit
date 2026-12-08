@@ -11,10 +11,13 @@ import { StylesPanel } from './styles-panel';
 import {
     type AccountRows,
     accountCards,
+    appendDeskRef,
+    captureRoute,
     clusterIdeas,
     DESK_TAB_LABELS,
     DESK_TABS,
     type DeskLocation,
+    type DeskOutputType,
     type DeskSortKey,
     type DeskTab,
     type DeskViewItem,
@@ -23,6 +26,7 @@ import {
     groupByStage,
     ideaStreak,
     parseDeskHash,
+    parseRefs,
     stageCounts,
 } from './view';
 
@@ -129,33 +133,73 @@ function DeskModule() {
     // The single mutation seam: one lock mapping, one refresh, one notice — every panel calls it and
     // none of them decides what a refusal means.
     const run = useCallback(
-        async (action: () => Promise<{ ok: boolean; code?: string; message?: string }>, okMessage: string) => {
+        async (
+            action: () => Promise<{ ok: boolean; code?: string; message?: string }>,
+            okMessage: string,
+        ): Promise<boolean> => {
             const result = await action();
             if (result.ok) {
                 setNotice(okMessage);
                 setError(null);
                 await refresh();
-                return;
+                return true;
             }
             if (result.code === 'desk.action.disabled') {
                 setError(MUTATION_LOCK);
-                return;
+                return false;
             }
             setError(result.message ?? 'the action was refused');
+            return false;
         },
         [refresh],
     );
 
-    const createItem = async (title: string, body: string): Promise<void> => {
-        if (title.trim() === '' && body.trim() === '') return;
-        await run(() => client.op({ op: 'item.create', title, body }), 'idea captured');
+    // Capture is type-aware: a URL in the title box harvests through the server (SSRF guards live
+    // there), anything else creates an item from the chosen output type's template (0514 R1).
+    const capture = async (input: { title: string; body: string; outputType: DeskOutputType }): Promise<boolean> => {
+        const trimmed = input.title.trim();
+        if (trimmed === '' && input.body.trim() === '') return false;
+        const isUrl = captureRoute(trimmed) === 'url';
+        const result = await run(
+            () =>
+                isUrl
+                    ? client.post('capture-url', { url: trimmed, outputType: input.outputType })
+                    : client.op({
+                          op: 'item.create',
+                          title: input.title,
+                          body: input.body,
+                          outputType: input.outputType,
+                      }),
+            isUrl ? 'reference harvested into an idea' : 'idea captured',
+        );
+        return result;
     };
 
-    const promoteInboxItem = async (item: InboxItem): Promise<void> => {
+    const promoteInboxItem = async (item: InboxItem, outputType: DeskOutputType): Promise<void> => {
         await run(
-            () => client.op({ op: 'item.create', title: item.title, body: item.canonicalUrl ?? item.source }),
+            () =>
+                client.op({
+                    op: 'item.create',
+                    title: item.title,
+                    body: item.canonicalUrl ?? item.source,
+                    outputType,
+                    refs: [
+                        {
+                            kind: 'collect',
+                            itemId: item.id,
+                            ...(item.canonicalUrl === null ? {} : { url: item.canonicalUrl }),
+                        },
+                    ],
+                }),
             'idea promoted from Collect',
         );
+    };
+
+    const attachReference = async (ideaId: string, item: InboxItem): Promise<void> => {
+        const idea = items.find((candidate) => candidate.id === ideaId);
+        if (idea === undefined) return;
+        const refs = appendDeskRef(parseRefs(idea.refsJson), item);
+        await run(() => client.op({ op: 'item.update', id: ideaId, patch: { refs } }), 'reference attached');
     };
 
     const moveItem = async (id: string, stage: string): Promise<void> => {
@@ -181,9 +225,10 @@ function DeskModule() {
                     streak={streak}
                     inbox={inbox}
                     disabled={mutationsDisabled}
-                    onCreate={createItem}
+                    onCreate={capture}
                     onOpen={openItem}
                     onPromote={promoteInboxItem}
+                    onAttachRef={attachReference}
                 />
             );
         }

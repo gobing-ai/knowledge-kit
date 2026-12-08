@@ -122,7 +122,11 @@ describe('applyRevision', () => {
         });
         const stored = await env.store.getItem(item.id);
         expect(stored?.title).toBe('New title');
-        expect(JSON.parse(stored?.coverJson ?? '{}').cover).toBe('New cover');
+        // The overlay changes; the art direction and the rendered file stay untouched (0511 R2).
+        const coverJson = JSON.parse(stored?.coverJson ?? '{}');
+        expect(coverJson.coverText).toBe('New cover');
+        expect(coverJson.cover).toBe('a lamp');
+        expect(coverJson.coverFilename).toBeNull();
     });
 
     it('re-renders only the storyboard shots whose prompt changed', async () => {

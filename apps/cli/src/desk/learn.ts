@@ -234,6 +234,9 @@ export async function learnRules(
         likes: row.likes,
         comments: row.comments,
         shares: row.shares,
+        // Without `source` every imported cumulative snapshot reads as an additive hand-typed row,
+        // so one platform's totals are summed instead of taking its latest snapshot (0511 R3).
+        source: row.source,
     }));
     const proposed = proposeRules(items, metrics);
     const current = await readDeskConfig(fs, configPath);

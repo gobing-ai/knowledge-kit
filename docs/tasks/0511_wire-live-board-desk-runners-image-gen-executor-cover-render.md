@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Wire live Board desk runners, image-gen executor, cover rendering, and payload parity
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-07T20:53:55.012Z
-updated_at: "2026-12-07T22:51:55.134Z"
+updated_at: "2026-12-08T00:49:04.693Z"
 feature_id: G865
 priority: P1
 tags:
@@ -13,6 +13,8 @@ tags:
   - image-gen
 estimate_hours: 5
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0511. Wire live Board desk runners, image-gen executor, cover rendering, and payload parity
@@ -30,10 +32,10 @@ Rubric: E3 D2 L2 C1 R1 = 9 -> decompose (fixes all live Board 503s and runner/UI
 
 ### Requirements
 
-- [ ] R1. Wire real `runners` (`deskRunnersFromAgent(spurAgentRunner())` with `kk executor run image-gen`, plus `quality` and `adapt` runners), shared `publishLauncher` (`spur workflow run kk-publish.yaml --async --json`), and `accountImporter` into `createDeskBoardHandler` in `apps/cli/src/board/reader.ts:775-783`.
-- [ ] R2. Replace `spur agent run kk:image-gen` in `apps/cli/src/desk/agent.ts:131,158` with `runImageGenExecutor()` invoking `kk executor run image-gen`, render `plan.cover` (`cover-raw.png`) in `apps/cli/src/desk/produce.ts:249-265` while retaining `prompt` in `coverJson`, and preserve `cover` / `coverText` / figure `prompt` independently in `apps/cli/src/desk/revise.ts:156-170`.
-- [ ] R3. Preserve metric `source` in `apps/cli/src/desk/learn.ts:229-237`; add image/audio/text upload magic-byte verification and sanitized `item.id` response `path` in `apps/cli/src/board/desk.ts:451-467`, plus `articles/` file serving under `jailed()` in `apps/cli/src/board/desk.ts:301-322`.
-- [ ] R4. Fix UI client/view drift (`outputJson` vs `resultJson`, `updatedAt` vs `lastSyncedAt`, `createdAt`, `'archived'` exclusion from active Kanban/idea cluster, cumulative vs additive metric aggregation, and `createdAt`-based `ideaStreak`) in `apps/board/src/desk/{client.ts,view.ts}`.
+- [x] R1. Wire real `runners` (`deskRunnersFromAgent(spurAgentRunner())` with `kk executor run image-gen`, plus `quality` and `adapt` runners), shared `publishLauncher` (`spur workflow run kk-publish.yaml --async --json`), and `accountImporter` into `createDeskBoardHandler` in `apps/cli/src/board/reader.ts:775-783`.
+- [x] R2. Replace `spur agent run kk:image-gen` in `apps/cli/src/desk/agent.ts:131,158` with `runImageGenExecutor()` invoking `kk executor run image-gen`, render `plan.cover` (`cover-raw.png`) in `apps/cli/src/desk/produce.ts:249-265` while retaining `prompt` in `coverJson`, and preserve `cover` / `coverText` / figure `prompt` independently in `apps/cli/src/desk/revise.ts:156-170`.
+- [x] R3. Preserve metric `source` in `apps/cli/src/desk/learn.ts:229-237`; add image/audio/text upload magic-byte verification and sanitized `item.id` response `path` in `apps/cli/src/board/desk.ts:451-467`, plus `articles/` file serving under `jailed()` in `apps/cli/src/board/desk.ts:301-322`.
+- [x] R4. Fix UI client/view drift (`outputJson` vs `resultJson`, `updatedAt` vs `lastSyncedAt`, `createdAt`, `'archived'` exclusion from active Kanban/idea cluster, cumulative vs additive metric aggregation, and `createdAt`-based `ideaStreak`) in `apps/board/src/desk/{client.ts,view.ts}`.
 
 **Out of scope / non-goals:**
 - `ContentSchema` JSON serialization in `freeze.ts`, `export.ts` directory isolation, and `desk-article.json`/`desk-image.json` presets (owned by `0512`).
@@ -42,7 +44,7 @@ Rubric: E3 D2 L2 C1 R1 = 9 -> decompose (fixes all live Board 503s and runner/UI
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Live Board desk handler wires real runners, image-gen executor, cover generation, and UI payload parity
+- [x] AC1 — Live Board desk handler wires real runners, image-gen executor, cover generation, and UI payload parity
 
 ### Q&A
 
@@ -92,15 +94,70 @@ Rubric: E3 D2 L2 C1 R1 = 9 -> decompose (fixes all live Board 503s and runner/UI
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Wired the live seams, moved image rendering onto the generator plugin, and closed the
+storage/UI contract drift.
+
+**Image generation (`apps/cli/src/desk/agent.ts`, `produce.ts`, `revise.ts`)**
+- `runImageGenExecutor()` renders through `kk executor run image-gen --in --out` with the frozen
+  0104 envelope (job spec on the first doc's `metadata.imageGen`), picks `cover`/`illustration` per
+  request, returns the artefact bytes, and cleans its temp dir in `finally`. There is no
+  `kk:image-gen` skill — the previous `spur agent run` call could never have worked.
+- `deskRunnersFromAgent(agent, { image })` now also exposes `judge` (validated
+  `PASS|FAIL|NEEDS_REVISION`) and `adapt` (`{title, body}`), and takes the image seam so tests
+  inject bytes instead of spawning a provider.
+- `produce.ts` renders `plan.cover` to `cover-raw.png` beside the figures and stores
+  `coverJson = { cover, coverText, coverFilename, images:[{anchor,caption,filename,prompt}] }`.
+- `revise.ts` keeps the new figure prompt on regen and writes `coverText` without overwriting the
+  `cover` art direction or `coverFilename`.
+
+**Live Board wiring (`apps/cli/src/desk/publish.ts`, `board/reader.ts`)**
+- `createWorkflowPublishLauncher()` is the one production launcher (`spur workflow run
+  kk-publish.yaml --async --json`), shared by `kk desk publish` and the Board handler.
+- `createDeskBoardHandler` now receives real `produce`/`revise`/`style`/`judge`/`adapt` runners, the
+  publish launcher and `botReadbackImporter()`, so no `/api/desk/*` mutation answers 503
+  `desk.runner.unavailable`.
+
+**Contracts (`learn.ts`, `board/desk.ts`, `apps/board/src/desk/{client,view}.ts`)**
+- `learnRules` forwards each metric row's `source`, so cumulative imports are not summed as deltas.
+- Uploads verify the declared kind against the bytes (PNG/JPEG/GIF/WebP, MP3/WAV/Ogg/M4A, UTF-8
+  without NULs) and return the sanitized `files/<dir>/<name>` path; `GET /api/desk/files/` serves
+  `articles/...` through the same realpath jail.
+- `DeskState`/`DeskClient` types match the store (`outputJson`, `createdAt`, `updatedAt`,
+  `productions[].outputJson`, `accounts[].updatedAt`, metric `source`); `view.ts` exports
+  `isArchived` (excluded from the active board), counts the streak from `createdAt`, and folds
+  metrics through `effectiveMetrics` so a cumulative snapshot is counted once (newest day) while
+  `manual`/`csv` rows stay additive — applied to `metricSeries`, `dailyViewBuckets`,
+  `platformShares` and `topPieces`.
+
+**Docs:** none needed beyond the design doc §4.1, which already described this contract.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 — real `runners` (image + quality + adapt), shared `publishLauncher`, `accountImporter` wired into the handler | MET | `apps/cli/src/board/reader.ts:790` wires `deskRunnersFromAgent(spurAgentRunner())` (produce/revise/style/judge/adapt), `createWorkflowPublishLauncher()` and `botReadbackImporter()`; `apps/cli/src/desk/publish.ts:103` is the one launcher shared with `kk desk publish` (`apps/cli/src/commands/desk.ts:407`); judges/adapters at `apps/cli/src/desk/agent.ts:263,277`; covered by `apps/cli/tests/desk/agent.test.ts:91` and `apps/cli/tests/board/desk.test.ts:337` (routes with seams injected) |
+| R2 — `kk executor run image-gen`, `plan.cover` rendered, prompt retained, `cover`/`coverText`/figure prompt separated | MET | `apps/cli/src/desk/agent.ts:132` (executor, envelope + `positions` anchor plan), `apps/cli/src/desk/produce.ts:270,290` (cover rendered, three-field `coverJson`), `apps/cli/src/desk/revise.ts:170` (prompt kept, `coverText` split); tests `apps/cli/tests/desk/agent.test.ts:122,155`, `apps/cli/tests/desk/produce.test.ts:135`, `apps/cli/tests/desk/revise.test.ts:113`, `apps/board/tests/desk-e2e.test.ts:147` |
+| R3 — metric `source` preserved, upload magic-byte verification + sanitized path, `articles/` serving | MET | `apps/cli/src/desk/learn.ts:239`; `apps/cli/src/board/desk.ts:159` (kind-vs-bytes) and `:356` (`articles/` through `jailed()`); tests `apps/cli/tests/board/desk.test.ts:233,245` |
+| R4 — UI client/view parity (`outputJson`, `updatedAt`/`createdAt`, archived, cumulative dedupe, streak) | MET | `apps/board/src/desk/client.ts:24-66` (payload types), `apps/board/src/desk/view.ts:68` (`effectiveMetrics`), `:84` (`isArchived`), `:205` (`createdAt` streak), `:321,634,666,698` (all four aggregators fold); tests `apps/board/tests/desk/view.test.ts:410-470` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 — live Board desk handler wires real runners, image-gen executor, cover generation, and UI payload parity | MET | test | `apps/board/tests/desk-e2e.test.ts:133,147` (real handler + real CLI, cover contract), `apps/cli/tests/commands/desk-agent.test.ts` (real `image-gen` through the CLI) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -110,3 +167,8 @@ Rubric: E3 D2 L2 C1 R1 = 9 -> decompose (fixes all live Board 503s and runner/UI
 - Concurrency check: `spur task list --status wip --json` returned `[]` (no concurrent `wip` tasks).
 
 ### History
+
+- 2026-12-08T00:43:36.415Z todo → wip (system)
+- 2026-12-08T00:49:03.630Z wip → testing (system)
+- 2026-12-08T00:49:04.689Z testing → done (system)
+

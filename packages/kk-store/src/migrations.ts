@@ -18,6 +18,23 @@ export interface KkMigration {
 export const KK_MIGRATION_JOURNAL = '__kk_store_migrations';
 
 /**
+ * Isolation journal for the kk-desk schema, so `desk.db` can be folded into `kk.db` later (G869)
+ * without the two journals colliding (ADR-069 R1).
+ */
+export const DESK_MIGRATION_JOURNAL = '__kk_desk_migrations';
+
+/**
+ * Validate a caller-supplied journal table name. The name is interpolated into DDL/DML (SQLite does
+ * not parameterize identifiers), so it must be a bare identifier.
+ */
+export function assertJournalTable(journalTable: string): string {
+    if (!/^[a-zA-Z0-9_]+$/.test(journalTable)) {
+        throw new Error(`kk.store.journal-table: invalid journal table name '${journalTable}'`);
+    }
+    return journalTable;
+}
+
+/**
  * The frozen v1 schema — `0001_kk_store_init`'s DDL, copied verbatim from what the `defineTable`
  * builders produced when the store shipped (it already carried the two columns `0002` adds,
  * because the old `0001` derived from the live builders).
@@ -285,12 +302,17 @@ async function schemaObjectExists(adapter: DbAdapter, name: string): Promise<boo
  * {@link applyKkMigrations} has nothing to write. Pure reads, so routine opens (every `kk store`
  * verb) never take a write lock on the store database.
  */
-async function allMigrationsJournaled(adapter: DbAdapter, migrations: readonly KkMigration[]): Promise<boolean> {
+async function allMigrationsJournaled(
+    adapter: DbAdapter,
+    migrations: readonly KkMigration[],
+    journalTable: string = KK_MIGRATION_JOURNAL,
+): Promise<boolean> {
     if (migrations.length === 0) return true;
-    if (!(await schemaObjectExists(adapter, KK_MIGRATION_JOURNAL))) return false;
+    const journal = assertJournalTable(journalTable);
+    if (!(await schemaObjectExists(adapter, journal))) return false;
     const placeholders = migrations.map(() => '?').join(', ');
     const row = await adapter.queryFirst<{ n: number }>(
-        `SELECT COUNT(*) AS n FROM "${KK_MIGRATION_JOURNAL}" WHERE id IN (${placeholders})`,
+        `SELECT COUNT(*) AS n FROM "${journal}" WHERE id IN (${placeholders})`,
         ...migrations.map((migration) => migration.id),
     );
     return (row?.n ?? 0) === migrations.length;
@@ -305,9 +327,11 @@ async function allMigrationsJournaled(adapter: DbAdapter, migrations: readonly K
 export async function unknownKkMigrationIds(
     adapter: DbAdapter,
     migrations: readonly KkMigration[] = KK_MIGRATIONS,
+    journalTable: string = KK_MIGRATION_JOURNAL,
 ): Promise<string[]> {
-    if (!(await schemaObjectExists(adapter, KK_MIGRATION_JOURNAL))) return [];
-    const rows = await adapter.queryAll<{ id: string }>(`SELECT id FROM "${KK_MIGRATION_JOURNAL}"`);
+    const journal = assertJournalTable(journalTable);
+    if (!(await schemaObjectExists(adapter, journal))) return [];
+    const rows = await adapter.queryAll<{ id: string }>(`SELECT id FROM "${journal}"`);
     const knownIds = new Set(migrations.map((migration) => migration.id));
     return rows.map((row) => row.id).filter((id) => !knownIds.has(id));
 }
@@ -324,10 +348,15 @@ export async function unknownKkMigrationIds(
  *
  * @returns true when this call applied the migration.
  */
-async function applyAtomicMigration(adapter: DbAdapter, migration: KkMigration): Promise<boolean> {
+async function applyAtomicMigration(
+    adapter: DbAdapter,
+    migration: KkMigration,
+    journalTable: string = KK_MIGRATION_JOURNAL,
+): Promise<boolean> {
+    const journal = assertJournalTable(journalTable);
     const operations: DbBatchOp[] = [
         {
-            sql: `INSERT INTO "${KK_MIGRATION_JOURNAL}" (id, applied_at) VALUES (?, ?)`,
+            sql: `INSERT INTO "${journal}" (id, applied_at) VALUES (?, ?)`,
             params: [migration.id, Date.now()],
         },
         ...splitSqlStatements(migration.sql).map((sql) => ({ sql, params: [] as unknown[] })),
@@ -337,7 +366,7 @@ async function applyAtomicMigration(adapter: DbAdapter, migration: KkMigration):
         return true;
     } catch (error) {
         const winner = await adapter.queryFirst<{ id: string }>(
-            `SELECT id FROM "${KK_MIGRATION_JOURNAL}" WHERE id = ?`,
+            `SELECT id FROM "${journal}" WHERE id = ?`,
             migration.id,
         );
         if (winner != null) return false;
@@ -361,8 +390,10 @@ export async function applyKkMigrations(
     adapter: DbAdapter,
     migrations: readonly KkMigration[] = KK_MIGRATIONS,
     onSkippedStatement?: (statement: string) => void,
+    journalTable: string = KK_MIGRATION_JOURNAL,
 ): Promise<number> {
-    const unknownIds = await unknownKkMigrationIds(adapter, migrations);
+    const journal = assertJournalTable(journalTable);
+    const unknownIds = await unknownKkMigrationIds(adapter, migrations, journal);
     if (unknownIds.length > 0) {
         const dbRow = await adapter.queryFirst<{ file: string }>(
             "SELECT file FROM pragma_database_list WHERE name = 'main'",
@@ -373,22 +404,20 @@ export async function applyKkMigrations(
         );
     }
 
-    if (await allMigrationsJournaled(adapter, migrations)) return 0;
+    if (await allMigrationsJournaled(adapter, migrations, journal)) return 0;
 
-    await adapter.exec(
-        `CREATE TABLE IF NOT EXISTS "${KK_MIGRATION_JOURNAL}" (id TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)`,
-    );
+    await adapter.exec(`CREATE TABLE IF NOT EXISTS "${journal}" (id TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)`);
 
     let applied = 0;
     for (const migration of migrations) {
         const existing = await adapter.queryFirst<{ id: string }>(
-            `SELECT id FROM "${KK_MIGRATION_JOURNAL}" WHERE id = ?`,
+            `SELECT id FROM "${journal}" WHERE id = ?`,
             migration.id,
         );
         if (existing != null) continue;
 
         if (migration.atomic === true) {
-            if (await applyAtomicMigration(adapter, migration)) applied += 1;
+            if (await applyAtomicMigration(adapter, migration, journal)) applied += 1;
             continue;
         }
 
@@ -406,7 +435,7 @@ export async function applyKkMigrations(
         // UNIQUE-constraint failure. `RETURNING id` is empty when this call lost, which keeps
         // `applied` an exact count for the caller.
         const journaled = await adapter.queryFirst<{ id: string }>(
-            `INSERT INTO "${KK_MIGRATION_JOURNAL}" (id, applied_at) VALUES (?, ?)
+            `INSERT INTO "${journal}" (id, applied_at) VALUES (?, ?)
              ON CONFLICT(id) DO NOTHING RETURNING id`,
             migration.id,
             Date.now(),

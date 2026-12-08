@@ -189,6 +189,15 @@ function childEnv(): NodeJS.ProcessEnv {
     // absolute `works_dir`, which would point the throwaway Board at the REAL desk store: pin the
     // fixture's own root so a seeded item is visible and no operator data is read or written.
     if (project !== '') env.KK_WORKS_DIR = join(project, '.works');
+    // Same reason for the durable ideas root: an omitted `desk.root` resolves to the operator's
+    // `~/kk-desk/ideas`, so an idea captured through the throwaway Board would land in the real vault.
+    if (project !== '') env.KK_DESK_ROOT = join(project, 'desk-ideas');
+    // Same class of leak as the works root: the action plane reads `board.actions.enabled` from
+    // `KK_CONFIG` > `~/.config/kk/config.yaml`. Left unpinned, an operator whose own config enables
+    // the plane makes the served Board render WITHOUT the "Mutations are disabled" banner this
+    // suite asserts (and lets it mutate the operator's stores). A project-local path that does not
+    // exist keeps the plane off, as the fixture intends.
+    if (project !== '') env.KK_CONFIG = join(project, 'kk-config.yaml');
     return env;
 }
 
@@ -539,7 +548,7 @@ async function seedDeskItem(): Promise<void> {
         const day = new Date().toISOString().slice(0, 10);
         await store.upsertMetric({ itemId: item.id, platform: 'xhs', day, views: 120, likes: 7 });
     } finally {
-        store.close();
+        await store.close();
     }
 }
 
@@ -1063,7 +1072,10 @@ describe('explicit states (AC3)', () => {
         await openModule('kk-desk', query());
         await page.waitForTimeout(600);
         const body = (await page.locator('.kk-board-desk').innerText()).replace(/\s+/g, ' ');
-        expect(body).toContain('0 day streak');
+        // The hero KPI is the single streak statement (the duplicate line below the capture bar was
+        // removed in 0514 R2).
+        expect(body).toContain('Capture streak 0');
+        expect(body).toContain('0 capture day(s)');
         expect(body).toContain('0 capture day(s)');
         expect(await page.locator('.kk-desk-column .kk-desk-card').count()).toBe(0);
     }, 30_000);
@@ -1106,7 +1118,12 @@ describe('Media Desk shell and Studio (G864)', () => {
                 'Styles',
             ]);
 
-            // Ideas: Collect inbox rows, capture inputs, and KPI cards stay bounded inside ModuleShell.
+            // Ideas: the Reference Inbox is collapsed once user ideas exist (0514 R3), so open it —
+            // after the seeded item renders, which is what settles the default state.
+            await target.locator('.kk-desk-card').first().waitFor({ timeout: 15_000 });
+            if ((await target.locator('.kk-desk-inbox > li').count()) === 0) {
+                await target.locator('[data-testid="ref-inbox-toggle"]').click();
+            }
             await target.locator('.kk-desk-inbox > li').first().waitFor({ timeout: 15_000 });
             const ideasLayout = await target.evaluate(() => {
                 const shell = document.querySelector('.kk-board-desk > div');
@@ -1115,17 +1132,24 @@ describe('Media Desk shell and Studio (G864)', () => {
                 const rows = Array.from(document.querySelectorAll('.kk-desk-inbox > li'));
                 const maxRowRight = Math.max(...rows.map((row) => row.getBoundingClientRect().right));
                 const buttons = Array.from(document.querySelectorAll('.kk-desk-inbox > li button'));
+                // Each reference row now offers TWO actions (New idea + Attach as reference, 0514 R3),
+                // so the assertion is "every action is visible inside the shell", not 1:1 with rows.
                 const buttonsVisible =
-                    buttons.length === rows.length &&
+                    buttons.length >= rows.length &&
                     buttons.every((btn) => {
                         const rect = btn.getBoundingClientRect();
                         return rect.width > 0 && rect.right <= shellRect.right + 1;
                     });
                 const inputs = Array.from(document.querySelectorAll('.kk-desk-capture .input'));
                 const captureBtn = document.querySelector('.kk-desk-capture button[type="submit"]');
-                if (inputs.length !== 2 || captureBtn === null) throw new Error('missing capture controls');
-                const firstInputRect = (inputs[0] as Element).getBoundingClientRect();
-                const secondInputRect = (inputs[1] as Element).getBoundingClientRect();
+                const typeSelect = document.querySelector('.kk-desk-capture select[aria-label="Output type"]');
+                // select + title + notes; the type select must come first (0514 R1).
+                if (inputs.length !== 3 || captureBtn === null || typeSelect === null) {
+                    throw new Error('missing capture controls');
+                }
+                if (inputs[0] !== typeSelect) throw new Error('the output-type select must lead the capture bar');
+                const firstInputRect = (inputs[1] as Element).getBoundingClientRect();
+                const secondInputRect = (inputs[2] as Element).getBoundingClientRect();
                 const captureBtnRect = captureBtn.getBoundingClientRect();
                 const card = document.querySelector('.kk-desk-hero .card-bordered');
                 if (card === null) throw new Error('missing hero card');

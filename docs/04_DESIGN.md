@@ -1998,19 +1998,26 @@ The Media Desk workbench: an interactive article pipeline over its own disposabl
 
 | Verb | Shape | What it does |
 | ------ | ------- | -------------- |
-| `kk desk list [--limit n] [--json]` | read | Items, newest first |
-| `kk desk capture (--url <url> \| --title <t>) [--body <b>] [--json]` | write | Create an idea; `--url` goes through the SSRF-safe harvester |
-| `kk desk produce --item <id> [--stage plan\|draft\|all] [--mode article\|script-storyboard] [--shots <1-12>] [--style <card>] [--reference <text>] [--json]` | write | Plan-first production: stage 1 freezes the plan (facts/outline/anchors), stage 2 drafts sections + figures with ≤3 calls in flight and stores the immutable `ai_body` baseline |
-| `kk desk revise --item <id> --message <text> [--quote <passage>] [--json]` | write | One scoped chat turn as surgical `{find, replace}` patches: one undo entry, only changed images regenerated, an ambiguous patch refuses the whole turn |
-| `kk desk quality --item <id> [--json]` | write | `kk:taste-unslop` → `kk:content-judge` → `kk:content-safety`; verdicts land on a production row; any non-PASS is `exclude` |
-| `kk desk freeze --item <id> [--locale <l>]... [--json]` | write | Adapts requested locales, hashes each variant, writes `<works_dir>/kk-desk/articles/<slug>/4-publish/bundle.json` (`BundleSchema`); a non-passing quality outcome cannot freeze |
-| `kk desk publish --item <id> [--preset <name>] [--channels <list>] [--live] [--json]` | write | Launches the shared `kk-publish.yaml` over the frozen bundle; `--dummy` is the default window (ADR-022) |
-| `kk desk export --item <id> [--json]` | write | Writes `article.md` + figures with per-file SHA-256; a hand-edited file is `*.backup-<ts>`-renamed first |
+| `kk desk list [--limit n] [--status <s>] [--type <output_type>] [--json]` | read | Items, newest first; the two filters compose |
+| `kk desk capture (--url <url> \| --title <t>) [--body <b>] [--type <output_type>] [--template <id>] [--ref <url\|collect-id>]... [--json]` | write | Create an idea — from its `output_type` template when `--body` is omitted; `--url` goes through the SSRF-safe harvester and is recorded as a `url` ref |
+| `kk desk sync [--json]` | write | Reconcile `desk.root` Markdown with the SQLite index both ways: adopt new files, re-read externally edited ones, prune rows whose file vanished |
+| `kk desk delete --item <id\|slug> [--json]` | write | Delete one item, its productions/chat/undo rows and its durable `.md` |
+| `kk desk produce --item <id\|slug> [--stage plan\|draft\|all] [--mode article\|script-storyboard] [--shots <1-12>] [--style <card>] [--reference <text>] [--json]` | write | Plan-first production: stage 1 freezes the plan (facts/outline/anchors), stage 2 drafts sections + figures with ≤3 calls in flight and stores the immutable `ai_body` baseline; an `output_type: image` item produces through the image job instead |
+| `kk desk revise --item <id\|slug> --message <text> [--quote <passage>] [--json]` | write | One scoped chat turn as surgical `{find, replace}` patches: one undo entry, only changed images regenerated, an ambiguous patch refuses the whole turn |
+| `kk desk quality --item <id\|slug> [--json]` | write | `kk:taste-unslop` → `kk:content-judge` → `kk:content-safety`; verdicts land on a production row; any non-PASS is `exclude` |
+| `kk desk freeze --item <id\|slug> [--locale <l>]... [--json]` | write | Adapts requested locales, hashes each `ContentSchema` variant written under `4-publish/variants/<key>.json`, and references them from `4-publish/bundle.json` (`BundleSchema`); a non-passing quality outcome cannot freeze |
+| `kk desk publish --item <id\|slug> [--preset <name>] [--channels <list>] [--live] [--json]` | write | Launches the shared `kk-publish.yaml` over the frozen bundle; defaults to the shipped `desk-article` (`desk-image` for an image item); `--dummy` is the default window (ADR-022) |
+| `kk desk export --item <id> [--out <dir>] [--json]` | write | Writes `article.md` + figures with per-file SHA-256 into `<works_dir>/kk-desk/exports/<slug>/` (or `--out`), never into a frozen `articles/<slug>/4-publish/` workspace; a hand-edited file is `*.backup-<ts>`-renamed first |
 | `kk desk style list \| add \| extract [--sample/--url]` | read/write | Merged card catalog (12 shipped bilingual presets + operator cards) and extraction from samples or a public URL |
 | `kk desk insights import --csv <path\|-> \| learn \| rule --id --text [--activate] \| sync --platform <p> --handle <h> [--importer bot-readback\|external-cli --bin --arg]` | read/write | CSV metrics upsert, edit-ratio/platform rule proposals (stored INACTIVE), rule activation, and pluggable account sync. `import`ed counters are CUMULATIVE (newest snapshot wins); `manual`/CSV rows are ADDITIVE. Accounts dedupe posts by `(platform, external_id)`; a paid-credential `external-cli` adapter is argv-only (no shell) and reports `unavailable` with a reason instead of failing the sync |
 | `kk desk readiness [--project <path>] [--json]` | read | The G861 cutover gate: every G86 task `done` **and** `.spur/run/e2e/G86-desk-e2e.json` at `status: PASS`. Fails closed (exit 1) naming each unmet condition |
 | `kk desk migrate-itc [--apply] [--json]` | read/write | Imports legacy `<works_dir>/kk-article-generate/<slug>/` workspaces into the desk store, figures and `articles/<slug>/4-publish/` evidence. **Dry run unless `--apply`**; idempotent by slug; the legacy workspace is read, never written |
 
+- **Every `kk desk` verb also accepts `--desk-root <dir>`** (durable ideas root override) and every
+  `--item` accepts an id **or** a slug. `GET /api/desk/templates` lists the six built-in
+  `output_type` templates plus `<config dir>/desk/templates/<output_type>.md` overrides, and the
+  `ops` plane accepts `item.delete`, `outputType`, `templateId`, `refs`, `targetChannels`,
+  `scheduledAt` and `publishedAt`.
 - **Voice & Insights UI (G863, task 0504):** the tab renders one card per connected account
   (platform · handle, importer, post count, top titles views-descending) with **Refresh metrics** and
   **Extract style from top posts**, plus a **Connect account** modal that states what the chosen

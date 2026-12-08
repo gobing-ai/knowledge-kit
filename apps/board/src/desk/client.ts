@@ -22,11 +22,17 @@ export interface DeskState {
         stage: string | null;
         tagsJson: string;
         coverJson: string | null;
+        /** The production's own output payload (the store column is `output_json`). */
+        outputJson?: string | null;
+        /** The chosen format and its `desk-idea/v1` references (0514). */
+        outputType?: string;
+        refsJson?: string;
         updatedAt: number;
+        createdAt: number;
     }[];
     styles: { id: string; name: string; locale: string; tone: string; directives: string[]; builtin: boolean }[];
     rules: { id: string; text: string; active: boolean }[];
-    metrics: { itemId: string; platform: string; day: string; views: number; likes: number }[];
+    metrics: { itemId: string; platform: string; day: string; views: number; likes: number; source?: string }[];
 }
 
 /** The outcome of one mutation. */
@@ -49,11 +55,11 @@ export interface DeskClient {
     /** GET one item's full detail (productions, chat, undo). */
     item(id: string): Promise<{
         item: DeskState['items'][number];
-        productions?: { kind: string; status: string; shotsJson: string | null; resultJson: string | null }[];
+        productions?: { kind: string; status: string; shotsJson: string | null; outputJson: string | null }[];
     }>;
     /** GET registered external social accounts and synced posts. */
     accounts(): Promise<{
-        accounts: { id: string; platform: string; handle: string; importer: string; lastSyncedAt: number | null }[];
+        accounts: { id: string; platform: string; handle: string; importer: string; updatedAt: number }[];
         posts: { accountId: string; title: string; views: number; likes: number }[];
     }>;
 }
@@ -143,7 +149,7 @@ export function createDeskClient(options: DeskClientOptions): DeskClient {
             if (!response.ok) throw new Error(`desk item failed (${response.status})`);
             return (await response.json()) as {
                 item: DeskState['items'][number];
-                productions?: { kind: string; status: string; shotsJson: string | null; resultJson: string | null }[];
+                productions?: { kind: string; status: string; shotsJson: string | null; outputJson: string | null }[];
             };
         },
         async accounts() {
@@ -157,7 +163,8 @@ export function createDeskClient(options: DeskClientOptions): DeskClient {
                     platform: string;
                     handle: string;
                     importer: string;
-                    lastSyncedAt: number | null;
+                    /** When the account row was last refreshed (the store column is `updated_at`). */
+                    updatedAt: number;
                 }[];
                 posts: { accountId: string; title: string; views: number; likes: number }[];
             };

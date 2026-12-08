@@ -26,7 +26,7 @@ User-created ideas are mission-critical creative artifacts and **never** belong 
 `desk.root` is rejected if it resolves inside `<works_dir>` unless explicitly forced for isolated test fixtures.
 
 ### 1.2 Frontmatter Markdown Contract (`desk-idea/v1`)
-Each idea lives at `<desk.root>/<slug>.md` (or `<desk.root>/<output_type>/<slug>.md` when organized, scanned recursively) with deterministic YAML frontmatter + Markdown template body:
+Each idea lives at `<desk.root>/<slug>.md` with deterministic YAML frontmatter + the Markdown body (`apps/cli/src/desk/markdown-store.ts`):
 
 ```markdown
 ---
@@ -34,19 +34,21 @@ schema: desk-idea/v1
 id: "01J..."
 slug: "vector-search-at-small-scale"
 title: "Vector search at small scale"
+status: idea
+stage: null
 output_type: article       # article | image | storyboard | song | podcast | video
-template: article-itc
-stage: idea                # idea | drafting | review | ready | published | archived
+template_id: "article-itc"
 tags: [ai, engineering]
-style_id: en-opinion
-channels: [surfdash-pub, wechatmp-pub]
-scheduled_at: null
-published_at: null
 refs:
   - kind: collect
-    item_id: "collect-doc-1"
+    itemId: "collect-doc-1"
     url: "https://example.com/vector-search"
     title: "Vector search at small scale"
+target_channels: [surfdash-pub, wechatmp-pub]
+scheduled_at: null
+published_at: null
+created_at: 1765000000000
+updated_at: 1765000000001
 ---
 
 ## Thesis / Core Angle
@@ -56,10 +58,15 @@ refs:
 ## Reference Notes
 ```
 
+Every key mirrors a `desk_items` column 1:1 (`output_type`, `template_id`, `tags` → `tags_json`,
+`refs` → `refs_json`, `target_channels` → `target_channels_json`), so the file and the row never
+need a translation table. `source_path`/`source_hash` are deliberately absent: they are the row's
+index of the file, not part of the file.
+
 ### 1.3 Write-Through & Reconciliation (`kk desk sync`)
-- **Write-through:** Every create/update/move/delete mutation writes the `.md` file atomically (`temp + rename`) and computes `source_hash = sha256(fileBytes)`, updating `desk_items` in the same operation.
-- **Reconciliation:** `kk desk sync` (and Board startup/refresh scan) walks `desk.root`, inserts new `.md` files (assigning `id` if missing and writing back once), reindexes externally edited files when `source_hash` differs, and deletes `desk_items` rows whose `source_path` was removed on disk.
-- **Lossless recovery:** Deleting `<works_dir>/kk-desk/desk.db` and running `kk desk sync` reconstructs 100% of ideas, tags, templates, `output_type`, schedule metadata, and `refs[]`.
+- **Write-through:** Every create/update/delete mutation writes the `.md` file atomically (`temp + rename`) and records `source_hash = sha256(fileBytes)` on the row (`withDeskIdeaPersistence`).
+- **Reconciliation:** `kk desk sync` walks `desk.root`, adopts new `.md` files (each carries its own `id`), reindexes externally edited files when `source_hash` differs, and prunes `desk_items` rows whose `source_path` was removed on disk.
+- **Lossless recovery:** Deleting `<works_dir>/kk-desk/desk.db` (and its leftover `-wal`/`-shm`, which `openDeskStore` also clears) and running `kk desk sync` reconstructs 100% of ideas, tags, templates, `output_type`, schedule metadata, and `refs[]`.
 
 ---
 
@@ -71,6 +78,7 @@ Previously, `desk.db` collided with `.works/kk.db` on both `items` (`packages/kk
    - `desk_items` (replaces `items`; adds `output_type TEXT NOT NULL DEFAULT 'article'`, `template_id TEXT`, `source_path TEXT`, `source_hash TEXT`, `refs_json TEXT NOT NULL DEFAULT '[]'`, `target_channels_json TEXT NOT NULL DEFAULT '[]'`, `scheduled_at TEXT`, `published_at TEXT`)
    - `desk_productions` (replaces `productions`; adds `workflow_run_id TEXT`)
    - `desk_chat_messages`, `desk_metrics`, `desk_undo_log`, `desk_accounts`, `desk_account_posts`
+   - A pre-0510 `desk.db` is adopted in place before the migrations run: the legacy tables are renamed onto the `desk_*` names and the legacy index names dropped, so an upgrade neither orphans existing ideas nor stacks a duplicate unique index.
    - All index names prefixed `desk_*` (e.g., `desk_items_slug`, `desk_items_source_path`, `desk_productions_item`, `desk_metrics_identity`, `desk_undo_log_item`, `desk_accounts_identity`, `desk_account_posts_identity`, `desk_account_posts_account`).
 2. **Separate Migration Journal:** `openDeskStore` passes `journalTable: '__kk_desk_migrations'` (instead of sharing `__kk_store_migrations`).
 3. **Store Lifecycle Parity with `openStore`:**

@@ -11,8 +11,10 @@
 import { describe, expect, it } from 'bun:test';
 import {
     accountCards,
+    appendDeskRef,
     COVER_HEIGHT,
     COVER_WIDTH,
+    captureRoute,
     clampShotCount,
     clusterIdeas,
     coverLayout,
@@ -23,9 +25,12 @@ import {
     dailyViewBuckets,
     dayKey,
     deskHash,
+    effectiveMetrics,
     filterItems,
     groupByStage,
+    hasRef,
     ideaStreak,
+    isArchived,
     lightboxShot,
     MAX_IMPORTED_POSTS_SHOWN,
     MAX_SHOTS,
@@ -33,6 +38,7 @@ import {
     metricSeries,
     monthGrid,
     parseDeskHash,
+    parseRefs,
     platformShares,
     STAGE_LABELS,
     scheduleRail,
@@ -402,5 +408,86 @@ describe('desk hash navigation (0507 R1)', () => {
         expect(parseDeskHash(deskHash('content', 'i9'))).toEqual({ tab: 'content', itemId: 'i9' });
         expect(deskHash('insights', '')).toBe('#tab=insights');
         expect(deskHash('insights', null)).toBe('#tab=insights');
+    });
+});
+
+describe('archived items and cumulative metrics (0511 R4)', () => {
+    const base = {
+        slug: 'x',
+        body: '',
+        stage: null,
+        tagsJson: '[]',
+        coverJson: null,
+        updatedAt: 1000,
+    };
+    const items: DeskViewItem[] = [
+        { ...base, id: 'a', title: 'active idea', status: 'idea', createdAt: 1000 },
+        { ...base, id: 'b', title: 'archived', status: 'archived', createdAt: 2000 },
+        { ...base, id: 'c', title: 'archived stage', status: 'idea', stage: 'archived', createdAt: 3000 },
+    ];
+
+    it('keeps archived items off the active board instead of collapsing them into idea', () => {
+        expect(isArchived(items[1] as DeskViewItem)).toBe(true);
+        expect(isArchived(items[2] as DeskViewItem)).toBe(true);
+        const groups = groupByStage(items);
+        expect(groups.idea.map((item) => item.id)).toEqual(['a']);
+        expect(Object.values(groups).flat()).toHaveLength(1);
+    });
+
+    it('counts captures from createdAt, not from the last edit', () => {
+        const now = new Date('2026-12-08T12:00:00').getTime();
+        const edited: DeskViewItem[] = [
+            {
+                ...base,
+                id: 'old',
+                title: 'old',
+                status: 'idea',
+                createdAt: new Date('2026-12-07T09:00:00').getTime(),
+                updatedAt: now,
+            },
+        ];
+        expect(ideaStreak(edited, now).days).toEqual(['2026-12-07']);
+    });
+
+    it('sums additive rows but takes only the newest snapshot of a cumulative row', () => {
+        const metrics = [
+            { itemId: 'a', platform: 'xhs', day: '2026-12-01', views: 10, likes: 1, source: 'import' },
+            { itemId: 'a', platform: 'xhs', day: '2026-12-02', views: 25, likes: 2, source: 'import' },
+            { itemId: 'b', platform: 'xhs', day: '2026-12-02', views: 5, likes: 0, source: 'import' },
+            { itemId: 'a', platform: 'xhs', day: '2026-12-02', views: 3, likes: 0, source: 'manual' },
+        ];
+        expect(effectiveMetrics(metrics)).toHaveLength(3);
+
+        const series = metricSeries(metrics);
+        expect(series[0]?.points).toEqual([{ day: '2026-12-02', views: 33 }]);
+        expect(series[0]?.total).toBe(33);
+        expect(platformShares(metrics)[0]?.views).toBe(33);
+        expect(dailyViewBuckets(metrics, 2, new Date('2026-12-02T12:00:00').getTime()).at(-1)?.views).toBe(33);
+    });
+});
+
+describe('capture routing and references (0514 R1/R3)', () => {
+    it('routes a trimmed http(s) URL to the harvester and everything else to item.create', () => {
+        expect(captureRoute('  https://example.com/a  ')).toBe('url');
+        expect(captureRoute('HTTP://EXAMPLE.COM')).toBe('url');
+        expect(captureRoute('ftp://example.com')).toBe('idea');
+        expect(captureRoute('An idea about URLs')).toBe('idea');
+    });
+
+    it('parses refs tolerantly and appends an inbox row exactly once', () => {
+        expect(parseRefs(null)).toEqual([]);
+        expect(parseRefs('not json')).toEqual([]);
+        expect(parseRefs('[{"kind":"bogus"},{"kind":"url","url":"https://a"}]')).toEqual([
+            { kind: 'url', url: 'https://a' },
+        ]);
+        const inbox = { id: 'c1', canonicalUrl: 'https://example.com/a', title: 'A' };
+        const once = appendDeskRef([], inbox);
+        expect(once).toEqual([{ kind: 'collect', itemId: 'c1', url: 'https://example.com/a', title: 'A' }]);
+        expect(hasRef(once, { kind: 'collect', itemId: 'c1' })).toBe(true);
+        expect(appendDeskRef(once, inbox)).toHaveLength(1);
+        // A URL-only row with no canonicalUrl still dedupes by collect id.
+        const bare = appendDeskRef(once, { id: 'c2', canonicalUrl: null, title: 'B' });
+        expect(bare).toHaveLength(2);
+        expect(appendDeskRef(bare, { id: 'c2', canonicalUrl: null, title: 'B' })).toHaveLength(2);
     });
 });

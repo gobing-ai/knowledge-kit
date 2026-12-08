@@ -15,13 +15,14 @@ import {
     syncAccount,
 } from '../desk/importers';
 import { importMetrics, learnRules, parseMetricsCsv } from '../desk/learn';
+import { withDeskIdeaPersistence } from '../desk/markdown-store';
 import type { ProduceRunners } from '../desk/produce';
-import { deskImageWriter, produceArticle } from '../desk/produce';
+import { deskImageWriter, produceArticle, produceImageItem } from '../desk/produce';
 import { type PublishLauncher, publishDeskArticle } from '../desk/publish';
 import { type QualityRunners, runQualityGates } from '../desk/quality';
 import type { ReviseRunners } from '../desk/revise';
 import { applyRevision } from '../desk/revise';
-import { safeArticleDir } from '../desk/roots';
+import { resolveDeskIdeasRoot, safeArticleDir } from '../desk/roots';
 import {
     DeskAccountConnectSchema,
     DeskAccountExtractStyleSchema,
@@ -50,6 +51,7 @@ import {
     resolveStyleCard,
     type StyleRunners,
 } from '../desk/style-extract';
+import { listDeskTemplates, pickDeskTemplate, renderDeskTemplate } from '../desk/templates';
 
 /**
  * Native Spur Board backend for `kk-desk` ("Media Desk", ADR-069 R11/R12).
@@ -89,6 +91,12 @@ export interface DeskBoardOptions {
     /** Store opener seam; defaults to `openDeskStore` over `<worksDir>/kk-desk/desk.db`. */
     openStore?: (path: string) => Promise<DeskStore>;
     /**
+     * Durable `desk-idea/v1` ideas root. Omitted, it resolves from `--desk-root` > `KK_DESK_ROOT` >
+     * config `desk.root` > `~/kk-desk/ideas`; tests pass a temp dir so they never touch the
+     * operator's own vault.
+     */
+    ideasRoot?: string;
+    /**
      * Model and image seams for production, revision and style extraction. Absent means the route
      * answers 503 `desk.runner.unavailable` — the authoring workflow owns the real runners, and a
      * backend that invented its own would bypass the workflow contract (ADR-053).
@@ -115,6 +123,8 @@ export interface DeskPaths {
     db: string;
     files: string;
     articles: string;
+    /** Isolated human-readable exports (never inside a frozen `articles/<slug>/` workspace). */
+    exports: string;
 }
 
 /**
@@ -124,7 +134,13 @@ export interface DeskPaths {
  */
 export function deskPaths(worksDir: string): DeskPaths {
     const root = join(worksDir, 'kk-desk');
-    return { root, db: join(root, 'desk.db'), files: join(root, 'files'), articles: join(root, 'articles') };
+    return {
+        root,
+        db: join(root, 'desk.db'),
+        files: join(root, 'files'),
+        articles: join(root, 'articles'),
+        exports: join(root, 'exports'),
+    };
 }
 
 function json(body: unknown, status = 200): Response {
@@ -143,6 +159,45 @@ function safeFileName(name: string): string {
 }
 
 /**
+ * Why a declared upload kind and the bytes disagree, or `null` when they agree (0511 R3).
+ *
+ * The operator declares `image`/`audio`/`text`; the bytes decide. Without this a `.png` upload could
+ * be an HTML page served back through the jail with a spoofable content type, and a "text" note could
+ * carry NULs that truncate every later read.
+ */
+function uploadBytesMismatch(kind: 'image' | 'audio' | 'text', bytes: Uint8Array): string | null {
+    const startsWith = (...signature: number[]): boolean =>
+        bytes.length >= signature.length && signature.every((byte, index) => bytes[index] === byte);
+    const ascii = (offset: number, text: string): boolean =>
+        bytes.length >= offset + text.length &&
+        [...text].every((char, index) => bytes[offset + index] === char.charCodeAt(0));
+    if (kind === 'image') {
+        const png = startsWith(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
+        const jpeg = startsWith(0xff, 0xd8, 0xff);
+        const gif = ascii(0, 'GIF87a') || ascii(0, 'GIF89a');
+        const webp = ascii(0, 'RIFF') && ascii(8, 'WEBP');
+        return png || jpeg || gif || webp ? null : 'kk.desk.upload.invalid: upload is not a PNG/JPEG/GIF/WebP image';
+    }
+    if (kind === 'audio') {
+        const id3 = ascii(0, 'ID3');
+        const mp3 = startsWith(0xff) && bytes.length > 1 && ((bytes[1] as number) & 0xe0) === 0xe0;
+        const wav = ascii(0, 'RIFF') && ascii(8, 'WAVE');
+        const ogg = ascii(0, 'OggS');
+        const m4a = ascii(4, 'ftyp');
+        return id3 || mp3 || wav || ogg || m4a
+            ? null
+            : 'kk.desk.upload.invalid: upload is not an MP3/WAV/Ogg/M4A audio file';
+    }
+    if (bytes.includes(0)) return 'kk.desk.upload.invalid: text upload contains NUL bytes';
+    try {
+        new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch {
+        return 'kk.desk.upload.invalid: text upload is not valid UTF-8';
+    }
+    return null;
+}
+
+/**
  * Build the kk-desk Board handler.
  *
  * @param options - roots, security switches and test seams.
@@ -150,6 +205,8 @@ function safeFileName(name: string): string {
 export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHandler {
     const fs = options.fs ?? createNodeFileSystem();
     const paths = deskPaths(options.worksDir);
+    const ideasRoot =
+        options.ideasRoot ?? resolveDeskIdeasRoot({ configPath: options.configPath, worksDir: options.worksDir });
     const openStore = options.openStore ?? ((path: string) => openDeskStore({ path }));
     let storePromise: Promise<DeskStore> | null = null;
 
@@ -158,7 +215,7 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             storePromise = (async () => {
                 await fs.ensureDir(paths.files);
                 await fs.ensureDir(paths.articles);
-                return openStore(paths.db);
+                return withDeskIdeaPersistence(await openStore(paths.db), { ideasRoot, fs });
             })();
         }
         return storePromise;
@@ -251,6 +308,12 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
         tags?: string[];
         cover?: Record<string, unknown> | null;
         voiceCardId?: string | null;
+        outputType?: DeskItemPatch['outputType'];
+        templateId?: string | null;
+        refs?: Record<string, unknown>[];
+        targetChannels?: string[];
+        scheduledAt?: string | null;
+        publishedAt?: string | null;
     }): DeskItemPatch {
         const patch: DeskItemPatch = {};
         if (input.title !== undefined) patch.title = input.title;
@@ -260,6 +323,12 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
         if (input.tags !== undefined) patch.tagsJson = JSON.stringify(input.tags);
         if (input.cover !== undefined) patch.coverJson = input.cover === null ? null : JSON.stringify(input.cover);
         if (input.voiceCardId !== undefined) patch.voiceCardId = input.voiceCardId;
+        if (input.outputType !== undefined) patch.outputType = input.outputType;
+        if (input.templateId !== undefined) patch.templateId = input.templateId;
+        if (input.refs !== undefined) patch.refsJson = JSON.stringify(input.refs);
+        if (input.targetChannels !== undefined) patch.targetChannelsJson = JSON.stringify(input.targetChannels);
+        if (input.scheduledAt !== undefined) patch.scheduledAt = input.scheduledAt;
+        if (input.publishedAt !== undefined) patch.publishedAt = input.publishedAt;
         return patch;
     }
 
@@ -290,6 +359,12 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
                 undo: await desk.listUndo(id),
             });
         }
+        if (path === '/api/desk/templates') {
+            const templates = await listDeskTemplates(fs, options.configPath);
+            return json({
+                templates: templates.map(({ id, outputType, name, builtin }) => ({ id, outputType, name, builtin })),
+            });
+        }
         if (path === '/api/desk/collect-inbox') {
             return json(await readCollectInbox({ projectPath: options.projectPath, configPath: options.configPath }));
         }
@@ -303,7 +378,9 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             if (relative === '' || relative.includes('..')) {
                 return refusal('desk.file.refused', 'Invalid media path', 400);
             }
-            const resolved = await jailed(join('files', relative));
+            // `files/<item>/<name>` is the documented URL; an `articles/...` prefix serves the
+            // frozen/exported workspace through the same realpath jail (0511 R3).
+            const resolved = await jailed(relative.startsWith('articles/') ? relative : join('files', relative));
             if (!resolved.ok) {
                 return resolved.reason === 'escape'
                     ? refusal('desk.file.refused', 'Media path escapes the desk root', 403)
@@ -371,13 +448,34 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             const desk = await store();
             switch (op.op) {
                 case 'item.create': {
+                    const outputType = op.outputType ?? 'article';
+                    // A new item starts from its format's template unless the caller supplied a body:
+                    // the six output types must land with the structure their producers expect (0513).
+                    let body = op.body;
+                    if (body === undefined) {
+                        const templates = await listDeskTemplates(fs, options.configPath);
+                        const template = pickDeskTemplate(templates, outputType, op.templateId);
+                        body = renderDeskTemplate(template.body, { title: op.title });
+                    }
                     const item = await desk.createItem({
                         ...(op.title === undefined ? {} : { title: op.title }),
-                        ...(op.body === undefined ? {} : { body: op.body }),
+                        ...(body === undefined ? {} : { body }),
                         ...(op.tags === undefined ? {} : { tagsJson: JSON.stringify(op.tags) }),
                         ...(op.slug === undefined ? {} : { slug: op.slug }),
+                        outputType,
+                        ...(op.templateId === undefined ? {} : { templateId: op.templateId }),
+                        ...(op.refs === undefined ? {} : { refsJson: JSON.stringify(op.refs) }),
+                        ...(op.targetChannels === undefined
+                            ? {}
+                            : { targetChannelsJson: JSON.stringify(op.targetChannels) }),
+                        ...(op.scheduledAt === undefined ? {} : { scheduledAt: op.scheduledAt }),
                     });
                     return json({ item }, 201);
+                }
+                case 'item.delete': {
+                    const deleted = await desk.deleteItem(op.id);
+                    if (!deleted) return refusal('desk.item.unknown', `Unknown item '${op.id}'`, 404);
+                    return json({ deleted: true, id: op.id });
                 }
                 case 'item.update': {
                     const item = await desk.updateItem(op.id, patchOf(op.patch));
@@ -438,9 +536,12 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
                 return refusal('desk.url.refused', error instanceof Error ? error.message : String(error), 400);
             }
             const desk = await store();
+            const outputType = capture.outputType ?? 'article';
             const item = await desk.createItem({
                 title: capture.title ?? firstLine(harvested.text) ?? harvested.url,
                 body: harvested.text,
+                outputType,
+                ...(capture.templateId === undefined ? {} : { templateId: capture.templateId }),
             });
             return json(
                 { item, harvest: { url: harvested.url, bytes: harvested.bytes, truncated: harvested.truncated } },
@@ -458,12 +559,16 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             if (bytes.byteLength > MAX_DESK_BODY_BYTES) {
                 return refusal('desk.upload.too_large', 'Upload exceeds the desk size limit', 413);
             }
-            const itemDir = join(paths.files, item.id.replace(/[^A-Za-z0-9_-]/g, '_'));
+            const mismatch = uploadBytesMismatch(upload.kind, bytes);
+            if (mismatch !== null) return refusal('desk.upload.invalid', mismatch, 400);
+            const dirName = item.id.replace(/[^A-Za-z0-9_-]/g, '_');
+            const itemDir = join(paths.files, dirName);
             await fs.ensureDir(itemDir);
-            const target = join(itemDir, safeFileName(upload.name));
+            const fileName = safeFileName(upload.name);
+            const target = join(itemDir, fileName);
             // The FileSystem seam is text-only, so binary bytes go through Bun's file handle.
             await Bun.file(target).write(bytes);
-            return json({ path: `files/${item.id}/${safeFileName(upload.name)}`, bytes: bytes.byteLength }, 201);
+            return json({ path: `files/${dirName}/${fileName}`, bytes: bytes.byteLength }, 201);
         }
 
         if (path === '/api/desk/produce') {
@@ -495,6 +600,20 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
                           request.reference,
                       )
                     : composeVoicePrompt(card, config.rules, request.reference);
+            const wantsImage = request.mode === 'image' || (request.mode === undefined && item.outputType === 'image');
+            if (wantsImage) {
+                try {
+                    const result = await produceImageItem(desk, {
+                        itemId: request.id,
+                        runners,
+                        ...(request.imageJob === undefined ? {} : { imageJob: request.imageJob }),
+                        saveImage: deskImageWriter(paths.files, fs),
+                    });
+                    return json({ productionId: result.productionId, mode: 'image', images: result.images });
+                } catch (error) {
+                    return refusal('desk.produce.failed', error instanceof Error ? error.message : String(error), 400);
+                }
+            }
             const modeHint =
                 request.mode === 'script-storyboard'
                     ? `\n\nProduction mode: script-storyboard${request.shots === undefined ? '' : ` (${request.shots} shots)`}.`
@@ -651,7 +770,7 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             const desk = await store();
             const item = await desk.getItem(request.id);
             if (item === null) return refusal('desk.item.unknown', `Unknown item '${request.id}'`, 404);
-            const outDir = safeArticleDir(paths.articles, item.slug === '' ? request.id : item.slug);
+            const outDir = safeArticleDir(paths.exports, item.slug === '' ? request.id : item.slug);
             const figuresDir = join(paths.files, request.id.replace(/[^A-Za-z0-9_-]/g, '_'));
             try {
                 const result = await exportProduction(desk, { itemId: request.id, outDir, figuresDir, fs });

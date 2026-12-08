@@ -42,8 +42,8 @@ export async function openEnv(): Promise<DeskEnv> {
 }
 
 /** Close every store and remove every temp dir this test file opened. */
-export function cleanupEnv(): void {
-    for (const store of stores.splice(0)) store.close();
+export async function cleanupEnv(): Promise<void> {
+    for (const store of stores.splice(0)) await store.close();
     for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 }
 

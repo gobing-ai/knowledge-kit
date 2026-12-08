@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Emit ContentSchema JSON bundles in freeze, isolate export directory, and ship desk presets
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-07T20:53:55.012Z
-updated_at: "2026-12-07T22:53:07.061Z"
+updated_at: "2026-12-08T01:03:44.899Z"
 feature_id: G865
 priority: P1
 tags:
@@ -14,6 +14,8 @@ tags:
 estimate_hours: 4
 
 dependencies: ["0511"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0512. Emit ContentSchema JSON bundles in freeze, isolate export directory, and ship desk presets
@@ -30,9 +32,9 @@ Rubric: E2 D1 L2 C1 R2 = 8 -> decompose (force: R=high, publish-bundle integrity
 
 ### Requirements
 
-- [ ] R1. Update `apps/cli/src/desk/freeze.ts` so every variant written under `4-publish/variants/<key>.json` is valid `ContentSchema` JSON (`packages/kk-core/src/schemas.ts:14-29`) passing `apps/cli/src/publish-matrix.ts:696-706` (including `article` and `image` payloads with SHA-256 verification and `safety` digest coverage).
-- [ ] R2. Isolate `apps/cli/src/desk/export.ts` default output into `<works_dir>/kk-desk/exports/<slug>/` (with `--out <dir>` override on CLI) so local exports never overwrite or invalidate `4-publish/bundle.json` digests.
-- [ ] R3. Ship `plugins/kk/publish-presets/desk-article.json` and `plugins/kk/publish-presets/desk-image.json` (passing `PublishPresetSchema`) and align `apps/cli/src/desk/publish.ts` and `apps/cli/src/commands/desk.ts` default preset/noun resolution (`desk-article` default, `desk-image` for `image` items).
+- [x] R1. Update `apps/cli/src/desk/freeze.ts` so every variant written under `4-publish/variants/<key>.json` is valid `ContentSchema` JSON (`packages/kk-core/src/schemas.ts:14-29`) passing `apps/cli/src/publish-matrix.ts:696-706` (including `article` and `image` payloads with SHA-256 verification and `safety` digest coverage).
+- [x] R2. Isolate `apps/cli/src/desk/export.ts` default output into `<works_dir>/kk-desk/exports/<slug>/` (with `--out <dir>` override on CLI) so local exports never overwrite or invalidate `4-publish/bundle.json` digests.
+- [x] R3. Ship `plugins/kk/publish-presets/desk-article.json` and `plugins/kk/publish-presets/desk-image.json` (passing `PublishPresetSchema`) and align `apps/cli/src/desk/publish.ts` and `apps/cli/src/commands/desk.ts` default preset/noun resolution (`desk-article` default, `desk-image` for `image` items).
 
 **Out of scope / non-goals:**
 - `kk-solo-podcast.yaml`, `kk-video-generate.yaml`, and `kk-music.yaml` freeze stages + presets (owned by `G866`).
@@ -40,7 +42,7 @@ Rubric: E2 D1 L2 C1 R2 = 8 -> decompose (force: R=high, publish-bundle integrity
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Freeze emits ContentSchema-valid JSON bundles, export stays isolated, and desk-article/desk-image presets ship
+- [x] AC1 — Freeze emits ContentSchema-valid JSON bundles, export stays isolated, and desk-article/desk-image presets ship
 
 ### Q&A
 
@@ -83,15 +85,63 @@ Rubric: E2 D1 L2 C1 R2 = 8 -> decompose (force: R=high, publish-bundle integrity
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Freeze now emits the contract the publish matrix actually reads, exports moved out of the frozen
+workspace, and the desk ships its own presets.
+
+**`ContentSchema` variants (`apps/cli/src/desk/freeze.ts`)**
+- `bundlePath` resolves first, then variant files are written to `<dirname(bundlePath)>/variants/
+  <key>.json` with `bundle.variants[key] = { path: 'variants/<key>.json', sha256 }`. The matrix
+  resolves each path against the bundle's own directory (`publish-matrix.ts:711`), so the old
+  `workDir`-relative Markdown files were both at the wrong level and not valid `Content`.
+- Each variant is a `ContentSchema` payload (`format: 'markdown'`) with `metadata.{slug,itemId,locale}`;
+  an `outputType: 'image'` item freezes as the `cards` variant (`format: 'image'`, `metadata.images`
+  from `coverJson`) so `desk-image.json` has something to resolve.
+- Digests are taken over the exact written bytes, so `bundle.safety.variants` covers every real row
+  (`bundleSafetyFor`), and `planPublishMatrix` plans a frozen desk bundle with exit 0.
+
+**Isolated exports (`apps/cli/src/desk/roots.ts`, `export.ts`, `commands/desk.ts`, `board/desk.ts`)**
+- `DeskRoots.exportsDir` (`<works_dir>/kk-desk/exports`); `kk desk export` gained `--out <dir>` and
+  defaults to `exports/<slug>`; the Board's export route uses `deskPaths().exports`. Exports can no
+  longer overwrite or invalidate a frozen `4-publish/bundle.json` digest.
+
+**Presets (`plugins/kk/publish-presets/desk-{article,image}.json`, `apps/cli/src/desk/publish.ts`)**
+- `desk-article.json` (`surfdash-pub`, `variant: "article"`, tier 0, `mode: "draft"`) and
+  `desk-image.json` (`xhs-pub`, `operation: "上传图文"`, `variant: "cards"`, tier 0, `mode: "draft"`),
+  both `PublishPresetSchema`-valid.
+- `publishDeskArticle` defaults to `desk-article` (`desk-image` + noun `image` for an image item),
+  replacing the non-existent `desk` preset.
+
+**Surface docs:** `docs/04_DESIGN.md:2008` records the `--out` flag and the isolated default.
+**Tests:** `apps/cli/tests/desk/freeze.test.ts` (JSON variants, digests, safety, plus a real
+`planPublishMatrix` run), `export.test.ts`, `publish.test.ts` (default + image preset routing),
+`apps/board/tests/desk-e2e.test.ts` (preset name in the launched window).
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 — every variant is `ContentSchema` JSON under `4-publish/variants/<key>.json`, digest-verified, `safety` covered | MET | `apps/cli/src/desk/freeze.ts:113,118,139,189` (variant dir, `ContentSchema.safeParse`, image branch, safety over the written digests); tests `apps/cli/tests/desk/freeze.test.ts:25,97` — the second runs the REAL `planPublishMatrix` against `desk-article.json` and exits 0 |
+| R2 — export default isolated to `<works_dir>/kk-desk/exports/<slug>/`, `--out` override, never touching `4-publish/` | MET | `apps/cli/src/desk/roots.ts:23,135` (`exportsDir`), `apps/cli/src/commands/desk.ts:437` (`--out` else `exports/<slug>`), `apps/cli/src/board/desk.ts` `deskPaths().exports`; tests `apps/cli/tests/desk/export.test.ts`, `apps/board/tests/desk-e2e.test.ts` (export dir differs from the frozen workDir) |
+| R3 — `desk-article.json` / `desk-image.json` ship `PublishPresetSchema`-valid, and default resolution is `desk-article` (`desk-image` for `image` items) | MET | `plugins/kk/publish-presets/desk-article.json`, `desk-image.json`; `apps/cli/src/desk/publish.ts:77,78`; tests `apps/cli/tests/desk/publish.test.ts` (both defaults), `apps/cli/tests/publish-presets.test.ts` (every shipped preset validates) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 — freeze emits ContentSchema JSON bundles, export stays isolated, desk presets ship | MET | test | `apps/cli/tests/desk/freeze.test.ts:97` (real matrix plan, exit 0), `apps/cli/tests/desk/publish.test.ts` (preset routing), `apps/board/tests/desk-e2e.test.ts:278` (`article:desk-article:--dummy`) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -102,3 +152,8 @@ Rubric: E2 D1 L2 C1 R2 = 8 -> decompose (force: R=high, publish-bundle integrity
 - Concurrency check: `spur task list --status wip --json` returned `[]` (no concurrent `wip` tasks).
 
 ### History
+
+- 2026-12-08T01:00:28.757Z todo → wip (system)
+- 2026-12-08T01:03:43.555Z wip → testing (system)
+- 2026-12-08T01:03:44.895Z testing → done (system)
+

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'bun:test';
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
@@ -30,6 +30,7 @@ function harness(
     const handler = createDeskBoardHandler({
         projectPath,
         worksDir,
+        ideasRoot: join(projectPath, 'ideas'),
         configPath,
         boardOrigin: ORIGIN,
         allowActions: options.allowActions ?? true,
@@ -226,7 +227,10 @@ describe('kk-desk action plane (R11/R12)', () => {
                 id: item.id,
                 name: '../../evil.png',
                 kind: 'image',
-                dataBase64: Buffer.from('png-bytes').toString('base64'),
+                dataBase64: Buffer.concat([
+                    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+                    Buffer.from('png-bytes'),
+                ]).toString('base64'),
             }),
         );
         expect(upload?.status).toBe(201);
@@ -235,7 +239,25 @@ describe('kk-desk action plane (R11/R12)', () => {
 
         const served = await handler.handleRequest(get(`/api/desk/files/${item.id}/evil.png`));
         expect(served?.status).toBe(200);
-        expect(await (served as Response).text()).toBe('png-bytes');
+        expect((await (served as Response).arrayBuffer()).byteLength).toBeGreaterThan(8);
+
+        // The declared kind and the bytes must agree: a text blob declared as an image is refused.
+        const spoofed = await handler.handleRequest(
+            post('/api/desk/upload', {
+                id: item.id,
+                name: 'spoof.png',
+                kind: 'image',
+                dataBase64: Buffer.from('not an image').toString('base64'),
+            }),
+        );
+        expect(spoofed?.status).toBe(400);
+        expect((await body<{ code: string }>(spoofed)).code).toBe('desk.upload.invalid');
+
+        // `articles/...` is served through the same jail.
+        mkdirSync(join(worksDir, 'kk-desk', 'articles', 'slug', '4-publish'), { recursive: true });
+        writeFileSync(join(worksDir, 'kk-desk', 'articles', 'slug', '4-publish', 'bundle.json'), '{}');
+        const bundle = await handler.handleRequest(get('/api/desk/files/articles/slug/4-publish/bundle.json'));
+        expect(await (bundle as Response).text()).toBe('{}');
 
         const traversal = await handler.handleRequest(get('/api/desk/files/..%2F..%2Fconfig.yaml'));
         expect(traversal?.status).toBe(400);
@@ -315,6 +337,7 @@ describe('kk-desk action plane (R11/R12)', () => {
         const handler = createDeskBoardHandler({
             projectPath,
             worksDir: join(projectPath, '.works'),
+            ideasRoot: join(projectPath, 'ideas'),
             configPath: join(projectPath, 'config.yaml'),
             boardOrigin: ORIGIN,
             allowActions: true,
@@ -388,6 +411,7 @@ describe('kk-desk action plane (R11/R12)', () => {
         const handler = createDeskBoardHandler({
             projectPath,
             worksDir: join(projectPath, '.works'),
+            ideasRoot: join(projectPath, 'ideas'),
             configPath: join(projectPath, 'config.yaml'),
             boardOrigin: ORIGIN,
             allowActions: true,
@@ -425,6 +449,7 @@ describe('kk-desk action plane (R11/R12)', () => {
         const handler = createDeskBoardHandler({
             projectPath,
             worksDir: join(projectPath, '.works'),
+            ideasRoot: join(projectPath, 'ideas'),
             configPath: join(projectPath, 'config.yaml'),
             boardOrigin: ORIGIN,
             allowActions: true,
@@ -470,5 +495,101 @@ describe('kk-desk action plane (R11/R12)', () => {
         const inbox = await body<{ items: unknown[]; available: boolean }>(response);
         expect(inbox.items).toEqual([]);
         expect(typeof inbox.available).toBe('boolean');
+    });
+});
+
+describe('desk output types, templates and image production (0513)', () => {
+    it('lists the six templates and creates an item from its type template', async () => {
+        const { handler } = harness();
+        const templates = (
+            await body<{ templates: { id: string; outputType: string }[] }>(
+                await handler.handleRequest(get('/api/desk/templates')),
+            )
+        ).templates;
+        expect(templates.map((template) => template.outputType).sort()).toEqual([
+            'article',
+            'image',
+            'podcast',
+            'song',
+            'storyboard',
+            'video',
+        ]);
+
+        const created = await body<{
+            item: { id: string; outputType: string; body: string; refsJson: string; targetChannelsJson: string };
+        }>(
+            await handler.handleRequest(
+                post('/api/desk/ops', {
+                    op: 'item.create',
+                    title: 'A cover',
+                    outputType: 'image',
+                    templateId: 'image',
+                    refs: [{ kind: 'url', url: 'https://example.com/a' }],
+                    targetChannels: ['xhs'],
+                }),
+            ),
+        );
+        expect(created.item.outputType).toBe('image');
+        expect(created.item.body).toContain('Job: free');
+        expect(JSON.parse(created.item.refsJson)).toEqual([{ kind: 'url', url: 'https://example.com/a' }]);
+        expect(JSON.parse(created.item.targetChannelsJson)).toEqual(['xhs']);
+
+        const patched = await body<{ item: { scheduledAt: string | null; outputType: string } }>(
+            await handler.handleRequest(
+                post('/api/desk/ops', {
+                    op: 'item.update',
+                    id: created.item.id,
+                    patch: { scheduledAt: '2026-12-09T09:00:00Z', outputType: 'image' },
+                }),
+            ),
+        );
+        expect(patched.item.scheduledAt).toBe('2026-12-09T09:00:00Z');
+
+        const deleted = await handler.handleRequest(post('/api/desk/ops', { op: 'item.delete', id: created.item.id }));
+        expect((deleted as Response).status).toBe(200);
+        const state = await body<{ items: unknown[] }>(await handler.handleRequest(get('/api/desk/state')));
+        expect(state.items).toHaveLength(0);
+    });
+
+    it('produces an image item through the image job and records the artefacts', async () => {
+        const { handler, worksDir } = harness();
+        const created = await body<{ item: { id: string; slug: string } }>(
+            await handler.handleRequest(
+                post('/api/desk/ops', { op: 'item.create', title: 'Card', outputType: 'image' }),
+            ),
+        );
+
+        // A dedicated handler with an image seam: no provider is ever called.
+        const withRunner = createDeskBoardHandler({
+            projectPath: worksDir.replace('/.works', ''),
+            worksDir,
+            ideasRoot: join(worksDir.replace('/.works', ''), 'ideas'),
+            configPath: join(worksDir.replace('/.works', ''), 'config.yaml'),
+            boardOrigin: ORIGIN,
+            allowActions: true,
+            fs,
+            runners: {
+                produce: {
+                    plan: async () => ({
+                        title: 'Card',
+                        coverText: 'Card',
+                        facts: [],
+                        outline: [],
+                        cover: 'x',
+                        images: [],
+                    }),
+                    draft: async () => 'body',
+                    image: async () => new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+                },
+            },
+        });
+        const produced = await withRunner.handleRequest(
+            post('/api/desk/produce', { id: created.item.id, mode: 'image', imageJob: { kind: 'cards', count: 2 } }),
+        );
+        expect((produced as Response).status).toBe(200);
+        const result = await body<{ mode: string; images: { filename: string }[] }>(produced as Response);
+        expect(result.mode).toBe('image');
+        expect(result.images.map((image) => image.filename)).toEqual(['card-1.png', 'card-2.png']);
+        expect(existsSync(join(worksDir, 'kk-desk', 'files', created.item.id, 'card-1.png'))).toBe(true);
     });
 });

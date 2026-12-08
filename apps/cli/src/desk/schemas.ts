@@ -26,6 +26,30 @@ const Slugish = z
     .refine((value) => !value.includes('..'), 'Slug must not contain parent-directory traversal');
 const Textish = z.string().max(200_000);
 
+/** One `desk-idea/v1` reference: a `.works/kk.db` collect item, a URL, or another desk item. */
+export const DeskRefSchema = z
+    .object({
+        kind: z.enum(['collect', 'url', 'item']),
+        itemId: z.string().min(1).optional(),
+        url: z.string().min(1).max(2048).optional(),
+        title: z.string().max(500).optional(),
+    })
+    .strict();
+
+/** The six `output_type` values the desk knows (mirrors `DESK_OUTPUT_TYPES`). */
+export const DESK_OUTPUT_TYPES_SCHEMA = ['article', 'image', 'storyboard', 'song', 'podcast', 'video'] as const;
+
+/** The `image` job branches an `outputType: 'image'` production understands. */
+export const DeskImageJobSchema = z
+    .object({
+        kind: z.enum(['cover', 'illustration', 'cards', 'free']).default('cover'),
+        prompt: z.string().min(1).max(4000).optional(),
+        format: z.string().min(1).max(80).optional(),
+        style: z.string().min(1).max(80).optional(),
+        count: z.number().int().min(1).max(4).optional(),
+    })
+    .strict();
+
 /** The item patch whitelist — mirrors `DeskItemPatch`, minus `slug` (identity is not patchable). */
 export const DeskItemPatchSchema = z
     .object({
@@ -36,6 +60,13 @@ export const DeskItemPatchSchema = z
         tags: z.array(z.string().min(1).max(60)).max(40).optional(),
         cover: z.record(z.string(), z.unknown()).nullable().optional(),
         voiceCardId: z.string().max(120).nullable().optional(),
+        /** The chosen format and template (0513). */
+        outputType: z.enum(DESK_OUTPUT_TYPES_SCHEMA).optional(),
+        templateId: z.string().min(1).max(120).nullable().optional(),
+        refs: z.array(DeskRefSchema).max(60).optional(),
+        targetChannels: z.array(z.string().min(1).max(60)).max(30).optional(),
+        scheduledAt: z.string().max(40).nullable().optional(),
+        publishedAt: z.string().max(40).nullable().optional(),
     })
     .strict();
 
@@ -48,9 +79,15 @@ export const DeskOpSchema = z.discriminatedUnion('op', [
             body: Textish.optional(),
             tags: z.array(z.string().min(1).max(60)).max(40).optional(),
             slug: Slugish.optional(),
+            outputType: z.enum(DESK_OUTPUT_TYPES_SCHEMA).optional(),
+            templateId: z.string().min(1).max(120).optional(),
+            refs: z.array(DeskRefSchema).max(60).optional(),
+            targetChannels: z.array(z.string().min(1).max(60)).max(30).optional(),
+            scheduledAt: z.string().max(40).nullable().optional(),
         })
         .strict(),
     z.object({ op: z.literal('item.update'), id: z.string().min(1), patch: DeskItemPatchSchema }).strict(),
+    z.object({ op: z.literal('item.delete'), id: z.string().min(1) }).strict(),
     z
         .object({
             op: z.literal('item.chat'),
@@ -86,7 +123,12 @@ export const DeskUndoSchema = z.object({ id: z.string().min(1), seq: z.number().
 
 /** `POST /api/desk/capture-url` — harvest a public URL into an idea. */
 export const DeskCaptureUrlSchema = z
-    .object({ url: z.string().min(1).max(2048), title: z.string().max(500).optional() })
+    .object({
+        url: z.string().min(1).max(2048),
+        title: z.string().max(500).optional(),
+        outputType: z.enum(DESK_OUTPUT_TYPES_SCHEMA).optional(),
+        templateId: z.string().min(1).max(120).optional(),
+    })
     .strict();
 
 /** `POST /api/desk/upload` — a base64 media upload bound to an item. */
@@ -110,8 +152,10 @@ export const DeskProduceSchema = z
         styleId: z.string().min(1).max(120).optional(),
         /** Raw reference text the operator pasted as sample material. */
         reference: z.string().max(VOICE_REFERENCE_MAX_INPUT).optional(),
-        /** Optional production mode; defaults to `article`. */
-        mode: z.enum(['article', 'script-storyboard']).optional(),
+        /** Optional production mode; defaults to the item's own `output_type`. */
+        mode: z.enum(['article', 'script-storyboard', 'image']).optional(),
+        /** The `image` production job (only meaningful when `mode`/item type is `image`). */
+        imageJob: DeskImageJobSchema.optional(),
         /** Target shot count when `mode` is `script-storyboard`. */
         shots: z.number().int().min(0).max(20).optional(),
         concurrency: z.number().int().min(1).max(3).optional(),

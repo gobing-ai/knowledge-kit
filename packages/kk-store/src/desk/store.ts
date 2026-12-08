@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { DbAdapter, DbBatchOp } from '@gobing-ai/ts-db';
-import { applyKkMigrations } from '../migrations';
+import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
+import { journalModePragma, SQLITE_BUSY_TIMEOUT_MS } from '../db';
+import { applyKkMigrations, DESK_MIGRATION_JOURNAL } from '../migrations';
 import { DESK_MIGRATIONS } from './migrations';
 import { DESK_UNDO_LIMIT, jsonEqual, revertField } from './undo';
 
@@ -10,7 +12,9 @@ import { DESK_UNDO_LIMIT, jsonEqual, revertField } from './undo';
  *
  * Disposable by contract (ADR-042): the works root holds only `kk.db` plus run directories, so
  * nothing here is backed up and nothing here is authoritative. Durable voice/style config lives in
- * `~/.config/kk/desk/` and is owned by the CLI config store, not this file.
+ * `~/.config/kk/desk/` and is owned by the CLI config store, not this file. Since 0510 the ideas
+ * themselves are canonical as `desk-idea/v1` Markdown under `desk.root`: this store indexes that
+ * Markdown (`source_path`/`source_hash`) and is rebuildable by `syncDeskStore`.
  */
 
 /** One workbench item (an idea, draft or published article) as stored. */
@@ -28,6 +32,20 @@ export interface DeskItemRecord {
     aiBody: string | null;
     /** SHA-256 per exported file at the last local export (R6 tamper check). */
     savedHashesJson: string | null;
+    /** `article` (default) | `image` | `storyboard` | `song` | `podcast` | `video` (0513). */
+    outputType: string;
+    /** The template id the item was authored from. */
+    templateId: string | null;
+    /** Absolute path of the canonical `desk-idea/v1` Markdown file, when one exists. */
+    sourcePath: string | null;
+    /** SHA-256 of that file's bytes at the last write-through or sync. */
+    sourceHash: string | null;
+    /** `desk-idea/v1` `refs[]` — links to `.works/kk.db` items or URLs, JSON-encoded. */
+    refsJson: string;
+    /** Target channel ids for the publishing plan, JSON-encoded. */
+    targetChannelsJson: string;
+    scheduledAt: string | null;
+    publishedAt: string | null;
     createdAt: number;
     updatedAt: number;
 }
@@ -46,6 +64,14 @@ export type DeskItemPatch = Partial<
         | 'voiceCardId'
         | 'aiBody'
         | 'savedHashesJson'
+        | 'outputType'
+        | 'templateId'
+        | 'sourcePath'
+        | 'sourceHash'
+        | 'refsJson'
+        | 'targetChannelsJson'
+        | 'scheduledAt'
+        | 'publishedAt'
     >
 >;
 
@@ -61,6 +87,8 @@ export interface DeskProductionRecord {
     characters: string | null;
     /** The ordered storyboard shot list, JSON-encoded (null for an article production). */
     shotsJson: string | null;
+    /** Spur workflow run id that produced this row, when it was launched asynchronously. */
+    workflowRunId: string | null;
     outputJson: string | null;
     error: string | null;
     createdAt: number;
@@ -165,25 +193,36 @@ const ITEM_COLUMNS: Record<keyof DeskItemPatch, string> = {
     voiceCardId: 'voice_card_id',
     aiBody: 'ai_body',
     savedHashesJson: 'saved_hashes_json',
+    outputType: 'output_type',
+    templateId: 'template_id',
+    sourcePath: 'source_path',
+    sourceHash: 'source_hash',
+    refsJson: 'refs_json',
+    targetChannelsJson: 'target_channels_json',
+    scheduledAt: 'scheduled_at',
+    publishedAt: 'published_at',
 };
 
 const ITEM_SELECT = `SELECT id, slug, title, body, status, stage, tags_json AS tagsJson,
         cover_json AS coverJson, voice_card_id AS voiceCardId, ai_body AS aiBody,
-        saved_hashes_json AS savedHashesJson, created_at AS createdAt, updated_at AS updatedAt
- FROM items`;
+        saved_hashes_json AS savedHashesJson, output_type AS outputType, template_id AS templateId,
+        source_path AS sourcePath, source_hash AS sourceHash, refs_json AS refsJson,
+        target_channels_json AS targetChannelsJson, scheduled_at AS scheduledAt, published_at AS publishedAt,
+        created_at AS createdAt, updated_at AS updatedAt
+ FROM desk_items`;
 
 const PRODUCTION_SELECT = `SELECT id, item_id AS itemId, kind, status, mode, characters,
-        shots_json AS shotsJson, output_json AS outputJson, error,
+        shots_json AS shotsJson, output_json AS outputJson, error, workflow_run_id AS workflowRunId,
         created_at AS createdAt, updated_at AS updatedAt
- FROM productions`;
+ FROM desk_productions`;
 
 const METRIC_SELECT = `SELECT id, item_id AS itemId, platform, day, views, likes, comments, shares, source,
         created_at AS createdAt
- FROM metrics`;
+ FROM desk_metrics`;
 
 const UNDO_SELECT = `SELECT seq, item_id AS itemId, field, before_json AS beforeJson, after_json AS afterJson,
         created_at AS createdAt
- FROM undo_log`;
+ FROM desk_undo_log`;
 
 /** An open desk store: the item/production/chat/metric/undo surfaces plus the connection lifecycle. */
 export interface DeskStore {
@@ -195,11 +234,23 @@ export interface DeskStore {
     listItems(limit?: number): Promise<DeskItemRecord[]>;
     /** Insert a new item. A repeated id or slug fails loudly. */
     createItem(input?: {
+        id?: string;
         title?: string;
         body?: string;
         status?: string;
         tagsJson?: string;
         slug?: string;
+        outputType?: string;
+        templateId?: string | null;
+        refsJson?: string;
+        targetChannelsJson?: string;
+        scheduledAt?: string | null;
+        publishedAt?: string | null;
+        /** Durable-Markdown binding, written by the write-through/sync layer. */
+        sourcePath?: string | null;
+        sourceHash?: string | null;
+        /** Preserved only by `syncDeskStore`, so a restored idea keeps its original timestamp. */
+        createdAt?: number;
     }): Promise<DeskItemRecord>;
     /** Patch the given fields, recording one undo entry per changed field. */
     updateItem(id: string, patch: DeskItemPatch, options?: { recordUndo?: boolean }): Promise<DeskItemRecord | null>;
@@ -254,10 +305,12 @@ export interface DeskStore {
     ): Promise<{ inserted: number; updated: number }>;
     /** Posts for one account, engagement-sorted (views desc), newest first on a tie. */
     listAccountPosts(accountId?: string): Promise<DeskAccountPostRecord[]>;
+    /** Delete an item and every workbench row that hangs off it. `false` when it did not exist. */
+    deleteItem(id: string): Promise<boolean>;
     /** Migrations applied by this open (`0` when the journal was already complete). */
     appliedMigrations: number;
-    /** Release the connection. */
-    close(): void;
+    /** Release the connection (async so callers can `await` it like `Store.close`). */
+    close(): Promise<void>;
 }
 
 /** Options for {@link openDeskStore}. */
@@ -269,18 +322,97 @@ export interface OpenDeskStoreOptions {
 }
 
 /**
+ * Legacy (pre-0510) desk.db names, adopted in place before the migrations run.
+ *
+ * ADR-042 calls desk.db disposable, but an operator upgrade must not orphan the ideas already in it:
+ * renaming the old tables onto the `desk_*` names keeps their rows and makes the `IF NOT EXISTS`
+ * DDL a no-op. The old index names are dropped so the `desk_*` ones replace them instead of stacking
+ * a duplicate unique index on the same columns.
+ */
+const LEGACY_DESK_TABLES: readonly (readonly [string, string])[] = [
+    ['items', 'desk_items'],
+    ['productions', 'desk_productions'],
+    ['chat_messages', 'desk_chat_messages'],
+    ['metrics', 'desk_metrics'],
+    ['undo_log', 'desk_undo_log'],
+    ['accounts', 'desk_accounts'],
+    ['account_posts', 'desk_account_posts'],
+];
+
+const LEGACY_DESK_INDEXES = [
+    'items_slug',
+    'productions_item',
+    'chat_messages_item',
+    'metrics_identity',
+    'undo_log_item',
+    'accounts_identity',
+    'account_posts_identity',
+    'account_posts_account',
+];
+
+async function tableExists(adapter: DbAdapter, name: string): Promise<boolean> {
+    const row = await adapter.queryFirst<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
+        name,
+    );
+    return row !== undefined;
+}
+
+/** Rename a pre-0510 desk.db onto the namespaced schema. Writer-only (never on `migrate: false`). */
+async function adoptLegacyDeskSchema(adapter: DbAdapter): Promise<void> {
+    for (const [legacy, namespaced] of LEGACY_DESK_TABLES) {
+        if (!(await tableExists(adapter, legacy)) || (await tableExists(adapter, namespaced))) continue;
+        await adapter.exec(`ALTER TABLE "${legacy}" RENAME TO "${namespaced}"`);
+    }
+    for (const index of LEGACY_DESK_INDEXES) {
+        await adapter.exec(`DROP INDEX IF EXISTS "${index}"`);
+    }
+}
+
+/**
+ * Drop a deleted database's orphaned `-wal`/`-shm` siblings.
+ *
+ * bun-sqlite leaves both behind after a clean close, and SQLite refuses to open a database whose WAL
+ * outlived it (`SQLITE_IOERR_SHORT_READ`). Removing the orphans is what makes the documented recovery
+ * — delete `desk.db`, run `kk desk sync` — work instead of bricking the desk store.
+ */
+async function clearOrphanedWal(path: string): Promise<void> {
+    const fs = createNodeFileSystem();
+    if (await fs.exists(path)) return;
+    for (const suffix of ['-wal', '-shm']) {
+        const sibling = `${path}${suffix}`;
+        if (await fs.exists(sibling)) await fs.deleteFile(sibling);
+    }
+}
+
+/**
  * Open (creating if absent) the kk-desk SQLite store and apply its migrations.
  *
  * `@gobing-ai/ts-db` is imported LAZILY so importing `@gobing-ai/kk-store` never loads the
  * Bun-native SQLite driver until a desk store is actually opened.
+ *
+ * `migrate: false` (the Board reader) writes nothing at all: no legacy adoption, no DDL, no journal
+ * row, and no `PRAGMA journal_mode` — that pragma is persistent in the file header, so issuing it
+ * would change the bytes of a store the caller promised to leave alone (the same rule `openStore`
+ * follows).
  */
 export async function openDeskStore(options: OpenDeskStoreOptions): Promise<DeskStore> {
     const { createDbAdapter } = await import('@gobing-ai/ts-db');
-    const adapter: DbAdapter = await createDbAdapter({ driver: 'bun-sqlite', url: options.path });
+    if (options.migrate !== false) await clearOrphanedWal(options.path);
+    const adapter: DbAdapter = await createDbAdapter({
+        driver: 'bun-sqlite',
+        url: options.path,
+        ...(options.migrate === false ? { pragmas: { journalMode: 'PRAGMA journal_mode' } } : {}),
+    });
     try {
-        await adapter.exec('PRAGMA journal_mode = WAL');
-        await adapter.exec('PRAGMA busy_timeout = 30000');
-        const appliedMigrations = options.migrate === false ? 0 : await applyKkMigrations(adapter, DESK_MIGRATIONS);
+        const journalPragma = journalModePragma(options.migrate);
+        if (journalPragma !== null) await adapter.exec(journalPragma);
+        await adapter.exec(`PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS}`);
+        let appliedMigrations = 0;
+        if (options.migrate !== false) {
+            await adoptLegacyDeskSchema(adapter);
+            appliedMigrations = await applyKkMigrations(adapter, DESK_MIGRATIONS, undefined, DESK_MIGRATION_JOURNAL);
+        }
         return createDeskStore(adapter, appliedMigrations);
     } catch (error) {
         try {
@@ -300,8 +432,8 @@ function createDeskStore(adapter: DbAdapter, appliedMigrations: number): DeskSto
 
     async function pruneUndo(itemId: string): Promise<void> {
         await adapter.run(
-            `DELETE FROM undo_log WHERE item_id = ? AND seq NOT IN (
-                 SELECT seq FROM undo_log WHERE item_id = ? ORDER BY seq DESC LIMIT ?
+            `DELETE FROM desk_undo_log WHERE item_id = ? AND seq NOT IN (
+                 SELECT seq FROM desk_undo_log WHERE item_id = ? ORDER BY seq DESC LIMIT ?
              )`,
             itemId,
             itemId,
@@ -330,7 +462,7 @@ function createDeskStore(adapter: DbAdapter, appliedMigrations: number): DeskSto
             params.push(after);
             if (options.recordUndo !== false) {
                 undo.push({
-                    sql: `INSERT INTO undo_log (item_id, field, before_json, after_json, created_at)
+                    sql: `INSERT INTO desk_undo_log (item_id, field, before_json, after_json, created_at)
                           VALUES (?, ?, ?, ?, ?)`,
                     params: [id, key, JSON.stringify(before), JSON.stringify(after), now],
                 });
@@ -340,11 +472,11 @@ function createDeskStore(adapter: DbAdapter, appliedMigrations: number): DeskSto
         sets.push('"updated_at" = ?');
         params.push(now);
         if (undo.length > 0) {
-            undo.push({ sql: `UPDATE items SET ${sets.join(', ')} WHERE id = ?`, params: [...params, id] });
+            undo.push({ sql: `UPDATE desk_items SET ${sets.join(', ')} WHERE id = ?`, params: [...params, id] });
             await adapter.batch(undo);
             await pruneUndo(id);
         } else {
-            await adapter.run(`UPDATE items SET ${sets.join(', ')} WHERE id = ?`, ...params, id);
+            await adapter.run(`UPDATE desk_items SET ${sets.join(', ')} WHERE id = ?`, ...params, id);
         }
         return getItem(id);
     }
@@ -367,17 +499,27 @@ function createDeskStore(adapter: DbAdapter, appliedMigrations: number): DeskSto
 
         async createItem(input = {}) {
             const now = Date.now();
-            const id = randomUUID();
+            const id = input.id ?? randomUUID();
             await adapter.run(
-                `INSERT INTO items (id, slug, title, body, status, tags_json, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+                `INSERT INTO desk_items (id, slug, title, body, status, tags_json, output_type, template_id,
+                     source_path, source_hash, refs_json, target_channels_json, scheduled_at, published_at,
+                     created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 id,
                 input.slug ?? id,
                 input.title ?? '',
                 input.body ?? '',
                 input.status ?? 'idea',
                 input.tagsJson ?? '[]',
-                now,
+                input.outputType ?? 'article',
+                input.templateId ?? null,
+                input.sourcePath ?? null,
+                input.sourceHash ?? null,
+                input.refsJson ?? '[]',
+                input.targetChannelsJson ?? '[]',
+                input.scheduledAt ?? null,
+                input.publishedAt ?? null,
+                input.createdAt ?? now,
                 now,
             );
             return await getItem(id).then((created) => {
@@ -387,6 +529,18 @@ function createDeskStore(adapter: DbAdapter, appliedMigrations: number): DeskSto
         },
 
         updateItem,
+
+        async deleteItem(id) {
+            const existing = await getItem(id);
+            if (existing === null) return false;
+            await adapter.batch([
+                { sql: 'DELETE FROM desk_productions WHERE item_id = ?', params: [id] },
+                { sql: 'DELETE FROM desk_chat_messages WHERE item_id = ?', params: [id] },
+                { sql: 'DELETE FROM desk_undo_log WHERE item_id = ?', params: [id] },
+                { sql: 'DELETE FROM desk_items WHERE id = ?', params: [id] },
+            ]);
+            return true;
+        },
 
         async listUndo(itemId) {
             return adapter.queryAll<DeskUndoRecord>(`${UNDO_SELECT} WHERE item_id = ? ORDER BY seq DESC`, itemId);
@@ -411,7 +565,7 @@ function createDeskStore(adapter: DbAdapter, appliedMigrations: number): DeskSto
             // Read the field straight from the row: the 3-way rule must compare against what is
             // stored NOW, including any write a concurrent production made.
             const liveRow = await adapter.queryFirst<{ value: unknown }>(
-                `SELECT "${column}" AS value FROM items WHERE id = ?`,
+                `SELECT "${column}" AS value FROM desk_items WHERE id = ?`,
                 itemId,
             );
             if (liveRow === undefined) return { reverted: false, entry, reason: 'missing' };
@@ -423,7 +577,7 @@ function createDeskStore(adapter: DbAdapter, appliedMigrations: number): DeskSto
             // Consume the applied entry on stack-pop reverts (`seq === undefined`) so consecutive
             // Undo clicks walk down the stack; explicit-seq reverts retain the audit row.
             if (seq === undefined) {
-                await adapter.run('DELETE FROM undo_log WHERE item_id = ? AND seq = ?', itemId, entry.seq);
+                await adapter.run('DELETE FROM desk_undo_log WHERE item_id = ? AND seq = ?', itemId, entry.seq);
             }
             return { reverted: true, entry, reason: 'restored' };
         },
@@ -432,7 +586,7 @@ function createDeskStore(adapter: DbAdapter, appliedMigrations: number): DeskSto
             const now = Date.now();
             const id = randomUUID();
             await adapter.run(
-                `INSERT INTO productions (id, item_id, kind, status, mode, created_at, updated_at)
+                `INSERT INTO desk_productions (id, item_id, kind, status, mode, created_at, updated_at)
                  VALUES (?, ?, ?, 'queued', ?, ?, ?)`,
                 id,
                 itemId,
@@ -448,7 +602,7 @@ function createDeskStore(adapter: DbAdapter, appliedMigrations: number): DeskSto
 
         async saveStoryboard(id, input) {
             await adapter.run(
-                `UPDATE productions SET characters = ?, shots_json = ?, updated_at = ? WHERE id = ?`,
+                `UPDATE desk_productions SET characters = ?, shots_json = ?, updated_at = ? WHERE id = ?`,
                 input.characters,
                 JSON.stringify(input.shots),
                 Date.now(),
@@ -458,7 +612,7 @@ function createDeskStore(adapter: DbAdapter, appliedMigrations: number): DeskSto
 
         async completeProduction(id, outputJson) {
             await adapter.run(
-                `UPDATE productions SET status = 'done', output_json = ?, error = NULL, updated_at = ?
+                `UPDATE desk_productions SET status = 'done', output_json = ?, error = NULL, updated_at = ?
                  WHERE id = ?`,
                 outputJson,
                 Date.now(),
@@ -479,7 +633,7 @@ function createDeskStore(adapter: DbAdapter, appliedMigrations: number): DeskSto
             const id = randomUUID();
             const patchJson = input.patchJson ?? null;
             await adapter.run(
-                `INSERT INTO chat_messages (id, item_id, role, body, patch_json, created_at)
+                `INSERT INTO desk_chat_messages (id, item_id, role, body, patch_json, created_at)
                  VALUES (?, ?, ?, ?, ?, ?)`,
                 id,
                 input.itemId,
@@ -494,7 +648,7 @@ function createDeskStore(adapter: DbAdapter, appliedMigrations: number): DeskSto
         async listChat(itemId, limit = 200) {
             return adapter.queryAll<DeskChatRecord>(
                 `SELECT id, item_id AS itemId, role, body, patch_json AS patchJson, created_at AS createdAt
-                 FROM chat_messages WHERE item_id = ? ORDER BY created_at ASC, rowid ASC LIMIT ?`,
+                 FROM desk_chat_messages WHERE item_id = ? ORDER BY created_at ASC, rowid ASC LIMIT ?`,
                 itemId,
                 limit,
             );
@@ -503,7 +657,7 @@ function createDeskStore(adapter: DbAdapter, appliedMigrations: number): DeskSto
         async upsertMetric(input) {
             const itemId = input.itemId ?? '';
             await adapter.run(
-                `INSERT INTO metrics (id, item_id, platform, day, views, likes, comments, shares, source, created_at)
+                `INSERT INTO desk_metrics (id, item_id, platform, day, views, likes, comments, shares, source, created_at)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                  ON CONFLICT(platform, item_id, day) DO UPDATE SET
                      views = excluded.views,
@@ -542,13 +696,13 @@ function createDeskStore(adapter: DbAdapter, appliedMigrations: number): DeskSto
             const now = Date.now();
             const existing = await adapter.queryFirst<DeskAccountRecord>(
                 `SELECT id, platform, handle, importer, created_at AS createdAt, updated_at AS updatedAt
-                 FROM accounts WHERE platform = ? AND handle = ?`,
+                 FROM desk_accounts WHERE platform = ? AND handle = ?`,
                 input.platform,
                 input.handle,
             );
             if (existing !== undefined) {
                 await adapter.run(
-                    `UPDATE accounts SET importer = ?, updated_at = ? WHERE id = ?`,
+                    `UPDATE desk_accounts SET importer = ?, updated_at = ? WHERE id = ?`,
                     input.importer ?? existing.importer,
                     now,
                     existing.id,
@@ -557,7 +711,7 @@ function createDeskStore(adapter: DbAdapter, appliedMigrations: number): DeskSto
             }
             const id = randomUUID();
             await adapter.run(
-                `INSERT INTO accounts (id, platform, handle, importer, created_at, updated_at)
+                `INSERT INTO desk_accounts (id, platform, handle, importer, created_at, updated_at)
                  VALUES (?, ?, ?, ?, ?, ?)`,
                 id,
                 input.platform,
@@ -579,7 +733,7 @@ function createDeskStore(adapter: DbAdapter, appliedMigrations: number): DeskSto
         async listAccounts() {
             return adapter.queryAll<DeskAccountRecord>(
                 `SELECT id, platform, handle, importer, created_at AS createdAt, updated_at AS updatedAt
-                 FROM accounts ORDER BY updated_at DESC`,
+                 FROM desk_accounts ORDER BY updated_at DESC`,
             );
         },
 
@@ -589,13 +743,13 @@ function createDeskStore(adapter: DbAdapter, appliedMigrations: number): DeskSto
             const now = Date.now();
             for (const post of posts) {
                 const existing = await adapter.queryFirst<{ id: string }>(
-                    `SELECT id FROM account_posts WHERE platform = ? AND external_id = ?`,
+                    `SELECT id FROM desk_account_posts WHERE platform = ? AND external_id = ?`,
                     post.platform,
                     post.externalId,
                 );
                 if (existing !== undefined) {
                     await adapter.run(
-                        `UPDATE account_posts SET account_id = ?, title = ?, body = ?, url = ?, published_at = ?,
+                        `UPDATE desk_account_posts SET account_id = ?, title = ?, body = ?, url = ?, published_at = ?,
                              views = ?, likes = ?, comments = ?, shares = ? WHERE id = ?`,
                         accountId,
                         post.title,
@@ -612,7 +766,7 @@ function createDeskStore(adapter: DbAdapter, appliedMigrations: number): DeskSto
                     continue;
                 }
                 await adapter.run(
-                    `INSERT INTO account_posts (id, account_id, platform, external_id, title, body, url,
+                    `INSERT INTO desk_account_posts (id, account_id, platform, external_id, title, body, url,
                          published_at, views, likes, comments, shares, created_at)
                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                     randomUUID(),
@@ -637,14 +791,14 @@ function createDeskStore(adapter: DbAdapter, appliedMigrations: number): DeskSto
         async listAccountPosts(accountId) {
             const select = `SELECT id, account_id AS accountId, platform, external_id AS externalId, title, body,
                     url, published_at AS publishedAt, views, likes, comments, shares, created_at AS createdAt
-             FROM account_posts`;
+             FROM desk_account_posts`;
             const order = 'ORDER BY views DESC, created_at DESC';
             return accountId === undefined
                 ? adapter.queryAll<DeskAccountPostRecord>(`${select} ${order}`)
                 : adapter.queryAll<DeskAccountPostRecord>(`${select} WHERE account_id = ? ${order}`, accountId);
         },
 
-        close() {
+        async close() {
             adapter.close();
         },
     };

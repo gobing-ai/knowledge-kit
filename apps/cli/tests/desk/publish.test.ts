@@ -32,7 +32,9 @@ describe('publishDeskArticle', () => {
         const result = await publishDeskArticle(env.store, { itemId: item.id, articlesDir, fs, launcher });
         expect(result.dummy).toBe(true);
         expect(result.runId).toBe('run-1');
-        expect(calls[0]).toMatchObject({ noun: 'article', preset: 'desk', dummy: '--dummy' });
+        // The desk presets ship with the package (0512 R3): article by default, image for an
+        // `outputType: 'image'` item.
+        expect(calls[0]).toMatchObject({ noun: 'article', preset: 'desk-article', dummy: '--dummy' });
         expect(calls[0]?.workDir).toBe(join(articlesDir, 'pub'));
     });
 
@@ -62,5 +64,33 @@ describe('publishDeskArticle', () => {
         await expect(publishDeskArticle(env.store, { itemId: item.id, articlesDir, fs, launcher })).rejects.toThrow(
             /no frozen bundle/,
         );
+    });
+});
+
+describe('publishDeskArticle preset resolution (0512 R3)', () => {
+    it('routes an image item through the desk-image preset and the image noun', async () => {
+        const env = await openEnv();
+        const item = await env.store.createItem({
+            title: 'Image item',
+            body: '# Image item',
+            slug: 'img',
+            outputType: 'image',
+        });
+        const articlesDir = join(env.worksDir, 'kk-desk', 'articles');
+        const workDir = join(articlesDir, 'img');
+        await fs.ensureDir(join(workDir, '4-publish'));
+        await fs.writeFile(
+            join(workDir, '4-publish', 'bundle.json'),
+            JSON.stringify({
+                schemaVersion: 1,
+                runId: item.id,
+                runDate: '20261207',
+                contentType: 'article',
+                variants: {},
+            }),
+        );
+        const { launcher, calls } = launcherSpy();
+        await publishDeskArticle(env.store, { itemId: item.id, articlesDir, fs, launcher });
+        expect(calls[0]).toMatchObject({ noun: 'image', preset: 'desk-image' });
     });
 });
