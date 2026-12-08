@@ -158,8 +158,9 @@ describe('kk-solo-podcast workflow (0071)', () => {
         expect(input).toContain(`--dir \${vars.work_dir}`);
     });
 
-    it('R2 (0131) — the four delegated shell actions resolve the runner via `kk stage run`', () => {
-        expect(yaml.split('kk stage run ').length - 1).toBe(4);
+    it('R2 (0131) — every delegated shell action resolves the runner via `kk stage run`', () => {
+        // 0131 pinned four; G866 added the fifth (freeze-bundle).
+        expect(yaml.split('kk stage run ').length - 1).toBe(5);
         expect(yaml).not.toContain('command -v kk');
     });
 
@@ -169,6 +170,7 @@ describe('kk-solo-podcast workflow (0071)', () => {
             `kk stage run validate "\${vars.validate_script}" --in "\${vars.work_dir}/3-script-voicescript.yaml"`,
             `kk stage run wrap "\${vars.wrap_script}" --in "\${vars.work_dir}/3-script-voicescript.yaml" --out "\${vars.work_dir}/4-audio/docs.json" --profile "\${vars.voice_profile}"`,
             `kk stage run duration "\${vars.work_dir}" "\${vars.target_duration_min}"`,
+            `kk stage run freeze-bundle "\${vars.work_dir}" podcast -`,
         ]) {
             expect(yaml).toContain(call);
         }

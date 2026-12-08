@@ -181,7 +181,7 @@ export async function freezeDeskArticle(store: DeskStore, options: FreezeOptions
         schemaVersion: 1,
         runId,
         runDate: runDateOf((options.now ?? (() => new Date()))()),
-        contentType: 'article',
+        contentType: item.outputType,
         title: item.title,
         parentRunId: runId,
         runs: [runId],

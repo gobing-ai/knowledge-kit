@@ -162,6 +162,20 @@ describe('image items freeze as an image payload (0513)', () => {
         expect(variant.metadata.itemId).toBe(item.id);
     });
 
+    it('freezes under its own content type, not article (G866 R2)', async () => {
+        const env = await openEnv();
+        const item = await env.store.createItem({
+            title: 'Card item',
+            body: '# Card item',
+            slug: 'card-typed',
+            outputType: 'image',
+        });
+        const articlesDir = join(env.worksDir, 'kk-desk', 'articles');
+        const result = await freezeDeskArticle(env.store, { itemId: item.id, articlesDir, fs });
+        const bundle = BundleSchema.parse(JSON.parse(await fs.readFile(result.bundlePath)));
+        expect(bundle.contentType).toBe('image');
+    });
+
     it('still freezes when the item has no cover metadata yet', async () => {
         const env = await openEnv();
         const item = await env.store.createItem({

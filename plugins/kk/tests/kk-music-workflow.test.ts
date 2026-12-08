@@ -190,7 +190,7 @@ function outbound(from: string): Transition[] {
 }
 
 describe('the shipped workflow is one inspectable state machine (R1/AC1)', () => {
-    it('declares the nine-state pipeline, terminal done and failure failed', () => {
+    it('declares the ten-state pipeline, terminal done and failure failed', () => {
         expect(stateIds).toEqual([
             'prepare',
             'brief',
@@ -201,6 +201,7 @@ describe('the shipped workflow is one inspectable state machine (R1/AC1)', () =>
             'judge',
             'master',
             'finalize',
+            'freeze',
             'done',
             'failed',
         ]);

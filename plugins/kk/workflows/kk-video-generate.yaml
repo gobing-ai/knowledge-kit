@@ -134,6 +134,18 @@ states:
           command: >-
             kk stage run video-verify "${vars.run_dir}" "${vars.__runId}"
 
+  - id: freeze
+    description: >-
+      `kk stage run freeze-bundle` — hash this run's Content into `4-publish/bundle.json` (the
+      immutable handover `kk-publish.yaml` consumes), so the video publishes through the same
+      contract as every other format.
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            kk stage run freeze-bundle "${vars.run_dir}" video "${vars.__runId}"
+            "video=${vars.__runId}/content.json"
+
   - id: done
     description: Terminal — the run's MP4, Content and verification receipt agree; publishing is a separate workflow
   - id: failed
@@ -159,8 +171,13 @@ transitions:
     description: The generator exited nonzero (no Content, or a render failure)
     terminalReason: failed-check
   - from: verify
-    to: done
+    to: freeze
     description: MP4 and Content agree; verification.json written
+    guard:
+      kind: always
+  - from: freeze
+    to: done
+    description: Content frozen into 4-publish/bundle.json
     guard:
       kind: always
   - from: verify

@@ -49,6 +49,8 @@ export const JUDGE_INPUT_FILE = '4-judge-input.md';
 export const VERDICT_FILE = '4-verdict-music.json';
 export const REPORT_FILE = '5-run-report.md';
 export const REPORT_JSON_FILE = '5-run-report.json';
+/** The freeze stage's Content payload (G866 R2): a `Content` whose metadata names the mastered take. */
+export const CONTENT_FILE = 'content.json';
 
 /** Fail loudly: one message on stderr, exit 1 (the stage contract every sibling runner uses). */
 export function fail(message: string): never {
@@ -572,6 +574,24 @@ export function musicFinalize(args: string[]): void {
         '',
     ].join('\n');
     writeFileSync(join(runDir, REPORT_FILE), report);
+    // The publishable handover (G866 R2): the freeze stage hashes a Content payload, so finalize
+    // writes this run's own Content beside the report instead of making the stage synthesize one.
+    const ideaLine = readFileSync(join(runDir, 'idea.md'), 'utf8')
+        .split('\n')
+        .find((line) => line.trim() !== '');
+    writeJson(join(runDir, CONTENT_FILE), {
+        title: (ideaLine ?? `music ${format}`).replace(/^#+\s*/, '').trim(),
+        body: report,
+        format: 'audio',
+        metadata: {
+            runId,
+            format,
+            deliveryProfile: profile,
+            audioPath: masteredPath,
+            brief: selection.brief,
+            verdict: verdict.verdict ?? null,
+        },
+    });
     writeJson(join(runDir, REPORT_JSON_FILE), {
         schemaVersion: 1,
         runId,

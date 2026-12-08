@@ -1,0 +1,20 @@
+{
+    "schemaVersion": 1,
+    "name": "desk-music",
+    "targets": [
+        {
+            "plugin": "surfdash-pub",
+            "profile": "article",
+            "variant": "song",
+            "tier": 1,
+            "required": true
+        },
+        {
+            "plugin": "bilibili-pub",
+            "profile": "video",
+            "variant": "song",
+            "tier": 2,
+            "transport": "browser"
+        }
+    ]
+}

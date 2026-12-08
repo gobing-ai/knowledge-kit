@@ -23,6 +23,8 @@
  *   video-prepare / video-verify  (0457, body in the sibling video-stages.ts): resolve an authored
  *                     brief into the executor's request, then prove the rendered MP4 matches the
  *                     Content and write the verification receipt
+ *   freeze-bundle <work_dir> <content_type> <run_id> <key>=<path>...  (G866, body in the sibling
+ *                     freeze-stages.ts): hash each Content variant and write 4-publish/bundle.json
  *
  * `validate` / `wrap` / `render-storm` resolve the shipped sibling sidecars and delegate to them;
  * nothing about those sidecars changed. The `prepare-*` verbs and `duration` keep the logic that
@@ -144,6 +146,16 @@ async function loadItcStages(): Promise<typeof import('./itc-stages.ts')> {
     } catch {
         return fail(
             'itc-stages.ts not found next to kk-workflow-stages.ts — install or refresh the kk package (bun link in a checkout)',
+        );
+    }
+}
+
+async function loadFreezeStages(): Promise<typeof import('./freeze-stages.ts')> {
+    try {
+        return await import('./freeze-stages.ts');
+    } catch {
+        return fail(
+            'freeze-stages.ts not found next to kk-workflow-stages.ts — install or refresh the kk package (bun link in a checkout)',
         );
     }
 }
@@ -1781,6 +1793,11 @@ if (import.meta.main)
                 // The stage module throws its own refusal type; one status line, then exit.
                 fail(error instanceof Error ? error.message.replace(/^video-stage: /, '') : String(error));
             }
+            break;
+        }
+        case 'freeze-bundle': {
+            const { freezeBundle } = await loadFreezeStages();
+            freezeBundle(rest);
             break;
         }
         case 'music-prepare':
