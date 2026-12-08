@@ -4,7 +4,7 @@ name: Format-adaptive Studio workbench (article, image, storyboard, song/podcast
 status: done
 template: feature-impl
 created_at: 2026-12-08T00:21:57.910Z
-updated_at: "2026-12-08T06:58:25.587Z"
+updated_at: "2026-12-08T08:41:24.968Z"
 feature_id: G868
 priority: P2
 tags:
@@ -33,7 +33,7 @@ Implements R6 (format-adaptive Studio for article, image, storyboard, and song/p
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Format-adaptive Studio for article, image, storyboard, and song, podcast, and video formats
+- [x] AC1 — Format-adaptive Studio for article, image, storyboard, and song, podcast, and video formats
 
 ```gherkin
 Scenario: R6 Format-adaptive Studio for article, image, storyboard, and song, podcast, and video formats

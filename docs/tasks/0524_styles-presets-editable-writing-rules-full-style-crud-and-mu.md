@@ -4,7 +4,7 @@ name: Styles & Presets editable writing rules, full style CRUD, and multi-format
 status: done
 template: feature-impl
 created_at: 2026-12-08T00:21:57.909Z
-updated_at: "2026-12-08T06:39:39.767Z"
+updated_at: "2026-12-08T08:41:24.248Z"
 feature_id: G868
 priority: P2
 tags:
@@ -37,7 +37,7 @@ Implements R5 (Styles & Presets editable writing rules, full style CRUD, and ima
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Styles and Presets with editable writing rules, full style CRUD, and preset browsers
+- [x] AC1 — Styles and Presets with editable writing rules, full style CRUD, and preset browsers
 
 ```gherkin
 Scenario: R5 Styles and Presets with editable writing rules, full style CRUD, and preset browsers

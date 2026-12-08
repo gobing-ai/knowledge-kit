@@ -4,7 +4,7 @@ name: Insights TimeRangePresets, CSV/manual modals, Learn rules, and Channels & 
 status: done
 template: feature-impl
 created_at: 2026-12-08T00:21:57.908Z
-updated_at: "2026-12-08T06:14:44.893Z"
+updated_at: "2026-12-08T08:41:23.610Z"
 feature_id: G868
 priority: P2
 tags:
@@ -36,7 +36,7 @@ Implements R4 (Insights TimeRangePresets 7d|30d|90d, CSV/manual metrics modals, 
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Insights TimeRangePresets, CSV and manual metrics modals, Learn rules, and Channels and Bots cards
+- [x] AC1 — Insights TimeRangePresets, CSV and manual metrics modals, Learn rules, and Channels and Bots cards
 
 ```gherkin
 Scenario: R4 Insights TimeRangePresets, CSV and manual metrics modals, Learn rules, and Channels and Bots cards
@@ -102,7 +102,7 @@ Insights is now windowed, writable from the panel, and shows live channel readin
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `apps/board/src/desk/view.ts:960` `TIME_RANGE_PRESETS` + `:966` `timeRangeLabel`; `apps/board/src/desk/insights-panel.tsx` holds one `windowDays` state that feeds `dailyViewBuckets`, the two KPI labels (`Views (7d)` etc.) and the table through the same `buckets` memo, with a `fieldset` of `aria-pressed` preset buttons. Proven by `apps/board/tests/desk/view.test.ts` (preset list, label, a 30-day bucket window). |
+| R1 | MET | `apps/board/src/desk/view.ts:960` `TIME_RANGE_PRESETS` + `:966` `timeRangeLabel`; `apps/board/src/desk/insights-panel.tsx` holds one `windowDays` state that feeds `dailyViewBuckets`, the two KPI labels (`Views (7d)` etc.) and the table through the same `buckets` memo, with a `fieldset` of `aria-pressed` preset buttons. Proven by `apps/board/tests/desk/view.test.ts` (preset list, label, a 30-day bucket window). Fix pass (2026-12-08 re-verify): the Platforms KPI and the top-pieces table ignored the preset (`platformShares(props.metrics)`); both now read `metricsInWindow(metrics, windowDays)` (`apps/board/src/desk/view.ts`, `insights-panel.tsx`), proven by 'scopes the platform KPI and top pieces to the same window as the chart' (window sum equals the chart's bucket sum; cumulative fold before windowing). |
 | R2 | MET | `insights-panel.tsx` renders **Import CSV** and **Add manual metrics** as `role="dialog"`/`aria-modal` modals with DaisyUI inputs posting through `createDeskClient` (`insights/import` for the CSV, `ops metric.upsert` for a hand-typed row), plus **Learn rules** which posts `insights/learn` and lists the proposed rules. Validation is client-side and named: `manualMetricPayload` (platform, `YYYY-MM-DD`, non-negative integer counters, blank = 0) and `csvImportBody` (trim, empty, the server's 200 000 cap) — asserted in the G868 R4 block. |
 | R3 | MET | `view.ts:1066` `channelCards` projects the channels route verbatim; the panel renders one card per channel (status badge + plugin + bound bot) and degrades to a hint on failure or an empty list. Every mutating control (presets excluded — they are local) disables under `props.disabled` and while `busy`, and all writes go through the single `runMutation` seam that maps a refusal to an inline error and refreshes on success. Proven by the `channelCards` tests (ready vs needs-login, no-bot `—`, empty). |
 

@@ -4,7 +4,7 @@ name: Media Desk 2.0 shell polish, drag-and-drop Content Kanban, and interactive
 status: done
 template: feature-impl
 created_at: 2026-12-08T00:21:57.900Z
-updated_at: "2026-12-08T06:10:59.701Z"
+updated_at: "2026-12-08T08:41:22.641Z"
 feature_id: G868
 priority: P2
 tags:
@@ -35,9 +35,9 @@ Implements R1 (unified Media Desk shell with output_type filter, dismissible not
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Unified Media Desk shell with output_type filter, dismissible notices, and accurate error hints
-- [ ] AC2 — Content drag-and-drop Kanban with working Board sort, tag and format filters, and status badges
-- [ ] AC3 — Interactive Schedule calendar keyed on scheduled_at and published_at with drag and click scheduling
+- [x] AC1 — Unified Media Desk shell with output_type filter, dismissible notices, and accurate error hints
+- [x] AC2 — Content drag-and-drop Kanban with working Board sort, tag and format filters, and status badges
+- [x] AC3 — Interactive Schedule calendar keyed on scheduled_at and published_at with drag and click scheduling
 
 ```gherkin
 Scenario: R1 Unified Media Desk shell with output_type filter, dismissible notices, and accurate error hints
@@ -128,9 +128,9 @@ function the view tests prove.
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `apps/board/src/desk/view.ts:229` `DeskOutputFilter` + `:232` `OUTPUT_FILTER_LABELS`, `:244` `filterByOutputType`, `:307` `errorHintFor`; `parseDeskHash`/`deskHash` carry `&type=` (omitted at `all`, unknown → `all`); `apps/board/src/desk/index.tsx` renders the format `<select>` in `ModuleHeader.filters`, keeps it across tab switches (`openTab` preserves `outputType`), and the notice is dismissible (`aria-label="Dismiss notice"`). Proven by `apps/board/tests/desk/view.test.ts` (G868 R1 block: hash round-trip and fallback, format filter incl. the `article` default, all five hint cases). |
-| R2 | MET | `apps/board/src/desk/content-panel.tsx` — `draggable` cards with `onDragStart`/`onDragOver`/`onDrop` calling `onMove(id, stage)` (a `stage` update through the shell seam), both disabled under `props.disabled`; the `<select>` fallback and `.kk-desk-column`/`.kk-desk-card` classes are unchanged; each column renders `sortItems(groups[stage], sortKey)`; tag chips come from `availableTags` + `filterByTags` and every card shows format + stage `Badge`s. Proven by the G868 R2 block (tag inventory, AND-composition of search+format+tags+sort, tag-only filtering). |
-| R3 | MET | `apps/board/src/desk/view.ts:742` `scheduleDayOf`, `:758` `schedulePatch`, re-keyed `monthGrid`/`scheduleRail` (slot day, slot-driven `upNext`, unslotted/unpublished → `unscheduled`); `apps/board/src/desk/schedule-panel.tsx` drags rail entries or a pill onto a day cell (or uses the per-cell `Set` button), clears via the pill's `×`, and persists through `onSchedule` → `client.op({op:'item.update', patch:{scheduledAt}})`. Proven by the G868 R3 block (slot precedence, pill on `scheduled_at` not the edit day, rail split, `schedulePatch` set/clear/refuse). |
+| R1 | MET | `apps/board/src/desk/view.ts:229` `DeskOutputFilter` + `:232` `OUTPUT_FILTER_LABELS`, `:244` `filterByOutputType`, `:307` `errorHintFor`; `parseDeskHash`/`deskHash` carry `&type=` (omitted at `all`, unknown → `all`); `apps/board/src/desk/index.tsx` renders the format `<select>` in `ModuleHeader.filters`, keeps it across tab switches (`openTab` preserves `outputType`), and the notice is dismissible (`aria-label="Dismiss notice"`). Proven by `apps/board/tests/desk/view.test.ts` (G868 R1 block: hash round-trip and fallback, format filter incl. the `article` default, all five hint cases). Fix pass (2026-12-08 re-verify): the shell dropped the refusal `code` (`errorHintFor({message})`), so a lock or a 400 payload got the generic hint; the error state now carries `{code, message}` (`apps/board/src/desk/index.tsx:67`, `run()` and `errorHintFor(error)`), and Schedule takes the filtered `visible` set like every item view. Wiring asserted in `apps/board/tests/desk/view.test.ts` (contextual error hints block). |
+| R2 | MET | `apps/board/src/desk/content-panel.tsx` — `draggable` cards with `onDragStart`/`onDragOver`/`onDrop` calling `onMove(id, stage)` (a `stage` update through the shell seam), both disabled under `props.disabled`; the `<select>` fallback and `.kk-desk-column`/`.kk-desk-card` classes are unchanged; each column renders `sortItems(groups[stage], sortKey)`; tag chips come from `availableTags` + `filterByTags` and every card shows format + stage `Badge`s. Proven by the G868 R2 block (tag inventory, AND-composition of search+format+tags+sort, tag-only filtering). Fix pass (2026-12-08): `onDragStart` now sets `dataTransfer.setData('text/plain', id)` — without it Firefox never starts the drag (`apps/board/src/desk/content-panel.tsx`); asserted by the 'drag sources (G868 R2/R3)' test. |
+| R3 | MET | `apps/board/src/desk/view.ts:742` `scheduleDayOf`, `:758` `schedulePatch`, re-keyed `monthGrid`/`scheduleRail` (slot day, slot-driven `upNext`, unslotted/unpublished → `unscheduled`); `apps/board/src/desk/schedule-panel.tsx` drags rail entries or a pill onto a day cell (or uses the per-cell `Set` button), clears via the pill's `×`, and persists through `onSchedule` → `client.op({op:'item.update', patch:{scheduledAt}})`. Proven by the G868 R3 block (slot precedence, pill on `scheduled_at` not the edit day, rail split, `schedulePatch` set/clear/refuse). Fix pass (2026-12-08): the three Schedule drag sources (month pill, Up next, Unscheduled) set the same payload (`apps/board/src/desk/schedule-panel.tsx`); same test. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
