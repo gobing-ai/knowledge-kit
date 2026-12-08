@@ -87,17 +87,17 @@ describe('workflow freeze stages (G866 R2)', () => {
     const cases = [
         {
             file: 'plugins/kk/workflows/kk-solo-podcast.yaml',
-            call: 'kk stage run freeze-bundle "${vars.work_dir}" podcast -',
+            call: `kk stage run freeze-bundle "\${vars.work_dir}" podcast -`,
             from: 'duration-check',
         },
         {
             file: 'plugins/kk/workflows/kk-video-generate.yaml',
-            call: 'kk stage run freeze-bundle "${vars.run_dir}" video "${vars.__runId}"',
+            call: `kk stage run freeze-bundle "\${vars.run_dir}" video "\${vars.__runId}"`,
             from: 'verify',
         },
         {
             file: 'plugins/kk/workflows/kk-music.yaml',
-            call: 'kk stage run freeze-bundle "${vars.run_dir}" song "${vars.__runId}"',
+            call: `kk stage run freeze-bundle "\${vars.run_dir}" song "\${vars.__runId}"`,
             from: 'finalize',
         },
     ] as const;
