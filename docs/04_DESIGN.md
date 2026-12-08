@@ -832,6 +832,22 @@ gitignored artifact) is never loaded and editing the runner takes effect without
 source fallback applies only to a genuine checkout whose package copy is missing. Runner and sidecar
 resolution, and the delegated stage names, are in §7.
 
+**Multi-format bundle freeze (G866 R2):**
+- `kk stage run freeze-bundle <work_dir> <content_type> <run_id|-> <key>=<path>...`: hashes each named
+  `Content` variant exactly as it sits on disk and writes `<work_dir>/4-publish/bundle.json` with
+  `path` values resolved against the bundle's own directory, so a bundle and its variants move as one
+  artifact. A variant that is missing, not JSON, or not a `Content` payload (no `body` string) refuses
+  the freeze before the workflow reports success. Re-freezing the same run keeps the run date it was
+  first frozen under, so the bundle's bytes change only when a variant or the run identity does —
+  immutability is the digest, never a lock. `-` as the run id derives the identity from the run
+  directory's name (the workflow that publishes no engine run id). Schema parity is pinned by
+  `apps/cli/tests/multi-format-bundle.test.ts`, which parses every emitted bundle with `BundleSchema`.
+- `kk-solo-podcast.yaml`, `kk-video-generate.yaml` and `kk-music.yaml` each gain one `freeze` state
+  between their last verifying state and `done`, so podcast, video and song publish through the same
+  frozen handover `kk-publish.yaml` consumes. `kk-desk` freezes its own productions in-process
+  (`apps/cli/src/desk/freeze.ts`) and now records the item's real `contentType` (`article`, `image`, …)
+instead of the hardcoded `article`.
+
 **Standalone video stages and the `kk-video-generate` workflow (D91, task 0457):**
 - `kk stage run video-prepare <brief_file> <run_dir> <run_id> [runtime_file]`: resolves an authored
   `brief.yaml` (format → style → brief presentation precedence, `runtime_file` > operator `video:`
@@ -847,7 +863,7 @@ resolution, and the delegated stage names, are in §7.
   `verification.json` is written only after every check passes; any miss exits nonzero.
 
 `plugins/kk/workflows/kk-video-generate.yaml` is the standalone state machine over those stages and
-the existing generator: `prepare → render → verify → done|failed`, with `render` submitting the
+the existing generator: `prepare → render → verify → freeze → done|failed`, with `render` submitting the
 generator as a durable external job (`kind: job.await`, `wait: daemon`, §1.16). Vars: `brief_file`,
 `run_dir` (the parent of the run's own `<__runId>` directory), optional `runtime_file`, and the
 required absolute `works_root`; all paths travel as quoted argv, never as templated command text. The default is local editorial — a GPU provider must be named by the runtime
@@ -1662,8 +1678,9 @@ for both nouns. They resolve `content_types`, create/read the canonical run dire
   child → cleanup, with `--dry-run` running the preflight only.
 - `publish` launches the shipped `kk-publish` workflow (0366) for both nouns and passes `noun`
   (`news` | `article`), which selects the step verbs its nodes call.
-- `content_types.<type>` is shipped with built-in `itc` and `news` resolution; the five publish-step
-  verbs are available on both nouns with named flags only.
+- `content_types.<type>` is shipped with built-in `itc` and `news` resolution, plus the six Media
+  Desk formats `article`, `image`, `storyboard`, `song`, `podcast` and `video` (G866); the five
+  publish-step verbs are available on both nouns with named flags only.
 
 ```text
 kk article new       --type <t> (--topic <text> | --from <file.md>) --slug <s> [--locale …] [--work-dir <dir>]
@@ -1767,7 +1784,9 @@ is accepted design, not surface: do not invoke it as if it exists.
   window whose optional syndication row fails beside a success still exits `0`, and a `--dummy`
   rehearsal never fails a window (it asserts nothing about the channel).
 - Shipped config key `content_types.<type>` = `{workflow, writer_skill, publish_preset, channels}`;
-  built-in types `news` and `itc` (0363). Resolution: flag → `content_types` →
+  built-in types `news` and `itc` (0363) plus `article`, `image`, `storyboard`, `song`, `podcast` and
+  `video`, which bind the Media Desk formats to `kk-desk-generate` / `kk-music` / `kk-solo-podcast` /
+  `kk-video-generate` (G866). Resolution: flag → `content_types` →
   `workflows.<workflow>.publish_preset` → built-in.
 - `generate` launches `content_types.<type>.workflow`, `publish` launches the literal `kk-publish`;
   the YAML path is `<workflows_dir>/<workflow>.yaml` when that override carries it, else
@@ -2047,9 +2066,24 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
   go through the shipped generator via `kk executor run image-gen`. Neither path calls an
   in-process provider (ADR-007). `--agent-bin` points the agent at another spur binary.
 - Exit codes: `0` done, `1` an engine refusal (message printed, nothing half-applied).
+- **Async runs and the HITL resume route (G866 R4/R5):** `kk desk publish` (and the Board's publish
+  action) launch `kk-publish.yaml` with `--async --json`, persist the returned `runId` on the
+  production row (`desk_productions.workflow_run_id`, indexed by migration `0006_desk_workflow_runs`)
+  and return immediately. `GET /api/desk/items/:id` carries the production rows plus a
+  `workflowRuns: [{runId, kind, status}]` projection read straight from `desk.db`, so the handler
+  never blocks on a Spur call. `POST /api/desk/runs/:runId/continue` resumes a run **this desk
+  launched** (an untracked id is 404 `desk.run.unknown`): its body is the strict
+  `DeskRunContinueSchema` (`{answer?: 'yes'|'no'|'cancel', answerText?: string}`, at least one
+  required), it forwards through the `createSpurWorkflowRunner` seam (`spur workflow continue <runId>
+  --yes --no-logo --json` with `--answer`/`--answer-text`), and returns `{runId, status}`. A refusal
+  from Spur answers 502 `desk.run.continue_failed`. The route sits behind the same action-plane guard
+  as every other desk mutation (403 without `X-KK-Action: 1`, from another origin, or when
+  `board.actions.enabled` is false), and `DeskClient.continueRun(runId, payload)` is its browser
+  boundary.
 - Board parity: `/api/desk/*` exposes `state, items, items/:id, collect-inbox, templates, insights,
   files/:path` (GET) and `ops, undo, capture-url, upload, produce, produce/regen, revise, export,
-  style/extract, insights/import, insights/learn, quality, freeze, publish` (POST). Every POST
+  style/extract, insights/import, insights/learn, quality, freeze, publish, runs/:runId/continue`
+  (POST). Every POST
   fails closed with 403 when `board.actions.enabled` is false, requires `X-KK-Action: 1`, refuses a cross-origin request or
   a `Host` ≠ `Origin`, parses its body through a strict Zod schema under a 512 KB cap, and serves
   media only through a `realpath` jail (403 on escape, 404 on absence). A model/launcher seam that is
@@ -2080,7 +2114,7 @@ Product file: `$KK_CONFIG` (default `~/.config/kk/config.yaml`). Spur harness co
 | `workflows_dir` | string | `$HOME/.config/kk/workflows` | User-override root for workflow YAMLs (`KK_WORKFLOWS_DIR` wins); resolution falls back: this → `KK_WORKFLOWS_SOURCE` → bun global → npm global → kk package root → repo checkout. ADR-042: an override silently wins over newer shipped copies — keep it deliberate and re-diff after upgrades, or omit the key |
 | `defaults.maxResults` | int | `8` | STORM ingest cap |
 | `defaults.fixture` | bool | `false` | STORM live vs fixture |
-| `content_types.<type>` | object | built-in `itc` / `news` | Content workflow, writer skill, publish preset and per-channel mode switches; resolved by `kk article` / `kk news` (`0363`) |
+| `content_types.<type>` | object | built-in `itc` / `news` + the six Media Desk formats (G866) | Content workflow, writer skill, publish preset and per-channel mode switches; resolved by `kk article` / `kk news` (`0363`) |
 | `desk.root` | string | `~/kk-desk/ideas` | Durable Media Desk ideas root: one `<slug>.md` (`desk-idea/v1`) per item, outside disposable `.works/` (ADR-042). `--desk-root` beats `KK_DESK_ROOT`, which beats this key. A value resolving inside `works_dir` is refused (`kk.desk.root`, exit 1); `kk desk sync` rebuilds `desk.db` from it |
 | `plugins.<collection>.<name>.env` | map of scalars | — | Injected into that plugin's process env at `spawnPluginEntry`. Real env vars win (`flag > env > config > compiled default`). Collection names: `ingestions` / `generations` / `publishings`. Missing file or missing key → no extra env. Empty-string values are skipped. |
 
@@ -3590,8 +3624,15 @@ below names the two render call sites); a cancelled or crashed reservation there
 instead of undercounts.
 
 **Board.** `GET /api/runs/external-jobs?status=active` (upstream projection, project gateway prefix)
-feeds the Daily AI Voice Generation tab's *active renders* table — run, node, job, state, elapsed,
-progress and the `colab-gpu` slot. kk ships no second job API.
+feeds the *active renders* table — run, node, job, state, elapsed, progress and the `colab-gpu`
+slot. kk ships no second job API. One component renders it for both modules (G866 R6):
+`apps/board/src/shared/external-jobs.tsx` exports `ExternalJobsPanel({client, workflows})` — Daily AI
+Voice keeps `kk-video-generate` + `kk-news-generate` (its default set) and Media Desk passes
+`DESK_JOB_WORKFLOWS` (`kk-video-generate`, `kk-music`, `kk-desk-generate`). The filter is the
+component's (`selectWorkflowRows`), the fetch is the panel's, and empty/unavailable stay explicit
+states that never take the module down. The file is deliberately kit-free so it unit-renders through
+`react-dom/server`; the browser proof (`apps/board/tests/external-jobs.heavy.test.ts`) still mounts
+it in the real Generation tab.
 
 **Call sites.** `kk-news-generate` submits its teaser through `kind: job.await` with `wait: worker`
 (node `video`, after the new `video-request` node), `deadlineMs: 7200000`, `commandTimeoutMs:
