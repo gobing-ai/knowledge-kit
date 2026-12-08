@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G869"
 name: "Merge desk.db into kk.db"
-status: backlog
+status: active
 priority: P3
 tags: []
 created_at: "2026-12-07T20:33:59.507Z"
-updated_at: "2026-12-08T16:29:39.507Z"
+updated_at: "2026-12-08T16:38:50.589Z"
 ---
 
 # G869: Merge desk.db into kk.db
@@ -59,9 +59,12 @@ Feature: Merge desk.db into kk.db
 | WBS | Task | Status |
 | --- | ---- | ------ |
 | 0527 | Switch openDeskStore and CLI/Board callers to unified kk.db with WAL concurrency tests | todo |
-| 0526 | Add 0005_desk_merge migration to kk.db and backup-first idempotent desk.db migrator | todo |
+| 0526 | Add 0005_desk_merge migration to kk.db and backup-first idempotent desk.db migrator | testing |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
 
 ## History
+
+- 2026-12-08T16:38:50.589Z backlog → active (system)
+
