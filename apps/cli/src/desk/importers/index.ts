@@ -1,6 +1,8 @@
 import type { DeskStore } from '@gobing-ai/kk-store';
+import type { BotInventoryEntry } from '@gobing-ai/publish-harness/browser';
 import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { z } from 'zod';
+import { readBotInventory } from '../bot-inventory';
 
 /**
  * Pluggable social-account importer for kk-desk (ADR-069 / task 0503).
@@ -52,41 +54,186 @@ export interface DeskAccountImporter {
     platforms: readonly string[];
     /** Whether this adapter can run here, without side effects. */
     probe(): Promise<ImporterProbe>;
-    /** Fetch one account's posts. Throws only for a real failure, never for "not configured". */
-    fetchAccount(handle: string): Promise<ImportedPost[]>;
+    /**
+     * Fetch one account's posts. Throws only for a real failure, never for "not configured".
+     *
+     * `platform` is optional for backwards compatibility (an adapter that serves one platform can
+     * ignore it); the desk passes the account's platform so a multi-platform adapter can pick the
+     * right source.
+     */
+    fetchAccount(handle: string, platform?: string): Promise<ImportedPost[]>;
+}
+
+/** The JSON both collection sources must answer with: a `posts` array of validated posts. */
+export const BotReadbackPayloadSchema = z.object({ posts: z.array(ImportedPostSchema).default([]) }).strict();
+
+/** Options for {@link botReadbackImporter}. */
+export interface BotReadbackOptions {
+    /** Platforms this adapter serves; defaults to the four bot-backed channels plus `medium`. */
+    platforms?: readonly string[];
+    /**
+     * In-process seam: read what `kk` already captured. A `null` return means "nothing here", which is
+     * `unavailable`, not an error. When wired it takes precedence over the bot driver.
+     */
+    readPosts?: (handle: string) => Promise<unknown[] | null>;
+    /** Bot profile name per platform; defaults to the canonical platform id. */
+    botProfiles?: Readonly<Record<string, string>>;
+    /** Declarative collection plan per platform, run through `kk bot plan <bot> <plan>`. */
+    plans?: Readonly<Record<string, string>>;
+    /** JSON endpoint per platform (`{handle}` substituted), fetched through `kk bot exec <bot> <url>`. */
+    endpoints?: Readonly<Record<string, string>>;
+    /** `kk` binary; tests inject a fake. */
+    bin?: string;
+    /** No-shell process seam: argv only, never a shell string. */
+    executor?: {
+        run(input: {
+            command: string;
+            args: string[];
+            timeout: number;
+        }): Promise<{ exitCode: number; stdout: string; stderr: string }>;
+    };
+    /** Named-browser-bot inventory; defaults to the CLI-backed `readBotInventory()`. */
+    listBots?: () => Promise<readonly BotInventoryEntry[]>;
+    timeoutMs?: number;
+    now?: () => Date;
+}
+
+/** The bot profile one platform reads through. */
+function botNameFor(platform: string, options: BotReadbackOptions): string {
+    return options.botProfiles?.[platform] ?? platform;
+}
+
+/** True when the inventory holds a profile for `name` that has not been recorded as expired. */
+function botReady(bots: readonly BotInventoryEntry[], name: string, now: Date): { ready: boolean; reason?: string } {
+    const entry = bots.find((candidate) => candidate.name === name);
+    if (entry === undefined) {
+        return { ready: false, reason: `no cached bot profile '${name}' — run kk bot login <url> --save ${name}` };
+    }
+    const expiresAt = entry.expiresAt === null ? null : new Date(entry.expiresAt);
+    if (expiresAt !== null && !Number.isNaN(expiresAt.getTime()) && expiresAt.getTime() <= now.getTime()) {
+        return { ready: false, reason: `bot profile '${name}' has expired — run kk bot login <url> --save ${name}` };
+    }
+    return { ready: true };
 }
 
 /**
- * The first-party adapter: read what `kk` already captured.
+ * The first-party adapter: read this workstation's own captured posts.
  *
- * `readPosts` is the seam (the CLI wires it to the store's own capture/ledger reads); a return of
- * `null` means "this workstation has nothing for that handle", which is `unavailable`, not an error.
+ * Two collection sources, both configured by the operator and neither inventing a site contract:
+ * a declarative `kk bot plan` file per platform, or a JSON endpoint reached through `kk bot exec`.
+ * Selectors and endpoints belong to the site, so this adapter refuses to guess them — a platform
+ * with neither configured is a named refusal, not a silently empty import.
+ *
+ * `readPosts` remains the in-process seam (the CLI wires it to the store's own capture/ledger reads)
+ * and wins when wired.
  */
-export function botReadbackImporter(
-    options: { platforms?: readonly string[]; readPosts?: (handle: string) => Promise<unknown[] | null> } = {},
-): DeskAccountImporter {
+export function botReadbackImporter(options: BotReadbackOptions = {}): DeskAccountImporter {
+    const platforms = options.platforms ?? ['xhs', 'wechatmp', 'x', 'medium'];
+    const executor = options.executor ?? new NodeProcessExecutor();
+    const bin = options.bin ?? 'kk';
+    const loadBots = options.listBots ?? (() => readBotInventory());
+    const now = options.now ?? (() => new Date());
+    const configured = (platform: string): boolean =>
+        options.plans?.[platform] !== undefined || options.endpoints?.[platform] !== undefined;
+
+    /** Run one argv array and return stdout, mapping a non-zero exit to one actionable line. */
+    const run = async (args: string[]): Promise<string> => {
+        const result = await executor.run({ command: bin, args, timeout: options.timeoutMs ?? 120_000 });
+        if (result.exitCode !== 0) {
+            throw new Error(`${bin} exited ${result.exitCode}: ${result.stderr.trim().slice(0, 300)}`);
+        }
+        return result.stdout;
+    };
+
     return {
         id: 'bot-readback',
         label: 'First-party bot readback',
-        platforms: options.platforms ?? ['xhs', 'wechat', 'x', 'medium'],
+        platforms,
         async probe() {
-            if (options.readPosts === undefined) {
+            if (options.readPosts !== undefined) return { available: true };
+            const wanted = platforms.filter(configured);
+            if (wanted.length === 0) {
                 return { available: false, reason: 'no first-party readback source is wired in this build' };
             }
-            return { available: true };
-        },
-        async fetchAccount(handle) {
-            if (options.readPosts === undefined) return [];
-            const raw = await options.readPosts(handle);
-            if (raw === null) return [];
-            const posts: ImportedPost[] = [];
-            for (const entry of raw) {
-                const parsed = ImportedPostSchema.safeParse(entry);
-                if (parsed.success) posts.push(parsed.data);
+            let bots: readonly BotInventoryEntry[] = [];
+            try {
+                bots = await loadBots();
+            } catch (error) {
+                return {
+                    available: false,
+                    reason: `cannot read the named-bot inventory (${error instanceof Error ? error.message : String(error)})`,
+                };
             }
-            return posts;
+            const ready = wanted.filter((platform) => botReady(bots, botNameFor(platform, options), now()).ready);
+            if (ready.length > 0) return { available: true };
+            const first = botReady(bots, botNameFor(wanted[0] ?? '', options), now());
+            return { available: false, reason: first.reason ?? 'no ready bot profile' };
+        },
+        async fetchAccount(handle, platform) {
+            if (options.readPosts !== undefined) {
+                const raw = await options.readPosts(handle);
+                if (raw === null) return [];
+                const posts: ImportedPost[] = [];
+                for (const entry of raw) {
+                    const parsed = ImportedPostSchema.safeParse(entry);
+                    if (parsed.success) posts.push(parsed.data);
+                }
+                return posts;
+            }
+            const configuredKeys = Object.keys(options.plans ?? options.endpoints ?? {});
+            const target = platform ?? (configuredKeys.length === 1 ? configuredKeys[0] : undefined);
+            if (target === undefined || !configured(target)) {
+                throw new Error(
+                    `kk.desk.import.unconfigured: no collection plan or endpoint configured for '${target ?? handle}'`,
+                );
+            }
+            const bot = botNameFor(target, options);
+            const plan = options.plans?.[target];
+            if (plan !== undefined) {
+                const stdout = await run(['bot', 'plan', bot, plan]);
+                return postsFromArtifacts(stdout);
+            }
+            const url = (options.endpoints?.[target] ?? '').replace('{handle}', encodeURIComponent(handle));
+            const stdout = await run(['bot', 'exec', bot, url]);
+            const parsed = BotReadbackPayloadSchema.safeParse(JSON.parse(stdout));
+            if (!parsed.success) {
+                throw new Error(`kk.desk.import.invalid: ${parsed.error.issues[0]?.message ?? 'bad output'}`);
+            }
+            return parsed.data.posts;
         },
     };
+}
+
+/**
+ * Pull posts out of a `kk bot plan` result.
+ *
+ * The plan's artifacts are plain text bodies: one of them is expected to carry `{ "posts": [...] }`.
+ * Anything else (HTML, unrelated JSON) is ignored, so a plan may collect extra context freely.
+ */
+function postsFromArtifacts(stdout: string): ImportedPost[] {
+    let payload: unknown;
+    try {
+        payload = JSON.parse(stdout);
+    } catch {
+        throw new Error('kk.desk.import.invalid: kk bot plan did not print JSON');
+    }
+    const artifacts = (payload as { artifacts?: unknown }).artifacts;
+    if (!Array.isArray(artifacts)) return [];
+    const posts: ImportedPost[] = [];
+    for (const artifact of artifacts) {
+        const body = (artifact as { body?: unknown }).body;
+        if (typeof body !== 'string') continue;
+        let candidate: unknown;
+        try {
+            candidate = JSON.parse(body);
+        } catch {
+            continue;
+        }
+        const parsed = BotReadbackPayloadSchema.safeParse(candidate);
+        if (!parsed.success) continue;
+        for (const post of parsed.data.posts) posts.push(post);
+    }
+    return posts;
 }
 
 /** The stdout contract an external CLI must satisfy. */
@@ -117,7 +264,7 @@ export function externalCliImporter(options: {
     return {
         id: options.id ?? `external-cli:${options.bin}`,
         label: options.label ?? `External CLI (${options.bin})`,
-        platforms: options.platforms ?? ['xhs', 'wechat', 'x', 'medium'],
+        platforms: options.platforms ?? ['xhs', 'wechatmp', 'x', 'medium'],
         async probe() {
             try {
                 const result = await executor.run({ command: options.bin, args: ['--version'], timeout: 10_000 });
@@ -204,7 +351,7 @@ export async function syncAccount(store: DeskStore, options: SyncOptions): Promi
             posts: 0,
         };
     }
-    const posts = await options.importer.fetchAccount(options.handle);
+    const posts = await options.importer.fetchAccount(options.handle, options.platform);
     const account = await store.upsertAccount({
         platform: options.platform,
         handle: options.handle,

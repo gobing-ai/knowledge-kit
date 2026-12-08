@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { canonicalPlatformId, isCanonicalPlatformId } from './channels';
 
 /**
  * The kk-desk mutation surface — the ONLY shapes `/api/desk/*` accepts (ADR-069 R3/R12).
@@ -11,6 +12,19 @@ import { z } from 'zod';
 
 /** Largest POST body the desk action plane reads. */
 export const MAX_DESK_BODY_BYTES = 512 * 1024;
+
+/**
+ * One canonical platform id (G867 R1): a manifest-derived slug, with the legacy `wechat` alias
+ * normalized to `wechatmp` so rows written before the manifests were canonical stay valid.
+ */
+export const DeskPlatformIdSchema = z
+    .string()
+    .min(1)
+    .max(120)
+    .refine((value) => isCanonicalPlatformId(value), {
+        message: 'platform must be a canonical publish-plugin id (lowercase slug, e.g. wechatmp, xhs, x)',
+    })
+    .transform((value) => canonicalPlatformId(value));
 
 /** Statuses an item may hold (the Pipeline column identity). */
 export const DESK_ITEM_STATUSES = ['idea', 'drafting', 'review', 'ready', 'published', 'archived'] as const;
@@ -108,7 +122,7 @@ export const DeskOpSchema = z.discriminatedUnion('op', [
         .object({
             op: z.literal('metric.upsert'),
             itemId: z.string().min(1).optional(),
-            platform: z.enum(['xhs', 'wechat', 'juejin', 'medium', 'x', 'manual']),
+            platform: DeskPlatformIdSchema,
             day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
             views: z.number().int().min(0).optional(),
             likes: z.number().int().min(0).optional(),
@@ -238,7 +252,7 @@ export const DeskGenerateSchema = z.object({ id: z.string().min(1) }).strict();
 /** `POST /api/desk/accounts/connect` — register an account for sync. */
 export const DeskAccountConnectSchema = z
     .object({
-        platform: z.enum(['xhs', 'wechat', 'juejin', 'medium', 'x', 'manual']),
+        platform: DeskPlatformIdSchema,
         handle: z.string().min(1).max(120),
         /** `bot-readback` (default) or server-configured `external-cli`. */
         importer: z.enum(['bot-readback', 'external-cli']).default('bot-readback'),

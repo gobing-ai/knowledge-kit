@@ -65,13 +65,49 @@ export interface DeskClient {
     /** GET one item's full detail (productions, chat, undo). */
     item(id: string): Promise<{
         item: DeskState['items'][number];
-        productions?: { kind: string; status: string; shotsJson: string | null; outputJson: string | null }[];
+        productions?: DeskProductionRow[];
+        /** Every launched workflow run with the status the desk recorded (G867 R4). */
+        workflowRuns?: { runId: string; kind: string; status: string }[];
     }>;
+    /** GET the manifest-driven channel catalog with bot readiness (G867 R2). */
+    channels(): Promise<{
+        schemaVersion: number;
+        platforms: string[];
+        channels: DeskChannelRow[];
+    }>;
+    /** Re-probe one bound bot and return its fresh readiness row (G867 R2). */
+    refreshBot(name: string): Promise<DeskMutation<DeskChannelRow>>;
     /** GET registered external social accounts and synced posts. */
     accounts(): Promise<{
         accounts: { id: string; platform: string; handle: string; importer: string; updatedAt: number }[];
         posts: { accountId: string; title: string; views: number; likes: number }[];
     }>;
+}
+
+/**
+ * One row of `GET /api/desk/channels` (G867 R2).
+ *
+ * `platform` is the canonical, manifest-derived id; `bot` is the named browser profile the plugin
+ * binds, and `loggedIn` is `null` when the inventory carries no session facts (never a claim of a
+ * live login).
+ */
+export interface DeskChannelRow {
+    platform: string;
+    plugin: string;
+    defaultProfile: string;
+    profiles: string[];
+    bot: { name: string; exists: boolean; loggedIn: boolean | null; checkedAt: string } | null;
+    readiness: { status: 'ready' | 'needs-login' | 'unavailable' | 'unknown'; reason?: string };
+}
+
+/** One production row as the item detail returns it. */
+export interface DeskProductionRow {
+    kind: string;
+    status: string;
+    shotsJson: string | null;
+    outputJson: string | null;
+    /** Spur workflow run the production launched, when it was launched asynchronously. */
+    workflowRunId?: string | null;
 }
 
 /** Options for {@link createDeskClient}. */
@@ -150,6 +186,24 @@ export function createDeskClient(options: DeskClientOptions): DeskClient {
                 }),
             );
         },
+        async channels() {
+            const response = await doFetch(`${base}/api/desk/channels`, { headers: { accept: 'application/json' } });
+            if (!response.ok) throw new Error(`desk channels failed (${response.status})`);
+            return (await response.json()) as {
+                schemaVersion: number;
+                platforms: string[];
+                channels: DeskChannelRow[];
+            };
+        },
+        async refreshBot(name) {
+            return readJson<DeskChannelRow>(
+                await doFetch(`${base}/api/desk/bots/${encodeURIComponent(name)}/refresh`, {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json', 'x-kk-action': '1' },
+                    body: '{}',
+                }),
+            );
+        },
         async collectInbox() {
             const response = await doFetch(`${base}/api/desk/collect-inbox`, {
                 headers: { accept: 'application/json' },
@@ -168,7 +222,8 @@ export function createDeskClient(options: DeskClientOptions): DeskClient {
             if (!response.ok) throw new Error(`desk item failed (${response.status})`);
             return (await response.json()) as {
                 item: DeskState['items'][number];
-                productions?: { kind: string; status: string; shotsJson: string | null; outputJson: string | null }[];
+                productions?: DeskProductionRow[];
+                workflowRuns?: { runId: string; kind: string; status: string }[];
             };
         },
         async accounts() {

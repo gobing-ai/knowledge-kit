@@ -1,7 +1,16 @@
 import { join, resolve, sep } from 'node:path';
+import { discoverAllPlugins, type PluginRecord } from '@gobing-ai/kk-core';
 import { type DeskItemPatch, type DeskStore, openDeskStore } from '@gobing-ai/kk-store';
+import type { BotInventoryEntry } from '@gobing-ai/publish-harness/browser';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import type { ZodType } from 'zod';
+import { readBotInventory } from '../desk/bot-inventory';
+import {
+    type ChannelProbeCache,
+    collectChannelReadiness,
+    createChannelProbeCache,
+    discoverPlatformIds,
+} from '../desk/channels';
 import { readCollectInbox } from '../desk/collect-inbox';
 import { readDeskConfig } from '../desk/config';
 import { exportProduction } from '../desk/export';
@@ -127,6 +136,15 @@ export interface DeskBoardOptions {
     workflowRunner?: WorkflowRunner;
     /** First-party account importer; defaults to the bot-readback adapter. */
     accountImporter?: DeskAccountImporter;
+    /**
+     * Named-browser-bot inventory for `GET /api/desk/channels`; defaults to the shipped
+     * `listBots()`. Tests inject an inventory so no profile root is touched.
+     */
+    listBots?: () => Promise<readonly BotInventoryEntry[]>;
+    /** Plugin readiness probe seam behind the channel catalog; defaults to `probePlugin`. */
+    pluginCheck?: (plugin: PluginRecord) => Promise<{ ok: boolean; detail?: string }>;
+    /** Probe cache TTL for the channel catalog; defaults to {@link CHANNEL_PROBE_TTL_MS}. */
+    channelProbeTtlMs?: number;
     /** The opt-in external CLI, used only for accounts registered with `external-cli`. */
     externalCliBin?: string;
     externalCliArgs?: readonly string[];
@@ -145,6 +163,19 @@ function decodeSegment(raw: string): string | null {
         return null;
     }
 }
+
+/**
+ * How long a channel readiness probe stays usable (G867 R2).
+ *
+ * Studio reads the catalog on every visit, and a plugin `check` probe spawns a child process (some
+ * drive a browser), so an uncached read would make the tab wait on every poll. Thirty seconds is
+ * short enough that a fresh `kk bot login` shows up almost immediately, and the explicit refresh
+ * route bypasses the cache anyway.
+ */
+export const CHANNEL_PROBE_TTL_MS = 30_000;
+
+/** A named bot must be a single path segment: never a traversal, never an absolute path. */
+const BOT_NAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
 
 /** The desk workbench's on-disk layout under the works root (ADR-042: disposable). */
 export interface DeskPaths {
@@ -293,6 +324,28 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
         return true;
     }
 
+    // One probe cache per handler: Studio reads the catalog repeatedly, and a plugin `check` probe
+    // spawns a child process (G867 R2).
+    const channelProbes: ChannelProbeCache = createChannelProbeCache({
+        ttlMs: options.channelProbeTtlMs ?? CHANNEL_PROBE_TTL_MS,
+    });
+
+    /** The manifest-driven channel catalog: every publish plugin plus `manual`, with readiness. */
+    async function channelCatalog(): Promise<{
+        schemaVersion: 1;
+        platforms: string[];
+        channels: Awaited<ReturnType<typeof collectChannelReadiness>>;
+    }> {
+        const { plugins } = discoverAllPlugins();
+        const channels = await collectChannelReadiness({
+            plugins,
+            listBots: options.listBots ?? readBotInventory,
+            ...(options.pluginCheck === undefined ? {} : { pluginCheck: options.pluginCheck }),
+            cache: channelProbes,
+        });
+        return { schemaVersion: 1, platforms: discoverPlatformIds(plugins), channels };
+    }
+
     async function readBody(request: Request): Promise<Record<string, unknown> | Response> {
         // Refuse an oversized payload from its declared length before buffering it — the post-read
         // check stays as the authority because `content-length` is absent on a chunked body.
@@ -413,6 +466,7 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             const desk = await store();
             return json({ accounts: await desk.listAccounts(), posts: await desk.listAccountPosts() });
         }
+        if (path === '/api/desk/channels') return json(await channelCatalog());
         if (path.startsWith('/api/desk/files/')) {
             const relative = decodeURIComponent(path.slice('/api/desk/files/'.length));
             if (relative === '' || relative.includes('..')) {
@@ -1010,6 +1064,24 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
         if (path === '/api/desk/insights/learn') {
             const result = await learnRules(await store(), fs, options.configPath);
             return json(result);
+        }
+
+        const botMatch = /^\/api\/desk\/bots\/([^/]+)\/refresh$/.exec(path);
+        if (botMatch !== null) {
+            const name = decodeSegment(botMatch[1] ?? '');
+            if (name === null) return refusal('desk.path.invalid', 'Malformed bot name', 400);
+            if (!BOT_NAME.test(name) || name.includes('..')) {
+                return refusal('desk.bot.invalid', 'A bot name is one plain path segment', 400);
+            }
+            const catalog = await channelCatalog();
+            const bound = catalog.channels.find((row) => row.bot?.name === name);
+            if (bound === undefined) return refusal('desk.bot.unknown', `No channel binds bot '${name}'`, 404);
+            // Drop the cached verdict for every plugin that binds this profile, then re-probe just
+            // those, so the operator sees the result of the `kk bot login` they just ran.
+            await channelProbes.invalidate(bound.plugin);
+            const refreshed = await channelCatalog();
+            const row = refreshed.channels.find((candidate) => candidate.plugin === bound.plugin);
+            return json(row ?? bound);
         }
 
         const runMatch = /^\/api\/desk\/runs\/([^/]+)\/continue$/.exec(path);

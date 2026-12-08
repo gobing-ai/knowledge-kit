@@ -1394,7 +1394,7 @@ lazily inside the actions, so `--help`, `bot list` and `plugin status` never nee
 binaries.
 
 ```text
-kk bot list                        # one tab-separated row per profile:
+kk bot list [--json]               # one tab-separated row per profile (`--json`: {bots:[…]}):
                                    # name<TAB>cached<TAB>defaultUrl<TAB>identity<TAB>lastLogin<TAB>expires
                                    # (each fact column prints `unknown` when absent)
 kk bot login <url> --save <bot>    # headed login; a matched channel adapter saves site-verified
@@ -2080,6 +2080,50 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
   as every other desk mutation (403 without `X-KK-Action: 1`, from another origin, or when
   `board.actions.enabled` is false), and `DeskClient.continueRun(runId, payload)` is its browser
   boundary.
+- **Channel-aware Publish drawer (G867 R4):** `apps/board/src/desk/publish-drawer.tsx` mounts inside
+  Studio (`studio-panel.tsx`) and renders the channel catalog from `client.channels()`: one readiness
+  badge per channel (`ready` / `needs-login` / `unavailable` / `unknown`, with the reason), a
+  per-bot **Refresh** button calling `client.refreshBot(name)`, target-channel checkboxes, and the
+  `dummy` (default) / `draft` / `live` mode selector. `live` is refused structurally unless every
+  selected channel reports `ready` — a public post cannot be undone — and the launch posts
+  `{id, channels, live}` through the shell's guarded `run`, so `board.actions.enabled` locks every
+  mutating control. Recorded publish receipts (run id, status, working directory) list below the
+  form from the same item-detail read. Every rule lives in the kit-free
+  `apps/board/src/desk/publish-drawer-view.ts` (`modeOptions`, `selectionValid`, `launchPayload`,
+  `channelBadgeLabel`, `readyChannels`, `platformChoices`, `publishReceipts`) because the component's
+  `@gobing-ai/spur/board/ui` import is a types-only host module that `bun test` cannot load. Voice
+  Insights' platform selector reads the same `platformChoices(catalog.platforms)` instead of the
+  retired six-name literal, falling back to the canonical list while loading.
+- **First-party bot readback (G867 R3):** `botReadbackImporter` keeps its in-process `readPosts`
+  seam and adds a real `kk bot` driver, both argv-only through the `ProcessExecutor` seam. Per
+  platform the operator configures either a declarative collection plan (`plans[xhs] = <plan.json>`,
+  run as `kk bot plan <bot> <plan>`) or a JSON endpoint (`endpoints[juejin] =
+  https://…/{handle}`, fetched as `kk bot exec <bot> <url>`); a plan's artifacts are scanned for one
+  carrying `{ "posts": [...] }`, an endpoint's body is parsed as the same payload, and every post is
+  validated by `ImportedPostSchema` before the store sees it. The bot profile each platform reads
+  through is `botProfiles[platform]`, defaulting to the canonical platform id, and `probe()` reports
+  `unavailable` with `kk bot login <url> --save <bot>` guidance when that profile is missing or its
+  recorded expiry has passed. Selectors and endpoints belong to the site, so the adapter never
+  invents them: a platform with neither configured is a named `no collection plan or endpoint`
+  refusal rather than a silently empty import. `fetchAccount(handle, platform?)` gained the optional
+  platform so one adapter can serve the four bot-backed channels.
+- **Manifest-driven channels and bot readiness (G867 R1/R2):** platform ids are no longer a
+  hardcoded enum. `apps/cli/src/desk/channels.ts` derives them from the discovered
+  `plugins/publishings/*-pub` manifests (`wechatmp-pub` → `wechatmp`, `xhs-pub` → `xhs`), keeps
+  `manual` for offline entries, and normalizes the one legacy alias (`wechat` → `wechatmp`), so
+  existing `desk.db` accounts and metrics stay valid. `DeskPlatformIdSchema` is the validated
+  replacement for the old enum in `metric.upsert` and `accounts/connect`, and the first-party
+  importer's default platform list now names `wechatmp`.
+  `GET /api/desk/channels` returns `{ schemaVersion: 1, platforms, channels }`: one row per publish
+  plugin with its `publishing.profiles`, the bot its `browserSession.profileName` binds (`exists`,
+  `loggedIn` — `null` when the inventory has no session facts), and a readiness verdict
+  (`ready` | `needs-login` | `unavailable` | `unknown`). A missing or expired bot profile outranks a
+  passing plugin probe, so a logged-out channel never reads `ready`. Probes are cached per handler for
+  `CHANNEL_PROBE_TTL_MS` (30 s) behind an injectable seam, so opening Studio does not spawn a `check`
+  child on every read. `POST /api/desk/bots/:name/refresh` (guarded by `board.actions.enabled`,
+  same-origin and `X-KK-Action: 1`, with the name validated as one path segment) drops that plugin's
+  cached verdict, re-probes, and answers the fresh row; an unbound name is 404 `desk.bot.unknown`.
+  `DeskClient.channels()` / `refreshBot(name)` are the browser boundary.
   `POST /api/desk/generate` (`DeskGenerateSchema`: `{id}`) launches the long-running generation
   workflow the item's output type is registered to (`song` → `kk-music` with `idea_file` = the
   item's desk-idea Markdown or `topic` = its title; `podcast` → `kk-solo-podcast` with
@@ -2090,9 +2134,10 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
   It refuses with 400 `desk.generate.refused` for in-process formats (`article`/`image`/`storyboard`
   use `produce`) and for `video`, whose `kk-video-generate` needs an authored `brief.yaml`.
 - Board parity: `/api/desk/*` exposes `state, items, items/:id, collect-inbox, templates, insights,
-  files/:path` (GET) and `ops, undo, capture-url, upload, produce, produce/regen, revise, export,
-  style/extract, insights/import, insights/learn, quality, freeze, publish, generate, runs/:runId/continue`
-  (POST). Every POST
+  channels, files/:path` (GET) and
+  `ops, undo, capture-url, upload, produce, produce/regen, revise, export, style/extract,
+  insights/import, insights/learn, quality, freeze, publish, generate, runs/:runId/continue,
+  bots/:name/refresh` (POST). Every POST
   fails closed with 403 when `board.actions.enabled` is false, requires `X-KK-Action: 1`, refuses a cross-origin request or
   a `Host` ≠ `Origin`, parses its body through a strict Zod schema under a 512 KB cap, and serves
   media only through a `realpath` jail (403 on escape, 404 on absence). A model/launcher seam that is

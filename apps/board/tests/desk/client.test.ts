@@ -132,3 +132,56 @@ describe('continueRun (G866 R5)', () => {
         expect(result).toEqual({ ok: false, code: 'desk.run.unknown', message: 'no such run' });
     });
 });
+
+describe('channels() and refreshBot() (G867 R2)', () => {
+    it('reads the catalog and encodes the refresh path with the action header', async () => {
+        const calls: { url: string; init?: RequestInit }[] = [];
+        const client = createDeskClient({
+            boardOrigin: 'http://127.0.0.1:4310',
+            fetchImpl: async (url, init) => {
+                calls.push({ url, init });
+                if (url.endsWith('/channels')) {
+                    return Response.json({
+                        schemaVersion: 1,
+                        platforms: ['manual', 'xhs'],
+                        channels: [
+                            {
+                                platform: 'xhs',
+                                plugin: 'xhs-pub',
+                                defaultProfile: 'note',
+                                profiles: ['note'],
+                                bot: { name: 'xhs', exists: true, loggedIn: true, checkedAt: '2026-12-07T00:00:00Z' },
+                                readiness: { status: 'ready' },
+                            },
+                        ],
+                    });
+                }
+                return Response.json({
+                    platform: 'xhs',
+                    plugin: 'xhs-pub',
+                    defaultProfile: 'note',
+                    profiles: ['note'],
+                    bot: { name: 'xhs', exists: true, loggedIn: true, checkedAt: '2026-12-07T00:00:00Z' },
+                    readiness: { status: 'ready' },
+                });
+            },
+        });
+        const catalog = await client.channels();
+        expect(catalog.platforms).toEqual(['manual', 'xhs']);
+        expect(catalog.channels[0]?.readiness.status).toBe('ready');
+        expect(calls[0]?.url).toBe('http://127.0.0.1:4310/api/modules/kk-desk/api/desk/channels');
+
+        const refreshed = await client.refreshBot('xhs');
+        expect(refreshed).toMatchObject({ ok: true, body: { platform: 'xhs' } });
+        expect(calls[1]?.url).toBe('http://127.0.0.1:4310/api/modules/kk-desk/api/desk/bots/xhs/refresh');
+        expect((calls[1]?.init?.headers as Record<string, string> | undefined)?.['x-kk-action']).toBe('1');
+    });
+
+    it('surfaces an unknown-bot refusal as a code', async () => {
+        const client = createDeskClient({
+            boardOrigin: 'http://h:1',
+            fetchImpl: async () => Response.json({ code: 'desk.bot.unknown', message: 'nope' }, { status: 404 }),
+        });
+        expect(await client.refreshBot('absent')).toEqual({ ok: false, code: 'desk.bot.unknown', message: 'nope' });
+    });
+});

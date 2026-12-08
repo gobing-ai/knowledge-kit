@@ -796,3 +796,132 @@ describe('async workflow launches and the guarded continue route (G866 R4/R5)', 
         expect(handled).toEqual([]);
     });
 });
+
+describe('channel readiness routes (G867 R1/R2)', () => {
+    function channelHarness(
+        options: {
+            allowActions?: boolean;
+            bots?: { name: string; state: 'cached' }[];
+            pluginCheck?: (plugin: { name: string }) => Promise<{ ok: boolean; detail?: string }>;
+        } = {},
+    ) {
+        const projectPath = tempDir();
+        const probes: string[] = [];
+        const handler = createDeskBoardHandler({
+            projectPath,
+            worksDir: join(projectPath, '.works'),
+            ideasRoot: join(projectPath, 'ideas'),
+            configPath: join(projectPath, 'config.yaml'),
+            boardOrigin: ORIGIN,
+            allowActions: options.allowActions ?? true,
+            fs,
+            listBots: async () =>
+                (options.bots ?? [{ name: 'xhs', state: 'cached' }]).map((entry) => ({
+                    ...entry,
+                    defaultUrl: 'https://example.test',
+                    metadata: null,
+                    lastLoginAt: null,
+                    expiresAt: null,
+                    identity: null,
+                })),
+            pluginCheck:
+                options.pluginCheck ??
+                (async (plugin) => {
+                    probes.push(plugin.name);
+                    return { ok: true };
+                }),
+        });
+        return { handler, probes };
+    }
+
+    it('answers the manifest-driven channel catalog with bot readiness', async () => {
+        const { handler } = channelHarness();
+        const answer = await handler.handleRequest(get('/api/desk/channels'));
+        expect((answer as Response).status).toBe(200);
+        const payload = await body<{
+            schemaVersion: number;
+            platforms: string[];
+            channels: {
+                platform: string;
+                plugin: string;
+                defaultProfile: string;
+                bot: { name: string; exists: boolean } | null;
+                readiness: { status: string };
+            }[];
+        }>(answer as Response);
+        expect(payload.schemaVersion).toBe(1);
+        // The catalog is every discovered publish plugin, canonically named, plus `manual`.
+        expect(payload.platforms).toContain('wechatmp');
+        expect(payload.platforms).toContain('manual');
+        expect(payload.platforms).not.toContain('wechat');
+        const xhs = payload.channels.find((row) => row.plugin === 'xhs-pub');
+        expect(xhs).toMatchObject({
+            platform: 'xhs',
+            defaultProfile: 'note',
+            bot: { name: 'xhs', exists: true },
+            readiness: { status: 'ready' },
+        });
+    });
+
+    it('caches the probe between reads and refreshes one bot when asked', async () => {
+        const { handler, probes } = channelHarness();
+        await handler.handleRequest(get('/api/desk/channels'));
+        const first = probes.length;
+        await handler.handleRequest(get('/api/desk/channels'));
+        expect(probes.length).toBe(first); // TTL cache: no re-probe on a second read
+
+        const refreshed = await handler.handleRequest(post('/api/desk/bots/xhs/refresh', {}));
+        expect((refreshed as Response).status).toBe(200);
+        const row = await body<{ platform: string; bot: { name: string } }>(refreshed as Response);
+        expect(row).toMatchObject({ platform: 'xhs', bot: { name: 'xhs' } });
+        expect(probes.length).toBeGreaterThan(first);
+    });
+
+    it('answers 404 for an unknown bot and 400 for a malformed bot name', async () => {
+        const { handler } = channelHarness();
+        const unknown = await handler.handleRequest(post('/api/desk/bots/nosuch/refresh', {}));
+        expect((unknown as Response).status).toBe(404);
+        expect(await body<{ code: string }>(unknown as Response)).toMatchObject({ code: 'desk.bot.unknown' });
+
+        const malformed = await handler.handleRequest(post('/api/desk/bots/%2E%2E%2Fetc/refresh', {}));
+        expect((malformed as Response).status).toBe(400);
+    });
+
+    it('fails the refresh closed without the action plane, header or same origin', async () => {
+        const disabled = channelHarness({ allowActions: false });
+        const off = await disabled.handler.handleRequest(post('/api/desk/bots/xhs/refresh', {}));
+        expect((off as Response).status).toBe(403);
+
+        const { handler } = channelHarness();
+        const noHeader = await handler.handleRequest(
+            new Request(`${ORIGIN}/api/desk/bots/xhs/refresh`, {
+                method: 'POST',
+                headers: { origin: ORIGIN, 'content-type': 'application/json' },
+                body: '{}',
+            }),
+        );
+        expect((noHeader as Response).status).toBe(403);
+
+        const foreign = await handler.handleRequest(
+            post('/api/desk/bots/xhs/refresh', {}, { origin: 'https://evil.example' }),
+        );
+        expect(foreign as Response).toBeTruthy();
+        expect((foreign as Response).status).toBe(403);
+    });
+
+    it('accepts the legacy wechat account platform and stores it canonically', async () => {
+        const { handler } = channelHarness();
+        const connected = await handler.handleRequest(
+            post('/api/desk/accounts/connect', { platform: 'wechat', handle: 'media', importer: 'bot-readback' }),
+        );
+        expect((connected as Response).status).toBe(201);
+        const payload = await body<{ account: { platform: string } }>(connected as Response);
+        expect(payload.account.platform).toBe('wechatmp');
+
+        // A value that is not a canonical slug is still refused.
+        const refused = await handler.handleRequest(
+            post('/api/desk/accounts/connect', { platform: 'not a platform', handle: 'media' }),
+        );
+        expect((refused as Response).status).toBe(400);
+    });
+});
