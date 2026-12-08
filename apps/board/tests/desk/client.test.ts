@@ -187,3 +187,25 @@ describe('channels() and refreshBot() (G867 R2)', () => {
         expect(await client.refreshBot('absent')).toEqual({ ok: false, code: 'desk.bot.unknown', message: 'nope' });
     });
 });
+
+describe('presets() (G868 R5)', () => {
+    it('reads the read-only catalog', async () => {
+        const calls: string[] = [];
+        const client = createDeskClient({
+            boardOrigin: 'http://127.0.0.1:4310',
+            fetchImpl: async (url) => {
+                calls.push(url);
+                return Response.json({
+                    schemaVersion: 1,
+                    image: [{ name: 'cover', source: 'shipped', file: '/p/cover.yaml' }],
+                    voice: [],
+                    music: [],
+                    video: [],
+                });
+            },
+        });
+        const catalog = await client.presets();
+        expect(catalog.image).toEqual([{ name: 'cover', source: 'shipped', file: '/p/cover.yaml' }]);
+        expect(calls[0]).toBe('http://127.0.0.1:4310/api/modules/kk-desk/api/desk/presets');
+    });
+});

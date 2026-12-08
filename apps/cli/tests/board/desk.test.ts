@@ -993,3 +993,134 @@ describe('channel readiness routes (G867 R1/R2)', () => {
         expect((refused as Response).status).toBe(400);
     });
 });
+
+describe('styles, rules and presets (G868 R5)', () => {
+    function styleHarness() {
+        const projectPath = tempDir();
+        const handler = createDeskBoardHandler({
+            projectPath,
+            worksDir: join(projectPath, '.works'),
+            ideasRoot: join(projectPath, 'ideas'),
+            configPath: join(projectPath, 'config.yaml'),
+            boardOrigin: ORIGIN,
+            allowActions: true,
+            fs,
+        });
+        return { handler };
+    }
+
+    it('creates, toggles and deletes a writing rule', async () => {
+        const { handler } = styleHarness();
+        const created = await handler.handleRequest(
+            post('/api/desk/ops', { op: 'rule.upsert', text: 'never open with “in today’s fast-paced”', active: true }),
+        );
+        expect((created as Response).status).toBe(200);
+        const afterCreate = await body<{ rules: { id: string; text: string; active: boolean }[] }>(created as Response);
+        const rule = afterCreate.rules.find((row) => row.text.includes('fast-paced'));
+        expect(rule).toBeDefined();
+        const id = rule?.id ?? '';
+
+        const toggled = await handler.handleRequest(
+            post('/api/desk/ops', { op: 'rule.upsert', id, text: rule?.text ?? '', active: false }),
+        );
+        expect(
+            (await body<{ rules: { id: string; active: boolean }[] }>(toggled as Response)).rules.find(
+                (row) => row.id === id,
+            )?.active,
+        ).toBe(false);
+
+        const deleted = await handler.handleRequest(post('/api/desk/ops', { op: 'rule.delete', id }));
+        expect((deleted as Response).status).toBe(200);
+        expect((await body<{ rules: { id: string }[] }>(deleted as Response)).rules.some((row) => row.id === id)).toBe(
+            false,
+        );
+
+        // Deleting an unknown rule is a refusal, not a silent success.
+        const missing = await handler.handleRequest(post('/api/desk/ops', { op: 'rule.delete', id: 'nope' }));
+        expect((missing as Response).status).toBe(400);
+    });
+
+    it('creates, edits and deletes a user style card but refuses to touch a builtin', async () => {
+        const { handler } = styleHarness();
+        const created = await handler.handleRequest(
+            post('/api/desk/ops', {
+                op: 'style.upsert',
+                name: 'My Voice',
+                locale: 'en',
+                tone: 'dry',
+                directives: ['no preamble'],
+            }),
+        );
+        expect((created as Response).status).toBe(200);
+        const styles = (
+            await body<{ styles: { id: string; name: string; builtin: boolean; tone: string }[] }>(created as Response)
+        ).styles;
+        const mine = styles.find((card) => card.name === 'My Voice');
+        expect(mine).toMatchObject({ builtin: false, tone: 'dry' });
+
+        const edited = await handler.handleRequest(
+            post('/api/desk/ops', {
+                op: 'style.upsert',
+                id: mine?.id,
+                name: 'My Voice',
+                locale: 'en',
+                tone: 'warm',
+                directives: ['no preamble', 'short sentences'],
+            }),
+        );
+        expect(
+            (await body<{ styles: { id: string; tone: string }[] }>(edited as Response)).styles.find(
+                (card) => card.id === mine?.id,
+            )?.tone,
+        ).toBe('warm');
+
+        const builtinId = styles.find((card) => card.builtin)?.id ?? '';
+        const refusedBuiltin = await handler.handleRequest(
+            post('/api/desk/ops', {
+                op: 'style.delete',
+                id: builtinId,
+            }),
+        );
+        expect((refusedBuiltin as Response).status).toBe(400);
+        expect(await body<{ code: string }>(refusedBuiltin as Response)).toMatchObject({ code: 'desk.style.builtin' });
+
+        const deleted = await handler.handleRequest(post('/api/desk/ops', { op: 'style.delete', id: mine?.id }));
+        expect((deleted as Response).status).toBe(200);
+        expect(
+            (await body<{ styles: { id: string }[] }>(deleted as Response)).styles.some((card) => card.id === mine?.id),
+        ).toBe(false);
+    });
+
+    it('answers the read-only preset catalog', async () => {
+        const { handler } = styleHarness();
+        const answer = await handler.handleRequest(get('/api/desk/presets'));
+        expect((answer as Response).status).toBe(200);
+        const payload = await body<{
+            schemaVersion: number;
+            image: { name: string; source: string }[];
+            voice: unknown[];
+            music: unknown[];
+            video: unknown[];
+        }>(answer as Response);
+        expect(payload.schemaVersion).toBe(1);
+        // The checkout ships image/music/video presets, so the catalog is non-empty for those.
+        expect(payload.image.length).toBeGreaterThan(0);
+        expect(Array.isArray(payload.voice)).toBe(true);
+        expect(payload.image[0]).toHaveProperty('source');
+    });
+
+    it('fails every style mutation closed when the action plane is off', async () => {
+        const projectPath = tempDir();
+        const handler = createDeskBoardHandler({
+            projectPath,
+            worksDir: join(projectPath, '.works'),
+            ideasRoot: join(projectPath, 'ideas'),
+            configPath: join(projectPath, 'config.yaml'),
+            boardOrigin: ORIGIN,
+            allowActions: false,
+            fs,
+        });
+        const refused = await handler.handleRequest(post('/api/desk/ops', { op: 'rule.delete', id: 'x' }));
+        expect((refused as Response).status).toBe(403);
+    });
+});

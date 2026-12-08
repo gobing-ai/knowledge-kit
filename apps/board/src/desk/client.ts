@@ -77,6 +77,8 @@ export interface DeskClient {
         platforms: string[];
         channels: DeskChannelRow[];
     }>;
+    /** GET the read-only preset catalog for the Styles tab (G868 R5). */
+    presets(): Promise<DeskPresetCatalog>;
     /** Re-probe one bound bot and return its fresh readiness row (G867 R2). */
     refreshBot(name: string): Promise<DeskMutation<DeskChannelRow>>;
     /** GET registered external social accounts and synced posts. */
@@ -110,6 +112,22 @@ export interface DeskProductionRow {
     outputJson: string | null;
     /** Spur workflow run the production launched, when it was launched asynchronously. */
     workflowRunId?: string | null;
+}
+
+/** One browsable preset: name, where it came from, and the file that holds it. */
+export interface DeskPresetEntry {
+    name: string;
+    source: 'shipped' | 'user';
+    file: string;
+}
+
+/** The four preset families `GET /api/desk/presets` answers with. */
+export interface DeskPresetCatalog {
+    schemaVersion: number;
+    image: DeskPresetEntry[];
+    voice: DeskPresetEntry[];
+    music: DeskPresetEntry[];
+    video: DeskPresetEntry[];
 }
 
 /** Options for {@link createDeskClient}. */
@@ -188,6 +206,11 @@ export function createDeskClient(options: DeskClientOptions): DeskClient {
                     body: JSON.stringify(payload),
                 }),
             );
+        },
+        async presets() {
+            const response = await doFetch(`${base}/api/desk/presets`, { headers: { accept: 'application/json' } });
+            if (!response.ok) throw new Error(`desk presets failed (${response.status})`);
+            return (await response.json()) as DeskPresetCatalog;
         },
         async channels() {
             const response = await doFetch(`${base}/api/desk/channels`, { headers: { accept: 'application/json' } });

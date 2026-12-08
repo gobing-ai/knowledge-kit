@@ -12,7 +12,7 @@ import {
     discoverPlatformIds,
 } from '../desk/channels';
 import { readCollectInbox } from '../desk/collect-inbox';
-import { readDeskConfig, readDeskReadback } from '../desk/config';
+import { readDeskConfig, readDeskReadback, writeDeskRules, writeDeskStyles } from '../desk/config';
 import { exportProduction } from '../desk/export';
 import { type AdaptRunner, freezeDeskArticle } from '../desk/freeze';
 import { harvestPublicUrl } from '../desk/harvest';
@@ -25,6 +25,7 @@ import {
 } from '../desk/importers';
 import { importMetrics, learnRules, parseMetricsCsv } from '../desk/learn';
 import { withDeskIdeaPersistence } from '../desk/markdown-store';
+import { collectPresets } from '../desk/presets';
 import type { ProduceRunners } from '../desk/produce';
 import { deskImageWriter, produceArticle, produceImageItem } from '../desk/produce';
 import { type PublishLauncher, publishDeskArticle } from '../desk/publish';
@@ -69,6 +70,7 @@ import {
     type StyleRunners,
 } from '../desk/style-extract';
 import { listDeskTemplates, pickDeskTemplate, renderDeskTemplate } from '../desk/templates';
+import { resolvePackageRoot } from '../package-root';
 
 /**
  * Native Spur Board backend for `kk-desk` ("Media Desk", ADR-069 R11/R12).
@@ -145,6 +147,8 @@ export interface DeskBoardOptions {
     pluginCheck?: (plugin: PluginRecord) => Promise<{ ok: boolean; detail?: string }>;
     /** Probe cache TTL for the channel catalog; defaults to {@link CHANNEL_PROBE_TTL_MS}. */
     channelProbeTtlMs?: number;
+    /** Home directory the preset catalog reads user overlays from; defaults to `$HOME`. */
+    homeDir?: string;
     /** The opt-in external CLI, used only for accounts registered with `external-cli`. */
     externalCliBin?: string;
     externalCliArgs?: readonly string[];
@@ -470,6 +474,16 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             return json({ accounts: await desk.listAccounts(), posts: await desk.listAccountPosts() });
         }
         if (path === '/api/desk/channels') return json(await channelCatalog());
+        if (path === '/api/desk/presets') {
+            // Read-only projection: directory names only, no plugin import, no provider call (G868 R5).
+            const packageRoot = await resolvePackageRoot();
+            const catalog = await collectPresets({
+                packageRoot,
+                home: options.homeDir ?? process.env.HOME ?? '',
+                fs,
+            });
+            return json({ schemaVersion: 1, ...catalog });
+        }
         if (path.startsWith('/api/desk/files/')) {
             const relative = decodeURIComponent(path.slice('/api/desk/files/'.length));
             if (relative === '' || relative.includes('..')) {
@@ -605,6 +619,70 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
                         ...(op.shares === undefined ? {} : { shares: op.shares }),
                     });
                     return json({ metric }, 201);
+                }
+                case 'rule.upsert': {
+                    // The durable half of the desk config owns rules; the panel never writes files.
+                    const current = await readDeskConfig(fs, options.configPath);
+                    const id = op.id ?? `rule-${Date.now().toString(36)}`;
+                    const next = current.rules.some((rule) => rule.id === id)
+                        ? current.rules.map((rule) =>
+                              rule.id === id ? { id, text: op.text, active: op.active } : rule,
+                          )
+                        : [...current.rules, { id, text: op.text, active: op.active }];
+                    await writeDeskRules(fs, options.configPath, next);
+                    return json({ rules: next });
+                }
+                case 'rule.delete': {
+                    const current = await readDeskConfig(fs, options.configPath);
+                    if (!current.rules.some((rule) => rule.id === op.id)) {
+                        return refusal('desk.rule.unknown', `Unknown rule '${op.id}'`, 400);
+                    }
+                    const next = current.rules.filter((rule) => rule.id !== op.id);
+                    await writeDeskRules(fs, options.configPath, next);
+                    return json({ rules: next });
+                }
+                case 'style.upsert': {
+                    const current = await readDeskConfig(fs, options.configPath);
+                    // Only OPERATOR cards are writable: a shipped preset lives in code and a config
+                    // entry that shadowed it would silently win on the next read.
+                    const shadowed = current.styles.find((card) => card.builtin && card.id === op.id);
+                    if (op.id !== undefined && shadowed !== undefined) {
+                        return refusal(
+                            'desk.style.builtin',
+                            'A shipped style preset cannot be edited — create a card',
+                            400,
+                        );
+                    }
+                    const id = op.id ?? `card-${Date.now().toString(36)}`;
+                    const card = {
+                        id,
+                        name: op.name,
+                        locale: op.locale,
+                        tone: op.tone,
+                        directives: [...op.directives],
+                        // Operator cards are never `builtin`; the flag is what keeps a shipped preset
+                        // immutable and marks this one editable on the next read.
+                        builtin: false,
+                    };
+                    const userCards = current.styles.filter((entry) => !entry.builtin);
+                    const next = userCards.some((entry) => entry.id === id)
+                        ? userCards.map((entry) => (entry.id === id ? card : entry))
+                        : [...userCards, card];
+                    await writeDeskStyles(fs, options.configPath, next);
+                    const catalog = await readDeskConfig(fs, options.configPath);
+                    return json({ styles: catalog.styles });
+                }
+                case 'style.delete': {
+                    const current = await readDeskConfig(fs, options.configPath);
+                    const card = current.styles.find((entry) => entry.id === op.id);
+                    if (card === undefined) return refusal('desk.style.unknown', `Unknown style card '${op.id}'`, 400);
+                    if (card.builtin) {
+                        return refusal('desk.style.builtin', 'A shipped style preset cannot be deleted', 400);
+                    }
+                    const next = current.styles.filter((entry) => !entry.builtin && entry.id !== op.id);
+                    await writeDeskStyles(fs, options.configPath, next);
+                    const catalog = await readDeskConfig(fs, options.configPath);
+                    return json({ styles: catalog.styles });
                 }
             }
         }

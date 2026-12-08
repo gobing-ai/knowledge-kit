@@ -85,6 +85,42 @@ export const DeskItemPatchSchema = z
     .strict();
 
 /** One `ops` mutation, discriminated by `op`. */
+/** `ops rule.upsert` / `style.upsert` — create when no id is given, edit in place otherwise. */
+export const DeskWritingRuleUpsertSchema = z
+    .object({
+        op: z.literal('rule.upsert'),
+        id: z.string().min(1).max(120).optional(),
+        text: z.string().min(1).max(2000),
+        active: z.boolean(),
+    })
+    .strict();
+
+/** `ops rule.delete` — remove one stored rule by id. */
+export const DeskWritingRuleDeleteSchema = z
+    .object({ op: z.literal('rule.delete'), id: z.string().min(1).max(120) })
+    .strict();
+
+/** `ops style.upsert` — create or edit one operator style card (shipped cards stay immutable). */
+export const DeskStyleCardUpsertSchema = z
+    .object({
+        op: z.literal('style.upsert'),
+        id: z.string().min(1).max(120).optional(),
+        name: z.string().min(1).max(120),
+        locale: z.enum(['zh-CN', 'en']),
+        tone: z.string().min(1).max(200),
+        directives: z.array(z.string().min(1).max(300)).max(20),
+    })
+    .strict();
+
+/** `ops style.delete` — remove one operator style card by id. */
+export const DeskStyleCardDeleteSchema = z
+    .object({ op: z.literal('style.delete'), id: z.string().min(1).max(120) })
+    .strict();
+
+/**
+ * The `ops` mutation union: every item/production/metric/rule/style operation the action plane
+ * accepts, discriminated on `op` (each member is a strict object).
+ */
 export const DeskOpSchema = z.discriminatedUnion('op', [
     z
         .object({
@@ -130,6 +166,10 @@ export const DeskOpSchema = z.discriminatedUnion('op', [
             shares: z.number().int().min(0).optional(),
         })
         .strict(),
+    DeskWritingRuleUpsertSchema,
+    DeskWritingRuleDeleteSchema,
+    DeskStyleCardUpsertSchema,
+    DeskStyleCardDeleteSchema,
 ]);
 
 /** `POST /api/desk/undo` — revert one field edit (the entry the UI shows, or the newest). */
