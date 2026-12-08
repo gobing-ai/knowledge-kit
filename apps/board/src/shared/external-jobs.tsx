@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react';
-import type { BoardClient, ExternalJobRow } from './api';
+import type { ExternalJobRow } from './api';
 
 /**
  * Active external (colab-gpu) jobs, shared by every Board module that launches them (G866 R6).
@@ -93,46 +92,4 @@ export function ExternalJobsTable({ rows, error }: { rows: ExternalJobRow[] | nu
             )}
         </section>
     );
-}
-
-/** Options for {@link ExternalJobsPanel}. */
-export interface ExternalJobsPanelOptions {
-    client: BoardClient;
-    /** The workflows this module renders; defaults to Daily AI Voice's set. */
-    workflows?: readonly string[];
-}
-
-/** Render the in-flight renders of this Board's project for one module. */
-export function ExternalJobsPanel({ client, workflows = DAILY_VOICE_JOB_WORKFLOWS }: ExternalJobsPanelOptions) {
-    const [rows, setRows] = useState<ExternalJobRow[] | null>(null);
-    const [error, setError] = useState<string | null>(null);
-    // The workflow set is a prop, but the effect must not re-fetch on a fresh array identity each
-    // render; the joined key is the set's identity.
-    const workflowsKey = workflows.join(',');
-
-    useEffect(() => {
-        let cancelled = false;
-        void client
-            .externalJobs('active')
-            .then((payload) => {
-                if (cancelled) return;
-                if (payload === null) {
-                    setRows(null);
-                    setError('the external-jobs projection did not match the shipped contract');
-                    return;
-                }
-                setRows(selectWorkflowRows(payload.items, workflowsKey.split(',')));
-                setError(null);
-            })
-            .catch((cause: unknown) => {
-                if (cancelled) return;
-                setRows(null);
-                setError(cause instanceof Error ? cause.message : String(cause));
-            });
-        return () => {
-            cancelled = true;
-        };
-    }, [client, workflowsKey]);
-
-    return <ExternalJobsTable rows={rows} error={error} />;
 }

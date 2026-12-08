@@ -7,13 +7,9 @@
  */
 import { DAILY_VOICE_JOB_WORKFLOWS } from '../shared/external-jobs';
 
-export {
-    admissionLabel,
-    ExternalJobsPanel,
-    ExternalJobsTable,
-    formatElapsed,
-    selectWorkflowRows,
-} from '../shared/external-jobs';
+export { admissionLabel, ExternalJobsTable, formatElapsed, selectWorkflowRows } from '../shared/external-jobs';
+
+export { ExternalJobsPanel, type ExternalJobsPanelOptions } from '../shared/external-jobs-panel';
 
 /**
  * The workflows this view renders: the two call sites that submit `video-gen` renders. An alias, not

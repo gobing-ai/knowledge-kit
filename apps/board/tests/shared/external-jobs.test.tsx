@@ -9,7 +9,9 @@
  * 4. a row's columns drift from the contract (run, node, job, state, elapsed, progress, admission).
  *
  * The panel is asserted the way the module ships it: React rendered through `react-dom/server` (no DOM
- * library is installed), plus the two formatting helpers as pure functions.
+ * library is installed), plus the two formatting helpers as pure functions. `ExternalJobsPanel`'s fetch
+ * lives in a `useEffect` that a server render never runs, so it belongs to the browser proof
+ * (`apps/board/tests/external-jobs.heavy.test.ts`), not to this suite.
  */
 import { describe, expect, it } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -17,7 +19,6 @@ import type { ExternalJobRow } from '../../src/shared/api';
 import {
     admissionLabel,
     DAILY_VOICE_JOB_WORKFLOWS,
-    ExternalJobsPanel,
     ExternalJobsTable,
     formatElapsed,
     selectWorkflowRows,
@@ -105,14 +106,5 @@ describe('ExternalJobsTable (G866 R6)', () => {
         const html = renderToStaticMarkup(<ExternalJobsTable rows={null} error="boom" />);
         expect(html).toContain('Spur external jobs could not be read');
         expect(html).not.toContain('data-testid="external-jobs-table"');
-    });
-});
-
-describe('ExternalJobsPanel (G866 R6)', () => {
-    it('mounts without a projection yet and names its own workflow set', () => {
-        const html = renderToStaticMarkup(
-            <ExternalJobsPanel client={{ externalJobs: async () => null } as never} workflows={['kk-desk-generate']} />,
-        );
-        expect(html).toContain('data-testid="external-jobs"');
     });
 });

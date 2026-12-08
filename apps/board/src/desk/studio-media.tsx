@@ -1,7 +1,7 @@
 import { Badge, Button } from '@gobing-ai/spur/board/ui';
 import { useState } from 'react';
 import { type BoardClient, createBoardClient } from '../shared/api';
-import { ExternalJobsPanel } from '../shared/external-jobs';
+import { ExternalJobsPanel } from '../shared/external-jobs-panel';
 import type { DeskClient, DeskProductionRow } from './client';
 import { type DeskViewItem, mediaFileOf, mediaKindOf } from './view';
 

@@ -1,7 +1,7 @@
 import { Badge, Button, Diagnostic, Loading, ModuleHeader, ModuleShell, ModuleTabs } from '@gobing-ai/spur/board/ui';
 import { type ComponentType, useCallback, useEffect, useMemo, useState } from 'react';
 import { type BoardClient, boardBasePath, createBoardClient } from '../shared/api';
-import { ExternalJobsPanel } from '../shared/external-jobs';
+import { ExternalJobsPanel } from '../shared/external-jobs-panel';
 import { createDeskClient, type DeskClient, type DeskState } from './client';
 import { ContentPanel } from './content-panel';
 import { IdeasPanel, type InboxItem } from './ideas-panel';
