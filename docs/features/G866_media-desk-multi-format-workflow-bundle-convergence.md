@@ -6,7 +6,7 @@ status: backlog
 priority: P1
 tags: []
 created_at: "2026-12-07T20:33:57.602Z"
-updated_at: "2026-12-07T23:47:26.391Z"
+updated_at: "2026-12-08T02:53:09.854Z"
 ---
 
 # G866: Media Desk multi-format workflow & bundle convergence
@@ -73,13 +73,6 @@ Feature: Media Desk multi-format workflow & bundle convergence
     When Daily AI Voice or Media Desk renders the shared ExternalJobsPanel from apps/board/src/shared/external-jobs.tsx
     Then each module filters /api/runs/external-jobs to its configured workflow set, shows run, node, job, state, elapsed, progress, and colab-gpu admission slot, and degrades cleanly on empty or unavailable responses
 ```
-
-- [ ] R1 Unified content_types registry for all six Media Desk formats
-- [ ] R2 Immutable 4-publish/bundle.json freeze stages and publish presets across formats
-- [ ] R3 Backfilled publishing.profiles across all 23 publishing plugins
-- [ ] R4 Async workflow launch and workflow_run_id persistence in desk.db
-- [ ] R5 Guarded HITL pause resume via POST /api/desk/runs/:runId/continue
-- [ ] R6 Shared ExternalJobsPanel for colab-gpu renders in Daily AI Voice and Media Desk
 
 ## Tasks
 
