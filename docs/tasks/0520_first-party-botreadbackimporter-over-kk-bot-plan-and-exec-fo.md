@@ -4,7 +4,7 @@ name: First-party botReadbackImporter over kk bot plan and exec for real post me
 status: done
 template: feature-impl
 created_at: 2026-12-08T00:07:32.546Z
-updated_at: "2026-12-08T05:22:01.224Z"
+updated_at: "2026-12-08T07:14:15.417Z"
 feature_id: G867
 priority: P2
 tags:
@@ -38,7 +38,7 @@ Implements R3 (first-party botReadbackImporter over kk bot plan / kk bot exec fo
 
 ### Acceptance Criteria
 
-- [ ] AC1 — First-party botReadbackImporter over kk bot plan and exec for real metrics
+- [x] AC1 — First-party botReadbackImporter over kk bot plan and exec for real metrics
 
 ```gherkin
 Scenario: R3 First-party botReadbackImporter over kk bot plan and exec for real metrics
@@ -105,9 +105,9 @@ The first-party readback is real: it collects through `kk bot`, not just an in-p
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `apps/cli/src/desk/importers/index.ts:130` defaults to `['xhs','wechatmp','x','medium']` for both adapters (`:150` and the external CLI's list) — the `wechat` → `wechatmp` rename landed with 0519's canonical-id work and is asserted here by the adapter's supported-platform check. The probe now resolves a real bot profile per platform and reports readiness: `:129` + `probe()` read the injected `listBots()` inventory and answer `unavailable` with `kk bot login <url> --save <bot>` guidance for a missing or expired profile (`apps/cli/tests/desk/importers.test.ts:290`). |
-| R2 | MET | `apps/cli/src/desk/importers/index.ts:171` `fetchAccount(handle, platform)` runs `kk bot plan <bot> <plan>` for a configured plan and `kk bot exec <bot> <url>` for a configured endpoint, both as argv arrays through the injected `ProcessExecutor` (never a shell string); `postsFromArtifacts` (`:212`) scans plan artifacts for a `{posts:[…]}` body; both paths validate through `BotReadbackPayloadSchema`/`ImportedPostSchema`. Proven by `apps/cli/tests/desk/importers.test.ts` (argv recorded exactly, plan artifact parsed, endpoint `{handle}` substituted, unconfigured platform refused). |
-| R3 | MET | Dedupe stays `(platform, external_id)` in `syncAccount` via `store.upsertAccountPosts`, and `source: 'import'` keeps imported counters cumulative — `apps/cli/tests/desk/importers.test.ts:313` re-imports the same post with a changed view count and asserts one row, `updated: 1`, the new count, and `computeInsights` reporting it as `cumulative`. Malformed posts are dropped rather than failing the sync (pre-existing test, still green). |
+| R1 | MET | `apps/cli/src/desk/importers/index.ts:148` defaults to `['xhs','wechatmp','juejin','x','medium']` (fix pass 2026-12-07: `juejin` was missing despite R1) for both adapters (`:297` external CLI). `probe(platform)` (`:169`) now checks only the account's own platform, so a ready xhs bot never masks a missing juejin bot (`apps/cli/tests/desk/importers.test.ts:302`, `:309`); a missing/expired profile still answers `unavailable` with `kk bot login <url> --save <bot>` guidance. |
+| R2 | MET | `apps/cli/src/desk/importers/index.ts:171` `fetchAccount(handle, platform)` runs `kk bot plan <bot> <plan>` for a configured plan and `kk bot exec <bot> <url>` for a configured endpoint, both as argv arrays through the injected `ProcessExecutor` (never a shell string); `postsFromArtifacts` (`:212`) scans plan artifacts for a `{posts:[…]}` body; both paths validate through `BotReadbackPayloadSchema`/`ImportedPostSchema`. Proven by `apps/cli/tests/desk/importers.test.ts` (argv recorded exactly, plan artifact parsed, endpoint `{handle}` substituted, unconfigured platform refused). Fix pass (2026-12-07) — resolves the earlier P3 deferral: the shipped Board and CLI previously built `botReadbackImporter()` with no plans/endpoints, so real readback was unreachable. Both now pass `loadSources: () => readDeskReadback(…)` (`apps/cli/src/board/desk.ts:268`, `apps/cli/src/commands/desk.ts:710`), reading the operator file `<config>/desk/readback.json` (`apps/cli/src/desk/config.ts:122`, `:159`; canonical keys, plan paths anchored at the desk dir, http(s)-only endpoints) on every probe/fetch (`importers/index.ts:93`, `:154`); a malformed file reports `kk.desk.config.invalid` as unavailable. Proven by `apps/cli/tests/desk/importers.test.ts:328`, `apps/cli/tests/desk/config.test.ts:51`, `apps/cli/tests/board/desk.test.ts:492`; documented in `docs/04_DESIGN.md` (First-party bot readback). |
+| R3 | MET | Dedupe stays `(platform, external_id)` in `syncAccount` via `store.upsertAccountPosts`, and `source: 'import'` keeps imported counters cumulative — `apps/cli/tests/desk/importers.test.ts:313` re-imports the same post with a changed view count and asserts one row, `updated: 1`, the new count, and `computeInsights` reporting it as `cumulative`. Malformed posts are dropped rather than failing the sync (pre-existing test, still green). Fix pass (2026-12-07): the stored dedupe platform is canonical, so a legacy `wechat` spelling updates the `wechatmp` row instead of inserting a second (`apps/cli/tests/desk/importers.test.ts:72`). |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|

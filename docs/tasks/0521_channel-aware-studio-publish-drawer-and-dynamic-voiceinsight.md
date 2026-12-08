@@ -4,7 +4,7 @@ name: Channel-aware Studio Publish drawer and dynamic VoiceInsights platform cat
 status: done
 template: feature-impl
 created_at: 2026-12-08T00:07:32.548Z
-updated_at: "2026-12-08T05:34:35.697Z"
+updated_at: "2026-12-08T07:13:56.008Z"
 feature_id: G867
 priority: P2
 tags:
@@ -37,7 +37,7 @@ Implements R4 (channel-aware Studio Publish drawer with live bot readiness, dumm
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Channel-aware Studio Publish drawer with bot readiness, mode selection, and receipt links
+- [x] AC1 — Channel-aware Studio Publish drawer with bot readiness, mode selection, and receipt links
 
 ```gherkin
 Scenario: R4 Channel-aware Studio Publish drawer with bot readiness, mode selection, and receipt links
@@ -117,7 +117,7 @@ The Publish drawer exists, and Studio's platform list is the manifest catalog.
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `apps/board/src/desk/publish-drawer.tsx` renders the channel catalog from `client.channels()` (readiness `Badge` per channel via `channelBadgeLabel`), a per-bot Refresh calling `client.refreshBot(name)` then re-reading the catalog, channel checkboxes, and the `dummy`/`draft`/`live` selector (`modeOptions`, dummy first); `apps/board/src/desk/studio-panel.tsx:457` mounts it with the item's productions, and the receipts list comes from `publishReceipts`. Every rule is a pure function in `apps/board/src/desk/publish-drawer-view.ts:40-120`, asserted by `apps/board/tests/desk/publish-drawer-view.test.ts`. |
+| R1 | MET | `apps/board/src/desk/publish-drawer.tsx` renders the channel catalog from `client.channels()` (readiness `Badge` per channel via `channelBadgeLabel`), a per-bot Refresh calling `client.refreshBot(name)` then re-reading the catalog, channel checkboxes, and the `dummy`/`draft`/`live` selector (`modeOptions`, dummy first); `apps/board/src/desk/studio-panel.tsx:457` mounts it with the item's productions, and the receipts list comes from `publishReceipts`. Every rule is a pure function in `apps/board/src/desk/publish-drawer-view.ts:40-120`, asserted by `apps/board/tests/desk/publish-drawer-view.test.ts`. Fix pass (2026-12-07): receipts are now real links — the run id renders as `<a href={props.client.runUrl(receipt.runId)}>` (`apps/board/src/desk/publish-drawer.tsx:212`), `DeskClient.runUrl` → `<board>/api/runs/<runId>` keeping the gateway prefix (`apps/board/src/desk/client.ts:73`, `:159`; `apps/board/tests/desk/client.test.ts:29`, `apps/board/tests/desk/publish-drawer-view.test.ts:163`). VoiceInsights reads the catalog once per client (`[client]` deps, `voice-insights.tsx:100`) and derives choices at render (`:82`) instead of re-probing on every selection. |
 | R2 | MET | `apps/board/src/desk/voice-insights.tsx:81-96,198` populates the platform `<select>` from `client.channels()` through `platformChoices`, keeping the canonical fallback while loading (and appending a selected platform that left the catalog). Both panels gate every mutating control on `disabled`/`effectiveDisabled`, and the drawer additionally renders the locked state as a warning so readiness stays readable (`publish-drawer-view.ts` + `publish-drawer.tsx`). `apps/board/tests/desk/publish-drawer-view.test.ts` pins the fallback list, the alias-free canonical names and the "no hardcoded enum" wiring assertion. |
 | R3 | MET | `apps/board/tests/desk/publish-drawer-view.test.ts` (modes, live gating incl. one unready channel in a two-channel selection, payload, badges, ready filtering, catalog/fallback, receipts, wiring); `bun scripts/build-board.ts` emitted the desk bundle (`apps/board/dist/desk/index.js` 119 KB, `apps/cli/dist/board/desk/index.js`); `bun run lint` (Biome + typecheck) clean, `bun run test-pre-check` 60/60, light gate receipt `.spur/run/0521-check-receipt.json` PASS; `bun test apps/board/tests apps/cli/tests/desk apps/cli/tests/board/desk.test.ts` 489 pass. |
 

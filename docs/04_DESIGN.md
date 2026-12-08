@@ -2093,7 +2093,9 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
   `channelBadgeLabel`, `readyChannels`, `platformChoices`, `publishReceipts`) because the component's
   `@gobing-ai/spur/board/ui` import is a types-only host module that `bun test` cannot load. Voice
   Insights' platform selector reads the same `platformChoices(catalog.platforms)` instead of the
-  retired six-name literal, falling back to the canonical list while loading.
+  retired six-name literal, falling back to the canonical list while loading; the catalog is read
+  once per client, not on every selection. A recorded publish receipt's run id links to the Board's
+  run detail (`DeskClient.runUrl` → `<board>/api/runs/<runId>`, gateway prefix kept).
 - **First-party bot readback (G867 R3):** `botReadbackImporter` keeps its in-process `readPosts`
   seam and adds a real `kk bot` driver, both argv-only through the `ProcessExecutor` seam. Per
   platform the operator configures either a declarative collection plan (`plans[xhs] = <plan.json>`,
@@ -2107,6 +2109,17 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
   invents them: a platform with neither configured is a named `no collection plan or endpoint`
   refusal rather than a silently empty import. `fetchAccount(handle, platform?)` gained the optional
   platform so one adapter can serve the four bot-backed channels.
+  The shipped Board and `kk desk insights sync` read those maps from the operator file
+  `<dirname(config)>/desk/readback.json` (`{ botProfiles?, plans?, endpoints? }`, each keyed by
+  platform; keys are canonicalized, a relative plan path is anchored at the `desk/` dir, endpoints
+  must be `http(s)://`). It is re-read on every probe/fetch, so an edit needs no restart; a missing
+  file is "nothing configured" and a malformed one reports `kk.desk.config.invalid: readback.json …`
+  as `unavailable`. `probe(platform)` checks only the account's own platform, so a ready xhs bot
+  never masks a missing juejin bot. `insights sync --platform` canonicalizes its id (`wechat` →
+  `wechatmp`) and exits 1 with `kk.desk.platform.invalid` on a non-slug.
+  `ImportedPostSchema.platform` canonicalizes every adapter's spelling the same way, so a `wechat`
+  post updates the `wechatmp` row instead of splitting the `(platform, external_id)` dedupe key;
+  a non-slug fails validation like any other malformed post.
 - **Manifest-driven channels and bot readiness (G867 R1/R2):** platform ids are no longer a
   hardcoded enum. `apps/cli/src/desk/channels.ts` derives them from the discovered
   `plugins/publishings/*-pub` manifests (`wechatmp-pub` → `wechatmp`, `xhs-pub` → `xhs`), keeps

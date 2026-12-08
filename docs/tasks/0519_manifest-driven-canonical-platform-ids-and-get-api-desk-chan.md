@@ -4,7 +4,7 @@ name: Manifest-driven canonical platform IDs and GET /api/desk/channels + bot re
 status: done
 template: feature-impl
 created_at: 2026-12-08T00:07:32.541Z
-updated_at: "2026-12-08T05:17:01.706Z"
+updated_at: "2026-12-08T07:14:14.299Z"
 feature_id: G867
 priority: P2
 tags:
@@ -38,8 +38,8 @@ Implements R1 (manifest-driven canonical platform IDs with wechat normalized to 
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Manifest-driven canonical platform IDs replacing hardcoded 6-platform enum
-- [ ] AC2 — Channel readiness API GET /api/desk/channels and guarded bot refresh
+- [x] AC1 — Manifest-driven canonical platform IDs replacing hardcoded 6-platform enum
+- [x] AC2 — Channel readiness API GET /api/desk/channels and guarded bot refresh
 
 ```gherkin
 Scenario: R1 Manifest-driven canonical platform IDs replacing hardcoded 6-platform enum
@@ -119,8 +119,8 @@ Platform ids now come from the plugin manifests, and the desk can answer "is thi
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `apps/cli/src/desk/channels.ts:32` `canonicalPlatformId` (`wechatmp-pub`→`wechatmp`, `xhs-pub`→`xhs`, legacy `wechat`→`wechatmp`) and `:53` `discoverPlatformIds` (publish manifests + `manual`, sorted/deduped); `apps/cli/src/desk/schemas.ts:20` `DeskPlatformIdSchema` replaces the hardcoded enum at `:125` (`metric.upsert`) and `:252` (`accounts/connect`), normalizing on parse; `apps/cli/src/desk/importers/index.ts:71,120` default to `wechatmp`. Proven by `apps/cli/tests/desk/channels.test.ts:66` (canonicalization incl. the alias and slug refusal) and `apps/cli/tests/board/desk.test.ts` (a `wechat` connect stores `wechatmp`; a non-slug is 400). |
-| R2 | MET | `apps/cli/src/desk/channels.ts:122` `createChannelProbeCache` (TTL + per-plugin invalidation, rejections uncached) and `:191` `collectChannelReadiness` (bot binding from `browserSession.profileName`, readiness precedence, bounded 4-way probe concurrency); `apps/cli/src/board/desk.ts:460` `GET /api/desk/channels`, `:1042` `POST /api/desk/bots/:name/refresh` (name validated as one segment, unbound bot 404, cache invalidated, re-probe), `CHANNEL_PROBE_TTL_MS` at `:166`; `apps/board/src/desk/client.ts:177,186` `channels()`/`refreshBot()`. Proven by `apps/cli/tests/desk/channels.test.ts` (ready / needs-login / unavailable / unknown, inventory degradation, cache reuse + invalidation, concurrency cap) and `apps/cli/tests/board/desk.test.ts` (catalog shape, cache across two reads, refresh re-probes, 404/400, 403 ×3), `apps/board/tests/desk/client.test.ts` (path, header, refusal). |
+| R1 | MET | `apps/cli/src/desk/channels.ts:32` `canonicalPlatformId` (`wechatmp-pub`→`wechatmp`, `xhs-pub`→`xhs`, legacy `wechat`→`wechatmp`) and `:53` `discoverPlatformIds` (publish manifests + `manual`, sorted/deduped); `apps/cli/src/desk/schemas.ts:20` `DeskPlatformIdSchema` replaces the hardcoded enum at `:125` (`metric.upsert`) and `:252` (`accounts/connect`), normalizing on parse; `apps/cli/src/desk/importers/index.ts:71,120` default to `wechatmp`. Proven by `apps/cli/tests/desk/channels.test.ts:66` (canonicalization incl. the alias and slug refusal) and `apps/cli/tests/board/desk.test.ts` (a `wechat` connect stores `wechatmp`; a non-slug is 400). Fix pass (2026-12-07): `kk desk insights sync --platform` now canonicalizes through `canonicalPlatformId` (`wechat` → `wechatmp`) and refuses a non-slug with `kk.desk.platform.invalid` (`apps/cli/src/commands/desk.ts:705`; `apps/cli/tests/commands/desk.test.ts:231`). Imported posts are canonicalized at the `ImportedPostSchema` boundary (`apps/cli/src/desk/importers/index.ts:36`), so a `wechat` post never splits the `(platform, external_id)` dedupe key; a non-slug is a validation issue, never a thrown sync (`apps/cli/tests/desk/importers.test.ts:31`, `:72`). |
+| R2 | MET | `apps/cli/src/desk/channels.ts:122` `createChannelProbeCache` (TTL + per-plugin invalidation, rejections uncached) and `:191` `collectChannelReadiness` (bot binding from `browserSession.profileName`, readiness precedence, bounded 4-way probe concurrency); `apps/cli/src/board/desk.ts:460` `GET /api/desk/channels`, `:1042` `POST /api/desk/bots/:name/refresh` (name validated as one segment, unbound bot 404, cache invalidated, re-probe), `CHANNEL_PROBE_TTL_MS` at `:166`; `apps/board/src/desk/client.ts:177,186` `channels()`/`refreshBot()`. Proven by `apps/cli/tests/desk/channels.test.ts` (ready / needs-login / unavailable / unknown, inventory degradation, cache reuse + invalidation, concurrency cap) and `apps/cli/tests/board/desk.test.ts` (catalog shape, cache across two reads, refresh re-probes, 404/400, 403 ×3), `apps/board/tests/desk/client.test.ts` (path, header, refusal). Fix pass (2026-12-07): `POST /api/desk/bots/:name/refresh` invalidates every channel bound to the bot, not only the first, and answers 404 `desk.bot.unknown` when none binds it (`apps/cli/src/board/desk.ts:1080-1082`), proven by `apps/cli/tests/board/desk.test.ts:908` with a second xhs-bound fixture plugin via `KK_PLUGIN_PATH` (a first-only mutant fails it). |
 | R3 | MET | `docs/04_DESIGN.md` documents the canonical-id rule, both routes, the readiness precedence, the 30 s cache and the client methods in this commit; `bun run lint` (Biome + typecheck) clean; light gate receipt `.spur/run/0519-check-receipt.json` PASS (6 checks, 10 files). |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
