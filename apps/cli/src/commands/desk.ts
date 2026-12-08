@@ -4,7 +4,8 @@ import { openDeskStore } from '@gobing-ai/kk-store';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import { type Command, CommanderError } from 'commander';
 import { deskRunnersFromAgent, spurAgentRunner } from '../desk/agent';
-import { readDeskConfig, upsertDeskRule, writeDeskStyles } from '../desk/config';
+import { canonicalPlatformId, isCanonicalPlatformId } from '../desk/channels';
+import { readDeskConfig, readDeskReadback, upsertDeskRule, writeDeskStyles } from '../desk/config';
 import { exportProduction } from '../desk/export';
 import { type AdaptRunner, freezeDeskArticle } from '../desk/freeze';
 import { botReadbackImporter, externalCliImporter, syncAccount } from '../desk/importers';
@@ -670,9 +671,12 @@ export function registerDeskCommand(parent: Command): void {
         });
     common(insights.command('sync'))
         .description('Sync one social account through a pluggable importer (bot readback by default)')
-        .requiredOption('--platform <platform>', 'xhs | wechat | juejin | medium | x | manual')
+        .requiredOption(
+            '--platform <platform>',
+            'canonical publish-plugin id: xhs | wechatmp | juejin | x | medium | …',
+        )
         .requiredOption('--handle <handle>', 'Account handle')
-        .option('--importer <id>', 'bot-readback (default) | external-cli')
+        .option('--importer <id>', 'bot-readback (default, sources from <config>/desk/readback.json) | external-cli')
         .option('--bin <bin>', 'external-cli: the vendor binary (argv only, never a shell)')
         .option(
             '--arg <value>',
@@ -690,14 +694,23 @@ export function registerDeskCommand(parent: Command): void {
                     arg?: string[];
                 },
             ) => {
-                const importer =
+                const external =
                     options.importer === 'external-cli'
                         ? options.bin === undefined || (options.arg ?? []).length === 0
                             ? fail('external-cli needs --bin and at least one --arg')
                             : externalCliImporter({ bin: options.bin, args: options.arg ?? [] })
-                        : botReadbackImporter();
+                        : null;
+                const platform = isCanonicalPlatformId(options.platform)
+                    ? canonicalPlatformId(options.platform)
+                    : fail(`kk.desk.platform.invalid: '${options.platform}' is not a canonical publish-plugin id`);
                 const result = await withContext(options, async (ctx) =>
-                    syncAccount(ctx.store, { importer, platform: options.platform, handle: options.handle }),
+                    syncAccount(ctx.store, {
+                        importer:
+                            external ??
+                            botReadbackImporter({ loadSources: () => readDeskReadback(ctx.fs, ctx.configPath) }),
+                        platform,
+                        handle: options.handle,
+                    }),
                 );
                 emit(
                     options,

@@ -28,6 +28,9 @@ describe('importer contract', () => {
     it('validates a post and rejects an unknown key', () => {
         expect(ImportedPostSchema.safeParse(POST).success).toBe(true);
         expect(ImportedPostSchema.safeParse({ ...POST, path: '/etc/passwd' }).success).toBe(false);
+        // The platform is canonicalized at the boundary; a non-slug is rejected, not thrown.
+        expect(ImportedPostSchema.parse({ ...POST, platform: 'WeChat' }).platform).toBe('wechatmp');
+        expect(ImportedPostSchema.safeParse({ ...POST, platform: 'Not An Id' }).success).toBe(false);
         expect(ExternalCliOutputSchema.safeParse({ platform: 'x', handle: 'h', posts: [POST] }).success).toBe(true);
     });
 
@@ -64,6 +67,23 @@ describe('syncAccount', () => {
         expect(second).toMatchObject({ available: true, inserted: 0, updated: 1 });
         expect(await env.store.listAccountPosts()).toHaveLength(1);
         expect((await env.store.listAccounts())[0]?.handle).toBe('robin');
+    });
+
+    it('stores posts under the canonical platform id, so a legacy alias never splits a dedupe key (G867 R1)', async () => {
+        const env = await openEnv();
+        const legacy = botReadbackImporter({ readPosts: async () => [{ ...POST, platform: 'wechat' }] });
+        const canonical = botReadbackImporter({ readPosts: async () => [{ ...POST, platform: 'wechatmp' }] });
+        expect(await syncAccount(env.store, { importer: legacy, platform: 'wechatmp', handle: 'robin' })).toMatchObject(
+            {
+                inserted: 1,
+            },
+        );
+        expect(
+            await syncAccount(env.store, { importer: canonical, platform: 'wechatmp', handle: 'robin' }),
+        ).toMatchObject({ inserted: 0, updated: 1 });
+        const posts = await env.store.listAccountPosts();
+        expect(posts).toHaveLength(1);
+        expect(posts[0]?.platform).toBe('wechatmp');
     });
 
     it('reports an unavailable adapter without throwing, and refuses an unsupported platform', async () => {
@@ -297,6 +317,66 @@ describe('first-party bot readback over kk bot plan / kk bot exec (G867 R3)', ()
             listBots: async () => [readyBot],
         });
         await expect(importer.fetchAccount('robin', 'wechatmp')).rejects.toThrow(/no collection plan or endpoint/);
+    });
+
+    it('serves the four bot-backed channels by their canonical ids', () => {
+        const importer = botReadbackImporter();
+        for (const platform of ['xhs', 'wechatmp', 'juejin', 'x']) expect(importer.platforms).toContain(platform);
+        expect(importer.platforms).not.toContain('wechat');
+        expect(externalCliImporter({ bin: 'vendor', args: ['{handle}'] }).platforms).toContain('juejin');
+    });
+
+    it('probes the account platform, so a ready xhs bot never masks a missing juejin bot', async () => {
+        const env = await openEnv();
+        const fake = fakeExecutor({});
+        const importer = botReadbackImporter({
+            plans: { xhs: '/plans/xhs.json', juejin: '/plans/juejin.json' },
+            executor: fake.executor,
+            listBots: async () => [readyBot],
+        });
+        expect((await importer.probe('xhs')).available).toBe(true);
+        const juejin = await importer.probe('juejin');
+        expect(juejin.available).toBe(false);
+        expect(juejin.reason).toContain('kk bot login <url> --save juejin');
+
+        const result = await syncAccount(env.store, { importer, platform: 'juejin', handle: 'robin' });
+        expect(result).toMatchObject({ available: false, inserted: 0, posts: 0 });
+        expect(result.reason).toContain('juejin');
+        expect(fake.calls).toEqual([]);
+    });
+
+    it('reads its collection sources lazily and reports a broken source file as unavailable', async () => {
+        const fake = fakeExecutor({
+            'bot exec': {
+                exitCode: 0,
+                stdout: JSON.stringify({ posts: [{ ...POST, externalId: 'x-1', platform: 'x' }] }),
+                stderr: '',
+            },
+        });
+        let loads = 0;
+        const importer = botReadbackImporter({
+            bin: 'kk-test',
+            executor: fake.executor,
+            listBots: async () => [{ ...readyBot, name: 'x-main' }],
+            loadSources: async () => {
+                loads += 1;
+                return { botProfiles: { x: 'x-main' }, endpoints: { x: 'https://x.test/{handle}' } };
+            },
+        });
+        expect(loads).toBe(0);
+        expect((await importer.probe('x')).available).toBe(true);
+        const posts = await importer.fetchAccount('robin', 'x');
+        expect(posts[0]?.externalId).toBe('x-1');
+        expect(fake.calls[0]).toEqual(['kk-test', 'bot', 'exec', 'x-main', 'https://x.test/robin']);
+
+        const broken = botReadbackImporter({
+            listBots: async () => [readyBot],
+            loadSources: async () => {
+                throw new Error('kk.desk.config.invalid: readback.json is not valid JSON');
+            },
+        });
+        const probe = await broken.probe('xhs');
+        expect(probe).toEqual({ available: false, reason: 'kk.desk.config.invalid: readback.json is not valid JSON' });
     });
 
     it('dedupes on (platform, external_id) and keeps imported counters cumulative', async () => {

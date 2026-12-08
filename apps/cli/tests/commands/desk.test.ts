@@ -211,6 +211,25 @@ describe('kk desk surface', () => {
         expect(sync.code).toBe(0);
         expect(JSON.parse(sync.out)).toMatchObject({ available: false, inserted: 0 });
 
+        // The legacy alias resolves to the canonical id, and the readback source is named.
+        const legacy = await run(['desk', 'insights', 'sync', '--platform', 'wechat', '--handle', 'robin', ...common]);
+        expect(legacy.code).toBe(0);
+        const legacyOut = JSON.parse(legacy.out) as { platform: string; available: boolean; reason: string };
+        expect(legacyOut).toMatchObject({ platform: 'wechatmp', available: false });
+        expect(legacyOut.reason).toContain('readback.json');
+        const invalid = await run([
+            'desk',
+            'insights',
+            'sync',
+            '--platform',
+            'Not An Id',
+            '--handle',
+            'robin',
+            ...common,
+        ]);
+        expect(invalid.code).toBe(1);
+        expect(invalid.err).toContain('kk.desk.platform.invalid');
+
         const badCli = await run([
             'desk',
             'insights',

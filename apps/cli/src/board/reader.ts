@@ -12,7 +12,6 @@ import { ITEM_DECISION_IDS } from '@gobing-ai/kk-store';
 import type { BoardModuleApiHandler } from '@gobing-ai/spur/board';
 import { createNodeFileSystem, type FileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { deskRunnersFromAgent, spurAgentRunner } from '../desk/agent';
-import { botReadbackImporter } from '../desk/importers';
 import { createWorkflowPublishLauncher } from '../desk/publish';
 import { createSpurWorkflowLauncher } from '../desk/runs';
 import { resolveKkConfigPath } from '../invoke';
@@ -797,7 +796,6 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
                 },
                 publishLauncher: createWorkflowPublishLauncher(),
                 generationLauncher: createSpurWorkflowLauncher(),
-                accountImporter: botReadbackImporter(),
             });
         })();
         return deskHandler;

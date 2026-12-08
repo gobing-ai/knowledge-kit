@@ -12,7 +12,7 @@ import {
     discoverPlatformIds,
 } from '../desk/channels';
 import { readCollectInbox } from '../desk/collect-inbox';
-import { readDeskConfig } from '../desk/config';
+import { readDeskConfig, readDeskReadback } from '../desk/config';
 import { exportProduction } from '../desk/export';
 import { type AdaptRunner, freezeDeskArticle } from '../desk/freeze';
 import { harvestPublicUrl } from '../desk/harvest';
@@ -264,6 +264,9 @@ function uploadBytesMismatch(kind: 'image' | 'audio' | 'text', bytes: Uint8Array
  */
 export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHandler {
     const fs = options.fs ?? createNodeFileSystem();
+    /** The first-party importer, collecting through the operator's `desk/readback.json` (G867 R3). */
+    const accountImporter = (): DeskAccountImporter =>
+        options.accountImporter ?? botReadbackImporter({ loadSources: () => readDeskReadback(fs, options.configPath) });
     const paths = deskPaths(options.worksDir);
     const ideasRoot =
         options.ideasRoot ?? resolveDeskIdeasRoot({ configPath: options.configPath, worksDir: options.worksDir });
@@ -497,7 +500,7 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
 
     /** Resolve the importer an account-connect request names from server config only, never HTTP bin/args. */
     function importerFor(request: { importer: 'bot-readback' | 'external-cli' }): DeskAccountImporter | null {
-        if (request.importer === 'bot-readback') return options.accountImporter ?? botReadbackImporter();
+        if (request.importer === 'bot-readback') return accountImporter();
         if (
             options.externalCliBin === undefined ||
             options.externalCliBin.trim() === '' ||
@@ -924,7 +927,7 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
                 handle: request.handle,
                 importer: importer.id,
             });
-            const probe = await importer.probe();
+            const probe = await importer.probe(request.platform);
             return json(
                 { account, available: probe.available, ...(probe.reason ? { reason: probe.reason } : {}) },
                 201,
@@ -941,7 +944,7 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             const isExternal = account.importer === 'external-cli' || account.importer.startsWith('external-cli:');
             const importer = isExternal
                 ? externalCliImporter({ bin: options.externalCliBin ?? '', args: options.externalCliArgs ?? [] })
-                : (options.accountImporter ?? botReadbackImporter());
+                : accountImporter();
             try {
                 const result = await syncAccount(desk, {
                     importer,
@@ -1074,14 +1077,15 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
                 return refusal('desk.bot.invalid', 'A bot name is one plain path segment', 400);
             }
             const catalog = await channelCatalog();
-            const bound = catalog.channels.find((row) => row.bot?.name === name);
-            if (bound === undefined) return refusal('desk.bot.unknown', `No channel binds bot '${name}'`, 404);
+            const bound = catalog.channels.filter((row) => row.bot?.name === name);
+            const first = bound[0];
+            if (first === undefined) return refusal('desk.bot.unknown', `No channel binds bot '${name}'`, 404);
             // Drop the cached verdict for every plugin that binds this profile, then re-probe just
             // those, so the operator sees the result of the `kk bot login` they just ran.
-            await channelProbes.invalidate(bound.plugin);
+            for (const row of bound) await channelProbes.invalidate(row.plugin);
             const refreshed = await channelCatalog();
-            const row = refreshed.channels.find((candidate) => candidate.plugin === bound.plugin);
-            return json(row ?? bound);
+            const row = refreshed.channels.find((candidate) => candidate.plugin === first.plugin);
+            return json(row ?? first);
         }
 
         const runMatch = /^\/api\/desk\/runs\/([^/]+)\/continue$/.exec(path);

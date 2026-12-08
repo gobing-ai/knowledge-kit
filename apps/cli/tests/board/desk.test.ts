@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { createDeskBoardHandler } from '../../src/board/desk';
 import type { DeskImageRequest } from '../../src/desk/produce';
@@ -489,6 +489,34 @@ describe('kk-desk action plane (R11/R12)', () => {
         expect((badCli as Response).status).toBe(400);
     });
 
+    it('collects through the operator readback.json and probes the account platform (G867 R3)', async () => {
+        const { handler, configPath } = harness();
+        const deskDir = join(dirname(configPath), 'desk');
+        await fs.ensureDir(deskDir);
+        await fs.writeFile(join(deskDir, 'readback.json'), JSON.stringify({ plans: { xhs: 'plans/xhs.json' } }));
+
+        // xhs has a source; juejin does not — the answer names the account's own platform.
+        const juejin = await handler.handleRequest(
+            post('/api/desk/accounts/connect', { platform: 'juejin', handle: 'robin', importer: 'bot-readback' }),
+        );
+        expect((juejin as Response).status).toBe(201);
+        const unwired = await body<{ available: boolean; reason: string }>(juejin as Response);
+        expect(unwired.available).toBe(false);
+        expect(unwired.reason).toContain("'juejin'");
+        expect(unwired.reason).toContain('readback.json');
+
+        // A broken file is a reported reason, not a dead handler.
+        await fs.writeFile(join(deskDir, 'readback.json'), '{ not json');
+        const broken = await handler.handleRequest(
+            post('/api/desk/accounts/connect', { platform: 'xhs', handle: 'robin', importer: 'bot-readback' }),
+        );
+        expect((broken as Response).status).toBe(201);
+        expect(await body<{ reason: string }>(broken as Response)).toMatchObject({
+            available: false,
+            reason: 'kk.desk.config.invalid: readback.json is not valid JSON',
+        });
+    });
+
     it('serves the collect inbox shape even when the collect store is absent', async () => {
         const { handler } = harness();
         const response = await handler.handleRequest(get('/api/desk/collect-inbox'));
@@ -875,6 +903,46 @@ describe('channel readiness routes (G867 R1/R2)', () => {
         const row = await body<{ platform: string; bot: { name: string } }>(refreshed as Response);
         expect(row).toMatchObject({ platform: 'xhs', bot: { name: 'xhs' } });
         expect(probes.length).toBeGreaterThan(first);
+    });
+
+    it('re-probes every channel that binds the refreshed bot, not only the first', async () => {
+        // No two shipped manifests share a profile, so a second xhs-bound publish plugin rides in
+        // through KK_PLUGIN_PATH (discovery root 4).
+        const extra = tempDir();
+        const mirror = join(extra, 'publishings', 'xhs-mirror-pub');
+        mkdirSync(join(mirror, 'src'), { recursive: true });
+        writeFileSync(join(mirror, 'src', 'index.ts'), 'export default {};\n');
+        writeFileSync(join(mirror, 'src', 'profile-check.ts'), 'export default {};\n');
+        writeFileSync(
+            join(mirror, 'plugin.json'),
+            JSON.stringify({
+                name: 'xhs-mirror-pub',
+                kind: 'publish',
+                entry: './src/index.ts',
+                check: './src/profile-check.ts',
+                version: '1.0.0',
+                description: 'fixture: a second channel bound to the xhs bot',
+                browserSession: { profileName: 'xhs', homeUrl: 'https://example.test' },
+            }),
+        );
+        const saved = process.env.KK_PLUGIN_PATH;
+        process.env.KK_PLUGIN_PATH = extra;
+        try {
+            const { handler, probes } = channelHarness();
+            const catalog = await body<{ channels: { plugin: string; bot: { name: string } | null }[] }>(
+                (await handler.handleRequest(get('/api/desk/channels'))) as Response,
+            );
+            const bound = catalog.channels.filter((row) => row.bot?.name === 'xhs').map((row) => row.plugin);
+            expect(bound.sort()).toEqual(['xhs-mirror-pub', 'xhs-pub']);
+
+            probes.length = 0;
+            const refreshed = await handler.handleRequest(post('/api/desk/bots/xhs/refresh', {}));
+            expect((refreshed as Response).status).toBe(200);
+            expect([...probes].sort()).toEqual(['xhs-mirror-pub', 'xhs-pub']);
+        } finally {
+            if (saved === undefined) delete process.env.KK_PLUGIN_PATH;
+            else process.env.KK_PLUGIN_PATH = saved;
+        }
     });
 
     it('answers 404 for an unknown bot and 400 for a malformed bot name', async () => {

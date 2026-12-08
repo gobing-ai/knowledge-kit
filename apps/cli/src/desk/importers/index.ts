@@ -3,6 +3,7 @@ import type { BotInventoryEntry } from '@gobing-ai/publish-harness/browser';
 import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { z } from 'zod';
 import { readBotInventory } from '../bot-inventory';
+import { canonicalPlatformId } from '../channels';
 
 /**
  * Pluggable social-account importer for kk-desk (ADR-069 / task 0503).
@@ -25,7 +26,19 @@ import { readBotInventory } from '../bot-inventory';
 export const ImportedPostSchema = z
     .object({
         externalId: z.string().min(1),
-        platform: z.string().min(1),
+        // Adapters report their own spelling (`wechat`); the stored dedupe key is the canonical id,
+        // and a non-slug is a validation issue (the post is dropped), never a thrown sync.
+        platform: z
+            .string()
+            .min(1)
+            .transform((raw, ctx) => {
+                try {
+                    return canonicalPlatformId(raw);
+                } catch (error) {
+                    ctx.addIssue({ code: 'custom', message: (error as Error).message });
+                    return z.NEVER;
+                }
+            }),
         title: z.string().default(''),
         body: z.string().default(''),
         url: z.string().optional(),
@@ -52,8 +65,11 @@ export interface DeskAccountImporter {
     id: string;
     label: string;
     platforms: readonly string[];
-    /** Whether this adapter can run here, without side effects. */
-    probe(): Promise<ImporterProbe>;
+    /**
+     * Whether this adapter can run here, without side effects. `platform` narrows the answer to the
+     * account being synced, so one platform's readiness never stands in for another's.
+     */
+    probe(platform?: string): Promise<ImporterProbe>;
     /**
      * Fetch one account's posts. Throws only for a real failure, never for "not configured".
      *
@@ -82,6 +98,12 @@ export interface BotReadbackOptions {
     plans?: Readonly<Record<string, string>>;
     /** JSON endpoint per platform (`{handle}` substituted), fetched through `kk bot exec <bot> <url>`. */
     endpoints?: Readonly<Record<string, string>>;
+    /**
+     * Lazy source loader (the CLI and Board wire `readDeskReadback`): read on every probe/fetch so an
+     * edited `readback.json` applies without a restart, and a broken one surfaces as an
+     * `unavailable` reason instead of failing the handler at boot. Its maps override the inline ones.
+     */
+    loadSources?: () => Promise<Pick<BotReadbackOptions, 'botProfiles' | 'plans' | 'endpoints'>>;
     /** `kk` binary; tests inject a fake. */
     bin?: string;
     /** No-shell process seam: argv only, never a shell string. */
@@ -98,9 +120,17 @@ export interface BotReadbackOptions {
     now?: () => Date;
 }
 
+/** The source maps the adapter collects through. */
+type ReadbackSources = Pick<BotReadbackOptions, 'botProfiles' | 'plans' | 'endpoints'>;
+
 /** The bot profile one platform reads through. */
-function botNameFor(platform: string, options: BotReadbackOptions): string {
-    return options.botProfiles?.[platform] ?? platform;
+function botNameFor(platform: string, sources: ReadbackSources): string {
+    return sources.botProfiles?.[platform] ?? platform;
+}
+
+/** True when a platform has a plan or an endpoint to collect from. */
+function configured(platform: string, sources: ReadbackSources): boolean {
+    return sources.plans?.[platform] !== undefined || sources.endpoints?.[platform] !== undefined;
 }
 
 /** True when the inventory holds a profile for `name` that has not been recorded as expired. */
@@ -128,13 +158,13 @@ function botReady(bots: readonly BotInventoryEntry[], name: string, now: Date): 
  * and wins when wired.
  */
 export function botReadbackImporter(options: BotReadbackOptions = {}): DeskAccountImporter {
-    const platforms = options.platforms ?? ['xhs', 'wechatmp', 'x', 'medium'];
+    const platforms = options.platforms ?? ['xhs', 'wechatmp', 'juejin', 'x', 'medium'];
     const executor = options.executor ?? new NodeProcessExecutor();
     const bin = options.bin ?? 'kk';
     const loadBots = options.listBots ?? (() => readBotInventory());
     const now = options.now ?? (() => new Date());
-    const configured = (platform: string): boolean =>
-        options.plans?.[platform] !== undefined || options.endpoints?.[platform] !== undefined;
+    const sources = async (): Promise<ReadbackSources> =>
+        options.loadSources === undefined ? options : { ...options, ...(await options.loadSources()) };
 
     /** Run one argv array and return stdout, mapping a non-zero exit to one actionable line. */
     const run = async (args: string[]): Promise<string> => {
@@ -149,11 +179,23 @@ export function botReadbackImporter(options: BotReadbackOptions = {}): DeskAccou
         id: 'bot-readback',
         label: 'First-party bot readback',
         platforms,
-        async probe() {
+        async probe(platform) {
             if (options.readPosts !== undefined) return { available: true };
-            const wanted = platforms.filter(configured);
+            let src: ReadbackSources;
+            try {
+                src = await sources();
+            } catch (error) {
+                return { available: false, reason: error instanceof Error ? error.message : String(error) };
+            }
+            const wanted = (platform === undefined ? platforms : [platform]).filter((id) => configured(id, src));
             if (wanted.length === 0) {
-                return { available: false, reason: 'no first-party readback source is wired in this build' };
+                return {
+                    available: false,
+                    reason:
+                        platform === undefined
+                            ? 'no first-party readback source is wired in this build'
+                            : `no first-party readback source configured for '${platform}' — add a plan or endpoint to <config>/desk/readback.json`,
+                };
             }
             let bots: readonly BotInventoryEntry[] = [];
             try {
@@ -164,9 +206,9 @@ export function botReadbackImporter(options: BotReadbackOptions = {}): DeskAccou
                     reason: `cannot read the named-bot inventory (${error instanceof Error ? error.message : String(error)})`,
                 };
             }
-            const ready = wanted.filter((platform) => botReady(bots, botNameFor(platform, options), now()).ready);
+            const ready = wanted.filter((id) => botReady(bots, botNameFor(id, src), now()).ready);
             if (ready.length > 0) return { available: true };
-            const first = botReady(bots, botNameFor(wanted[0] ?? '', options), now());
+            const first = botReady(bots, botNameFor(wanted[0] ?? '', src), now());
             return { available: false, reason: first.reason ?? 'no ready bot profile' };
         },
         async fetchAccount(handle, platform) {
@@ -180,20 +222,21 @@ export function botReadbackImporter(options: BotReadbackOptions = {}): DeskAccou
                 }
                 return posts;
             }
-            const configuredKeys = Object.keys(options.plans ?? options.endpoints ?? {});
+            const src = await sources();
+            const configuredKeys = Object.keys(src.plans ?? src.endpoints ?? {});
             const target = platform ?? (configuredKeys.length === 1 ? configuredKeys[0] : undefined);
-            if (target === undefined || !configured(target)) {
+            if (target === undefined || !configured(target, src)) {
                 throw new Error(
                     `kk.desk.import.unconfigured: no collection plan or endpoint configured for '${target ?? handle}'`,
                 );
             }
-            const bot = botNameFor(target, options);
-            const plan = options.plans?.[target];
+            const bot = botNameFor(target, src);
+            const plan = src.plans?.[target];
             if (plan !== undefined) {
                 const stdout = await run(['bot', 'plan', bot, plan]);
                 return postsFromArtifacts(stdout);
             }
-            const url = (options.endpoints?.[target] ?? '').replace('{handle}', encodeURIComponent(handle));
+            const url = (src.endpoints?.[target] ?? '').replace('{handle}', encodeURIComponent(handle));
             const stdout = await run(['bot', 'exec', bot, url]);
             const parsed = BotReadbackPayloadSchema.safeParse(JSON.parse(stdout));
             if (!parsed.success) {
@@ -264,7 +307,7 @@ export function externalCliImporter(options: {
     return {
         id: options.id ?? `external-cli:${options.bin}`,
         label: options.label ?? `External CLI (${options.bin})`,
-        platforms: options.platforms ?? ['xhs', 'wechatmp', 'x', 'medium'],
+        platforms: options.platforms ?? ['xhs', 'wechatmp', 'juejin', 'x', 'medium'],
         async probe() {
             try {
                 const result = await executor.run({ command: options.bin, args: ['--version'], timeout: 10_000 });
@@ -326,7 +369,7 @@ export interface SyncOptions {
  * @param options - the adapter and the account.
  */
 export async function syncAccount(store: DeskStore, options: SyncOptions): Promise<SyncResult> {
-    const probe = await options.importer.probe();
+    const probe = await options.importer.probe(options.platform);
     if (!probe.available) {
         return {
             importer: options.importer.id,
