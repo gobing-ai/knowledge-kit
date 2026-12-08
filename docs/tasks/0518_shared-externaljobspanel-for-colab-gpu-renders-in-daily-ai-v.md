@@ -4,7 +4,7 @@ name: Shared ExternalJobsPanel for colab-gpu renders in Daily AI Voice and Media
 status: done
 template: feature-impl
 created_at: 2026-12-07T23:49:15.297Z
-updated_at: "2026-12-08T03:45:33.329Z"
+updated_at: "2026-12-08T05:46:17.455Z"
 feature_id: G866
 priority: P1
 tags:
@@ -36,7 +36,7 @@ Implements R6 (shared ExternalJobsPanel for colab-gpu renders reused by both Dai
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Shared ExternalJobsPanel for colab-gpu renders in Daily AI Voice and Media Desk
+- [x] AC1 — Shared ExternalJobsPanel for colab-gpu renders in Daily AI Voice and Media Desk
 
 ```gherkin
 Scenario: R6 Shared ExternalJobsPanel for colab-gpu renders in Daily AI Voice and Media Desk
@@ -102,8 +102,8 @@ One panel, two modules: the colab-gpu external-jobs projection is no longer Dail
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `apps/board/src/shared/external-jobs.tsx:31` (`formatElapsed`), `:43` (`admissionLabel`), `:63` (`ExternalJobsTable`), `:120` (`ExternalJobsPanel({client, workflows = DAILY_VOICE_JOB_WORKFLOWS})`), `:55` (`selectWorkflowRows`); `apps/board/src/daily-voice/external-jobs.tsx` re-exports all of them and aliases `EXTERNAL_JOB_WORKFLOWS` to `DAILY_VOICE_JOB_WORKFLOWS` (no second literal to drift). `apps/board/tests/shared/external-jobs.test.tsx` renders the table and the panel and exercises both helpers. |
-| R2 | MET | `apps/board/src/desk/view.ts:563` `DESK_JOB_WORKFLOWS` = `kk-video-generate`, `kk-music`, `kk-desk-generate`; `apps/board/src/desk/index.tsx:80` builds the **Board** client (`createBoardClient`, because the projection is the Board-level `/api/runs/external-jobs` route) and `:330` mounts `<ExternalJobsPanel client={boardClient} workflows={DESK_JOB_WORKFLOWS} />` under the module chrome. No projection code is duplicated: both modules call the same component. |
+| R1 | MET | `apps/board/src/shared/external-jobs.tsx:20` (`formatElapsed`), `:31` (`admissionLabel`), `:42` (`selectWorkflowRows`), `:47` (`ExternalJobsTable`), `:106` (`ExternalJobsPanel({client, workflows = DAILY_VOICE_JOB_WORKFLOWS})`); `apps/board/src/daily-voice/external-jobs.tsx` re-exports all of them and aliases `EXTERNAL_JOB_WORKFLOWS` to `DAILY_VOICE_JOB_WORKFLOWS` (no second literal to drift). `apps/board/tests/shared/external-jobs.test.tsx` renders the table and the panel and exercises both helpers. |
+| R2 | MET | `apps/board/src/desk/view.ts:574` `DESK_JOB_WORKFLOWS` = `kk-video-generate`, `kk-music`, `kk-desk-generate`; `apps/board/src/desk/index.tsx:91` builds the **Board** client (`createBoardClient`, because the projection is the Board-level `/api/runs/external-jobs` route) and `:347` mounts `<ExternalJobsPanel client={boardClient} workflows={DESK_JOB_WORKFLOWS} />` under the module chrome. No projection code is duplicated: both modules call the same component. |
 | R3 | MET | Workflow filtering, the contract columns, the empty state, the unavailable diagnostic, `formatElapsed` (s/h/m, negative clamped) and `admissionLabel` (none / held 1/1 / lost lease) are asserted in `apps/board/tests/shared/external-jobs.test.tsx`; `bun scripts/build-board.ts` rebuilt the assets; `bun run lint` (Biome + typecheck), `bun run test-pre-check` (60 rules) and the light gate (`test:apps/cli`, `typecheck:*`) are clean on the gated tree. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |

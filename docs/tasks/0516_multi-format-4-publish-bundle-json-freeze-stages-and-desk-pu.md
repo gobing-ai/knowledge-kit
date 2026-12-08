@@ -4,7 +4,7 @@ name: Multi-format 4-publish/bundle.json freeze stages and desk publish presets
 status: done
 template: feature-impl
 created_at: 2026-12-07T23:49:15.296Z
-updated_at: "2026-12-08T03:27:44.863Z"
+updated_at: "2026-12-08T05:46:15.946Z"
 feature_id: G866
 priority: P1
 tags:
@@ -36,7 +36,7 @@ Implements R2 (immutable 4-publish/bundle.json freeze stages and desk-podcast.js
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Immutable 4-publish/bundle.json freeze stages and publish presets across formats
+- [x] AC1 — Immutable 4-publish/bundle.json freeze stages and publish presets across formats
 
 ```gherkin
 Scenario: R2 Immutable 4-publish/bundle.json freeze stages and publish presets across formats
@@ -111,9 +111,9 @@ Every non-article format now hands off through the same frozen `4-publish/bundle
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `plugins/kk/publish-presets/desk-podcast.json`, `desk-video.json`, `desk-music.json` declare the design §3 target tables; `apps/cli/tests/multi-format-bundle.test.ts:36` loads each through `loadPublishPreset` and asserts every target's `publishing.profiles` entry exists in the discovered manifest, `:65` pins the per-format plugin order. |
-| R2 | MET | `plugins/kk/scripts/freeze-stages.ts:61` writes `<work_dir>/4-publish/bundle.json` with bundle-relative variant paths and sha256 digests; `kk-solo-podcast.yaml:243`, `kk-video-generate.yaml:137` and `kk-music.yaml:242` each declare one `freeze` state before `done`; `apps/cli/src/desk/freeze.ts:184` records the item's real `contentType` so an image production freezes as `image`. |
-| R3 | MET | `spur workflow validate` on all three YAMLs (`workflow valid: kk-solo-podcast`, `kk-video-generate (explicit(1))`, `kk-music`); `bun scripts/bundle-plugins.ts` refreshed `apps/cli/plugins/`; `apps/cli/tests/multi-format-bundle.test.ts` covers schema validity (real `BundleSchema.parse`), digest immutability across podcast/song/video, multi-variant bundles, refusals, and the YAML hop; `apps/cli/tests/desk/freeze.test.ts:171` covers the image bundle. `bun run lint` and `bun run test-pre-check` clean. |
+| R1 | MET | `plugins/kk/publish-presets/desk-podcast.json`, `desk-video.json`, `desk-music.json` declare the design §3 target tables; `apps/cli/tests/multi-format-bundle.test.ts:45` loads each through `loadPublishPreset` and asserts every target's `publishing.profiles` entry exists in the discovered manifest, `:66` pins the per-format plugin order. |
+| R2 | MET | `plugins/kk/scripts/freeze-stages.ts:61` (`freezeBundle`) writes `<work_dir>/4-publish/bundle.json` with bundle-relative variant paths and sha256 digests; `plugins/kk/workflows/kk-solo-podcast.yaml:243`, `plugins/kk/workflows/kk-video-generate.yaml:137` and `plugins/kk/workflows/kk-music.yaml:242` each declare one `freeze` state before `done`; `apps/cli/src/desk/freeze.ts:184` records the item's real `contentType` so an image production freezes as `image`. |
+| R3 | MET | `spur workflow validate` on all three YAMLs (`workflow valid: kk-solo-podcast`, `kk-video-generate (explicit(1))`, `kk-music`); `bun scripts/bundle-plugins.ts` refreshed `apps/cli/plugins/`; `apps/cli/tests/multi-format-bundle.test.ts` covers schema validity (real `BundleSchema.parse`), digest immutability across podcast/song/video, multi-variant bundles, refusals, and the YAML hop; `apps/cli/tests/desk/freeze.test.ts:165` covers the image bundle. `bun run lint` and `bun run test-pre-check` clean. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|

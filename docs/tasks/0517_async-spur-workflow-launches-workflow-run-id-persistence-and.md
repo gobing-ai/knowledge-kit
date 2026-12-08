@@ -4,7 +4,7 @@ name: Async Spur workflow launches, workflow_run_id persistence, and guarded HIT
 status: done
 template: feature-impl
 created_at: 2026-12-07T23:49:15.296Z
-updated_at: "2026-12-08T03:36:36.335Z"
+updated_at: "2026-12-08T05:46:16.712Z"
 feature_id: G866
 priority: P1
 tags:
@@ -33,8 +33,8 @@ Implements R4 (async launchWorkflow --async and workflow_run_id persistence in d
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Async workflow launch and workflow_run_id persistence in desk.db
-- [ ] AC2 — Guarded HITL pause resume via POST /api/desk/runs/:runId/continue
+- [x] AC1 — Async workflow launch and workflow_run_id persistence in desk.db
+- [x] AC2 — Guarded HITL pause resume via POST /api/desk/runs/:runId/continue
 
 ```gherkin
 Scenario: R4 Async workflow launch and workflow_run_id persistence in desk.db
@@ -114,14 +114,14 @@ durable run link and the guarded resume.
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/kk-store/src/desk/migrations.ts:150` adds `0006_desk_workflow_runs` (the `desk_productions_workflow_run` index; the column itself shipped in `0005_desk_multiformat`, so this migration adds the lookup the resume route needs rather than re-adding a column); `packages/kk-store/src/desk/store.ts:626` + `:637` expose `setProductionRunId` / `findProductionByRunId`, proven by `packages/kk-store/tests/desk/store.test.ts:151`. |
-| R2 | MET | `apps/cli/src/desk/publish.ts:82` persists the launcher's `runId` on the publish production; `apps/cli/src/board/desk.ts:363` returns `workflowRuns: [{runId, kind, status}]` on the item detail from the production rows it already reads. `apps/cli/tests/board/desk.test.ts:600` asserts both (`workflowRunId: 'run-async-1'`, detail projection). |
-| R3 | MET | `apps/cli/src/desk/schemas.ts:208` `DeskRunContinueSchema`; the route in `apps/cli/src/board/desk.ts:975` (inside `writeAction`, so `board.actions.enabled` + Origin/Host + `X-KK-Action: 1` all precede it) resolves the run through `findProductionByRunId` (404) and forwards via the `workflowRunner` seam (`apps/cli/src/desk/runs.ts:32`); `apps/board/src/desk/client.ts:144` `continueRun`; `docs/04_DESIGN.md` documents route, schema, seam and projection. `apps/cli/tests/board/desk.test.ts` covers 200 (both payload kinds), 404, 400, 403 ×3; `apps/cli/tests/desk/runs.test.ts` covers argv forwarding and the refusal; `apps/board/tests/desk/client.test.ts` covers the client. |
+| R1 | MET | `packages/kk-store/src/desk/migrations.ts:151` adds `0006_desk_workflow_runs` (the `desk_productions_workflow_run` index; the column itself shipped in `0005_desk_multiformat`, so this migration adds the lookup the resume route needs rather than re-adding a column); `packages/kk-store/src/desk/store.ts:628` + `:638` expose `setProductionRunId` / `findProductionByRunId`, proven by `packages/kk-store/tests/desk/store.test.ts:356`. |
+| R2 | MET | Publish: `apps/cli/src/desk/publish.ts:85` persists the async `kk-publish.yaml` launch's `runId` on the publish production. Generation: `apps/cli/src/desk/runs.ts:124` `launchDeskGeneration` launches the item's registered long-running workflow (`song` → `kk-music`, `podcast` → `kk-solo-podcast`) through the no-shell `createSpurWorkflowLauncher` seam (`apps/cli/src/desk/runs.ts:77`, `spur workflow run <wf>.yaml --vars … --async --json`) and links the `runId` to a `generate` production; `POST /api/desk/generate` (`apps/cli/src/board/desk.ts:992`, `DeskGenerateSchema` at `apps/cli/src/desk/schemas.ts:236`) answers 202 without blocking. `apps/cli/src/board/desk.ts:392` projects `workflowRuns: [{runId, kind, status}]` on the item detail. Tests: `apps/cli/tests/board/desk.test.ts:667` (publish run link) and `:699` (generate → detail → continue), `apps/cli/tests/desk/runs.test.ts:62` (vars, refusals, no orphan row) and `:143` (argv, nonzero exit). |
+| R3 | MET | `apps/cli/src/desk/schemas.ts:208` `DeskRunContinueSchema`; the route in `apps/cli/src/board/desk.ts:1015` (inside `writeAction`, so `board.actions.enabled` + Origin/Host + `X-KK-Action: 1` all precede it) resolves the run through `findProductionByRunId` (404) and forwards via the `workflowRunner` seam (`apps/cli/src/desk/runs.ts:38`); `apps/board/src/desk/client.ts:144` `continueRun`; `docs/04_DESIGN.md` documents route, schema, seam and projection. `apps/cli/tests/board/desk.test.ts` covers 200 (both payload kinds), 404, 400, 403 ×3; `apps/cli/tests/desk/runs.test.ts` covers argv forwarding and the refusal; `apps/board/tests/desk/client.test.ts:102` covers the client. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| R4 Async workflow launch and workflow_run_id persistence in desk.db | MET | test | `.spur/run/0517-check-receipt.json` (`test:apps/cli` PASS) over `apps/cli/tests/board/desk.test.ts` + `packages/kk-store/tests/desk/store.test.ts` |
-| R5 Guarded HITL pause resume via POST /api/desk/runs/:runId/continue | MET | test | `apps/cli/tests/board/desk.test.ts:600-700` (200/400/403/404 matrix) |
+| R4 Async workflow launch and workflow_run_id persistence in desk.db | MET | test | `apps/cli/tests/board/desk.test.ts:667` + `:699`, `apps/cli/tests/desk/runs.test.ts:62`, `packages/kk-store/tests/desk/store.test.ts:356` |
+| R5 Guarded HITL pause resume via POST /api/desk/runs/:runId/continue | MET | test | `apps/cli/tests/board/desk.test.ts:667-805` (200/400/403/404 matrix, incl. resuming a generate run) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

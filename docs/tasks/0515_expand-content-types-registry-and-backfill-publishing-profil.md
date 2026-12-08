@@ -4,7 +4,7 @@ name: Expand content_types registry and backfill publishing.profiles across all 
 status: done
 template: feature-impl
 created_at: 2026-12-07T23:49:15.293Z
-updated_at: "2026-12-08T03:03:56.093Z"
+updated_at: "2026-12-08T05:46:15.079Z"
 feature_id: G866
 priority: P1
 tags:
@@ -36,8 +36,8 @@ Implements R1 (unified content_types registry for article, image, storyboard, so
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Unified content_types registry for all six Media Desk formats
-- [ ] AC2 — Backfilled publishing.profiles across all 23 publishing plugins
+- [x] AC1 — Unified content_types registry for all six Media Desk formats
+- [x] AC2 — Backfilled publishing.profiles across all 23 publishing plugins
 
 ```gherkin
 Scenario: R1 Unified content_types registry for all six Media Desk formats
