@@ -5,6 +5,8 @@ import {
     type DeskSortKey,
     type DeskStage,
     type DeskViewItem,
+    OUTPUT_TYPE_LABELS,
+    outputTypeOf,
     STAGE_LABELS,
     sortItems,
     stageOf,
@@ -25,6 +27,10 @@ export interface ContentPanelProps {
     counts: Record<DeskStage, number>;
     sortKey: DeskSortKey;
     onSortKey: (key: DeskSortKey) => void;
+    /** Every tag the visible items carry — the chips the operator can toggle. */
+    tags: readonly string[];
+    activeTags: readonly string[];
+    onToggleTag: (tag: string) => void;
     onOpen: (id: string) => void;
     onMove: (id: string, stage: string) => Promise<void>;
     disabled: boolean;
@@ -33,6 +39,8 @@ export interface ContentPanelProps {
 /** The Content tab. */
 export function ContentPanel(props: ContentPanelProps) {
     const [mode, setMode] = useState<'board' | 'table'>('board');
+    /** The card being dragged, so a drop knows what to move (HTML5 DnD carries no payload by default). */
+    const [dragging, setDragging] = useState<string | null>(null);
 
     return (
         <section aria-label="Content">
@@ -67,52 +75,104 @@ export function ContentPanel(props: ContentPanelProps) {
                         <option value="stage">Stage</option>
                     </select>
                 </label>
+                {props.tags.length === 0 ? null : (
+                    <ul className="kk-desk-tag-chips" aria-label="Filter by tag">
+                        {props.tags.map((tag) => {
+                            const active = props.activeTags.includes(tag);
+                            return (
+                                <li key={tag}>
+                                    <Button
+                                        variant={active ? 'primary' : 'ghost'}
+                                        size="xs"
+                                        aria-pressed={active}
+                                        onClick={() => props.onToggleTag(tag)}
+                                    >
+                                        {tag}
+                                    </Button>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                )}
             </div>
 
             {mode === 'board' ? (
                 <div className="kk-desk-kanban">
-                    {DESK_STAGES.map((stage) => (
-                        <section className="kk-desk-column" key={stage} aria-label={STAGE_LABELS[stage]}>
-                            <header>
-                                <h3>{STAGE_LABELS[stage]}</h3>
-                                <Badge variant="neutral" size="xs">
-                                    {props.counts[stage]}
-                                </Badge>
-                            </header>
-                            {props.groups[stage].length === 0 ? (
-                                <p className="kk-desk-hint">Nothing in {STAGE_LABELS[stage]}.</p>
-                            ) : (
-                                <ul>
-                                    {props.groups[stage].map((item) => (
-                                        <li key={item.id}>
-                                            <button
-                                                type="button"
-                                                className="kk-desk-card"
-                                                onClick={() => props.onOpen(item.id)}
+                    {DESK_STAGES.map((stage) => {
+                        const cards = sortItems(props.groups[stage], props.sortKey);
+                        return (
+                            <section
+                                className="kk-desk-column"
+                                key={stage}
+                                aria-label={STAGE_LABELS[stage]}
+                                // Dragging a card and dropping it on a column is the Board's stage move.
+                                onDragOver={(event) => {
+                                    if (props.disabled || dragging === null) return;
+                                    event.preventDefault();
+                                }}
+                                onDrop={(event) => {
+                                    event.preventDefault();
+                                    if (props.disabled || dragging === null) return;
+                                    void props.onMove(dragging, stage);
+                                    setDragging(null);
+                                }}
+                            >
+                                <header>
+                                    <h3>{STAGE_LABELS[stage]}</h3>
+                                    <Badge variant="neutral" size="xs">
+                                        {props.counts[stage]}
+                                    </Badge>
+                                </header>
+                                {cards.length === 0 ? (
+                                    <p className="kk-desk-hint">Nothing in {STAGE_LABELS[stage]}.</p>
+                                ) : (
+                                    <ul>
+                                        {cards.map((item) => (
+                                            <li
+                                                key={item.id}
+                                                draggable={!props.disabled}
+                                                onDragStart={() => setDragging(item.id)}
+                                                onDragEnd={() => setDragging(null)}
                                             >
-                                                <strong>{item.title === '' ? '(untitled)' : item.title}</strong>
-                                                <small>{new Date(item.updatedAt).toLocaleDateString()}</small>
-                                            </button>
-                                            {props.disabled ? null : (
-                                                <select
-                                                    className="select select-xs"
-                                                    aria-label={`Move ${item.title}`}
-                                                    value={stageOf(item)}
-                                                    onChange={(event) => void props.onMove(item.id, event.target.value)}
+                                                <button
+                                                    type="button"
+                                                    className="kk-desk-card"
+                                                    onClick={() => props.onOpen(item.id)}
                                                 >
-                                                    {DESK_STAGES.map((candidate) => (
-                                                        <option key={candidate} value={candidate}>
-                                                            {STAGE_LABELS[candidate]}
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                            )}
-                                        </li>
-                                    ))}
-                                </ul>
-                            )}
-                        </section>
-                    ))}
+                                                    <strong>{item.title === '' ? '(untitled)' : item.title}</strong>
+                                                    <span className="kk-desk-card-badges">
+                                                        <Badge variant="neutral" size="xs">
+                                                            {OUTPUT_TYPE_LABELS[outputTypeOf(item)]}
+                                                        </Badge>
+                                                        <Badge variant="primary" size="xs">
+                                                            {STAGE_LABELS[stageOf(item)]}
+                                                        </Badge>
+                                                    </span>
+                                                    <small>{new Date(item.updatedAt).toLocaleDateString()}</small>
+                                                </button>
+                                                {props.disabled ? null : (
+                                                    <select
+                                                        className="select select-xs"
+                                                        aria-label={`Move ${item.title}`}
+                                                        value={stageOf(item)}
+                                                        onChange={(event) =>
+                                                            void props.onMove(item.id, event.target.value)
+                                                        }
+                                                    >
+                                                        {DESK_STAGES.map((candidate) => (
+                                                            <option key={candidate} value={candidate}>
+                                                                {STAGE_LABELS[candidate]}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                )}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                )}
+                            </section>
+                        );
+                    })}
                 </div>
             ) : props.visible.length === 0 ? (
                 <EmptyState testId="no-content">No items match this filter.</EmptyState>

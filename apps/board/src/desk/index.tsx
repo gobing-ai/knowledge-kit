@@ -13,22 +13,27 @@ import {
     type AccountRows,
     accountCards,
     appendDeskRef,
+    availableTags,
     captureRoute,
     clusterIdeas,
+    contentFilters,
     DESK_JOB_WORKFLOWS,
     DESK_TAB_LABELS,
     DESK_TABS,
     type DeskLocation,
+    type DeskOutputFilter,
     type DeskOutputType,
     type DeskSortKey,
     type DeskTab,
     type DeskViewItem,
-    deskHash,
-    filterItems,
+    errorHintFor,
     groupByStage,
+    deskHash as hashForLocation,
     ideaStreak,
+    OUTPUT_FILTER_LABELS,
     parseDeskHash,
     parseRefs,
+    schedulePatch,
     stageCounts,
 } from './view';
 
@@ -66,6 +71,7 @@ function DeskModule() {
     );
     const [search, setSearch] = useState('');
     const [sortKey, setSortKey] = useState<DeskSortKey>('updated');
+    const [tagFilter, setTagFilter] = useState<string[]>([]);
     const [accountRows, setAccountRows] = useState<AccountRows>({ accounts: [], posts: [] });
     const [inbox, setInbox] = useState<{
         available: boolean;
@@ -124,11 +130,11 @@ function DeskModule() {
     // The hash is the module's state: tabs and the Studio selection survive a reload, and the
     // browser's own Back button leaves Studio without any extra routing.
     useEffect(() => {
-        const next = deskHash(location.tab, location.itemId);
+        const next = hashForLocation(location.tab, location.itemId, location.outputType);
         if (typeof globalThis.location !== 'undefined' && globalThis.location.hash !== next) {
             globalThis.location.hash = next;
         }
-    }, [location.tab, location.itemId]);
+    }, [location.tab, location.itemId, location.outputType]);
 
     useEffect(() => {
         const onHashChange = (): void =>
@@ -138,7 +144,18 @@ function DeskModule() {
     }, []);
 
     const items = useMemo<DeskViewItem[]>(() => state?.items ?? [], [state]);
-    const visible = useMemo(() => filterItems(items, search), [items, search]);
+    // One filter path for every tab (G868 R1/R2): search + format filter + tag chips + sort.
+    const visible = useMemo(
+        () =>
+            contentFilters(items, {
+                search,
+                outputType: location.outputType,
+                tags: tagFilter,
+                sortKey,
+            }),
+        [items, search, location.outputType, tagFilter, sortKey],
+    );
+    const tags = useMemo(() => availableTags(visible), [visible]);
     const groups = useMemo(() => groupByStage(visible), [visible]);
     const counts = useMemo(() => stageCounts(visible), [visible]);
     const streak = useMemo(() => ideaStreak(items), [items]);
@@ -221,13 +238,23 @@ function DeskModule() {
         await run(() => client.op({ op: 'item.update', id, patch: { status: stage, stage } }), `moved to ${stage}`);
     };
 
+    // Scheduling writes the slot through the same guarded seam as every other mutation (G868 R3).
+    const scheduleItem = async (id: string, dayKey: string | null): Promise<void> => {
+        const patch = schedulePatch(dayKey);
+        await run(
+            () => client.op({ op: 'item.update', id, patch }),
+            dayKey === null ? 'slot cleared' : `scheduled for ${dayKey}`,
+        );
+    };
+
     const extractStyle = async (url: string): Promise<void> => {
         await run(() => client.post('style/extract', { url }), 'style card extracted');
     };
 
     const mutationsDisabled = state?.actionsEnabled === false || error === MUTATION_LOCK;
 
-    const openTab = (tab: DeskTab): void => setLocation({ tab, itemId: null });
+    const openTab = (tab: DeskTab): void =>
+        setLocation((prior) => ({ tab, itemId: null, outputType: prior.outputType }));
     const openItem = (id: string): void => setLocation((prior) => ({ ...prior, itemId: id }));
 
     const tabPanel = () => {
@@ -255,6 +282,13 @@ function DeskModule() {
                     counts={counts}
                     sortKey={sortKey}
                     onSortKey={setSortKey}
+                    tags={tags}
+                    activeTags={tagFilter}
+                    onToggleTag={(tag) =>
+                        setTagFilter((prior) =>
+                            prior.includes(tag) ? prior.filter((x) => x !== tag) : [...prior, tag],
+                        )
+                    }
                     onOpen={openItem}
                     onMove={moveItem}
                     disabled={mutationsDisabled}
@@ -262,7 +296,9 @@ function DeskModule() {
             );
         }
         if (location.tab === 'schedule') {
-            return <SchedulePanel items={items} onOpen={openItem} />;
+            return (
+                <SchedulePanel items={items} onOpen={openItem} disabled={mutationsDisabled} onSchedule={scheduleItem} />
+            );
         }
         if (location.tab === 'insights') {
             return (
@@ -282,6 +318,8 @@ function DeskModule() {
                 rules={state?.rules ?? []}
                 disabled={mutationsDisabled}
                 onExtract={extractStyle}
+                client={client}
+                run={run}
             />
         );
     };
@@ -312,6 +350,26 @@ function DeskModule() {
                                 placeholder="Search items…"
                                 aria-label="Search items"
                             />
+                            <label className="kk-desk-filter">
+                                <span>Format</span>
+                                <select
+                                    className="select select-xs"
+                                    value={location.outputType}
+                                    onChange={(event) =>
+                                        setLocation((prior) => ({
+                                            ...prior,
+                                            outputType: event.target.value as DeskOutputFilter,
+                                        }))
+                                    }
+                                    aria-label="Filter by format"
+                                >
+                                    {(Object.keys(OUTPUT_FILTER_LABELS) as DeskOutputFilter[]).map((value) => (
+                                        <option key={value} value={value}>
+                                            {OUTPUT_FILTER_LABELS[value]}
+                                        </option>
+                                    ))}
+                                </select>
+                            </label>
                             <Button variant="ghost" size="xs" onClick={() => void refresh()}>
                                 Reload
                             </Button>
@@ -331,7 +389,7 @@ function DeskModule() {
                     <Diagnostic
                         title="The workbench reported a failure"
                         detail={error}
-                        hint="Reload to retry. A refused mutation means the action plane is disabled for this Board."
+                        hint={errorHintFor({ message: error }) ?? undefined}
                     />
                 )}
                 {mutationsDisabled ? (
@@ -346,9 +404,12 @@ function DeskModule() {
                 {state === null && error === null ? <Loading size="sm" /> : null}
                 <ExternalJobsPanel client={boardClient} workflows={DESK_JOB_WORKFLOWS} />
                 {notice === null ? null : (
-                    <p role="status" className="kk-board-state">
-                        {notice}
-                    </p>
+                    <div role="status" className="kk-board-state kk-desk-notice">
+                        <span>{notice}</span>
+                        <Button variant="ghost" size="xs" aria-label="Dismiss notice" onClick={() => setNotice(null)}>
+                            Dismiss
+                        </Button>
+                    </div>
                 )}
                 {/* The panel element always exists: `ModuleTabs` points `aria-controls` at it, so
                     opening Studio swaps the panel's content instead of orphaning that reference. */}

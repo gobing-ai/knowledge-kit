@@ -1,25 +1,38 @@
-import { Card, CardBody, EmptyState } from '@gobing-ai/spur/board/ui';
+import { Badge, Card, CardBody, EmptyState } from '@gobing-ai/spur/board/ui';
 import { useState } from 'react';
-import { type DeskViewItem, monthGrid, scheduleRail, stageOf } from './view';
+import { type DeskViewItem, dayKey, monthGrid, scheduleDayOf, scheduleRail, stageOf } from './view';
 
 /**
- * Schedule — the monthly calendar beside the publish rail (G864/0508 R3).
+ * Schedule — the monthly calendar beside the publish rail (G864/0508 R3; interactive in G868 R3).
  *
  * The grid comes from `monthGrid` (whole Monday-first weeks, streak dots on capture days) and the
- * rail from `scheduleRail` (oldest `ready` first as Up next, everything unpublishable as
- * Unscheduled). Both open the item in Studio; nothing here mutates.
+ * rail from `scheduleRail` (soonest `scheduled_at` first as Up next, everything else as
+ * Unscheduled). Pills sit on `scheduled_at`/`published_at` — a published pill is a record, not a
+ * plan. Dragging a rail entry onto a day (or clicking a day with an entry selected) writes the slot
+ * through the shell's guarded mutation seam; published pills are inert.
  */
 
 /** What the Schedule panel needs from the shell. */
 export interface SchedulePanelProps {
     items: readonly DeskViewItem[];
     onOpen: (id: string) => void;
+    /** True when the action plane is locked: drag/click scheduling disables. */
+    disabled?: boolean;
+    /** Persist one item's slot (`null` clears it) through the guarded mutation seam. */
+    onSchedule?: (id: string, dayKey: string | null) => Promise<void>;
 }
 
-/** Whether an item carries a calendar slot: staged `ready` or already `published`. */
+/** True when the item has a slot or a publication day — the only items a calendar day shows. */
 function isScheduled(item: DeskViewItem): boolean {
-    const stage = stageOf(item);
-    return stage === 'ready' || stage === 'published';
+    const slotted = (value: string | null | undefined): boolean =>
+        value !== null && value !== undefined && value !== '';
+    return slotted(item.scheduledAt) || slotted(item.publishedAt);
+}
+
+/** A published pill records history; it is never dragged onto another day. */
+function isPublished(item: DeskViewItem): boolean {
+    const published = item.publishedAt;
+    return stageOf(item) === 'published' || (published !== null && published !== undefined && published !== '');
 }
 
 /** The month cursor: year plus zero-based month, matching `monthGrid`. */
@@ -41,6 +54,15 @@ function shift(cursor: MonthCursor, delta: number): MonthCursor {
 /** The Schedule tab. */
 export function SchedulePanel(props: SchedulePanelProps) {
     const [cursor, setCursor] = useState<MonthCursor>(() => cursorOf(Date.now()));
+    /** The item picked up from the rail — for a drag, and for the click-to-schedule fallback. */
+    const [picked, setPicked] = useState<string | null>(null);
+    const canMutate = props.disabled !== true && props.onSchedule !== undefined;
+
+    const slot = async (id: string, key: string | null): Promise<void> => {
+        if (!canMutate) return;
+        await props.onSchedule?.(id, key);
+        setPicked(null);
+    };
     // The grid is built from every item so the streak dots count every capture day, then the pills
     // are narrowed to the publishable items — the rest are the rail's job.
     const month = monthGrid(cursor.year, cursor.month, props.items);
@@ -88,9 +110,20 @@ export function SchedulePanel(props: SchedulePanelProps) {
                                             'kk-desk-day',
                                             cell.inMonth ? '' : 'is-outside',
                                             cell.isToday ? 'is-today' : '',
+                                            picked === null ? '' : 'is-drop-target',
                                         ]
                                             .filter((name) => name !== '')
                                             .join(' ')}
+                                        data-day={cell.key}
+                                        onDragOver={(event) => {
+                                            if (!canMutate || picked === null) return;
+                                            event.preventDefault();
+                                        }}
+                                        onDrop={(event) => {
+                                            event.preventDefault();
+                                            if (!canMutate || picked === null) return;
+                                            void slot(picked, cell.key);
+                                        }}
                                     >
                                         <span className="kk-desk-day-no">
                                             {cell.day}
@@ -102,16 +135,62 @@ export function SchedulePanel(props: SchedulePanelProps) {
                                                 />
                                             ) : null}
                                         </span>
-                                        {cell.items.map((item) => (
+                                        {canMutate && picked !== null ? (
+                                            // The keyboard/touch path for the same drop: a real button,
+                                            // so the cell keeps its `td` semantics (G868 R3 a11y).
                                             <button
-                                                key={item.id}
                                                 type="button"
-                                                className="kk-desk-pill"
-                                                onClick={() => props.onOpen(item.id)}
+                                                className="kk-desk-day-slot"
+                                                aria-label={`Schedule the picked item on ${cell.key}`}
+                                                onClick={() => void slot(picked, cell.key)}
                                             >
-                                                {item.title === '' ? '(untitled)' : item.title}
+                                                set
                                             </button>
-                                        ))}
+                                        ) : null}
+                                        {cell.items.map((item) => {
+                                            const published = isPublished(item);
+                                            return (
+                                                <span
+                                                    key={item.id}
+                                                    className="kk-desk-pill"
+                                                    data-scheduled={dayKey(scheduleDayOf(item))}
+                                                >
+                                                    {/* The drag handle is the pill's own button: a
+                                                        static span carrying drag handlers is exactly
+                                                        what `noStaticElementInteractions` refuses. */}
+                                                    <button
+                                                        type="button"
+                                                        draggable={canMutate}
+                                                        onDragStart={() => {
+                                                            if (canMutate) setPicked(item.id);
+                                                        }}
+                                                        onDragEnd={() => setPicked(null)}
+                                                        onClick={(event) => {
+                                                            event.stopPropagation();
+                                                            props.onOpen(item.id);
+                                                        }}
+                                                    >
+                                                        {item.title === '' ? '(untitled)' : item.title}
+                                                    </button>
+                                                    <Badge variant={published ? 'secondary' : 'primary'} size="xs">
+                                                        {published ? 'published' : dayKey(scheduleDayOf(item))}
+                                                    </Badge>
+                                                    {published || !canMutate ? null : (
+                                                        <button
+                                                            type="button"
+                                                            className="kk-desk-pill-clear"
+                                                            aria-label={`Clear the slot for ${item.title}`}
+                                                            onClick={(event) => {
+                                                                event.stopPropagation();
+                                                                void slot(item.id, null);
+                                                            }}
+                                                        >
+                                                            ×
+                                                        </button>
+                                                    )}
+                                                </span>
+                                            );
+                                        })}
                                     </td>
                                 ))}
                             </tr>
@@ -129,10 +208,23 @@ export function SchedulePanel(props: SchedulePanelProps) {
                         ) : (
                             <ul className="kk-desk-rail-list">
                                 {rail.upNext.map((item) => (
-                                    <li key={item.id}>
-                                        <button type="button" onClick={() => props.onOpen(item.id)}>
+                                    <li
+                                        key={item.id}
+                                        draggable={canMutate}
+                                        onDragStart={() => {
+                                            if (canMutate) setPicked(item.id);
+                                        }}
+                                        onDragEnd={() => setPicked(null)}
+                                        data-picked={picked === item.id ? 'true' : undefined}
+                                    >
+                                        <button
+                                            type="button"
+                                            aria-pressed={picked === item.id}
+                                            onClick={() => (picked === item.id ? setPicked(null) : setPicked(item.id))}
+                                        >
                                             {item.title === '' ? '(untitled)' : item.title}
                                         </button>
+                                        <small>{dayKey(scheduleDayOf(item))}</small>
                                     </li>
                                 ))}
                             </ul>
@@ -147,8 +239,20 @@ export function SchedulePanel(props: SchedulePanelProps) {
                         ) : (
                             <ul className="kk-desk-rail-list">
                                 {rail.unscheduled.map((item) => (
-                                    <li key={item.id}>
-                                        <button type="button" onClick={() => props.onOpen(item.id)}>
+                                    <li
+                                        key={item.id}
+                                        draggable={canMutate}
+                                        onDragStart={() => {
+                                            if (canMutate) setPicked(item.id);
+                                        }}
+                                        onDragEnd={() => setPicked(null)}
+                                        data-picked={picked === item.id ? 'true' : undefined}
+                                    >
+                                        <button
+                                            type="button"
+                                            aria-pressed={picked === item.id}
+                                            onClick={() => (picked === item.id ? setPicked(null) : setPicked(item.id))}
+                                        >
                                             {item.title === '' ? '(untitled)' : item.title}
                                         </button>
                                     </li>

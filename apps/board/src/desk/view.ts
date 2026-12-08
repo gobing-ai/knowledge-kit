@@ -6,6 +6,8 @@
  * the Board's rules are unit-tested without a browser and the components stay thin.
  */
 
+import type { DeskChannelRow } from './client';
+
 /** The five Pipeline columns every item sits in. */
 export const DESK_STAGES = ['idea', 'drafting', 'review', 'ready', 'published'] as const;
 
@@ -38,6 +40,10 @@ export interface DeskViewItem {
     outputType?: string;
     /** The `desk-idea/v1` reference list, JSON-encoded (0514). */
     refsJson?: string;
+    /** When the item is slotted to publish (`scheduled_at`, ISO); the calendar keys on this. */
+    scheduledAt?: string | null;
+    /** When it actually published (`published_at`, ISO); a published pill keys on this. */
+    publishedAt?: string | null;
 }
 
 /** One imported metric row. */
@@ -214,6 +220,112 @@ export function sortItems(items: readonly DeskViewItem[], key: DeskSortKey): Des
         });
     }
     return sorted.sort((left, right) => right.updatedAt - left.updatedAt || byTitle(left, right));
+}
+
+/**
+ * The shell's output-type filter value (G868 R1): `all` plus the six formats.
+ *
+ * Kept beside `DESK_OUTPUT_TYPES` rather than derived from a component state so the hash reader, the
+ * filter and the header select all agree on the same closed set.
+ */
+export type DeskOutputFilter = 'all' | DeskOutputType;
+
+/** Filter labels: `All formats` first, then each format's label. */
+export const OUTPUT_FILTER_LABELS: Record<DeskOutputFilter, string> = {
+    all: 'All formats',
+    ...OUTPUT_TYPE_LABELS,
+};
+
+/** The item's format, defaulting to `article` — the store's own column default (0514). */
+export function outputTypeOf(item: Pick<DeskViewItem, 'outputType'>): DeskOutputType {
+    const raw = item.outputType ?? 'article';
+    return (DESK_OUTPUT_TYPES as readonly string[]).includes(raw) ? (raw as DeskOutputType) : 'article';
+}
+
+/** Keep the items of one format; `all` keeps everything. */
+export function filterByOutputType(items: readonly DeskViewItem[], filter: DeskOutputFilter): DeskViewItem[] {
+    if (filter === 'all') return [...items];
+    return items.filter((item) => outputTypeOf(item) === filter);
+}
+
+/** The tags the given items actually carry, deduped and sorted (the Kanban's chips). */
+export function availableTags(items: readonly DeskViewItem[]): string[] {
+    const tags = new Set<string>();
+    for (const item of items) {
+        for (const tag of parseTags(item.tagsJson)) tags.add(tag);
+    }
+    return [...tags].sort((left, right) => left.localeCompare(right));
+}
+
+/** Parse `tags_json` defensively: a malformed blob is "no tags", never a thrown panel. */
+export function parseTags(tagsJson: string | null | undefined): string[] {
+    if (tagsJson === null || tagsJson === undefined || tagsJson.trim() === '') return [];
+    try {
+        const parsed: unknown = JSON.parse(tagsJson);
+        return Array.isArray(parsed)
+            ? parsed.filter((tag): tag is string => typeof tag === 'string' && tag !== '')
+            : [];
+    } catch {
+        return [];
+    }
+}
+
+/** Keep the items carrying EVERY selected tag (an empty selection keeps all). */
+export function filterByTags(items: readonly DeskViewItem[], tags: readonly string[]): DeskViewItem[] {
+    if (tags.length === 0) return [...items];
+    return items.filter((item) => {
+        const own = new Set(parseTags(item.tagsJson));
+        return tags.every((tag) => own.has(tag));
+    });
+}
+
+/** What the Content tab's head controls. */
+export interface ContentFilterInput {
+    search: string;
+    outputType: DeskOutputFilter;
+    tags: readonly string[];
+    sortKey: DeskSortKey;
+}
+
+/**
+ * The Content tab's one filter path: search, then format, then tags, then sort.
+ *
+ * Composing them here (instead of in the panel) keeps the table and the Kanban identical — the two
+ * modes differ in layout only, which is what the design's "one mode at a time" asks for.
+ */
+export function contentFilters(items: readonly DeskViewItem[], input: ContentFilterInput): DeskViewItem[] {
+    const searched = filterItems(items, input.search);
+    const formatted = filterByOutputType(searched, input.outputType);
+    return sortItems(filterByTags(formatted, input.tags), input.sortKey);
+}
+
+/**
+ * The hint under a failure Diagnostic (G868 R1).
+ *
+ * A single generic sentence made an offline Board, a locked action plane and a refused payload read
+ * identically; each has a different remedy, so each gets its own line. An unknown code still names
+ * what the server said.
+ */
+export function errorHintFor(error: { code?: string; message?: string } | string | null | undefined): string | null {
+    if (error === null || error === undefined) return null;
+    const code = typeof error === 'string' ? '' : (error.code ?? '');
+    const message = typeof error === 'string' ? error : (error.message ?? '');
+    if (code === 'desk.action.disabled') {
+        return 'Mutations are off (`board.actions.enabled` is false). Save your edit locally and ask the Board owner to enable the action plane.';
+    }
+    if (/fetch failed|load failed|failed to fetch|network|ECONN/i.test(message)) {
+        return 'The Board looks offline. Check that the server is running and reload — nothing was saved while it was unreachable.';
+    }
+    if (code === 'desk.runner.unavailable' || code === 'http.503') {
+        return 'This action needs a runner the Board has not configured (model or generator seam). Ask the Board owner to wire it, then retry.';
+    }
+    if (code === 'desk.body.invalid' || code === 'desk.body.too_large') {
+        return 'The Board rejected this payload (schema or size). Shorten the text or remove the unsupported field, then retry.';
+    }
+    if (code === 'desk.item.unknown' || code === 'http.404') {
+        return 'This item no longer exists on the server. Reload the workbench to get the current list.';
+    }
+    return message === '' ? 'The action failed. Reload to retry.' : `The action failed: ${message}`;
 }
 
 /** Tokens for relatedness: latin words (≥3 chars) plus overlapping CJK bigrams. */
@@ -586,6 +698,8 @@ export const DESK_TAB_LABELS: Record<DeskTab, string> = {
 export interface DeskLocation {
     tab: DeskTab;
     itemId: string | null;
+    /** The shell's output-type filter (G868 R1); `all` is the default and stays out of the hash. */
+    outputType: DeskOutputFilter;
 }
 
 /**
@@ -601,9 +715,13 @@ export function parseDeskHash(hash: string): DeskLocation {
     const params = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
     const tab = params.get('tab');
     const itemId = params.get('item');
+    const type = params.get('type');
+    const outputType: DeskOutputFilter =
+        type !== null && (DESK_OUTPUT_TYPES as readonly string[]).includes(type) ? (type as DeskOutputType) : 'all';
     return {
         tab: tab !== null && (DESK_TABS as readonly string[]).includes(tab) ? (tab as DeskTab) : 'ideas',
         itemId: itemId === null || itemId === '' ? null : itemId,
+        outputType,
     };
 }
 
@@ -613,11 +731,43 @@ export function parseDeskHash(hash: string): DeskLocation {
  * @param tab - the active tab.
  * @param itemId - the Studio item; `null`/empty omits the parameter entirely.
  */
-export function deskHash(tab: DeskTab, itemId: string | null = null): string {
+export function deskHash(tab: DeskTab, itemId: string | null = null, outputType: DeskOutputFilter = 'all'): string {
     const params = new URLSearchParams();
     params.set('tab', tab);
     if (itemId !== null && itemId !== '') params.set('item', itemId);
+    // `all` is the default, so it stays out of the URL: a plain link keeps its old shape.
+    if (outputType !== 'all') params.set('type', outputType);
     return `#${params.toString()}`;
+}
+
+/** The instant an item belongs to on the calendar (G868 R3): slot, then publication, then edit. */
+export function scheduleDayOf(item: Pick<DeskViewItem, 'scheduledAt' | 'publishedAt' | 'updatedAt'>): number {
+    for (const value of [item.scheduledAt, item.publishedAt]) {
+        if (value === null || value === undefined || value === '') continue;
+        const instant = new Date(value).getTime();
+        if (!Number.isNaN(instant)) return instant;
+    }
+    return item.updatedAt;
+}
+
+/**
+ * The patch that slots an item on a calendar day (G868 R3), or clears the slot with `null`.
+ *
+ * The calendar speaks `YYYY-MM-DD`; the column stores an instant, so the day is pinned to local noon —
+ * the same convention `dayKey` reads back, and far enough from both midnights that a timezone offset
+ * cannot slide the pill into a neighbouring day.
+ */
+export function schedulePatch(dayKeyInput: string | null): { scheduledAt: string | null } {
+    if (dayKeyInput === null) return { scheduledAt: null };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dayKeyInput)) {
+        throw new Error(`schedule date must be YYYY-MM-DD, got '${dayKeyInput}'`);
+    }
+    const [year, month, day] = dayKeyInput.split('-').map(Number) as [number, number, number];
+    const date = new Date(year, month - 1, day, 12);
+    if (Number.isNaN(date.getTime()) || date.getDate() !== day || date.getMonth() !== month - 1) {
+        throw new Error(`schedule date is not a real calendar day: '${dayKeyInput}'`);
+    }
+    return { scheduledAt: date.toISOString() };
 }
 
 /** Monday-first weekday headings, matching the calendar's column order. */
@@ -673,9 +823,11 @@ export function monthGrid(year: number, month: number, items: readonly DeskViewI
     const todayKey = dayKey(now);
     const byDay = new Map<string, DeskViewItem[]>();
     for (const item of [...items].sort(
-        (left, right) => left.updatedAt - right.updatedAt || left.id.localeCompare(right.id),
+        (left, right) => scheduleDayOf(left) - scheduleDayOf(right) || left.id.localeCompare(right.id),
     )) {
-        const key = dayKey(item.updatedAt);
+        // A slotted item lives on its slot, a published one on its publication day; only an unslotted
+        // item falls back to its last edit (G868 R3).
+        const key = dayKey(scheduleDayOf(item));
         const bucket = byDay.get(key);
         if (bucket === undefined) byDay.set(key, [item]);
         else bucket.push(item);
@@ -804,6 +956,260 @@ export function topPieces(metrics: readonly DeskViewMetric[], items: readonly De
         .slice(0, Math.max(1, Math.trunc(limit)));
 }
 
+/** The Studio bodies, one per format family (G868 R6). */
+export const STUDIO_FORMATS = ['article', 'image', 'storyboard', 'media'] as const;
+
+/** One Studio body id. */
+export type StudioFormat = (typeof STUDIO_FORMATS)[number];
+
+/** Which body renders this item: article editor, image gallery, shot grid, or a media player. */
+export function studioFormatOf(item: DeskViewItem): StudioFormat {
+    switch (outputTypeOf(item)) {
+        case 'image':
+            return 'image';
+        case 'storyboard':
+            return 'storyboard';
+        case 'song':
+        case 'podcast':
+        case 'video':
+            return 'media';
+        default:
+            return 'article';
+    }
+}
+
+/** Which HTML5 player renders a media item: `song`/`podcast` are audio, `video` is video. */
+export function mediaKindOf(item: DeskViewItem): 'audio' | 'video' {
+    return outputTypeOf(item) === 'video' ? 'video' : 'audio';
+}
+
+/** The rendered media file name a production recorded, or `null` when it recorded none. */
+export function mediaFileOf(outputJson: string | null | undefined): string | null {
+    if (outputJson === null || outputJson === undefined || outputJson === '') return null;
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(outputJson);
+    } catch {
+        return null;
+    }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const record = parsed as { metadata?: unknown; file?: unknown; audioPath?: unknown; videoPath?: unknown };
+    const metadata =
+        record.metadata !== null && typeof record.metadata === 'object'
+            ? (record.metadata as { audioPath?: unknown; videoPath?: unknown })
+            : {};
+    for (const candidate of [metadata.videoPath, metadata.audioPath, record.videoPath, record.audioPath, record.file]) {
+        if (typeof candidate !== 'string' || candidate === '') continue;
+        // The Board serves files from the item's own dir, so only the basename is addressable.
+        return candidate.split('/').pop() ?? null;
+    }
+    return null;
+}
+
+/** One inline run of preview text. */
+export interface MarkdownSpan {
+    kind: 'text' | 'strong' | 'em' | 'code' | 'link';
+    text: string;
+    /** Present on `link` spans only, and only for an http(s) target. */
+    href?: string;
+}
+
+/** One block of the Studio's Markdown preview. */
+export interface MarkdownBlock {
+    kind: 'heading' | 'paragraph' | 'list-item' | 'quote' | 'code';
+    /** Heading level (1-6) for `heading` blocks. */
+    level?: number;
+    spans: MarkdownSpan[];
+    /** Raw fenced-code text for `code` blocks (rendered as text, never parsed). */
+    text?: string;
+}
+
+/**
+ * Parse the article body into preview blocks (G868 R6).
+ *
+ * The preview renders React elements, not an HTML string: a body containing `<img onerror=…>` or
+ * `<script>` is shown as text because nothing here ever produces markup, so the Studio needs no
+ * `dangerouslySetInnerHTML` and no sanitizer. Links keep only http(s) targets; anything else
+ * (`javascript:`, `data:`) degrades to plain text.
+ */
+export function markdownBlocks(markdown: string): MarkdownBlock[] {
+    const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+    const blocks: MarkdownBlock[] = [];
+    let fence: string[] | null = null;
+
+    const spans = (text: string): MarkdownSpan[] => {
+        const out: MarkdownSpan[] = [];
+        const pattern = /\[([^\]]+)\]\(([^)\s]+)\)|`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*/g;
+        let last = 0;
+        for (const match of text.matchAll(pattern)) {
+            const index = match.index ?? 0;
+            if (index > last) out.push({ kind: 'text', text: text.slice(last, index) });
+            if (match[1] !== undefined && match[2] !== undefined) {
+                const href = /^https?:\/\//i.test(match[2]) ? match[2] : undefined;
+                out.push(
+                    href === undefined ? { kind: 'text', text: match[1] } : { kind: 'link', text: match[1], href },
+                );
+            } else if (match[3] !== undefined) out.push({ kind: 'code', text: match[3] });
+            else if (match[4] !== undefined) out.push({ kind: 'strong', text: match[4] });
+            else if (match[5] !== undefined) out.push({ kind: 'em', text: match[5] });
+            last = index + match[0].length;
+        }
+        if (last < text.length) out.push({ kind: 'text', text: text.slice(last) });
+        return out.filter((span) => span.text !== '');
+    };
+
+    for (const line of lines) {
+        if (line.trimStart().startsWith('```')) {
+            if (fence === null) {
+                fence = [];
+            } else {
+                blocks.push({ kind: 'code', spans: [], text: fence.join('\n') });
+                fence = null;
+            }
+            continue;
+        }
+        if (fence !== null) {
+            fence.push(line);
+            continue;
+        }
+        const heading = /^(#{1,6})\s+(.*)$/.exec(line);
+        if (heading !== null) {
+            blocks.push({ kind: 'heading', level: heading[1]?.length ?? 1, spans: spans(heading[2] ?? '') });
+            continue;
+        }
+        const item = /^\s*[-*]\s+(.*)$/.exec(line);
+        if (item !== null) {
+            blocks.push({ kind: 'list-item', spans: spans(item[1] ?? '') });
+            continue;
+        }
+        const quoted = /^\s*>\s?(.*)$/.exec(line);
+        if (quoted !== null) {
+            blocks.push({ kind: 'quote', spans: spans(quoted[1] ?? '') });
+            continue;
+        }
+        if (line.trim() !== '') blocks.push({ kind: 'paragraph', spans: spans(line) });
+    }
+    if (fence !== null && fence.length > 0) blocks.push({ kind: 'code', spans: [], text: fence.join('\n') });
+    return blocks;
+}
+
+/** The Insights chart's preset windows, in days (G868 R4). */
+export const TIME_RANGE_PRESETS = [7, 30, 90] as const;
+
+/** One preset window. */
+export type TimeRangePreset = (typeof TIME_RANGE_PRESETS)[number];
+
+/** The label the KPI cards and the chart caption print: `7d`, `30d`, `90d`. */
+export function timeRangeLabel(days: number): string {
+    return `${days}d`;
+}
+
+/** The largest single counter a hand-typed metric row may carry. */
+export const MANUAL_METRIC_LIMIT = 1_000_000_000;
+
+/** One manual-metric form, exactly as the inputs hold it (strings). */
+export interface ManualMetricForm {
+    platform: string;
+    day: string;
+    views: string;
+    likes: string;
+    comments: string;
+    shares: string;
+}
+
+/** The op the form becomes, or the one field that is wrong. */
+export type ManualMetricResult =
+    | {
+          ok: true;
+          payload: {
+              op: 'metric.upsert';
+              platform: string;
+              day: string;
+              views: number;
+              likes: number;
+              comments: number;
+              shares: number;
+          };
+      }
+    | { ok: false; error: string };
+
+/** Parse one counter cell: blank is zero, anything else must be a non-negative integer in range. */
+function counterOf(raw: string, field: string): { ok: true; value: number } | { ok: false; error: string } {
+    const text = raw.trim();
+    if (text === '') return { ok: true, value: 0 };
+    if (!/^\d+$/.test(text)) return { ok: false, error: `${field} must be a non-negative integer` };
+    const value = Number(text);
+    if (value > MANUAL_METRIC_LIMIT) return { ok: false, error: `${field} must be 0…${MANUAL_METRIC_LIMIT}` };
+    return { ok: true, value };
+}
+
+/**
+ * Build the manual-metrics op (G868 R4).
+ *
+ * The desk writes a hand-typed row through the ops plane (`metric.upsert`), not the CSV route: the
+ * route's body is a single `csv` string, and inventing a second schema there would let the two paths
+ * drift. Validation happens here so the operator sees WHICH field is wrong instead of a 400.
+ */
+export function manualMetricPayload(form: ManualMetricForm): ManualMetricResult {
+    const platform = form.platform.trim();
+    if (platform === '') return { ok: false, error: 'platform is required' };
+    const day = form.day.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return { ok: false, error: 'day must be YYYY-MM-DD' };
+    const views = counterOf(form.views, 'views');
+    if (!views.ok) return views;
+    const likes = counterOf(form.likes, 'likes');
+    if (!likes.ok) return likes;
+    const comments = counterOf(form.comments, 'comments');
+    if (!comments.ok) return comments;
+    const shares = counterOf(form.shares, 'shares');
+    if (!shares.ok) return shares;
+    return {
+        ok: true,
+        payload: {
+            op: 'metric.upsert',
+            platform,
+            day,
+            views: views.value,
+            likes: likes.value,
+            comments: comments.value,
+            shares: shares.value,
+        },
+    };
+}
+
+/** `POST /api/desk/insights/import` — the server caps the body at 200 000 characters. */
+export const CSV_IMPORT_LIMIT = 200_000;
+
+/** The CSV body, or the reason the browser should not send it. */
+export function csvImportBody(text: string): { ok: true; payload: { csv: string } } | { ok: false; error: string } {
+    const csv = text.trim();
+    if (csv === '') return { ok: false, error: 'paste a CSV export first' };
+    if (csv.length > CSV_IMPORT_LIMIT)
+        return { ok: false, error: `CSV is larger than the ${CSV_IMPORT_LIMIT} character limit` };
+    return { ok: true, payload: { csv } };
+}
+
+/** One Channels & Bots card (G868 R4). */
+export interface ChannelCard {
+    platform: string;
+    plugin: string;
+    status: string;
+    /** The bound bot's profile name, or `—` when the manifest binds none. */
+    bot: string;
+    label: string;
+}
+
+/** Project the channels route into the Insights cards, keeping the reported status verbatim. */
+export function channelCards(rows: readonly DeskChannelRow[]): ChannelCard[] {
+    return rows.map((row) => ({
+        platform: row.platform,
+        plugin: row.plugin,
+        status: row.readiness.status,
+        bot: row.bot === null ? '—' : row.bot.name,
+        label: `${row.platform} · ${row.readiness.status}${row.readiness.reason === undefined || row.readiness.reason === '' ? '' : ` · ${row.readiness.reason}`}`,
+    }));
+}
+
 /** The Schedule tab's side rail: what publishes next, and what still needs a slot. */
 export interface ScheduleRail {
     /** Items staged `ready`, oldest first — the publish queue in order. */
@@ -821,17 +1227,19 @@ export interface ScheduleRail {
  * @param items - the items to split.
  */
 export function scheduleRail(items: readonly DeskViewItem[]): ScheduleRail {
-    const byOldest = (left: DeskViewItem, right: DeskViewItem): number =>
-        left.updatedAt - right.updatedAt || left.id.localeCompare(right.id);
     const byNewest = (left: DeskViewItem, right: DeskViewItem): number =>
         right.updatedAt - left.updatedAt || left.id.localeCompare(right.id);
+    const slotted = (item: DeskViewItem): boolean =>
+        item.scheduledAt !== null && item.scheduledAt !== undefined && item.scheduledAt !== '';
+    const published = (item: DeskViewItem): boolean =>
+        stageOf(item) === 'published' ||
+        (item.publishedAt !== null && item.publishedAt !== undefined && item.publishedAt !== '');
+    const bySlot = (left: DeskViewItem, right: DeskViewItem): number =>
+        scheduleDayOf(left) - scheduleDayOf(right) || left.id.localeCompare(right.id);
     return {
-        upNext: items.filter((item) => stageOf(item) === 'ready').sort(byOldest),
-        unscheduled: items
-            .filter((item) => {
-                const stage = stageOf(item);
-                return stage !== 'ready' && stage !== 'published';
-            })
-            .sort(byNewest),
+        // Up next is the publish queue by SLOT, not by stage: an item without a slot cannot be next,
+        // and a ready item with no slot belongs in Unscheduled (G868 R3).
+        upNext: items.filter((item) => !published(item) && slotted(item)).sort(bySlot),
+        unscheduled: items.filter((item) => !published(item) && !slotted(item)).sort(byNewest),
     };
 }
