@@ -2080,6 +2080,40 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
   as every other desk mutation (403 without `X-KK-Action: 1`, from another origin, or when
   `board.actions.enabled` is false), and `DeskClient.continueRun(runId, payload)` is its browser
   boundary.
+- **Format-adaptive Studio (G868 R6):** `studio-panel.tsx` keeps only what all formats share — the
+  title/save header, the action row, the revision rail and the publish drawer — and delegates the body
+  by `studioFormatOf(item)`: `studio-article.tsx` (editor with a live Markdown **preview built from
+  parsed blocks**, never `dangerouslySetInnerHTML`; selecting text seeds the rail's quote; the 1920×1080
+  cover compositor and the figure list), `studio-image.tsx` (prompt + `format`/`style` preset pickers
+  read from `GET /api/desk/presets`, plus the rendered gallery), `studio-storyboard.tsx` (**every**
+  recorded shot — the 6-tile cap is gone — with the rendered frame inside the lightbox beside
+  Revise/Regenerate), and `studio-media.tsx` (`song`/`podcast`/`video`: an HTML5 `<audio>`/`<video>`
+  player bound to `/api/desk/files/…` with the run's `.vtt` as its caption track, the launched
+  `workflow_run_id` rows with HITL Continue/Cancel through `client.continueRun`, and the shared
+  `ExternalJobsPanel` filtered to the desk's media workflows).
+- **Styles, rules and the preset catalog (G868 R5):** `GET /api/desk/presets` (read-only) projects the
+  four preset families the Styles tab browses — `image`, `music` and `video` as the YAML files under
+  their generator plugins' `presets/{formats,styles|themes}` with a `~/.config/kk/<family>-presets`
+  user overlay, and `voice` as the profile names inside the TTS registries
+  (`plugins/generations/<plugin>/profiles.json` and `~/.config/kk/voices/*-profiles.json`). Order is
+  low → high, so a user preset replaces the shipped one of the same name; an absent root is an empty
+  family and one malformed registry is skipped, never a failed route. No plugin is imported, so no
+  generator runtime reaches the Board API bundle. Writing rules and operator style cards are mutated
+  through the ops plane — `rule.upsert` (`{id?, text, active}`), `rule.delete` (`{id}`),
+  `style.upsert` (`{id?, name, locale, tone, directives}`) and `style.delete` (`{id}`) — which write the
+  durable `<config>/desk/{rules.json,styles.json}` through the same config writers the CLI uses. A
+  shipped style preset is immutable: editing or deleting one answers 400 `desk.style.builtin`, and an
+  unknown rule answers 400. `DeskClient.presets()` is the browser boundary.
+- **Media Desk 2.0 UI surfaces (G868):** the module's hash carries the shell state —
+  `#tab=<ideas|content|schedule|insights|styles>[&item=<id>][&type=<all|article|image|storyboard|song|podcast|video>]`;
+  `type` is omitted at `all`, so a bare link keeps its pre-2.0 shape, and an unknown value falls back
+  to `all` instead of an empty workbench. The Content Kanban moves cards with HTML5 drag-and-drop
+  (persisting `stage`) while keeping the accessible `<select>` fallback, sorts inside each column with
+  the same `sortItems` the table uses, and filters by tag chips derived from `tags_json` plus the
+  format filter. The Schedule calendar places a pill on `scheduled_at`, then `published_at`, then
+  `updated_at`, and drag/click scheduling (or the pill's clear control) writes `scheduledAt` through
+  the guarded `ops item.update` seam. Status notices are dismissible and each failure renders a
+  classified hint (`offline`, `board.actions.enabled` lock, 400 payload, 503 unconfigured runner).
 - **Channel-aware Publish drawer (G867 R4):** `apps/board/src/desk/publish-drawer.tsx` mounts inside
   Studio (`studio-panel.tsx`) and renders the channel catalog from `client.channels()`: one readiness
   badge per channel (`ready` / `needs-login` / `unavailable` / `unknown`, with the reason), a

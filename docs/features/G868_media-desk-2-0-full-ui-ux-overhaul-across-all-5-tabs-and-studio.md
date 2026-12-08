@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G868"
 name: "Media Desk 2.0 full UI/UX overhaul across all 5 tabs and Studio"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-07T20:33:58.861Z"
-updated_at: "2026-12-08T06:01:29.748Z"
+updated_at: "2026-12-08T06:10:59.134Z"
 ---
 
 # G868: Media Desk 2.0 full UI/UX overhaul across all 5 tabs and Studio
@@ -82,7 +82,7 @@ Feature: Media Desk 2.0 full UI/UX overhaul across all 5 tabs and Studio
 | WBS | Task | Status |
 | --- | ---- | ------ |
 | 0525 | Format-adaptive Studio workbench (article, image, storyboard, song/podcast/video) and full gate | todo |
-| 0522 | Media Desk 2.0 shell polish, drag-and-drop Content Kanban, and interactive Schedule calendar | todo |
+| 0522 | Media Desk 2.0 shell polish, drag-and-drop Content Kanban, and interactive Schedule calendar | testing |
 | 0523 | Insights TimeRangePresets, CSV/manual modals, Learn rules, and Channels & Bots cards | todo |
 | 0524 | Styles & Presets editable writing rules, full style CRUD, and multi-format preset browsers | todo |
 <!-- END AUTO-GENERATED -->
@@ -90,3 +90,6 @@ Feature: Media Desk 2.0 full UI/UX overhaul across all 5 tabs and Studio
 ## Notes
 
 ## History
+
+- 2026-12-08T06:10:59.134Z backlog → active (system)
+
