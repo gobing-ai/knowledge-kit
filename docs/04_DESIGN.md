@@ -3,9 +3,9 @@ name: Design
 doc: 04_DESIGN
 owns: "SURFACE — concrete shapes: every CLI command, flag, config key, env var, table, DTO"
 authority: derived
-version: 2.76.0
+version: 2.77.0
 created_at: 2026-07-22
-updated_at: 2026-12-07
+updated_at: 2026-12-08
 derived_from: [00_ADR, 01_PRD, 03_ARCHITECTURE]
 edit_rules: 99 §6.5
 sync: [T3]
@@ -2081,7 +2081,7 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
   `board.actions.enabled` is false), and `DeskClient.continueRun(runId, payload)` is its browser
   boundary.
 - **One store for the workbench (G869 0527):** `openDeskStore` now opens `<works>/kk.db` — the same
-  file `openStore` opens — with `journal_mode = WAL` and `busy_timeout = 5000`, and applies the
+  file `openStore` opens — with `journal_mode = WAL` and the shared `SQLITE_BUSY_TIMEOUT_MS = 30000`, and applies the
   **store's** migration journal (the desk tables arrive through `0005_desk_merge`). A caller passes
   `legacyDeskDbPath` (`<works>/kk-desk/desk.db`), which the opener folds in on first use and then
   leaves alone; `resolveDeskRoots().dbPath` and `deskPaths().db` resolve to `kk.db` while
@@ -2374,7 +2374,7 @@ type crosses `src/index.ts`.
 | `storyTokens(title)`, `storyIdFor(title, candidates, threshold)`, `storyIdForUrls(urls, candidates)`, `StoryPolicy`, `StoryCandidate`, `StoryUrlIdentity`, `DEFAULT_STORY_POLICY`, `DEFAULT_STORY_THRESHOLD`, `DEFAULT_STORY_WINDOW_HOURS` | functions / types / consts | Deterministic story key (0227 R2; URL identity 0316 R1): `storyIdForUrls` matches URL identity first — the item's own `canonical_url` or its `bodyUrls` against a candidate's `canonicalUrl`/`bodyUrls`, either direction — then `storyIdFor` clusters titles: CJK bigrams + Latin words, Jaccard at `>= threshold`; ties by earliest `first_seen_at` then smallest `id` |
 | `ItemRecord`, `UpsertDocsResult`, `CollectRunRecord`, `LabelRecord`, `LabelSource`, `LabelConfidence`, `LockRecord`, … | types | Row and input types for the DAOs above; `LabelRecord.confidence` is the `HIGH \| MEDIUM \| LOW` level, `null` only on a row no `kk store label` pass wrote |
 | `CollectViewDao`, `CollectViewChannelDay`, `CollectViewRunDay` | class / type | Read-only aggregate tier over the four Collect tables (GROUP BY only, no writes): `channelYield(sinceMs, untilMs?)` — new items per local day per `items.source`, behind `kk store stats` and the 0319 channels route — plus `channelRunYield(fromMs, untilMs)` (daily `collect_runs` ticks and validated plugin counts), and the Board reader's `runRows` / `itemSources` / `itemsPage` views |
-| `openDeskStore(opts)`, `DeskStore`, `OpenDeskStoreOptions`, `Desk*Record`, `DESK_UNDO_LIMIT`, `jsonEqual`, `revertField` | function / interfaces / consts | The Media Desk store (ADR-069 amendment): opens `<works_dir>/kk.db` (WAL, 5 s `busy_timeout`), applies the store's migrations (`0005_desk_merge`), folds `legacyDeskDbPath` in via `migrateLegacyDeskDb`, still adopts a standalone pre-merge `desk.db` under `__kk_desk_migrations`, and mirrors `openStore`'s lifecycle — WAL suppressed when `migrate === false`, `close(): Promise<void>` — with `deleteItem(id)` cascading productions, chat and undo rows in one batch |
+| `openDeskStore(opts)`, `DeskStore`, `OpenDeskStoreOptions`, `Desk*Record`, `DESK_UNDO_LIMIT`, `jsonEqual`, `revertField` | function / interfaces / consts | The Media Desk store (ADR-069 amendment): opens `<works_dir>/kk.db` (WAL, shared 30 s `busy_timeout`), applies the store's migrations (`0005_desk_merge`), folds `legacyDeskDbPath` in via `migrateLegacyDeskDb`, still adopts a standalone pre-merge `desk.db` under `__kk_desk_migrations`, and mirrors `openStore`'s lifecycle — WAL suppressed when `migrate === false`, `close(): Promise<void>` — with `deleteItem(id)` cascading productions, chat and undo rows in one batch |
 
 Migrations are embedded `KkMigration[]` (`{id, sql}`, append-only; `0001_kk_store_init` through
 `0004_external_jobs` today) whose DDL is derived from each `defineTable(...).createTableSql` — there is no hand-written DDL file — and

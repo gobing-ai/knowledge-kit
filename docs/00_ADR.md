@@ -3,9 +3,9 @@ name: Architecture Decision Record
 doc: 00_ADR
 owns: WHY — which cross-cutting decision was made, and the one-line reason
 authority: authoritative
-version: 1.56.0
+version: 1.57.0
 created_at: 2026-05-28
-updated_at: 2026-12-07
+updated_at: 2026-12-08
 edit_rules: 99 §6.1
 sync: [T1, T2]
 ---
@@ -2348,8 +2348,8 @@ ONE file, so the second file is retired:
   their final shape (every column the desk's own `0001`–`0006` journal added is inline) plus
   `desk_merge_state`. The `desk_` prefix — never a rename — is what keeps zero collision with the
   store's `items`/`labels`/`stories`/`collect_runs`/`external_jobs` objects (ADR-030 untouched).
-- `openDeskStore` opens `<works_dir>/kk.db` (the same file `openStore` opens), enables WAL and a
-  5 s `busy_timeout`, and applies the **store's** journal. A pre-merge standalone `desk.db` is still
+- `openDeskStore` opens `<works_dir>/kk.db` (the same file `openStore` opens), enables WAL with the
+  shared store's 30 s `busy_timeout`, and applies the **store's** journal. A pre-merge standalone `desk.db` is still
   recognized (its `__kk_desk_migrations` journal) and upgraded through its own journal as before.
 - `migrateLegacyDeskDb` folds an existing `kk-desk/desk.db` in: backup first, then one `BEGIN
   IMMEDIATE` transaction of `INSERT OR IGNORE` copies, marker last. It is a no-op when the file is
