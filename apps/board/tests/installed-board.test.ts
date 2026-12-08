@@ -528,16 +528,15 @@ function storeDbPath(): string {
 }
 
 /**
- * G864/0509 — seed one desk item into the throwaway project's kk-desk store.
+ * G864/0509 — seed one desk item into the throwaway project's shared kk.db (G869).
  *
  * The Studio walkthrough needs an item to open; writing it through the real `openDeskStore` seam (not
  * the HTTP action plane) keeps the case independent of `board.actions.enabled`, which the fixture
  * leaves off precisely so the lock banner is also exercised.
  */
 async function seedDeskItem(): Promise<void> {
-    const dir = join(project, '.works/kk-desk');
-    mkdirSync(dir, { recursive: true });
-    const store = await openDeskStore({ path: join(dir, 'desk.db') });
+    // The Board may already hold kk.db open; a later write to legacy desk.db would remain invisible.
+    const store = await openDeskStore({ path: storeDbPath() });
     try {
         const item = await store.createItem({
             title: 'Seeded Media Desk idea',
@@ -1242,6 +1241,7 @@ describe('Media Desk shell and Studio (G864)', () => {
             // An article item renders the editor/preview toggle; the production mode picker is gone
             // because the body itself is chosen by the item's format (G868 R6).
             expect(await target.locator('.kk-desk-studio-article .kk-desk-toggle button').count()).toBe(2);
+            await target.screenshot({ path: join(REPO, '.spur/run/G869-board-studio.png') });
 
             // The action plane is off in this fixture, so the lock banner is the visible contract.
             expect((await target.locator('.kk-board-desk').innerText()).replace(/\s+/g, ' ')).toContain(
