@@ -419,3 +419,32 @@ Batch: sequential task-pipeline v9 runs, all three → done, each verdict PASS /
   5 local commits await push approval.
 - **Gate**: `bun run gate` 0 — 6875/0 on the final tree; lint 0 at HEAD; Deploy CI `47903473462` and
   `47903951884` green (first green deploy since 11-27); `kk news generate --dry-run` exit 0 at `c580ab61`.
+
+## 2026-12-08 · daily news: 5/7 live, wechatmp audio-dialog defect fixed, shipinhao session refused
+- **Run**: `kk-news-generate-20261208-1796733000243` (04:30, `pi-dsv4.1-flash-opencode`), episode
+  `第261208期 · Tidal 下架约 2900 万首 AI 曲目`; after-generate `partial` 5/7 — jike, linkedin, podcast
+  (`https://podcast.salty.vip/i/daily-ai-2026-12-08/`), surfdash zh/en/ja (CI `48076731290`,
+  `48075467855`), threads confirmed; shipinhao `effect: none` (session-preflight refusal at 04:30 and
+  06:00, needs a QR scan); wechatmp `uncertain / effect unknown`. weibo is a cn-peak target (expected
+  absent in after-generate). Settlement `marked:true, unresolved:[]`.
+- **wechatmp root cause (not drift, not timing)**: a bare Playwright `text=` selector is a page-wide
+  substring match. This episode's body says “可以上传音频”, so `UPLOAD_AUDIO` resolved to body text under
+  the modal → click intercepted → 8 s timeout; the throw path then skipped `CANCEL`, the audio modal stayed
+  open and covered 一键排版 (30 s timeout), and the draft saved without audio or cover
+  (`图文内容不完整`). 12-06/12-07 passed only because their bodies lacked the phrase.
+- **Fixed (`14c1e64c`, local)**: `UPLOAD_AUDIO` / `UPLOAD_COVER` / `PODCAST_UPLOAD` dialog-scoped; the
+  catch path releases the dialog; the warning keeps the error's head + tail (the head-only slice hid
+  `js-block intercepts pointer events`). Red-first fixture tests AC2 + AC5 (`tests/wechatmp-dom.test.ts`,
+  real Chromium). Fixture bug fixed too: `querySelector` on a comma selector bound only the close button
+  and left 取消 inert, so no test could observe a dialog staying open.
+- **Repaired out-of-band**: draft `appmsgid 100001832` reopened on the edit route
+  (`appmsg?t=media/appmsg_edit&action=edit&isNew=0&type=77&appmsgid=…`), production tail re-run
+  (`enrichArticleDraft` → `applyLayout` → 保存为草稿): audio node present, no warnings, card reads
+  `更新于 11:53` with the incomplete marker gone. The receipt stays `uncertain` by design. Robin publishes.
+  The console-home card's `data-appid` is the draft's appmsgid; `appmsg?action=list_ex` returns an empty
+  list for this account, so it is not a way to find a draft.
+- **Open**: push approval for 7 local commits (`b230d7da` … `14c1e64c`); shipinhao needs
+  `profile-check.ts check` + QR, then `publish-matrix-send … --window after-generate --retry`; spur
+  0.4.58 still deferred.
+- **Gate**: `bun run gate` 0 at `14c1e64c` (6875/0, 445 files, 3 rules); `kk news generate --dry-run`
+  exit 0 on the same commit; `wechatmp-pub` resolves from the checkout (`origin: project`).
