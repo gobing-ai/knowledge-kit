@@ -2,7 +2,7 @@
 kind: design
 title: Media Desk (kk-desk) — Interactive Article Workbench
 feature: G86
-status: accepted
+status: shipped — G86 (tasks 0494–0498); the article-only framing is superseded by [Media Desk 2.0](kk-desk-v2-media-desktop.md)
 date: 2026-12-05
 adr: ADR-069
 ---

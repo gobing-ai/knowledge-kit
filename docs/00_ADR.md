@@ -3,7 +3,7 @@ name: Architecture Decision Record
 doc: 00_ADR
 owns: WHY — which cross-cutting decision was made, and the one-line reason
 authority: authoritative
-version: 1.55.0
+version: 1.56.0
 created_at: 2026-05-28
 updated_at: 2026-12-07
 edit_rules: 99 §6.1
@@ -2334,7 +2334,7 @@ in-process coverage, so every small task paid the full e2e cost; the split cut t
 
 ## ADR-069: Media Desk (`kk-desk`) is a parallel interactive article workbench over ADR-042 storage and the shared `kk-publish` core
 
-**Status:** Shipped (G86 + G861 cutover complete; 2026-12-07 amendment shipped as G865, tasks 0510–0514) · **Date:** 2026-12-05
+**Status:** Shipped (G86 + G861 cutover complete; 2026-12-07 amendment shipped as G865 0510–0514, G866 0515–0518, G867 0519–0521, G868 0522–0525) · **Date:** 2026-12-05
 
 **Decision.** Introduce `kk-desk` ("Media Desk") as a parallel native Spur Board module (`apps/board/src/desk/`, registered in `.spur/config.yaml` and `scripts/build-board.ts`), backend route family (`/api/desk/*` in `apps/cli/src/board/reader.ts`), CLI noun (`kk desk`), and plan-first authoring workflow (`plugins/kk/workflows/kk-desk-generate.yaml` + `plugins/kk/skills/desk-authoring/`). Keep the existing `IT Content` (`kk-itc`) Board module, backend projection (`apps/cli/src/board/itc.ts`), `kk-article-generate.yaml`, and `itc-generating` skill untouched until a separately authorized cutover (`G861`). Enforce zero runtime dependency on `vendors/dsh-media-desk`. Split storage per ADR-042: durable voice/style presets (`styles.json`) and active writing rules (`rules.json`) live under `~/.config/kk/desk/`; disposable workbench state (items, productions, chat threads, metrics, 3-way merge undo log) lives in `<works_dir>/kk-desk/desk.db` with per-article workspaces under `<works_dir>/kk-desk/articles/<slug>/`. All `/api/desk/*` mutations enforce `board.actions.enabled`, Origin/Host/CSRF validation, whitelisted schemas, SSRF IP/DNS guards on URL harvesting, and `realpath`-jailed media serving. Freezing a ready article runs `kk:article-adapt` and emits a standard immutable `4-publish/bundle.json` consumed directly by the shared `kk-publish.yaml` workflow (ADR-053).
 

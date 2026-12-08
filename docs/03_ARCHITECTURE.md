@@ -3,7 +3,7 @@ name: Architecture
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants, rationale-in-depth
 authority: derived
-version: 2.55.0
+version: 2.56.0
 created_at: 2026-07-22
 updated_at: 2026-12-07
 derived_from: [00_ADR, 01_PRD]
@@ -86,10 +86,12 @@ I6 unifies `kk wiki` around one canonical OKF-compatible native representation (
 
 I7 gives the vault's `tags` field its first writer. The authoring agent states tags; `kk wiki synthesize --tag <t>…` normalises them with the page-slug rule, dedupes and unions them into frontmatter, `--skip-tags` suppresses tags for a call, and dry-run-by-default `kk wiki tag` (`--pending`, `<page> --tag … --apply` through `applyManagedWrites`) backfills existing pages without touching body bytes. kk derives no tags from content and `lint` gains no missing-tag finding, so tagging stays a chosen operation while `compile`'s MAP grouping and `query`'s tag scoring start reading real values. The [design](design/kk-wiki-tags.md) owns the normalisation rule, the flag matrix, the verb contract and the non-goals.
 
-## Media Desk storage boundary (ADR-069 amendment 2026-12-07, G865)
+## Media Desk boundaries (ADR-069 amendment 2026-12-07, G865–G868)
 
 - **Ideas are Markdown, the database is an index.** Every item is a `desk-idea/v1` frontmatter file under `desk.root`; a create/update/delete writes it atomically (`temp + rename`) and records `source_hash` on the `desk_items` row. Deleting `<works_dir>/kk-desk/desk.db` and running `kk desk sync` restores every idea, so no creative artifact depends on disposable `.works/` state.
-- **Isolation precedes the merge.** All seven workbench tables and their indexes are `desk_*`, journaled in `__kk_desk_migrations`; `.works/kk.db` keeps `items`/`__kk_store_migrations`. `openDeskStore` mirrors `openStore`'s lifecycle (no WAL when `migrate === false`, async `close()`), and `G869` folds the tables into `kk.db` under `0005_desk_merge`.
+- **Isolation precedes the merge.** All seven workbench tables and their indexes are `desk_*`, journaled in `__kk_desk_migrations`; `.works/kk.db` keeps `items`/`__kk_store_migrations`. `openDeskStore` mirrors `openStore`'s lifecycle (no WAL when `migrate === false`, async `close()`); `G869` (backlog) folds the tables into `kk.db` under `0005_desk_merge`.
+- **Async runs are indexed, never awaited.** A publish or `generate` launch persists `workflow_run_id` on the production row, so `GET /api/desk/items/:id` serves run status from `desk.db` without calling Spur; `POST /api/desk/runs/:runId/continue` is the only path that reaches `spur workflow continue`, and it refuses a run id the desk did not launch (404).
+- **Read-side projections import no plugin.** `GET /api/desk/presets` lists preset files on disk (shipped roots plus a `~/.config/kk/` overlay) and voice profile names from TTS registries; `GET /api/desk/channels` derives platform ids from publish manifests and caches each plugin probe for 30 s. Both are filesystem/manifest reads, so no generator runtime reaches the Board API bundle, a missing root is an empty family, and one malformed registry is skipped rather than failing the route.
 - **The collect pool stays read-only.** `.works/kk.db` supplies the collect inbox; a desk item links to it only through `refs[]`. Media Desk never writes it.
 - **Freeze is immutable; export is not.** Freeze writes `ContentSchema` JSON variants under `4-publish/variants/` referenced from `4-publish/bundle.json`; human exports land in `<works_dir>/kk-desk/exports/<slug>/` and never mutate a frozen bundle.
 

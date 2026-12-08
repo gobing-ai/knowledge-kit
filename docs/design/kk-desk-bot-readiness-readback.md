@@ -3,6 +3,7 @@
 ## 1. Context & Boundaries
 
 - **Feature:** `G867` (ADR-037/038 named browser bots, ADR-053 shared publish matrix, ADR-069 Media Desk).
+- **Status:** shipped — G867 (tasks 0519–0521); feature-level verification pending.
 - **Problem:** Media Desk currently hardcodes a 6-platform enum (`['xhs', 'wechat', 'juejin', 'medium', 'x', 'manual']`, mismatching canonical `wechatmp-pub`), `botReadbackImporter` is a stub returning `unavailable`, and Studio's Publish action has no channel/bot readiness preflight, mode selector (`dummy`/`draft`/`live`), or receipt links.
 - **Out of scope:** Full 5-tab UI redesign (`G868`), `desk.db` → `kk.db` merge (`G869`).
 
@@ -21,7 +22,7 @@
     1. Discovered publish plugin manifests (`name`, canonical `platform`, `publishing.defaultProfile`, `publishing.profiles`).
     2. Named browser bot inventory from `listBots()` (`packages/publish-harness/src/bot.ts:363`) matched to each channel.
     3. Cached/bounded plugin readiness probe (`kk plugin check <plugin> --json` behind an injectable `pluginCheck` seam with a short TTL cache so opening Studio never blocks).
-  - Returns `{ schemaVersion: 1, channels: ChannelReadinessRow[] }` where each row carries `{ platform, plugin, defaultProfile, profiles, bot: { name, exists, loggedIn, checkedAt } | null, readiness: { status: 'ready' | 'needs-login' | 'unavailable' | 'unknown', reason?: string } }`.
+  - Returns `{ schemaVersion: 1, platforms, channels }` — `platforms` is the discovered canonical id list, `channels` one row per publish plugin — where each row carries `{ platform, plugin, defaultProfile, profiles, bot: { name, exists, loggedIn, checkedAt } | null, readiness: { status: 'ready' | 'needs-login' | 'unavailable' | 'unknown', reason?: string } }`.
 - **`POST /api/desk/bots/:name/refresh`** in `apps/cli/src/board/desk.ts` (guarded by `allowActions`, `sameOrigin`, `X-KK-Action: 1`, strict bot-name validation):
   - Invalidates the cached probe for that bot/channel, re-runs `listBots()` + `pluginCheck` probe, and returns the fresh readiness row.
 - Add `channels()` and `refreshBot(name)` to `DeskClient` in `apps/board/src/desk/client.ts`.

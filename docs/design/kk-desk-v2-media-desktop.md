@@ -2,7 +2,7 @@
 kind: design
 title: Media Desk 2.0 — Multi-Format Media Desktop Architecture
 feature: G865
-status: shipped — G865 tasks 0510–0514 (durable SSOT, `desk_*` store, 6 output types, Ideas tab); G866–G869 planned
+status: shipped — G865 (0510–0514) durable Markdown SSOT + `desk_*` store + 6 output types, G866 (0515–0518) multi-format bundle/freeze, G867 (0519–0521) channel readiness + bot readback, G868 (0522–0525) 5-tab UI + format-adaptive Studio; G869 (`0005_desk_merge`) backlog
 date: 2026-12-07
 adr: ADR-069
 ---
@@ -126,7 +126,7 @@ Built-in types (`apps/cli/src/desk/templates.ts` + extensible config/template lo
 | Feature | Scope | Priority | Status |
 | --- | --- | --- | --- |
 | **`G865`** | Live Board wiring, image/cover/freeze/publish fixes, durable `desk.root` Markdown SSOT, `desk_*` SQLite namespace, 6 `output_type` templates (incl. `image`), CLI parity, Ideas tab upgrade | P1 | shipped (0510–0514) |
-| **`G866`** | Multi-format workflow & bundle convergence (`content-types.ts`, `kk-solo-podcast`/`kk-video-generate`/`kk-music` freeze + presets, `publishing.profiles` backfill, async Spur run + HITL + shared `ExternalJobsPanel`) | P1 | planned |
-| **`G867`** | `kk bot` readiness, manifest canonical platforms (`wechatmp`), `GET /api/desk/channels`, `POST /api/desk/bots/:name/refresh`, `botReadbackImporter`, channel-aware Publish drawer | P2 | planned |
-| **`G868`** | Full UI/UX overhaul across all 5 tabs & format-adaptive Studio (`article`, `image`, `storyboard`, `song`, `podcast`, `video`) | P2 | planned |
+| **`G866`** | Multi-format workflow & bundle convergence (`content-types.ts`, `kk-solo-podcast`/`kk-video-generate`/`kk-music` freeze + presets, `publishing.profiles` backfill, async Spur run + HITL + shared `ExternalJobsPanel`) | P1 | shipped (0515–0518) |
+| **`G867`** | `kk bot` readiness, manifest canonical platforms (`wechatmp`), `GET /api/desk/channels`, `POST /api/desk/bots/:name/refresh`, `botReadbackImporter`, channel-aware Publish drawer | P2 | shipped (0519–0521) |
+| **`G868`** | Full UI/UX overhaul across all 5 tabs & format-adaptive Studio (`article`, `image`, `storyboard`, `song`, `podcast`, `video`) | P2 | shipped (0522–0525) |
 | **`G869`** | Merge `desk_*` tables & data from `.works/kk-desk/desk.db` into `.works/kk.db` (`0005_desk_merge`) | P3 | planned |

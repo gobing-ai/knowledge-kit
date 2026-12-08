@@ -3,6 +3,7 @@
 ## 1. Context & Constraints
 
 - **Feature:** `G868` (builds on `G864` Spur UI kit shell and consumes `G865`–`G867` fields/endpoints with graceful fallbacks when absent).
+- **Status:** shipped — G868 (tasks 0522–0525); feature-level verification pending.
 - **Design system:** Strictly `@gobing-ai/spur/board/ui` (`ModuleShell`, `ModuleHeader`, `ModuleTabs`, `Card`, `CardBody`, `Button`, `Badge`, `Diagnostic`, `EmptyState`, `Loading`), host DaisyUI classes, and scoped `.kk-board.kk-board-desk` rules in `apps/board/src/shared/board.css` over `--color-spur-*` tokens only. Zero vendor code, CSS, or assets copied from `vendors/dsh-media-desk`.
 - **Invariants preserved:** `apps/board/tests/installed-board.test.ts:1033-1036` (`0 day streak`, `0 capture day(s)`, `.kk-desk-column .kk-desk-card`) and `:1109-1155` (no horizontal overflow inside `ModuleShell`), `createDeskClient` sole HTTP boundary (`boardBasePath`, `X-KK-Action: 1`, 403 `desk.action.disabled` lock banner, zero direct `fetch`), and Bun `>= 90%` per-file line & function coverage.
 
@@ -24,7 +25,7 @@
 
 - **Insights (`apps/board/src/desk/insights-panel.tsx`):**
   - Add `TimeRangePresets` (`7d | 30d | 90d`) controlling `dailyViewBuckets(metrics, windowDays)` and KPI totals.
-  - Add **Import CSV** and **Add manual metrics** modals (`role="dialog"`, DaisyUI form inputs) posting to `POST /api/desk/insights/import`.
+  - Add **Import CSV** and **Add manual metrics** modals (`role="dialog"`, DaisyUI form inputs) posting to `POST /api/desk/insights/import` (`{csv}`) and the ops plane `metric.upsert` (a single hand-typed row) respectively.
   - Add a **Learn rules** card posting to `POST /api/desk/insights/learn` and displaying suggested rules with one-click promote.
   - Add a **Channels & Bots** readiness summary grid (consuming `client.channels()` from `G867`) alongside `VoiceInsights`.
 - **Styles & Presets (`apps/board/src/desk/styles-panel.tsx`):**

@@ -2,7 +2,7 @@
 kind: design
 title: Optional Video Storyboard Mode for kk-desk
 feature: G862
-status: accepted
+status: shipped — G862 (tasks 0501–0502)
 date: 2026-12-06
 adr: ADR-069
 ---

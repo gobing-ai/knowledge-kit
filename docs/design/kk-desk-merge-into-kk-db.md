@@ -3,6 +3,7 @@
 ## 1. Context & Authority
 
 - **Feature:** `G869` (P3 consolidation following `G865`–`G868`).
+- **Status:** backlog — G869 (tasks 0526–0527); not built.
 - **ADR alignment:** Restores ADR-042's single-database rule (`.works/kk.db` is the sole non-disposable SQLite store) and amends ADR-069's initial separate-`desk.db` note in `docs/00_ADR.md`.
 - **SQL boundary (ADR-030):** All raw SQL, migrations, and `ts-db` / `bun:sqlite` usage stay strictly inside `packages/kk-store`.
 

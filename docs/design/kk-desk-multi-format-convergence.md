@@ -3,6 +3,7 @@
 ## 1. Context & Boundaries
 
 - **Feature:** `G866` (ADR-053 single publish matrix, ADR-066 external GPU jobs, ADR-069 Media Desk).
+- **Status:** shipped — G866 (tasks 0515–0518).
 - **Problem:** Media Desk currently freezes and publishes only `article` synchronously (`apps/cli/src/desk/freeze.ts`, `publish.ts`), `BUILTIN_CONTENT_TYPES` (`apps/cli/src/content-types.ts:27-40`) only lists `news` and `itc`, 10 of 23 `plugins/publishings/*/plugin.json` manifests omit `publishing.profiles`, and long-running Spur workflows (`kk-solo-podcast`, `kk-video-generate`, `kk-music`) lack `4-publish/bundle.json` freeze stages, async `workflow_run_id` tracking, HITL pause resume from the Board, and shared `ExternalJobsPanel` visibility.
 - **Out of scope:** `kk bot` profile readiness/readback (`G867`), full 5-tab UI redesign (`G868`), `desk.db` → `kk.db` merge (`G869`).
 

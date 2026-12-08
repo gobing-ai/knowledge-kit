@@ -3,6 +3,7 @@
 ## 1. Context & Constraints
 
 - **Feature:** `G864` (parent `G86` — Media Desk, ADR-069).
+- **Status:** shipped — G864 (tasks 0507–0509); feature-level verification pending. The component rows in §3 describe the G864 shape and are superseded in part by [Media Desk 2.0 UI/UX overhaul](kk-desk-2-0-ui-ux-overhaul.md) (G868: `studio-{article,image,storyboard,media}.tsx` split, uncapped shot grid, drag-and-drop Kanban, Insights/Styles controls). Current surface: `docs/04_DESIGN.md` §1.18.
 - **Problem:** `apps/board/src/desk/index.tsx` currently renders bare unstyled HTML elements without importing `@gobing-ai/spur/board/ui` and with zero `.kk-desk*` rules in `apps/board/src/shared/board.css`.
 - **Host layout reference:** `apps/board/src/daily-voice/index.tsx` (`ModuleShell`, `ModuleHeader`, `ModuleTabs`, `Card`, `CardBody`, `Button`, `Badge`, `Diagnostic`, `EmptyState`, `Loading` from `@gobing-ai/spur/board/ui`).
 - **UX/workflow reference:** `vendors/dsh-media-desk` (and `vendors/dsh-media-desk/docs/assets/*.webp`) — **reference only**. Zero source files, stylesheets, or sample media assets may be copied or imported from `vendors/dsh-media-desk`.

@@ -3,7 +3,7 @@ name: Design
 doc: 04_DESIGN
 owns: "SURFACE — concrete shapes: every CLI command, flag, config key, env var, table, DTO"
 authority: derived
-version: 2.75.0
+version: 2.76.0
 created_at: 2026-07-22
 updated_at: 2026-12-07
 derived_from: [00_ADR, 01_PRD, 03_ARCHITECTURE]
@@ -26,7 +26,7 @@ sync: [T3]
 | [kk-smart-seo.md](design/kk-smart-seo.md) | SEO/GEO audit workflow, decision catalogs, stages and one skill | partially shipped (G9, ADR-039; 0281-0284 collection, assessments, typed catalogs and enrichment shipped, 0285 the `kk-smart-seo` workflow + validated narrative + terminal status, 0286 the one `smart-seo` skill + its installed acceptance and documented consumer setup; a live-site audit and feature-level verification remain) |
 | [kk-noun-verb-bots.md](design/kk-noun-verb-bots.md) | Strict noun/verb operations + named browser sessions | shipped (A22, ADR-037/038; tasks 0275–0278; surface §1.8/§1.12) |
 | [kk-cli-surface.md](design/kk-cli-surface.md) | Operator `kk` binary + two-noun tree | shipped (A2/A21) |
-| [kk-desk-board-ui.md](design/kk-desk-board-ui.md) | Media Desk Board module: kit shell, five views, Studio workbench, theme-token stylesheet | shipped (G864, ADR-069; tasks 0507–0509) |
+| [kk-desk-board-ui.md](design/kk-desk-board-ui.md) | Media Desk Board module: kit shell, five views, Studio workbench, theme-token stylesheet | shipped in part (G864, ADR-069; tasks 0507–0509 done — feature-level verification pending) |
 | [kk-bot-record-codegen.md](design/kk-bot-record-codegen.md) | `kk bot record` / `codegen` / `replay`: transcript schema, ranked-selector normalizer, response-derived receipt, rail-transcript rule | shipped verbs (0382, ADR-038 amdt 2026-11-17); recorder proven in real headless Chromium against a loopback page, live x/threads replay pending operator sessions |
 | [kk-plugin-check.md](design/kk-plugin-check.md) | `kk plugin check` / `login` live readiness probe (ADR-032) | shipped verbs + all fifteen channels (E93, 0215+0216; E94 adds `weibo-pub`, 0291 adds `jike-pub`, 0292 adds `csdn-pub`, 0293 adds `cnblogs-pub`, 0294 adds `sspai-pub`, 0295 adds `xiaoyuzhou-pub`, 0296 adds `shipinhao-pub`, 0297 adds `bilibili-pub`, 0328 adds `linkedin-pub`) |
 | [fan-in-and-fan-out-specification.md](design/fan-in-and-fan-out-specification.md) | `executor fan-in` merge and concurrent `executor fan-out` | shipped (B6) |
@@ -2010,7 +2010,7 @@ from the same `needsWrite` comparison a real run makes, prints `would compile: <
 - `kk wiki publish` copies compiled frontmatter-less `index.md` (`index.reserved` with `kind === 'index'`)
   alongside `index.pages` so Quartz always receives `content/index.md`.
 
-### 1.18 `desk` — shipped (G86 tasks 0494–0496; G865 0510–0514, ADR-069)
+### 1.18 `desk` — shipped (G86 0494–0498; G862–G868, ADR-069)
 
 The Media Desk workbench: an interactive multi-format pipeline over a rebuildable SQLite index
 (`<works_dir>/kk-desk/desk.db`) whose canonical ideas are `desk-idea/v1` frontmatter Markdown under
@@ -2091,6 +2091,7 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
   player bound to `/api/desk/files/…` with the run's `.vtt` as its caption track, the launched
   `workflow_run_id` rows with HITL Continue/Cancel through `client.continueRun`, and the shared
   `ExternalJobsPanel` filtered to the desk's media workflows).
+- **Insights controls (G868 R4):** the tab's `7d | 30d | 90d` presets drive `dailyViewBuckets`, the KPI labels and the chart/table from one `windowDays`; **Import CSV** posts `POST /api/desk/insights/import` (`{csv}`, refused above the 200 000-character `CSV_IMPORT_LIMIT`) and **Add manual metrics** posts the ops plane `{op: 'metric.upsert', ...}` (non-negative integer `views`/`likes`/`comments`/`shares`, blank = 0); **Learn rules** posts `/api/desk/insights/learn` and lists the proposals, which stay inactive until the Styles tab activates them; the **Channels & Bots** grid projects `GET /api/desk/channels` verbatim (`channelCards`) and degrades to a hint when the route fails or is empty.
 - **Styles, rules and the preset catalog (G868 R5):** `GET /api/desk/presets` (read-only) projects the
   four preset families the Styles tab browses — `image`, `music` and `video` as the YAML files under
   their generator plugins' `presets/{formats,styles|themes}` with a `~/.config/kk/<family>-presets`
@@ -2180,8 +2181,8 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
   `{productionId, workflow, runId, status}`, so the continue route can resume the run's HITL gates.
   It refuses with 400 `desk.generate.refused` for in-process formats (`article`/`image`/`storyboard`
   use `produce`) and for `video`, whose `kk-video-generate` needs an authored `brief.yaml`.
-- Board parity: `/api/desk/*` exposes `state, items, items/:id, collect-inbox, templates, insights,
-  channels, files/:path` (GET) and
+- Board parity: `/api/desk/*` exposes `state, items, items/:id, collect-inbox, templates, presets,
+  insights, channels, files/:path` (GET) and
   `ops, undo, capture-url, upload, produce, produce/regen, revise, export, style/extract,
   insights/import, insights/learn, quality, freeze, publish, generate, runs/:runId/continue,
   bots/:name/refresh` (POST). Every POST
