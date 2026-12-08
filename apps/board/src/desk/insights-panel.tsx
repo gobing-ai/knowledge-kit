@@ -1,12 +1,19 @@
 import { Badge, Button, Card, CardBody, EmptyState } from '@gobing-ai/spur/board/ui';
-import { useMemo, useState } from 'react';
-import type { DeskClient } from './client';
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import type { DeskChannelRow, DeskClient } from './client';
 import {
     type AccountCard,
+    channelCards,
+    csvImportBody,
     type DeskViewItem,
     type DeskViewMetric,
     dailyViewBuckets,
+    type ManualMetricForm,
+    manualMetricPayload,
+    OUTPUT_TYPE_LABELS,
     platformShares,
+    TIME_RANGE_PRESETS,
+    timeRangeLabel,
     topPieces,
 } from './view';
 import { VoiceInsights } from './voice-insights';
@@ -60,13 +67,137 @@ function areaPath(buckets: readonly { day: string; views: number }[]): { line: s
     };
 }
 
+/** The empty manual-metrics form. */
+const EMPTY_METRIC_FORM: ManualMetricForm = { platform: '', day: '', views: '', likes: '', comments: '', shares: '' };
+
+/** A `role="dialog"` modal shell (no DOM library: the panel owns focus order, the host owns styles). */
+function Modal(props: { title: string; onClose: () => void; children: ReactNode }) {
+    return (
+        <div className="kk-desk-modal-backdrop">
+            <div className="kk-desk-modal" role="dialog" aria-modal="true" aria-label={props.title}>
+                <header className="kk-desk-modal-head">
+                    <h3>{props.title}</h3>
+                    <Button variant="ghost" size="xs" aria-label={`Close ${props.title}`} onClick={props.onClose}>
+                        Close
+                    </Button>
+                </header>
+                {props.children}
+            </div>
+        </div>
+    );
+}
+
 /** The Insights tab. */
 export function InsightsPanel(props: InsightsPanelProps) {
     const [chartMode, setChartMode] = useState<'chart' | 'table'>('chart');
-    const buckets = useMemo(
-        () => dailyViewBuckets(props.metrics, props.windowDays ?? 7),
-        [props.metrics, props.windowDays],
+    // G868 R4: the preset drives the chart, the KPI cards and the table together — one window.
+    const [windowDays, setWindowDays] = useState<number>(props.windowDays ?? 7);
+    const [openModal, setOpenModal] = useState<'csv' | 'manual' | null>(null);
+    const [csv, setCsv] = useState('');
+    const [form, setForm] = useState<ManualMetricForm>(EMPTY_METRIC_FORM);
+    const [busy, setBusy] = useState(false);
+    const [notice, setNotice] = useState<string | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    const [channels, setChannels] = useState<DeskChannelRow[] | null>(null);
+    const [channelsError, setChannelsError] = useState<string | null>(null);
+    const [suggested, setSuggested] = useState<{ id: string; text: string }[]>([]);
+
+    // Channels & Bots (G867's route), read once per mount; a failure is a card-level diagnostic.
+    useEffect(() => {
+        let cancelled = false;
+        void props.client
+            .channels()
+            .then((catalog) => {
+                if (!cancelled) {
+                    setChannels(catalog.channels);
+                    setChannelsError(null);
+                }
+            })
+            .catch((cause: unknown) => {
+                if (cancelled) return;
+                setChannels(null);
+                setChannelsError(cause instanceof Error ? cause.message : String(cause));
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [props.client]);
+
+    const runMutation = useCallback(
+        async (
+            action: () => Promise<{ ok: boolean; code?: string; message?: string }>,
+            ok: string,
+        ): Promise<boolean> => {
+            setBusy(true);
+            try {
+                const result = await action();
+                if (result.ok) {
+                    setNotice(ok);
+                    setError(null);
+                    await props.onChanged();
+                    return true;
+                }
+                setError(result.message ?? 'the action was refused');
+                return false;
+            } catch (cause) {
+                setError(cause instanceof Error ? cause.message : String(cause));
+                return false;
+            } finally {
+                setBusy(false);
+            }
+        },
+        [props.onChanged],
     );
+
+    const submitCsv = async (): Promise<void> => {
+        const body = csvImportBody(csv);
+        if (!body.ok) {
+            setError(body.error);
+            return;
+        }
+        if (await runMutation(() => props.client.post('insights/import', body.payload), 'metrics imported')) {
+            setCsv('');
+            setOpenModal(null);
+        }
+    };
+
+    const submitManual = async (): Promise<void> => {
+        const op = manualMetricPayload(form);
+        if (!op.ok) {
+            setError(op.error);
+            return;
+        }
+        if (await runMutation(() => props.client.op(op.payload), 'metric row saved')) {
+            setForm(EMPTY_METRIC_FORM);
+            setOpenModal(null);
+        }
+    };
+
+    const learnRules = async (): Promise<void> => {
+        setBusy(true);
+        try {
+            const result = await props.client.post<{ proposed: { id: string; text: string }[] }>('insights/learn', {});
+            if (!result.ok) {
+                setError(result.message);
+                return;
+            }
+            const proposed = result.body.proposed ?? [];
+            setSuggested(proposed);
+            setNotice(
+                proposed.length === 0
+                    ? 'no new rule suggestion — the current edits do not justify one'
+                    : `${proposed.length} rule suggestion(s) proposed (stored inactive)`,
+            );
+            setError(null);
+            await props.onChanged();
+        } catch (cause) {
+            setError(cause instanceof Error ? cause.message : String(cause));
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const buckets = useMemo(() => dailyViewBuckets(props.metrics, windowDays), [props.metrics, windowDays]);
     const shares = useMemo(() => platformShares(props.metrics), [props.metrics]);
     const pieces = useMemo(() => topPieces(props.metrics, props.items, 5), [props.metrics, props.items]);
     const totals = buckets.reduce(
@@ -77,16 +208,68 @@ export function InsightsPanel(props: InsightsPanelProps) {
 
     return (
         <section aria-label="Insights" className="kk-desk-insights">
+            <div className="kk-desk-content-head kk-desk-insights-head">
+                <fieldset className="kk-desk-toggle kk-desk-range">
+                    <legend>Time range</legend>
+                    {TIME_RANGE_PRESETS.map((days) => (
+                        <Button
+                            key={days}
+                            variant={windowDays === days ? 'primary' : 'ghost'}
+                            size="xs"
+                            aria-pressed={windowDays === days}
+                            onClick={() => setWindowDays(days)}
+                        >
+                            {timeRangeLabel(days)}
+                        </Button>
+                    ))}
+                </fieldset>
+                <div className="kk-desk-actions">
+                    <Button
+                        variant="ghost"
+                        size="xs"
+                        disabled={props.disabled || busy}
+                        onClick={() => setOpenModal('csv')}
+                    >
+                        Import CSV
+                    </Button>
+                    <Button
+                        variant="ghost"
+                        size="xs"
+                        disabled={props.disabled || busy}
+                        onClick={() => setOpenModal('manual')}
+                    >
+                        Add manual metrics
+                    </Button>
+                    <Button
+                        variant="ghost"
+                        size="xs"
+                        disabled={props.disabled || busy}
+                        onClick={() => void learnRules()}
+                    >
+                        Learn rules
+                    </Button>
+                </div>
+            </div>
+            {error === null ? null : (
+                <p role="alert" className="kk-board-state kk-desk-error">
+                    {error}
+                </p>
+            )}
+            {notice === null ? null : (
+                <p role="status" className="kk-board-state">
+                    {notice}
+                </p>
+            )}
             <div className="kk-desk-hero">
                 <Card variant="bordered">
                     <CardBody>
-                        <span className="kk-desk-kpi-label">Views ({buckets.length}d)</span>
+                        <span className="kk-desk-kpi-label">Views ({timeRangeLabel(windowDays)})</span>
                         <strong className="kk-desk-kpi-value">{totals.views}</strong>
                     </CardBody>
                 </Card>
                 <Card variant="bordered">
                     <CardBody>
-                        <span className="kk-desk-kpi-label">Likes ({buckets.length}d)</span>
+                        <span className="kk-desk-kpi-label">Likes ({timeRangeLabel(windowDays)})</span>
                         <strong className="kk-desk-kpi-value">{totals.likes}</strong>
                     </CardBody>
                 </Card>
@@ -190,6 +373,132 @@ export function InsightsPanel(props: InsightsPanelProps) {
                     ))}
                 </ol>
             )}
+
+            <h3>Channels &amp; bots</h3>
+            {channelsError === null ? null : (
+                <p className="kk-desk-hint">Channel readiness is unavailable ({channelsError}).</p>
+            )}
+            {channels === null ? (
+                channelsError === null ? (
+                    <p className="kk-desk-hint">Reading channel readiness…</p>
+                ) : null
+            ) : channels.length === 0 ? (
+                <p className="kk-desk-hint">No publish channel is installed in this project.</p>
+            ) : (
+                <ul className="kk-desk-channel-cards" aria-label="Channel readiness">
+                    {channelCards(channels).map((card) => (
+                        <li key={card.platform}>
+                            <Card variant="bordered">
+                                <CardBody>
+                                    <strong>{card.platform}</strong>
+                                    <Badge
+                                        variant={
+                                            card.status === 'ready'
+                                                ? 'success'
+                                                : card.status === 'needs-login'
+                                                  ? 'warning'
+                                                  : card.status === 'unavailable'
+                                                    ? 'error'
+                                                    : 'neutral'
+                                        }
+                                        size="xs"
+                                    >
+                                        {card.status}
+                                    </Badge>
+                                    <small>
+                                        {card.plugin} · bot {card.bot}
+                                    </small>
+                                </CardBody>
+                            </Card>
+                        </li>
+                    ))}
+                </ul>
+            )}
+
+            {suggested.length === 0 ? null : (
+                <>
+                    <h3>Suggested rules</h3>
+                    <ul className="kk-desk-suggestions">
+                        {suggested.map((rule) => (
+                            <li key={rule.id}>
+                                <code>{rule.id}</code> {rule.text}
+                            </li>
+                        ))}
+                    </ul>
+                </>
+            )}
+
+            {openModal === 'csv' ? (
+                <Modal title="Import CSV" onClose={() => setOpenModal(null)}>
+                    <label>
+                        CSV export
+                        <textarea
+                            className="textarea textarea-sm"
+                            rows={8}
+                            value={csv}
+                            onChange={(event) => setCsv(event.target.value)}
+                            placeholder="platform,day,views,likes,comments,shares"
+                        />
+                    </label>
+                    <div className="kk-desk-actions">
+                        <Button variant="primary" size="sm" disabled={busy} onClick={() => void submitCsv()}>
+                            Import
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => setOpenModal(null)}>
+                            Cancel
+                        </Button>
+                    </div>
+                </Modal>
+            ) : null}
+            {openModal === 'manual' ? (
+                <Modal title="Add manual metrics" onClose={() => setOpenModal(null)}>
+                    <label>
+                        Platform
+                        <select
+                            className="select select-xs"
+                            value={form.platform}
+                            onChange={(event) => setForm({ ...form, platform: event.target.value })}
+                        >
+                            <option value="">Select…</option>
+                            {Object.keys(OUTPUT_TYPE_LABELS).length === 0
+                                ? null
+                                : ['xhs', 'wechatmp', 'juejin', 'medium', 'x', 'manual'].map((platform) => (
+                                      <option key={platform} value={platform}>
+                                          {platform}
+                                      </option>
+                                  ))}
+                        </select>
+                    </label>
+                    <label>
+                        Day
+                        <input
+                            className="input input-sm"
+                            type="date"
+                            value={form.day}
+                            onChange={(event) => setForm({ ...form, day: event.target.value })}
+                        />
+                    </label>
+                    {(['views', 'likes', 'comments', 'shares'] as const).map((field) => (
+                        <label key={field}>
+                            {field}
+                            <input
+                                className="input input-sm"
+                                inputMode="numeric"
+                                value={form[field]}
+                                onChange={(event) => setForm({ ...form, [field]: event.target.value })}
+                            />
+                        </label>
+                    ))}
+                    <div className="kk-desk-actions">
+                        <Button variant="primary" size="sm" disabled={busy} onClick={() => void submitManual()}>
+                            Save row
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => setOpenModal(null)}>
+                            Cancel
+                        </Button>
+                    </div>
+                </Modal>
+            ) : null}
 
             <VoiceInsights
                 client={props.client}
