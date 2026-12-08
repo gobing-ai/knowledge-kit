@@ -4,7 +4,7 @@ name: Refactor desk_* SQLite store schema and durable Markdown SSOT sync
 status: done
 template: feature-impl
 created_at: 2026-12-07T20:53:55.009Z
-updated_at: "2026-12-08T00:24:58.944Z"
+updated_at: "2026-12-08T03:30:24.864Z"
 feature_id: G865
 priority: P1
 tags:
@@ -145,7 +145,7 @@ change set.
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
 | R1 — all 7 tables/indexes `desk_*`, journal isolated to `__kk_desk_migrations` | MET | `packages/kk-store/src/desk/migrations.ts:20` (DDL), `packages/kk-store/src/migrations.ts:24` (`DESK_MIGRATION_JOURNAL`), `packages/kk-store/src/desk/store.ts:414` (journal passed), test `packages/kk-store/tests/desk/store.test.ts:224` asserts every object is `desk_*`/`__kk_desk_migrations` and that `items`/`__kk_store_migrations` are absent |
-| R2 — new columns, `deleteItem`, read-only WAL suppression, async `close()` | MET | columns `packages/kk-store/src/desk/migrations.ts:134`; `deleteItem` `packages/kk-store/src/desk/store.ts:533`; WAL guard `packages/kk-store/src/desk/store.ts:402-409`; `close()` `packages/kk-store/src/desk/store.ts:801`; tests: byte-invariance `store.test.ts:248`, cascade `store.test.ts:278`, defaults `store.test.ts:264` |
+| R2 — new columns, `deleteItem`, read-only WAL suppression, async `close()` | MET | columns `packages/kk-store/src/desk/migrations.ts:134`; `deleteItem` `packages/kk-store/src/desk/store.ts:533`; WAL guard `packages/kk-store/src/desk/store.ts:402-409`; `close()` `packages/kk-store/src/desk/store.ts:801`; tests: byte-invariance `packages/kk-store/tests/desk/store.test.ts:248`, cascade `packages/kk-store/tests/desk/store.test.ts:278`, defaults `packages/kk-store/tests/desk/store.test.ts:264` |
 | R3 — `desk.root` precedence + `<works_dir>` guard, `desk-idea/v1` codec, atomic write-through, `source_hash` reconciliation | MET | `apps/cli/src/desk/roots.ts:51`, codec `apps/cli/src/desk/markdown-store.ts:116`, atomic write `:215`, decorator `:249`, sync `:303`; tests `apps/cli/tests/desk/roots.test.ts:45`, `apps/cli/tests/desk/markdown-store.test.ts:48-183` (incl. delete-`desk.db`-then-sync restore) |
 | R4 — ADR-069 amendment and design satellite match the shipped DDL/frontmatter | MET | `docs/00_ADR.md:2349` (amendment, unchanged because it already matched); `docs/design/kk-desk-v2-media-desktop.md:28` (frontmatter keys), `:60` (write-through/sync), :81 (legacy adoption) |
 
