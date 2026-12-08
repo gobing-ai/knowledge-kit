@@ -186,6 +186,27 @@ describe('wechatmp DOM fixtures (real Chromium, offline)', () => {
         expect(ops?.insertedMediaId).toBe('media-7');
     }, 90_000);
 
+    // 2026-12-08 live failure: the episode body said “可以上传音频”, so the page-wide upload control
+    // selector resolved to body text under the modal overlay and the click timed out — no audio, no cover.
+    test('AC2: body text that mentions 上传音频 never captures the upload control click', () => {
+        const { warnings, ops } = run('audio-upload-body-mentions-upload');
+        expect(warnings).toEqual([]);
+        expect(ops?.audioResult).toBe('');
+        expect(ops?.uploads).toEqual(['audio-input', 'cover-input']);
+        expect(ops?.insertedMediaId).toBe('media-7');
+    }, 90_000);
+
+    // 2026-12-08 live failure, second half: a THROWN upload step skipped every CANCEL, the audio modal
+    // stayed open and covered 一键排版. The dialog must be released, and the warning must keep the
+    // call-log tail that names what intercepted the click (a head-only slice dropped it).
+    test('AC5: a thrown upload click releases the audio dialog and keeps the intercept reason', () => {
+        const { ops } = run('audio-upload-click-blocked');
+        expect(ops?.audioResult).toContain('click: Timeout 8000ms exceeded');
+        expect(ops?.audioResult).toContain('js-block');
+        expect(ops?.dialogsOpen).not.toContain('audio-wrp');
+        expect(ops?.uploads).toEqual([]);
+    }, 90_000);
+
     test('an interrupted cover upload reuses its uniquely bound library asset without another upload', () => {
         const { ops } = run('audio-upload-reuse-cover');
         expect(ops?.audioResult).toBe('');

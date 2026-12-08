@@ -3050,14 +3050,17 @@ describe('wechatmp-pub 文章 draft enrichment (metadata.wechatmp)', () => {
                 if (closeWith !== '完成') return;
 
                 // Nothing committed before the upload control: a dialog that opens but offers no
-                // 上传音频 control — the walk returns before any cover upload.
+                // 上传音频 control — the walk returns before any cover upload. (The selectors are
+                // dialog-scoped since 2026-12-08, so the dialog itself is what exists, not the control.)
+                const offers = (selector: string) =>
+                    selector.includes('audio_dialog') && !selector.includes('上传音频');
                 const noUpload = {
                     ...page,
                     locator: (selector: string) => ({
-                        count: async () => (selector.includes('audio_dialog') ? 1 : 0),
+                        count: async () => (offers(selector) ? 1 : 0),
                         first: () => ({
-                            count: async () => (selector.includes('audio_dialog') ? 1 : 0),
-                            isVisible: async () => selector.includes('audio_dialog'),
+                            count: async () => (offers(selector) ? 1 : 0),
+                            isVisible: async () => offers(selector),
                             waitFor: async () => undefined,
                             click: async () => undefined,
                             fill: async () => undefined,

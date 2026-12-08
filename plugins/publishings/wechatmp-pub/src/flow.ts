@@ -244,7 +244,7 @@ const VIDEO_FILE_INPUT = [
 const VIDEO_CONFIRM = ['div.weui-desktop-dialog button:has-text("确定")', 'button:has-text("确定")'];
 
 /** 播客's media modal (§5.2): 从素材库选择 + 搜索音频 + 上传音频 + 插入/取消. */
-const PODCAST_UPLOAD = ['text=上传音频', 'button:has-text("上传音频")'];
+const PODCAST_UPLOAD = ['div.weui-desktop-dialog button:has-text("上传音频")', 'button:has-text("上传音频")'];
 /** The library migrated its rows from `li.audio_item_wrp` to `div.audio_item_wrp` mid-run
  * (2026-11-06 measured): a `li`-only selector matched nothing and made the reuse path look empty.
  * The union covers both renders; clicking the LABEL inside is what toggles the row's checkbox. */
@@ -281,9 +281,14 @@ const AUDIO_ROW_RETRIES = 2;
 const AUDIO_ROW_SETTLE_MS = 1_200;
 /**
  * The upload form (operator walk 2026-10-10: `上传音频` → file → `上传封面` → file → title → agree →
- * 保存). The form lives inside the audio dialog, so the file inputs stay scoped to it.
+ * `保存`).
+ *
+ * Dialog-scoped on purpose (2026-12-08): a bare `text=上传音频` is a page-wide substring match, and that
+ * day's episode body said “可以上传音频” — `.first()` resolved to body text under the modal overlay,
+ * the click was intercepted, and the draft lost both its audio and its cover. The upload form lives
+ * inside the audio dialog, so the file inputs below stay scoped to it too.
  */
-const UPLOAD_AUDIO = ['text=上传音频', 'button:has-text("上传音频")'];
+const UPLOAD_AUDIO = ['.audio_dialog button:has-text("上传音频")', '.audio_dialog >> text=上传音频'];
 const AUDIO_UPLOAD_INPUT = [
     '.weui-desktop-dialog input[type="file"][accept*="audio"]',
     '.weui-desktop-dialog input[type="file"][accept*=".mp3"]',
@@ -297,7 +302,7 @@ const AUDIO_UPLOAD_INPUT = [
     '.weui-desktop-dialog input[type="file"]:not([accept*="image"])',
     '.audio_dialog input[type="file"]:not([accept*="image"])',
 ];
-const UPLOAD_COVER = ['text=上传封面', 'button:has-text("上传封面")'];
+const UPLOAD_COVER = ['.weui-desktop-dialog button:has-text("上传封面")', '.weui-desktop-dialog >> text=上传封面'];
 const AUDIO_COVER_INPUT = [
     '.weui-desktop-dialog input[type="file"][accept*="image/"]',
     '.audio_dialog input[type="file"][accept*="image/"]',
@@ -3641,6 +3646,18 @@ export async function insertAudioMaterial(
             );
         return result('');
     } catch (error) {
-        return result(`音频: ${error instanceof Error ? error.message.slice(0, 120) : '自动插入失败'}，请手动插入`);
+        // A thrown upload step (click timeout, failed file input) skips every CANCEL above, and the
+        // audio modal then covers the rest of the draft flow (2026-12-08: 一键排版 timed out behind it).
+        try {
+            await page.evaluate(CANCEL);
+        } catch {
+            // Page already gone — nothing left to dismiss.
+        }
+        // Keep the call-log tail: its last line names the real reason (what intercepted the click), which
+        // a head-only slice dropped on 2026-12-08 and sent the search after selector drift that was not there.
+        const reason = error instanceof Error ? error.message : '自动插入失败';
+        return result(
+            `音频: ${reason.length <= 400 ? reason : `${reason.slice(0, 120)} … ${reason.slice(-280)}`}，请手动插入`,
+        );
     }
 }

@@ -33,6 +33,10 @@ interface ScenarioConfig {
         /** Row appears only after the upload 保存 (delayed commit). */
         delayRowMs?: number;
         coverLoadingForever?: boolean;
+        /** The article body itself contains the words 上传音频 (2026-12-08 live episode). */
+        bodyMentionsUpload?: boolean;
+        /** A transparent overlay covers the dialog's upload control, so its click can never land. */
+        blockUploadClick?: boolean;
     };
     run: 'enrich' | 'audio' | 'cover';
     meta?: Record<string, unknown>;
@@ -100,6 +104,9 @@ const WIRE = `
 (cfg) => {
   window.__ops = { clicks: {}, uploads: [], insertClicked: false };
   window.__op = (k) => { window.__ops.clicks[k] = (window.__ops.clicks[k] ?? 0) + 1; };
+  if (cfg.audio?.bodyMentionsUpload) {
+    document.querySelector('.ProseMirror').insertAdjacentHTML('beforeend', '<p><span>可以上传音频、接管麦克风输入</span></p>');
+  }
   if (cfg.run === 'cover') {
     document.body.insertAdjacentHTML('beforeend', '<div hidden><div class="weui-desktop-dialog"><h3>选择图片</h3><button>下一步</button><button>完成</button></div></div>');
     document.body.insertAdjacentHTML('beforeend', '<div hidden><a class="js_imagedialog">从图片库选择</a></div><div hidden><a class="js_imagedialog">从图片库选择</a></div><div id="js_cover_area"><button class="js_cover_btn_area">拖拽或选择封面</button><i class="icon20_common add_cover"></i><div class="js_cover_preview_new" style="display:none"></div><div id="cover-menu" hidden><a class="js_imagedialog">从图片库选择</a></div></div>');
@@ -258,9 +265,11 @@ const WIRE = `
         (cfg.audio.rows ?? []).forEach(addRow);
       }, { once: true });
     });
-    dlg.querySelector('.weui-cancel, .weui-desktop-dialog__close-btn').addEventListener('click', () => {
+    // querySelector would bind only the close button that comes first in document order, leaving 取消 inert.
+    dlg.querySelectorAll('.weui-cancel, .weui-desktop-dialog__close-btn').forEach((b) => b.addEventListener('click', () => {
       document.getElementById('audio-wrp').style.display = 'none';
-    });
+    }));
+    if (cfg.audio.blockUploadClick) dlg.insertAdjacentHTML('beforeend', '<div class="js-block" style="position:absolute;inset:0;z-index:5"></div>');
     dlg.querySelector('.js-insert-btn').addEventListener('click', () => {
       window.__ops.insertClicked = true;
       const ticked = dlg.querySelector('.audio_item input:checked');
@@ -449,6 +458,16 @@ export async function runScenario(scenario: string): Promise<Facts> {
         'audio-upload-scoped-inputs': {
             run: 'audio',
             audio: { uploadForm: true, delayRowMs: 600 },
+            title: '上传的新音频',
+        },
+        'audio-upload-body-mentions-upload': {
+            run: 'audio',
+            audio: { uploadForm: true, delayRowMs: 600, bodyMentionsUpload: true },
+            title: '上传的新音频',
+        },
+        'audio-upload-click-blocked': {
+            run: 'audio',
+            audio: { uploadForm: true, blockUploadClick: true },
             title: '上传的新音频',
         },
         'audio-upload-reuse-cover': {
