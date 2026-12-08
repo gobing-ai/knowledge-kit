@@ -1,8 +1,10 @@
+import { Database } from 'bun:sqlite';
 import { randomUUID } from 'node:crypto';
 import type { DbAdapter, DbBatchOp } from '@gobing-ai/ts-db';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { journalModePragma, SQLITE_BUSY_TIMEOUT_MS } from '../db';
 import { applyKkMigrations, DESK_MIGRATION_JOURNAL } from '../migrations';
+import { migrateLegacyDeskDb } from './migrate-db';
 import { DESK_MIGRATIONS } from './migrations';
 import { DESK_UNDO_LIMIT, jsonEqual, revertField } from './undo';
 
@@ -319,10 +321,16 @@ export interface DeskStore {
 
 /** Options for {@link openDeskStore}. */
 export interface OpenDeskStoreOptions {
-    /** Absolute path to `desk.db`. */
+    /** Absolute path to the database this desk store opens (a kk.db, or a pre-merge desk.db). */
     path: string;
-    /** Apply pending desk migrations on open. Default `true`. */
+    /** Apply pending migrations on open. Default `true`. */
     migrate?: boolean;
+    /**
+     * The pre-merge Media Desk database to fold in, when this store targets a shared kk.db
+     * (`<works>/kk.db`). `migrateLegacyDeskDb` handles absence and repeat runs, so a caller passes
+     * the path unconditionally. Omitted for a standalone desk database (older callers, tests).
+     */
+    legacyDeskDbPath?: string;
 }
 
 /**
@@ -363,6 +371,32 @@ async function tableExists(adapter: DbAdapter, name: string): Promise<boolean> {
 }
 
 /** Rename a pre-0510 desk.db onto the namespaced schema. Writer-only (never on `migrate: false`). */
+/**
+ * True when `path` is an unmerged desk.db rather than a kk.db.
+ *
+ * The desk's own journal (`__kk_desk_migrations`) is the marker: a database that carries it and no
+ * `__kk_store_migrations` predates the merge and still needs its desk-era adoption. A fresh path is
+ * neither, and takes the kk.db branch.
+ */
+async function isStandaloneDeskDb(path: string): Promise<boolean> {
+    if (!(await Bun.file(path).exists())) return false;
+    try {
+        const db = new Database(path, { readonly: true });
+        try {
+            const names = new Set(
+                (db.query("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map(
+                    (row) => row.name,
+                ),
+            );
+            return names.has(DESK_MIGRATION_JOURNAL) && !names.has('__kk_store_migrations');
+        } finally {
+            db.close();
+        }
+    } catch {
+        return false;
+    }
+}
+
 async function adoptLegacyDeskSchema(adapter: DbAdapter): Promise<void> {
     for (const [legacy, namespaced] of LEGACY_DESK_TABLES) {
         if (!(await tableExists(adapter, legacy)) || (await tableExists(adapter, namespaced))) continue;
@@ -402,7 +436,11 @@ async function clearOrphanedWal(path: string): Promise<void> {
  */
 export async function openDeskStore(options: OpenDeskStoreOptions): Promise<DeskStore> {
     const { createDbAdapter } = await import('@gobing-ai/ts-db');
+    // A deleted database whose `-wal`/`-shm` survived it breaks ANY opener (`SQLITE_IOERR_SHORT_READ`),
+    // so the repair runs for a kk.db too — it only removes sidecars whose main file is gone.
     if (options.migrate !== false) await clearOrphanedWal(options.path);
+    const deskEra =
+        options.migrate !== false && options.legacyDeskDbPath === undefined && (await isStandaloneDeskDb(options.path));
     const adapter: DbAdapter = await createDbAdapter({
         driver: 'bun-sqlite',
         url: options.path,
@@ -414,8 +452,29 @@ export async function openDeskStore(options: OpenDeskStoreOptions): Promise<Desk
         await adapter.exec(`PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS}`);
         let appliedMigrations = 0;
         if (options.migrate !== false) {
-            await adoptLegacyDeskSchema(adapter);
-            appliedMigrations = await applyKkMigrations(adapter, DESK_MIGRATIONS, undefined, DESK_MIGRATION_JOURNAL);
+            if (deskEra) {
+                // An unmerged desk.db: adopt the pre-0510 names and advance its OWN journal. Folding it
+                // into kk.db is `migrateLegacyDeskDb`'s job, never this branch's — `items` here is the
+                // desk table, while in a kk.db `items` belongs to the collector.
+                await adoptLegacyDeskSchema(adapter);
+                appliedMigrations = await applyKkMigrations(
+                    adapter,
+                    DESK_MIGRATIONS,
+                    undefined,
+                    DESK_MIGRATION_JOURNAL,
+                );
+            } else {
+                // A kk.db: the desk tables arrive through the store's own `0005_desk_merge`, so the
+                // store journal is the single authority (ADR-069 amendment 2026-12-08).
+                appliedMigrations = await applyKkMigrations(adapter);
+                if (options.legacyDeskDbPath !== undefined) {
+                    const merged = await migrateLegacyDeskDb({
+                        kkDbPath: options.path,
+                        deskDbPath: options.legacyDeskDbPath,
+                    });
+                    if (merged.status === 'migrated') appliedMigrations += 1;
+                }
+            }
         }
         return createDeskStore(adapter, appliedMigrations);
     } catch (error) {

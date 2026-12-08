@@ -8,7 +8,9 @@ import { resolveAbsoluteWorksDir } from '../works-dir';
  *
  * One resolver for the CLI and the Board, so a `--works-dir` override means the same thing on both
  * surfaces. The durable half (`styles.json` / `rules.json`) sits beside the kk config; the disposable
- * half (`desk.db`, `files/`, `articles/`) sits under `<works_dir>/kk-desk/`.
+ * half (`files/`, `articles/`, `exports/`) sits under `<works_dir>/kk-desk/`; the workbench's rows now
+ * live in the shared `<works_dir>/kk.db` (ADR-069 amendment 2026-12-08), and a pre-merge
+ * `kk-desk/desk.db` is folded in on first open and left in place.
  */
 
 /** The resolved desk roots, all absolute. */
@@ -16,7 +18,10 @@ export interface DeskRoots {
     worksDir: string;
     /** `<works_dir>/kk-desk`. */
     root: string;
+    /** `<works_dir>/kk.db` — the ONE store, shared with the collector (ADR-069 amendment). */
     dbPath: string;
+    /** `<works_dir>/kk-desk/desk.db` — the pre-merge workbench database, folded in on first open. */
+    legacyDbPath: string;
     filesDir: string;
     articlesDir: string;
     /** Human-readable exports — isolated from the frozen `articles/<slug>/4-publish/` bundles. */
@@ -129,7 +134,9 @@ export function resolveDeskRoots(configPath?: string, worksDir?: string, deskRoo
     return {
         worksDir: resolvedWorks,
         root,
-        dbPath: join(root, 'desk.db'),
+        dbPath: join(resolvedWorks, 'kk.db'),
+        /** The pre-merge desk database this works root may still hold; the store folds it in. */
+        legacyDbPath: join(root, 'desk.db'),
         filesDir: join(root, 'files'),
         articlesDir: join(root, 'articles'),
         exportsDir: join(root, 'exports'),

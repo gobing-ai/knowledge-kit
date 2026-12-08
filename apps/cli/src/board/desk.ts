@@ -184,7 +184,10 @@ const BOT_NAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
 /** The desk workbench's on-disk layout under the works root (ADR-042: disposable). */
 export interface DeskPaths {
     root: string;
+    /** The shared store (`<works>/kk.db`), not a desk-private file (ADR-069 amendment). */
     db: string;
+    /** The pre-merge `<works>/kk-desk/desk.db`, folded in on first open. */
+    legacyDb: string;
     files: string;
     articles: string;
     /** Isolated human-readable exports (never inside a frozen `articles/<slug>/` workspace). */
@@ -200,7 +203,8 @@ export function deskPaths(worksDir: string): DeskPaths {
     const root = join(worksDir, 'kk-desk');
     return {
         root,
-        db: join(root, 'desk.db'),
+        db: join(worksDir, 'kk.db'),
+        legacyDb: join(root, 'desk.db'),
         files: join(root, 'files'),
         articles: join(root, 'articles'),
         exports: join(root, 'exports'),
@@ -274,7 +278,9 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
     const paths = deskPaths(options.worksDir);
     const ideasRoot =
         options.ideasRoot ?? resolveDeskIdeasRoot({ configPath: options.configPath, worksDir: options.worksDir });
-    const openStore = options.openStore ?? ((path: string) => openDeskStore({ path }));
+    const openStore =
+        options.openStore ??
+        ((path: string) => openDeskStore({ path, legacyDeskDbPath: deskPaths(options.worksDir).legacyDb }));
     let storePromise: Promise<DeskStore> | null = null;
 
     async function store(): Promise<DeskStore> {

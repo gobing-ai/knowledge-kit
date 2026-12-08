@@ -20,9 +20,11 @@ async function openDeskDb(name = 'desk.db'): Promise<DeskStore> {
 }
 
 describe('openDeskStore', () => {
-    it('creates the workbench schema in its own file and reports the migration it applied', async () => {
+    it('creates the workbench schema in the shared store and reports the migration it applied', async () => {
+        // G869: a fresh desk store is a kk.db, so the journal is the STORE's five migrations (the desk
+        // tables arrive through `0005_desk_merge`), not the desk's own pre-merge six.
         const store = await openDeskDb();
-        expect(store.appliedMigrations).toBe(6);
+        expect(store.appliedMigrations).toBe(5);
         expect(await store.listItems()).toEqual([]);
         expect(await store.listMetrics()).toEqual([]);
     });
@@ -221,12 +223,12 @@ describe('DeskStore productions, chat and metrics', () => {
 });
 
 describe('DeskStore schema isolation (R1/R2 — merge-ready desk_* namespace)', () => {
-    it('names every table and index desk_* and journals into __kk_desk_migrations', async () => {
+    it('keeps every workbench object desk_-prefixed inside the shared store (no collision)', async () => {
         const dir = makeTempDir();
-        const store = await openDeskStore({ path: join(dir, 'desk.db') });
+        const store = await openDeskStore({ path: join(dir, 'kk.db') });
         stores.push(store);
 
-        const raw = new Database(join(dir, 'desk.db'), { readonly: true });
+        const raw = new Database(join(dir, 'kk.db'), { readonly: true });
         try {
             const names = (
                 raw.query("SELECT name FROM sqlite_master WHERE type IN ('table','index')").all() as Array<{
@@ -234,12 +236,16 @@ describe('DeskStore schema isolation (R1/R2 — merge-ready desk_* namespace)', 
                 }>
             ).map((row) => row.name);
             const userObjects = names.filter((name) => !name.startsWith('sqlite_'));
-            expect(userObjects.every((name) => name.startsWith('desk_') || name === '__kk_desk_migrations')).toBe(true);
-            // The store's own names never appear in the desk file, so G869 can fold without a collision.
-            expect(userObjects).not.toContain('items');
-            expect(userObjects).not.toContain('__kk_store_migrations');
+            // G869: one file now carries both planes — the desk's objects are exactly the `desk_*` set,
+            // and the store's own names sit beside them without collision.
             expect(userObjects).toContain('desk_items');
             expect(userObjects).toContain('desk_account_posts');
+            expect(userObjects).toContain('desk_merge_state');
+            expect(userObjects).toContain('items');
+            expect(userObjects).toContain('__kk_store_migrations');
+            expect(userObjects).not.toContain('__kk_desk_migrations');
+            const deskObjects = userObjects.filter((name) => name.startsWith('desk_'));
+            expect(deskObjects.length).toBeGreaterThanOrEqual(8);
         } finally {
             raw.close();
         }
@@ -313,6 +319,13 @@ describe('DeskStore schema isolation (R1/R2 — merge-ready desk_* namespace)', 
             )`);
             legacy.run('CREATE UNIQUE INDEX "items_slug" ON "items" ("slug")');
             legacy.run("INSERT INTO \"items\" (id, slug, title) VALUES ('kept-id', 'kept-slug', 'Kept title')");
+            // The desk's own journal is what identifies a desk-era file (G869): without it the opener
+            // would treat the path as a kk.db and never adopt the un-namespaced tables.
+            legacy.run(
+                'CREATE TABLE "__kk_desk_migrations" (id text PRIMARY KEY, applied_at integer NOT NULL DEFAULT 0)',
+            );
+            // Empty on purpose: the shipped upgrade path re-runs every desk migration over the
+            // adopted names, and `0001`'s `IF NOT EXISTS` no-ops for the table that already exists.
         } finally {
             legacy.close();
         }

@@ -24,7 +24,8 @@ describe('kk-desk durable config split (R1)', () => {
         const projectPath = tempDir();
         const configPath = join(projectPath, 'config.yaml');
         const worksDir = join(projectPath, '.works');
-        expect(deskPaths(worksDir).db.endsWith('kk-desk/desk.db')).toBe(true);
+        expect(deskPaths(worksDir).db).toBe(join(worksDir, 'kk.db'));
+        expect(deskPaths(worksDir).legacyDb.endsWith('kk-desk/desk.db')).toBe(true);
 
         await writeDeskStyles(fs, configPath, [
             { id: 'my-voice', name: 'My voice', locale: 'zh-CN', tone: 'plain', directives: ['short'], builtin: false },

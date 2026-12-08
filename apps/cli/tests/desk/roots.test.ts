@@ -13,7 +13,9 @@ describe('resolveDeskRoots', () => {
         const roots = resolveDeskRoots('/tmp/kk/config.yaml', '/tmp/works');
         expect(roots.worksDir).toBe(resolve('/tmp/works'));
         expect(roots.root).toBe(join(resolve('/tmp/works'), 'kk-desk'));
-        expect(roots.dbPath).toBe(join(roots.root, 'desk.db'));
+        // G869: the store is the shared `<works>/kk.db`; the pre-merge file stays addressable.
+        expect(roots.dbPath).toBe(join(roots.worksDir, 'kk.db'));
+        expect(roots.legacyDbPath).toBe(join(roots.root, 'desk.db'));
         expect(roots.filesDir).toBe(join(roots.root, 'files'));
         expect(roots.articlesDir).toBe(join(roots.root, 'articles'));
         expect(roots.configPath).toBe('/tmp/kk/config.yaml');

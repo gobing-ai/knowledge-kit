@@ -76,10 +76,13 @@ async function contextFor(options: CommonOptions): Promise<DeskContext> {
     const fs = createNodeFileSystem();
     await fs.ensureDir(roots.filesDir);
     await fs.ensureDir(roots.articlesDir);
-    const store = withDeskIdeaPersistence(await openDeskStore({ path: roots.dbPath }), {
-        ideasRoot: roots.ideasRoot,
-        fs,
-    });
+    const store = withDeskIdeaPersistence(
+        await openDeskStore({ path: roots.dbPath, legacyDeskDbPath: roots.legacyDbPath }),
+        {
+            ideasRoot: roots.ideasRoot,
+            fs,
+        },
+    );
     return { store, fs, ...roots };
 }
 
