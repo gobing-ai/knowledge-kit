@@ -117,7 +117,7 @@ describe('wechatmp enrichArticle live original DOM & post-enrich recheck', () =>
             if (selector.includes('label.original_agreement')) return 0;
             if (selector.includes('我已阅读并同意')) return dialogOpen && !agreementChecked ? 1 : 0;
             if (selector.includes('#js_original') || selector.includes('#js_claim_source_area')) return 1;
-            if (selector.includes('文字原创') || selector.includes('内容由AI生成')) return dialogOpen ? 1 : 0;
+            if (selector.includes('文字原创') || selector.includes('含AI生成内容')) return dialogOpen ? 1 : 0;
             if (selector === '.weui-desktop-dialog:visible') return dialogOpen ? 1 : 0;
             if (selector.includes('确定') || selector.includes('确认')) return dialogOpen ? 1 : 0;
             if (selector.includes('取消')) return dialogOpen ? 1 : 0;
@@ -149,7 +149,7 @@ describe('wechatmp enrichArticle live original DOM & post-enrich recheck', () =>
                     return unsetCheckboxChecked;
                 }
                 if (script.includes('#js_claim_source_area')) {
-                    return { enabled: claimCommitted, text: claimCommitted ? '内容由AI生成' : '' };
+                    return { enabled: claimCommitted, text: claimCommitted ? '含AI生成内容' : '' };
                 }
                 if (script.includes('weui-desktop-dialog')) return dialogOpen;
                 return null;
@@ -159,7 +159,7 @@ describe('wechatmp enrichArticle live original DOM & post-enrich recheck', () =>
         const warnings = await enrichArticle(page, {
             original: true,
             author: '冰原奔狼',
-            claimSource: '内容由AI生成',
+            claimSource: '含AI生成内容',
         });
         expect(warnings).toEqual([]);
         expect(clicks.some((s) => s.includes('我已阅读并同意') && s.includes('i.weui-desktop-icon-checkbox'))).toBe(
@@ -176,7 +176,7 @@ describe('wechatmp enrichArticle live original DOM & post-enrich recheck', () =>
         const postCleared = await enrichArticle(page, {
             original: true,
             author: '冰原奔狼',
-            claimSource: '内容由AI生成',
+            claimSource: '含AI生成内容',
         });
         expect(postCleared.some((w) => w.includes('原创声明'))).toBe(true);
     });
