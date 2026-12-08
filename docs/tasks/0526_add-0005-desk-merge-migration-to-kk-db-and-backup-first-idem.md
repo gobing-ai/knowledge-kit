@@ -4,7 +4,7 @@ name: Add 0005_desk_merge migration to kk.db and backup-first idempotent desk.db
 status: done
 template: feature-impl
 created_at: 2026-12-08T01:17:41.594Z
-updated_at: "2026-12-08T16:38:51.051Z"
+updated_at: "2026-12-08T19:20:42.713Z"
 feature_id: G869
 priority: P3
 tags:
@@ -114,7 +114,7 @@ The Media Desk tables now live in kk.db, and a legacy desk.db folds in safely.
 |-------------|--------|----------|
 | R1 | MET | `packages/kk-store/src/migrations.ts` — `DESK_MERGE_DDL` and the atomic `0005_desk_merge` entry create all seven `desk_*` tables plus their indexes and `desk_merge_state`; every desk column (including `ai_body`/`saved_hashes_json`, `output_type`/`template_id`/`source_path`/`source_hash`/`refs_json`/`target_channels_json`/`scheduled_at`/`published_at`, `mode`/`characters`/`shots_json`/`workflow_run_id`) is declared inline, so the merged schema needs no ALTER pass. Proven by `packages/kk-store/tests/desk/migrate-db.test.ts` (every table present; the store's own tables intact) and the updated schema snapshot in `packages/kk-store/tests/kk-store.test.ts` (journal id, table list, index list — including `sqlite_sequence`, which `desk_undo_log`'s AUTOINCREMENT creates). |
 | R2 | MET | `packages/kk-store/src/desk/migrate-db.ts` — `migrateLegacyDeskDb` returns `no-legacy` for an absent file, `already-migrated` for a recorded marker, and otherwise backs up `desk.db` + `-wal`/`-shm` into `<desk dir>/backups/desk-<stamp>.db` **before** attaching and copying; the seven-table copy runs `INSERT OR IGNORE` inside one `BEGIN IMMEDIATE` transaction that also writes the marker, then `DETACH`es. Unprefixed legacy names are accepted (prefixed wins when both exist) and only shared columns travel. Proven by the R2 block (lossless copy with per-table counts, byte-identical backup, unprefixed shape, idempotent re-run with exactly one backup, sidecars). |
-| R3 | MET | `packages/kk-store/tests/desk/migrate-db.test.ts` (6 tests: zero collision on a populated store, no-legacy no-op, lossless copy + backup, unprefixed legacy, idempotency at zero duplicates, sidecars) plus the schema snapshot; `bun test packages/kk-store/tests/` → **231 pass / 0 fail**; `bun run lint` clean, `bun run test-pre-check` 60/60 (including `no-direct-fs-io`, satisfied by the `Bun.file` byte copy + the FileSystem seam rather than a new rule exemption); light gate receipt `.spur/run/0526-check-receipt.json` PASS. |
+| R3 | MET | `packages/kk-store/tests/desk/migrate-db.test.ts` (6 tests: zero collision on a populated store, no-legacy no-op, lossless copy + backup, unprefixed legacy, idempotency at zero duplicates, sidecars) plus the schema snapshot; `bun test packages/kk-store/tests/` → **231 pass / 0 fail**; `bun run lint` clean, `bun run test-pre-check` 60/60 (including `no-direct-fs-io`, satisfied by the `Bun.file` byte copy + the FileSystem seam rather than a new rule exemption); light gate receipt `.spur/run/0526-check-receipt.json` PASS. Fresh 2026-12-08 check: `bun run gate` exit 0, 7029 pass / 0 fail, coverage and all 63 rules passed (`.spur/run/G869-final-gate.log`). |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|

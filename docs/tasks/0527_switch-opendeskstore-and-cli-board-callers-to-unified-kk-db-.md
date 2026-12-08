@@ -4,7 +4,7 @@ name: Switch openDeskStore and CLI/Board callers to unified kk.db with WAL concu
 status: done
 template: feature-impl
 created_at: 2026-12-08T01:17:41.601Z
-updated_at: "2026-12-08T16:50:28.344Z"
+updated_at: "2026-12-08T19:20:43.331Z"
 feature_id: G869
 priority: P3
 tags:
@@ -31,7 +31,7 @@ Implements R3 (switch openDeskStore and all CLI/Board desk callers to share .wor
 
 ### Requirements
 
-- [x] R1. Update openDeskStore in packages/kk-store/src/desk/store.ts to apply kk.db migrations (0005_desk_merge), enable PRAGMA journal_mode = WAL and PRAGMA busy_timeout = 5000, and invoke migrateLegacyDeskDb() when a legacyDeskDbPath is supplied.
+- [x] R1. Update openDeskStore in packages/kk-store/src/desk/store.ts to apply kk.db migrations (0005_desk_merge), enable PRAGMA journal_mode = WAL and PRAGMA busy_timeout = 30000, and invoke migrateLegacyDeskDb() when a legacyDeskDbPath is supplied.
 - [x] R2. Update deskPaths(worksDir) in apps/cli/src/board/desk.ts:125-128 and CLI desk callers in apps/cli/src/commands/desk.ts to open join(worksDir, 'kk.db') (passing join(worksDir, 'kk-desk', 'desk.db') as legacyDeskDbPath) while keeping files/ and articles/ under kk-desk/.
 - [x] R3. Add a concurrent openStore (kk-collect) + openDeskStore stress test in packages/kk-store/tests/ asserting zero SQLITE_BUSY errors, record the dated ADR-069/ADR-042 amendment in docs/00_ADR.md and surface note in docs/04_DESIGN.md, and pass bun run gate.
 
@@ -74,7 +74,7 @@ The workbench now lives in the one store, behind one journal.
   `openDeskStore` resolves which file it has (`isStandaloneDeskDb`: a `__kk_desk_migrations` journal
   and no `__kk_store_migrations`), repairs an orphaned `-wal`/`-shm` for **either** shape (a sidecar
   whose main file is gone raises `SQLITE_IOERR_SHORT_READ` on any opener), enables WAL +
-  `busy_timeout = 5000`, and then: a desk-era file adopts its pre-0510 names and advances its own
+  `busy_timeout = 30000`, and then: a desk-era file adopts its pre-0510 names and advances its own
   journal (unchanged upgrade path); a kk.db applies the **store's** journal — which carries
   `0005_desk_merge` — and folds in a supplied `legacyDeskDbPath` through `migrateLegacyDeskDb`.
   `appliedMigrations` counts the store journal plus a completed merge.
@@ -104,9 +104,9 @@ The workbench now lives in the one store, behind one journal.
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/kk-store/src/desk/store.ts` — `openDeskStore` enables WAL + `PRAGMA busy_timeout = 5000` on every open, applies the **store's** journal (which carries `0005_desk_merge`) when the target is a kk.db, and calls `migrateLegacyDeskDb` when `legacyDeskDbPath` is supplied; a desk-era file (its own `__kk_desk_migrations` journal, no store journal) keeps the shipped adoption path through the desk journal. `OpenDeskStoreOptions.legacyDeskDbPath` is the new option. Proven by `packages/kk-store/tests/desk/concurrency.test.ts` (journal mode is `wal`; the shared file is never taken for a standalone desk.db) and the updated `store.test.ts` (5 store migrations on a fresh open; pre-0510 adoption still works). |
-| R2 | MET | `apps/cli/src/desk/roots.ts` — `dbPath = <works>/kk.db`, new `legacyDbPath = <works>/kk-desk/desk.db`, with `files/`/`articles/`/`exports/` unchanged; `apps/cli/src/commands/desk.ts` passes both to `openDeskStore`; `apps/cli/src/board/desk.ts`'s `deskPaths()` returns `db: <works>/kk.db` + `legacyDb`, and its elevator passes the legacy path. Proven by `apps/cli/tests/desk/roots.test.ts` and `apps/cli/tests/desk/config.test.ts`, and by `apps/cli/tests/desk/` (179 pass) which now runs every desk verb against a kk.db. |
-| R3 | MET | `packages/kk-store/tests/desk/concurrency.test.ts` — 20 interleaved rounds of `openStore().items.upsertDocs` and `openDeskStore().createItem`/`appendChat` on one file, asserting WAL mode, committed visibility from a fresh connection, and no `SQLITE_BUSY`; `packages/kk-store/tests/` → **234 pass / 0 fail**; `bun run lint` clean (typecheck fixed in the remediate hop), `bun run test-pre-check` 60/60, light gate receipt `.spur/run/0527-check-receipt.json` PASS; `docs/00_ADR.md` carries the dated ADR-069 amendment and `docs/04_DESIGN.md` the opener contract. |
+| R1 | MET | `packages/kk-store/src/desk/store.ts` — `openDeskStore` enables WAL + `PRAGMA busy_timeout = 30000` on every open, applies the **store's** journal (which carries `0005_desk_merge`) when the target is a kk.db, and calls `migrateLegacyDeskDb` when `legacyDeskDbPath` is supplied; a desk-era file (its own `__kk_desk_migrations` journal, no store journal) keeps the shipped adoption path through the desk journal. `OpenDeskStoreOptions.legacyDeskDbPath` is the new option. Proven by `packages/kk-store/tests/desk/concurrency.test.ts` (journal mode is `wal`; the shared file is never taken for a standalone desk.db) and the updated `store.test.ts` (5 store migrations on a fresh open; pre-0510 adoption still works). |
+| R2 | MET | `apps/cli/src/desk/roots.ts` — `dbPath = <works>/kk.db`, new `legacyDbPath = <works>/kk-desk/desk.db`, with `files/`/`articles/`/`exports/` unchanged; `apps/cli/src/commands/desk.ts` passes both to `openDeskStore`; `apps/cli/src/board/desk.ts`'s `deskPaths()` returns `db: <works>/kk.db` + `legacyDb`, and its elevator passes the legacy path. Proven by `apps/cli/tests/desk/roots.test.ts` and `apps/cli/tests/desk/config.test.ts`, and by `apps/cli/tests/desk/` (179 pass) which now runs every desk verb against a kk.db. Installed browser regression: `apps/board/tests/installed-board.test.ts:537` now seeds the same shared `kk.db`; the ordered baseline failed and the repaired full installed-Board suite passed 25/0 (log `.spur/run/G869-board-after.log`, screenshot `.spur/run/G869-board-studio.png`). |
+| R3 | MET | `packages/kk-store/tests/desk/concurrency.test.ts` — 20 interleaved rounds of `openStore().items.upsertDocs` and `openDeskStore().createItem`/`appendChat` on one file, asserting WAL mode, committed visibility from a fresh connection, and no `SQLITE_BUSY`; `packages/kk-store/tests/` → **234 pass / 0 fail**; `bun run lint` clean (typecheck fixed in the remediate hop), `bun run test-pre-check` 60/60, light gate receipt `.spur/run/0527-check-receipt.json` PASS; `docs/00_ADR.md` carries the dated ADR-069 amendment and `docs/04_DESIGN.md` the opener contract. Fresh 2026-12-08 check: `bun run gate` exit 0, 7029 pass / 0 fail, coverage and all 63 rules passed (`.spur/run/G869-final-gate.log`). |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
@@ -119,7 +119,7 @@ The workbench now lives in the one store, behind one journal.
 
 | Req | Status | Evidence |
 | --- | --- | --- |
-| R1 | MET | `packages/kk-store/src/desk/store.ts` — `openDeskStore` enables WAL + `PRAGMA busy_timeout = 5000` on every open, applies the **store's** journal (which carries `0005_desk_merge`) when the target is a kk.db, and calls `migrateLegacyDeskDb` when `legacyDeskDbPath` is supplied; a desk-era file (its own `__kk_desk_migrations` journal, no store journal) keeps the shipped adoption path through the desk journal. `OpenDeskStoreOptions.legacyDeskDbPath` is the new option. Proven by `packages/kk-store/tests/desk/concurrency.test.ts` (journal mode is `wal`; the shared file is never taken for a standalone desk.db) and the updated `store.test.ts` (5 store migrations on a fresh open; pre-0510 adoption still works). |
+| R1 | MET | `packages/kk-store/src/desk/store.ts` — `openDeskStore` enables WAL + `PRAGMA busy_timeout = 30000` on every open, applies the **store's** journal (which carries `0005_desk_merge`) when the target is a kk.db, and calls `migrateLegacyDeskDb` when `legacyDeskDbPath` is supplied; a desk-era file (its own `__kk_desk_migrations` journal, no store journal) keeps the shipped adoption path through the desk journal. `OpenDeskStoreOptions.legacyDeskDbPath` is the new option. Proven by `packages/kk-store/tests/desk/concurrency.test.ts` (journal mode is `wal`; the shared file is never taken for a standalone desk.db) and the updated `store.test.ts` (5 store migrations on a fresh open; pre-0510 adoption still works). |
 | R2 | MET | `apps/cli/src/desk/roots.ts` — `dbPath = <works>/kk.db`, new `legacyDbPath = <works>/kk-desk/desk.db`, with `files/`/`articles/`/`exports/` unchanged; `apps/cli/src/commands/desk.ts` passes both to `openDeskStore`; `apps/cli/src/board/desk.ts`'s `deskPaths()` returns `db: <works>/kk.db` + `legacyDb`, and its elevator passes the legacy path. Proven by `apps/cli/tests/desk/roots.test.ts` and `apps/cli/tests/desk/config.test.ts`, and by `apps/cli/tests/desk/` (179 pass) which now runs every desk verb against a kk.db. |
 | R3 | MET | `packages/kk-store/tests/desk/concurrency.test.ts` — 20 interleaved rounds of `openStore().items.upsertDocs` and `openDeskStore().createItem`/`appendChat` on one file, asserting WAL mode, committed visibility from a fresh connection, and no `SQLITE_BUSY`; `packages/kk-store/tests/` → **234 pass / 0 fail**; `bun run lint` clean (typecheck fixed in the remediate hop), `bun run test-pre-check` 60/60, light gate receipt `.spur/run/0527-check-receipt.json` PASS; `docs/00_ADR.md` carries the dated ADR-069 amendment and `docs/04_DESIGN.md` the opener contract. |
 
