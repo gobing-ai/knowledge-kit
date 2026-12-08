@@ -399,3 +399,19 @@ Batch: sequential task-pipeline v9 runs, all three → done, each verdict PASS /
   视频号. Not the session-expiry failure seen on 2026-12-04.
 - **Gate**: lint 0 (final HEAD `2d4bc38d`), build 0, test 6674/0 (first run 6673/1 — threads post-rail
   flake, see pitfalls). Side finding: `history-daily-report` (08:15) failed today, unrelated.
+
+## 2026-12-07 · daily news: partial publish repaired (topic map, renamed 创作来源 label)
+- **Run**: `kk-news-generate-20261207-1796646600852` 17/17, slug `20261207-261207-openaianthropic`,
+  6 stories; after-generate `partial` — surfdash (topic-map entry missing → resend ok), shipinhao
+  (`effect: none`, QR session), wechatmp (`uncertain / effect unknown`: the 创作来源 radio was renamed).
+- **Fixed at source (4 local commits on `main`, unpushed at session end)**: `b230d7da` follows the
+  renamed label `含AI生成内容` (daily-stages.ts, synced to the installed package); `fd9c775e`
+  surfdash-pub commits a locally edited topic map with its posts (ADR-056 amendment); `35e64686` kk
+  digest pre-check mirrors the site's 2-key-point floor; `c580ab61` docs/fixture label sync.
+- **Out-of-band**: WeChat draft `100001829` repaired in place (claim radio enabled, 5,180-char body
+  intact); the receipt stays `uncertain` by design — a resend opens a second draft. Robin publishes.
+- **Open**: shipinhao needs a QR scan, then `publish-matrix-send … --retry`; spur 0.4.56 is behind
+  0.4.58 (deferred: engine release G82, not right before a 04:30 tick); untracked 118 B placeholder
+  `surfdash/content/posts/articles/zh/20261125-ai/` (not ours, left alone).
+- **Gate**: `bun run gate` 0 — 6875/0 on the final tree; lint 0 at HEAD; Deploy CI `47903473462` and
+  `47903951884` green (first green deploy since 11-27); `kk news generate --dry-run` exit 0 at `c580ab61`.
