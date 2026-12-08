@@ -8,5 +8,22 @@
     "browserSession": {
         "profileName": "xiaoyuzhou",
         "homeUrl": "https://podcaster.xiaoyuzhoufm.com/"
+    },
+    "publishing": {
+        "defaultProfile": "audio",
+        "profiles": {
+            "audio": {
+                "format": "audio",
+                "locale": "zh",
+                "modes": {
+                    "draft": {
+                        "metadata": {}
+                    },
+                    "live": {
+                        "metadata": {}
+                    }
+                }
+            }
+        }
     }
 }

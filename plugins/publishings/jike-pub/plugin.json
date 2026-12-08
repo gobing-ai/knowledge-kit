@@ -8,5 +8,34 @@
     "browserSession": {
         "profileName": "jike",
         "homeUrl": "https://web.okjike.com"
+    },
+    "publishing": {
+        "defaultProfile": "short",
+        "profiles": {
+            "short": {
+                "format": "short",
+                "locale": "zh",
+                "modes": {
+                    "draft": {
+                        "metadata": {}
+                    },
+                    "live": {
+                        "metadata": {}
+                    }
+                }
+            },
+            "image": {
+                "format": "image",
+                "locale": "zh",
+                "modes": {
+                    "draft": {
+                        "metadata": {}
+                    },
+                    "live": {
+                        "metadata": {}
+                    }
+                }
+            }
+        }
     }
 }

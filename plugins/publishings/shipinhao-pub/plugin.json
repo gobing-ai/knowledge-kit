@@ -8,5 +8,22 @@
     "browserSession": {
         "profileName": "shipinhao",
         "homeUrl": "https://channels.weixin.qq.com/platform"
+    },
+    "publishing": {
+        "defaultProfile": "video",
+        "profiles": {
+            "video": {
+                "format": "video",
+                "locale": "zh",
+                "modes": {
+                    "draft": {
+                        "metadata": {}
+                    },
+                    "live": {
+                        "metadata": {}
+                    }
+                }
+            }
+        }
     }
 }
