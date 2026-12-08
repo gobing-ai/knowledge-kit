@@ -1,6 +1,7 @@
 import { Badge, Button, Card, CardBody, Diagnostic } from '@gobing-ai/spur/board/ui';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { DeskClient } from './client';
+import { platformChoices } from './publish-drawer-view';
 import { type AccountCard, MAX_IMPORTED_POSTS_SHOWN } from './view';
 
 /**
@@ -77,7 +78,25 @@ export function VoiceInsights({ client, accounts, onChanged, disabled = false }:
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [actionsLocked, setActionsLocked] = useState(false);
+    const [platforms, setPlatforms] = useState<string[]>(() => platformChoices([]));
     const effectiveDisabled = disabled || actionsLocked;
+
+    // The platform list is the manifest-driven catalog (G867 R4). Until it arrives — or if the
+    // catalog read fails — the seeded canonical list renders, so the selector is never empty.
+    useEffect(() => {
+        let cancelled = false;
+        void client
+            .channels()
+            .then((catalog) => {
+                if (!cancelled) setPlatforms(platformChoices(catalog.platforms, platform));
+            })
+            .catch(() => {
+                if (!cancelled) setPlatforms(platformChoices([]));
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [client, platform]);
 
     const run = async (
         action: () => Promise<{ ok: boolean; code?: string; message?: string; body?: Record<string, unknown> }>,
@@ -176,7 +195,7 @@ export function VoiceInsights({ client, accounts, onChanged, disabled = false }:
                         value={platform}
                         onChange={(event) => setPlatform(event.target.value)}
                     >
-                        {['xhs', 'wechat', 'juejin', 'medium', 'x', 'manual'].map((candidate) => (
+                        {platforms.map((candidate) => (
                             <option key={candidate} value={candidate}>
                                 {candidate}
                             </option>

@@ -1,6 +1,7 @@
 import { Badge, Button } from '@gobing-ai/spur/board/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { DeskClient } from './client';
+import type { DeskClient, DeskProductionRow } from './client';
+import { PublishDrawer } from './publish-drawer';
 import {
     COVER_HEIGHT,
     COVER_WIDTH,
@@ -126,6 +127,9 @@ export function StudioPanel(props: StudioPanelProps) {
     const [shots, setShots] = useState<DeskViewShot[]>([]);
     const [lightbox, setLightbox] = useState<number | null>(null);
     const [shotPrompt, setShotPrompt] = useState('');
+    const [productions, setProductions] = useState<DeskProductionRow[]>([]);
+    /** The item revision whose detail is already on screen, so a refresh cannot re-read it twice. */
+    const [loadedRevision, setLoadedRevision] = useState<number | null>(null);
 
     // Keep the editor in sync when a server-side mutation (revise, undo, produce) updates the item.
     useEffect(() => {
@@ -136,6 +140,8 @@ export function StudioPanel(props: StudioPanelProps) {
     const loadShots = useCallback(async (): Promise<void> => {
         try {
             const detail = await props.client.item(props.item.id);
+            // The drawer lists publish receipts from the same read, so one detail fetch serves both.
+            setProductions(detail.productions ?? []);
             const storyboard = (detail.productions ?? []).find(
                 (row) => row.kind === 'storyboard' && row.shotsJson !== null,
             );
@@ -147,12 +153,17 @@ export function StudioPanel(props: StudioPanelProps) {
             setMode('script-storyboard');
         } catch {
             setShots([]);
+            setProductions([]);
         }
     }, [props.client, props.item.id]);
 
+    // `updatedAt` moves on every shell refresh, so a publish/freeze/revision re-reads the receipts;
+    // the revision guard means one read per revision even when both dependencies change together.
     useEffect(() => {
+        if (loadedRevision === props.item.updatedAt) return;
+        setLoadedRevision(props.item.updatedAt);
         void loadShots();
-    }, [loadShots]);
+    }, [loadShots, props.item.updatedAt, loadedRevision]);
 
     const save = async (): Promise<void> => {
         await props.run(
@@ -444,6 +455,13 @@ export function StudioPanel(props: StudioPanelProps) {
                         </div>
                     </div>
                 )}
+                <PublishDrawer
+                    client={props.client}
+                    itemId={props.item.id}
+                    disabled={props.disabled}
+                    run={props.run}
+                    productions={productions}
+                />
             </div>
         </section>
     );
