@@ -246,6 +246,27 @@ describe('checkDigestFrontmatter', () => {
             const mutated = valid('zh').replace(/^key_points:[\s\S]*?(?=\n---)/m, '');
             expect(checkDigestFrontmatter(mutated, 'zh').join('\n')).toContain('key_points: missing');
         });
+        test.each([['zh'], ['en'], ['ja']] as const)(
+            '%s: fewer than two key points fails on the site floor',
+            (locale) => {
+                // The site gate (surfdash scripts/commands/check-digest.ts) fails under KEY_POINT_FLOOR (2) and
+                // only warns between the floor and KEY_POINT_TARGET (3): mirror the floor, never the target.
+                const dropped = valid(locale).replace(/^\s{2}-\s+.*\n(?=\s{2}-\s+)/m, '');
+                expect(dropped.match(/^\s{2}-\s+"/gm)?.length).toBe(1);
+                expect(checkDigestFrontmatter(dropped, locale).join('\n')).toContain(
+                    'key_points has 1 entries, expected at least 2 (target 3)',
+                );
+            },
+        );
+        test.each([['zh'], ['en'], ['ja']] as const)(
+            '%s: three key points pass (the target is not a floor)',
+            (locale) => {
+                const third =
+                    locale === 'en' ? '  - "Note — A third key point passes."' : '  - "补充 — 第三个要点可以通过。"';
+                const grown = valid(locale).replace(/\n---\n/, `\n${third}\n---\n`);
+                expect(checkDigestFrontmatter(grown, locale)).toEqual([]);
+            },
+        );
         test('an item without " — " fails naming its index', () => {
             const mutated = valid('zh').replace(/^\s{2}-\s+"迪士尼 — (.*)$/m, '  - "没有分隔符的条目。"');
             expect(checkDigestFrontmatter(mutated, 'zh').join('\n')).toContain(

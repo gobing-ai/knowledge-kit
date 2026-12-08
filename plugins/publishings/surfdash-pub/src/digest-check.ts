@@ -32,6 +32,14 @@ const PODCAST_INTROS = ['这里是由Robin', '咸话咸说', 'This is Robin', 'R
 const SEO_TITLE_LIMIT = 60;
 const EPISODE_TITLE_MAX = 80;
 
+/**
+ * Key-point count the site gate enforces: `KEY_POINT_FLOOR` fails, `KEY_POINT_TARGET` only warns
+ * (surfdash `scripts/commands/check-digest.ts`). kk mirrors the floor so a derivation that drops
+ * under it is named by the in-process pre-check, not left to the slower site gate (2026-12-07).
+ */
+const KEY_POINT_FLOOR = 2;
+const KEY_POINT_TARGET = 3;
+
 const EPISODE_IDENTITY_TITLE_RE: Record<DigestLocale, RegExp> = {
     zh: /^第\d{6}期\s*·\s*\S/u,
     en: /^Issue\s+\d{6}\s*·\s*\S/iu,
@@ -312,6 +320,12 @@ export function checkDigestFrontmatter(markdown: string, locale: DigestLocale): 
                 problems.push(`key_points[${index}]: contains "…" or "..."`);
             }
         });
+        // Same wording as the site gate, so one grep covers both checkers.
+        if (points.length < KEY_POINT_FLOOR) {
+            problems.push(
+                `key_points has ${points.length} entries, expected at least ${KEY_POINT_FLOOR} (target ${KEY_POINT_TARGET})`,
+            );
+        }
     }
     return problems;
 }
