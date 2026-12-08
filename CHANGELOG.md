@@ -1,5 +1,141 @@
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-08
+
+### Added
+
+- feat(desk): open the workbench on the shared kk.db (4688c665)
+<!-- src: apps/cli/src/desk/roots.ts:137 · confidence: HIGH -->
+
+- feat(store): fold the desk tables into kk.db behind a backup-first migrator (32056260)
+<!-- src: packages/kk-store/src/desk/migrate-db.ts:27 · confidence: HIGH -->
+
+- feat(board): split Studio into format-adaptive bodies (5b468a59)
+<!-- src: apps/board/src/desk/studio-article.tsx:15 · confidence: HIGH -->
+
+- feat(desk): editable styles and rules with a read-only preset catalog (479e3e2d)
+<!-- src: apps/cli/src/desk/presets.ts:18 · confidence: HIGH -->
+
+- feat(board): insights time-range presets, metric modals, learn rules and channel cards (90635dec)
+<!-- src: apps/board/src/desk/insights-panel.tsx:94 · confidence: HIGH -->
+
+- feat(board): desk shell filters, Kanban drag-and-drop and slot-keyed schedule (0bcb57ff)
+<!-- src: apps/board/src/desk/view.ts:231 · confidence: HIGH -->
+
+- feat(board): add the channel-aware Studio publish drawer (a4c30c3b)
+<!-- src: apps/board/src/desk/publish-drawer.tsx:27 · confidence: HIGH -->
+
+- feat(desk): collect account posts through kk bot plan and exec (0eeedbca)
+<!-- src: apps/cli/src/desk/bot-inventory.ts:20 · confidence: HIGH -->
+
+- feat(desk): derive platform ids from the manifests and expose channel readiness (14bc1b5c)
+<!-- src: apps/cli/src/desk/channels.ts:26 · confidence: HIGH -->
+
+- feat(desk): launch song and podcast generation async from the Board (094977d9)
+<!-- src: apps/cli/src/desk/runs.ts:124 · confidence: HIGH -->
+
+- feat(board): share the external-jobs panel with Media Desk (91804f1d)
+<!-- src: apps/board/src/shared/external-jobs.tsx:106 · confidence: HIGH -->
+
+- feat(desk): persist workflow run ids and resume paused runs from the Board (84a6a8b9)
+<!-- src: apps/cli/src/desk/runs.ts:15 · confidence: HIGH -->
+
+- feat(kk): freeze podcast, video and music into 4-publish/bundle.json (9dbad405)
+<!-- src: plugins/kk/scripts/freeze-stages.ts:61 · confidence: HIGH -->
+
+- feat(cli): register the six Media Desk content types and backfill publishing profiles (2a203e38)
+<!-- src: apps/cli/src/content-types.ts:43 · confidence: HIGH -->
+
+- feat(desk): Media Desk 2.0 — durable Markdown SSOT, live seams, six output types (a68bd07a)
+<!-- src: apps/cli/src/desk/markdown-store.ts:17 · confidence: HIGH -->
+
+### Fixed
+
+- fix(board): seed the installed suite into the shared kk.db (4564fc8e)
+<!-- src: apps/board/tests/installed-board.test.ts:537 · confidence: HIGH -->
+
+- fix(board): scope the insights KPI and top pieces to the time-range preset (10841018)
+<!-- src: apps/board/src/desk/view.ts:900 · confidence: HIGH -->
+
+- fix(board): keep the refusal code for hints and give every drag a payload (8f3b58f0)
+<!-- src: apps/board/src/desk/view.ts:323 · confidence: HIGH -->
+
+- fix(board): link receipts to their run detail and stop re-probing the catalog (25b292ab)
+<!-- src: apps/board/src/desk/publish-drawer.tsx:118 · confidence: HIGH -->
+
+- fix(desk): reach real readback and canonical platform ids (079191a2)
+<!-- src: apps/cli/src/desk/config.ts:136 · confidence: HIGH -->
+
+- fix(desk): forward the chosen image job, format and style to image-gen (ef9f39d7)
+<!-- src: apps/cli/src/desk/produce.ts:404 · confidence: HIGH -->
+
+- fix(desk): align Ideas tab shell blocks with the module header (936255e2)
+<!-- src: apps/board/src/shared/board.css:1322 · confidence: HIGH -->
+
+- fix(desk): bound Collect inbox URLs, capture inputs, and KPI cards inside ModuleShell (8bee0360)
+<!-- src: apps/board/src/shared/board.css:1490 · confidence: HIGH -->
+
+### Changed
+
+- refactor(publish-matrix): inject the settle stage's process executor (e3256a1d)
+<!-- src: apps/cli/src/publish-matrix-stage.ts:26 · confidence: HIGH -->
+
+### Other
+
+- style(test): use template literals for the freeze-bundle calls (320fae99)
+<!-- src: apps/cli/tests/multi-format-bundle.test.ts:90 · confidence: HIGH -->
+
+- chore(G869): record the feature close-out (621f1023)
+
+- docs(desk): correct the documented busy timeout to the shared 30 s (6c4fd868)
+<!-- src: docs/04_DESIGN.md:2084 · confidence: HIGH -->
+
+- docs(desk): describe the desk tables as living in kk.db (a208bd13)
+<!-- src: docs/03_ARCHITECTURE.md:91 · confidence: HIGH -->
+
+- chore(wrap): record the G869 close-out writes (72c37b88)
+
+- docs(G869): drop the AC checklist duplicating the gherkin scenarios (90d5f641)
+
+- docs(G868): record the 2026-12-08 re-verify fix pass in the task corpus (52aa6fc7)
+
+- docs(wrap): record the G868 doc-sync audit and batch learnings (d2b050f4)
+
+- chore(G868): record the feature close-out (996e5976)
+
+- chore(wrap): dev-run --all G868 close-out writes (bab4d015)
+
+- docs(G868): sync the 2.0 surface docs and feature status (fc18939b)
+
+- docs(G867): record the fix pass on 0519-0521 (279770c8)
+
+- test(desk): keep the agent suite off the paid image provider (07b36194)
+<!-- src: apps/cli/tests/commands/desk-agent.test.ts:54 · confidence: HIGH -->
+
+- docs(G868): drop the AC checklist duplicating the gherkin scenarios (ea4d4d7f)
+
+- chore(G867): record the 0521 close-out in the corpus (ce757b87)
+
+- docs(G866-G869): record the Media Desk 2.0 close-out evidence (51372b0c)
+
+- docs(G867): drop the AC checklist duplicating the gherkin scenarios (87011f07)
+
+- docs(G866): sync the content-type, freeze, run-link and shared-panel surfaces (8bea1034)
+
+- docs: qualify the store test paths in the 0510 R2 evidence (17ab7d08)
+
+- docs(G866): drop the AC checklist duplicating the gherkin scenarios (7c44fba7)
+
+- chore(G865): sync the feature to done after the 0510–0514 batch landed (0df99180)
+
+- docs(G865): sync the Media Desk docs to the shipped 2.0 surface (46e39783)
+
+- docs(G866-G869): add Media Desk 2.0 design specs and task batch (e9167732)
+
+- docs(G865): harden the five Media Desk task specs after refine (5a47b39d)
+
+- docs(G865-G869): plan the Media Desk 2.0 multi-format desktop (d96db4e5)
+
 ## [0.2.3] - 2026-12-07
 
 ### Added
