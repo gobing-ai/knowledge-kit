@@ -23,6 +23,7 @@ import { type QualityRunners, runQualityGates } from '../desk/quality';
 import type { ReviseRunners } from '../desk/revise';
 import { applyRevision } from '../desk/revise';
 import { resolveDeskIdeasRoot, safeArticleDir } from '../desk/roots';
+import { createSpurWorkflowRunner, type WorkflowRunner } from '../desk/runs';
 import {
     DeskAccountConnectSchema,
     DeskAccountExtractStyleSchema,
@@ -38,6 +39,7 @@ import {
     DeskQualitySchema,
     DeskRegenSchema,
     DeskReviseSchema,
+    DeskRunContinueSchema,
     DeskStyleExtractSchema,
     DeskUndoSchema,
     DeskUploadSchema,
@@ -110,11 +112,30 @@ export interface DeskBoardOptions {
     };
     /** The publish launcher; absent means `/api/desk/publish` answers 503. */
     publishLauncher?: PublishLauncher;
+    /**
+     * The HITL resume seam (`POST /api/desk/runs/:runId/continue`). Defaults to
+     * `spur workflow continue`; tests inject a fake so no child process runs.
+     */
+    workflowRunner?: WorkflowRunner;
     /** First-party account importer; defaults to the bot-readback adapter. */
     accountImporter?: DeskAccountImporter;
     /** The opt-in external CLI, used only for accounts registered with `external-cli`. */
     externalCliBin?: string;
     externalCliArgs?: readonly string[];
+}
+
+/**
+ * Decode one URL path segment.
+ *
+ * `decodeURIComponent` throws on a malformed escape, which would surface as an unhandled handler
+ * rejection on an unauthenticated path; a `null` here becomes a 400 instead.
+ */
+function decodeSegment(raw: string): string | null {
+    try {
+        return decodeURIComponent(raw);
+    } catch {
+        return null;
+    }
 }
 
 /** The desk workbench's on-disk layout under the works root (ADR-042: disposable). */
@@ -348,14 +369,25 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
         if (path === '/api/desk/items') return json({ items: await (await store()).listItems() });
         const itemMatch = /^\/api\/desk\/items\/([^/]+)$/.exec(path);
         if (itemMatch !== null) {
-            const id = decodeURIComponent(itemMatch[1] ?? '');
+            const id = decodeSegment(itemMatch[1] ?? '');
+            if (id === null) return refusal('desk.path.invalid', 'Malformed item id', 400);
             const desk = await store();
             const item = await desk.getItem(id);
             if (item === null) return refusal('desk.item.unknown', `Unknown item '${id}'`, 404);
+            const productions = await desk.listProductions(id);
             return json({
                 item,
                 chat: await desk.listChat(id),
-                productions: await desk.listProductions(id),
+                productions,
+                // The async handoff's read half (G866 R4): every launched run with the status the desk
+                // itself recorded, so the item detail never blocks the HTTP handler on a Spur call.
+                workflowRuns: productions
+                    .filter((production) => production.workflowRunId !== null)
+                    .map((production) => ({
+                        runId: production.workflowRunId as string,
+                        kind: production.kind,
+                        status: production.status,
+                    })),
                 undo: await desk.listUndo(id),
             });
         }
@@ -952,6 +984,31 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
         if (path === '/api/desk/insights/learn') {
             const result = await learnRules(await store(), fs, options.configPath);
             return json(result);
+        }
+
+        const runMatch = /^\/api\/desk\/runs\/([^/]+)\/continue$/.exec(path);
+        if (runMatch !== null) {
+            const runId = decodeSegment(runMatch[1] ?? '');
+            if (runId === null) return refusal('desk.path.invalid', 'Malformed run id', 400);
+            const request = parse(DeskRunContinueSchema, body);
+            if (request instanceof Response) return request;
+            const desk = await store();
+            // Only a run this desk launched can be resumed here: an arbitrary run id would let the
+            // Board drive another project's workflow.
+            const production = await desk.findProductionByRunId(runId);
+            if (production === null) return refusal('desk.run.unknown', `No tracked run '${runId}'`, 404);
+            const runner = options.workflowRunner ?? createSpurWorkflowRunner();
+            try {
+                return json(
+                    await runner.continue({
+                        runId,
+                        ...(request.answer === undefined ? {} : { answer: request.answer }),
+                        ...(request.answerText === undefined ? {} : { answerText: request.answerText }),
+                    }),
+                );
+            } catch (error) {
+                return refusal('desk.run.continue_failed', error instanceof Error ? error.message : String(error), 502);
+            }
         }
 
         return refusal('desk.route.unknown', 'Unknown desk action route', 404);

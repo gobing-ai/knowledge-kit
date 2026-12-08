@@ -80,6 +80,9 @@ export async function publishDeskArticle(store: DeskStore, options: PublishOptio
         dummy,
     });
     const production = await store.createProduction(options.itemId, 'publish');
+    // The run link is the async handoff's durable half (G866 R4): a Board can resolve the production
+    // from the run id the launch returned, and the item detail surfaces it without a Spur round trip.
+    if (launched.runId !== '') await store.setProductionRunId(production.id, launched.runId);
     await store.completeProduction(production.id, JSON.stringify({ ...launched, workDir, dummy }));
     return { workDir, bundlePath, runId: launched.runId, status: launched.status, dummy: dummy !== '' };
 }

@@ -144,4 +144,12 @@ ALTER TABLE "desk_productions" ADD COLUMN "workflow_run_id" text;
 CREATE INDEX IF NOT EXISTS "desk_items_source_path" ON "desk_items" ("source_path");
 `,
     },
+    {
+        // G866 R4: `0005_desk_multiformat` already added `desk_productions.workflow_run_id`; the
+        // async launch needs to resolve the production FROM a run id (the continue route's tracked-run
+        // check), so this migration adds only that lookup index.
+        id: '0006_desk_workflow_runs',
+        sql: `CREATE INDEX IF NOT EXISTS "desk_productions_workflow_run" ON "desk_productions" ("workflow_run_id");
+`,
+    },
 ];

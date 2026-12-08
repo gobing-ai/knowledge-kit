@@ -607,3 +607,148 @@ describe('desk output types, templates and image production (0513)', () => {
         ]);
     });
 });
+
+describe('async workflow launches and the guarded continue route (G866 R4/R5)', () => {
+    function launchHarness(
+        options: {
+            allowActions?: boolean;
+            runId?: string;
+            workflowRunner?: {
+                continue(input: {
+                    runId: string;
+                    answer?: string;
+                    answerText?: string;
+                }): Promise<{ runId: string; status: string }>;
+            };
+        } = {},
+    ) {
+        const projectPath = tempDir();
+        const handled: { runId: string; answer?: string; answerText?: string }[] = [];
+        const handler = createDeskBoardHandler({
+            projectPath,
+            worksDir: join(projectPath, '.works'),
+            ideasRoot: join(projectPath, 'ideas'),
+            configPath: join(projectPath, 'config.yaml'),
+            boardOrigin: ORIGIN,
+            allowActions: options.allowActions ?? true,
+            fs,
+            publishLauncher: {
+                launch: async () => ({ runId: options.runId ?? 'run-9', status: 'launched' }),
+            },
+            workflowRunner: options.workflowRunner ?? {
+                continue: async (input) => {
+                    handled.push(input);
+                    return { runId: input.runId, status: 'running' };
+                },
+            },
+        });
+        return { handler, handled };
+    }
+
+    /** Create an item, give it an article, and publish it so a production carries a run id. */
+    async function publishedItem(handler: ReturnType<typeof launchHarness>['handler']): Promise<string> {
+        const created = await handler.handleRequest(post('/api/desk/ops', { op: 'item.create', title: 'async' }));
+        const item = await body<{ item: { id: string } }>(created);
+        await handler.handleRequest(
+            post('/api/desk/ops', { op: 'item.update', id: item.item.id, patch: { body: '# t\n\nbody\n' } }),
+        );
+        await handler.handleRequest(post('/api/desk/freeze', { id: item.item.id }));
+        await handler.handleRequest(post('/api/desk/publish', { id: item.item.id }));
+        return item.item.id;
+    }
+
+    it('persists the launched run id on the production row and surfaces it on the item detail', async () => {
+        const { handler } = launchHarness({ runId: 'run-async-1' });
+        const id = await publishedItem(handler);
+
+        const detail = await body<{
+            productions: { kind: string; status: string; workflowRunId: string | null }[];
+            workflowRuns: { runId: string; kind: string; status: string }[];
+        }>((await handler.handleRequest(get(`/api/desk/items/${id}`))) as Response);
+        const publish = detail.productions.find((row) => row.kind === 'publish');
+        expect(publish?.workflowRunId).toBe('run-async-1');
+        expect(detail.workflowRuns).toEqual([{ runId: 'run-async-1', kind: 'publish', status: 'done' }]);
+    });
+
+    it('resumes a tracked run with the answer payload and returns the updated status', async () => {
+        const { handler, handled } = launchHarness({ runId: 'run-async-2' });
+        await publishedItem(handler);
+
+        const resumed = await handler.handleRequest(post('/api/desk/runs/run-async-2/continue', { answer: 'yes' }));
+        expect((resumed as Response).status).toBe(200);
+        expect(await body<{ runId: string; status: string }>(resumed as Response)).toMatchObject({
+            runId: 'run-async-2',
+            status: 'running',
+        });
+        expect(handled).toEqual([{ runId: 'run-async-2', answer: 'yes', answerText: undefined }]);
+
+        const texted = await handler.handleRequest(
+            post('/api/desk/runs/run-async-2/continue', { answerText: 'use the shorter take' }),
+        );
+        expect((texted as Response).status).toBe(200);
+        expect(handled.at(-1)).toMatchObject({ answerText: 'use the shorter take' });
+    });
+
+    it('answers 404 for an untracked run and 400 for an empty or malformed payload', async () => {
+        const { handler, handled } = launchHarness({ runId: 'run-async-3' });
+        await publishedItem(handler);
+
+        const unknown = await handler.handleRequest(post('/api/desk/runs/nope/continue', { answer: 'yes' }));
+        expect((unknown as Response).status).toBe(404);
+        expect(await body<{ code: string }>(unknown as Response)).toMatchObject({ code: 'desk.run.unknown' });
+
+        const empty = await handler.handleRequest(post('/api/desk/runs/run-async-3/continue', {}));
+        expect((empty as Response).status).toBe(400);
+        const bad = await handler.handleRequest(post('/api/desk/runs/run-async-3/continue', { answer: 'maybe' }));
+        expect((bad as Response).status).toBe(400);
+        expect(handled).toEqual([]);
+    });
+
+    it('answers 400 for a malformed percent-escape instead of throwing out of the handler', async () => {
+        const { handler } = launchHarness({ runId: 'run-async-6' });
+        const created = await handler.handleRequest(post('/api/desk/ops', { op: 'item.create', title: 'x' }));
+        const item = await body<{ item: { id: string } }>(created);
+
+        const badRun = await handler.handleRequest(post('/api/desk/runs/%E0%A4%A/continue', { answer: 'yes' }));
+        expect((badRun as Response).status).toBe(400);
+        expect(await body<{ code: string }>(badRun as Response)).toMatchObject({ code: 'desk.path.invalid' });
+
+        const badItem = await handler.handleRequest(get('/api/desk/items/%E0%A4%A'));
+        expect((badItem as Response).status).toBe(400);
+        // A well-formed id still resolves.
+        const ok = await handler.handleRequest(get(`/api/desk/items/${item.item.id}`));
+        expect((ok as Response).status).toBe(200);
+    });
+
+    it('fails closed without X-KK-Action, from another origin, or with actions disabled', async () => {
+        const { handler, handled } = launchHarness({ runId: 'run-async-4' });
+        await publishedItem(handler);
+
+        const noHeader = await handler.handleRequest(
+            new Request(`${ORIGIN}/api/desk/runs/run-async-4/continue`, {
+                method: 'POST',
+                headers: { origin: ORIGIN, 'content-type': 'application/json' },
+                body: JSON.stringify({ answer: 'yes' }),
+            }),
+        );
+        expect((noHeader as Response).status).toBe(403);
+
+        const foreign = await handler.handleRequest(
+            post('/api/desk/runs/run-async-4/continue', { answer: 'yes' }, { origin: 'https://evil.example' }),
+        );
+        expect((foreign as Response).status).toBe(403);
+
+        const disabled = launchHarness({ runId: 'run-async-5', allowActions: false });
+        const created = await disabled.handler.handleRequest(post('/api/desk/ops', { op: 'item.create' }));
+        expect((created as Response).status).toBe(403);
+        const off = await disabled.handler.handleRequest(
+            new Request(`${ORIGIN}/api/desk/runs/run-async-5/continue`, {
+                method: 'POST',
+                headers: { origin: ORIGIN, 'x-kk-action': '1', 'content-type': 'application/json' },
+                body: JSON.stringify({ answer: 'yes' }),
+            }),
+        );
+        expect((off as Response).status).toBe(403);
+        expect(handled).toEqual([]);
+    });
+});

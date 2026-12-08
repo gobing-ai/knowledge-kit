@@ -204,6 +204,19 @@ export const DeskInsightsImportSchema = z.object({ csv: z.string().min(1).max(20
 /** `POST /api/desk/quality` — run the voice/quality/safety judges. */
 export const DeskQualitySchema = z.object({ id: z.string().min(1) }).strict();
 
+/** `POST /api/desk/runs/:runId/continue` — resume a paused Spur workflow run (G866 R5). */
+export const DeskRunContinueSchema = z
+    .object({
+        /** The confirmation answer a `hitl.confirm` gate reads. */
+        answer: z.enum(['yes', 'no', 'cancel']).optional(),
+        /** Free-text answer for an input gate (the escalation contract). */
+        answerText: z.string().min(1).max(4000).optional(),
+    })
+    .strict()
+    .refine((payload) => payload.answer !== undefined || payload.answerText !== undefined, {
+        message: 'an answer or an answerText is required to resume a run',
+    });
+
 /** `POST /api/desk/freeze` — write the immutable publish bundle. */
 export const DeskFreezeSchema = z
     .object({ id: z.string().min(1), locales: z.array(z.string().min(2).max(20)).max(6).optional() })

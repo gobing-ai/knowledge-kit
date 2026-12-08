@@ -267,6 +267,10 @@ export interface DeskStore {
     saveStoryboard(id: string, input: { characters: string; shots: readonly DeskShotRecord[] }): Promise<void>;
     /** Mark a production done and persist its output. */
     completeProduction(id: string, outputJson: string): Promise<DeskProductionRecord | null>;
+    /** Record the Spur workflow run a production was launched as (the async handoff). */
+    setProductionRunId(id: string, workflowRunId: string): Promise<DeskProductionRecord | null>;
+    /** Resolve the production a run belongs to — the continue route's tracked-run check. */
+    findProductionByRunId(workflowRunId: string): Promise<DeskProductionRecord | null>;
     /** Productions for one item, newest first. */
     listProductions(itemId: string): Promise<DeskProductionRecord[]>;
     /** Append one chat turn. */
@@ -619,6 +623,25 @@ function createDeskStore(adapter: DbAdapter, appliedMigrations: number): DeskSto
                 id,
             );
             return (await adapter.queryFirst<DeskProductionRecord>(`${PRODUCTION_SELECT} WHERE id = ?`, id)) ?? null;
+        },
+
+        async setProductionRunId(id, workflowRunId) {
+            await adapter.run(
+                `UPDATE desk_productions SET workflow_run_id = ?, updated_at = ? WHERE id = ?`,
+                workflowRunId,
+                Date.now(),
+                id,
+            );
+            return (await adapter.queryFirst<DeskProductionRecord>(`${PRODUCTION_SELECT} WHERE id = ?`, id)) ?? null;
+        },
+
+        async findProductionByRunId(workflowRunId) {
+            return (
+                (await adapter.queryFirst<DeskProductionRecord>(
+                    `${PRODUCTION_SELECT} WHERE workflow_run_id = ? ORDER BY created_at DESC, rowid DESC`,
+                    workflowRunId,
+                )) ?? null
+            );
         },
 
         async listProductions(itemId) {

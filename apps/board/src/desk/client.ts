@@ -45,6 +45,16 @@ export interface DeskClient {
     op<T>(payload: Record<string, unknown>): Promise<DeskMutation<T>>;
     /** POST to any other action route (`undo`, `produce`, `revise`, `export`, `freeze`, `publish`, …). */
     post<T>(path: string, payload: Record<string, unknown>): Promise<DeskMutation<T>>;
+    /**
+     * Resume a paused Spur workflow run this desk launched (`POST /api/desk/runs/:runId/continue`).
+     *
+     * `answer` drives a `hitl.confirm` gate; `answerText` drives an input gate — one of them is
+     * required, and the server validates the payload before it forwards anything to Spur.
+     */
+    continueRun(
+        runId: string,
+        payload: { answer?: 'yes' | 'no' | 'cancel'; answerText?: string },
+    ): Promise<DeskMutation<{ runId: string; status: string }>>;
     /** GET the collect inbox the Ideas view's drawer lists. */
     collectInbox(): Promise<{
         available: boolean;
@@ -125,6 +135,15 @@ export function createDeskClient(options: DeskClientOptions): DeskClient {
         async post<T>(path: string, payload: Record<string, unknown>) {
             return readJson<T>(
                 await doFetch(`${base}/api/desk/${path}`, {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json', 'x-kk-action': '1' },
+                    body: JSON.stringify(payload),
+                }),
+            );
+        },
+        async continueRun(runId, payload) {
+            return readJson<{ runId: string; status: string }>(
+                await doFetch(`${base}/api/desk/runs/${encodeURIComponent(runId)}/continue`, {
                     method: 'POST',
                     headers: { 'content-type': 'application/json', 'x-kk-action': '1' },
                     body: JSON.stringify(payload),

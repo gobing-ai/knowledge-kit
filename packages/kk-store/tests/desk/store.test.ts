@@ -22,7 +22,7 @@ async function openDeskDb(name = 'desk.db'): Promise<DeskStore> {
 describe('openDeskStore', () => {
     it('creates the workbench schema in its own file and reports the migration it applied', async () => {
         const store = await openDeskDb();
-        expect(store.appliedMigrations).toBe(5);
+        expect(store.appliedMigrations).toBe(6);
         expect(await store.listItems()).toEqual([]);
         expect(await store.listMetrics()).toEqual([]);
     });
@@ -349,5 +349,23 @@ describe('DeskStore recovery (R3 — delete desk.db, then sync)', () => {
         const fresh = await openDeskStore({ path });
         stores.push(fresh);
         expect(await fresh.listItems()).toEqual([]);
+    });
+});
+
+describe('workflow run links (G866 R4)', () => {
+    it('records a production run id and looks the production up by it', async () => {
+        const store = await openDeskDb();
+        const item = await store.createItem({ title: 'async publish', body: 'body' });
+        const production = await store.createProduction(item.id, 'publish');
+
+        await store.setProductionRunId(production.id, 'run-42');
+        const found = await store.findProductionByRunId('run-42');
+        expect(found?.id).toBe(production.id);
+        expect(found?.workflowRunId).toBe('run-42');
+        expect(await store.findProductionByRunId('absent')).toBeNull();
+
+        // The link is a projection of the row, not a second store: completeProduction keeps it.
+        await store.completeProduction(production.id, JSON.stringify({ runId: 'run-42', status: 'launched' }));
+        expect((await store.findProductionByRunId('run-42'))?.status).toBe('done');
     });
 });

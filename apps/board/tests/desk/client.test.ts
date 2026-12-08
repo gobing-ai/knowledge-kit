@@ -98,3 +98,37 @@ describe('createDeskClient', () => {
         await expect(failClient.accounts()).rejects.toThrow(/desk accounts failed \(500\)/);
     });
 });
+
+describe('continueRun (G866 R5)', () => {
+    it('posts the answer to the run route with the action header and returns the new status', async () => {
+        const calls: { url: string; init?: RequestInit }[] = [];
+        const client = createDeskClient({
+            boardOrigin: 'http://127.0.0.1:4310',
+            fetchImpl: async (url, init) => {
+                calls.push({ url, init });
+                return Response.json({ runId: 'run-1', status: 'running' });
+            },
+        });
+        const result = await client.continueRun('run-1', { answer: 'yes' });
+        expect(result).toEqual({ ok: true, body: { runId: 'run-1', status: 'running' } });
+        expect(calls[0]?.url).toBe('http://127.0.0.1:4310/api/modules/kk-desk/api/desk/runs/run-1/continue');
+        const init = calls[0]?.init ?? {};
+        expect(init.method).toBe('POST');
+        expect((init.headers as Record<string, string>)['x-kk-action']).toBe('1');
+        expect(JSON.parse(String(init.body))).toEqual({ answer: 'yes' });
+    });
+
+    it('encodes the run id and surfaces an unknown-run refusal as a code', async () => {
+        const calls: string[] = [];
+        const client = createDeskClient({
+            boardOrigin: 'http://h:1',
+            fetchImpl: async (url) => {
+                calls.push(url);
+                return Response.json({ code: 'desk.run.unknown', message: 'no such run' }, { status: 404 });
+            },
+        });
+        const result = await client.continueRun('run/2', { answerText: 'shorter take' });
+        expect(calls[0]).toContain('/runs/run%2F2/continue');
+        expect(result).toEqual({ ok: false, code: 'desk.run.unknown', message: 'no such run' });
+    });
+});
