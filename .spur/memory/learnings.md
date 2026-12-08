@@ -3241,3 +3241,128 @@ Skipped: a live Colab render and the installed-package sync (no GPU spend author
 - A fresh worktree needs the gitignored `plugins/generations/video-gen/.venv` cloned in, and must expect `bundle-plugins` to delete the staged copy under `apps/cli/plugins`.
 - Two spawn-heavy suites (`stage.test.ts` fixture checkout, `content-publish.e2e.test.ts`) time out at 60 s under the 8x-parallel fast suite in this environment — verified identical on the unmodified base tree (6660 pass / 2 fail), so a feature verification pass cannot go green here for reasons outside the task.
 
+**Doc drift repaired (docs/ only).** Verified against shipped code, ADR-069's 2026-12-07 amendment, and the task records:
+
+- `docs/00_ADR.md` — ADR-069 status now records the amendment as shipped under G865; `updated_at`/version refreshed (§4.3 rule 3).
+- `docs/03_ARCHITECTURE.md` — new Media Desk storage-boundary section (Markdown SSOT, `desk_*` isolation, read-only collect pool, freeze vs export); corrected the false "only SQLite file" claim in *Persistent store*; frontmatter refreshed.
+- `docs/04_DESIGN.md` — §1.18 header/storage description now match the shipped durable SSOT; model-stage line names `kk executor run image-gen`; added `/api/desk/templates`, `imageJob`/`mode: 'image'`, `--item <id|slug>` on export; documented `desk.root` (§2) and `KK_DESK_ROOT` (§3); added the `@gobing-ai/kk-store` desk exports and corrected the migration list (`0001`…`0004`).
+- `docs/design/kk-desk-v2-media-desktop.md` — `status: proposed` → shipped (0510–0514; G866–G869 planned), fixed the fabricated `template_id: "article-itc"` example, added a status column to the roadmap table.
+- `docs/design/kk-desk-board-ui.md` — Ideas-tab row rewritten to the shipped format-aware capture + collapsible Reference Inbox.
+- `docs/design/kk-desk-article-workbench.md`, `kk-desk-storyboard-mode.md` — removed the non-existent `kk:image-gen` skill and the unimplemented `--no-images` flag.
+- `docs/04_DESIGN.md` §0 unchanged: no row re-added for a satellite that is intentionally absent.
+
+`bun test apps/cli/tests/store-docs.test.ts` → 5 pass, 0 fail.
+
+**Code bug found, not fixed (out of this run's docs-only scope):** `apps/cli/src/commands/desk.ts:485` still registers `--preset <name>` with default `'desk'`, which overrides the `desk-article`/`desk-image` fallback in `publishDeskArticle`, so `kk desk publish` without `--preset` launches a preset that does not exist. The library test passes because it bypasses commander. Code fix owed on a follow-up task.
+
+---
+
+# Working learnings — Media Desk 2.0 batch (G865: 0510–0514)
+
+Date: 2026-12-07 (tasks closed 2026-12-08 UTC). Source: task records 0510–0514, shipped code, and the
+wrapup doc-sync audit.
+
+## 0510 — desk_* schema + durable Markdown SSOT
+
+- Parameterize, don't fork, the migration journal. `desk.db` sharing `items`/`__kk_store_migrations`
+  with `.works/kk.db` is fixed by widening `applyKkMigrations` / `unknownKkMigrationIds` /
+  `allMigrationsJournaled` / `applyAtomicMigration` with a validated `journalTable` (regex
+  `/^[a-zA-Z0-9_]+$/`), then passing `__kk_desk_migrations` from `openDeskStore`.
+- Suppressing the pragma string is not enough: `createDbAdapter` sets WAL itself, so a read-only open
+  also needs `pragmas: { journalMode: 'PRAGMA journal_mode' }` when `migrate === false`.
+- A deleted `desk.db` leaves `-wal`/`-shm` behind and SQLite refuses the fresh file. Clear orphans
+  before open (`clearOrphanedWal`), not after the failure.
+- Adopt legacy schema in place (`adoptLegacyDeskSchema` renames old tables/indexes) before migrating,
+  so an upgrade neither orphans rows nor stacks a duplicate unique index.
+- `close(): Promise<void>` ripples into every caller, including test fixtures; make cleanup
+  async-safe instead of faking a sync close.
+- SSOT split that held: Markdown is canonical, SQLite is a rebuildable index. `source_path` /
+  `source_hash` belong on the row (the index of the file), never inside the file's frontmatter.
+- Sync semantics that survived review: adopt by the file's embedded id, re-read on hash mismatch,
+  prune rows whose file vanished. Deleting `desk.db` + `kk desk sync` must restore 100% of ideas.
+
+## 0511 — live Board wiring, image-gen, cover contract
+
+- `kk:image-gen` never existed. Image rendering is `kk executor run image-gen` with the frozen 0104
+  envelope (job spec on the first doc's `metadata.imageGen`). Verify a skill/plugin name resolves
+  before wiring it into a runner.
+- Keep the cover's three values separate in `coverJson`: `cover` (visual prompt), `coverText`
+  (display overlay), `coverFilename`. Collapsing them makes revision overwrite art direction.
+- One launcher, not two: `createWorkflowPublishLauncher()` serves both `kk desk publish` and the
+  Board handler; duplicating the `spur workflow run kk-publish.yaml` call drifts.
+- Wire production seams in `reader.ts` but keep `options.runners` / `publishLauncher` /
+  `accountImporter` overridable so `createDeskFixture` can inject fakes.
+- Give the image seam a parameter (`deskRunnersFromAgent(agent, { image })`) so tests inject bytes
+  instead of spending provider money.
+- Metric rows are not all additive: imported counters (`source` other than `manual`/`csv`) are
+  cumulative snapshots — fold the newest day per `(platform, itemId)`, don't sum across days.
+- UI parity gotchas: `archived` must be excluded from active Kanban/idea lists, and the idea streak
+  keys on `createdAt`, not `updatedAt`.
+- Uploads: check magic bytes against the declared kind and return a sanitized `item.id`-derived
+  path; serve `articles/...` only through the existing `realpath` jail.
+
+## 0512 — ContentSchema freeze, export isolation, presets
+
+- `publish-matrix` resolves a variant path against `dirname(bundle.json)`. Variants therefore belong
+  at `4-publish/variants/<key>.json` with `bundle.variants[key].path = 'variants/<key>.json'` — raw
+  Markdown in `workDir` was both misplaced and not `Content`.
+- Hash the exact bytes written and build `safety` over those digests, or every non-dummy row fails
+  the matrix while dummy rows pass.
+- Human export must not share a directory with a frozen bundle: `<works_dir>/kk-desk/exports/<slug>/`
+  with `--out` override keeps `4-publish/bundle.json` digests valid.
+- Remove, don't rename, a default that names a non-existent artifact: `'desk'` preset → `desk-article`
+  (and `desk-image` for `output_type: image`).
+- Found during this wrapup: `kk desk publish` still registers `--preset <name>` with commander default
+  `'desk'`, which always beats the library fallback in `publishDeskArticle`. The library test passes
+  because it calls the function directly; no CLI-level test covers the default. Code fix owed.
+- Duplicated defaults are their own drift class: when a flag always supplies a value, the fallback
+  branch is dead code and its test proves nothing about the real command.
+
+## 0513 — six output types, templates, CLI parity
+
+- Every Zod schema in `desk/schemas.ts` is `.strict()`. A new payload key must be added explicitly to
+  each schema that carries it, and the unknown-key rejection test must keep passing.
+- Put cross-verb flags in the shared `common()` builder (`--desk-root`), or one verb silently ignores
+  the override.
+- One route family (`/api/desk/*`) beats per-format endpoints: per-format routes duplicate auth,
+  undo and durable-Markdown sync.
+- Operator template overrides are keyed by a built-in `output_type`; ignore a stray filename stem so
+  an override cannot invent a type the store, freeze path and presets do not know.
+- `--item` resolution order: id, then slug, then exit 1 `kk.desk.item.unknown`. Apply it to every
+  item verb rather than re-implementing lookup.
+- Pin `--desk-root` in CLI test fixtures; otherwise `kk desk sync` can adopt the operator's real
+  vault into a throwaway store.
+
+## 0514 — Ideas tab: capture, URL harvest, Reference Inbox
+
+- Clear a capture form only after `onCreate` resolves `true`; resetting before the await loses the
+  operator's text on a refusal. Return `Promise<boolean>` up the seam.
+- Route by a trimmed `^https?://` test into `POST /api/desk/capture-url`; the server owns the SSRF
+  guards.
+- Prefer an accessible `<button aria-expanded data-testid=…>` over `<details>` for a collapsible
+  panel: cross-theme/focus styling stays consistent and Chromium E2E can drive it.
+- Default the Reference Inbox expanded while no ideas exist and collapsed once ideas exist; an
+  operator click overrides the default for that visit.
+- Dedupe references by `(kind, itemId)`, or by URL when the row carries one, before `item.update`.
+- Rebuild Board bundles with `bun scripts/build-board.ts` and update the installed-board Chromium
+  suite: the new `output_type` select leads the capture bar, and the inbox toggle must be clicked
+  before asserting its layout.
+- Remove duplicate copy (the second streak line) instead of restyling it; one hero KPI statement.
+
+## Cross-cutting doc-sync lessons
+
+- A shipped feature must flip its design satellite's frontmatter status at the wrapup exit; leaving
+  `status: proposed` after 0510–0514 were done contradicts 05 and the ADR amendment.
+- 03 had no Media Desk mechanism section at all even though ADR-069 shipped earlier; the amendment
+  added a storage boundary (Markdown SSOT, `desk_*` isolation, read-only collect pool, freeze vs
+  export) and should have landed with the batch that changed it.
+- 04 surface gaps repaired here: `desk.root` config key, `KK_DESK_ROOT` env var, `/api/desk/templates`
+  in the GET route list, `imageJob`/`mode: 'image'` on the produce payload, `--item <id|slug>` on
+  export, and the `@gobing-ai/kk-store` desk exports (`openDeskStore`, `DESK_MIGRATIONS` journal).
+- Frontmatter bookkeeping lags body edits unless checked: 00/03/04 all carried `updated_at: 2026-12-02`
+  under bodies changed on 2026-12-07 — §4.3 rule 3 drift, repaired with the version bump.
+- Stale mechanism vocabulary propagates: the G86 satellites said `kk:image-gen`, which is what led
+  0511 to wire a non-existent skill. Grep the mechanism name across `docs/design/` when the name
+  turns out to be wrong.
+- A row absent from `docs/04_DESIGN.md` §0 can be deliberate (superseded satellite) — check the
+  satellite's status before "fixing" a missing row by adding it back.

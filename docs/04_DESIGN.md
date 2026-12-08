@@ -3,9 +3,9 @@ name: Design
 doc: 04_DESIGN
 owns: "SURFACE — concrete shapes: every CLI command, flag, config key, env var, table, DTO"
 authority: derived
-version: 2.74.0
+version: 2.75.0
 created_at: 2026-07-22
-updated_at: 2026-12-02
+updated_at: 2026-12-07
 derived_from: [00_ADR, 01_PRD, 03_ARCHITECTURE]
 edit_rules: 99 §6.5
 sync: [T3]
@@ -1991,10 +1991,12 @@ from the same `needsWrite` comparison a real run makes, prints `would compile: <
 - `kk wiki publish` copies compiled frontmatter-less `index.md` (`index.reserved` with `kind === 'index'`)
   alongside `index.pages` so Quartz always receives `content/index.md`.
 
-### 1.18 `desk` — shipped (G86, tasks 0494–0496, ADR-069)
+### 1.18 `desk` — shipped (G86 tasks 0494–0496; G865 0510–0514, ADR-069)
 
-The Media Desk workbench: an interactive article pipeline over its own disposable store
-(`<works_dir>/kk-desk/desk.db`) with durable voice config under `~/.config/kk/desk/` (ADR-042).
+The Media Desk workbench: an interactive multi-format pipeline over a rebuildable SQLite index
+(`<works_dir>/kk-desk/desk.db`) whose canonical ideas are `desk-idea/v1` frontmatter Markdown under
+`desk.root` (default `~/kk-desk/ideas`), with durable voice config under `~/.config/kk/desk/`
+(ADR-042, ADR-069 amendment 2026-12-07).
 
 | Verb | Shape | What it does |
 | ------ | ------- | -------------- |
@@ -2007,7 +2009,7 @@ The Media Desk workbench: an interactive article pipeline over its own disposabl
 | `kk desk quality --item <id\|slug> [--json]` | write | `kk:taste-unslop` → `kk:content-judge` → `kk:content-safety`; verdicts land on a production row; any non-PASS is `exclude` |
 | `kk desk freeze --item <id\|slug> [--locale <l>]... [--json]` | write | Adapts requested locales, hashes each `ContentSchema` variant written under `4-publish/variants/<key>.json`, and references them from `4-publish/bundle.json` (`BundleSchema`); a non-passing quality outcome cannot freeze |
 | `kk desk publish --item <id\|slug> [--preset <name>] [--channels <list>] [--live] [--json]` | write | Launches the shared `kk-publish.yaml` over the frozen bundle; defaults to the shipped `desk-article` (`desk-image` for an image item); `--dummy` is the default window (ADR-022) |
-| `kk desk export --item <id> [--out <dir>] [--json]` | write | Writes `article.md` + figures with per-file SHA-256 into `<works_dir>/kk-desk/exports/<slug>/` (or `--out`), never into a frozen `articles/<slug>/4-publish/` workspace; a hand-edited file is `*.backup-<ts>`-renamed first |
+| `kk desk export --item <id\|slug> [--out <dir>] [--json]` | write | Writes `article.md` + figures with per-file SHA-256 into `<works_dir>/kk-desk/exports/<slug>/` (or `--out`), never into a frozen `articles/<slug>/4-publish/` workspace; a hand-edited file is `*.backup-<ts>`-renamed first |
 | `kk desk style list \| add \| extract [--sample/--url]` | read/write | Merged card catalog (12 shipped bilingual presets + operator cards) and extraction from samples or a public URL |
 | `kk desk insights import --csv <path\|-> \| learn \| rule --id --text [--activate] \| sync --platform <p> --handle <h> [--importer bot-readback\|external-cli --bin --arg]` | read/write | CSV metrics upsert, edit-ratio/platform rule proposals (stored INACTIVE), rule activation, and pluggable account sync. `import`ed counters are CUMULATIVE (newest snapshot wins); `manual`/CSV rows are ADDITIVE. Accounts dedupe posts by `(platform, external_id)`; a paid-credential `external-cli` adapter is argv-only (no shell) and reports `unavailable` with a reason instead of failing the sync |
 | `kk desk readiness [--project <path>] [--json]` | read | The G861 cutover gate: every G86 task `done` **and** `.spur/run/e2e/G86-desk-e2e.json` at `status: PASS`. Fails closed (exit 1) naming each unmet condition |
@@ -2015,9 +2017,10 @@ The Media Desk workbench: an interactive article pipeline over its own disposabl
 
 - **Every `kk desk` verb also accepts `--desk-root <dir>`** (durable ideas root override) and every
   `--item` accepts an id **or** a slug. `GET /api/desk/templates` lists the six built-in
-  `output_type` templates plus `<config dir>/desk/templates/<output_type>.md` overrides, and the
+  `output_type` templates plus `<config dir>/desk/templates/<output_type>.md` overrides; the
   `ops` plane accepts `item.delete`, `outputType`, `templateId`, `refs`, `targetChannels`,
-  `scheduledAt` and `publishedAt`.
+  `scheduledAt` and `publishedAt`; `/api/desk/produce` also accepts `mode: 'image'` with
+  `imageJob { kind: cover|illustration|cards|free, prompt?, format?, style?, count? }`.
 - **Voice & Insights UI (G863, task 0504):** the tab renders one card per connected account
   (platform · handle, importer, post count, top titles views-descending) with **Refresh metrics** and
   **Extract style from top posts**, plus a **Connect account** modal that states what the chosen
@@ -2040,13 +2043,14 @@ The Media Desk workbench: an interactive article pipeline over its own disposabl
   sheet. Default `article` mode is unchanged: no chars sheet, no shots.
 - Roots: `--works-dir` / `--config` override the resolved workspace and kk config; `resolveDeskRoots`
   is the one resolver the CLI and the Board share.
-- Model stages go through `spur agent run` (`apps/cli/src/desk/agent.ts`), never an in-process
-  provider (ADR-007). `--agent-bin` points it at another spur binary.
+- Text and prompt stages go through `spur agent run` (`apps/cli/src/desk/agent.ts`); image stages
+  go through the shipped generator via `kk executor run image-gen`. Neither path calls an
+  in-process provider (ADR-007). `--agent-bin` points the agent at another spur binary.
 - Exit codes: `0` done, `1` an engine refusal (message printed, nothing half-applied).
-- Board parity: `/api/desk/*` exposes `state, items, items/:id, collect-inbox, insights, files/:path`
-  (GET) and `ops, undo, capture-url, upload, produce, produce/regen, revise, export, style/extract,
-  insights/import, insights/learn, quality, freeze, publish` (POST). Every POST fails closed with 403
-  when `board.actions.enabled` is false, requires `X-KK-Action: 1`, refuses a cross-origin request or
+- Board parity: `/api/desk/*` exposes `state, items, items/:id, collect-inbox, templates, insights,
+  files/:path` (GET) and `ops, undo, capture-url, upload, produce, produce/regen, revise, export,
+  style/extract, insights/import, insights/learn, quality, freeze, publish` (POST). Every POST
+  fails closed with 403 when `board.actions.enabled` is false, requires `X-KK-Action: 1`, refuses a cross-origin request or
   a `Host` ≠ `Origin`, parses its body through a strict Zod schema under a 512 KB cap, and serves
   media only through a `realpath` jail (403 on escape, 404 on absence). A model/launcher seam that is
   not configured answers 503 `desk.runner.unavailable`.
@@ -2077,6 +2081,7 @@ Product file: `$KK_CONFIG` (default `~/.config/kk/config.yaml`). Spur harness co
 | `defaults.maxResults` | int | `8` | STORM ingest cap |
 | `defaults.fixture` | bool | `false` | STORM live vs fixture |
 | `content_types.<type>` | object | built-in `itc` / `news` | Content workflow, writer skill, publish preset and per-channel mode switches; resolved by `kk article` / `kk news` (`0363`) |
+| `desk.root` | string | `~/kk-desk/ideas` | Durable Media Desk ideas root: one `<slug>.md` (`desk-idea/v1`) per item, outside disposable `.works/` (ADR-042). `--desk-root` beats `KK_DESK_ROOT`, which beats this key. A value resolving inside `works_dir` is refused (`kk.desk.root`, exit 1); `kk desk sync` rebuilds `desk.db` from it |
 | `plugins.<collection>.<name>.env` | map of scalars | — | Injected into that plugin's process env at `spawnPluginEntry`. Real env vars win (`flag > env > config > compiled default`). Collection names: `ingestions` / `generations` / `publishings`. Missing file or missing key → no extra env. Empty-string values are skipped. |
 
 ## 3. Environment variables
@@ -2092,6 +2097,7 @@ Product file: `$KK_CONFIG` (default `~/.config/kk/config.yaml`). Spur harness co
 | `KNOWLEDGE_KIT_PROJECT_ROOT` | no | Project root the executor hands to every spawned plugin (default: the `kk` process cwd). `content-gen`'s STORM stages pass it as `spur agent run --cwd` so agents anchor to the project, not the plugin package dir |
 | `KK_PLUGIN_PATH` | no | `path.delimiter`-separated (`:` POSIX / `;` win32) extra plugin roots to union with the default discovery roots; relative entries resolve against the cwd and returned roots are absolute (ADR-012); overridden by `--plugins-root` |
 | `KK_CONFIG` | no | Path to the operator YAML (`works_dir`, workflow defaults, `plugins.<collection>.<name>.env`). Default: `~/.config/kk/config.yaml` |
+| `KK_DESK_ROOT` | no (desk) | Durable Media Desk ideas root; beats config `desk.root`, loses to `--desk-root`. A path inside `works_dir` is refused (exit 1) unless a test fixture opts in via `allowIdeasInWorksDir` |
 | `FIRECRAWL_API_KEY` | yes (web-search live) | Bearer token for the live Firecrawl client (task 0057; selected when `fixture` is absent/false) — unset → exit 1, no `--out` (fail loud) |
 | `VOICEBOX_URL` | no (voice-gen) | Origin for Voicebox REST API (default: `http://127.0.0.1:17493`). Local origins (`127.0.0.1`/`localhost`/`::1`) are **auto-started** when not already healthy (0146): voice-gen spawns the server binary detached, polls `/health` for 30s (500ms interval, fixed defaults), logs stderr to `/tmp/voicebox-server.log`. Non-local URLs and a missing binary (`VOICEBOX_SERVER_BIN`, default `/Applications/Voicebox.app/Contents/MacOS/voicebox-server`; data dir `VOICEBOX_DATA_DIR`) are configuration errors — fail loud, never spawn |
 | `VOICEBOX_REQUIRE_GPU` | no (voice-gen) | `1`/`true`/`yes` turns the silent-CPU-fallback report into a failure. `/health` answering `gpu_available: true` with a non-GPU `backend_variant` (e.g. `cpu`, measured at ~5.6x RTF on 2026-11-20) always logs a loud warning; this flag makes it fatal instead (task 0417 R2) |
@@ -2209,9 +2215,10 @@ type crosses `src/index.ts`.
 | `storyTokens(title)`, `storyIdFor(title, candidates, threshold)`, `storyIdForUrls(urls, candidates)`, `StoryPolicy`, `StoryCandidate`, `StoryUrlIdentity`, `DEFAULT_STORY_POLICY`, `DEFAULT_STORY_THRESHOLD`, `DEFAULT_STORY_WINDOW_HOURS` | functions / types / consts | Deterministic story key (0227 R2; URL identity 0316 R1): `storyIdForUrls` matches URL identity first — the item's own `canonical_url` or its `bodyUrls` against a candidate's `canonicalUrl`/`bodyUrls`, either direction — then `storyIdFor` clusters titles: CJK bigrams + Latin words, Jaccard at `>= threshold`; ties by earliest `first_seen_at` then smallest `id` |
 | `ItemRecord`, `UpsertDocsResult`, `CollectRunRecord`, `LabelRecord`, `LabelSource`, `LabelConfidence`, `LockRecord`, … | types | Row and input types for the DAOs above; `LabelRecord.confidence` is the `HIGH \| MEDIUM \| LOW` level, `null` only on a row no `kk store label` pass wrote |
 | `CollectViewDao`, `CollectViewChannelDay`, `CollectViewRunDay` | class / type | Read-only aggregate tier over the four Collect tables (GROUP BY only, no writes): `channelYield(sinceMs, untilMs?)` — new items per local day per `items.source`, behind `kk store stats` and the 0319 channels route — plus `channelRunYield(fromMs, untilMs)` (daily `collect_runs` ticks and validated plugin counts), and the Board reader's `runRows` / `itemSources` / `itemsPage` views |
+| `openDeskStore(opts)`, `DeskStore`, `OpenDeskStoreOptions`, `Desk*Record`, `DESK_UNDO_LIMIT`, `jsonEqual`, `revertField` | function / interfaces / consts | The Media Desk store (ADR-069 amendment): opens `<works_dir>/kk-desk/desk.db`, applies `DESK_MIGRATIONS` under `__kk_desk_migrations`, adopts a pre-`desk_*` file in place, and mirrors `openStore`'s lifecycle — WAL suppressed when `migrate === false`, `close(): Promise<void>` — with `deleteItem(id)` cascading productions, chat and undo rows in one batch |
 
-Migrations are embedded `KkMigration[]` (`{id, sql}`, append-only; `0001_kk_store_init` + `0002_labels_confidence_run_id` today) whose
-DDL is derived from each `defineTable(...).createTableSql` — there is no hand-written DDL file — and
+Migrations are embedded `KkMigration[]` (`{id, sql}`, append-only; `0001_kk_store_init` through
+`0004_external_jobs` today) whose DDL is derived from each `defineTable(...).createTableSql` — there is no hand-written DDL file — and
 journaled in `__kk_store_migrations(id TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)`. A released id
 is never edited. Because a fresh `0001` derives its DDL from the live schema, it already carries any
 column a later migration adds; `applyKkMigrations` therefore skips (and reports) a `duplicate column

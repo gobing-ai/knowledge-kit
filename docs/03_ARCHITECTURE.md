@@ -3,9 +3,9 @@ name: Architecture
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants, rationale-in-depth
 authority: derived
-version: 2.54.0
+version: 2.55.0
 created_at: 2026-07-22
-updated_at: 2026-12-02
+updated_at: 2026-12-07
 derived_from: [00_ADR, 01_PRD]
 edit_rules: 99 §6.4
 sync: [T1]
@@ -85,6 +85,15 @@ I6 unifies `kk wiki` around one canonical OKF-compatible native representation (
 ## Wiki page tags (I7 — ADR-068)
 
 I7 gives the vault's `tags` field its first writer. The authoring agent states tags; `kk wiki synthesize --tag <t>…` normalises them with the page-slug rule, dedupes and unions them into frontmatter, `--skip-tags` suppresses tags for a call, and dry-run-by-default `kk wiki tag` (`--pending`, `<page> --tag … --apply` through `applyManagedWrites`) backfills existing pages without touching body bytes. kk derives no tags from content and `lint` gains no missing-tag finding, so tagging stays a chosen operation while `compile`'s MAP grouping and `query`'s tag scoring start reading real values. The [design](design/kk-wiki-tags.md) owns the normalisation rule, the flag matrix, the verb contract and the non-goals.
+
+## Media Desk storage boundary (ADR-069 amendment 2026-12-07, G865)
+
+- **Ideas are Markdown, the database is an index.** Every item is a `desk-idea/v1` frontmatter file under `desk.root`; a create/update/delete writes it atomically (`temp + rename`) and records `source_hash` on the `desk_items` row. Deleting `<works_dir>/kk-desk/desk.db` and running `kk desk sync` restores every idea, so no creative artifact depends on disposable `.works/` state.
+- **Isolation precedes the merge.** All seven workbench tables and their indexes are `desk_*`, journaled in `__kk_desk_migrations`; `.works/kk.db` keeps `items`/`__kk_store_migrations`. `openDeskStore` mirrors `openStore`'s lifecycle (no WAL when `migrate === false`, async `close()`), and `G869` folds the tables into `kk.db` under `0005_desk_merge`.
+- **The collect pool stays read-only.** `.works/kk.db` supplies the collect inbox; a desk item links to it only through `refs[]`. Media Desk never writes it.
+- **Freeze is immutable; export is not.** Freeze writes `ContentSchema` JSON variants under `4-publish/variants/` referenced from `4-publish/bundle.json`; human exports land in `<works_dir>/kk-desk/exports/<slug>/` and never mutate a frozen bundle.
+
+Mechanism, DDL and route detail: [design satellite](design/kk-desk-v2-media-desktop.md); surface §1.18.
 
 ## System shape
 
@@ -228,8 +237,9 @@ Mac-side for everything store- or browser-bound — see ADR-044; seam and policy
 **Voice2 episode speech (ADR-034, design).** `dailyGenerate` today sends the whole wrap-docs document to one voice-driver job and skips when `metadata.qc.passed` is true (`plugins/kk/scripts/daily-stages.ts`). Voice2 will instead group the already-written VoiceScript into an opening, one section per spoken item, and a closing, synthesize one request per section, and join those files before the existing intro step. The intro sting, the 15–20 minute duration check, and publish-prep's read of `mp3Path ?? audioPath` stay where they are. Concurrency above 1 is not a DAG wave: ADR-019 and ADR-031 keep fan-out inside `kk`, and this delivery runs one section at a time. The five-argument generate command stays the one-shot path, so voice1's workflow file and its one-request behavior stay put. Shapes: `docs/design/segmented-episode-speech.md`.
 
 **Persistent store (shipped — ADR-030; tasks 0206, 0208–0210, 0225–0229).** `@gobing-ai/kk-store`
-owns the only SQLite file (`store.db_path`);
-`kk store migrate|lock|ingest|backfill-facts|label|extract|select|mark-published|release` is its
+owns the Collect store's SQLite file (`store.db_path`); the Media Desk workbench store
+(`<works_dir>/kk-desk/desk.db`, ADR-069 amendment) is the only other SQLite file in the product and
+folds into `kk.db` under `G869`. `kk store migrate|lock|ingest|backfill-facts|label|extract|select|mark-published|release` is its
 sole CLI surface and the package is the only ts-db importer (boundary rules). Store v2
 (`0003_store_v2`, one atomic migration) widens `labels` to one observation per
 (`item_id`, `decision_id`, `maker`, `run_id`) with raw-evidence columns (`raw_value`,

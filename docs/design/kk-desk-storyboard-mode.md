@@ -28,8 +28,8 @@ Additive opt-in storyboard shooting-script extension over `kk-desk` (`G86`), gov
 
 ## 2. Parallel Rendering, Revision & Export
 
-- **`kk:image-gen` storyboard preset (`desk-storyboard`):** 16:9 widescreen black-and-white pencil line-art storyboard style; each shot prompt prefixes the locked `characters` description before the shot's visual prompt and writes `<works_dir>/kk-desk/articles/<slug>/shot-<NN>.png`.
-- **CLI parity:** `kk desk produce <id-or-slug> --mode script-storyboard --shots <0..12> [--no-images] [--json]`.
+- **`image-gen` storyboard preset (`desk-storyboard`):** the desk appends the `desk-storyboard` prompt modifier (`format: illustration` + `style: sketch`) to `kk executor run image-gen` — there is no `kk:image-gen` skill; 16:9 widescreen black-and-white pencil line-art storyboard style; each shot prompt prefixes the locked `characters` description before the shot's visual prompt and writes `<works_dir>/kk-desk/articles/<slug>/shot-<NN>.png`.
+- **CLI parity:** `kk desk produce <id-or-slug> --mode script-storyboard --shots <0..12> [--json]`.
 - **Selective revision & 3-way undo:**
   - `POST /api/desk/revise` accepts `{ quote: { kind: 'shot', index } }` and supports `shotPrompts?: [{ index, prompt, visual?, voice? }]` in the revision payload, recording a 3-way-undoable snapshot on `shots_json` and regenerating only modified shots.
   - `POST /api/desk/produce/regen` accepts `{ target: 'shot', index }` to re-render a single shot frame without touching other shots or the article.

@@ -2,7 +2,7 @@
 kind: design
 title: Media Desk 2.0 — Multi-Format Media Desktop Architecture
 feature: G865
-status: proposed
+status: shipped — G865 tasks 0510–0514 (durable SSOT, `desk_*` store, 6 output types, Ideas tab); G866–G869 planned
 date: 2026-12-07
 adr: ADR-069
 ---
@@ -37,7 +37,7 @@ title: "Vector search at small scale"
 status: idea
 stage: null
 output_type: article       # article | image | storyboard | song | podcast | video
-template_id: "article-itc"
+template_id: "article"
 tags: [ai, engineering]
 refs:
   - kind: collect
@@ -123,10 +123,10 @@ Built-in types (`apps/cli/src/desk/templates.ts` + extensible config/template lo
 
 ## 5. Multi-Feature Roadmap (`G865` → `G869`)
 
-| Feature | Scope | Priority |
-| --- | --- | --- |
-| **`G865`** | Live Board wiring, image/cover/freeze/publish fixes, durable `desk.root` Markdown SSOT, `desk_*` SQLite namespace, 6 `output_type` templates (incl. `image`), CLI parity, Ideas tab upgrade | P1 |
-| **`G866`** | Multi-format workflow & bundle convergence (`content-types.ts`, `kk-solo-podcast`/`kk-video-generate`/`kk-music` freeze + presets, `publishing.profiles` backfill, async Spur run + HITL + shared `ExternalJobsPanel`) | P1 |
-| **`G867`** | `kk bot` readiness, manifest canonical platforms (`wechatmp`), `GET /api/desk/channels`, `POST /api/desk/bots/:name/refresh`, `botReadbackImporter`, channel-aware Publish drawer | P2 |
-| **`G868`** | Full UI/UX overhaul across all 5 tabs & format-adaptive Studio (`article`, `image`, `storyboard`, `song`, `podcast`, `video`) | P2 |
-| **`G869`** | Merge `desk_*` tables & data from `.works/kk-desk/desk.db` into `.works/kk.db` (`0005_desk_merge`) | P3 |
+| Feature | Scope | Priority | Status |
+| --- | --- | --- | --- |
+| **`G865`** | Live Board wiring, image/cover/freeze/publish fixes, durable `desk.root` Markdown SSOT, `desk_*` SQLite namespace, 6 `output_type` templates (incl. `image`), CLI parity, Ideas tab upgrade | P1 | shipped (0510–0514) |
+| **`G866`** | Multi-format workflow & bundle convergence (`content-types.ts`, `kk-solo-podcast`/`kk-video-generate`/`kk-music` freeze + presets, `publishing.profiles` backfill, async Spur run + HITL + shared `ExternalJobsPanel`) | P1 | planned |
+| **`G867`** | `kk bot` readiness, manifest canonical platforms (`wechatmp`), `GET /api/desk/channels`, `POST /api/desk/bots/:name/refresh`, `botReadbackImporter`, channel-aware Publish drawer | P2 | planned |
+| **`G868`** | Full UI/UX overhaul across all 5 tabs & format-adaptive Studio (`article`, `image`, `storyboard`, `song`, `podcast`, `video`) | P2 | planned |
+| **`G869`** | Merge `desk_*` tables & data from `.works/kk-desk/desk.db` into `.works/kk.db` (`0005_desk_merge`) | P3 | planned |
