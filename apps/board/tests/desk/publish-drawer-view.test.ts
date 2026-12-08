@@ -158,5 +158,10 @@ describe('drawer wiring (G867 R4)', () => {
         const studio = readFileSync(join(root, 'src/desk/studio-panel.tsx'), 'utf8');
         expect(studio).toContain('<PublishDrawer');
         expect(studio).toContain('productions={productions}');
+        // A recorded receipt is a link to its Spur run, not a bare id.
+        const drawer = readFileSync(join(root, 'src/desk/publish-drawer.tsx'), 'utf8');
+        expect(drawer).toContain('href={props.client.runUrl(receipt.runId)}');
+        // The catalog is read once per client, never again on every selector change.
+        expect(insights).not.toContain('[client, platform]');
     });
 });

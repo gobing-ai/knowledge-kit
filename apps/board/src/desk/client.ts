@@ -69,6 +69,8 @@ export interface DeskClient {
         /** Every launched workflow run with the status the desk recorded (G867 R4). */
         workflowRuns?: { runId: string; kind: string; status: string }[];
     }>;
+    /** The Board's run-detail URL for a recorded run id — where a publish receipt links (G867 R4). */
+    runUrl(runId: string): string;
     /** GET the manifest-driven channel catalog with bot readiness (G867 R2). */
     channels(): Promise<{
         schemaVersion: number;
@@ -154,6 +156,7 @@ export function createDeskClient(options: DeskClientOptions): DeskClient {
     }
 
     return {
+        runUrl: (runId) => `${board}/api/runs/${encodeURIComponent(runId)}`,
         async state() {
             const response = await doFetch(`${base}/api/desk/state`, { headers: { accept: 'application/json' } });
             if (!response.ok) throw new Error(`desk state failed (${response.status})`);

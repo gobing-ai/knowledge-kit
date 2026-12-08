@@ -25,6 +25,8 @@ describe('createDeskClient', () => {
         // Through the host's module route, never the bare origin path: the Board forwards
         // `/api/modules/<id>/*` to the module API and strips its own prefix there.
         expect(rec.calls[0]?.url).toBe('http://127.0.0.1:4310/gateway/p1/api/modules/kk-desk/api/desk/state');
+        // A publish receipt links to the Board's own run detail, under the same gateway prefix.
+        expect(client.runUrl('run 1')).toBe('http://127.0.0.1:4310/gateway/p1/api/runs/run%201');
     });
 
     it('sends the action header on every mutation and reports ok', async () => {

@@ -78,7 +78,8 @@ export function VoiceInsights({ client, accounts, onChanged, disabled = false }:
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [actionsLocked, setActionsLocked] = useState(false);
-    const [platforms, setPlatforms] = useState<string[]>(() => platformChoices([]));
+    const [catalog, setCatalog] = useState<readonly string[]>([]);
+    const platforms = platformChoices(catalog, platform);
     const effectiveDisabled = disabled || actionsLocked;
 
     // The platform list is the manifest-driven catalog (G867 R4). Until it arrives — or if the
@@ -87,16 +88,16 @@ export function VoiceInsights({ client, accounts, onChanged, disabled = false }:
         let cancelled = false;
         void client
             .channels()
-            .then((catalog) => {
-                if (!cancelled) setPlatforms(platformChoices(catalog.platforms, platform));
+            .then((answer) => {
+                if (!cancelled) setCatalog(answer.platforms);
             })
             .catch(() => {
-                if (!cancelled) setPlatforms(platformChoices([]));
+                if (!cancelled) setCatalog([]);
             });
         return () => {
             cancelled = true;
         };
-    }, [client, platform]);
+    }, [client]);
 
     const run = async (
         action: () => Promise<{ ok: boolean; code?: string; message?: string; body?: Record<string, unknown> }>,

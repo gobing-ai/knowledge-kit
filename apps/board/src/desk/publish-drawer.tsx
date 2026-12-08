@@ -206,7 +206,14 @@ export function PublishDrawer(props: PublishDrawerProps) {
                         <ul className="kk-desk-receipts">
                             {receipts.map((receipt) => (
                                 <li key={`${receipt.runId ?? 'unrecorded'}:${receipt.workDir ?? ''}`}>
-                                    <code>{receipt.runId ?? 'unrecorded run'}</code> · {receipt.status}
+                                    {receipt.runId === null ? (
+                                        <code>unrecorded run</code>
+                                    ) : (
+                                        <a href={props.client.runUrl(receipt.runId)} target="_blank" rel="noreferrer">
+                                            <code>{receipt.runId}</code>
+                                        </a>
+                                    )}{' '}
+                                    · {receipt.status}
                                     {receipt.workDir === null ? null : (
                                         <>
                                             {' · '}
