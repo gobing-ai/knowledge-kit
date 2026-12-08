@@ -2013,7 +2013,7 @@ from the same `needsWrite` comparison a real run makes, prints `would compile: <
 ### 1.18 `desk` — shipped (G86 0494–0498; G862–G868, ADR-069)
 
 The Media Desk workbench: an interactive multi-format pipeline over a rebuildable SQLite index
-(`<works_dir>/kk-desk/desk.db`) whose canonical ideas are `desk-idea/v1` frontmatter Markdown under
+(the `desk_*` tables in `<works_dir>/kk.db`, G869) whose canonical ideas are `desk-idea/v1` frontmatter Markdown under
 `desk.root` (default `~/kk-desk/ideas`), with durable voice config under `~/.config/kk/desk/`
 (ADR-042, ADR-069 amendment 2026-12-07).
 
@@ -2070,7 +2070,7 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
   action) launch `kk-publish.yaml` with `--async --json`, persist the returned `runId` on the
   production row (`desk_productions.workflow_run_id`, indexed by migration `0006_desk_workflow_runs`)
   and return immediately. `GET /api/desk/items/:id` carries the production rows plus a
-  `workflowRuns: [{runId, kind, status}]` projection read straight from `desk.db`, so the handler
+  `workflowRuns: [{runId, kind, status}]` projection read straight from `kk.db`, so the handler
   never blocks on a Spur call. `POST /api/desk/runs/:runId/continue` resumes a run **this desk
   launched** (an untracked id is 404 `desk.run.unknown`): its body is the strict
   `DeskRunContinueSchema` (`{answer?: 'yes'|'no'|'cancel', answerText?: string}`, at least one
@@ -2374,7 +2374,7 @@ type crosses `src/index.ts`.
 | `storyTokens(title)`, `storyIdFor(title, candidates, threshold)`, `storyIdForUrls(urls, candidates)`, `StoryPolicy`, `StoryCandidate`, `StoryUrlIdentity`, `DEFAULT_STORY_POLICY`, `DEFAULT_STORY_THRESHOLD`, `DEFAULT_STORY_WINDOW_HOURS` | functions / types / consts | Deterministic story key (0227 R2; URL identity 0316 R1): `storyIdForUrls` matches URL identity first — the item's own `canonical_url` or its `bodyUrls` against a candidate's `canonicalUrl`/`bodyUrls`, either direction — then `storyIdFor` clusters titles: CJK bigrams + Latin words, Jaccard at `>= threshold`; ties by earliest `first_seen_at` then smallest `id` |
 | `ItemRecord`, `UpsertDocsResult`, `CollectRunRecord`, `LabelRecord`, `LabelSource`, `LabelConfidence`, `LockRecord`, … | types | Row and input types for the DAOs above; `LabelRecord.confidence` is the `HIGH \| MEDIUM \| LOW` level, `null` only on a row no `kk store label` pass wrote |
 | `CollectViewDao`, `CollectViewChannelDay`, `CollectViewRunDay` | class / type | Read-only aggregate tier over the four Collect tables (GROUP BY only, no writes): `channelYield(sinceMs, untilMs?)` — new items per local day per `items.source`, behind `kk store stats` and the 0319 channels route — plus `channelRunYield(fromMs, untilMs)` (daily `collect_runs` ticks and validated plugin counts), and the Board reader's `runRows` / `itemSources` / `itemsPage` views |
-| `openDeskStore(opts)`, `DeskStore`, `OpenDeskStoreOptions`, `Desk*Record`, `DESK_UNDO_LIMIT`, `jsonEqual`, `revertField` | function / interfaces / consts | The Media Desk store (ADR-069 amendment): opens `<works_dir>/kk-desk/desk.db`, applies `DESK_MIGRATIONS` under `__kk_desk_migrations`, adopts a pre-`desk_*` file in place, and mirrors `openStore`'s lifecycle — WAL suppressed when `migrate === false`, `close(): Promise<void>` — with `deleteItem(id)` cascading productions, chat and undo rows in one batch |
+| `openDeskStore(opts)`, `DeskStore`, `OpenDeskStoreOptions`, `Desk*Record`, `DESK_UNDO_LIMIT`, `jsonEqual`, `revertField` | function / interfaces / consts | The Media Desk store (ADR-069 amendment): opens `<works_dir>/kk.db` (WAL, 5 s `busy_timeout`), applies the store's migrations (`0005_desk_merge`), folds `legacyDeskDbPath` in via `migrateLegacyDeskDb`, still adopts a standalone pre-merge `desk.db` under `__kk_desk_migrations`, and mirrors `openStore`'s lifecycle — WAL suppressed when `migrate === false`, `close(): Promise<void>` — with `deleteItem(id)` cascading productions, chat and undo rows in one batch |
 
 Migrations are embedded `KkMigration[]` (`{id, sql}`, append-only; `0001_kk_store_init` through
 `0004_external_jobs` today) whose DDL is derived from each `defineTable(...).createTableSql` — there is no hand-written DDL file — and

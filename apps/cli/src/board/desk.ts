@@ -94,7 +94,7 @@ export interface DeskBoardHandler {
 export interface DeskBoardOptions {
     /** Canonical project root (owns `<projectPath>/.works`). */
     projectPath: string;
-    /** The resolved works root — `desk.db`, `files/` and `articles/` live under `kk-desk/`. */
+    /** The resolved works root — `kk.db` sits here; `files/` and `articles/` live under `kk-desk/`. */
     worksDir: string;
     /** The resolved kk config file; durable style/rule cards live beside it (ADR-042). */
     configPath: string;
@@ -107,7 +107,7 @@ export interface DeskBoardOptions {
     resolveDns?: (host: string) => Promise<string[]>;
     /** fetch seam for URL harvesting; tests inject one. */
     fetchImpl?: (input: string, init?: RequestInit) => Promise<Response>;
-    /** Store opener seam; defaults to `openDeskStore` over `<worksDir>/kk-desk/desk.db`. */
+    /** Store opener seam; defaults to `openDeskStore` over `<worksDir>/kk.db` (folding a legacy `kk-desk/desk.db` in). */
     openStore?: (path: string) => Promise<DeskStore>;
     /**
      * Durable `desk-idea/v1` ideas root. Omitted, it resolves from `--desk-root` > `KK_DESK_ROOT` >

@@ -10,7 +10,7 @@ import { type DeskStyleCard, styleCatalog } from './style-presets';
  * `~/.config/kk/desk/{styles.json,rules.json,readback.json}` holds what survives a works-dir wipe: the
  * operator's voice/style cards, the writing rules currently active, and where account metrics are read
  * back from. Workbench state (items, chat, metrics,
- * undo) lives in `<works_dir>/kk-desk/desk.db` and is disposable — the two halves never mix.
+ * undo) lives in the `desk_*` tables of `<works_dir>/kk.db` and is disposable — the two halves never mix.
  */
 
 /** One active writing rule — a directive the authoring prompt must obey. */

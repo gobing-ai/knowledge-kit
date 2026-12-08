@@ -6,9 +6,9 @@ import { assertSafeDeskSlug } from './roots';
 
 /**
  * The durable half of Media Desk: ideas are canonical as `desk-idea/v1` frontmatter Markdown under
- * `desk.root`, and SQLite (`desk.db`) is only their index (ADR-069 amendment, ADR-042).
+ * `desk.root`, and the `desk_*` tables in `kk.db` are only their index (ADR-069 amendment, ADR-042).
  *
- * WHY Markdown wins: `desk.db` lives under the disposable works root, so an idea stored only there
+ * WHY Markdown wins: `kk.db` lives under the disposable works root, so an idea stored only there
  * dies with the works dir. The file is human-editable, diffable and greppable; `desk_items` plus its
  * `source_path`/`source_hash` columns are rebuilt from it by {@link syncDeskStore}.
  */
@@ -298,7 +298,7 @@ const ALL_ITEMS = 100_000;
  *
  * Markdown is canonical (the refine Q&A settled this): a file whose `source_hash` no longer matches
  * its row was edited outside Media Desk, so the row is re-read from the file; a row whose file has
- * vanished is pruned. Run against a fresh `desk.db` this restores every idea losslessly.
+ * vanished is pruned. Run against empty `desk_*` tables this restores every idea losslessly.
  */
 export async function syncDeskStore(store: DeskStore, ideasRoot: string, fs: FileSystem): Promise<DeskSyncResult> {
     const result: DeskSyncResult = { scanned: 0, adopted: 0, updated: 0, pruned: 0 };
