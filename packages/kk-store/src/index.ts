@@ -78,6 +78,14 @@ export {
 } from './dao/selections';
 export { type OpenStoreOptions, openStore, SQLITE_BUSY_TIMEOUT_MS, type Store } from './db';
 export {
+    DESK_MERGE_MARKER,
+    DESK_MERGE_TABLES,
+    type DeskMergeTable,
+    type MigrateDeskDbOptions,
+    type MigrateDeskDbResult,
+    migrateLegacyDeskDb,
+} from './desk/migrate-db';
+export {
     type DeskAccountPostRecord,
     type DeskAccountRecord,
     type DeskChatRecord,
@@ -94,7 +102,7 @@ export {
 } from './desk/store';
 export { DESK_UNDO_LIMIT, type FieldRevert, jsonEqual, revertField } from './desk/undo';
 export { type ItemFacts, itemFacts, type SourceTier } from './facts';
-export { KK_MIGRATIONS, type KkMigration, unknownKkMigrationIds } from './migrations';
+export { DESK_MERGE_DDL, KK_MIGRATIONS, type KkMigration, unknownKkMigrationIds } from './migrations';
 export {
     type CompileProfileOptions,
     compileProfile,

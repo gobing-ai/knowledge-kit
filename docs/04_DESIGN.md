@@ -2080,6 +2080,26 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
   as every other desk mutation (403 without `X-KK-Action: 1`, from another origin, or when
   `board.actions.enabled` is false), and `DeskClient.continueRun(runId, payload)` is its browser
   boundary.
+- **One store for the workbench (G869 0527):** `openDeskStore` now opens `<works>/kk.db` — the same
+  file `openStore` opens — with `journal_mode = WAL` and `busy_timeout = 5000`, and applies the
+  **store's** migration journal (the desk tables arrive through `0005_desk_merge`). A caller passes
+  `legacyDeskDbPath` (`<works>/kk-desk/desk.db`), which the opener folds in on first use and then
+  leaves alone; `resolveDeskRoots().dbPath` and `deskPaths().db` resolve to `kk.db` while
+  `legacyDbPath`/`legacyDb` keep pointing at the pre-merge file, and `files/`/`articles/`/`exports/`
+  stay under `kk-desk/`. A pre-merge standalone `desk.db` is still recognized by its
+  `__kk_desk_migrations` journal and upgraded through its own journal; the orphaned-`-wal` repair runs
+  for either shape, because a sidecar whose main file is gone breaks any opener.
+- **desk.db → kk.db merge (G869):** migration `0005_desk_merge` creates the seven Media Desk tables
+  (`desk_items`, `desk_productions`, `desk_chat_messages`, `desk_metrics`, `desk_undo_log`,
+  `desk_accounts`, `desk_account_posts`) plus their indexes at their **final** shape (every column the
+  desk's own `0001`–`0006` journal added is inline, no `ALTER`) and a `desk_merge_state` marker table.
+  The `desk_` prefix is what keeps zero collision with the store's own objects. `migrateLegacyDeskDb`
+  (`packages/kk-store/src/desk/migrate-db.ts`) is the one-shot fold: absent legacy file → `no-legacy`
+  with nothing written; marker present → `already-migrated`; otherwise it copies `desk.db` and its
+  `-wal`/`-shm` sidecars into `<desk dir>/backups/desk-<stamp>.db` **before** any write, then
+  `ATTACH`es the legacy file and copies all seven tables with `INSERT OR IGNORE` inside one
+  `BEGIN IMMEDIATE` transaction that also records the marker. A pre-0510 database with unprefixed
+  table names is accepted, and only the columns both schemas share are copied.
 - **Format-adaptive Studio (G868 R6):** `studio-panel.tsx` keeps only what all formats share — the
   title/save header, the action row, the revision rail and the publish drawer — and delegates the body
   by `studioFormatOf(item)`: `studio-article.tsx` (editor with a live Markdown **preview built from

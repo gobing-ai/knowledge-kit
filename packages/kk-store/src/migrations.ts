@@ -248,6 +248,121 @@ CREATE TABLE IF NOT EXISTS "external_job_sessions" (
 CREATE INDEX IF NOT EXISTS "external_job_sessions_job_idx" ON "external_job_sessions" ("job_id")`;
 
 /**
+ * `0005_desk_merge` (G869 R1): the Media Desk tables, folded into kk.db.
+ *
+ * Written at their FINAL shape — every column the desk's own `0001`–`0006` journal added is declared
+ * inline here (no `ALTER`), so the merged store converges in one atomic step and a fresh kk.db needs
+ * no desk-side ALTER pass. The names stay `desk_`-prefixed (ADR-069), which is what keeps them clear of
+ * the store's own `items`/`labels`/`stories`/`collect_runs`/`external_jobs` objects: zero collision is
+ * a property of the prefix, not of a rename.
+ *
+ * `desk_merge_state` records that a legacy desk.db has been folded in, so the one-shot migrator is an
+ * idempotent no-op afterwards (`src/desk/migrate-db.ts`).
+ */
+export const DESK_MERGE_DDL = `CREATE TABLE IF NOT EXISTS "desk_items" (
+  "id" text PRIMARY KEY NOT NULL,
+  "slug" text NOT NULL,
+  "title" text NOT NULL DEFAULT '',
+  "body" text NOT NULL DEFAULT '',
+  "status" text NOT NULL DEFAULT 'idea',
+  "stage" text,
+  "tags_json" text NOT NULL DEFAULT '[]',
+  "cover_json" text,
+  "voice_card_id" text,
+  "created_at" integer NOT NULL DEFAULT 0,
+  "updated_at" integer NOT NULL DEFAULT 0,
+  "ai_body" text,
+  "saved_hashes_json" text,
+  "output_type" text NOT NULL DEFAULT 'article',
+  "template_id" text,
+  "source_path" text,
+  "source_hash" text,
+  "refs_json" text NOT NULL DEFAULT '[]',
+  "target_channels_json" text NOT NULL DEFAULT '[]',
+  "scheduled_at" text,
+  "published_at" text
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "desk_items_slug" ON "desk_items" ("slug");
+CREATE INDEX IF NOT EXISTS "desk_items_source_path" ON "desk_items" ("source_path");
+CREATE TABLE IF NOT EXISTS "desk_productions" (
+  "id" text PRIMARY KEY NOT NULL,
+  "item_id" text NOT NULL,
+  "kind" text NOT NULL,
+  "status" text NOT NULL DEFAULT 'queued',
+  "output_json" text,
+  "error" text,
+  "created_at" integer NOT NULL DEFAULT 0,
+  "updated_at" integer NOT NULL DEFAULT 0,
+  "mode" text NOT NULL DEFAULT 'article',
+  "characters" text,
+  "shots_json" text,
+  "workflow_run_id" text
+);
+CREATE INDEX IF NOT EXISTS "desk_productions_item" ON "desk_productions" ("item_id");
+CREATE INDEX IF NOT EXISTS "desk_productions_workflow_run" ON "desk_productions" ("workflow_run_id");
+CREATE TABLE IF NOT EXISTS "desk_chat_messages" (
+  "id" text PRIMARY KEY NOT NULL,
+  "item_id" text NOT NULL,
+  "role" text NOT NULL,
+  "body" text NOT NULL,
+  "patch_json" text,
+  "created_at" integer NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS "desk_chat_messages_item" ON "desk_chat_messages" ("item_id");
+CREATE TABLE IF NOT EXISTS "desk_metrics" (
+  "id" text PRIMARY KEY NOT NULL,
+  "item_id" text NOT NULL DEFAULT '',
+  "platform" text NOT NULL,
+  "day" text NOT NULL,
+  "views" integer NOT NULL DEFAULT 0,
+  "likes" integer NOT NULL DEFAULT 0,
+  "comments" integer NOT NULL DEFAULT 0,
+  "shares" integer NOT NULL DEFAULT 0,
+  "source" text NOT NULL DEFAULT 'manual',
+  "created_at" integer NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "desk_metrics_identity" ON "desk_metrics" ("platform", "item_id", "day");
+CREATE TABLE IF NOT EXISTS "desk_undo_log" (
+  "seq" integer PRIMARY KEY AUTOINCREMENT,
+  "item_id" text NOT NULL,
+  "field" text NOT NULL,
+  "before_json" text,
+  "after_json" text NOT NULL,
+  "created_at" integer NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS "desk_undo_log_item" ON "desk_undo_log" ("item_id", "seq");
+CREATE TABLE IF NOT EXISTS "desk_accounts" (
+  "id" text PRIMARY KEY NOT NULL,
+  "platform" text NOT NULL,
+  "handle" text NOT NULL,
+  "importer" text NOT NULL DEFAULT 'manual',
+  "created_at" integer NOT NULL DEFAULT 0,
+  "updated_at" integer NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "desk_accounts_identity" ON "desk_accounts" ("platform", "handle");
+CREATE TABLE IF NOT EXISTS "desk_account_posts" (
+  "id" text PRIMARY KEY NOT NULL,
+  "account_id" text NOT NULL,
+  "platform" text NOT NULL,
+  "external_id" text NOT NULL,
+  "title" text NOT NULL DEFAULT '',
+  "body" text NOT NULL DEFAULT '',
+  "url" text,
+  "published_at" text,
+  "views" integer NOT NULL DEFAULT 0,
+  "likes" integer NOT NULL DEFAULT 0,
+  "comments" integer NOT NULL DEFAULT 0,
+  "shares" integer NOT NULL DEFAULT 0,
+  "created_at" integer NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "desk_account_posts_identity" ON "desk_account_posts" ("platform", "external_id");
+CREATE INDEX IF NOT EXISTS "desk_account_posts_account" ON "desk_account_posts" ("account_id");
+CREATE TABLE IF NOT EXISTS "desk_merge_state" (
+  "id" text PRIMARY KEY NOT NULL,
+  "merged_at" integer NOT NULL DEFAULT 0
+);`;
+
+/**
  * Every store migration, in apply order. Append-only: a released id is never edited, so an
  * already-migrated database always matches a fresh one.
  *
@@ -268,6 +383,7 @@ export const KK_MIGRATIONS: readonly KkMigration[] = [
     },
     { id: '0003_store_v2', sql: STORE_V2_SQL, atomic: true },
     { id: '0004_external_jobs', sql: EXTERNAL_JOBS_DDL, atomic: true },
+    { id: '0005_desk_merge', sql: DESK_MERGE_DDL, atomic: true },
 ];
 
 /**
