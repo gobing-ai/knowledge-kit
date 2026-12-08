@@ -23,7 +23,12 @@ import { type QualityRunners, runQualityGates } from '../desk/quality';
 import type { ReviseRunners } from '../desk/revise';
 import { applyRevision } from '../desk/revise';
 import { resolveDeskIdeasRoot, safeArticleDir } from '../desk/roots';
-import { createSpurWorkflowRunner, type WorkflowRunner } from '../desk/runs';
+import {
+    createSpurWorkflowRunner,
+    launchDeskGeneration,
+    type WorkflowLauncher,
+    type WorkflowRunner,
+} from '../desk/runs';
 import {
     DeskAccountConnectSchema,
     DeskAccountExtractStyleSchema,
@@ -31,6 +36,7 @@ import {
     DeskCaptureUrlSchema,
     DeskExportSchema,
     DeskFreezeSchema,
+    DeskGenerateSchema,
     DeskInsightsImportSchema,
     DeskOpSchema,
     DeskProduceCancelSchema,
@@ -112,6 +118,8 @@ export interface DeskBoardOptions {
     };
     /** The publish launcher; absent means `/api/desk/publish` answers 503. */
     publishLauncher?: PublishLauncher;
+    /** The async generation launcher; absent means `/api/desk/generate` answers 503. */
+    generationLauncher?: WorkflowLauncher;
     /**
      * The HITL resume seam (`POST /api/desk/runs/:runId/continue`). Defaults to
      * `spur workflow continue`; tests inject a fake so no child process runs.
@@ -978,6 +986,24 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
                 return json(result, 202);
             } catch (error) {
                 return refusal('desk.publish.refused', error instanceof Error ? error.message : String(error), 400);
+            }
+        }
+
+        if (path === '/api/desk/generate') {
+            const request = parse(DeskGenerateSchema, body);
+            if (request instanceof Response) return request;
+            const launcher = options.generationLauncher;
+            if (launcher === undefined)
+                return refusal('desk.runner.unavailable', 'No generation launcher is configured', 503);
+            try {
+                const result = await launchDeskGeneration(await store(), {
+                    itemId: request.id,
+                    worksDir: options.worksDir,
+                    launcher,
+                });
+                return json(result, 202);
+            } catch (error) {
+                return refusal('desk.generate.refused', error instanceof Error ? error.message : String(error), 400);
             }
         }
 

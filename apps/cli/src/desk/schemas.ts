@@ -232,6 +232,9 @@ export const DeskPublishSchema = z
     })
     .strict();
 
+/** `POST /api/desk/generate` — launch the item's long-running generation workflow (G866 R4). */
+export const DeskGenerateSchema = z.object({ id: z.string().min(1) }).strict();
+
 /** `POST /api/desk/accounts/connect` — register an account for sync. */
 export const DeskAccountConnectSchema = z
     .object({

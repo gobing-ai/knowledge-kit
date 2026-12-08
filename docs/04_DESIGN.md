@@ -2080,9 +2080,18 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
   as every other desk mutation (403 without `X-KK-Action: 1`, from another origin, or when
   `board.actions.enabled` is false), and `DeskClient.continueRun(runId, payload)` is its browser
   boundary.
+  `POST /api/desk/generate` (`DeskGenerateSchema`: `{id}`) launches the long-running generation
+  workflow the item's output type is registered to (`song` → `kk-music` with `idea_file` = the
+  item's desk-idea Markdown or `topic` = its title; `podcast` → `kk-solo-podcast` with
+  `work_dir = <works>/kk-solo-podcast/<slug>`) through the `createSpurWorkflowLauncher` seam
+  (`spur workflow run <workflow>.yaml --vars … --async --json`), writes a `generate` production
+  carrying the `runId` after a successful launch, and answers 202
+  `{productionId, workflow, runId, status}`, so the continue route can resume the run's HITL gates.
+  It refuses with 400 `desk.generate.refused` for in-process formats (`article`/`image`/`storyboard`
+  use `produce`) and for `video`, whose `kk-video-generate` needs an authored `brief.yaml`.
 - Board parity: `/api/desk/*` exposes `state, items, items/:id, collect-inbox, templates, insights,
   files/:path` (GET) and `ops, undo, capture-url, upload, produce, produce/regen, revise, export,
-  style/extract, insights/import, insights/learn, quality, freeze, publish, runs/:runId/continue`
+  style/extract, insights/import, insights/learn, quality, freeze, publish, generate, runs/:runId/continue`
   (POST). Every POST
   fails closed with 403 when `board.actions.enabled` is false, requires `X-KK-Action: 1`, refuses a cross-origin request or
   a `Host` ≠ `Origin`, parses its body through a strict Zod schema under a 512 KB cap, and serves

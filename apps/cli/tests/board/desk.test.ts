@@ -624,6 +624,7 @@ describe('async workflow launches and the guarded continue route (G866 R4/R5)', 
     ) {
         const projectPath = tempDir();
         const handled: { runId: string; answer?: string; answerText?: string }[] = [];
+        const launched: { workflow: string; vars: Record<string, string> }[] = [];
         const handler = createDeskBoardHandler({
             projectPath,
             worksDir: join(projectPath, '.works'),
@@ -635,6 +636,12 @@ describe('async workflow launches and the guarded continue route (G866 R4/R5)', 
             publishLauncher: {
                 launch: async () => ({ runId: options.runId ?? 'run-9', status: 'launched' }),
             },
+            generationLauncher: {
+                launch: async (input) => {
+                    launched.push(input);
+                    return { runId: options.runId ?? 'run-9', status: 'launched' };
+                },
+            },
             workflowRunner: options.workflowRunner ?? {
                 continue: async (input) => {
                     handled.push(input);
@@ -642,7 +649,7 @@ describe('async workflow launches and the guarded continue route (G866 R4/R5)', 
                 },
             },
         });
-        return { handler, handled };
+        return { handler, handled, launched };
     }
 
     /** Create an item, give it an article, and publish it so a production carries a run id. */
@@ -687,6 +694,43 @@ describe('async workflow launches and the guarded continue route (G866 R4/R5)', 
         );
         expect((texted as Response).status).toBe(200);
         expect(handled.at(-1)).toMatchObject({ answerText: 'use the shorter take' });
+    });
+
+    it('launches a song generation async, links its run, and lets the continue route resume it', async () => {
+        const { handler, handled, launched } = launchHarness({ runId: 'run-gen-1' });
+        const created = await handler.handleRequest(
+            post('/api/desk/ops', { op: 'item.create', title: 'rain', outputType: 'song' }),
+        );
+        const { item } = await body<{ item: { id: string } }>(created);
+
+        const started = await handler.handleRequest(post('/api/desk/generate', { id: item.id }));
+        expect((started as Response).status).toBe(202);
+        expect(await body<{ runId: string; workflow: string }>(started as Response)).toMatchObject({
+            runId: 'run-gen-1',
+            workflow: 'kk-music',
+        });
+        expect(launched.map((call) => call.workflow)).toEqual(['kk-music']);
+        // The write-through gave the idea a durable Markdown file, so the run starts from it.
+        expect(launched[0]?.vars.idea_file).toMatch(/\.md$/);
+
+        const detail = await body<{ workflowRuns: { runId: string; kind: string; status: string }[] }>(
+            (await handler.handleRequest(get(`/api/desk/items/${item.id}`))) as Response,
+        );
+        expect(detail.workflowRuns).toEqual([{ runId: 'run-gen-1', kind: 'generate', status: 'queued' }]);
+
+        const resumed = await handler.handleRequest(post('/api/desk/runs/run-gen-1/continue', { answer: 'yes' }));
+        expect((resumed as Response).status).toBe(200);
+        expect(handled).toEqual([{ runId: 'run-gen-1', answer: 'yes', answerText: undefined }]);
+
+        const article = await handler.handleRequest(post('/api/desk/ops', { op: 'item.create', title: 'a' }));
+        const refused = await handler.handleRequest(
+            post('/api/desk/generate', { id: (await body<{ item: { id: string } }>(article)).item.id }),
+        );
+        expect((refused as Response).status).toBe(400);
+        expect(await body<{ code: string }>(refused as Response)).toMatchObject({ code: 'desk.generate.refused' });
+        const extra = await handler.handleRequest(post('/api/desk/generate', { id: item.id, workflow: 'kk-x' }));
+        expect((extra as Response).status).toBe(400);
+        expect(launched).toHaveLength(1);
     });
 
     it('answers 404 for an untracked run and 400 for an empty or malformed payload', async () => {

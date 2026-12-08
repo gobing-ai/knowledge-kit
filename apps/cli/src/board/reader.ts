@@ -14,6 +14,7 @@ import { createNodeFileSystem, type FileSystem, NodeProcessExecutor } from '@gob
 import { deskRunnersFromAgent, spurAgentRunner } from '../desk/agent';
 import { botReadbackImporter } from '../desk/importers';
 import { createWorkflowPublishLauncher } from '../desk/publish';
+import { createSpurWorkflowLauncher } from '../desk/runs';
 import { resolveKkConfigPath } from '../invoke';
 import { resolveVaultConfig } from '../wiki/config';
 import { resolveWorksDir } from '../works-dir';
@@ -795,6 +796,7 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
                     adapt: runners.adapt,
                 },
                 publishLauncher: createWorkflowPublishLauncher(),
+                generationLauncher: createSpurWorkflowLauncher(),
                 accountImporter: botReadbackImporter(),
             });
         })();
