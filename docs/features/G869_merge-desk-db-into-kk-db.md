@@ -6,7 +6,7 @@ status: backlog
 priority: P3
 tags: []
 created_at: "2026-12-07T20:33:59.507Z"
-updated_at: "2026-12-08T01:16:18.343Z"
+updated_at: "2026-12-08T16:29:39.507Z"
 ---
 
 # G869: Merge desk.db into kk.db
@@ -52,10 +52,6 @@ Feature: Merge desk.db into kk.db
     Then both workloads complete without SQLITE_BUSY errors or database corruption
     And all CLI and Board desk callers read and write desk_* tables in .works/kk.db cleanly
 ```
-
-- [ ] R1 Atomic migration 0005_desk_merge folding desk_* tables into kk.db
-- [ ] R2 Backup-first idempotent one-shot migrator from desk.db to kk.db
-- [ ] R3 Unified openDeskStore on kk.db with WAL and busy_timeout concurrency alongside kk-collect
 
 ## Tasks
 
