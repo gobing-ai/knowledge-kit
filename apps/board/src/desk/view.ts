@@ -565,6 +565,14 @@ export const DESK_TABS = ['ideas', 'content', 'schedule', 'insights', 'styles'] 
 /** One Desk tab id. */
 export type DeskTab = (typeof DESK_TABS)[number];
 
+/**
+ * The workflows Media Desk renders in the shared external-jobs panel (G866 R6).
+ *
+ * The desk's own GPU-bound formats: video renders, song takes, and the desk generation workflow.
+ * `kk-news-generate` is deliberately absent — its jobs belong to the Daily AI Voice view.
+ */
+export const DESK_JOB_WORKFLOWS = ['kk-video-generate', 'kk-music', 'kk-desk-generate'] as const;
+
 /** Tab labels as `ModuleTabs` shows them. */
 export const DESK_TAB_LABELS: Record<DeskTab, string> = {
     ideas: 'Ideas',

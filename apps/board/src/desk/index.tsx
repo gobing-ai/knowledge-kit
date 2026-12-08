@@ -1,6 +1,7 @@
 import { Badge, Button, Diagnostic, Loading, ModuleHeader, ModuleShell, ModuleTabs } from '@gobing-ai/spur/board/ui';
 import { type ComponentType, useCallback, useEffect, useMemo, useState } from 'react';
-import { boardBasePath } from '../shared/api';
+import { type BoardClient, boardBasePath, createBoardClient } from '../shared/api';
+import { ExternalJobsPanel } from '../shared/external-jobs';
 import { createDeskClient, type DeskClient, type DeskState } from './client';
 import { ContentPanel } from './content-panel';
 import { IdeasPanel, type InboxItem } from './ideas-panel';
@@ -14,6 +15,7 @@ import {
     appendDeskRef,
     captureRoute,
     clusterIdeas,
+    DESK_JOB_WORKFLOWS,
     DESK_TAB_LABELS,
     DESK_TABS,
     type DeskLocation,
@@ -74,6 +76,19 @@ function DeskModule() {
     const client: DeskClient = useMemo(
         () =>
             createDeskClient({
+                boardOrigin: typeof window === 'undefined' ? 'http://127.0.0.1:4310' : window.location.origin,
+                pathname: typeof window === 'undefined' ? '' : window.location.pathname,
+                moduleId: 'kk-desk',
+                fetchImpl: typeof window === 'undefined' ? undefined : window.fetch.bind(window),
+            }),
+        [],
+    );
+
+    // The shared external-jobs panel reads the Board-level `/api/runs/external-jobs` route, which is
+    // not a desk route — it needs the Board client, not the desk client (G866 R6).
+    const boardClient: BoardClient = useMemo(
+        () =>
+            createBoardClient({
                 boardOrigin: typeof window === 'undefined' ? 'http://127.0.0.1:4310' : window.location.origin,
                 pathname: typeof window === 'undefined' ? '' : window.location.pathname,
                 moduleId: 'kk-desk',
@@ -329,6 +344,7 @@ function DeskModule() {
                     />
                 ) : null}
                 {state === null && error === null ? <Loading size="sm" /> : null}
+                <ExternalJobsPanel client={boardClient} workflows={DESK_JOB_WORKFLOWS} />
                 {notice === null ? null : (
                     <p role="status" className="kk-board-state">
                         {notice}
