@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { createDeskBoardHandler } from '../../src/board/desk';
+import type { DeskImageRequest } from '../../src/desk/produce';
 import { BUILTIN_STYLE_PRESETS } from '../../src/desk/style-presets';
 
 const dirs: string[] = [];
@@ -560,6 +561,7 @@ describe('desk output types, templates and image production (0513)', () => {
         );
 
         // A dedicated handler with an image seam: no provider is ever called.
+        const imageRequests: DeskImageRequest[] = [];
         const withRunner = createDeskBoardHandler({
             projectPath: worksDir.replace('/.works', ''),
             worksDir,
@@ -579,17 +581,29 @@ describe('desk output types, templates and image production (0513)', () => {
                         images: [],
                     }),
                     draft: async () => 'body',
-                    image: async () => new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+                    image: async (input) => {
+                        imageRequests.push(input);
+                        return new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+                    },
                 },
             },
         });
         const produced = await withRunner.handleRequest(
-            post('/api/desk/produce', { id: created.item.id, mode: 'image', imageJob: { kind: 'cards', count: 2 } }),
+            post('/api/desk/produce', {
+                id: created.item.id,
+                mode: 'image',
+                imageJob: { kind: 'cards', count: 2, format: 'xhs-card', style: 'ink' },
+            }),
         );
         expect((produced as Response).status).toBe(200);
         const result = await body<{ mode: string; images: { filename: string }[] }>(produced as Response);
         expect(result.mode).toBe('image');
         expect(result.images.map((image) => image.filename)).toEqual(['card-1.png', 'card-2.png']);
         expect(existsSync(join(worksDir, 'kk-desk', 'files', created.item.id, 'card-1.png'))).toBe(true);
+        // The chosen image presets must reach image-gen, not just the stored coverJson (0513 R2).
+        expect(imageRequests.map(({ job, format, style }) => ({ job, format, style }))).toEqual([
+            { job: 'illustration', format: 'xhs-card', style: 'ink' },
+            { job: 'illustration', format: 'xhs-card', style: 'ink' },
+        ]);
     });
 });

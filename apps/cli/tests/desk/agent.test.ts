@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deskRunnersFromAgent, extractJson, runImageGenExecutor, spurAgentRunner } from '../../src/desk/agent';
@@ -147,6 +147,37 @@ describe('runImageGenExecutor (0511 R2 — images go through the generator plugi
                 seen[0]?.[5] as string,
             ]);
             expect(seen[0]).toContain('--out');
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    it('carries the chosen job, format and style into the image-gen envelope (0513 R2)', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'kk-desk-image-test-'));
+        try {
+            const artifact = join(dir, 'out.png');
+            writeFileSync(artifact, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+            const envelopes: { metadata: Record<string, unknown> }[][] = [];
+            const render = runImageGenExecutor({
+                executor: fakeExecutor((input) => {
+                    const inPath = input.args[input.args.indexOf('--in') + 1] as string;
+                    envelopes.push(JSON.parse(readFileSync(inPath, 'utf8')));
+                    const out = input.args[input.args.indexOf('--out') + 1] as string;
+                    writeFileSync(out, JSON.stringify({ body: '', metadata: { images: [{ path: artifact }] } }));
+                    return { exitCode: 0 };
+                }),
+            });
+            await render({ prompt: 'a lamp', filename: 'free-1.png', job: 'free', format: 'poster', style: 'ink' });
+            await render({ prompt: 'a lamp', filename: 'figure-1.png', job: 'illustration' });
+
+            expect(envelopes[0]?.[0]?.metadata).toEqual({
+                imageGen: { job: 'free', format: 'poster', style: 'ink', extra: 'a lamp', outputStem: 'free-1' },
+            });
+            // Only the illustration branch carries an anchor plan; its format defaults to the job's own preset.
+            expect(envelopes[1]?.[0]?.metadata).toEqual({
+                imageGen: { job: 'illustration', format: 'illustration', extra: 'a lamp', outputStem: 'figure-1' },
+                positions: ['a lamp'],
+            });
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }

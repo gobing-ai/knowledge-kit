@@ -150,13 +150,14 @@ export function runImageGenExecutor(options: ImageGenOptions = {}): (input: Desk
                         metadata: {
                             imageGen: {
                                 job: input.job ?? 'illustration',
-                                format: input.job === 'cover' ? 'cover' : 'illustration',
+                                format: input.format ?? input.job ?? 'illustration',
+                                ...(input.style === undefined ? {} : { style: input.style }),
                                 extra: input.prompt,
                                 outputStem: input.filename.replace(/\.[^.]+$/, ''),
                             },
                             // The illustration branch validates its anchor plan before it spends
                             // anything: one figure anchored on its own prompt line (0169).
-                            ...(input.job === 'cover' ? {} : { positions: [input.prompt] }),
+                            ...((input.job ?? 'illustration') === 'illustration' ? { positions: [input.prompt] } : {}),
                         },
                     },
                 ]),

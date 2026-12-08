@@ -4,7 +4,7 @@ name: Add six extensible output types including image with Markdown templates an
 status: done
 template: feature-impl
 created_at: 2026-12-07T20:53:55.013Z
-updated_at: "2026-12-08T01:13:24.660Z"
+updated_at: "2026-12-08T03:30:26.385Z"
 feature_id: G865
 priority: P1
 tags:
@@ -136,7 +136,7 @@ image production with a fake seam), `apps/cli/tests/commands/desk.test.ts` (type
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
 | R1 — six `output_type` definitions, optional `~/.config/kk/desk/templates/*.md` overrides, `desk-idea/v1` templates, `image` with cover/illustration/cards/free | MET | `apps/cli/src/desk/templates.ts:15` (types), `:43` (image modes), `:152` (`listDeskTemplates` merges overrides, ignores stray stems), `:180` (render), `:199` (pick); tests `apps/cli/tests/desk/templates.test.ts` (5 cases incl. override + stray-file rejection) |
-| R2 — schemas/handlers validate `outputType`, `templateId`, `refs`, `targetChannels`, `scheduledAt`, `item.delete`, `imageJob`; image produce runs through the image seam | MET | `apps/cli/src/desk/schemas.ts:30,40,43,90`; `apps/cli/src/board/desk.ts:362` (`/templates`), `:475` (`item.delete`), `:606` (`produceImageItem`); `apps/cli/src/desk/produce.ts:411`; tests `apps/cli/tests/board/desk.test.ts` (typed create/patch/delete + image production with a fake seam) |
+| R2 — schemas/handlers validate `outputType`, `templateId`, `refs`, `targetChannels`, `scheduledAt`, `item.delete`, `imageJob`; image produce runs through the image seam | MET | `apps/cli/src/desk/schemas.ts:30,40,43,90`; `apps/cli/src/board/desk.ts:362` (`/templates`), `:475` (`item.delete`), `:606` (`produceImageItem`); `apps/cli/src/desk/produce.ts:443` (job/format/style forwarded to the image seam), `apps/cli/src/desk/agent.ts:153` (format/style into `metadata.imageGen`); tests `apps/cli/tests/desk/agent.test.ts:155`, `apps/cli/tests/board/desk.test.ts:603` |
 | R3 — CLI `--desk-root`, `capture --type/--template/--ref`, `--item <id|slug>`, `sync`, `delete`, `list --status/--type` | MET | `apps/cli/src/commands/desk.ts:110` (`resolveDeskItem`), `:156` (`--desk-root` in `common()`), `:244` (`sync`), `:255` (`delete`), list filters and capture flags in the same file; tests `apps/cli/tests/commands/desk.test.ts` (typed capture, both filters, `--desk-root`, slug `--item`, sync counts, delete + 404) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |

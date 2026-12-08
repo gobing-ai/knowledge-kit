@@ -82,7 +82,11 @@ export interface DeskImage {
 export interface DeskImageRequest {
     prompt: string;
     filename: string;
-    job?: 'cover' | 'illustration';
+    job?: 'cover' | 'illustration' | 'free';
+    /** `image-presets/formats/<name>.yaml`; absent = the job's own preset (0513 R2). */
+    format?: string;
+    /** `image-presets/styles/<name>.yaml`; absent = the format's default style. */
+    style?: string;
 }
 
 /** The cover artefact's name inside the item's file dir. */
@@ -435,7 +439,10 @@ export async function produceImageItem(store: DeskStore, options: ProduceImageOp
         const bytes = await options.runners.image({
             prompt,
             filename,
-            job: job.kind === 'cover' ? 'cover' : 'illustration',
+            // `cards` is N illustration renders; image-gen has no `cards` branch of its own.
+            job: job.kind === 'cards' ? 'illustration' : job.kind,
+            ...(job.format === undefined ? {} : { format: job.format }),
+            ...(job.style === undefined ? {} : { style: job.style }),
         });
         await options.saveImage?.(options.itemId, { filename, bytes });
         images.push({ anchor: `image-${index + 1}`, caption: item.title, filename, prompt });
