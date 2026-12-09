@@ -36,7 +36,7 @@ async function spawnAgentOnce(prompt: string): Promise<SpawnOutcome> {
             'run',
             prompt,
             '--agent',
-            'auto',
+            process.env.KK_STORM_AGENT ?? 'auto',
             '--mode',
             'json',
             '--json',
@@ -158,9 +158,12 @@ function stageError(stage: string, detail: string): Error {
  */
 export function unwrapGrokModeJson(stdout: string): string {
     try {
-        const inner = JSON.parse(stdout) as { text?: unknown };
+        const inner = JSON.parse(stdout) as { text?: unknown; result?: unknown };
         if (inner && typeof inner.text === 'string') {
             return inner.text;
+        }
+        if (inner && typeof inner.result === 'string') {
+            return inner.result;
         }
     } catch {
         // stdout was plain text / already the stage JSON — leave as-is.

@@ -797,4 +797,12 @@ describe('parseStageJson', () => {
             parseStageJson('Article', runner, 'base prompt', (stdout) => JSON.parse(stdout) as ArticleResult),
         ).rejects.toThrow('Article stage failed: agent exited 4');
     });
+
+    test('parseAgentJson ignores non-JSON fenced blocks such as bash before json or braces', () => {
+        const { parseAgentJson } = require('../src/agent-json') as typeof import('../src/agent-json');
+        const withBashAndJson = 'Here is a command:\n```bash\necho hi\n```\nAnd the JSON:\n```json\n{"ok":true}\n```';
+        expect(parseAgentJson(withBashAndJson)).toEqual({ ok: true });
+        const withBashAndBraces = '```bash\necho hi\n```\n{"ok":2}';
+        expect(parseAgentJson(withBashAndBraces)).toEqual({ ok: 2 });
+    });
 });
