@@ -45,11 +45,13 @@ export {
     sendRows,
 };
 
-/** First `cover.*` in 4-illustrations as an ABSOLUTE path (plugins run with cwd != workDir and reject relative paths), or undefined. */
+/** First `cover*` image file in 4-illustrations as an ABSOLUTE path (plugins run with cwd != workDir and reject relative paths), or undefined. */
 async function findCover(fs: FileSystem, workDir: string): Promise<string | undefined> {
     const dir = join(workDir, '4-illustrations');
     if (!(await fs.exists(dir))) return undefined;
-    const cover = (await fs.readDir(dir)).find((file) => file.startsWith('cover.'));
+    const cover = (await fs.readDir(dir)).find(
+        (file) => file.startsWith('cover') && /\.(png|jpe?g|webp|gif)$/i.test(file),
+    );
     return cover ? join(dir, cover) : undefined;
 }
 
@@ -133,12 +135,31 @@ export async function itcMaterializePlan(args: string[], fs: FileSystem = create
     }
 
     const metadata: Record<string, unknown> = { published: live };
-    const cover = await findCover(fs, workDir);
+    let requestMeta: { tags?: unknown; description?: unknown; cover?: unknown } = {};
+    const requestPath = join(workDir, 'request.json');
+    if (await fs.exists(requestPath)) {
+        try {
+            requestMeta = JSON.parse(await fs.readFile(requestPath)) as typeof requestMeta;
+        } catch {
+            // ignore malformed request.json
+        }
+    }
+    const cover =
+        (await findCover(fs, workDir)) ??
+        (typeof requestMeta.cover === 'string' && requestMeta.cover.trim() !== '' ? requestMeta.cover : undefined);
     if (cover) metadata.coverImage = cover;
     const brief = await readFrontmatter(fs, join(workDir, 'brief.md'));
-    if (brief.tags) metadata.tags = splitList(brief.tags);
+    if (brief.tags) {
+        metadata.tags = splitList(brief.tags);
+    } else if (Array.isArray(requestMeta.tags) && requestMeta.tags.length > 0) {
+        metadata.tags = requestMeta.tags.filter((t): t is string => typeof t === 'string' && t.trim() !== '');
+    }
     if (brief.keywords) metadata.keywords = splitList(brief.keywords);
-    if (brief.description) metadata.description = brief.description;
+    if (brief.description) {
+        metadata.description = brief.description;
+    } else if (typeof requestMeta.description === 'string' && requestMeta.description.trim() !== '') {
+        metadata.description = requestMeta.description.trim();
+    }
     content.metadata = metadata;
 
     const publishDir = join(workDir, '4-publish');
