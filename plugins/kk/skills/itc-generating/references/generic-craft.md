@@ -74,7 +74,26 @@ all five disciplines while authoring the draft.
 
 ## Applying this in `create`
 
-While drafting `3-draft-draft-article.md` (after `topic`'s outline gate), apply: one goal per
-document enforced at the draft-review gate; the Value Proposition as a scope firewall; explicit
-prerequisites and POLA; show-don't-tell with diagrams/examples; and accessibility. The `--judge`
-gate then verifies technical accuracy against the rubric.
+Distinguish **technical articles / essays** (the default for `kk-article-generate` and blog/newsletter
+platforms) from **reference documentation**:
+
+- **Write like an essayist, not a manual.** Open with a concrete hook, tension, or surprising
+  evidence — never with "This article has one goal / Out of scope" boilerplate, "Before you read /
+  Prerequisites" blocks, "Read section X first" routing instructions, or sprint runbook checklists.
+- **Anchor on one reader and one arguable claim.** Picture one specific reader and the gap between
+  what they already know and what they need. Center the piece on a single arguable claim near the
+  opening (not a broad subject), and gather 2–3 *"yours"* anchors (your measurements, failures,
+  counterarguments, or where you changed your mind) before drafting.
+- **Pass the copy-paste test and stop on time.** If a paragraph could be dropped into someone
+  else's article on the same topic without changing a word, cut it or ground it in concrete
+  evidence. Make each paragraph justify the next even without headings, and stop when the thought
+  is complete instead of recapping a laundry list at the end.
+- **Read aloud, use plain words, and reorganize.** Break multi-clause sentences (one idea per
+  sentence), prefer plain words (*use*, *help*, *clear*), and reorganize paragraphs for narrative
+  momentum instead of just smoothing phrasing.
+- **Weave context inline.** Introduce terms or source context naturally where the argument needs
+  them instead of front-loading a glossary or prerequisites box.
+- **Keep the rigor, lose the scaffolding.** Still enforce one central thesis (using the VP
+  internally as your invisible scope firewall), show-don't-tell with Mermaid diagrams, tables, and
+  worked examples, and back every claim with primary evidence. The `--judge` gate then verifies
+  technical accuracy against the rubric.
