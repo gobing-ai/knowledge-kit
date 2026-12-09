@@ -1,9 +1,18 @@
 import { join, resolve, sep } from 'node:path';
+import { discoverAllPlugins, type PluginRecord } from '@gobing-ai/kk-core';
 import { type DeskItemPatch, type DeskStore, openDeskStore } from '@gobing-ai/kk-store';
+import type { BotInventoryEntry } from '@gobing-ai/publish-harness/browser';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import type { ZodType } from 'zod';
+import { readBotInventory } from '../desk/bot-inventory';
+import {
+    type ChannelProbeCache,
+    collectChannelReadiness,
+    createChannelProbeCache,
+    discoverPlatformIds,
+} from '../desk/channels';
 import { readCollectInbox } from '../desk/collect-inbox';
-import { readDeskConfig } from '../desk/config';
+import { readDeskConfig, readDeskReadback, writeDeskRules, writeDeskStyles } from '../desk/config';
 import { exportProduction } from '../desk/export';
 import { type AdaptRunner, freezeDeskArticle } from '../desk/freeze';
 import { harvestPublicUrl } from '../desk/harvest';
@@ -15,13 +24,21 @@ import {
     syncAccount,
 } from '../desk/importers';
 import { importMetrics, learnRules, parseMetricsCsv } from '../desk/learn';
+import { withDeskIdeaPersistence } from '../desk/markdown-store';
+import { collectPresets } from '../desk/presets';
 import type { ProduceRunners } from '../desk/produce';
-import { deskImageWriter, produceArticle } from '../desk/produce';
+import { deskImageWriter, produceArticle, produceImageItem } from '../desk/produce';
 import { type PublishLauncher, publishDeskArticle } from '../desk/publish';
 import { type QualityRunners, runQualityGates } from '../desk/quality';
 import type { ReviseRunners } from '../desk/revise';
 import { applyRevision } from '../desk/revise';
-import { safeArticleDir } from '../desk/roots';
+import { resolveDeskIdeasRoot, safeArticleDir } from '../desk/roots';
+import {
+    createSpurWorkflowRunner,
+    launchDeskGeneration,
+    type WorkflowLauncher,
+    type WorkflowRunner,
+} from '../desk/runs';
 import {
     DeskAccountConnectSchema,
     DeskAccountExtractStyleSchema,
@@ -29,6 +46,7 @@ import {
     DeskCaptureUrlSchema,
     DeskExportSchema,
     DeskFreezeSchema,
+    DeskGenerateSchema,
     DeskInsightsImportSchema,
     DeskOpSchema,
     DeskProduceCancelSchema,
@@ -37,6 +55,7 @@ import {
     DeskQualitySchema,
     DeskRegenSchema,
     DeskReviseSchema,
+    DeskRunContinueSchema,
     DeskStyleExtractSchema,
     DeskUndoSchema,
     DeskUploadSchema,
@@ -50,6 +69,8 @@ import {
     resolveStyleCard,
     type StyleRunners,
 } from '../desk/style-extract';
+import { listDeskTemplates, pickDeskTemplate, renderDeskTemplate } from '../desk/templates';
+import { resolvePackageRoot } from '../package-root';
 
 /**
  * Native Spur Board backend for `kk-desk` ("Media Desk", ADR-069 R11/R12).
@@ -73,7 +94,7 @@ export interface DeskBoardHandler {
 export interface DeskBoardOptions {
     /** Canonical project root (owns `<projectPath>/.works`). */
     projectPath: string;
-    /** The resolved works root — `desk.db`, `files/` and `articles/` live under `kk-desk/`. */
+    /** The resolved works root — `kk.db` sits here; `files/` and `articles/` live under `kk-desk/`. */
     worksDir: string;
     /** The resolved kk config file; durable style/rule cards live beside it (ADR-042). */
     configPath: string;
@@ -86,8 +107,14 @@ export interface DeskBoardOptions {
     resolveDns?: (host: string) => Promise<string[]>;
     /** fetch seam for URL harvesting; tests inject one. */
     fetchImpl?: (input: string, init?: RequestInit) => Promise<Response>;
-    /** Store opener seam; defaults to `openDeskStore` over `<worksDir>/kk-desk/desk.db`. */
+    /** Store opener seam; defaults to `openDeskStore` over `<worksDir>/kk.db` (folding a legacy `kk-desk/desk.db` in). */
     openStore?: (path: string) => Promise<DeskStore>;
+    /**
+     * Durable `desk-idea/v1` ideas root. Omitted, it resolves from `--desk-root` > `KK_DESK_ROOT` >
+     * config `desk.root` > `~/kk-desk/ideas`; tests pass a temp dir so they never touch the
+     * operator's own vault.
+     */
+    ideasRoot?: string;
     /**
      * Model and image seams for production, revision and style extraction. Absent means the route
      * answers 503 `desk.runner.unavailable` — the authoring workflow owns the real runners, and a
@@ -102,19 +129,69 @@ export interface DeskBoardOptions {
     };
     /** The publish launcher; absent means `/api/desk/publish` answers 503. */
     publishLauncher?: PublishLauncher;
+    /** The async generation launcher; absent means `/api/desk/generate` answers 503. */
+    generationLauncher?: WorkflowLauncher;
+    /**
+     * The HITL resume seam (`POST /api/desk/runs/:runId/continue`). Defaults to
+     * `spur workflow continue`; tests inject a fake so no child process runs.
+     */
+    workflowRunner?: WorkflowRunner;
     /** First-party account importer; defaults to the bot-readback adapter. */
     accountImporter?: DeskAccountImporter;
+    /**
+     * Named-browser-bot inventory for `GET /api/desk/channels`; defaults to the shipped
+     * `listBots()`. Tests inject an inventory so no profile root is touched.
+     */
+    listBots?: () => Promise<readonly BotInventoryEntry[]>;
+    /** Plugin readiness probe seam behind the channel catalog; defaults to `probePlugin`. */
+    pluginCheck?: (plugin: PluginRecord) => Promise<{ ok: boolean; detail?: string }>;
+    /** Probe cache TTL for the channel catalog; defaults to {@link CHANNEL_PROBE_TTL_MS}. */
+    channelProbeTtlMs?: number;
+    /** Home directory the preset catalog reads user overlays from; defaults to `$HOME`. */
+    homeDir?: string;
     /** The opt-in external CLI, used only for accounts registered with `external-cli`. */
     externalCliBin?: string;
     externalCliArgs?: readonly string[];
 }
 
+/**
+ * Decode one URL path segment.
+ *
+ * `decodeURIComponent` throws on a malformed escape, which would surface as an unhandled handler
+ * rejection on an unauthenticated path; a `null` here becomes a 400 instead.
+ */
+function decodeSegment(raw: string): string | null {
+    try {
+        return decodeURIComponent(raw);
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * How long a channel readiness probe stays usable (G867 R2).
+ *
+ * Studio reads the catalog on every visit, and a plugin `check` probe spawns a child process (some
+ * drive a browser), so an uncached read would make the tab wait on every poll. Thirty seconds is
+ * short enough that a fresh `kk bot login` shows up almost immediately, and the explicit refresh
+ * route bypasses the cache anyway.
+ */
+export const CHANNEL_PROBE_TTL_MS = 30_000;
+
+/** A named bot must be a single path segment: never a traversal, never an absolute path. */
+const BOT_NAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
+
 /** The desk workbench's on-disk layout under the works root (ADR-042: disposable). */
 export interface DeskPaths {
     root: string;
+    /** The shared store (`<works>/kk.db`), not a desk-private file (ADR-069 amendment). */
     db: string;
+    /** The pre-merge `<works>/kk-desk/desk.db`, folded in on first open. */
+    legacyDb: string;
     files: string;
     articles: string;
+    /** Isolated human-readable exports (never inside a frozen `articles/<slug>/` workspace). */
+    exports: string;
 }
 
 /**
@@ -124,7 +201,14 @@ export interface DeskPaths {
  */
 export function deskPaths(worksDir: string): DeskPaths {
     const root = join(worksDir, 'kk-desk');
-    return { root, db: join(root, 'desk.db'), files: join(root, 'files'), articles: join(root, 'articles') };
+    return {
+        root,
+        db: join(worksDir, 'kk.db'),
+        legacyDb: join(root, 'desk.db'),
+        files: join(root, 'files'),
+        articles: join(root, 'articles'),
+        exports: join(root, 'exports'),
+    };
 }
 
 function json(body: unknown, status = 200): Response {
@@ -143,14 +227,60 @@ function safeFileName(name: string): string {
 }
 
 /**
+ * Why a declared upload kind and the bytes disagree, or `null` when they agree (0511 R3).
+ *
+ * The operator declares `image`/`audio`/`text`; the bytes decide. Without this a `.png` upload could
+ * be an HTML page served back through the jail with a spoofable content type, and a "text" note could
+ * carry NULs that truncate every later read.
+ */
+function uploadBytesMismatch(kind: 'image' | 'audio' | 'text', bytes: Uint8Array): string | null {
+    const startsWith = (...signature: number[]): boolean =>
+        bytes.length >= signature.length && signature.every((byte, index) => bytes[index] === byte);
+    const ascii = (offset: number, text: string): boolean =>
+        bytes.length >= offset + text.length &&
+        [...text].every((char, index) => bytes[offset + index] === char.charCodeAt(0));
+    if (kind === 'image') {
+        const png = startsWith(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
+        const jpeg = startsWith(0xff, 0xd8, 0xff);
+        const gif = ascii(0, 'GIF87a') || ascii(0, 'GIF89a');
+        const webp = ascii(0, 'RIFF') && ascii(8, 'WEBP');
+        return png || jpeg || gif || webp ? null : 'kk.desk.upload.invalid: upload is not a PNG/JPEG/GIF/WebP image';
+    }
+    if (kind === 'audio') {
+        const id3 = ascii(0, 'ID3');
+        const mp3 = startsWith(0xff) && bytes.length > 1 && ((bytes[1] as number) & 0xe0) === 0xe0;
+        const wav = ascii(0, 'RIFF') && ascii(8, 'WAVE');
+        const ogg = ascii(0, 'OggS');
+        const m4a = ascii(4, 'ftyp');
+        return id3 || mp3 || wav || ogg || m4a
+            ? null
+            : 'kk.desk.upload.invalid: upload is not an MP3/WAV/Ogg/M4A audio file';
+    }
+    if (bytes.includes(0)) return 'kk.desk.upload.invalid: text upload contains NUL bytes';
+    try {
+        new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch {
+        return 'kk.desk.upload.invalid: text upload is not valid UTF-8';
+    }
+    return null;
+}
+
+/**
  * Build the kk-desk Board handler.
  *
  * @param options - roots, security switches and test seams.
  */
 export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHandler {
     const fs = options.fs ?? createNodeFileSystem();
+    /** The first-party importer, collecting through the operator's `desk/readback.json` (G867 R3). */
+    const accountImporter = (): DeskAccountImporter =>
+        options.accountImporter ?? botReadbackImporter({ loadSources: () => readDeskReadback(fs, options.configPath) });
     const paths = deskPaths(options.worksDir);
-    const openStore = options.openStore ?? ((path: string) => openDeskStore({ path }));
+    const ideasRoot =
+        options.ideasRoot ?? resolveDeskIdeasRoot({ configPath: options.configPath, worksDir: options.worksDir });
+    const openStore =
+        options.openStore ??
+        ((path: string) => openDeskStore({ path, legacyDeskDbPath: deskPaths(options.worksDir).legacyDb }));
     let storePromise: Promise<DeskStore> | null = null;
 
     async function store(): Promise<DeskStore> {
@@ -158,7 +288,7 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             storePromise = (async () => {
                 await fs.ensureDir(paths.files);
                 await fs.ensureDir(paths.articles);
-                return openStore(paths.db);
+                return withDeskIdeaPersistence(await openStore(paths.db), { ideasRoot, fs });
             })();
         }
         return storePromise;
@@ -207,6 +337,28 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
         return true;
     }
 
+    // One probe cache per handler: Studio reads the catalog repeatedly, and a plugin `check` probe
+    // spawns a child process (G867 R2).
+    const channelProbes: ChannelProbeCache = createChannelProbeCache({
+        ttlMs: options.channelProbeTtlMs ?? CHANNEL_PROBE_TTL_MS,
+    });
+
+    /** The manifest-driven channel catalog: every publish plugin plus `manual`, with readiness. */
+    async function channelCatalog(): Promise<{
+        schemaVersion: 1;
+        platforms: string[];
+        channels: Awaited<ReturnType<typeof collectChannelReadiness>>;
+    }> {
+        const { plugins } = discoverAllPlugins();
+        const channels = await collectChannelReadiness({
+            plugins,
+            listBots: options.listBots ?? readBotInventory,
+            ...(options.pluginCheck === undefined ? {} : { pluginCheck: options.pluginCheck }),
+            cache: channelProbes,
+        });
+        return { schemaVersion: 1, platforms: discoverPlatformIds(plugins), channels };
+    }
+
     async function readBody(request: Request): Promise<Record<string, unknown> | Response> {
         // Refuse an oversized payload from its declared length before buffering it — the post-read
         // check stays as the authority because `content-length` is absent on a chunked body.
@@ -251,6 +403,12 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
         tags?: string[];
         cover?: Record<string, unknown> | null;
         voiceCardId?: string | null;
+        outputType?: DeskItemPatch['outputType'];
+        templateId?: string | null;
+        refs?: Record<string, unknown>[];
+        targetChannels?: string[];
+        scheduledAt?: string | null;
+        publishedAt?: string | null;
     }): DeskItemPatch {
         const patch: DeskItemPatch = {};
         if (input.title !== undefined) patch.title = input.title;
@@ -260,6 +418,12 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
         if (input.tags !== undefined) patch.tagsJson = JSON.stringify(input.tags);
         if (input.cover !== undefined) patch.coverJson = input.cover === null ? null : JSON.stringify(input.cover);
         if (input.voiceCardId !== undefined) patch.voiceCardId = input.voiceCardId;
+        if (input.outputType !== undefined) patch.outputType = input.outputType;
+        if (input.templateId !== undefined) patch.templateId = input.templateId;
+        if (input.refs !== undefined) patch.refsJson = JSON.stringify(input.refs);
+        if (input.targetChannels !== undefined) patch.targetChannelsJson = JSON.stringify(input.targetChannels);
+        if (input.scheduledAt !== undefined) patch.scheduledAt = input.scheduledAt;
+        if (input.publishedAt !== undefined) patch.publishedAt = input.publishedAt;
         return patch;
     }
 
@@ -279,15 +443,32 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
         if (path === '/api/desk/items') return json({ items: await (await store()).listItems() });
         const itemMatch = /^\/api\/desk\/items\/([^/]+)$/.exec(path);
         if (itemMatch !== null) {
-            const id = decodeURIComponent(itemMatch[1] ?? '');
+            const id = decodeSegment(itemMatch[1] ?? '');
+            if (id === null) return refusal('desk.path.invalid', 'Malformed item id', 400);
             const desk = await store();
             const item = await desk.getItem(id);
             if (item === null) return refusal('desk.item.unknown', `Unknown item '${id}'`, 404);
+            const productions = await desk.listProductions(id);
             return json({
                 item,
                 chat: await desk.listChat(id),
-                productions: await desk.listProductions(id),
+                productions,
+                // The async handoff's read half (G866 R4): every launched run with the status the desk
+                // itself recorded, so the item detail never blocks the HTTP handler on a Spur call.
+                workflowRuns: productions
+                    .filter((production) => production.workflowRunId !== null)
+                    .map((production) => ({
+                        runId: production.workflowRunId as string,
+                        kind: production.kind,
+                        status: production.status,
+                    })),
                 undo: await desk.listUndo(id),
+            });
+        }
+        if (path === '/api/desk/templates') {
+            const templates = await listDeskTemplates(fs, options.configPath);
+            return json({
+                templates: templates.map(({ id, outputType, name, builtin }) => ({ id, outputType, name, builtin })),
             });
         }
         if (path === '/api/desk/collect-inbox') {
@@ -298,12 +479,25 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             const desk = await store();
             return json({ accounts: await desk.listAccounts(), posts: await desk.listAccountPosts() });
         }
+        if (path === '/api/desk/channels') return json(await channelCatalog());
+        if (path === '/api/desk/presets') {
+            // Read-only projection: directory names only, no plugin import, no provider call (G868 R5).
+            const packageRoot = await resolvePackageRoot();
+            const catalog = await collectPresets({
+                packageRoot,
+                home: options.homeDir ?? process.env.HOME ?? '',
+                fs,
+            });
+            return json({ schemaVersion: 1, ...catalog });
+        }
         if (path.startsWith('/api/desk/files/')) {
             const relative = decodeURIComponent(path.slice('/api/desk/files/'.length));
             if (relative === '' || relative.includes('..')) {
                 return refusal('desk.file.refused', 'Invalid media path', 400);
             }
-            const resolved = await jailed(join('files', relative));
+            // `files/<item>/<name>` is the documented URL; an `articles/...` prefix serves the
+            // frozen/exported workspace through the same realpath jail (0511 R3).
+            const resolved = await jailed(relative.startsWith('articles/') ? relative : join('files', relative));
             if (!resolved.ok) {
                 return resolved.reason === 'escape'
                     ? refusal('desk.file.refused', 'Media path escapes the desk root', 403)
@@ -326,7 +520,7 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
 
     /** Resolve the importer an account-connect request names from server config only, never HTTP bin/args. */
     function importerFor(request: { importer: 'bot-readback' | 'external-cli' }): DeskAccountImporter | null {
-        if (request.importer === 'bot-readback') return options.accountImporter ?? botReadbackImporter();
+        if (request.importer === 'bot-readback') return accountImporter();
         if (
             options.externalCliBin === undefined ||
             options.externalCliBin.trim() === '' ||
@@ -371,13 +565,34 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             const desk = await store();
             switch (op.op) {
                 case 'item.create': {
+                    const outputType = op.outputType ?? 'article';
+                    // A new item starts from its format's template unless the caller supplied a body:
+                    // the six output types must land with the structure their producers expect (0513).
+                    let body = op.body;
+                    if (body === undefined) {
+                        const templates = await listDeskTemplates(fs, options.configPath);
+                        const template = pickDeskTemplate(templates, outputType, op.templateId);
+                        body = renderDeskTemplate(template.body, { title: op.title });
+                    }
                     const item = await desk.createItem({
                         ...(op.title === undefined ? {} : { title: op.title }),
-                        ...(op.body === undefined ? {} : { body: op.body }),
+                        ...(body === undefined ? {} : { body }),
                         ...(op.tags === undefined ? {} : { tagsJson: JSON.stringify(op.tags) }),
                         ...(op.slug === undefined ? {} : { slug: op.slug }),
+                        outputType,
+                        ...(op.templateId === undefined ? {} : { templateId: op.templateId }),
+                        ...(op.refs === undefined ? {} : { refsJson: JSON.stringify(op.refs) }),
+                        ...(op.targetChannels === undefined
+                            ? {}
+                            : { targetChannelsJson: JSON.stringify(op.targetChannels) }),
+                        ...(op.scheduledAt === undefined ? {} : { scheduledAt: op.scheduledAt }),
                     });
                     return json({ item }, 201);
+                }
+                case 'item.delete': {
+                    const deleted = await desk.deleteItem(op.id);
+                    if (!deleted) return refusal('desk.item.unknown', `Unknown item '${op.id}'`, 404);
+                    return json({ deleted: true, id: op.id });
                 }
                 case 'item.update': {
                     const item = await desk.updateItem(op.id, patchOf(op.patch));
@@ -411,6 +626,70 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
                     });
                     return json({ metric }, 201);
                 }
+                case 'rule.upsert': {
+                    // The durable half of the desk config owns rules; the panel never writes files.
+                    const current = await readDeskConfig(fs, options.configPath);
+                    const id = op.id ?? `rule-${Date.now().toString(36)}`;
+                    const next = current.rules.some((rule) => rule.id === id)
+                        ? current.rules.map((rule) =>
+                              rule.id === id ? { id, text: op.text, active: op.active } : rule,
+                          )
+                        : [...current.rules, { id, text: op.text, active: op.active }];
+                    await writeDeskRules(fs, options.configPath, next);
+                    return json({ rules: next });
+                }
+                case 'rule.delete': {
+                    const current = await readDeskConfig(fs, options.configPath);
+                    if (!current.rules.some((rule) => rule.id === op.id)) {
+                        return refusal('desk.rule.unknown', `Unknown rule '${op.id}'`, 400);
+                    }
+                    const next = current.rules.filter((rule) => rule.id !== op.id);
+                    await writeDeskRules(fs, options.configPath, next);
+                    return json({ rules: next });
+                }
+                case 'style.upsert': {
+                    const current = await readDeskConfig(fs, options.configPath);
+                    // Only OPERATOR cards are writable: a shipped preset lives in code and a config
+                    // entry that shadowed it would silently win on the next read.
+                    const shadowed = current.styles.find((card) => card.builtin && card.id === op.id);
+                    if (op.id !== undefined && shadowed !== undefined) {
+                        return refusal(
+                            'desk.style.builtin',
+                            'A shipped style preset cannot be edited — create a card',
+                            400,
+                        );
+                    }
+                    const id = op.id ?? `card-${Date.now().toString(36)}`;
+                    const card = {
+                        id,
+                        name: op.name,
+                        locale: op.locale,
+                        tone: op.tone,
+                        directives: [...op.directives],
+                        // Operator cards are never `builtin`; the flag is what keeps a shipped preset
+                        // immutable and marks this one editable on the next read.
+                        builtin: false,
+                    };
+                    const userCards = current.styles.filter((entry) => !entry.builtin);
+                    const next = userCards.some((entry) => entry.id === id)
+                        ? userCards.map((entry) => (entry.id === id ? card : entry))
+                        : [...userCards, card];
+                    await writeDeskStyles(fs, options.configPath, next);
+                    const catalog = await readDeskConfig(fs, options.configPath);
+                    return json({ styles: catalog.styles });
+                }
+                case 'style.delete': {
+                    const current = await readDeskConfig(fs, options.configPath);
+                    const card = current.styles.find((entry) => entry.id === op.id);
+                    if (card === undefined) return refusal('desk.style.unknown', `Unknown style card '${op.id}'`, 400);
+                    if (card.builtin) {
+                        return refusal('desk.style.builtin', 'A shipped style preset cannot be deleted', 400);
+                    }
+                    const next = current.styles.filter((entry) => !entry.builtin && entry.id !== op.id);
+                    await writeDeskStyles(fs, options.configPath, next);
+                    const catalog = await readDeskConfig(fs, options.configPath);
+                    return json({ styles: catalog.styles });
+                }
             }
         }
 
@@ -438,9 +717,12 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
                 return refusal('desk.url.refused', error instanceof Error ? error.message : String(error), 400);
             }
             const desk = await store();
+            const outputType = capture.outputType ?? 'article';
             const item = await desk.createItem({
                 title: capture.title ?? firstLine(harvested.text) ?? harvested.url,
                 body: harvested.text,
+                outputType,
+                ...(capture.templateId === undefined ? {} : { templateId: capture.templateId }),
             });
             return json(
                 { item, harvest: { url: harvested.url, bytes: harvested.bytes, truncated: harvested.truncated } },
@@ -458,12 +740,16 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             if (bytes.byteLength > MAX_DESK_BODY_BYTES) {
                 return refusal('desk.upload.too_large', 'Upload exceeds the desk size limit', 413);
             }
-            const itemDir = join(paths.files, item.id.replace(/[^A-Za-z0-9_-]/g, '_'));
+            const mismatch = uploadBytesMismatch(upload.kind, bytes);
+            if (mismatch !== null) return refusal('desk.upload.invalid', mismatch, 400);
+            const dirName = item.id.replace(/[^A-Za-z0-9_-]/g, '_');
+            const itemDir = join(paths.files, dirName);
             await fs.ensureDir(itemDir);
-            const target = join(itemDir, safeFileName(upload.name));
+            const fileName = safeFileName(upload.name);
+            const target = join(itemDir, fileName);
             // The FileSystem seam is text-only, so binary bytes go through Bun's file handle.
             await Bun.file(target).write(bytes);
-            return json({ path: `files/${item.id}/${safeFileName(upload.name)}`, bytes: bytes.byteLength }, 201);
+            return json({ path: `files/${dirName}/${fileName}`, bytes: bytes.byteLength }, 201);
         }
 
         if (path === '/api/desk/produce') {
@@ -495,6 +781,20 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
                           request.reference,
                       )
                     : composeVoicePrompt(card, config.rules, request.reference);
+            const wantsImage = request.mode === 'image' || (request.mode === undefined && item.outputType === 'image');
+            if (wantsImage) {
+                try {
+                    const result = await produceImageItem(desk, {
+                        itemId: request.id,
+                        runners,
+                        ...(request.imageJob === undefined ? {} : { imageJob: request.imageJob }),
+                        saveImage: deskImageWriter(paths.files, fs),
+                    });
+                    return json({ productionId: result.productionId, mode: 'image', images: result.images });
+                } catch (error) {
+                    return refusal('desk.produce.failed', error instanceof Error ? error.message : String(error), 400);
+                }
+            }
             const modeHint =
                 request.mode === 'script-storyboard'
                     ? `\n\nProduction mode: script-storyboard${request.shots === undefined ? '' : ` (${request.shots} shots)`}.`
@@ -651,7 +951,7 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             const desk = await store();
             const item = await desk.getItem(request.id);
             if (item === null) return refusal('desk.item.unknown', `Unknown item '${request.id}'`, 404);
-            const outDir = safeArticleDir(paths.articles, item.slug === '' ? request.id : item.slug);
+            const outDir = safeArticleDir(paths.exports, item.slug === '' ? request.id : item.slug);
             const figuresDir = join(paths.files, request.id.replace(/[^A-Za-z0-9_-]/g, '_'));
             try {
                 const result = await exportProduction(desk, { itemId: request.id, outDir, figuresDir, fs });
@@ -711,7 +1011,7 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
                 handle: request.handle,
                 importer: importer.id,
             });
-            const probe = await importer.probe();
+            const probe = await importer.probe(request.platform);
             return json(
                 { account, available: probe.available, ...(probe.reason ? { reason: probe.reason } : {}) },
                 201,
@@ -728,7 +1028,7 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             const isExternal = account.importer === 'external-cli' || account.importer.startsWith('external-cli:');
             const importer = isExternal
                 ? externalCliImporter({ bin: options.externalCliBin ?? '', args: options.externalCliArgs ?? [] })
-                : (options.accountImporter ?? botReadbackImporter());
+                : accountImporter();
             try {
                 const result = await syncAccount(desk, {
                     importer,
@@ -830,9 +1130,71 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             }
         }
 
+        if (path === '/api/desk/generate') {
+            const request = parse(DeskGenerateSchema, body);
+            if (request instanceof Response) return request;
+            const launcher = options.generationLauncher;
+            if (launcher === undefined)
+                return refusal('desk.runner.unavailable', 'No generation launcher is configured', 503);
+            try {
+                const result = await launchDeskGeneration(await store(), {
+                    itemId: request.id,
+                    worksDir: options.worksDir,
+                    launcher,
+                });
+                return json(result, 202);
+            } catch (error) {
+                return refusal('desk.generate.refused', error instanceof Error ? error.message : String(error), 400);
+            }
+        }
+
         if (path === '/api/desk/insights/learn') {
             const result = await learnRules(await store(), fs, options.configPath);
             return json(result);
+        }
+
+        const botMatch = /^\/api\/desk\/bots\/([^/]+)\/refresh$/.exec(path);
+        if (botMatch !== null) {
+            const name = decodeSegment(botMatch[1] ?? '');
+            if (name === null) return refusal('desk.path.invalid', 'Malformed bot name', 400);
+            if (!BOT_NAME.test(name) || name.includes('..')) {
+                return refusal('desk.bot.invalid', 'A bot name is one plain path segment', 400);
+            }
+            const catalog = await channelCatalog();
+            const bound = catalog.channels.filter((row) => row.bot?.name === name);
+            const first = bound[0];
+            if (first === undefined) return refusal('desk.bot.unknown', `No channel binds bot '${name}'`, 404);
+            // Drop the cached verdict for every plugin that binds this profile, then re-probe just
+            // those, so the operator sees the result of the `kk bot login` they just ran.
+            for (const row of bound) await channelProbes.invalidate(row.plugin);
+            const refreshed = await channelCatalog();
+            const row = refreshed.channels.find((candidate) => candidate.plugin === first.plugin);
+            return json(row ?? first);
+        }
+
+        const runMatch = /^\/api\/desk\/runs\/([^/]+)\/continue$/.exec(path);
+        if (runMatch !== null) {
+            const runId = decodeSegment(runMatch[1] ?? '');
+            if (runId === null) return refusal('desk.path.invalid', 'Malformed run id', 400);
+            const request = parse(DeskRunContinueSchema, body);
+            if (request instanceof Response) return request;
+            const desk = await store();
+            // Only a run this desk launched can be resumed here: an arbitrary run id would let the
+            // Board drive another project's workflow.
+            const production = await desk.findProductionByRunId(runId);
+            if (production === null) return refusal('desk.run.unknown', `No tracked run '${runId}'`, 404);
+            const runner = options.workflowRunner ?? createSpurWorkflowRunner();
+            try {
+                return json(
+                    await runner.continue({
+                        runId,
+                        ...(request.answer === undefined ? {} : { answer: request.answer }),
+                        ...(request.answerText === undefined ? {} : { answerText: request.answerText }),
+                    }),
+                );
+            } catch (error) {
+                return refusal('desk.run.continue_failed', error instanceof Error ? error.message : String(error), 502);
+            }
         }
 
         return refusal('desk.route.unknown', 'Unknown desk action route', 404);

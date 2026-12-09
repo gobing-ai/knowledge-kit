@@ -66,6 +66,30 @@ function stringifyEnvValue(value: unknown): string | undefined {
 }
 
 /**
+ * Read a nested string value from the operator config (`['desk','root']` → `desk.root`).
+ *
+ * Sync by contract: root resolution runs inside synchronous constructors (the Board handler) and
+ * Commander actions, where the FileSystem seam's `T | Promise<T>` return would force an async API
+ * change for no gain — the same sync-config class `pluginEnvFromConfig` belongs to. Missing,
+ * unreadable, or unparseable config yields `undefined` so the caller's default applies.
+ */
+export function configStringAt(keys: readonly string[], configFile = resolveKkConfigPath()): string | undefined {
+    if (!existsSync(configFile)) return undefined;
+    let parsed: unknown;
+    try {
+        parsed = Bun.YAML.parse(readFileSync(configFile, 'utf-8'));
+    } catch {
+        return undefined;
+    }
+    let node: unknown = parsed;
+    for (const key of keys) {
+        if (!isPlainObject(node)) return undefined;
+        node = node[key];
+    }
+    return typeof node === 'string' && node !== '' ? node : undefined;
+}
+
+/**
  * Read `plugins.<collection>.<name>.env` from the operator config.
  * Missing, unreadable, or unparseable files yield an empty map — executor still runs.
  * Empty-string values are skipped so placeholders do not mask compiled defaults.

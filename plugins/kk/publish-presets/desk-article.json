@@ -1,0 +1,13 @@
+{
+    "schemaVersion": 1,
+    "name": "desk-article",
+    "targets": [
+        {
+            "plugin": "surfdash-pub",
+            "profile": "article",
+            "variant": "article",
+            "tier": 0,
+            "mode": "draft"
+        }
+    ]
+}

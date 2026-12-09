@@ -37,6 +37,44 @@ export const BUILTIN_CONTENT_TYPES: ContentTypes = {
         publish_preset: 'itc-main',
         channels: {},
     },
+    // Media Desk multi-format convergence (G866): every entry names the workflow that renders the
+    // format, the writer skill that authors it, and the preset a freeze publishes through.
+    article: {
+        workflow: 'kk-desk-generate',
+        writer_skill: 'kk:desk-authoring',
+        publish_preset: 'itc-main',
+        channels: {},
+    },
+    image: {
+        workflow: 'kk-desk-generate',
+        writer_skill: 'kk:image-authoring',
+        publish_preset: 'itc-main',
+        channels: {},
+    },
+    storyboard: {
+        workflow: 'kk-desk-generate',
+        writer_skill: 'kk:desk-authoring',
+        publish_preset: 'desk-video',
+        channels: {},
+    },
+    song: {
+        workflow: 'kk-music',
+        writer_skill: 'kk:music-authoring',
+        publish_preset: 'desk-music',
+        channels: {},
+    },
+    podcast: {
+        workflow: 'kk-solo-podcast',
+        writer_skill: 'kk:audio-authoring',
+        publish_preset: 'desk-podcast',
+        channels: {},
+    },
+    video: {
+        workflow: 'kk-video-generate',
+        writer_skill: 'kk:desk-authoring',
+        publish_preset: 'desk-video',
+        channels: {},
+    },
 };
 
 /** Configuration blocks consumed by content-type resolution. */
@@ -210,7 +248,7 @@ export function resolveRun(input: ResolveRunInput): ResolvedRun {
         throw new Error(`--run-date must be a real calendar date as YYYYMMDD`);
     }
     if (input.type !== 'news' && (!input.slug || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(input.slug))) {
-        throw new Error('--slug is required for article content and must be a lowercase slug');
+        throw new Error('--slug is required for non-news content and must be a lowercase slug');
     }
     const run =
         input.type === 'news'

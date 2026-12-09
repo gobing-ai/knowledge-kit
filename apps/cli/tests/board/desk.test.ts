@@ -1,9 +1,10 @@
 import { afterAll, describe, expect, it } from 'bun:test';
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { createDeskBoardHandler } from '../../src/board/desk';
+import type { DeskImageRequest } from '../../src/desk/produce';
 import { BUILTIN_STYLE_PRESETS } from '../../src/desk/style-presets';
 
 const dirs: string[] = [];
@@ -30,6 +31,7 @@ function harness(
     const handler = createDeskBoardHandler({
         projectPath,
         worksDir,
+        ideasRoot: join(projectPath, 'ideas'),
         configPath,
         boardOrigin: ORIGIN,
         allowActions: options.allowActions ?? true,
@@ -226,7 +228,10 @@ describe('kk-desk action plane (R11/R12)', () => {
                 id: item.id,
                 name: '../../evil.png',
                 kind: 'image',
-                dataBase64: Buffer.from('png-bytes').toString('base64'),
+                dataBase64: Buffer.concat([
+                    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+                    Buffer.from('png-bytes'),
+                ]).toString('base64'),
             }),
         );
         expect(upload?.status).toBe(201);
@@ -235,7 +240,25 @@ describe('kk-desk action plane (R11/R12)', () => {
 
         const served = await handler.handleRequest(get(`/api/desk/files/${item.id}/evil.png`));
         expect(served?.status).toBe(200);
-        expect(await (served as Response).text()).toBe('png-bytes');
+        expect((await (served as Response).arrayBuffer()).byteLength).toBeGreaterThan(8);
+
+        // The declared kind and the bytes must agree: a text blob declared as an image is refused.
+        const spoofed = await handler.handleRequest(
+            post('/api/desk/upload', {
+                id: item.id,
+                name: 'spoof.png',
+                kind: 'image',
+                dataBase64: Buffer.from('not an image').toString('base64'),
+            }),
+        );
+        expect(spoofed?.status).toBe(400);
+        expect((await body<{ code: string }>(spoofed)).code).toBe('desk.upload.invalid');
+
+        // `articles/...` is served through the same jail.
+        mkdirSync(join(worksDir, 'kk-desk', 'articles', 'slug', '4-publish'), { recursive: true });
+        writeFileSync(join(worksDir, 'kk-desk', 'articles', 'slug', '4-publish', 'bundle.json'), '{}');
+        const bundle = await handler.handleRequest(get('/api/desk/files/articles/slug/4-publish/bundle.json'));
+        expect(await (bundle as Response).text()).toBe('{}');
 
         const traversal = await handler.handleRequest(get('/api/desk/files/..%2F..%2Fconfig.yaml'));
         expect(traversal?.status).toBe(400);
@@ -315,6 +338,7 @@ describe('kk-desk action plane (R11/R12)', () => {
         const handler = createDeskBoardHandler({
             projectPath,
             worksDir: join(projectPath, '.works'),
+            ideasRoot: join(projectPath, 'ideas'),
             configPath: join(projectPath, 'config.yaml'),
             boardOrigin: ORIGIN,
             allowActions: true,
@@ -388,6 +412,7 @@ describe('kk-desk action plane (R11/R12)', () => {
         const handler = createDeskBoardHandler({
             projectPath,
             worksDir: join(projectPath, '.works'),
+            ideasRoot: join(projectPath, 'ideas'),
             configPath: join(projectPath, 'config.yaml'),
             boardOrigin: ORIGIN,
             allowActions: true,
@@ -425,6 +450,7 @@ describe('kk-desk action plane (R11/R12)', () => {
         const handler = createDeskBoardHandler({
             projectPath,
             worksDir: join(projectPath, '.works'),
+            ideasRoot: join(projectPath, 'ideas'),
             configPath: join(projectPath, 'config.yaml'),
             boardOrigin: ORIGIN,
             allowActions: true,
@@ -463,6 +489,34 @@ describe('kk-desk action plane (R11/R12)', () => {
         expect((badCli as Response).status).toBe(400);
     });
 
+    it('collects through the operator readback.json and probes the account platform (G867 R3)', async () => {
+        const { handler, configPath } = harness();
+        const deskDir = join(dirname(configPath), 'desk');
+        await fs.ensureDir(deskDir);
+        await fs.writeFile(join(deskDir, 'readback.json'), JSON.stringify({ plans: { xhs: 'plans/xhs.json' } }));
+
+        // xhs has a source; juejin does not — the answer names the account's own platform.
+        const juejin = await handler.handleRequest(
+            post('/api/desk/accounts/connect', { platform: 'juejin', handle: 'robin', importer: 'bot-readback' }),
+        );
+        expect((juejin as Response).status).toBe(201);
+        const unwired = await body<{ available: boolean; reason: string }>(juejin as Response);
+        expect(unwired.available).toBe(false);
+        expect(unwired.reason).toContain("'juejin'");
+        expect(unwired.reason).toContain('readback.json');
+
+        // A broken file is a reported reason, not a dead handler.
+        await fs.writeFile(join(deskDir, 'readback.json'), '{ not json');
+        const broken = await handler.handleRequest(
+            post('/api/desk/accounts/connect', { platform: 'xhs', handle: 'robin', importer: 'bot-readback' }),
+        );
+        expect((broken as Response).status).toBe(201);
+        expect(await body<{ reason: string }>(broken as Response)).toMatchObject({
+            available: false,
+            reason: 'kk.desk.config.invalid: readback.json is not valid JSON',
+        });
+    });
+
     it('serves the collect inbox shape even when the collect store is absent', async () => {
         const { handler } = harness();
         const response = await handler.handleRequest(get('/api/desk/collect-inbox'));
@@ -470,5 +524,603 @@ describe('kk-desk action plane (R11/R12)', () => {
         const inbox = await body<{ items: unknown[]; available: boolean }>(response);
         expect(inbox.items).toEqual([]);
         expect(typeof inbox.available).toBe('boolean');
+    });
+});
+
+describe('desk output types, templates and image production (0513)', () => {
+    it('lists the six templates and creates an item from its type template', async () => {
+        const { handler } = harness();
+        const templates = (
+            await body<{ templates: { id: string; outputType: string }[] }>(
+                await handler.handleRequest(get('/api/desk/templates')),
+            )
+        ).templates;
+        expect(templates.map((template) => template.outputType).sort()).toEqual([
+            'article',
+            'image',
+            'podcast',
+            'song',
+            'storyboard',
+            'video',
+        ]);
+
+        const created = await body<{
+            item: { id: string; outputType: string; body: string; refsJson: string; targetChannelsJson: string };
+        }>(
+            await handler.handleRequest(
+                post('/api/desk/ops', {
+                    op: 'item.create',
+                    title: 'A cover',
+                    outputType: 'image',
+                    templateId: 'image',
+                    refs: [{ kind: 'url', url: 'https://example.com/a' }],
+                    targetChannels: ['xhs'],
+                }),
+            ),
+        );
+        expect(created.item.outputType).toBe('image');
+        expect(created.item.body).toContain('Job: free');
+        expect(JSON.parse(created.item.refsJson)).toEqual([{ kind: 'url', url: 'https://example.com/a' }]);
+        expect(JSON.parse(created.item.targetChannelsJson)).toEqual(['xhs']);
+
+        const patched = await body<{ item: { scheduledAt: string | null; outputType: string } }>(
+            await handler.handleRequest(
+                post('/api/desk/ops', {
+                    op: 'item.update',
+                    id: created.item.id,
+                    patch: { scheduledAt: '2026-12-09T09:00:00Z', outputType: 'image' },
+                }),
+            ),
+        );
+        expect(patched.item.scheduledAt).toBe('2026-12-09T09:00:00Z');
+
+        const deleted = await handler.handleRequest(post('/api/desk/ops', { op: 'item.delete', id: created.item.id }));
+        expect((deleted as Response).status).toBe(200);
+        const state = await body<{ items: unknown[] }>(await handler.handleRequest(get('/api/desk/state')));
+        expect(state.items).toHaveLength(0);
+    });
+
+    it('produces an image item through the image job and records the artefacts', async () => {
+        const { handler, worksDir } = harness();
+        const created = await body<{ item: { id: string; slug: string } }>(
+            await handler.handleRequest(
+                post('/api/desk/ops', { op: 'item.create', title: 'Card', outputType: 'image' }),
+            ),
+        );
+
+        // A dedicated handler with an image seam: no provider is ever called.
+        const imageRequests: DeskImageRequest[] = [];
+        const withRunner = createDeskBoardHandler({
+            projectPath: worksDir.replace('/.works', ''),
+            worksDir,
+            ideasRoot: join(worksDir.replace('/.works', ''), 'ideas'),
+            configPath: join(worksDir.replace('/.works', ''), 'config.yaml'),
+            boardOrigin: ORIGIN,
+            allowActions: true,
+            fs,
+            runners: {
+                produce: {
+                    plan: async () => ({
+                        title: 'Card',
+                        coverText: 'Card',
+                        facts: [],
+                        outline: [],
+                        cover: 'x',
+                        images: [],
+                    }),
+                    draft: async () => 'body',
+                    image: async (input) => {
+                        imageRequests.push(input);
+                        return new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+                    },
+                },
+            },
+        });
+        const produced = await withRunner.handleRequest(
+            post('/api/desk/produce', {
+                id: created.item.id,
+                mode: 'image',
+                imageJob: { kind: 'cards', count: 2, format: 'xhs-card', style: 'ink' },
+            }),
+        );
+        expect((produced as Response).status).toBe(200);
+        const result = await body<{ mode: string; images: { filename: string }[] }>(produced as Response);
+        expect(result.mode).toBe('image');
+        expect(result.images.map((image) => image.filename)).toEqual(['card-1.png', 'card-2.png']);
+        expect(existsSync(join(worksDir, 'kk-desk', 'files', created.item.id, 'card-1.png'))).toBe(true);
+        // The chosen image presets must reach image-gen, not just the stored coverJson (0513 R2).
+        expect(imageRequests.map(({ job, format, style }) => ({ job, format, style }))).toEqual([
+            { job: 'illustration', format: 'xhs-card', style: 'ink' },
+            { job: 'illustration', format: 'xhs-card', style: 'ink' },
+        ]);
+    });
+});
+
+describe('async workflow launches and the guarded continue route (G866 R4/R5)', () => {
+    function launchHarness(
+        options: {
+            allowActions?: boolean;
+            runId?: string;
+            workflowRunner?: {
+                continue(input: {
+                    runId: string;
+                    answer?: string;
+                    answerText?: string;
+                }): Promise<{ runId: string; status: string }>;
+            };
+        } = {},
+    ) {
+        const projectPath = tempDir();
+        const handled: { runId: string; answer?: string; answerText?: string }[] = [];
+        const launched: { workflow: string; vars: Record<string, string> }[] = [];
+        const handler = createDeskBoardHandler({
+            projectPath,
+            worksDir: join(projectPath, '.works'),
+            ideasRoot: join(projectPath, 'ideas'),
+            configPath: join(projectPath, 'config.yaml'),
+            boardOrigin: ORIGIN,
+            allowActions: options.allowActions ?? true,
+            fs,
+            publishLauncher: {
+                launch: async () => ({ runId: options.runId ?? 'run-9', status: 'launched' }),
+            },
+            generationLauncher: {
+                launch: async (input) => {
+                    launched.push(input);
+                    return { runId: options.runId ?? 'run-9', status: 'launched' };
+                },
+            },
+            workflowRunner: options.workflowRunner ?? {
+                continue: async (input) => {
+                    handled.push(input);
+                    return { runId: input.runId, status: 'running' };
+                },
+            },
+        });
+        return { handler, handled, launched };
+    }
+
+    /** Create an item, give it an article, and publish it so a production carries a run id. */
+    async function publishedItem(handler: ReturnType<typeof launchHarness>['handler']): Promise<string> {
+        const created = await handler.handleRequest(post('/api/desk/ops', { op: 'item.create', title: 'async' }));
+        const item = await body<{ item: { id: string } }>(created);
+        await handler.handleRequest(
+            post('/api/desk/ops', { op: 'item.update', id: item.item.id, patch: { body: '# t\n\nbody\n' } }),
+        );
+        await handler.handleRequest(post('/api/desk/freeze', { id: item.item.id }));
+        await handler.handleRequest(post('/api/desk/publish', { id: item.item.id }));
+        return item.item.id;
+    }
+
+    it('persists the launched run id on the production row and surfaces it on the item detail', async () => {
+        const { handler } = launchHarness({ runId: 'run-async-1' });
+        const id = await publishedItem(handler);
+
+        const detail = await body<{
+            productions: { kind: string; status: string; workflowRunId: string | null }[];
+            workflowRuns: { runId: string; kind: string; status: string }[];
+        }>((await handler.handleRequest(get(`/api/desk/items/${id}`))) as Response);
+        const publish = detail.productions.find((row) => row.kind === 'publish');
+        expect(publish?.workflowRunId).toBe('run-async-1');
+        expect(detail.workflowRuns).toEqual([{ runId: 'run-async-1', kind: 'publish', status: 'done' }]);
+    });
+
+    it('resumes a tracked run with the answer payload and returns the updated status', async () => {
+        const { handler, handled } = launchHarness({ runId: 'run-async-2' });
+        await publishedItem(handler);
+
+        const resumed = await handler.handleRequest(post('/api/desk/runs/run-async-2/continue', { answer: 'yes' }));
+        expect((resumed as Response).status).toBe(200);
+        expect(await body<{ runId: string; status: string }>(resumed as Response)).toMatchObject({
+            runId: 'run-async-2',
+            status: 'running',
+        });
+        expect(handled).toEqual([{ runId: 'run-async-2', answer: 'yes', answerText: undefined }]);
+
+        const texted = await handler.handleRequest(
+            post('/api/desk/runs/run-async-2/continue', { answerText: 'use the shorter take' }),
+        );
+        expect((texted as Response).status).toBe(200);
+        expect(handled.at(-1)).toMatchObject({ answerText: 'use the shorter take' });
+    });
+
+    it('launches a song generation async, links its run, and lets the continue route resume it', async () => {
+        const { handler, handled, launched } = launchHarness({ runId: 'run-gen-1' });
+        const created = await handler.handleRequest(
+            post('/api/desk/ops', { op: 'item.create', title: 'rain', outputType: 'song' }),
+        );
+        const { item } = await body<{ item: { id: string } }>(created);
+
+        const started = await handler.handleRequest(post('/api/desk/generate', { id: item.id }));
+        expect((started as Response).status).toBe(202);
+        expect(await body<{ runId: string; workflow: string }>(started as Response)).toMatchObject({
+            runId: 'run-gen-1',
+            workflow: 'kk-music',
+        });
+        expect(launched.map((call) => call.workflow)).toEqual(['kk-music']);
+        // The write-through gave the idea a durable Markdown file, so the run starts from it.
+        expect(launched[0]?.vars.idea_file).toMatch(/\.md$/);
+
+        const detail = await body<{ workflowRuns: { runId: string; kind: string; status: string }[] }>(
+            (await handler.handleRequest(get(`/api/desk/items/${item.id}`))) as Response,
+        );
+        expect(detail.workflowRuns).toEqual([{ runId: 'run-gen-1', kind: 'generate', status: 'queued' }]);
+
+        const resumed = await handler.handleRequest(post('/api/desk/runs/run-gen-1/continue', { answer: 'yes' }));
+        expect((resumed as Response).status).toBe(200);
+        expect(handled).toEqual([{ runId: 'run-gen-1', answer: 'yes', answerText: undefined }]);
+
+        const article = await handler.handleRequest(post('/api/desk/ops', { op: 'item.create', title: 'a' }));
+        const refused = await handler.handleRequest(
+            post('/api/desk/generate', { id: (await body<{ item: { id: string } }>(article)).item.id }),
+        );
+        expect((refused as Response).status).toBe(400);
+        expect(await body<{ code: string }>(refused as Response)).toMatchObject({ code: 'desk.generate.refused' });
+        const extra = await handler.handleRequest(post('/api/desk/generate', { id: item.id, workflow: 'kk-x' }));
+        expect((extra as Response).status).toBe(400);
+        expect(launched).toHaveLength(1);
+    });
+
+    it('answers 404 for an untracked run and 400 for an empty or malformed payload', async () => {
+        const { handler, handled } = launchHarness({ runId: 'run-async-3' });
+        await publishedItem(handler);
+
+        const unknown = await handler.handleRequest(post('/api/desk/runs/nope/continue', { answer: 'yes' }));
+        expect((unknown as Response).status).toBe(404);
+        expect(await body<{ code: string }>(unknown as Response)).toMatchObject({ code: 'desk.run.unknown' });
+
+        const empty = await handler.handleRequest(post('/api/desk/runs/run-async-3/continue', {}));
+        expect((empty as Response).status).toBe(400);
+        const bad = await handler.handleRequest(post('/api/desk/runs/run-async-3/continue', { answer: 'maybe' }));
+        expect((bad as Response).status).toBe(400);
+        expect(handled).toEqual([]);
+    });
+
+    it('answers 400 for a malformed percent-escape instead of throwing out of the handler', async () => {
+        const { handler } = launchHarness({ runId: 'run-async-6' });
+        const created = await handler.handleRequest(post('/api/desk/ops', { op: 'item.create', title: 'x' }));
+        const item = await body<{ item: { id: string } }>(created);
+
+        const badRun = await handler.handleRequest(post('/api/desk/runs/%E0%A4%A/continue', { answer: 'yes' }));
+        expect((badRun as Response).status).toBe(400);
+        expect(await body<{ code: string }>(badRun as Response)).toMatchObject({ code: 'desk.path.invalid' });
+
+        const badItem = await handler.handleRequest(get('/api/desk/items/%E0%A4%A'));
+        expect((badItem as Response).status).toBe(400);
+        // A well-formed id still resolves.
+        const ok = await handler.handleRequest(get(`/api/desk/items/${item.item.id}`));
+        expect((ok as Response).status).toBe(200);
+    });
+
+    it('fails closed without X-KK-Action, from another origin, or with actions disabled', async () => {
+        const { handler, handled } = launchHarness({ runId: 'run-async-4' });
+        await publishedItem(handler);
+
+        const noHeader = await handler.handleRequest(
+            new Request(`${ORIGIN}/api/desk/runs/run-async-4/continue`, {
+                method: 'POST',
+                headers: { origin: ORIGIN, 'content-type': 'application/json' },
+                body: JSON.stringify({ answer: 'yes' }),
+            }),
+        );
+        expect((noHeader as Response).status).toBe(403);
+
+        const foreign = await handler.handleRequest(
+            post('/api/desk/runs/run-async-4/continue', { answer: 'yes' }, { origin: 'https://evil.example' }),
+        );
+        expect((foreign as Response).status).toBe(403);
+
+        const disabled = launchHarness({ runId: 'run-async-5', allowActions: false });
+        const created = await disabled.handler.handleRequest(post('/api/desk/ops', { op: 'item.create' }));
+        expect((created as Response).status).toBe(403);
+        const off = await disabled.handler.handleRequest(
+            new Request(`${ORIGIN}/api/desk/runs/run-async-5/continue`, {
+                method: 'POST',
+                headers: { origin: ORIGIN, 'x-kk-action': '1', 'content-type': 'application/json' },
+                body: JSON.stringify({ answer: 'yes' }),
+            }),
+        );
+        expect((off as Response).status).toBe(403);
+        expect(handled).toEqual([]);
+    });
+});
+
+describe('channel readiness routes (G867 R1/R2)', () => {
+    function channelHarness(
+        options: {
+            allowActions?: boolean;
+            bots?: { name: string; state: 'cached' }[];
+            pluginCheck?: (plugin: { name: string }) => Promise<{ ok: boolean; detail?: string }>;
+        } = {},
+    ) {
+        const projectPath = tempDir();
+        const probes: string[] = [];
+        const handler = createDeskBoardHandler({
+            projectPath,
+            worksDir: join(projectPath, '.works'),
+            ideasRoot: join(projectPath, 'ideas'),
+            configPath: join(projectPath, 'config.yaml'),
+            boardOrigin: ORIGIN,
+            allowActions: options.allowActions ?? true,
+            fs,
+            listBots: async () =>
+                (options.bots ?? [{ name: 'xhs', state: 'cached' }]).map((entry) => ({
+                    ...entry,
+                    defaultUrl: 'https://example.test',
+                    metadata: null,
+                    lastLoginAt: null,
+                    expiresAt: null,
+                    identity: null,
+                })),
+            pluginCheck:
+                options.pluginCheck ??
+                (async (plugin) => {
+                    probes.push(plugin.name);
+                    return { ok: true };
+                }),
+        });
+        return { handler, probes };
+    }
+
+    it('answers the manifest-driven channel catalog with bot readiness', async () => {
+        const { handler } = channelHarness();
+        const answer = await handler.handleRequest(get('/api/desk/channels'));
+        expect((answer as Response).status).toBe(200);
+        const payload = await body<{
+            schemaVersion: number;
+            platforms: string[];
+            channels: {
+                platform: string;
+                plugin: string;
+                defaultProfile: string;
+                bot: { name: string; exists: boolean } | null;
+                readiness: { status: string };
+            }[];
+        }>(answer as Response);
+        expect(payload.schemaVersion).toBe(1);
+        // The catalog is every discovered publish plugin, canonically named, plus `manual`.
+        expect(payload.platforms).toContain('wechatmp');
+        expect(payload.platforms).toContain('manual');
+        expect(payload.platforms).not.toContain('wechat');
+        const xhs = payload.channels.find((row) => row.plugin === 'xhs-pub');
+        expect(xhs).toMatchObject({
+            platform: 'xhs',
+            defaultProfile: 'note',
+            bot: { name: 'xhs', exists: true },
+            readiness: { status: 'ready' },
+        });
+    });
+
+    it('caches the probe between reads and refreshes one bot when asked', async () => {
+        const { handler, probes } = channelHarness();
+        await handler.handleRequest(get('/api/desk/channels'));
+        const first = probes.length;
+        await handler.handleRequest(get('/api/desk/channels'));
+        expect(probes.length).toBe(first); // TTL cache: no re-probe on a second read
+
+        const refreshed = await handler.handleRequest(post('/api/desk/bots/xhs/refresh', {}));
+        expect((refreshed as Response).status).toBe(200);
+        const row = await body<{ platform: string; bot: { name: string } }>(refreshed as Response);
+        expect(row).toMatchObject({ platform: 'xhs', bot: { name: 'xhs' } });
+        expect(probes.length).toBeGreaterThan(first);
+    });
+
+    it('re-probes every channel that binds the refreshed bot, not only the first', async () => {
+        // No two shipped manifests share a profile, so a second xhs-bound publish plugin rides in
+        // through KK_PLUGIN_PATH (discovery root 4).
+        const extra = tempDir();
+        const mirror = join(extra, 'publishings', 'xhs-mirror-pub');
+        mkdirSync(join(mirror, 'src'), { recursive: true });
+        writeFileSync(join(mirror, 'src', 'index.ts'), 'export default {};\n');
+        writeFileSync(join(mirror, 'src', 'profile-check.ts'), 'export default {};\n');
+        writeFileSync(
+            join(mirror, 'plugin.json'),
+            JSON.stringify({
+                name: 'xhs-mirror-pub',
+                kind: 'publish',
+                entry: './src/index.ts',
+                check: './src/profile-check.ts',
+                version: '1.0.0',
+                description: 'fixture: a second channel bound to the xhs bot',
+                browserSession: { profileName: 'xhs', homeUrl: 'https://example.test' },
+            }),
+        );
+        const saved = process.env.KK_PLUGIN_PATH;
+        process.env.KK_PLUGIN_PATH = extra;
+        try {
+            const { handler, probes } = channelHarness();
+            const catalog = await body<{ channels: { plugin: string; bot: { name: string } | null }[] }>(
+                (await handler.handleRequest(get('/api/desk/channels'))) as Response,
+            );
+            const bound = catalog.channels.filter((row) => row.bot?.name === 'xhs').map((row) => row.plugin);
+            expect(bound.sort()).toEqual(['xhs-mirror-pub', 'xhs-pub']);
+
+            probes.length = 0;
+            const refreshed = await handler.handleRequest(post('/api/desk/bots/xhs/refresh', {}));
+            expect((refreshed as Response).status).toBe(200);
+            expect([...probes].sort()).toEqual(['xhs-mirror-pub', 'xhs-pub']);
+        } finally {
+            if (saved === undefined) delete process.env.KK_PLUGIN_PATH;
+            else process.env.KK_PLUGIN_PATH = saved;
+        }
+    });
+
+    it('answers 404 for an unknown bot and 400 for a malformed bot name', async () => {
+        const { handler } = channelHarness();
+        const unknown = await handler.handleRequest(post('/api/desk/bots/nosuch/refresh', {}));
+        expect((unknown as Response).status).toBe(404);
+        expect(await body<{ code: string }>(unknown as Response)).toMatchObject({ code: 'desk.bot.unknown' });
+
+        const malformed = await handler.handleRequest(post('/api/desk/bots/%2E%2E%2Fetc/refresh', {}));
+        expect((malformed as Response).status).toBe(400);
+    });
+
+    it('fails the refresh closed without the action plane, header or same origin', async () => {
+        const disabled = channelHarness({ allowActions: false });
+        const off = await disabled.handler.handleRequest(post('/api/desk/bots/xhs/refresh', {}));
+        expect((off as Response).status).toBe(403);
+
+        const { handler } = channelHarness();
+        const noHeader = await handler.handleRequest(
+            new Request(`${ORIGIN}/api/desk/bots/xhs/refresh`, {
+                method: 'POST',
+                headers: { origin: ORIGIN, 'content-type': 'application/json' },
+                body: '{}',
+            }),
+        );
+        expect((noHeader as Response).status).toBe(403);
+
+        const foreign = await handler.handleRequest(
+            post('/api/desk/bots/xhs/refresh', {}, { origin: 'https://evil.example' }),
+        );
+        expect(foreign as Response).toBeTruthy();
+        expect((foreign as Response).status).toBe(403);
+    });
+
+    it('accepts the legacy wechat account platform and stores it canonically', async () => {
+        const { handler } = channelHarness();
+        const connected = await handler.handleRequest(
+            post('/api/desk/accounts/connect', { platform: 'wechat', handle: 'media', importer: 'bot-readback' }),
+        );
+        expect((connected as Response).status).toBe(201);
+        const payload = await body<{ account: { platform: string } }>(connected as Response);
+        expect(payload.account.platform).toBe('wechatmp');
+
+        // A value that is not a canonical slug is still refused.
+        const refused = await handler.handleRequest(
+            post('/api/desk/accounts/connect', { platform: 'not a platform', handle: 'media' }),
+        );
+        expect((refused as Response).status).toBe(400);
+    });
+});
+
+describe('styles, rules and presets (G868 R5)', () => {
+    function styleHarness() {
+        const projectPath = tempDir();
+        const handler = createDeskBoardHandler({
+            projectPath,
+            worksDir: join(projectPath, '.works'),
+            ideasRoot: join(projectPath, 'ideas'),
+            configPath: join(projectPath, 'config.yaml'),
+            boardOrigin: ORIGIN,
+            allowActions: true,
+            fs,
+        });
+        return { handler };
+    }
+
+    it('creates, toggles and deletes a writing rule', async () => {
+        const { handler } = styleHarness();
+        const created = await handler.handleRequest(
+            post('/api/desk/ops', { op: 'rule.upsert', text: 'never open with “in today’s fast-paced”', active: true }),
+        );
+        expect((created as Response).status).toBe(200);
+        const afterCreate = await body<{ rules: { id: string; text: string; active: boolean }[] }>(created as Response);
+        const rule = afterCreate.rules.find((row) => row.text.includes('fast-paced'));
+        expect(rule).toBeDefined();
+        const id = rule?.id ?? '';
+
+        const toggled = await handler.handleRequest(
+            post('/api/desk/ops', { op: 'rule.upsert', id, text: rule?.text ?? '', active: false }),
+        );
+        expect(
+            (await body<{ rules: { id: string; active: boolean }[] }>(toggled as Response)).rules.find(
+                (row) => row.id === id,
+            )?.active,
+        ).toBe(false);
+
+        const deleted = await handler.handleRequest(post('/api/desk/ops', { op: 'rule.delete', id }));
+        expect((deleted as Response).status).toBe(200);
+        expect((await body<{ rules: { id: string }[] }>(deleted as Response)).rules.some((row) => row.id === id)).toBe(
+            false,
+        );
+
+        // Deleting an unknown rule is a refusal, not a silent success.
+        const missing = await handler.handleRequest(post('/api/desk/ops', { op: 'rule.delete', id: 'nope' }));
+        expect((missing as Response).status).toBe(400);
+    });
+
+    it('creates, edits and deletes a user style card but refuses to touch a builtin', async () => {
+        const { handler } = styleHarness();
+        const created = await handler.handleRequest(
+            post('/api/desk/ops', {
+                op: 'style.upsert',
+                name: 'My Voice',
+                locale: 'en',
+                tone: 'dry',
+                directives: ['no preamble'],
+            }),
+        );
+        expect((created as Response).status).toBe(200);
+        const styles = (
+            await body<{ styles: { id: string; name: string; builtin: boolean; tone: string }[] }>(created as Response)
+        ).styles;
+        const mine = styles.find((card) => card.name === 'My Voice');
+        expect(mine).toMatchObject({ builtin: false, tone: 'dry' });
+
+        const edited = await handler.handleRequest(
+            post('/api/desk/ops', {
+                op: 'style.upsert',
+                id: mine?.id,
+                name: 'My Voice',
+                locale: 'en',
+                tone: 'warm',
+                directives: ['no preamble', 'short sentences'],
+            }),
+        );
+        expect(
+            (await body<{ styles: { id: string; tone: string }[] }>(edited as Response)).styles.find(
+                (card) => card.id === mine?.id,
+            )?.tone,
+        ).toBe('warm');
+
+        const builtinId = styles.find((card) => card.builtin)?.id ?? '';
+        const refusedBuiltin = await handler.handleRequest(
+            post('/api/desk/ops', {
+                op: 'style.delete',
+                id: builtinId,
+            }),
+        );
+        expect((refusedBuiltin as Response).status).toBe(400);
+        expect(await body<{ code: string }>(refusedBuiltin as Response)).toMatchObject({ code: 'desk.style.builtin' });
+
+        const deleted = await handler.handleRequest(post('/api/desk/ops', { op: 'style.delete', id: mine?.id }));
+        expect((deleted as Response).status).toBe(200);
+        expect(
+            (await body<{ styles: { id: string }[] }>(deleted as Response)).styles.some((card) => card.id === mine?.id),
+        ).toBe(false);
+    });
+
+    it('answers the read-only preset catalog', async () => {
+        const { handler } = styleHarness();
+        const answer = await handler.handleRequest(get('/api/desk/presets'));
+        expect((answer as Response).status).toBe(200);
+        const payload = await body<{
+            schemaVersion: number;
+            image: { name: string; source: string }[];
+            voice: unknown[];
+            music: unknown[];
+            video: unknown[];
+        }>(answer as Response);
+        expect(payload.schemaVersion).toBe(1);
+        // The checkout ships image/music/video presets, so the catalog is non-empty for those.
+        expect(payload.image.length).toBeGreaterThan(0);
+        expect(Array.isArray(payload.voice)).toBe(true);
+        expect(payload.image[0]).toHaveProperty('source');
+    });
+
+    it('fails every style mutation closed when the action plane is off', async () => {
+        const projectPath = tempDir();
+        const handler = createDeskBoardHandler({
+            projectPath,
+            worksDir: join(projectPath, '.works'),
+            ideasRoot: join(projectPath, 'ideas'),
+            configPath: join(projectPath, 'config.yaml'),
+            boardOrigin: ORIGIN,
+            allowActions: false,
+            fs,
+        });
+        const refused = await handler.handleRequest(post('/api/desk/ops', { op: 'rule.delete', id: 'x' }));
+        expect((refused as Response).status).toBe(403);
     });
 });

@@ -8,5 +8,22 @@
     "browserSession": {
         "profileName": "sspai",
         "homeUrl": "https://sspai.com/"
+    },
+    "publishing": {
+        "defaultProfile": "article",
+        "profiles": {
+            "article": {
+                "format": "article",
+                "locale": "zh",
+                "modes": {
+                    "draft": {
+                        "metadata": {}
+                    },
+                    "live": {
+                        "metadata": {}
+                    }
+                }
+            }
+        }
     }
 }

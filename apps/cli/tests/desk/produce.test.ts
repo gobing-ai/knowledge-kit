@@ -144,7 +144,8 @@ describe('produceArticle', () => {
                 written.push(image.filename);
             },
         });
-        expect(written).toEqual(['figure-1.png']);
+        // The plan's cover renders too, through the `cover` job, before the writer returns (0511 R2).
+        expect(written).toEqual(['figure-1.png', 'cover-raw.png']);
     });
 
     it('the default writer puts the bytes under files/<item>/', async () => {
@@ -157,6 +158,7 @@ describe('produceArticle', () => {
             saveImage: deskImageWriter(env.filesDir, fs),
         });
         expect(await fs.exists(`${env.filesDir}/${item.id}/figure-1.png`)).toBe(true);
+        expect(await fs.exists(`${env.filesDir}/${item.id}/cover-raw.png`)).toBe(true);
     });
 });
 

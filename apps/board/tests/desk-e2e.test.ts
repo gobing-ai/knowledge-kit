@@ -30,8 +30,8 @@ const ARTIFACT = join(REPO_ROOT, '.spur/run/e2e/G86-desk-e2e.json');
 
 let fixture: DeskFixture | null = null;
 
-afterAll(() => {
-    fixture?.cleanup();
+afterAll(async () => {
+    await fixture?.cleanup();
     fixture = null;
 });
 
@@ -130,9 +130,27 @@ describe('G86 desk acceptance', () => {
         );
         record(
             'figures',
-            'image generation ran once per planned anchor',
-            fixture.calls.image.length === 1,
+            'one figure per planned anchor plus the plan cover (0511 R2)',
+            fixture.calls.image.length === 2,
             String(fixture.calls.image.length),
+        );
+        const detail = await handler.handleRequest(get(`/items/${item.id}`));
+        if (detail === null) throw new Error('the desk handler answered no response');
+        const stored = (await detail.json()) as { item?: { coverJson?: string } };
+        const coverJson = JSON.parse(stored.item?.coverJson ?? '{}') as {
+            cover?: string;
+            coverText?: string;
+            coverFilename?: string | null;
+            images?: { prompt?: string }[];
+        };
+        record(
+            'cover-contract',
+            'cover prompt, overlay and rendered file are separate fields and figure prompts survive',
+            coverJson.cover === 'a clean desk with one lamp' &&
+                coverJson.coverText === 'One seam, three stages' &&
+                coverJson.coverFilename === 'cover-raw.png' &&
+                coverJson.images?.[0]?.prompt === 'a single cable into a wall',
+            JSON.stringify({ ...coverJson, images: coverJson.images?.length }),
         );
 
         const cover = coverLayout(producedBody.plan.outline[0] ?? '', 'cover');
@@ -256,8 +274,8 @@ describe('G86 desk acceptance', () => {
         expect(published?.status).toBe(202);
         record(
             'publish',
-            'publish launches kk-publish as a dummy window by default',
-            launched[0] === 'article:desk:--dummy',
+            'publish launches kk-publish as a dummy window by default, on the shipped desk preset (0512 R3)',
+            launched[0] === 'article:desk-article:--dummy',
             launched.join(','),
         );
 
@@ -393,7 +411,7 @@ describe('G86 desk acceptance', () => {
                 paths.join(','),
             );
         } finally {
-            storyboard.cleanup();
+            await storyboard.cleanup();
         }
 
         // ── Account sync (G863 / 0504): connect → refresh → extract style from top posts ────────
@@ -449,7 +467,7 @@ describe('G86 desk acceptance', () => {
                 extractedBody.card.name,
             );
         } finally {
-            syncFixture.cleanup();
+            await syncFixture.cleanup();
         }
 
         // ── R3: the retired itc module is gone, the retained article workflow is clean ─────────
@@ -513,7 +531,16 @@ async function runCli(args: string[]): Promise<{ code: number; out: string; err:
 function scanFor(dir: string, needle: string): string[] {
     const hits: string[] = [];
     const walk = (current: string): void => {
-        for (const entry of readdirSync(current, { withFileTypes: true })) {
+        // The suite may run beside a packer that rebuilds `apps/*/dist`, so a directory (or entry)
+        // can vanish mid-walk: a transient ENOENT is not a hit, and failing here would report a
+        // missing import that no source file contains.
+        let entries: import('node:fs').Dirent[];
+        try {
+            entries = readdirSync(current, { withFileTypes: true });
+        } catch {
+            return;
+        }
+        for (const entry of entries) {
             const path = join(current, entry.name);
             if (entry.isDirectory()) {
                 if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name === 'tests') continue;
@@ -521,10 +548,13 @@ function scanFor(dir: string, needle: string): string[] {
                 continue;
             }
             if (!/\.(ts|tsx|json|ya?ml)$/.test(entry.name)) continue;
-            if (
-                readFileSync(path, 'utf-8').includes(`'${needle}`) ||
-                readFileSync(path, 'utf-8').includes(`"${needle}`)
-            ) {
+            let text: string;
+            try {
+                text = readFileSync(path, 'utf-8');
+            } catch {
+                continue;
+            }
+            if (text.includes(`'${needle}`) || text.includes(`"${needle}`)) {
                 hits.push(path.slice(REPO_ROOT.length + 1));
             }
         }

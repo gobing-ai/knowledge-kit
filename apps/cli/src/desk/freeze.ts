@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
+import { ContentSchema } from '@gobing-ai/kk-core';
 import type { DeskStore } from '@gobing-ai/kk-store';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { BundleSchema, resolveBundlePath } from '../publish-matrix';
@@ -105,29 +106,82 @@ export async function freezeDeskArticle(store: DeskStore, options: FreezeOptions
     const workDir = safeArticleDir(options.articlesDir, item.slug === '' ? item.id : item.slug);
     await fs.ensureDir(workDir);
 
+    const bundlePath = await resolveBundlePath(fs, workDir);
+    // Variant paths are resolved against the bundle's own directory by the publish matrix, so the
+    // files live in `4-publish/variants/` beside `bundle.json` — a `workDir`-relative path would
+    // resolve one level too high (0512 R1).
+    const variantDir = join(dirname(bundlePath), 'variants');
+    await fs.ensureDir(variantDir);
     const variants: Record<string, { path: string; sha256: string }> = {};
-    const writeVariant = async (key: string, filename: string, text: string): Promise<void> => {
-        await fs.writeFile(join(workDir, filename), text);
-        variants[key] = { path: filename, sha256: createHash('sha256').update(text).digest('hex') };
+
+    /** One variant file: a ContentSchema JSON payload, hashed exactly as written. */
+    const writeVariant = async (
+        key: string,
+        content: { title: string; body: string; metadata: Record<string, unknown> },
+    ): Promise<void> => {
+        const parsed = ContentSchema.safeParse({
+            title: content.title,
+            body: content.body,
+            // `image` items freeze as an image payload: the card composer splices `metadata.images`,
+            // and the markdown body stays as the operator-facing caption (0513 consumes this).
+            format: item.outputType === 'image' ? 'image' : 'markdown',
+            metadata: content.metadata,
+        });
+        if (!parsed.success) {
+            throw new Error(`kk.desk.freeze: variant '${key}' is not valid Content: ${parsed.error.message}`);
+        }
+        const text = `${JSON.stringify(parsed.data, null, 2)}\n`;
+        const relative = join('variants', `${key}.json`);
+        await fs.writeFile(join(variantDir, `${key}.json`), text);
+        variants[key] = { path: relative, sha256: createHash('sha256').update(text).digest('hex') };
     };
 
-    await writeVariant('article', 'article.md', item.body);
-    for (const locale of options.locales ?? []) {
-        if (options.adapt === undefined)
-            throw new Error('kk.desk.freeze: a locale was requested without an adapt runner');
-        const adapted = await options.adapt.adapt({ title: item.title, body: item.body, locale });
-        const text = adapted.body.startsWith('# ') ? adapted.body : `# ${adapted.title}\n\n${adapted.body}\n`;
-        await writeVariant(`${locale}-article`, `article.${locale}.md`, text);
+    if (item.outputType === 'image') {
+        const cover = (() => {
+            try {
+                return JSON.parse(item.coverJson ?? '{}') as { coverFilename?: string | null; coverText?: string };
+            } catch {
+                return {};
+            }
+        })();
+        await writeVariant('cards', {
+            title: item.title,
+            body: item.body,
+            metadata: {
+                slug: item.slug === '' ? item.id : item.slug,
+                itemId: item.id,
+                ...(cover.coverFilename === undefined || cover.coverFilename === null
+                    ? {}
+                    : { images: [cover.coverFilename] }),
+                ...(cover.coverText === undefined ? {} : { coverText: cover.coverText }),
+            },
+        });
+    } else {
+        await writeVariant('article', {
+            title: item.title,
+            body: item.body,
+            metadata: { slug: item.slug === '' ? item.id : item.slug, itemId: item.id, locale: 'source' },
+        });
+        for (const locale of options.locales ?? []) {
+            if (options.adapt === undefined)
+                throw new Error('kk.desk.freeze: a locale was requested without an adapt runner');
+            const adapted = await options.adapt.adapt({ title: item.title, body: item.body, locale });
+            const body = adapted.body.startsWith('# ') ? adapted.body : `# ${adapted.title}\n\n${adapted.body}\n`;
+            await writeVariant(`${locale}-article`, {
+                title: adapted.title,
+                body,
+                metadata: { slug: item.slug === '' ? item.id : item.slug, itemId: item.id, locale },
+            });
+        }
     }
 
     const digestByKey: Record<string, string> = {};
     for (const [key, variant] of Object.entries(variants)) digestByKey[key] = variant.sha256;
-    const bundlePath = await resolveBundlePath(fs, workDir);
     const parsed = BundleSchema.safeParse({
         schemaVersion: 1,
         runId,
         runDate: runDateOf((options.now ?? (() => new Date()))()),
-        contentType: 'article',
+        contentType: item.outputType,
         title: item.title,
         parentRunId: runId,
         runs: [runId],

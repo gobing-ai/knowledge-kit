@@ -1,6 +1,10 @@
+import { join } from 'node:path';
 import type { DeskStore } from '@gobing-ai/kk-store';
-import type { FileSystem } from '@gobing-ai/ts-runtime';
+import { type FileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
+import { resolvePackageRoot } from '../package-root';
 import { resolveBundlePath } from '../publish-matrix';
+import type { ProcessRunner } from './agent';
+import { extractJson } from './agent';
 import { safeArticleDir } from './roots';
 
 /**
@@ -31,7 +35,7 @@ export interface PublishOptions {
     articlesDir: string;
     fs: FileSystem;
     launcher: PublishLauncher;
-    /** Publish preset name; `desk` unless the caller holds a matrix preset. */
+    /** Publish preset name; `desk-article` (or `desk-image` for an image item) unless overridden. */
     preset?: string;
     /** Comma-separated channel override, passed through to the matrix. */
     channels?: string;
@@ -70,12 +74,62 @@ export async function publishDeskArticle(store: DeskStore, options: PublishOptio
     const dummy = options.live === true ? '' : '--dummy';
     const launched = await options.launcher.launch({
         workDir,
-        noun: 'article',
-        preset: options.preset ?? 'desk',
+        noun: item.outputType === 'image' ? 'image' : 'article',
+        preset: options.preset ?? (item.outputType === 'image' ? 'desk-image' : 'desk-article'),
         ...(options.channels === undefined ? {} : { channels: options.channels }),
         dummy,
     });
     const production = await store.createProduction(options.itemId, 'publish');
+    // The run link is the async handoff's durable half (G866 R4): a Board can resolve the production
+    // from the run id the launch returned, and the item detail surfaces it without a Spur round trip.
+    if (launched.runId !== '') await store.setProductionRunId(production.id, launched.runId);
     await store.completeProduction(production.id, JSON.stringify({ ...launched, workDir, dummy }));
     return { workDir, bundlePath, runId: launched.runId, status: launched.status, dummy: dummy !== '' };
+}
+
+/** Options for {@link createWorkflowPublishLauncher}. */
+export interface WorkflowPublishLauncherOptions {
+    /** `spur` binary; tests inject the repo entry or a fake. */
+    bin?: string;
+    executor?: ProcessRunner;
+    timeoutMs?: number;
+    /** Package root carrying `plugins/kk/workflows/kk-publish.yaml`; defaults to the resolved package. */
+    packageRoot?: string;
+}
+
+/**
+ * The one production {@link PublishLauncher}: `spur workflow run kk-publish.yaml --async --json`.
+ *
+ * Shared by the CLI (`kk desk publish`) and the Board handler so the two surfaces launch the same
+ * workflow with the same variables — duplicating it is how the Board drifts from the CLI (0511 R1).
+ */
+export function createWorkflowPublishLauncher(options: WorkflowPublishLauncherOptions = {}): PublishLauncher {
+    const executor = options.executor ?? new NodeProcessExecutor();
+    const bin = options.bin ?? 'spur';
+    return {
+        async launch(input) {
+            const root = options.packageRoot ?? (await resolvePackageRoot());
+            const workflowPath = join(root, 'plugins/kk/workflows/kk-publish.yaml');
+            // `dummy` is a FLAG WORD, not a boolean (the engine rejects `:+` conditionals).
+            const vars = JSON.stringify({
+                work_dir: input.workDir,
+                noun: input.noun,
+                preset: input.preset,
+                channels: input.channels ?? '',
+                dummy: input.dummy,
+            });
+            const child = await executor.run({
+                command: bin,
+                args: ['workflow', 'run', workflowPath, '--vars', vars, '--async', '--json'],
+                timeout: options.timeoutMs ?? 60_000,
+            });
+            if (child.exitCode !== 0) {
+                throw new Error(
+                    `kk.desk.publish.failed: kk-publish launch exited ${child.exitCode}: ${child.stderr.trim().slice(0, 400)}`,
+                );
+            }
+            const launched = extractJson(child.stdout) as { runId?: string };
+            return { runId: launched.runId ?? '', status: 'launched' };
+        },
+    };
 }

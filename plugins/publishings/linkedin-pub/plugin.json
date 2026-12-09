@@ -8,5 +8,34 @@
     "browserSession": {
         "profileName": "linkedin",
         "homeUrl": "https://www.linkedin.com/feed/"
+    },
+    "publishing": {
+        "defaultProfile": "article",
+        "profiles": {
+            "article": {
+                "format": "article",
+                "locale": "en",
+                "modes": {
+                    "draft": {
+                        "metadata": {}
+                    },
+                    "live": {
+                        "metadata": {}
+                    }
+                }
+            },
+            "short": {
+                "format": "short",
+                "locale": "en",
+                "modes": {
+                    "draft": {
+                        "metadata": {}
+                    },
+                    "live": {
+                        "metadata": {}
+                    }
+                }
+            }
+        }
     }
 }

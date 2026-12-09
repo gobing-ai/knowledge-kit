@@ -25,6 +25,8 @@ describe('createDeskClient', () => {
         // Through the host's module route, never the bare origin path: the Board forwards
         // `/api/modules/<id>/*` to the module API and strips its own prefix there.
         expect(rec.calls[0]?.url).toBe('http://127.0.0.1:4310/gateway/p1/api/modules/kk-desk/api/desk/state');
+        // A publish receipt links to the Board's own run detail, under the same gateway prefix.
+        expect(client.runUrl('run 1')).toBe('http://127.0.0.1:4310/gateway/p1/api/runs/run%201');
     });
 
     it('sends the action header on every mutation and reports ok', async () => {
@@ -96,5 +98,114 @@ describe('createDeskClient', () => {
             fetchImpl: async () => new Response('err', { status: 500 }),
         });
         await expect(failClient.accounts()).rejects.toThrow(/desk accounts failed \(500\)/);
+    });
+});
+
+describe('continueRun (G866 R5)', () => {
+    it('posts the answer to the run route with the action header and returns the new status', async () => {
+        const calls: { url: string; init?: RequestInit }[] = [];
+        const client = createDeskClient({
+            boardOrigin: 'http://127.0.0.1:4310',
+            fetchImpl: async (url, init) => {
+                calls.push({ url, init });
+                return Response.json({ runId: 'run-1', status: 'running' });
+            },
+        });
+        const result = await client.continueRun('run-1', { answer: 'yes' });
+        expect(result).toEqual({ ok: true, body: { runId: 'run-1', status: 'running' } });
+        expect(calls[0]?.url).toBe('http://127.0.0.1:4310/api/modules/kk-desk/api/desk/runs/run-1/continue');
+        const init = calls[0]?.init ?? {};
+        expect(init.method).toBe('POST');
+        expect((init.headers as Record<string, string>)['x-kk-action']).toBe('1');
+        expect(JSON.parse(String(init.body))).toEqual({ answer: 'yes' });
+    });
+
+    it('encodes the run id and surfaces an unknown-run refusal as a code', async () => {
+        const calls: string[] = [];
+        const client = createDeskClient({
+            boardOrigin: 'http://h:1',
+            fetchImpl: async (url) => {
+                calls.push(url);
+                return Response.json({ code: 'desk.run.unknown', message: 'no such run' }, { status: 404 });
+            },
+        });
+        const result = await client.continueRun('run/2', { answerText: 'shorter take' });
+        expect(calls[0]).toContain('/runs/run%2F2/continue');
+        expect(result).toEqual({ ok: false, code: 'desk.run.unknown', message: 'no such run' });
+    });
+});
+
+describe('channels() and refreshBot() (G867 R2)', () => {
+    it('reads the catalog and encodes the refresh path with the action header', async () => {
+        const calls: { url: string; init?: RequestInit }[] = [];
+        const client = createDeskClient({
+            boardOrigin: 'http://127.0.0.1:4310',
+            fetchImpl: async (url, init) => {
+                calls.push({ url, init });
+                if (url.endsWith('/channels')) {
+                    return Response.json({
+                        schemaVersion: 1,
+                        platforms: ['manual', 'xhs'],
+                        channels: [
+                            {
+                                platform: 'xhs',
+                                plugin: 'xhs-pub',
+                                defaultProfile: 'note',
+                                profiles: ['note'],
+                                bot: { name: 'xhs', exists: true, loggedIn: true, checkedAt: '2026-12-07T00:00:00Z' },
+                                readiness: { status: 'ready' },
+                            },
+                        ],
+                    });
+                }
+                return Response.json({
+                    platform: 'xhs',
+                    plugin: 'xhs-pub',
+                    defaultProfile: 'note',
+                    profiles: ['note'],
+                    bot: { name: 'xhs', exists: true, loggedIn: true, checkedAt: '2026-12-07T00:00:00Z' },
+                    readiness: { status: 'ready' },
+                });
+            },
+        });
+        const catalog = await client.channels();
+        expect(catalog.platforms).toEqual(['manual', 'xhs']);
+        expect(catalog.channels[0]?.readiness.status).toBe('ready');
+        expect(calls[0]?.url).toBe('http://127.0.0.1:4310/api/modules/kk-desk/api/desk/channels');
+
+        const refreshed = await client.refreshBot('xhs');
+        expect(refreshed).toMatchObject({ ok: true, body: { platform: 'xhs' } });
+        expect(calls[1]?.url).toBe('http://127.0.0.1:4310/api/modules/kk-desk/api/desk/bots/xhs/refresh');
+        expect((calls[1]?.init?.headers as Record<string, string> | undefined)?.['x-kk-action']).toBe('1');
+    });
+
+    it('surfaces an unknown-bot refusal as a code', async () => {
+        const client = createDeskClient({
+            boardOrigin: 'http://h:1',
+            fetchImpl: async () => Response.json({ code: 'desk.bot.unknown', message: 'nope' }, { status: 404 }),
+        });
+        expect(await client.refreshBot('absent')).toEqual({ ok: false, code: 'desk.bot.unknown', message: 'nope' });
+    });
+});
+
+describe('presets() (G868 R5)', () => {
+    it('reads the read-only catalog', async () => {
+        const calls: string[] = [];
+        const client = createDeskClient({
+            boardOrigin: 'http://127.0.0.1:4310',
+            fetchImpl: async (url) => {
+                calls.push(url);
+                return Response.json({
+                    schemaVersion: 1,
+                    image: [{ name: 'cover', source: 'shipped', file: '/p/cover.yaml' }],
+                    voice: [],
+                    music: [],
+                    video: [],
+                });
+            },
+        });
+        const catalog = await client.presets();
+        expect(catalog.image).toEqual([{ name: 'cover', source: 'shipped', file: '/p/cover.yaml' }]);
+        expect(calls[0]).toBe('http://127.0.0.1:4310/api/modules/kk-desk/api/desk/presets');
     });
 });

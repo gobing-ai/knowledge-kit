@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { deskPaths } from '../../src/board/desk';
-import { readDeskConfig, upsertDeskRule, writeDeskStyles } from '../../src/desk/config';
+import { readDeskConfig, readDeskReadback, upsertDeskRule, writeDeskStyles } from '../../src/desk/config';
 
 const fs = createNodeFileSystem();
 const dirs: string[] = [];
@@ -24,7 +24,8 @@ describe('kk-desk durable config split (R1)', () => {
         const projectPath = tempDir();
         const configPath = join(projectPath, 'config.yaml');
         const worksDir = join(projectPath, '.works');
-        expect(deskPaths(worksDir).db.endsWith('kk-desk/desk.db')).toBe(true);
+        expect(deskPaths(worksDir).db).toBe(join(worksDir, 'kk.db'));
+        expect(deskPaths(worksDir).legacyDb.endsWith('kk-desk/desk.db')).toBe(true);
 
         await writeDeskStyles(fs, configPath, [
             { id: 'my-voice', name: 'My voice', locale: 'zh-CN', tone: 'plain', directives: ['short'], builtin: false },
@@ -46,5 +47,31 @@ describe('kk-desk durable config split (R1)', () => {
 
         await fs.writeFile(join(configPath.replace(/config\.yaml$/, 'desk'), 'rules.json'), '{"rules":[{"id":"x"}]}');
         await expect(readDeskConfig(fs, configPath)).rejects.toThrow(/kk\.desk\.config\.invalid/);
+    });
+
+    it('reads the readback sources beside the config, canonical-keyed and with plan paths anchored there', async () => {
+        const configPath = join(tempDir(), 'config.yaml');
+        expect(await readDeskReadback(fs, configPath)).toEqual({});
+
+        const deskDir = join(configPath.replace(/config\.yaml$/, 'desk'));
+        await fs.ensureDir(deskDir);
+        await fs.writeFile(
+            join(deskDir, 'readback.json'),
+            JSON.stringify({
+                botProfiles: { wechat: 'wechatmp-main' },
+                plans: { xhs: 'plans/xhs.json', juejin: '/abs/juejin.json' },
+                endpoints: { x: 'https://x.test/{handle}' },
+            }),
+        );
+        expect(await readDeskReadback(fs, configPath)).toEqual({
+            botProfiles: { wechatmp: 'wechatmp-main' },
+            plans: { xhs: join(deskDir, 'plans/xhs.json'), juejin: '/abs/juejin.json' },
+            endpoints: { x: 'https://x.test/{handle}' },
+        });
+
+        await fs.writeFile(join(deskDir, 'readback.json'), '{"plans":{"xhs":7}}');
+        await expect(readDeskReadback(fs, configPath)).rejects.toThrow(/kk\.desk\.config\.invalid: readback\.json/);
+        await fs.writeFile(join(deskDir, 'readback.json'), '{"endpoints":{"x":"ftp://x.test"}}');
+        await expect(readDeskReadback(fs, configPath)).rejects.toThrow(/kk\.desk\.config\.invalid/);
     });
 });

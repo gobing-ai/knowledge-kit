@@ -8,5 +8,22 @@
     "browserSession": {
         "profileName": "threads",
         "homeUrl": "https://www.threads.net"
+    },
+    "publishing": {
+        "defaultProfile": "short",
+        "profiles": {
+            "short": {
+                "format": "short",
+                "locale": "source",
+                "modes": {
+                    "draft": {
+                        "metadata": {}
+                    },
+                    "live": {
+                        "metadata": {}
+                    }
+                }
+            }
+        }
     }
 }

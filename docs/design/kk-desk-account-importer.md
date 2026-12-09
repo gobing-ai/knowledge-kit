@@ -2,7 +2,7 @@
 kind: design
 title: External Social-Account Metrics and Post Importer for kk-desk
 feature: G863
-status: accepted
+status: shipped — G863 (tasks 0503–0504)
 date: 2026-12-06
 adr: ADR-069
 ---

@@ -1,14 +1,16 @@
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { z } from 'zod';
+import { canonicalPlatformId } from './channels';
 import { type DeskStyleCard, styleCatalog } from './style-presets';
 
 /**
  * The kk-desk DURABLE config half (ADR-042 / ADR-069 R1).
  *
- * `~/.config/kk/desk/{styles.json,rules.json}` holds what survives a works-dir wipe: the operator's
- * voice/style cards and the writing rules currently active. Workbench state (items, chat, metrics,
- * undo) lives in `<works_dir>/kk-desk/desk.db` and is disposable — the two halves never mix.
+ * `~/.config/kk/desk/{styles.json,rules.json,readback.json}` holds what survives a works-dir wipe: the
+ * operator's voice/style cards, the writing rules currently active, and where account metrics are read
+ * back from. Workbench state (items, chat, metrics,
+ * undo) lives in the `desk_*` tables of `<works_dir>/kk.db` and is disposable — the two halves never mix.
  */
 
 /** One active writing rule — a directive the authoring prompt must obey. */
@@ -57,6 +59,7 @@ export interface DeskConfigPaths {
     root: string;
     styles: string;
     rules: string;
+    readback: string;
 }
 
 /**
@@ -66,7 +69,12 @@ export interface DeskConfigPaths {
  */
 export function deskConfigPaths(configPath: string): DeskConfigPaths {
     const root = deskConfigDir(configPath);
-    return { root, styles: join(root, 'styles.json'), rules: join(root, 'rules.json') };
+    return {
+        root,
+        styles: join(root, 'styles.json'),
+        rules: join(root, 'rules.json'),
+        readback: join(root, 'readback.json'),
+    };
 }
 
 async function readJson(fs: FileSystem, path: string): Promise<unknown | null> {
@@ -107,6 +115,67 @@ export async function readDeskConfig(fs: FileSystem, configPath: string): Promis
     const parsedRules = rulesRaw === null ? { rules: [] } : parsedOrThrow(RulesFileSchema, rulesRaw, paths.rules);
     const userCards: DeskStyleCard[] = parsedStyles.styles.map((card) => ({ ...card, builtin: false }));
     return { styles: styleCatalog(userCards), rules: parsedRules.rules };
+}
+
+const PlatformMapSchema = <T extends z.ZodTypeAny>(value: T) => z.record(z.string().min(1), value);
+
+const ReadbackFileSchema = z
+    .object({
+        botProfiles: PlatformMapSchema(z.string().min(1)).optional(),
+        plans: PlatformMapSchema(z.string().min(1)).optional(),
+        endpoints: PlatformMapSchema(
+            z
+                .string()
+                .url()
+                .regex(/^https?:\/\//, 'must be an http(s) URL'),
+        ).optional(),
+    })
+    .strict();
+
+/** Where the first-party importer collects each platform's posts from (G867 R3). */
+export interface DeskReadbackSources {
+    botProfiles?: Record<string, string>;
+    plans?: Record<string, string>;
+    endpoints?: Record<string, string>;
+}
+
+/** Re-key a platform map by canonical id (`wechat` → `wechatmp`, `xhs-pub` → `xhs`). */
+function canonicalKeys(map: Record<string, string>, value: (raw: string) => string = (raw) => raw) {
+    return Object.fromEntries(Object.entries(map).map(([key, raw]) => [canonicalPlatformId(key), value(raw)]));
+}
+
+/**
+ * Read `<config dir>/desk/readback.json`: the operator-owned collection sources for the first-party
+ * account importer.
+ *
+ * WHY a file and not code: selectors and JSON endpoints are site contracts that change without notice,
+ * so the importer refuses to embed them; this is where the operator points it at a `kk bot plan` file
+ * or a `kk bot exec` endpoint per platform. A relative plan path is anchored at the desk config dir, so
+ * the plans travel with the file. A missing file is "nothing wired" (`{}`); a malformed one fails loud.
+ *
+ * @param fs - filesystem seam.
+ * @param configPath - the resolved kk config file.
+ */
+export async function readDeskReadback(fs: FileSystem, configPath: string): Promise<DeskReadbackSources> {
+    const paths = deskConfigPaths(configPath);
+    const raw = await readJson(fs, paths.readback);
+    if (raw === null) return {};
+    const parsed = parsedOrThrow(ReadbackFileSchema, raw, paths.readback);
+    let sources: DeskReadbackSources;
+    try {
+        sources = {
+            ...(parsed.botProfiles === undefined ? {} : { botProfiles: canonicalKeys(parsed.botProfiles) }),
+            ...(parsed.plans === undefined
+                ? {}
+                : { plans: canonicalKeys(parsed.plans, (plan) => (isAbsolute(plan) ? plan : join(paths.root, plan))) }),
+            ...(parsed.endpoints === undefined ? {} : { endpoints: canonicalKeys(parsed.endpoints) }),
+        };
+    } catch (error) {
+        throw new Error(
+            `kk.desk.config.invalid: readback.json ${error instanceof Error ? error.message : String(error)}`,
+        );
+    }
+    return sources;
 }
 
 async function writeJson(fs: FileSystem, path: string, value: unknown): Promise<void> {

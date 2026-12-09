@@ -1,5 +1,5 @@
 {
     "name": "kk",
-    "version": "0.2.2",
+    "version": "0.2.4",
     "description": "knowledge-kit Claude Code plugin: skills, commands, subagents, hooks, and rules"
 }

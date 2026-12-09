@@ -189,6 +189,7 @@ export async function createDeskFixture(
             return createDeskBoardHandler({
                 projectPath,
                 worksDir,
+                ideasRoot: join(projectPath, 'ideas'),
                 configPath: join(projectPath, 'config.yaml'),
                 boardOrigin,
                 allowActions: true,
@@ -198,8 +199,8 @@ export async function createDeskFixture(
                 ...options,
             });
         },
-        cleanup() {
-            store.close();
+        async cleanup() {
+            await store.close();
             rmSync(projectPath, { recursive: true, force: true, maxRetries: 3 });
         },
     };

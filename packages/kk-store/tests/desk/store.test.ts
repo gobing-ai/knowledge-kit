@@ -1,4 +1,7 @@
+import { Database } from 'bun:sqlite';
 import { afterAll, describe, expect, it } from 'bun:test';
+import { createHash } from 'node:crypto';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { DESK_UNDO_LIMIT, type DeskStore, openDeskStore } from '../../src/index';
 import { cleanupTempState, makeTempDir } from '../helpers';
@@ -6,7 +9,7 @@ import { cleanupTempState, makeTempDir } from '../helpers';
 const stores: DeskStore[] = [];
 
 afterAll(async () => {
-    for (const store of stores.splice(0)) store.close();
+    for (const store of stores.splice(0)) await store.close();
     await cleanupTempState();
 });
 
@@ -17,9 +20,11 @@ async function openDeskDb(name = 'desk.db'): Promise<DeskStore> {
 }
 
 describe('openDeskStore', () => {
-    it('creates the workbench schema in its own file and reports the migration it applied', async () => {
+    it('creates the workbench schema in the shared store and reports the migration it applied', async () => {
+        // G869: a fresh desk store is a kk.db, so the journal is the STORE's five migrations (the desk
+        // tables arrive through `0005_desk_merge`), not the desk's own pre-merge six.
         const store = await openDeskDb();
-        expect(store.appliedMigrations).toBe(4);
+        expect(store.appliedMigrations).toBe(5);
         expect(await store.listItems()).toEqual([]);
         expect(await store.listMetrics()).toEqual([]);
     });
@@ -27,7 +32,7 @@ describe('openDeskStore', () => {
     it('is idempotent: a second open applies nothing', async () => {
         const dir = makeTempDir();
         const first = await openDeskStore({ path: join(dir, 'desk.db') });
-        first.close();
+        await first.close();
         const second = await openDeskStore({ path: join(dir, 'desk.db') });
         stores.push(second);
         expect(second.appliedMigrations).toBe(0);
@@ -214,5 +219,166 @@ describe('DeskStore productions, chat and metrics', () => {
         expect(account.itemId).toBe('');
         expect(await store.listMetrics()).toHaveLength(2);
         expect(await store.listMetrics(item.id)).toHaveLength(1);
+    });
+});
+
+describe('DeskStore schema isolation (R1/R2 — merge-ready desk_* namespace)', () => {
+    it('keeps every workbench object desk_-prefixed inside the shared store (no collision)', async () => {
+        const dir = makeTempDir();
+        const store = await openDeskStore({ path: join(dir, 'kk.db') });
+        stores.push(store);
+
+        const raw = new Database(join(dir, 'kk.db'), { readonly: true });
+        try {
+            const names = (
+                raw.query("SELECT name FROM sqlite_master WHERE type IN ('table','index')").all() as Array<{
+                    name: string;
+                }>
+            ).map((row) => row.name);
+            const userObjects = names.filter((name) => !name.startsWith('sqlite_'));
+            // G869: one file now carries both planes — the desk's objects are exactly the `desk_*` set,
+            // and the store's own names sit beside them without collision.
+            expect(userObjects).toContain('desk_items');
+            expect(userObjects).toContain('desk_account_posts');
+            expect(userObjects).toContain('desk_merge_state');
+            expect(userObjects).toContain('items');
+            expect(userObjects).toContain('__kk_store_migrations');
+            expect(userObjects).not.toContain('__kk_desk_migrations');
+            const deskObjects = userObjects.filter((name) => name.startsWith('desk_'));
+            expect(deskObjects.length).toBeGreaterThanOrEqual(8);
+        } finally {
+            raw.close();
+        }
+    });
+
+    it('leaves a read-only open byte-identical (migrate: false writes nothing)', async () => {
+        const dir = makeTempDir();
+        const path = join(dir, 'desk.db');
+        const writer = await openDeskStore({ path });
+        await writer.createItem({ title: 'untouched' });
+        await writer.close();
+
+        const before = createHash('sha256').update(readFileSync(path)).digest('hex');
+        const reader = await openDeskStore({ path, migrate: false });
+        expect(await reader.listItems()).toHaveLength(1);
+        await reader.close();
+        const after = createHash('sha256').update(readFileSync(path)).digest('hex');
+
+        expect(after).toBe(before);
+    });
+
+    it('carries the multi-format columns with their defaults', async () => {
+        const store = await openDeskDb();
+        const item = await store.createItem({ title: 'defaults' });
+        expect(item.outputType).toBe('article');
+        expect(item.templateId).toBeNull();
+        expect(item.refsJson).toBe('[]');
+        expect(item.targetChannelsJson).toBe('[]');
+        expect(item.sourcePath).toBeNull();
+        expect(item.sourceHash).toBeNull();
+
+        const production = await store.createProduction(item.id, 'image');
+        expect(production.workflowRunId).toBeNull();
+    });
+
+    it('deletes an item together with its productions, chat and undo rows', async () => {
+        const store = await openDeskDb();
+        const item = await store.createItem({ title: 'doomed' });
+        await store.updateItem(item.id, { title: 'edited' });
+        await store.createProduction(item.id, 'article');
+        await store.appendChat({ itemId: item.id, role: 'user', body: 'hi' });
+
+        expect(await store.deleteItem(item.id)).toBe(true);
+        expect(await store.getItem(item.id)).toBeNull();
+        expect(await store.listProductions(item.id)).toEqual([]);
+        expect(await store.listChat(item.id)).toEqual([]);
+        expect(await store.listUndo(item.id)).toEqual([]);
+        expect(await store.deleteItem(item.id)).toBe(false);
+    });
+
+    it('adopts a pre-0510 desk.db in place instead of orphaning its rows', async () => {
+        const dir = makeTempDir();
+        const path = join(dir, 'desk.db');
+        const legacy = new Database(path);
+        try {
+            // The pre-0510 `items` shape (0001 + 0002), un-namespaced.
+            legacy.run(`CREATE TABLE "items" (
+                "id" text PRIMARY KEY NOT NULL,
+                "slug" text NOT NULL,
+                "title" text NOT NULL DEFAULT '',
+                "body" text NOT NULL DEFAULT '',
+                "status" text NOT NULL DEFAULT 'idea',
+                "stage" text,
+                "tags_json" text NOT NULL DEFAULT '[]',
+                "cover_json" text,
+                "voice_card_id" text,
+                "ai_body" text,
+                "saved_hashes_json" text,
+                "created_at" integer NOT NULL DEFAULT 0,
+                "updated_at" integer NOT NULL DEFAULT 0
+            )`);
+            legacy.run('CREATE UNIQUE INDEX "items_slug" ON "items" ("slug")');
+            legacy.run("INSERT INTO \"items\" (id, slug, title) VALUES ('kept-id', 'kept-slug', 'Kept title')");
+            // The desk's own journal is what identifies a desk-era file (G869): without it the opener
+            // would treat the path as a kk.db and never adopt the un-namespaced tables.
+            legacy.run(
+                'CREATE TABLE "__kk_desk_migrations" (id text PRIMARY KEY, applied_at integer NOT NULL DEFAULT 0)',
+            );
+            // Empty on purpose: the shipped upgrade path re-runs every desk migration over the
+            // adopted names, and `0001`'s `IF NOT EXISTS` no-ops for the table that already exists.
+        } finally {
+            legacy.close();
+        }
+
+        const store = await openDeskStore({ path });
+        stores.push(store);
+        // The row survives on the namespaced table; the legacy index name is gone.
+        const adopted = await store.getItem('kept-id');
+        expect(adopted?.slug).toBe('kept-slug');
+        expect(adopted?.title).toBe('Kept title');
+        expect(adopted?.outputType).toBe('article');
+        const raw = new Database(path, { readonly: true });
+        try {
+            const indexNames = (
+                raw.query("SELECT name FROM sqlite_master WHERE type = 'index'").all() as Array<{ name: string }>
+            ).map((row) => row.name);
+            expect(indexNames).not.toContain('items_slug');
+            expect(indexNames).toContain('desk_items_slug');
+        } finally {
+            raw.close();
+        }
+    });
+});
+
+describe('DeskStore recovery (R3 — delete desk.db, then sync)', () => {
+    it('reopens a deleted desk.db whose -wal/-shm siblings survived it', async () => {
+        const dir = makeTempDir();
+        const path = join(dir, 'desk.db');
+        const store = await openDeskStore({ path });
+        await store.createItem({ title: 'gone with the file', slug: 'gone' });
+        await store.close();
+        rmSync(path);
+
+        const fresh = await openDeskStore({ path });
+        stores.push(fresh);
+        expect(await fresh.listItems()).toEqual([]);
+    });
+});
+
+describe('workflow run links (G866 R4)', () => {
+    it('records a production run id and looks the production up by it', async () => {
+        const store = await openDeskDb();
+        const item = await store.createItem({ title: 'async publish', body: 'body' });
+        const production = await store.createProduction(item.id, 'publish');
+
+        await store.setProductionRunId(production.id, 'run-42');
+        const found = await store.findProductionByRunId('run-42');
+        expect(found?.id).toBe(production.id);
+        expect(found?.workflowRunId).toBe('run-42');
+        expect(await store.findProductionByRunId('absent')).toBeNull();
+
+        // The link is a projection of the row, not a second store: completeProduction keeps it.
+        await store.completeProduction(production.id, JSON.stringify({ runId: 'run-42', status: 'launched' }));
+        expect((await store.findProductionByRunId('run-42'))?.status).toBe('done');
     });
 });

@@ -22,11 +22,17 @@ export interface DeskState {
         stage: string | null;
         tagsJson: string;
         coverJson: string | null;
+        /** The production's own output payload (the store column is `output_json`). */
+        outputJson?: string | null;
+        /** The chosen format and its `desk-idea/v1` references (0514). */
+        outputType?: string;
+        refsJson?: string;
         updatedAt: number;
+        createdAt: number;
     }[];
     styles: { id: string; name: string; locale: string; tone: string; directives: string[]; builtin: boolean }[];
     rules: { id: string; text: string; active: boolean }[];
-    metrics: { itemId: string; platform: string; day: string; views: number; likes: number }[];
+    metrics: { itemId: string; platform: string; day: string; views: number; likes: number; source?: string }[];
 }
 
 /** The outcome of one mutation. */
@@ -39,18 +45,89 @@ export interface DeskClient {
     op<T>(payload: Record<string, unknown>): Promise<DeskMutation<T>>;
     /** POST to any other action route (`undo`, `produce`, `revise`, `export`, `freeze`, `publish`, …). */
     post<T>(path: string, payload: Record<string, unknown>): Promise<DeskMutation<T>>;
+    /**
+     * Resume a paused Spur workflow run this desk launched (`POST /api/desk/runs/:runId/continue`).
+     *
+     * `answer` drives a `hitl.confirm` gate; `answerText` drives an input gate — one of them is
+     * required, and the server validates the payload before it forwards anything to Spur.
+     */
+    continueRun(
+        runId: string,
+        payload: { answer?: 'yes' | 'no' | 'cancel'; answerText?: string },
+    ): Promise<DeskMutation<{ runId: string; status: string }>>;
     /** GET the collect inbox the Ideas view's drawer lists. */
-    collectInbox(): Promise<{ available: boolean; items: { id: string; title: string; source: string }[] }>;
+    collectInbox(): Promise<{
+        available: boolean;
+        /** Present only when the projection failed (a Board diagnostic line). */
+        diagnostic?: string;
+        items: { id: string; title: string; source: string; canonicalUrl: string | null }[];
+    }>;
     /** GET one item's full detail (productions, chat, undo). */
     item(id: string): Promise<{
         item: DeskState['items'][number];
-        productions?: { kind: string; status: string; shotsJson: string | null; resultJson: string | null }[];
+        productions?: DeskProductionRow[];
+        /** Every launched workflow run with the status the desk recorded (G867 R4). */
+        workflowRuns?: { runId: string; kind: string; status: string }[];
     }>;
+    /** The Board's run-detail URL for a recorded run id — where a publish receipt links (G867 R4). */
+    runUrl(runId: string): string;
+    /** GET the manifest-driven channel catalog with bot readiness (G867 R2). */
+    channels(): Promise<{
+        schemaVersion: number;
+        platforms: string[];
+        channels: DeskChannelRow[];
+    }>;
+    /** GET the read-only preset catalog for the Styles tab (G868 R5). */
+    presets(): Promise<DeskPresetCatalog>;
+    /** Re-probe one bound bot and return its fresh readiness row (G867 R2). */
+    refreshBot(name: string): Promise<DeskMutation<DeskChannelRow>>;
     /** GET registered external social accounts and synced posts. */
     accounts(): Promise<{
-        accounts: { id: string; platform: string; handle: string; importer: string; lastSyncedAt: number | null }[];
+        accounts: { id: string; platform: string; handle: string; importer: string; updatedAt: number }[];
         posts: { accountId: string; title: string; views: number; likes: number }[];
     }>;
+}
+
+/**
+ * One row of `GET /api/desk/channels` (G867 R2).
+ *
+ * `platform` is the canonical, manifest-derived id; `bot` is the named browser profile the plugin
+ * binds, and `loggedIn` is `null` when the inventory carries no session facts (never a claim of a
+ * live login).
+ */
+export interface DeskChannelRow {
+    platform: string;
+    plugin: string;
+    defaultProfile: string;
+    profiles: string[];
+    bot: { name: string; exists: boolean; loggedIn: boolean | null; checkedAt: string } | null;
+    readiness: { status: 'ready' | 'needs-login' | 'unavailable' | 'unknown'; reason?: string };
+}
+
+/** One production row as the item detail returns it. */
+export interface DeskProductionRow {
+    kind: string;
+    status: string;
+    shotsJson: string | null;
+    outputJson: string | null;
+    /** Spur workflow run the production launched, when it was launched asynchronously. */
+    workflowRunId?: string | null;
+}
+
+/** One browsable preset: name, where it came from, and the file that holds it. */
+export interface DeskPresetEntry {
+    name: string;
+    source: 'shipped' | 'user';
+    file: string;
+}
+
+/** The four preset families `GET /api/desk/presets` answers with. */
+export interface DeskPresetCatalog {
+    schemaVersion: number;
+    image: DeskPresetEntry[];
+    voice: DeskPresetEntry[];
+    music: DeskPresetEntry[];
+    video: DeskPresetEntry[];
 }
 
 /** Options for {@link createDeskClient}. */
@@ -97,6 +174,7 @@ export function createDeskClient(options: DeskClientOptions): DeskClient {
     }
 
     return {
+        runUrl: (runId) => `${board}/api/runs/${encodeURIComponent(runId)}`,
         async state() {
             const response = await doFetch(`${base}/api/desk/state`, { headers: { accept: 'application/json' } });
             if (!response.ok) throw new Error(`desk state failed (${response.status})`);
@@ -120,6 +198,38 @@ export function createDeskClient(options: DeskClientOptions): DeskClient {
                 }),
             );
         },
+        async continueRun(runId, payload) {
+            return readJson<{ runId: string; status: string }>(
+                await doFetch(`${base}/api/desk/runs/${encodeURIComponent(runId)}/continue`, {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json', 'x-kk-action': '1' },
+                    body: JSON.stringify(payload),
+                }),
+            );
+        },
+        async presets() {
+            const response = await doFetch(`${base}/api/desk/presets`, { headers: { accept: 'application/json' } });
+            if (!response.ok) throw new Error(`desk presets failed (${response.status})`);
+            return (await response.json()) as DeskPresetCatalog;
+        },
+        async channels() {
+            const response = await doFetch(`${base}/api/desk/channels`, { headers: { accept: 'application/json' } });
+            if (!response.ok) throw new Error(`desk channels failed (${response.status})`);
+            return (await response.json()) as {
+                schemaVersion: number;
+                platforms: string[];
+                channels: DeskChannelRow[];
+            };
+        },
+        async refreshBot(name) {
+            return readJson<DeskChannelRow>(
+                await doFetch(`${base}/api/desk/bots/${encodeURIComponent(name)}/refresh`, {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json', 'x-kk-action': '1' },
+                    body: '{}',
+                }),
+            );
+        },
         async collectInbox() {
             const response = await doFetch(`${base}/api/desk/collect-inbox`, {
                 headers: { accept: 'application/json' },
@@ -127,7 +237,8 @@ export function createDeskClient(options: DeskClientOptions): DeskClient {
             if (!response.ok) throw new Error(`desk inbox failed (${response.status})`);
             return (await response.json()) as {
                 available: boolean;
-                items: { id: string; title: string; source: string }[];
+                diagnostic?: string;
+                items: { id: string; title: string; source: string; canonicalUrl: string | null }[];
             };
         },
         async item(id: string) {
@@ -137,7 +248,8 @@ export function createDeskClient(options: DeskClientOptions): DeskClient {
             if (!response.ok) throw new Error(`desk item failed (${response.status})`);
             return (await response.json()) as {
                 item: DeskState['items'][number];
-                productions?: { kind: string; status: string; shotsJson: string | null; resultJson: string | null }[];
+                productions?: DeskProductionRow[];
+                workflowRuns?: { runId: string; kind: string; status: string }[];
             };
         },
         async accounts() {
@@ -151,7 +263,8 @@ export function createDeskClient(options: DeskClientOptions): DeskClient {
                     platform: string;
                     handle: string;
                     importer: string;
-                    lastSyncedAt: number | null;
+                    /** When the account row was last refreshed (the store column is `updated_at`). */
+                    updatedAt: number;
                 }[];
                 posts: { accountId: string; title: string; views: number; likes: number }[];
             };

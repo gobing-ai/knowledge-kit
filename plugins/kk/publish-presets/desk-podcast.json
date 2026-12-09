@@ -1,0 +1,26 @@
+{
+    "schemaVersion": 1,
+    "name": "desk-podcast",
+    "targets": [
+        {
+            "plugin": "podcast-pub",
+            "profile": "audio",
+            "variant": "podcast",
+            "tier": 0,
+            "required": true
+        },
+        {
+            "plugin": "surfdash-pub",
+            "profile": "article",
+            "variant": "podcast",
+            "tier": 1
+        },
+        {
+            "plugin": "xiaoyuzhou-pub",
+            "profile": "audio",
+            "variant": "podcast",
+            "tier": 2,
+            "transport": "browser"
+        }
+    ]
+}

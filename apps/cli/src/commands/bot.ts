@@ -103,9 +103,16 @@ function failBot(harness: BotHarness, error: unknown): never {
  * absent root is an empty successful inventory: no row and exit 0. Nothing here launches a browser,
  * inspects a cookie database or claims that a cached profile proves a current login.
  */
-async function botListAction(load: () => Promise<BotHarness>): Promise<void> {
+async function botListAction(load: () => Promise<BotHarness>, options: { json?: boolean } = {}): Promise<void> {
     await runBotAction(load, async ({ listBots }) => {
-        for (const entry of await listBots()) {
+        const entries = await listBots();
+        if (options.json === true) {
+            // `--json` (G867 R2): the desk channel catalog reads this instead of importing the
+            // browser harness into the Board API bundle, so one implementation owns the inventory.
+            consoleOutput.write(JSON.stringify({ bots: entries }, null, 2));
+            return;
+        }
+        for (const entry of entries) {
             consoleOutput.write(
                 [
                     entry.name,
@@ -591,7 +598,8 @@ export function registerBotCommand(program: Command, deps: BotCommandDeps = {}):
 
     bot.command('list')
         .description('List cached local bot profiles: name, cached, default URL, identity, last login, expires')
-        .action(() => botListAction(load));
+        .option('--json', 'Print the inventory as JSON ({bots: [...]}) instead of one tab-separated row each')
+        .action((options: { json?: boolean }) => botListAction(load, options));
 
     bot.command('login')
         .description('Open a site headed and save it as a named bot session after terminal confirmation')

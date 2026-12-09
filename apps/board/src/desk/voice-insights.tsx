@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { Badge, Button, Card, CardBody, Diagnostic } from '@gobing-ai/spur/board/ui';
+import { useEffect, useState } from 'react';
 import type { DeskClient } from './client';
+import { platformChoices } from './publish-drawer-view';
 import { type AccountCard, MAX_IMPORTED_POSTS_SHOWN } from './view';
 
 /**
- * Voice & Insights — account sync (ADR-069 / task 0504).
+ * Connected accounts — account sync (ADR-069 / task 0504; restyled on the host kit by G864/0508 R4).
  *
  * Three actions over the guarded `/api/desk/accounts/*` routes: **Connect account** (with the
  * adapter's probe result shown before the operator commits), **Refresh metrics**, and **Extract style
@@ -22,6 +24,51 @@ export interface VoiceInsightsProps {
     disabled?: boolean;
 }
 
+/** One connected account, its imported posts, and its two sync actions. */
+function AccountRow(props: {
+    card: AccountCard;
+    busy: boolean;
+    disabled: boolean;
+    onRefresh: () => void;
+    onExtractStyle: () => void;
+}) {
+    return (
+        <Card variant="bordered">
+            <CardBody>
+                <div className="kk-desk-account-head">
+                    <strong>
+                        {props.card.platform} · {props.card.handle}
+                    </strong>
+                    <Badge variant="ghost" size="xs">
+                        {props.card.importer}
+                    </Badge>
+                    <Badge variant="neutral" size="xs">
+                        {props.card.posts} post(s)
+                    </Badge>
+                </div>
+                <p className="kk-desk-hint">
+                    {props.card.topTitles.length === 0
+                        ? 'No imported posts yet.'
+                        : `Top posts: ${props.card.topTitles.slice(0, MAX_IMPORTED_POSTS_SHOWN).join(' · ')}`}
+                </p>
+                <div className="kk-desk-actions">
+                    <Button variant="ghost" size="xs" disabled={props.busy || props.disabled} onClick={props.onRefresh}>
+                        Refresh metrics
+                    </Button>
+                    <Button
+                        variant="ghost"
+                        size="xs"
+                        disabled={props.busy || props.disabled || props.card.posts === 0}
+                        onClick={props.onExtractStyle}
+                    >
+                        Extract style from top posts
+                    </Button>
+                </div>
+            </CardBody>
+        </Card>
+    );
+}
+
 /** The account-sync panel. */
 export function VoiceInsights({ client, accounts, onChanged, disabled = false }: VoiceInsightsProps) {
     const [platform, setPlatform] = useState('xhs');
@@ -31,8 +78,26 @@ export function VoiceInsights({ client, accounts, onChanged, disabled = false }:
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [actionsLocked, setActionsLocked] = useState(false);
+    const [catalog, setCatalog] = useState<readonly string[]>([]);
+    const platforms = platformChoices(catalog, platform);
     const effectiveDisabled = disabled || actionsLocked;
-    const cards = accounts;
+
+    // The platform list is the manifest-driven catalog (G867 R4). Until it arrives — or if the
+    // catalog read fails — the seeded canonical list renders, so the selector is never empty.
+    useEffect(() => {
+        let cancelled = false;
+        void client
+            .channels()
+            .then((answer) => {
+                if (!cancelled) setCatalog(answer.platforms);
+            })
+            .catch(() => {
+                if (!cancelled) setCatalog([]);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [client]);
 
     const run = async (
         action: () => Promise<{ ok: boolean; code?: string; message?: string; body?: Record<string, unknown> }>,
@@ -72,63 +137,46 @@ export function VoiceInsights({ client, accounts, onChanged, disabled = false }:
     return (
         <section className="kk-desk-accounts" aria-label="Connected accounts">
             <h3>Connected accounts</h3>
-            {effectiveDisabled ? <p className="kk-desk-error">Mutations are disabled for this workspace.</p> : null}
-            {error === null ? null : (
-                <p role="alert" className="kk-desk-error">
-                    {error}
-                </p>
-            )}
+            {effectiveDisabled ? (
+                <Diagnostic
+                    tone="warning"
+                    title="Mutations are disabled for this workspace"
+                    detail="Connect, refresh and extract are locked until the action plane is enabled."
+                />
+            ) : null}
+            {error === null ? null : <Diagnostic title="The account action was refused" detail={error} />}
             {notice === null ? null : (
-                <p role="status" className="kk-desk-notice">
+                <p role="status" className="kk-board-state">
                     {notice}
                 </p>
             )}
 
-            <ul>
-                {cards.map((card) => (
-                    <li key={card.id} className="kk-desk-account">
-                        <strong>
-                            {card.platform} · {card.handle}
-                        </strong>
-                        <small>
-                            {card.importer} · {card.posts} post(s)
-                        </small>
-                        <p>
-                            {card.topTitles.length === 0 ? (
-                                'No imported posts yet.'
-                            ) : (
-                                <>Top posts: {card.topTitles.slice(0, MAX_IMPORTED_POSTS_SHOWN).join(' · ')}</>
-                            )}
-                        </p>
-                        <div className="kk-desk-actions">
-                            <button
-                                type="button"
-                                disabled={busy || effectiveDisabled}
-                                onClick={() =>
-                                    void run(
-                                        () => client.post('accounts/refresh', { accountId: card.id }),
-                                        `${card.handle} refreshed`,
-                                    )
-                                }
-                            >
-                                Refresh metrics
-                            </button>
-                            <button
-                                type="button"
-                                disabled={busy || effectiveDisabled || card.posts === 0}
-                                onClick={() =>
-                                    void run(
-                                        () => client.post('accounts/extract-style', { accountId: card.id }),
-                                        `style extracted from ${card.handle}`,
-                                    )
-                                }
-                            >
-                                Extract style from top posts
-                            </button>
-                        </div>
-                    </li>
-                ))}
-            </ul>
+            {accounts.length === 0 ? (
+                <p className="kk-desk-hint">No account is connected yet. Connect one below to import metrics.</p>
+            ) : (
+                <div className="kk-desk-account-grid">
+                    {accounts.map((card) => (
+                        <AccountRow
+                            key={card.id}
+                            card={card}
+                            busy={busy}
+                            disabled={effectiveDisabled}
+                            onRefresh={() =>
+                                void run(
+                                    () => client.post('accounts/refresh', { accountId: card.id }),
+                                    `${card.handle} refreshed`,
+                                )
+                            }
+                            onExtractStyle={() =>
+                                void run(
+                                    () => client.post('accounts/extract-style', { accountId: card.id }),
+                                    `style extracted from ${card.handle}`,
+                                )
+                            }
+                        />
+                    ))}
+                </div>
+            )}
 
             <form
                 className="kk-desk-connect"
@@ -143,8 +191,12 @@ export function VoiceInsights({ client, accounts, onChanged, disabled = false }:
                 <h4>Connect account</h4>
                 <label>
                     Platform
-                    <select value={platform} onChange={(event) => setPlatform(event.target.value)}>
-                        {['xhs', 'wechat', 'juejin', 'medium', 'x', 'manual'].map((candidate) => (
+                    <select
+                        className="select select-xs"
+                        value={platform}
+                        onChange={(event) => setPlatform(event.target.value)}
+                    >
+                        {platforms.map((candidate) => (
                             <option key={candidate} value={candidate}>
                                 {candidate}
                             </option>
@@ -153,11 +205,17 @@ export function VoiceInsights({ client, accounts, onChanged, disabled = false }:
                 </label>
                 <label>
                     Handle
-                    <input value={handle} onChange={(event) => setHandle(event.target.value)} required />
+                    <input
+                        className="input input-sm"
+                        value={handle}
+                        onChange={(event) => setHandle(event.target.value)}
+                        required
+                    />
                 </label>
                 <label>
                     Importer
                     <select
+                        className="select select-xs"
                         value={importer}
                         onChange={(event) => setImporter(event.target.value as 'bot-readback' | 'external-cli')}
                     >
@@ -170,9 +228,14 @@ export function VoiceInsights({ client, accounts, onChanged, disabled = false }:
                         ? 'Reads what this workstation already captured — no credentials.'
                         : 'Runs a vendor CLI argv-only. If it is missing or unauthenticated the account is registered and reported unavailable; nothing else is affected.'}
                 </p>
-                <button type="submit" disabled={busy || disabled || handle.trim() === ''}>
+                <Button
+                    type="submit"
+                    variant="primary"
+                    size="sm"
+                    disabled={busy || effectiveDisabled || handle.trim() === ''}
+                >
                     Connect
-                </button>
+                </Button>
             </form>
         </section>
     );

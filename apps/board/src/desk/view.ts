@@ -6,6 +6,8 @@
  * the Board's rules are unit-tested without a browser and the components stay thin.
  */
 
+import type { DeskChannelRow } from './client';
+
 /** The five Pipeline columns every item sits in. */
 export const DESK_STAGES = ['idea', 'drafting', 'review', 'ready', 'published'] as const;
 
@@ -32,6 +34,16 @@ export interface DeskViewItem {
     tagsJson: string;
     coverJson: string | null;
     updatedAt: number;
+    /** When the idea was captured; the streak counts captures, not edits (0511 R4). */
+    createdAt?: number;
+    /** `article` | `image` | `storyboard` | `song` | `podcast` | `video` (0514). */
+    outputType?: string;
+    /** The `desk-idea/v1` reference list, JSON-encoded (0514). */
+    refsJson?: string;
+    /** When the item is slotted to publish (`scheduled_at`, ISO); the calendar keys on this. */
+    scheduledAt?: string | null;
+    /** When it actually published (`published_at`, ISO); a published pill keys on this. */
+    publishedAt?: string | null;
 }
 
 /** One imported metric row. */
@@ -41,6 +53,127 @@ export interface DeskViewMetric {
     day: string;
     views: number;
     likes: number;
+    /** `manual`/`csv` rows are additive deltas; anything else is an absolute snapshot. */
+    source?: string;
+}
+
+/**
+ * True for an imported cumulative snapshot. A vendor export repeats absolute counters per post per
+ * day, so summing two snapshots double-counts; a `manual`/`csv` row is a delta and sums correctly.
+ */
+function isCumulative(metric: DeskViewMetric): boolean {
+    const source = metric.source ?? 'manual';
+    return source !== 'manual' && source !== 'csv';
+}
+
+/**
+ * Fold metric rows down to the ones whose views may be summed.
+ *
+ * Cumulative rows collapse to the newest snapshot per `(platform, item)`; additive rows all survive.
+ * Every aggregator below folds first — otherwise one imported post's views are counted once per day
+ * it appeared in the export.
+ *
+ * @param metrics - the state payload's metric rows.
+ */
+export function effectiveMetrics(metrics: readonly DeskViewMetric[]): DeskViewMetric[] {
+    const latest = new Map<string, DeskViewMetric>();
+    const additive: DeskViewMetric[] = [];
+    for (const metric of metrics) {
+        if (!isCumulative(metric)) {
+            additive.push(metric);
+            continue;
+        }
+        const key = `${metric.platform}\u0000${metric.itemId ?? ''}`;
+        const previous = latest.get(key);
+        if (previous === undefined || metric.day > previous.day) latest.set(key, metric);
+    }
+    return [...additive, ...latest.values()];
+}
+
+/** The six output types the capture bar offers (mirrors `apps/cli/src/desk/templates.ts`). */
+export const DESK_OUTPUT_TYPES = ['article', 'image', 'storyboard', 'song', 'podcast', 'video'] as const;
+/** One output type the capture bar offers. */
+export type DeskOutputType = (typeof DESK_OUTPUT_TYPES)[number];
+
+/** Short labels for the capture selector and the idea badges. */
+export const OUTPUT_TYPE_LABELS: Record<DeskOutputType, string> = {
+    article: 'Article',
+    image: 'Image',
+    storyboard: 'Storyboard',
+    song: 'Song',
+    podcast: 'Podcast',
+    video: 'Video',
+};
+
+/** One `desk-idea/v1` reference (a Collect item, a URL, or another desk item). */
+export interface DeskRef {
+    kind: 'collect' | 'url' | 'item';
+    itemId?: string;
+    url?: string;
+    title?: string;
+}
+
+/**
+ * How a capture input is routed: a trimmed `http(s)://` title harvests, anything else creates an idea.
+ *
+ * Pure so the rule is testable without a browser or a network (0514 R1).
+ */
+export function captureRoute(title: string): 'url' | 'idea' {
+    return /^https?:\/\//i.test(title.trim()) ? 'url' : 'idea';
+}
+
+/** Parse an item's `refsJson`; malformed or absent reads as an empty list. */
+export function parseRefs(refsJson: string | null | undefined): DeskRef[] {
+    if (refsJson === null || refsJson === undefined || refsJson === '') return [];
+    try {
+        const parsed = JSON.parse(refsJson) as unknown;
+        if (!Array.isArray(parsed)) return [];
+        return parsed.filter(
+            (entry): entry is DeskRef =>
+                typeof entry === 'object' &&
+                entry !== null &&
+                ((entry as DeskRef).kind === 'collect' ||
+                    (entry as DeskRef).kind === 'url' ||
+                    (entry as DeskRef).kind === 'item'),
+        );
+    } catch {
+        return [];
+    }
+}
+
+/** True when `refs` already points at this inbox row (by collect id, or by URL when it has one). */
+export function hasRef(refs: readonly DeskRef[], ref: DeskRef): boolean {
+    return refs.some(
+        (existing) =>
+            existing.kind === ref.kind &&
+            ((ref.itemId !== undefined && existing.itemId === ref.itemId) ||
+                (ref.url !== undefined && existing.url === ref.url)),
+    );
+}
+
+/**
+ * Append an inbox row to an idea's refs, deduped.
+ *
+ * The same Collect item attached twice must not double the reference list, so identity is
+ * `(kind,itemId)` — or the URL when the row carries one (0514 R3).
+ */
+export function appendDeskRef(
+    refs: readonly DeskRef[],
+    inbox: { id: string; canonicalUrl: string | null; title: string },
+): DeskRef[] {
+    const ref: DeskRef = {
+        kind: 'collect',
+        itemId: inbox.id,
+        ...(inbox.canonicalUrl === null ? {} : { url: inbox.canonicalUrl }),
+        ...(inbox.title === '' ? {} : { title: inbox.title }),
+    };
+    if (hasRef(refs, ref)) return [...refs];
+    return [...refs, ref];
+}
+
+/** Archived items leave the active board rather than collapsing into the `idea` column. */
+export function isArchived(item: Pick<DeskViewItem, 'status' | 'stage'>): boolean {
+    return (item.stage ?? item.status).toLowerCase() === 'archived';
 }
 
 /** Map a free-form item status onto a column; an unknown status is an idea, never dropped. */
@@ -59,6 +192,7 @@ export function groupByStage(items: readonly DeskViewItem[]): Record<DeskStage, 
         published: [],
     };
     for (const item of [...items].sort((left, right) => right.updatedAt - left.updatedAt)) {
+        if (isArchived(item)) continue;
         groups[stageOf(item)].push(item);
     }
     return groups;
@@ -86,6 +220,112 @@ export function sortItems(items: readonly DeskViewItem[], key: DeskSortKey): Des
         });
     }
     return sorted.sort((left, right) => right.updatedAt - left.updatedAt || byTitle(left, right));
+}
+
+/**
+ * The shell's output-type filter value (G868 R1): `all` plus the six formats.
+ *
+ * Kept beside `DESK_OUTPUT_TYPES` rather than derived from a component state so the hash reader, the
+ * filter and the header select all agree on the same closed set.
+ */
+export type DeskOutputFilter = 'all' | DeskOutputType;
+
+/** Filter labels: `All formats` first, then each format's label. */
+export const OUTPUT_FILTER_LABELS: Record<DeskOutputFilter, string> = {
+    all: 'All formats',
+    ...OUTPUT_TYPE_LABELS,
+};
+
+/** The item's format, defaulting to `article` — the store's own column default (0514). */
+export function outputTypeOf(item: Pick<DeskViewItem, 'outputType'>): DeskOutputType {
+    const raw = item.outputType ?? 'article';
+    return (DESK_OUTPUT_TYPES as readonly string[]).includes(raw) ? (raw as DeskOutputType) : 'article';
+}
+
+/** Keep the items of one format; `all` keeps everything. */
+export function filterByOutputType(items: readonly DeskViewItem[], filter: DeskOutputFilter): DeskViewItem[] {
+    if (filter === 'all') return [...items];
+    return items.filter((item) => outputTypeOf(item) === filter);
+}
+
+/** The tags the given items actually carry, deduped and sorted (the Kanban's chips). */
+export function availableTags(items: readonly DeskViewItem[]): string[] {
+    const tags = new Set<string>();
+    for (const item of items) {
+        for (const tag of parseTags(item.tagsJson)) tags.add(tag);
+    }
+    return [...tags].sort((left, right) => left.localeCompare(right));
+}
+
+/** Parse `tags_json` defensively: a malformed blob is "no tags", never a thrown panel. */
+export function parseTags(tagsJson: string | null | undefined): string[] {
+    if (tagsJson === null || tagsJson === undefined || tagsJson.trim() === '') return [];
+    try {
+        const parsed: unknown = JSON.parse(tagsJson);
+        return Array.isArray(parsed)
+            ? parsed.filter((tag): tag is string => typeof tag === 'string' && tag !== '')
+            : [];
+    } catch {
+        return [];
+    }
+}
+
+/** Keep the items carrying EVERY selected tag (an empty selection keeps all). */
+export function filterByTags(items: readonly DeskViewItem[], tags: readonly string[]): DeskViewItem[] {
+    if (tags.length === 0) return [...items];
+    return items.filter((item) => {
+        const own = new Set(parseTags(item.tagsJson));
+        return tags.every((tag) => own.has(tag));
+    });
+}
+
+/** What the Content tab's head controls. */
+export interface ContentFilterInput {
+    search: string;
+    outputType: DeskOutputFilter;
+    tags: readonly string[];
+    sortKey: DeskSortKey;
+}
+
+/**
+ * The Content tab's one filter path: search, then format, then tags, then sort.
+ *
+ * Composing them here (instead of in the panel) keeps the table and the Kanban identical — the two
+ * modes differ in layout only, which is what the design's "one mode at a time" asks for.
+ */
+export function contentFilters(items: readonly DeskViewItem[], input: ContentFilterInput): DeskViewItem[] {
+    const searched = filterItems(items, input.search);
+    const formatted = filterByOutputType(searched, input.outputType);
+    return sortItems(filterByTags(formatted, input.tags), input.sortKey);
+}
+
+/**
+ * The hint under a failure Diagnostic (G868 R1).
+ *
+ * A single generic sentence made an offline Board, a locked action plane and a refused payload read
+ * identically; each has a different remedy, so each gets its own line. An unknown code still names
+ * what the server said.
+ */
+export function errorHintFor(error: { code?: string; message?: string } | string | null | undefined): string | null {
+    if (error === null || error === undefined) return null;
+    const code = typeof error === 'string' ? '' : (error.code ?? '');
+    const message = typeof error === 'string' ? error : (error.message ?? '');
+    if (code === 'desk.action.disabled') {
+        return 'Mutations are off (`board.actions.enabled` is false). Save your edit locally and ask the Board owner to enable the action plane.';
+    }
+    if (/fetch failed|load failed|failed to fetch|network|ECONN/i.test(message)) {
+        return 'The Board looks offline. Check that the server is running and reload — nothing was saved while it was unreachable.';
+    }
+    if (code === 'desk.runner.unavailable' || code === 'http.503') {
+        return 'This action needs a runner the Board has not configured (model or generator seam). Ask the Board owner to wire it, then retry.';
+    }
+    if (code === 'desk.body.invalid' || code === 'desk.body.too_large') {
+        return 'The Board rejected this payload (schema or size). Shorten the text or remove the unsupported field, then retry.';
+    }
+    if (code === 'desk.item.unknown' || code === 'http.404') {
+        return 'This item no longer exists on the server. Reload the workbench to get the current list.';
+    }
+    return message === '' ? 'The action failed. Reload to retry.' : `The action failed: ${message}`;
 }
 
 /** Tokens for relatedness: latin words (≥3 chars) plus overlapping CJK bigrams. */
@@ -159,7 +399,7 @@ export function dayKey(timestamp: number): string {
 
 /** Distinct capture days plus the current run of consecutive days ending today (or yesterday). */
 export function ideaStreak(items: readonly DeskViewItem[], now = Date.now()): { days: string[]; streak: number } {
-    const days = [...new Set(items.map((item) => dayKey(item.updatedAt)))].sort();
+    const days = [...new Set(items.map((item) => dayKey(item.createdAt ?? item.updatedAt)))].sort();
     if (days.length === 0) return { days, streak: 0 };
     const cursor = new Date(now);
     // A streak survives "today has no capture yet": count back from yesterday in that case.
@@ -275,7 +515,7 @@ export interface MetricSeries {
 /** Aggregate imported metrics into per-platform daily series, days ascending. */
 export function metricSeries(metrics: readonly DeskViewMetric[]): MetricSeries[] {
     const byPlatform = new Map<string, Map<string, number>>();
-    for (const metric of metrics) {
+    for (const metric of effectiveMetrics(metrics)) {
         const days = byPlatform.get(metric.platform) ?? new Map<string, number>();
         days.set(metric.day, (days.get(metric.day) ?? 0) + metric.views);
         byPlatform.set(metric.platform, days);
@@ -422,4 +662,601 @@ export function accountCards(rows: AccountRows): AccountCard[] {
             topTitles: ranked.map((post) => post.title).filter((title) => title !== ''),
         };
     });
+}
+
+/* ── G864 / task 0507: shell navigation and panel projections ───────────────────────────── */
+
+/**
+ * The five top-level Desk views, in contract order.
+ *
+ * Append-only: `ModuleTabs` renders this order verbatim and the hash stores the id, so reordering
+ * rewrites every bookmarked `#tab=` link.
+ */
+export const DESK_TABS = ['ideas', 'content', 'schedule', 'insights', 'styles'] as const;
+
+/** One Desk tab id. */
+export type DeskTab = (typeof DESK_TABS)[number];
+
+/**
+ * The workflows Media Desk renders in the shared external-jobs panel (G866 R6).
+ *
+ * The desk's own GPU-bound formats: video renders, song takes, and the desk generation workflow.
+ * `kk-news-generate` is deliberately absent — its jobs belong to the Daily AI Voice view.
+ */
+export const DESK_JOB_WORKFLOWS = ['kk-video-generate', 'kk-music', 'kk-desk-generate'] as const;
+
+/** Tab labels as `ModuleTabs` shows them. */
+export const DESK_TAB_LABELS: Record<DeskTab, string> = {
+    ideas: 'Ideas',
+    content: 'Content',
+    schedule: 'Schedule',
+    insights: 'Insights',
+    styles: 'Styles',
+};
+
+/** The Desk location a hash encodes: the active tab plus the item open in Studio, if any. */
+export interface DeskLocation {
+    tab: DeskTab;
+    itemId: string | null;
+    /** The shell's output-type filter (G868 R1); `all` is the default and stays out of the hash. */
+    outputType: DeskOutputFilter;
+}
+
+/**
+ * Read `#tab=<tab>&item=<id>` back into a location.
+ *
+ * An unknown or absent tab falls back to `ideas` (never an empty module); an unknown item id is kept
+ * because only the state payload can say whether it still exists, and dropping it here would lose the
+ * operator's link on a slow first load.
+ *
+ * @param hash - `location.hash`, with or without the leading `#`.
+ */
+export function parseDeskHash(hash: string): DeskLocation {
+    const params = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
+    const tab = params.get('tab');
+    const itemId = params.get('item');
+    const type = params.get('type');
+    const outputType: DeskOutputFilter =
+        type !== null && (DESK_OUTPUT_TYPES as readonly string[]).includes(type) ? (type as DeskOutputType) : 'all';
+    return {
+        tab: tab !== null && (DESK_TABS as readonly string[]).includes(tab) ? (tab as DeskTab) : 'ideas',
+        itemId: itemId === null || itemId === '' ? null : itemId,
+        outputType,
+    };
+}
+
+/**
+ * Encode a location as the module's hash.
+ *
+ * @param tab - the active tab.
+ * @param itemId - the Studio item; `null`/empty omits the parameter entirely.
+ */
+export function deskHash(tab: DeskTab, itemId: string | null = null, outputType: DeskOutputFilter = 'all'): string {
+    const params = new URLSearchParams();
+    params.set('tab', tab);
+    if (itemId !== null && itemId !== '') params.set('item', itemId);
+    // `all` is the default, so it stays out of the URL: a plain link keeps its old shape.
+    if (outputType !== 'all') params.set('type', outputType);
+    return `#${params.toString()}`;
+}
+
+/** The instant an item belongs to on the calendar (G868 R3): slot, then publication, then edit. */
+export function scheduleDayOf(item: Pick<DeskViewItem, 'scheduledAt' | 'publishedAt' | 'updatedAt'>): number {
+    for (const value of [item.scheduledAt, item.publishedAt]) {
+        if (value === null || value === undefined || value === '') continue;
+        const instant = new Date(value).getTime();
+        if (!Number.isNaN(instant)) return instant;
+    }
+    return item.updatedAt;
+}
+
+/**
+ * The patch that slots an item on a calendar day (G868 R3), or clears the slot with `null`.
+ *
+ * The calendar speaks `YYYY-MM-DD`; the column stores an instant, so the day is pinned to local noon —
+ * the same convention `dayKey` reads back, and far enough from both midnights that a timezone offset
+ * cannot slide the pill into a neighbouring day.
+ */
+export function schedulePatch(dayKeyInput: string | null): { scheduledAt: string | null } {
+    if (dayKeyInput === null) return { scheduledAt: null };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dayKeyInput)) {
+        throw new Error(`schedule date must be YYYY-MM-DD, got '${dayKeyInput}'`);
+    }
+    const [year, month, day] = dayKeyInput.split('-').map(Number) as [number, number, number];
+    const date = new Date(year, month - 1, day, 12);
+    if (Number.isNaN(date.getTime()) || date.getDate() !== day || date.getMonth() !== month - 1) {
+        throw new Error(`schedule date is not a real calendar day: '${dayKeyInput}'`);
+    }
+    return { scheduledAt: date.toISOString() };
+}
+
+/** Monday-first weekday headings, matching the calendar's column order. */
+export const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+
+/** One day cell of the Schedule month grid. */
+export interface MonthCell {
+    /** `YYYY-MM-DD` in local time — the key items are placed by. */
+    key: string;
+    /** Day of month, as displayed. */
+    day: number;
+    /** False for the leading/trailing days that pad the grid to whole weeks. */
+    inMonth: boolean;
+    isToday: boolean;
+    /** An item was captured that day (the same day set `ideaStreak` counts). */
+    streak: boolean;
+    /** Items captured that day, oldest first. */
+    items: DeskViewItem[];
+}
+
+/** A whole month laid out for the 7-column calendar. */
+export interface MonthGrid {
+    year: number;
+    /** Zero-based, like `Date#getMonth`. */
+    month: number;
+    /** `December 2026` — the month navigator's label. */
+    label: string;
+    weekdayLabels: readonly string[];
+    /** Whole weeks, seven cells each, Monday first. */
+    weeks: MonthCell[][];
+}
+
+/**
+ * Lay out one month as Monday-first weeks, placing each item on its capture day.
+ *
+ * Padding days belong to the neighbouring months and are flagged `inMonth: false` so the panel can
+ * mute them without recomputing the calendar. An empty month still renders its full weeks — the grid
+ * is the calendar's shape, not its content.
+ *
+ * @param year - calendar year.
+ * @param month - zero-based month, like `Date#getMonth`.
+ * @param items - the items to place (the panel decides which stages are scheduled).
+ * @param now - reference instant for `isToday` and the streak days; injectable for tests.
+ */
+export function monthGrid(year: number, month: number, items: readonly DeskViewItem[], now = Date.now()): MonthGrid {
+    const first = new Date(year, month, 1);
+    // JS weeks start Sunday (0); the calendar starts Monday, so Sunday shifts to index 6.
+    const lead = (first.getDay() + 6) % 7;
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const cellCount = Math.ceil((lead + daysInMonth) / 7) * 7;
+    const start = new Date(year, month, 1 - lead);
+    const streakDays = new Set(ideaStreak(items, now).days);
+    const todayKey = dayKey(now);
+    const byDay = new Map<string, DeskViewItem[]>();
+    for (const item of [...items].sort(
+        (left, right) => scheduleDayOf(left) - scheduleDayOf(right) || left.id.localeCompare(right.id),
+    )) {
+        // A slotted item lives on its slot, a published one on its publication day; only an unslotted
+        // item falls back to its last edit (G868 R3).
+        const key = dayKey(scheduleDayOf(item));
+        const bucket = byDay.get(key);
+        if (bucket === undefined) byDay.set(key, [item]);
+        else bucket.push(item);
+    }
+    const weeks: MonthCell[][] = [];
+    for (let index = 0; index < cellCount; index += 1) {
+        const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + index);
+        const key = dayKey(date.getTime());
+        if (index % 7 === 0) weeks.push([]);
+        weeks[weeks.length - 1]?.push({
+            key,
+            day: date.getDate(),
+            inMonth: date.getMonth() === month && date.getFullYear() === year,
+            isToday: key === todayKey,
+            streak: streakDays.has(key),
+            items: byDay.get(key) ?? [],
+        });
+    }
+    return {
+        year,
+        month,
+        label: `${first.toLocaleString('en-US', { month: 'long' })} ${year}`,
+        weekdayLabels: WEEKDAY_LABELS,
+        weeks,
+    };
+}
+
+/** One day of the Insights chart: the platform-independent totals for that day. */
+export interface DailyViewBucket {
+    day: string;
+    views: number;
+    likes: number;
+}
+
+/**
+ * Aggregate imported metrics into one total per day, zero-filling the window.
+ *
+ * A chart that silently omits a quiet day draws a straight line through a gap and overstates the
+ * trend, so every day in the window is present even when nothing was imported. Metrics outside the
+ * window are dropped — the chart's x-axis is the window, not the data's extent.
+ *
+ * @param metrics - imported metric rows.
+ * @param days - window length, ending today.
+ * @param now - reference instant; injectable for tests.
+ */
+export function dailyViewBuckets(metrics: readonly DeskViewMetric[], days = 7, now = Date.now()): DailyViewBucket[] {
+    const span = Math.max(1, Math.trunc(days));
+    const totals = new Map<string, { views: number; likes: number }>();
+    for (const metric of effectiveMetrics(metrics)) {
+        const cell = totals.get(metric.day) ?? { views: 0, likes: 0 };
+        cell.views += metric.views;
+        cell.likes += metric.likes;
+        totals.set(metric.day, cell);
+    }
+    const cursor = new Date(now);
+    const buckets: DailyViewBucket[] = [];
+    for (let offset = span - 1; offset >= 0; offset -= 1) {
+        const date = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() - offset);
+        const key = dayKey(date.getTime());
+        const cell = totals.get(key) ?? { views: 0, likes: 0 };
+        buckets.push({ day: key, views: cell.views, likes: cell.likes });
+    }
+    return buckets;
+}
+
+/**
+ * The folded metric rows inside the last `days` local days — the same rows `dailyViewBuckets` charts,
+ * so the platform KPI and the top pieces follow the time-range preset with the chart (G868 R4).
+ */
+export function metricsInWindow(metrics: readonly DeskViewMetric[], days = 7, now = Date.now()): DeskViewMetric[] {
+    const cursor = new Date(now);
+    const first = dayKey(
+        new Date(
+            cursor.getFullYear(),
+            cursor.getMonth(),
+            cursor.getDate() - (Math.max(1, Math.trunc(days)) - 1),
+        ).getTime(),
+    );
+    const last = dayKey(now);
+    return effectiveMetrics(metrics).filter((metric) => metric.day >= first && metric.day <= last);
+}
+
+/** One platform's slice of the total views, for the breakdown bars. */
+export interface PlatformShare {
+    platform: string;
+    views: number;
+    /** Fraction of all views, 3 decimals; `0` when nothing was imported. */
+    share: number;
+}
+
+/**
+ * Rank platforms by views and express each as a fraction of the total.
+ *
+ * @param metrics - imported metric rows.
+ */
+export function platformShares(metrics: readonly DeskViewMetric[]): PlatformShare[] {
+    const totals = new Map<string, number>();
+    for (const metric of effectiveMetrics(metrics)) {
+        totals.set(metric.platform, (totals.get(metric.platform) ?? 0) + metric.views);
+    }
+    const total = [...totals.values()].reduce((sum, views) => sum + views, 0);
+    return [...totals.entries()]
+        .map(([platform, views]) => ({
+            platform,
+            views,
+            share: total === 0 ? 0 : Number((views / total).toFixed(3)),
+        }))
+        .sort((left, right) => right.views - left.views || left.platform.localeCompare(right.platform));
+}
+
+/** One ranked item in the Top pieces list. */
+export interface TopPiece {
+    item: DeskViewItem;
+    views: number;
+    likes: number;
+}
+
+/**
+ * Rank items by total views across platforms.
+ *
+ * Metrics for an item that is no longer in the state payload are dropped: there is no title to show,
+ * and a nameless row is noise rather than information.
+ *
+ * @param metrics - imported metric rows.
+ * @param items - the items rows resolve against.
+ * @param limit - how many pieces to keep (at least one).
+ */
+export function topPieces(metrics: readonly DeskViewMetric[], items: readonly DeskViewItem[], limit = 5): TopPiece[] {
+    const totals = new Map<string, { views: number; likes: number }>();
+    for (const metric of effectiveMetrics(metrics)) {
+        const cell = totals.get(metric.itemId) ?? { views: 0, likes: 0 };
+        cell.views += metric.views;
+        cell.likes += metric.likes;
+        totals.set(metric.itemId, cell);
+    }
+    const byId = new Map(items.map((item) => [item.id, item]));
+    return [...totals.entries()]
+        .flatMap(([itemId, row]) => {
+            const item = byId.get(itemId);
+            return item === undefined ? [] : [{ item, views: row.views, likes: row.likes }];
+        })
+        .sort((left, right) => right.views - left.views || left.item.id.localeCompare(right.item.id))
+        .slice(0, Math.max(1, Math.trunc(limit)));
+}
+
+/** The Studio bodies, one per format family (G868 R6). */
+export const STUDIO_FORMATS = ['article', 'image', 'storyboard', 'media'] as const;
+
+/** One Studio body id. */
+export type StudioFormat = (typeof STUDIO_FORMATS)[number];
+
+/** Which body renders this item: article editor, image gallery, shot grid, or a media player. */
+export function studioFormatOf(item: DeskViewItem): StudioFormat {
+    switch (outputTypeOf(item)) {
+        case 'image':
+            return 'image';
+        case 'storyboard':
+            return 'storyboard';
+        case 'song':
+        case 'podcast':
+        case 'video':
+            return 'media';
+        default:
+            return 'article';
+    }
+}
+
+/** Which HTML5 player renders a media item: `song`/`podcast` are audio, `video` is video. */
+export function mediaKindOf(item: DeskViewItem): 'audio' | 'video' {
+    return outputTypeOf(item) === 'video' ? 'video' : 'audio';
+}
+
+/** The rendered media file name a production recorded, or `null` when it recorded none. */
+export function mediaFileOf(outputJson: string | null | undefined): string | null {
+    if (outputJson === null || outputJson === undefined || outputJson === '') return null;
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(outputJson);
+    } catch {
+        return null;
+    }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const record = parsed as { metadata?: unknown; file?: unknown; audioPath?: unknown; videoPath?: unknown };
+    const metadata =
+        record.metadata !== null && typeof record.metadata === 'object'
+            ? (record.metadata as { audioPath?: unknown; videoPath?: unknown })
+            : {};
+    for (const candidate of [metadata.videoPath, metadata.audioPath, record.videoPath, record.audioPath, record.file]) {
+        if (typeof candidate !== 'string' || candidate === '') continue;
+        // The Board serves files from the item's own dir, so only the basename is addressable.
+        return candidate.split('/').pop() ?? null;
+    }
+    return null;
+}
+
+/** One inline run of preview text. */
+export interface MarkdownSpan {
+    kind: 'text' | 'strong' | 'em' | 'code' | 'link';
+    text: string;
+    /** Present on `link` spans only, and only for an http(s) target. */
+    href?: string;
+}
+
+/** One block of the Studio's Markdown preview. */
+export interface MarkdownBlock {
+    kind: 'heading' | 'paragraph' | 'list-item' | 'quote' | 'code';
+    /** Heading level (1-6) for `heading` blocks. */
+    level?: number;
+    spans: MarkdownSpan[];
+    /** Raw fenced-code text for `code` blocks (rendered as text, never parsed). */
+    text?: string;
+}
+
+/**
+ * Parse the article body into preview blocks (G868 R6).
+ *
+ * The preview renders React elements, not an HTML string: a body containing `<img onerror=…>` or
+ * `<script>` is shown as text because nothing here ever produces markup, so the Studio needs no
+ * `dangerouslySetInnerHTML` and no sanitizer. Links keep only http(s) targets; anything else
+ * (`javascript:`, `data:`) degrades to plain text.
+ */
+export function markdownBlocks(markdown: string): MarkdownBlock[] {
+    const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+    const blocks: MarkdownBlock[] = [];
+    let fence: string[] | null = null;
+
+    const spans = (text: string): MarkdownSpan[] => {
+        const out: MarkdownSpan[] = [];
+        const pattern = /\[([^\]]+)\]\(([^)\s]+)\)|`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*/g;
+        let last = 0;
+        for (const match of text.matchAll(pattern)) {
+            const index = match.index ?? 0;
+            if (index > last) out.push({ kind: 'text', text: text.slice(last, index) });
+            if (match[1] !== undefined && match[2] !== undefined) {
+                const href = /^https?:\/\//i.test(match[2]) ? match[2] : undefined;
+                out.push(
+                    href === undefined ? { kind: 'text', text: match[1] } : { kind: 'link', text: match[1], href },
+                );
+            } else if (match[3] !== undefined) out.push({ kind: 'code', text: match[3] });
+            else if (match[4] !== undefined) out.push({ kind: 'strong', text: match[4] });
+            else if (match[5] !== undefined) out.push({ kind: 'em', text: match[5] });
+            last = index + match[0].length;
+        }
+        if (last < text.length) out.push({ kind: 'text', text: text.slice(last) });
+        return out.filter((span) => span.text !== '');
+    };
+
+    for (const line of lines) {
+        if (line.trimStart().startsWith('```')) {
+            if (fence === null) {
+                fence = [];
+            } else {
+                blocks.push({ kind: 'code', spans: [], text: fence.join('\n') });
+                fence = null;
+            }
+            continue;
+        }
+        if (fence !== null) {
+            fence.push(line);
+            continue;
+        }
+        const heading = /^(#{1,6})\s+(.*)$/.exec(line);
+        if (heading !== null) {
+            blocks.push({ kind: 'heading', level: heading[1]?.length ?? 1, spans: spans(heading[2] ?? '') });
+            continue;
+        }
+        const item = /^\s*[-*]\s+(.*)$/.exec(line);
+        if (item !== null) {
+            blocks.push({ kind: 'list-item', spans: spans(item[1] ?? '') });
+            continue;
+        }
+        const quoted = /^\s*>\s?(.*)$/.exec(line);
+        if (quoted !== null) {
+            blocks.push({ kind: 'quote', spans: spans(quoted[1] ?? '') });
+            continue;
+        }
+        if (line.trim() !== '') blocks.push({ kind: 'paragraph', spans: spans(line) });
+    }
+    if (fence !== null && fence.length > 0) blocks.push({ kind: 'code', spans: [], text: fence.join('\n') });
+    return blocks;
+}
+
+/** The Insights chart's preset windows, in days (G868 R4). */
+export const TIME_RANGE_PRESETS = [7, 30, 90] as const;
+
+/** One preset window. */
+export type TimeRangePreset = (typeof TIME_RANGE_PRESETS)[number];
+
+/** The label the KPI cards and the chart caption print: `7d`, `30d`, `90d`. */
+export function timeRangeLabel(days: number): string {
+    return `${days}d`;
+}
+
+/** The largest single counter a hand-typed metric row may carry. */
+export const MANUAL_METRIC_LIMIT = 1_000_000_000;
+
+/** One manual-metric form, exactly as the inputs hold it (strings). */
+export interface ManualMetricForm {
+    platform: string;
+    day: string;
+    views: string;
+    likes: string;
+    comments: string;
+    shares: string;
+}
+
+/** The op the form becomes, or the one field that is wrong. */
+export type ManualMetricResult =
+    | {
+          ok: true;
+          payload: {
+              op: 'metric.upsert';
+              platform: string;
+              day: string;
+              views: number;
+              likes: number;
+              comments: number;
+              shares: number;
+          };
+      }
+    | { ok: false; error: string };
+
+/** Parse one counter cell: blank is zero, anything else must be a non-negative integer in range. */
+function counterOf(raw: string, field: string): { ok: true; value: number } | { ok: false; error: string } {
+    const text = raw.trim();
+    if (text === '') return { ok: true, value: 0 };
+    if (!/^\d+$/.test(text)) return { ok: false, error: `${field} must be a non-negative integer` };
+    const value = Number(text);
+    if (value > MANUAL_METRIC_LIMIT) return { ok: false, error: `${field} must be 0…${MANUAL_METRIC_LIMIT}` };
+    return { ok: true, value };
+}
+
+/**
+ * Build the manual-metrics op (G868 R4).
+ *
+ * The desk writes a hand-typed row through the ops plane (`metric.upsert`), not the CSV route: the
+ * route's body is a single `csv` string, and inventing a second schema there would let the two paths
+ * drift. Validation happens here so the operator sees WHICH field is wrong instead of a 400.
+ */
+export function manualMetricPayload(form: ManualMetricForm): ManualMetricResult {
+    const platform = form.platform.trim();
+    if (platform === '') return { ok: false, error: 'platform is required' };
+    const day = form.day.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return { ok: false, error: 'day must be YYYY-MM-DD' };
+    const views = counterOf(form.views, 'views');
+    if (!views.ok) return views;
+    const likes = counterOf(form.likes, 'likes');
+    if (!likes.ok) return likes;
+    const comments = counterOf(form.comments, 'comments');
+    if (!comments.ok) return comments;
+    const shares = counterOf(form.shares, 'shares');
+    if (!shares.ok) return shares;
+    return {
+        ok: true,
+        payload: {
+            op: 'metric.upsert',
+            platform,
+            day,
+            views: views.value,
+            likes: likes.value,
+            comments: comments.value,
+            shares: shares.value,
+        },
+    };
+}
+
+/** `POST /api/desk/insights/import` — the server caps the body at 200 000 characters. */
+export const CSV_IMPORT_LIMIT = 200_000;
+
+/** The CSV body, or the reason the browser should not send it. */
+export function csvImportBody(text: string): { ok: true; payload: { csv: string } } | { ok: false; error: string } {
+    const csv = text.trim();
+    if (csv === '') return { ok: false, error: 'paste a CSV export first' };
+    if (csv.length > CSV_IMPORT_LIMIT)
+        return { ok: false, error: `CSV is larger than the ${CSV_IMPORT_LIMIT} character limit` };
+    return { ok: true, payload: { csv } };
+}
+
+/** One Channels & Bots card (G868 R4). */
+export interface ChannelCard {
+    platform: string;
+    plugin: string;
+    status: string;
+    /** The bound bot's profile name, or `—` when the manifest binds none. */
+    bot: string;
+    label: string;
+}
+
+/** Project the channels route into the Insights cards, keeping the reported status verbatim. */
+export function channelCards(rows: readonly DeskChannelRow[]): ChannelCard[] {
+    return rows.map((row) => ({
+        platform: row.platform,
+        plugin: row.plugin,
+        status: row.readiness.status,
+        bot: row.bot === null ? '—' : row.bot.name,
+        label: `${row.platform} · ${row.readiness.status}${row.readiness.reason === undefined || row.readiness.reason === '' ? '' : ` · ${row.readiness.reason}`}`,
+    }));
+}
+
+/** The Schedule tab's side rail: what publishes next, and what still needs a slot. */
+export interface ScheduleRail {
+    /** Items staged `ready`, oldest first — the publish queue in order. */
+    upNext: DeskViewItem[];
+    /** Everything not yet schedulable (idea, drafting, review), newest first. */
+    unscheduled: DeskViewItem[];
+}
+
+/**
+ * Split the items into the rail's Up next and Unscheduled lists.
+ *
+ * `ready` is the publish queue, so it is ordered oldest-first: the item that waited longest publishes
+ * next. Published items appear in neither list — they are already out.
+ *
+ * @param items - the items to split.
+ */
+export function scheduleRail(items: readonly DeskViewItem[]): ScheduleRail {
+    const byNewest = (left: DeskViewItem, right: DeskViewItem): number =>
+        right.updatedAt - left.updatedAt || left.id.localeCompare(right.id);
+    const slotted = (item: DeskViewItem): boolean =>
+        item.scheduledAt !== null && item.scheduledAt !== undefined && item.scheduledAt !== '';
+    const published = (item: DeskViewItem): boolean =>
+        stageOf(item) === 'published' ||
+        (item.publishedAt !== null && item.publishedAt !== undefined && item.publishedAt !== '');
+    const bySlot = (left: DeskViewItem, right: DeskViewItem): number =>
+        scheduleDayOf(left) - scheduleDayOf(right) || left.id.localeCompare(right.id);
+    return {
+        // Up next is the publish queue by SLOT, not by stage: an item without a slot cannot be next,
+        // and a ready item with no slot belongs in Unscheduled (G868 R3).
+        upNext: items.filter((item) => !published(item) && slotted(item)).sort(bySlot),
+        unscheduled: items.filter((item) => !published(item) && !slotted(item)).sort(byNewest),
+    };
 }

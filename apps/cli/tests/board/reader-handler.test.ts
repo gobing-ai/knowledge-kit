@@ -10,13 +10,29 @@
  * project the caller passes, an unknown path must stay a 404, and a non-GET must stay refused.
  */
 
-import { describe, expect, it } from 'bun:test';
+import { afterAll, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createBoardHandler } from '../../src/board/reader';
 
 const DAY = '20261125';
+
+/**
+ * The pinned env vars are process-global, so they must be restored: `bun test` runs the whole suite in
+ * one process, and a leaked `KK_CONFIG` makes a later file read this temp project's config (the
+ * weibo profile probe failed exactly that way).
+ */
+const PINNED_KEYS = ['KK_WORKS_DIR', 'KK_CONFIG', 'KK_DESK_ROOT'] as const;
+const ORIGINAL_ENV = Object.fromEntries(PINNED_KEYS.map((key) => [key, process.env[key]]));
+
+afterAll(() => {
+    for (const key of PINNED_KEYS) {
+        const original = ORIGINAL_ENV[key];
+        if (original === undefined) delete process.env[key];
+        else process.env[key] = original;
+    }
+});
 
 /** A project root with one day directory whose evidence the day routes can project. */
 function project(): string {
@@ -28,6 +44,12 @@ function project(): string {
         JSON.stringify({ schemaVersion: 1, runId: 'run-1', status: 'done' }),
     );
     writeFileSync(join(dayDir, '22-article', `${DAY}_06_article-write_body.md`), 'body\n');
+    // Pin every root the reader resolves from the environment: an inherited `KK_CONFIG` /
+    // `works_dir` would point the desk reader (and the durable ideas root) at the OPERATOR's stores,
+    // so a fresh temp project would answer with the operator's items.
+    process.env.KK_WORKS_DIR = join(root, '.works');
+    process.env.KK_CONFIG = join(root, 'kk-config.yaml');
+    process.env.KK_DESK_ROOT = join(root, 'desk-ideas');
     return root;
 }
 

@@ -230,13 +230,24 @@ states:
   - id: finalize
     description: >-
       Write the run report: spend summed from the take sidecars, instance ids, verdict, the delivery
-      profile with its measured LUFS/true peak, and the final artifact path (R4).
+      profile with its measured LUFS/true peak, and the final artifact path (R4); plus the run's
+      publishable `content.json`, which the freeze state hashes (G866 R2).
     onEnter:
       - kind: shell
         options:
           command: >-
             kk stage run music-finalize "${vars.run_dir}" "${vars.delivery_profile}" "${vars.format}"
             "${vars.__runId}"
+
+  - id: freeze
+    description: >-
+      `kk stage run freeze-bundle` — hash this run's Content (the mastered take plus its report)
+      into `4-publish/bundle.json`, the immutable handover kk-publish.yaml consumes.
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            kk stage run freeze-bundle "${vars.run_dir}" song "${vars.__runId}" "song=content.json"
 
   - id: done
     description: "Terminal — the take is measured, judged PASS, normalized and reported."
@@ -326,7 +337,13 @@ transitions:
       kind: always
 
   - from: finalize
+    to: freeze
+    description: "Run report written -> freeze the run's Content into a bundle"
+    guard:
+      kind: always
+
+  - from: freeze
     to: done
-    description: "Run report written -> complete"
+    description: "Content frozen into 4-publish/bundle.json -> complete"
     guard:
       kind: always

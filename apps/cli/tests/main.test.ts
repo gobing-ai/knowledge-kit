@@ -250,6 +250,7 @@ describe('kk command tree shape (0275 AC1 — A22 R1)', () => {
             'bot replay',
             // Media Desk (G86, ADR-069, tasks 0496/0497): the CLI parity surface for /api/desk/*.
             'desk capture',
+            'desk delete',
             'desk export',
             'desk freeze',
             'desk insights import',
@@ -266,6 +267,7 @@ describe('kk command tree shape (0275 AC1 — A22 R1)', () => {
             'desk style add',
             'desk style extract',
             'desk style list',
+            'desk sync',
             'executor fan-in',
             'executor fan-out',
             'executor run',

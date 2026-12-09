@@ -8,5 +8,22 @@
     "browserSession": {
         "profileName": "cnblogs",
         "homeUrl": "https://www.cnblogs.com"
+    },
+    "publishing": {
+        "defaultProfile": "article",
+        "profiles": {
+            "article": {
+                "format": "article",
+                "locale": "zh",
+                "modes": {
+                    "draft": {
+                        "metadata": {}
+                    },
+                    "live": {
+                        "metadata": {}
+                    }
+                }
+            }
+        }
     }
 }

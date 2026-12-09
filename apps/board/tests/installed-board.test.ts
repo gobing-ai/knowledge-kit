@@ -32,7 +32,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { openStore } from '@gobing-ai/kk-store';
+import { openDeskStore, openStore } from '@gobing-ai/kk-store';
 import { type Browser, type ConsoleMessage, chromium, type Locator, type Page, type Request } from 'playwright';
 import { spurPackageRootOf } from '../../../scripts/spur-env';
 
@@ -184,6 +184,20 @@ function childEnv(): NodeJS.ProcessEnv {
     const env: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'production' };
     delete env.SPUR_WORKFLOW_RUN_ACTIVE;
     delete env.SPUR_EXPECTED_DEFINITION_DIGEST;
+    // The kk-desk module resolves its store from the CLI's managed works root
+    // (`KK_WORKS_DIR` > config `works_dir` > `<cwd>/.works`). The operator's own config carries an
+    // absolute `works_dir`, which would point the throwaway Board at the REAL desk store: pin the
+    // fixture's own root so a seeded item is visible and no operator data is read or written.
+    if (project !== '') env.KK_WORKS_DIR = join(project, '.works');
+    // Same reason for the durable ideas root: an omitted `desk.root` resolves to the operator's
+    // `~/kk-desk/ideas`, so an idea captured through the throwaway Board would land in the real vault.
+    if (project !== '') env.KK_DESK_ROOT = join(project, 'desk-ideas');
+    // Same class of leak as the works root: the action plane reads `board.actions.enabled` from
+    // `KK_CONFIG` > `~/.config/kk/config.yaml`. Left unpinned, an operator whose own config enables
+    // the plane makes the served Board render WITHOUT the "Mutations are disabled" banner this
+    // suite asserts (and lets it mutate the operator's stores). A project-local path that does not
+    // exist keeps the plane off, as the fixture intends.
+    if (project !== '') env.KK_CONFIG = join(project, 'kk-config.yaml');
     return env;
 }
 
@@ -514,6 +528,30 @@ function storeDbPath(): string {
 }
 
 /**
+ * G864/0509 — seed one desk item into the throwaway project's shared kk.db (G869).
+ *
+ * The Studio walkthrough needs an item to open; writing it through the real `openDeskStore` seam (not
+ * the HTTP action plane) keeps the case independent of `board.actions.enabled`, which the fixture
+ * leaves off precisely so the lock banner is also exercised.
+ */
+async function seedDeskItem(): Promise<void> {
+    // The Board may already hold kk.db open; a later write to legacy desk.db would remain invisible.
+    const store = await openDeskStore({ path: storeDbPath() });
+    try {
+        const item = await store.createItem({
+            title: 'Seeded Media Desk idea',
+            body: 'Seed body for the Studio walkthrough.',
+        });
+        // One imported metric row so the Insights tab renders its chart, bars and top pieces
+        // instead of the empty state: the AC is about those views, not about being empty.
+        const day = new Date().toISOString().slice(0, 10);
+        await store.upsertMetric({ itemId: item.id, platform: 'xhs', day, views: 120, likes: 7 });
+    } finally {
+        await store.close();
+    }
+}
+
+/**
  * G81/0309 R1 — seed the throwaway project's store through the REAL kk-store DAOs.
  *
  * Fixture run `r-a` gets a `collect_runs` row (with the real `inserted`/`updated` counts from the
@@ -531,8 +569,13 @@ async function seedCollectStore(): Promise<void> {
             id: `g81-seed-${index}`,
             title: `Seeded collect item ${index + 1}`,
             body: `Seeded body ${index + 1}`,
-            // One item carries a canonical URL so the Items tab renders a link; the rest are text.
-            ...(index === 0 ? { sourceUri: 'https://example.com/collect/first' } : {}),
+            // One item carries a canonical URL so the Items tab renders a link, and a second carries a long
+            // unbroken URL so the Media Desk Collect inbox overflow regression stays covered.
+            ...(index === 0
+                ? { sourceUri: 'https://example.com/collect/first' }
+                : index === 1
+                  ? { sourceUri: `https://news.google.com/rss/articles/${'CBMi'.repeat(70)}` }
+                  : {}),
             metadata: { source: index < 20 ? 'aihot-ingest' : 'horizon-ingest' },
         }));
         const stored = await store.items.upsertDocs('r-a', docs);
@@ -930,17 +973,14 @@ describe('installed Board native modules (AC1/AC7)', () => {
             const heading = await page.locator('h1').first().textContent();
             expect(heading?.trim(), module.id).toBe(module.name);
             // Collect and ITC keep the legacy four-tab strip; the day-centric Daily Voice console
-            // ships the kit's append-only five-tab strip (G83/0440: Today, Generation, Publishing,
-            // History, Actions log).
-            // Media Desk (ADR-069) ships its own five-view strip (Ideas, Pipeline, Studio,
-            // Schedule, Voice & Insights) instead of the legacy four-tab chrome.
+            // and Media Desk both ship the kit's append-only five-tab strip: Daily Voice (G83/0440:
+            // Today, Generation, Publishing, History, Actions log) and Media Desk (G864/0507: Ideas,
+            // Content, Schedule, Insights, Styles) on the same `ModuleTabs` component.
             const tabCount = module.id === 'kk-daily-ai-voice2' || module.id === 'kk-desk' ? 5 : 4;
             const selector =
-                module.id === 'kk-daily-ai-voice2'
+                module.id === 'kk-daily-ai-voice2' || module.id === 'kk-desk'
                     ? '[role="tab"]'
-                    : module.id === 'kk-desk'
-                      ? '.kk-desk-tab'
-                      : '.kk-board-tabs button';
+                    : '.kk-board-tabs button';
             expect(await page.locator(selector).count(), module.id).toBe(tabCount);
         }
     }, 30_000);
@@ -1031,7 +1071,10 @@ describe('explicit states (AC3)', () => {
         await openModule('kk-desk', query());
         await page.waitForTimeout(600);
         const body = (await page.locator('.kk-board-desk').innerText()).replace(/\s+/g, ' ');
-        expect(body).toContain('0 day streak');
+        // The hero KPI is the single streak statement (the duplicate line below the capture bar was
+        // removed in 0514 R2).
+        expect(body).toContain('Capture streak 0');
+        expect(body).toContain('0 capture day(s)');
         expect(body).toContain('0 capture day(s)');
         expect(await page.locator('.kk-desk-column .kk-desk-card').count()).toBe(0);
     }, 30_000);
@@ -1055,6 +1098,174 @@ describe('explicit states (AC3)', () => {
         await page.locator('.kk-modal-footer').getByRole('button', { name: 'Close' }).click();
         await page.locator('.kk-modal-backdrop').waitFor({ state: 'detached' });
     }, 30_000);
+});
+
+describe('Media Desk shell and Studio (G864)', () => {
+    it('drives the five kit tabs, both Content modes, the month grid and the Studio workbench in both themes', async () => {
+        if (!ready || page === null) throw new Error('setup did not complete');
+        const target = page;
+        await seedDeskItem();
+        const errors = await consoleErrorsDuring(async () => {
+            await openModule('kk-desk', query());
+
+            // The strip is the kit's `ModuleTabs`, in contract order.
+            expect((await target.locator('[role="tab"]').allTextContents()).map((text) => text.trim())).toEqual([
+                'Ideas',
+                'Content',
+                'Schedule',
+                'Insights',
+                'Styles',
+            ]);
+
+            // Ideas: the Reference Inbox is collapsed once user ideas exist (0514 R3), so open it —
+            // after the seeded item renders, which is what settles the default state.
+            await target.locator('.kk-desk-card').first().waitFor({ timeout: 15_000 });
+            if ((await target.locator('.kk-desk-inbox > li').count()) === 0) {
+                await target.locator('[data-testid="ref-inbox-toggle"]').click();
+            }
+            await target.locator('.kk-desk-inbox > li').first().waitFor({ timeout: 15_000 });
+            const ideasLayout = await target.evaluate(() => {
+                const shell = document.querySelector('.kk-board-desk > div');
+                if (shell === null) throw new Error('missing ModuleShell');
+                const shellRect = shell.getBoundingClientRect();
+                const rows = Array.from(document.querySelectorAll('.kk-desk-inbox > li'));
+                const maxRowRight = Math.max(...rows.map((row) => row.getBoundingClientRect().right));
+                const buttons = Array.from(document.querySelectorAll('.kk-desk-inbox > li button'));
+                // Each reference row now offers TWO actions (New idea + Attach as reference, 0514 R3),
+                // so the assertion is "every action is visible inside the shell", not 1:1 with rows.
+                const buttonsVisible =
+                    buttons.length >= rows.length &&
+                    buttons.every((btn) => {
+                        const rect = btn.getBoundingClientRect();
+                        return rect.width > 0 && rect.right <= shellRect.right + 1;
+                    });
+                const inputs = Array.from(document.querySelectorAll('.kk-desk-capture .input'));
+                const captureBtn = document.querySelector('.kk-desk-capture button[type="submit"]');
+                const typeSelect = document.querySelector('.kk-desk-capture select[aria-label="Output type"]');
+                // select + title + notes; the type select must come first (0514 R1).
+                if (inputs.length !== 3 || captureBtn === null || typeSelect === null) {
+                    throw new Error('missing capture controls');
+                }
+                if (inputs[0] !== typeSelect) throw new Error('the output-type select must lead the capture bar');
+                const firstInputRect = (inputs[1] as Element).getBoundingClientRect();
+                const secondInputRect = (inputs[2] as Element).getBoundingClientRect();
+                const captureBtnRect = captureBtn.getBoundingClientRect();
+                const card = document.querySelector('.kk-desk-hero .card-bordered');
+                if (card === null) throw new Error('missing hero card');
+                const header = document.querySelector('.kk-board-desk > div > div:first-child');
+                const diagnostic = document.querySelector('.kk-board-desk div[role="status"].m-4');
+                const hero = document.querySelector('.kk-desk-hero');
+                const capture = document.querySelector('.kk-desk-capture');
+                const inbox = document.querySelector('.kk-desk-inbox');
+                if (header === null || diagnostic === null || hero === null || capture === null || inbox === null) {
+                    throw new Error('missing layout block for alignment check');
+                }
+                const headerRect = header.getBoundingClientRect();
+                const alignDelta = (el: Element) => {
+                    const rect = el.getBoundingClientRect();
+                    return {
+                        left: Math.abs(rect.left - headerRect.left),
+                        right: Math.abs(rect.right - headerRect.right),
+                    };
+                };
+                return {
+                    docScrollWidth: document.documentElement.scrollWidth,
+                    innerWidth: window.innerWidth,
+                    shellRight: shellRect.right,
+                    maxRowRight,
+                    buttonsVisible,
+                    gapInput1To2: secondInputRect.left - firstInputRect.right,
+                    gapInput2ToBtn: captureBtnRect.left - secondInputRect.right,
+                    cardBorderTopWidth: Number.parseFloat(getComputedStyle(card).borderTopWidth),
+                    alignment: {
+                        diagnostic: alignDelta(diagnostic),
+                        hero: alignDelta(hero),
+                        capture: alignDelta(capture),
+                        inbox: alignDelta(inbox),
+                    },
+                };
+            });
+            expect(ideasLayout.docScrollWidth).toBeLessThanOrEqual(ideasLayout.innerWidth + 1);
+            expect(ideasLayout.maxRowRight).toBeLessThanOrEqual(ideasLayout.shellRight + 1);
+            expect(ideasLayout.buttonsVisible).toBe(true);
+            expect(ideasLayout.gapInput1To2).toBeLessThanOrEqual(24);
+            expect(ideasLayout.gapInput2ToBtn).toBeLessThanOrEqual(24);
+            expect(ideasLayout.cardBorderTopWidth).toBeGreaterThanOrEqual(1);
+            expect(ideasLayout.alignment.diagnostic.left).toBeLessThanOrEqual(1);
+            expect(ideasLayout.alignment.diagnostic.right).toBeLessThanOrEqual(1);
+            expect(ideasLayout.alignment.hero.left).toBeLessThanOrEqual(1);
+            expect(ideasLayout.alignment.hero.right).toBeLessThanOrEqual(1);
+            expect(ideasLayout.alignment.capture.left).toBeLessThanOrEqual(1);
+            expect(ideasLayout.alignment.capture.right).toBeLessThanOrEqual(1);
+            expect(ideasLayout.alignment.inbox.left).toBeLessThanOrEqual(1);
+            expect(ideasLayout.alignment.inbox.right).toBeLessThanOrEqual(1);
+
+            // Content: Board is the default and Table replaces it (never both at once).
+            await target.locator('[role="tab"]', { hasText: 'Content' }).click();
+            expect(await target.locator('.kk-desk-column').count()).toBe(5);
+            expect(await target.locator('.kk-desk-kanban .kk-desk-card').count()).toBeGreaterThan(0);
+            await target.locator('.kk-desk-toggle button', { hasText: 'Table' }).click();
+            expect(await target.locator('.kk-desk-kanban').count()).toBe(0);
+            expect(await target.locator('table.kk-desk-table').count()).toBe(1);
+
+            // Schedule: a real seven-column month table beside the publish rail.
+            await target.locator('[role="tab"]', { hasText: 'Schedule' }).click();
+            expect(await target.locator('table.kk-desk-month').count()).toBe(1);
+            expect(await target.locator('table.kk-desk-month th').count()).toBe(7);
+            expect(await target.locator('.kk-desk-rail').count()).toBe(1);
+
+            // Insights: the KPI cards, then the chart/table toggle.
+            await target.locator('[role="tab"]', { hasText: 'Insights' }).click();
+            expect(await target.locator('.kk-desk-kpi-value').count()).toBe(3);
+            expect(await target.locator('.kk-desk-chart svg').count()).toBe(1);
+
+            // Styles: the extraction form is the tab's one action.
+            await target.locator('[role="tab"]', { hasText: 'Styles' }).click();
+            expect(await target.locator('.kk-desk-extract input').count()).toBe(1);
+
+            // Studio: opened from the Ideas grid, carrying the selection in the hash.
+            await target.locator('[role="tab"]', { hasText: 'Ideas' }).click();
+            await target.locator('.kk-desk-card').first().click();
+            await target.waitForSelector('.kk-desk-studio', { timeout: 15_000 });
+            expect(new URL(target.url()).hash).toContain('item=');
+            expect(await target.locator('.kk-desk-studio-rail textarea').count()).toBe(1);
+            // G868 R6: the cover compositor moved into the format body (`studio-article`), so the
+            // cover is located by its own class rather than by the header it used to sit in.
+            expect(await target.locator('.kk-desk-cover canvas').count()).toBe(1);
+            expect(
+                (await target.locator('.kk-desk-hero-header .kk-desk-actions button').allTextContents()).map((text) =>
+                    text.trim(),
+                ),
+            ).toEqual(['Save', 'Undo', 'Quality gates', 'Freeze', 'Publish (draft)', 'Export']);
+            expect(await target.locator('.kk-desk-studio-body textarea').count()).toBe(1);
+            // An article item renders the editor/preview toggle; the production mode picker is gone
+            // because the body itself is chosen by the item's format (G868 R6).
+            expect(await target.locator('.kk-desk-studio-article .kk-desk-toggle button').count()).toBe(2);
+            await target.screenshot({ path: join(REPO, '.spur/run/G869-board-studio.png') });
+
+            // The action plane is off in this fixture, so the lock banner is the visible contract.
+            expect((await target.locator('.kk-board-desk').innerText()).replace(/\s+/g, ' ')).toContain(
+                'Mutations are disabled',
+            );
+
+            // Back returns to the tab the item was opened from.
+            await target.locator('.kk-desk-studio-head button').first().click();
+            await target.locator('.kk-desk-studio').waitFor({ state: 'detached' });
+            expect(new URL(target.url()).hash).not.toContain('item=');
+            expect(await target.locator('.kk-desk-hero').count()).toBe(1);
+
+            // Both host themes: the module still renders and no console error is raised.
+            for (const theme of ['light', 'dark']) {
+                await target.evaluate((value) => document.documentElement.setAttribute('data-theme', value), theme);
+                expect(await target.locator('.kk-board-desk .kk-desk-capture').count(), theme).toBe(1);
+                const ink = await target.evaluate(
+                    () => getComputedStyle(document.querySelector('.kk-board-desk') as Element).color,
+                );
+                expect(ink, theme).not.toBe('');
+            }
+        });
+        expect(errors).toEqual([]);
+    }, 120_000);
 });
 
 describe('workspace supersession and reader isolation (AC4/AC5)', () => {

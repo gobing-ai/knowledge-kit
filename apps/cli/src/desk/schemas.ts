@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { canonicalPlatformId, isCanonicalPlatformId } from './channels';
 
 /**
  * The kk-desk mutation surface — the ONLY shapes `/api/desk/*` accepts (ADR-069 R3/R12).
@@ -11,6 +12,19 @@ import { z } from 'zod';
 
 /** Largest POST body the desk action plane reads. */
 export const MAX_DESK_BODY_BYTES = 512 * 1024;
+
+/**
+ * One canonical platform id (G867 R1): a manifest-derived slug, with the legacy `wechat` alias
+ * normalized to `wechatmp` so rows written before the manifests were canonical stay valid.
+ */
+export const DeskPlatformIdSchema = z
+    .string()
+    .min(1)
+    .max(120)
+    .refine((value) => isCanonicalPlatformId(value), {
+        message: 'platform must be a canonical publish-plugin id (lowercase slug, e.g. wechatmp, xhs, x)',
+    })
+    .transform((value) => canonicalPlatformId(value));
 
 /** Statuses an item may hold (the Pipeline column identity). */
 export const DESK_ITEM_STATUSES = ['idea', 'drafting', 'review', 'ready', 'published', 'archived'] as const;
@@ -26,6 +40,30 @@ const Slugish = z
     .refine((value) => !value.includes('..'), 'Slug must not contain parent-directory traversal');
 const Textish = z.string().max(200_000);
 
+/** One `desk-idea/v1` reference: a `.works/kk.db` collect item, a URL, or another desk item. */
+export const DeskRefSchema = z
+    .object({
+        kind: z.enum(['collect', 'url', 'item']),
+        itemId: z.string().min(1).optional(),
+        url: z.string().min(1).max(2048).optional(),
+        title: z.string().max(500).optional(),
+    })
+    .strict();
+
+/** The six `output_type` values the desk knows (mirrors `DESK_OUTPUT_TYPES`). */
+export const DESK_OUTPUT_TYPES_SCHEMA = ['article', 'image', 'storyboard', 'song', 'podcast', 'video'] as const;
+
+/** The `image` job branches an `outputType: 'image'` production understands. */
+export const DeskImageJobSchema = z
+    .object({
+        kind: z.enum(['cover', 'illustration', 'cards', 'free']).default('cover'),
+        prompt: z.string().min(1).max(4000).optional(),
+        format: z.string().min(1).max(80).optional(),
+        style: z.string().min(1).max(80).optional(),
+        count: z.number().int().min(1).max(4).optional(),
+    })
+    .strict();
+
 /** The item patch whitelist — mirrors `DeskItemPatch`, minus `slug` (identity is not patchable). */
 export const DeskItemPatchSchema = z
     .object({
@@ -36,10 +74,53 @@ export const DeskItemPatchSchema = z
         tags: z.array(z.string().min(1).max(60)).max(40).optional(),
         cover: z.record(z.string(), z.unknown()).nullable().optional(),
         voiceCardId: z.string().max(120).nullable().optional(),
+        /** The chosen format and template (0513). */
+        outputType: z.enum(DESK_OUTPUT_TYPES_SCHEMA).optional(),
+        templateId: z.string().min(1).max(120).nullable().optional(),
+        refs: z.array(DeskRefSchema).max(60).optional(),
+        targetChannels: z.array(z.string().min(1).max(60)).max(30).optional(),
+        scheduledAt: z.string().max(40).nullable().optional(),
+        publishedAt: z.string().max(40).nullable().optional(),
     })
     .strict();
 
 /** One `ops` mutation, discriminated by `op`. */
+/** `ops rule.upsert` / `style.upsert` — create when no id is given, edit in place otherwise. */
+export const DeskWritingRuleUpsertSchema = z
+    .object({
+        op: z.literal('rule.upsert'),
+        id: z.string().min(1).max(120).optional(),
+        text: z.string().min(1).max(2000),
+        active: z.boolean(),
+    })
+    .strict();
+
+/** `ops rule.delete` — remove one stored rule by id. */
+export const DeskWritingRuleDeleteSchema = z
+    .object({ op: z.literal('rule.delete'), id: z.string().min(1).max(120) })
+    .strict();
+
+/** `ops style.upsert` — create or edit one operator style card (shipped cards stay immutable). */
+export const DeskStyleCardUpsertSchema = z
+    .object({
+        op: z.literal('style.upsert'),
+        id: z.string().min(1).max(120).optional(),
+        name: z.string().min(1).max(120),
+        locale: z.enum(['zh-CN', 'en']),
+        tone: z.string().min(1).max(200),
+        directives: z.array(z.string().min(1).max(300)).max(20),
+    })
+    .strict();
+
+/** `ops style.delete` — remove one operator style card by id. */
+export const DeskStyleCardDeleteSchema = z
+    .object({ op: z.literal('style.delete'), id: z.string().min(1).max(120) })
+    .strict();
+
+/**
+ * The `ops` mutation union: every item/production/metric/rule/style operation the action plane
+ * accepts, discriminated on `op` (each member is a strict object).
+ */
 export const DeskOpSchema = z.discriminatedUnion('op', [
     z
         .object({
@@ -48,9 +129,15 @@ export const DeskOpSchema = z.discriminatedUnion('op', [
             body: Textish.optional(),
             tags: z.array(z.string().min(1).max(60)).max(40).optional(),
             slug: Slugish.optional(),
+            outputType: z.enum(DESK_OUTPUT_TYPES_SCHEMA).optional(),
+            templateId: z.string().min(1).max(120).optional(),
+            refs: z.array(DeskRefSchema).max(60).optional(),
+            targetChannels: z.array(z.string().min(1).max(60)).max(30).optional(),
+            scheduledAt: z.string().max(40).nullable().optional(),
         })
         .strict(),
     z.object({ op: z.literal('item.update'), id: z.string().min(1), patch: DeskItemPatchSchema }).strict(),
+    z.object({ op: z.literal('item.delete'), id: z.string().min(1) }).strict(),
     z
         .object({
             op: z.literal('item.chat'),
@@ -71,7 +158,7 @@ export const DeskOpSchema = z.discriminatedUnion('op', [
         .object({
             op: z.literal('metric.upsert'),
             itemId: z.string().min(1).optional(),
-            platform: z.enum(['xhs', 'wechat', 'juejin', 'medium', 'x', 'manual']),
+            platform: DeskPlatformIdSchema,
             day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
             views: z.number().int().min(0).optional(),
             likes: z.number().int().min(0).optional(),
@@ -79,6 +166,10 @@ export const DeskOpSchema = z.discriminatedUnion('op', [
             shares: z.number().int().min(0).optional(),
         })
         .strict(),
+    DeskWritingRuleUpsertSchema,
+    DeskWritingRuleDeleteSchema,
+    DeskStyleCardUpsertSchema,
+    DeskStyleCardDeleteSchema,
 ]);
 
 /** `POST /api/desk/undo` — revert one field edit (the entry the UI shows, or the newest). */
@@ -86,7 +177,12 @@ export const DeskUndoSchema = z.object({ id: z.string().min(1), seq: z.number().
 
 /** `POST /api/desk/capture-url` — harvest a public URL into an idea. */
 export const DeskCaptureUrlSchema = z
-    .object({ url: z.string().min(1).max(2048), title: z.string().max(500).optional() })
+    .object({
+        url: z.string().min(1).max(2048),
+        title: z.string().max(500).optional(),
+        outputType: z.enum(DESK_OUTPUT_TYPES_SCHEMA).optional(),
+        templateId: z.string().min(1).max(120).optional(),
+    })
     .strict();
 
 /** `POST /api/desk/upload` — a base64 media upload bound to an item. */
@@ -110,8 +206,10 @@ export const DeskProduceSchema = z
         styleId: z.string().min(1).max(120).optional(),
         /** Raw reference text the operator pasted as sample material. */
         reference: z.string().max(VOICE_REFERENCE_MAX_INPUT).optional(),
-        /** Optional production mode; defaults to `article`. */
-        mode: z.enum(['article', 'script-storyboard']).optional(),
+        /** Optional production mode; defaults to the item's own `output_type`. */
+        mode: z.enum(['article', 'script-storyboard', 'image']).optional(),
+        /** The `image` production job (only meaningful when `mode`/item type is `image`). */
+        imageJob: DeskImageJobSchema.optional(),
         /** Target shot count when `mode` is `script-storyboard`. */
         shots: z.number().int().min(0).max(20).optional(),
         concurrency: z.number().int().min(1).max(3).optional(),
@@ -160,6 +258,19 @@ export const DeskInsightsImportSchema = z.object({ csv: z.string().min(1).max(20
 /** `POST /api/desk/quality` — run the voice/quality/safety judges. */
 export const DeskQualitySchema = z.object({ id: z.string().min(1) }).strict();
 
+/** `POST /api/desk/runs/:runId/continue` — resume a paused Spur workflow run (G866 R5). */
+export const DeskRunContinueSchema = z
+    .object({
+        /** The confirmation answer a `hitl.confirm` gate reads. */
+        answer: z.enum(['yes', 'no', 'cancel']).optional(),
+        /** Free-text answer for an input gate (the escalation contract). */
+        answerText: z.string().min(1).max(4000).optional(),
+    })
+    .strict()
+    .refine((payload) => payload.answer !== undefined || payload.answerText !== undefined, {
+        message: 'an answer or an answerText is required to resume a run',
+    });
+
 /** `POST /api/desk/freeze` — write the immutable publish bundle. */
 export const DeskFreezeSchema = z
     .object({ id: z.string().min(1), locales: z.array(z.string().min(2).max(20)).max(6).optional() })
@@ -175,10 +286,13 @@ export const DeskPublishSchema = z
     })
     .strict();
 
+/** `POST /api/desk/generate` — launch the item's long-running generation workflow (G866 R4). */
+export const DeskGenerateSchema = z.object({ id: z.string().min(1) }).strict();
+
 /** `POST /api/desk/accounts/connect` — register an account for sync. */
 export const DeskAccountConnectSchema = z
     .object({
-        platform: z.enum(['xhs', 'wechat', 'juejin', 'medium', 'x', 'manual']),
+        platform: DeskPlatformIdSchema,
         handle: z.string().min(1).max(120),
         /** `bot-readback` (default) or server-configured `external-cli`. */
         importer: z.enum(['bot-readback', 'external-cli']).default('bot-readback'),

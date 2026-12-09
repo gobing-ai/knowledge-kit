@@ -1,4 +1,5 @@
 import type { DeskStore } from '@gobing-ai/kk-store';
+import type { DeskImageRequest } from './produce';
 
 /**
  * Scoped Studio revision for kk-desk (ADR-069 R7 / task 0495 R2).
@@ -36,7 +37,7 @@ export interface RevisionProposal {
 /** The model seam (injected in tests). */
 export interface ReviseRunners {
     revise(input: { body: string; message: string; quote?: string }): Promise<RevisionProposal>;
-    image?(input: { prompt: string; filename: string }): Promise<Uint8Array>;
+    image?(input: DeskImageRequest): Promise<Uint8Array>;
 }
 
 /** Options for {@link applyRevision}. */
@@ -82,25 +83,45 @@ export function applyPatch(
 }
 
 /** Parse the cover blob produced by `produce.ts`; a malformed blob is treated as empty. */
+/** One stored figure: the anchor is the outline heading it illustrates, `prompt` its art direction. */
+interface StoredFigure {
+    anchor: string;
+    caption: string;
+    filename: string;
+    prompt?: string;
+}
+
 function readCover(raw: string | null): {
     cover: string;
-    images: { anchor: string; caption: string; filename: string }[];
+    coverText: string;
+    coverFilename: string | null;
+    images: StoredFigure[];
 } {
-    if (raw === null) return { cover: '', images: [] };
+    if (raw === null) return { cover: '', coverText: '', coverFilename: null, images: [] };
     try {
-        const parsed = JSON.parse(raw) as { cover?: unknown; images?: unknown };
+        const parsed = JSON.parse(raw) as {
+            cover?: unknown;
+            coverText?: unknown;
+            coverFilename?: unknown;
+            images?: unknown;
+        };
         const images = Array.isArray(parsed.images)
             ? parsed.images.filter(
-                  (image): image is { anchor: string; caption: string; filename: string } =>
+                  (image): image is StoredFigure =>
                       typeof image === 'object' &&
                       image !== null &&
                       typeof (image as { anchor?: unknown }).anchor === 'string' &&
                       typeof (image as { filename?: unknown }).filename === 'string',
               )
             : [];
-        return { cover: typeof parsed.cover === 'string' ? parsed.cover : '', images };
+        return {
+            cover: typeof parsed.cover === 'string' ? parsed.cover : '',
+            coverText: typeof parsed.coverText === 'string' ? parsed.coverText : '',
+            coverFilename: typeof parsed.coverFilename === 'string' ? parsed.coverFilename : null,
+            images,
+        };
     } catch {
-        return { cover: '', images: [] };
+        return { cover: '', coverText: '', coverFilename: null, images: [] };
     }
 }
 
@@ -150,10 +171,12 @@ export async function applyRevision(store: DeskStore, options: ReviseOptions): P
         if (index < 0) continue;
         const filename = images[index]?.filename ?? `figure-${index + 1}.png`;
         if (options.runners.image !== undefined) {
-            const bytes = await options.runners.image({ prompt, filename });
+            const bytes = await options.runners.image({ prompt, filename, job: 'illustration' });
             await options.saveImage?.(options.itemId, { filename, bytes });
         }
-        images[index] = { ...(images[index] as { anchor: string; caption: string; filename: string }), anchor };
+        // The new prompt is the art direction that produced the new bytes: dropping it would make
+        // the next revision regenerate the figure from a stale description (0511 R2).
+        images[index] = { ...(images[index] as StoredFigure), anchor, prompt };
         regen.push(anchor);
     }
 
@@ -167,7 +190,9 @@ export async function applyRevision(store: DeskStore, options: ReviseOptions): P
     if (proposal.title !== undefined) patch.title = proposal.title;
     if (regen.length > 0 || proposal.coverText !== undefined) {
         patch.coverJson = JSON.stringify({
-            cover: proposal.coverText ?? cover.cover,
+            cover: cover.cover,
+            coverText: proposal.coverText ?? cover.coverText,
+            coverFilename: cover.coverFilename,
             images,
         });
     }

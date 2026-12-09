@@ -240,6 +240,17 @@ states:
           command: >-
             kk stage run duration "${vars.work_dir}" "${vars.target_duration_min}"
 
+  - id: freeze
+    description: >-
+      The freeze stage hashes the generated episode Content into
+      `4-publish/bundle.json` so the podcast publishes through the same handover every format uses.
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            kk stage run freeze-bundle "${vars.work_dir}" podcast -
+            "podcast=4-audio/content.json"
+
   - id: done
     description: "Terminal — Solo podcast VoiceScript and audio generated successfully"
   - id: failed
@@ -373,12 +384,26 @@ transitions:
       kind: always
 
   - from: duration-check
-    to: done
-    description: "Audio duration within [0.5x, 2.0x] band or missing content.json in dry-run -> complete"
+    to: freeze
+    description: "Audio duration within [0.5x, 2.0x] band -> freeze the episode bundle"
     guard:
       kind: shell
       options:
-        command: 'test ! -f "${vars.work_dir}/4-audio/content.json" || test -f "${vars.work_dir}/4-audio/.duration-ok"'
+        command: 'test -f "${vars.work_dir}/4-audio/content.json" && test -f "${vars.work_dir}/4-audio/.duration-ok"'
+
+  - from: duration-check
+    to: done
+    description: "Missing content.json in dry-run -> complete without a bundle (nothing to freeze)"
+    guard:
+      kind: shell
+      options:
+        command: 'test ! -f "${vars.work_dir}/4-audio/content.json"'
+
+  - from: freeze
+    to: done
+    description: "Episode Content frozen into 4-publish/bundle.json -> complete"
+    guard:
+      kind: always
 
   - from: duration-check
     to: script-write

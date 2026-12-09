@@ -1,0 +1,27 @@
+{
+    "schemaVersion": 1,
+    "name": "desk-video",
+    "targets": [
+        {
+            "plugin": "youtube-pub",
+            "profile": "video",
+            "variant": "video",
+            "tier": 1,
+            "required": true
+        },
+        {
+            "plugin": "bilibili-pub",
+            "profile": "video",
+            "variant": "video",
+            "tier": 2,
+            "transport": "browser"
+        },
+        {
+            "plugin": "shipinhao-pub",
+            "profile": "video",
+            "variant": "video",
+            "tier": 2,
+            "transport": "browser"
+        }
+    ]
+}

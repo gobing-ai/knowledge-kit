@@ -8,5 +8,22 @@
     "browserSession": {
         "profileName": "bilibili",
         "homeUrl": "https://member.bilibili.com/"
+    },
+    "publishing": {
+        "defaultProfile": "video",
+        "profiles": {
+            "video": {
+                "format": "video",
+                "locale": "zh",
+                "modes": {
+                    "draft": {
+                        "metadata": {}
+                    },
+                    "live": {
+                        "metadata": {}
+                    }
+                }
+            }
+        }
     }
 }

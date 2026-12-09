@@ -5,6 +5,26 @@
     "version": "1.0.0",
     "description": "Publish plugin for a self-hosted microfeed instance: podcast episodes via the Bearer-authenticated /api/v1/ REST API, per-episode SEO, and a dry-run backfill-seo operation",
     "operations": {
-        "show-notes": { "input": "doc-list", "output": "markdown" }
+        "show-notes": {
+            "input": "doc-list",
+            "output": "markdown"
+        }
+    },
+    "publishing": {
+        "defaultProfile": "audio",
+        "profiles": {
+            "audio": {
+                "format": "audio",
+                "locale": "source",
+                "modes": {
+                    "draft": {
+                        "metadata": {}
+                    },
+                    "live": {
+                        "metadata": {}
+                    }
+                }
+            }
+        }
     }
 }

@@ -2,7 +2,7 @@
 kind: design
 title: Media Desk (kk-desk) — Interactive Article Workbench
 feature: G86
-status: accepted
+status: shipped — G86 (tasks 0494–0498); the article-only framing is superseded by [Media Desk 2.0](kk-desk-v2-media-desktop.md)
 date: 2026-12-05
 adr: ADR-069
 ---
@@ -68,7 +68,7 @@ Mounted in `apps/cli/src/board/desk.ts` and dispatched from `apps/cli/src/board/
 | `POST /api/desk/upload` | Bounded image upload into `<works_dir>/kk-desk/files/` (magic-byte verified) | `board.actions.enabled` + Origin/Host/CSRF |
 | `POST /api/desk/produce` | Launch plan-first article production (`kk-desk-generate.yaml` or native runner) | `board.actions.enabled` + Origin/Host/CSRF |
 | `POST /api/desk/produce/cancel` | Cancel in-flight production | `board.actions.enabled` + Origin/Host/CSRF |
-| `POST /api/desk/produce/regen` | Selective single cover or inline illustration regeneration via `kk:image-gen` | `board.actions.enabled` + Origin/Host/CSRF |
+| `POST /api/desk/produce/regen` | Selective single cover or inline illustration regeneration via `kk executor run image-gen` | `board.actions.enabled` + Origin/Host/CSRF |
 | `POST /api/desk/revise` | Scoped Studio chat revision returning surgical `{find, replace}` edits and/or image prompt updates | `board.actions.enabled` + Origin/Host/CSRF |
 | `POST /api/desk/quality` | Run optional `taste-unslop`, `content-judge`, `content-safety` on current draft | `board.actions.enabled` + Origin/Host/CSRF |
 | `POST /api/desk/freeze` | Run `kk:article-adapt` + write immutable `4-publish/bundle.json` | `board.actions.enabled` + Origin/Host/CSRF |
@@ -96,7 +96,7 @@ Mounted in `apps/cli/src/board/desk.ts` and dispatched from `apps/cli/src/board/
    - `outline[]`: 3–5 H2 headings
    - `cover`: English visual prompt
    - `images[]`: 0–4 inline illustrations, each anchored to an exact H2 heading (`anchor`, `caption`, `prompt`)
-2. **Stage 2 (`making` — parallel):** Runs article drafting (preserving exact `outline[]` H2 headings and `facts[]`, saving both `article` and immutable baseline `ai_article` for edit-ratio telemetry) concurrently with bounded `kk:image-gen` workers (concurrency ≤ 3) rendering cover + H2-anchored figures into `<works_dir>/kk-desk/articles/<slug>/`.
+2. **Stage 2 (`making` — parallel):** Runs article drafting (preserving exact `outline[]` H2 headings and `facts[]`, saving both `article` and immutable baseline `ai_article` for edit-ratio telemetry) concurrently with bounded `kk executor run image-gen` workers (concurrency ≤ 3) rendering cover + H2-anchored figures into `<works_dir>/kk-desk/articles/<slug>/`.
 3. **Stage 3 (`quality` — optional/on-demand):** Invokes existing `kk:taste-unslop`, `kk:content-judge` (`tech-accuracy` / `brand-tone`), and `kk:content-safety` skills without modifying them, storing structured verdicts on the production record.
 4. **Stage 4 (`freeze` & `publish` — ADR-053):**
    - Runs `kk:article-adapt` for configured target channels/locales and writes a schema-valid immutable `4-publish/bundle.json` (with SHA-256 content/media digests) under `<works_dir>/kk-desk/articles/<slug>/`.

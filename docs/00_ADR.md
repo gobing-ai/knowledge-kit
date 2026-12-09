@@ -3,9 +3,9 @@ name: Architecture Decision Record
 doc: 00_ADR
 owns: WHY — which cross-cutting decision was made, and the one-line reason
 authority: authoritative
-version: 1.54.0
+version: 1.57.0
 created_at: 2026-05-28
-updated_at: 2026-12-02
+updated_at: 2026-12-08
 edit_rules: 99 §6.1
 sync: [T1, T2]
 ---
@@ -2343,9 +2343,33 @@ in-process coverage, so every small task paid the full e2e cost; the split cut t
 
 ## ADR-069: Media Desk (`kk-desk`) is a parallel interactive article workbench over ADR-042 storage and the shared `kk-publish` core
 
-**Status:** Shipped (G86 + G861 cutover complete) · **Date:** 2026-12-05
+**Status:** Shipped (G86 + G861 cutover complete; 2026-12-07 amendment shipped as G865 0510–0514, G866 0515–0518, G867 0519–0521, G868 0522–0525; 2026-12-08 storage amendment shipped as G869 0526–0527) · **Date:** 2026-12-05
 
 **Decision.** Introduce `kk-desk` ("Media Desk") as a parallel native Spur Board module (`apps/board/src/desk/`, registered in `.spur/config.yaml` and `scripts/build-board.ts`), backend route family (`/api/desk/*` in `apps/cli/src/board/reader.ts`), CLI noun (`kk desk`), and plan-first authoring workflow (`plugins/kk/workflows/kk-desk-generate.yaml` + `plugins/kk/skills/desk-authoring/`). Keep the existing `IT Content` (`kk-itc`) Board module, backend projection (`apps/cli/src/board/itc.ts`), `kk-article-generate.yaml`, and `itc-generating` skill untouched until a separately authorized cutover (`G861`). Enforce zero runtime dependency on `vendors/dsh-media-desk`. Split storage per ADR-042: durable voice/style presets (`styles.json`) and active writing rules (`rules.json`) live under `~/.config/kk/desk/`; disposable workbench state (items, productions, chat threads, metrics, 3-way merge undo log) lives in `<works_dir>/kk-desk/desk.db` with per-article workspaces under `<works_dir>/kk-desk/articles/<slug>/`. All `/api/desk/*` mutations enforce `board.actions.enabled`, Origin/Host/CSRF validation, whitelisted schemas, SSRF IP/DNS guards on URL harvesting, and `realpath`-jailed media serving. Freezing a ready article runs `kk:article-adapt` and emits a standard immutable `4-publish/bundle.json` consumed directly by the shared `kk-publish.yaml` workflow (ADR-053).
+
+**Amendment 2026-12-08 (G869) — one store, not two.** The original decision kept workbench state in a
+second SQLite file (`<works_dir>/kk-desk/desk.db`) so the editor's churn never shared a write lock with
+the collector. That isolation was bought with a whole second connection lifecycle, a second migration
+journal, and a manual backup story; SQLite's own WAL plus `busy_timeout` gives the same concurrency on
+ONE file, so the second file is retired:
+
+- `packages/kk-store` migration `0005_desk_merge` creates the seven `desk_*` tables **in `kk.db`** at
+  their final shape (every column the desk's own `0001`–`0006` journal added is inline) plus
+  `desk_merge_state`. The `desk_` prefix — never a rename — is what keeps zero collision with the
+  store's `items`/`labels`/`stories`/`collect_runs`/`external_jobs` objects (ADR-030 untouched).
+- `openDeskStore` opens `<works_dir>/kk.db` (the same file `openStore` opens), enables WAL with the
+  shared store's 30 s `busy_timeout`, and applies the **store's** journal. A pre-merge standalone `desk.db` is still
+  recognized (its `__kk_desk_migrations` journal) and upgraded through its own journal as before.
+- `migrateLegacyDeskDb` folds an existing `kk-desk/desk.db` in: backup first, then one `BEGIN
+  IMMEDIATE` transaction of `INSERT OR IGNORE` copies, marker last. It is a no-op when the file is
+  absent or already merged, and the legacy file is **left in place** (an automatic delete is not
+  recoverable).
+- ADR-042's split is otherwise unchanged: `files/`, `articles/` and `exports/` stay under
+  `<works_dir>/kk-desk/`, and the durable presets/rules stay under `~/.config/kk/desk/`.
+
+**Why.** Two files meant two journals, two backup paths and a `kk desk` that could not join the
+collector's transaction boundary; one WAL file with a busy timeout gives the same safety with a single
+lifecycle, and the `desk_` prefix keeps the two object families provably separate.
 
 **Why.** The existing `kk-itc` Board module is a read-only run viewer stuck on the retired `kk-itc` workflow name, whereas `vendors/dsh-media-desk` demonstrates high-leverage creator workflows (idea capture + relatedness clustering, Kanban/Table pipeline, split-pane Studio with passage-highlighted surgical `{find, replace}` chat revision and 3-way merge undo, plan-first parallel drafting + anchored illustrations + Canvas cover compositing, two-layer voice fidelity, edit-ratio rule learning, and SHA-256 tamper-checked export) that `knowledge-kit` can surpass by combining them with `kk-collect` topic supply, `kk:taste-unslop`, `kk:content-judge`, `kk:content-safety`, `kk:image-gen`, and `kk-publish.yaml` multi-channel publishing. Building `kk-desk` in parallel eliminates migration risk and keeps `IT Content` operational until `kk-desk` is dogfooded and verified.
 
@@ -2354,3 +2378,9 @@ in-process coverage, so every small task paid the full e2e cost; the split cut t
 **Detail:** [Media Desk article workbench](design/kk-desk-article-workbench.md); feature G86 (follow-ups G861–G863).
 
 **Cutover (2026-12-06, G861 / tasks 0499–0500).** `IT Content` (`kk-itc`) is retired: its Board module (`apps/board/src/itc/`), backend projection (`apps/cli/src/board/itc.ts`) and the `kk-itc` entries in `scripts/build-board.ts` / `.spur/config.yaml` are removed. Retirement was gated on `kk desk readiness` — every G86 task `done` **and** `.spur/run/e2e/G86-desk-e2e.json` at `status: PASS` — and legacy workspaces move through the dry-run-by-default, idempotent `kk desk migrate-itc`. What deliberately survives: `kk-publish.yaml`, the authoring/quality/publish skills, the `kk article` CLI workflow (`kk-article-generate`) and its manifest family (`ITC_ARTIFACTS`), because a live workflow still resolves its artifact specs through that family. An article run now renders through the generic manifest projection rather than the retired `kk-itc` projector.
+
+**Amendment (2026-12-07 — Media Desk 2.0: Durable Markdown SSOT, `desk_*` Store Namespace, 6 Output Types incl. `image`; G865–G869).** Media Desk evolves from a disposable SQLite article-only workbench into the primary multi-format media desktop for `knowledge-kit`:
+
+1. **Durable Markdown SSOT (`desk.root` in `~/.config/kk/config.yaml`, ADR-042 aligned).** User ideas and working drafts are canonicalized as frontmatter Markdown snippets (`desk-idea/v1`) stored outside disposable `.works/` at `desk.root` (resolution order: `--desk-root` CLI flag > `KK_DESK_ROOT` env > `desk.root` in `~/.config/kk/config.yaml` > default `~/kk-desk/ideas`). Atomic `.md` write-through and `source_hash` reconciliation (`kk desk sync`) make `<works_dir>/kk-desk/desk.db` a rebuildable index/runtime store rather than the sole owner of creative ideas. `.works/kk.db` remains the daily news/collect pool and is linked only via `refs[]` as optional source material.
+2. **Collision-free `desk_*` namespace prior to `kk.db` merge.** All 7 workbench tables and their indexes in `packages/kk-store/src/desk/` are prefixed `desk_*` (`desk_items`, `desk_productions`, `desk_chat_messages`, `desk_metrics`, `desk_undo_log`, `desk_accounts`, `desk_account_posts`) under a separate migration journal (`__kk_desk_migrations`), eliminating the `items` and `__kk_store_migrations` collisions with `.works/kk.db` while stabilizing durable Markdown sync before the planned `0005_desk_merge` fold into `kk.db` (`G869`).
+3. **Six extensible `output_type` templates (`article`, `image`, `storyboard`, `song`, `podcast`, `video`).** Adding `image` (`cover`, `illustration`, `cards`, `free` over `plugins/generations/image-gen` + `~/.config/kk/image-presets/`) alongside text, storyboard, audio, and video gives every major `knowledge-kit` generation surface a unified capture template, `ContentSchema`-valid `4-publish/bundle.json` freeze path, and `kk-publish.yaml` preset routing (`desk-article.json`, `desk-image.json`, and downstream multi-format workflows `G866`, `kk bot` readiness/readback `G867`, and full UI overhaul `G868`). **Detail:** [Media Desk 2.0 Multi-Format Media Desktop](design/kk-desk-v2-media-desktop.md).

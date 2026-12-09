@@ -5,7 +5,7 @@
  * script that answers the documented JSON contracts, so the whole CLI path — prompt composition,
  * JSON extraction, engine call, store write, `--json` envelope — runs for real without a provider.
  */
-import { afterAll, describe, expect, it } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -51,7 +51,29 @@ console.log(JSON.stringify(answer));
     return { dir, works: join(dir, '.works'), config: join(dir, 'config.yaml'), bin, png };
 }
 
+// Images bypass the agent: the desk shells `kk executor run image-gen` (agent.ts
+// `runImageGenExecutor`). A stub `kk` first on PATH answers its frozen `--out` envelope, so the suite
+// never reaches a real (paid, quota-bound) image provider.
+const originalPath = process.env.PATH;
+beforeAll(() => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kk-desk-image-')));
+    dirs.push(dir);
+    const png = join(dir, 'figure.png');
+    writeFileSync(png, Buffer.from('89504e470d0a1a0a', 'hex'));
+    const kk = join(dir, 'kk');
+    writeFileSync(
+        kk,
+        `#!/usr/bin/env bun
+const args = process.argv.slice(2);
+await Bun.write(args[args.indexOf('--out') + 1], JSON.stringify({ metadata: { images: [{ path: ${JSON.stringify(png)} }] } }));
+`,
+    );
+    chmodSync(kk, 0o755);
+    process.env.PATH = `${dir}:${originalPath ?? ''}`;
+});
+
 afterAll(() => {
+    process.env.PATH = originalPath;
     for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 

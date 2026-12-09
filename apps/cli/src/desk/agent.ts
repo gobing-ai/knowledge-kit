@@ -1,5 +1,10 @@
-import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
-import type { ProduceRunners } from './produce';
+import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createNodeFileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
+import type { AdaptRunner } from './freeze';
+import type { DeskImageRequest, ProduceRunners } from './produce';
+import type { DeskJudgeSkill, JudgeVerdict, QualityRunners } from './quality';
 import type { ReviseRunners } from './revise';
 import type { StyleRunners } from './style-extract';
 
@@ -97,16 +102,111 @@ function planPrompt(title: string, body: string, voice: string): string {
 }
 
 /**
+ * The child-process seam. `NodeProcessExecutor` satisfies it structurally; tests pass a fake so no
+ * suite ever spawns `kk` or a provider.
+ */
+export interface ProcessRunner {
+    run(input: { command: string; args: string[]; timeout: number }): Promise<{
+        exitCode: number;
+        stdout: string;
+        stderr: string;
+    }>;
+}
+
+/** Options for {@link runImageGenExecutor}. */
+export interface ImageGenOptions {
+    /** `kk` binary; tests pass the repo entry. */
+    bin?: string;
+    executor?: ProcessRunner;
+    timeoutMs?: number;
+}
+
+/**
+ * Render one image through the shipped `image-gen` generator plugin (`kk executor run image-gen`).
+ *
+ * WHY not `spur agent run kk:image-gen`: no such skill exists. Image generation is a generator
+ * plugin (ADR-009/010) with presets, providers, budgets and binary artefacts, and the executor is
+ * the only surface that runs it — going through it keeps the desk on the seam every other noun uses
+ * and stops a rename in `plugins/` from silently breaking the producer.
+ */
+export function runImageGenExecutor(options: ImageGenOptions = {}): (input: DeskImageRequest) => Promise<Uint8Array> {
+    const fs = createNodeFileSystem();
+    const executor = options.executor ?? new NodeProcessExecutor();
+    const bin = options.bin ?? 'kk';
+    return async (input) => {
+        const dir = join(tmpdir(), `kk-desk-image-${randomUUID()}`);
+        const inPath = join(dir, 'in.json');
+        const outPath = join(dir, 'out.json');
+        try {
+            await fs.ensureDir(dir);
+            // The frozen `--in` envelope (0104): one job spec rides on the first doc's metadata.
+            await fs.writeFile(
+                inPath,
+                JSON.stringify([
+                    {
+                        id: 'desk-image',
+                        title: input.filename,
+                        body: input.prompt,
+                        metadata: {
+                            imageGen: {
+                                job: input.job ?? 'illustration',
+                                format: input.format ?? input.job ?? 'illustration',
+                                ...(input.style === undefined ? {} : { style: input.style }),
+                                extra: input.prompt,
+                                outputStem: input.filename.replace(/\.[^.]+$/, ''),
+                            },
+                            // The illustration branch validates its anchor plan before it spends
+                            // anything: one figure anchored on its own prompt line (0169).
+                            ...((input.job ?? 'illustration') === 'illustration' ? { positions: [input.prompt] } : {}),
+                        },
+                    },
+                ]),
+            );
+            const result = await executor.run({
+                command: bin,
+                args: ['executor', 'run', 'image-gen', '--in', inPath, '--out', outPath],
+                timeout: options.timeoutMs ?? 600_000,
+            });
+            if (result.exitCode !== 0) {
+                throw new Error(
+                    `kk.desk.image.failed: image-gen exited ${result.exitCode}: ${result.stderr.trim().slice(0, 400)}`,
+                );
+            }
+            const content = JSON.parse(await fs.readFile(outPath)) as {
+                metadata?: { images?: { path?: string }[] };
+            };
+            const path = content.metadata?.images?.[0]?.path;
+            if (typeof path !== 'string' || path === '') {
+                throw new Error('kk.desk.image.invalid: image-gen wrote no artefact path');
+            }
+            return new Uint8Array(await Bun.file(path).arrayBuffer());
+        } finally {
+            if (await fs.exists(dir)) await fs.deleteFile(dir);
+        }
+    };
+}
+
+/**
  * Adapt an {@link AgentRun} to the three desk runner seams: production, revision and style
  * extraction. Each adapter owns only its prompt and its JSON contract; the skill owns the judgement.
  *
+ * Images do NOT go through the agent: they go through the shipped `image-gen` generator (see
+ * {@link runImageGenExecutor}). `image` is injectable so a test can answer with deterministic bytes.
+ *
  * @param agent - the agent seam (real `spur agent run` or a test fake).
+ * @param options - the image seam; defaults to `kk executor run image-gen`.
  */
-export function deskRunnersFromAgent(agent: AgentRun): {
+export function deskRunnersFromAgent(
+    agent: AgentRun,
+    options: { image?: (input: DeskImageRequest) => Promise<Uint8Array> } = {},
+): {
     produce: ProduceRunners;
     revise: ReviseRunners;
     style: StyleRunners;
+    judge: QualityRunners;
+    adapt: AdaptRunner;
 } {
+    const image = options.image ?? runImageGenExecutor();
     return {
         produce: {
             plan: ({ item, voice }) =>
@@ -126,17 +226,7 @@ export function deskRunnersFromAgent(agent: AgentRun): {
                 });
                 return typeof answer === 'string' ? answer : ((answer as { body?: string }).body ?? '');
             },
-            image: async ({ prompt }) => {
-                const answer = await agent.run({
-                    skill: 'kk:image-gen',
-                    prompt: `Render one figure (no text in the image): ${prompt}. Answer with {"path"} pointing at the written file.`,
-                });
-                const path = (answer as { path?: string }).path;
-                if (typeof path !== 'string' || path.trim() === '') {
-                    throw new Error('kk.desk.image.invalid: the runner returned no path');
-                }
-                return new Uint8Array(await Bun.file(path).arrayBuffer());
-            },
+            image: (input) => image(input),
         },
         revise: {
             revise: ({ body, message, quote }) =>
@@ -153,17 +243,7 @@ export function deskRunnersFromAgent(agent: AgentRun): {
                         .filter((line) => line !== '')
                         .join('\n\n'),
                 }) as Promise<{ patches: { find: string; replace: string }[] }>,
-            image: async ({ prompt }) => {
-                const answer = await agent.run({
-                    skill: 'kk:image-gen',
-                    prompt: `Render one figure (no text in the image): ${prompt}. Answer with {"path"} pointing at the written file.`,
-                });
-                const path = (answer as { path?: string }).path;
-                if (typeof path !== 'string' || path.trim() === '') {
-                    throw new Error('kk.desk.image.invalid: the runner returned no path');
-                }
-                return new Uint8Array(await Bun.file(path).arrayBuffer());
-            },
+            image: (input) => image(input),
         },
         style: {
             extract: async ({ samples, locale }) => {
@@ -181,5 +261,51 @@ export function deskRunnersFromAgent(agent: AgentRun): {
                 return answer;
             },
         },
+        judge: {
+            judge: async ({ skill, title, body }) => {
+                const answer = await agent.run({
+                    skill: `kk:${skill}`,
+                    prompt: [
+                        `Judge this article with the ${skill} rubric.`,
+                        'Answer with JSON only: {"verdict":"PASS"|"FAIL"|"NEEDS_REVISION","findings":["..."]}',
+                        `Title: ${title}`,
+                        body.slice(0, 20_000),
+                    ].join('\n\n'),
+                });
+                return { skill, ...judgeAnswer(skill, answer) };
+            },
+        },
+        adapt: {
+            adapt: async ({ title, body, locale }) => {
+                const answer = await agent.run({
+                    skill: DESK_SKILLS.adapt,
+                    prompt: [
+                        `Translate and adapt this article for locale ${locale}.`,
+                        'Preserve code blocks, URLs, numbers and references; apply the platform limits the skill defines.',
+                        'Answer with JSON only: {"title","body"}',
+                        `Title: ${title}`,
+                        body.slice(0, 20_000),
+                    ].join('\n\n'),
+                });
+                const parsed = answer as { title?: unknown; body?: unknown };
+                if (typeof parsed.title !== 'string' || typeof parsed.body !== 'string' || parsed.body === '') {
+                    throw new Error('kk.desk.adapt.invalid: the adapter returned no title/body');
+                }
+                return { title: parsed.title, body: parsed.body };
+            },
+        },
     };
+}
+
+/** Validate one judge answer, failing loud on anything outside the verdict vocabulary. */
+function judgeAnswer(skill: DeskJudgeSkill, answer: unknown): { verdict: JudgeVerdict; findings: string[] } {
+    const parsed = answer as { verdict?: unknown; findings?: unknown };
+    const verdict = parsed.verdict;
+    if (verdict !== 'PASS' && verdict !== 'FAIL' && verdict !== 'NEEDS_REVISION') {
+        throw new Error(`kk.desk.judge.invalid: ${skill} returned verdict '${String(verdict)}'`);
+    }
+    const findings = Array.isArray(parsed.findings)
+        ? parsed.findings.filter((entry): entry is string => typeof entry === 'string')
+        : [];
+    return { verdict, findings };
 }

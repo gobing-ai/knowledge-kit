@@ -75,6 +75,23 @@ export interface DeskImage {
     bytes: Uint8Array;
 }
 
+/**
+ * One image request. `job` selects the `image-gen` preset branch: the plan's cover renders through
+ * `cover`, every inline figure through `illustration` (0511 R2).
+ */
+export interface DeskImageRequest {
+    prompt: string;
+    filename: string;
+    job?: 'cover' | 'illustration' | 'free';
+    /** `image-presets/formats/<name>.yaml`; absent = the job's own preset (0513 R2). */
+    format?: string;
+    /** `image-presets/styles/<name>.yaml`; absent = the format's default style. */
+    style?: string;
+}
+
+/** The cover artefact's name inside the item's file dir. */
+export const COVER_FILENAME = 'cover-raw.png';
+
 /** The model and image seams — tests inject fakes, so no test ever calls a provider. */
 export interface ProduceRunners {
     /** Stage 1: the structured plan for this item, given the composed voice prompt. */
@@ -82,7 +99,7 @@ export interface ProduceRunners {
     /** Stage 2 prose: one H2 section, with the plan's facts and title in context. */
     draft(input: { plan: DeskPlan; section: string; voice: string }): Promise<string>;
     /** Stage 2 art: one image for one prompt. */
-    image(input: { prompt: string; filename: string }): Promise<Uint8Array>;
+    image(input: DeskImageRequest): Promise<Uint8Array>;
 }
 
 /** Options for {@link producePlan} and {@link produceDraft}. */
@@ -246,23 +263,40 @@ async function draftAgainstPlan(
     const limit = Math.min(options.concurrency ?? 3, 3);
     const saveImage = options.saveImage;
 
-    const imageSpecs = plan.images.map((image, index) => ({ ...image, filename: `figure-${index + 1}.png` }));
-    const [sections, generated] = await Promise.all([
+    const imageSpecs = plan.images.map((image, index) => ({
+        ...image,
+        filename: `figure-${index + 1}.png`,
+        job: 'illustration' as const,
+    }));
+    const coverRequest =
+        plan.cover.trim() === ''
+            ? Promise.resolve(null)
+            : options.runners.image({ prompt: plan.cover, filename: COVER_FILENAME, job: 'cover' });
+    const [sections, generated, coverBytes] = await Promise.all([
         pool(plan.outline, limit, (section) => options.runners.draft({ plan, section, voice: options.voice })),
         pool(imageSpecs, limit, async (image) => ({
             ...image,
-            bytes: await options.runners.image({ prompt: image.prompt, filename: image.filename }),
+            bytes: await options.runners.image({ prompt: image.prompt, filename: image.filename, job: image.job }),
         })),
+        coverRequest,
     ]);
     if (saveImage !== undefined) {
         for (const image of generated) {
             await saveImage(options.itemId, { filename: image.filename, bytes: image.bytes });
         }
+        if (coverBytes !== null) await saveImage(options.itemId, { filename: COVER_FILENAME, bytes: coverBytes });
     }
-    const images = generated.map(({ anchor, caption, filename }) => ({ anchor, caption, filename }));
+    const images = generated.map(({ anchor, caption, filename, prompt }) => ({ anchor, caption, filename, prompt }));
 
     const article = assembleArticle(plan, sections, images);
-    const coverJson = JSON.stringify({ cover: plan.cover, images });
+    // The cover prompt, the display overlay and the rendered file are three fields, never one: a
+    // revision that changes the overlay must not silently rewrite the art direction (0511 R2).
+    const coverJson = JSON.stringify({
+        cover: plan.cover,
+        coverText: plan.coverText,
+        coverFilename: coverBytes === null ? null : COVER_FILENAME,
+        images,
+    });
     await store.updateItem(
         options.itemId,
         { title: plan.title, body: article, coverJson, savedHashesJson: null },
@@ -350,5 +384,99 @@ export function deskImageWriter(filesDir: string, fs: FileSystem): (itemId: stri
         const dir = join(filesDir, itemId.replace(/[^A-Za-z0-9_-]/g, '_'));
         await fs.ensureDir(dir);
         await Bun.file(join(dir, image.filename)).write(image.bytes);
+    };
+}
+
+/** The `image` production job (mirrors `DeskImageJobSchema`). */
+export interface DeskImageJob {
+    kind: 'cover' | 'illustration' | 'cards' | 'free';
+    prompt?: string;
+    format?: string;
+    style?: string;
+    count?: number;
+}
+
+/** Options for {@link produceImageItem}. */
+export interface ProduceImageOptions {
+    itemId: string;
+    runners: ProduceRunners;
+    /** The job from the request or the item template; defaults to a `cover` of the item title. */
+    imageJob?: DeskImageJob;
+    saveImage?: (itemId: string, image: DeskImage) => Promise<void>;
+}
+
+/**
+ * Produce an `outputType: 'image'` item: render its asset(s) through the image seam and record them.
+ *
+ * The image branch is a different production shape, not a different transport: it renders N images,
+ * stores them beside the article figures, writes them into `coverJson` (`coverFilename` + `images[]`)
+ * and records one completed `image` production row so the Studio can show what ran (0513 R2).
+ */
+export async function produceImageItem(store: DeskStore, options: ProduceImageOptions): Promise<ProduceResult> {
+    const item = await store.getItem(options.itemId);
+    if (item === null) throw new Error(`kk.desk.produce: unknown item '${options.itemId}'`);
+    const job: DeskImageJob = options.imageJob ?? { kind: 'cover' };
+    const prompt =
+        job.prompt?.trim() ||
+        item.title.trim() ||
+        item.body
+            .split('\n')
+            .find((line) => line.trim() !== '' && !line.trim().startsWith('#'))
+            ?.trim() ||
+        '';
+    if (prompt === '') throw new Error('kk.desk.produce: an image item needs a title or a prompt');
+
+    const count = job.kind === 'cards' ? Math.min(Math.max(job.count ?? 1, 1), 4) : 1;
+    const production = await store.createProduction(options.itemId, 'image', 'image');
+    const images: { anchor: string; caption: string; filename: string; prompt: string }[] = [];
+    for (let index = 0; index < count; index += 1) {
+        const filename =
+            job.kind === 'cover'
+                ? COVER_FILENAME
+                : job.kind === 'cards'
+                  ? `card-${index + 1}.png`
+                  : `figure-${index + 1}.png`;
+        const bytes = await options.runners.image({
+            prompt,
+            filename,
+            // `cards` is N illustration renders; image-gen has no `cards` branch of its own.
+            job: job.kind === 'cards' ? 'illustration' : job.kind,
+            ...(job.format === undefined ? {} : { format: job.format }),
+            ...(job.style === undefined ? {} : { style: job.style }),
+        });
+        await options.saveImage?.(options.itemId, { filename, bytes });
+        images.push({ anchor: `image-${index + 1}`, caption: item.title, filename, prompt });
+    }
+
+    const coverFilename = job.kind === 'cover' ? COVER_FILENAME : (images[0]?.filename ?? null);
+    const coverJson = JSON.stringify({
+        cover: prompt,
+        coverText: item.title,
+        coverFilename,
+        images,
+        ...(job.format === undefined ? {} : { format: job.format }),
+        ...(job.style === undefined ? {} : { style: job.style }),
+    });
+    await store.updateItem(options.itemId, { coverJson }, { recordUndo: false });
+    await store.completeProduction(
+        production.id,
+        JSON.stringify({ job, images: images.map((image) => image.filename) }),
+    );
+
+    return {
+        plan: {
+            mode: 'article',
+            title: item.title,
+            coverText: item.title,
+            facts: [],
+            outline: [],
+            cover: prompt,
+            images: [],
+        },
+        article: item.body,
+        aiArticle: item.body,
+        images,
+        productionId: production.id,
+        mode: 'article',
     };
 }

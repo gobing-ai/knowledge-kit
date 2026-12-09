@@ -3,9 +3,9 @@ name: Design
 doc: 04_DESIGN
 owns: "SURFACE — concrete shapes: every CLI command, flag, config key, env var, table, DTO"
 authority: derived
-version: 2.74.0
+version: 2.77.0
 created_at: 2026-07-22
-updated_at: 2026-12-02
+updated_at: 2026-12-08
 derived_from: [00_ADR, 01_PRD, 03_ARCHITECTURE]
 edit_rules: 99 §6.5
 sync: [T3]
@@ -26,6 +26,7 @@ sync: [T3]
 | [kk-smart-seo.md](design/kk-smart-seo.md) | SEO/GEO audit workflow, decision catalogs, stages and one skill | partially shipped (G9, ADR-039; 0281-0284 collection, assessments, typed catalogs and enrichment shipped, 0285 the `kk-smart-seo` workflow + validated narrative + terminal status, 0286 the one `smart-seo` skill + its installed acceptance and documented consumer setup; a live-site audit and feature-level verification remain) |
 | [kk-noun-verb-bots.md](design/kk-noun-verb-bots.md) | Strict noun/verb operations + named browser sessions | shipped (A22, ADR-037/038; tasks 0275–0278; surface §1.8/§1.12) |
 | [kk-cli-surface.md](design/kk-cli-surface.md) | Operator `kk` binary + two-noun tree | shipped (A2/A21) |
+| [kk-desk-board-ui.md](design/kk-desk-board-ui.md) | Media Desk Board module: kit shell, five views, Studio workbench, theme-token stylesheet | shipped in part (G864, ADR-069; tasks 0507–0509 done — feature-level verification pending) |
 | [kk-bot-record-codegen.md](design/kk-bot-record-codegen.md) | `kk bot record` / `codegen` / `replay`: transcript schema, ranked-selector normalizer, response-derived receipt, rail-transcript rule | shipped verbs (0382, ADR-038 amdt 2026-11-17); recorder proven in real headless Chromium against a loopback page, live x/threads replay pending operator sessions |
 | [kk-plugin-check.md](design/kk-plugin-check.md) | `kk plugin check` / `login` live readiness probe (ADR-032) | shipped verbs + all fifteen channels (E93, 0215+0216; E94 adds `weibo-pub`, 0291 adds `jike-pub`, 0292 adds `csdn-pub`, 0293 adds `cnblogs-pub`, 0294 adds `sspai-pub`, 0295 adds `xiaoyuzhou-pub`, 0296 adds `shipinhao-pub`, 0297 adds `bilibili-pub`, 0328 adds `linkedin-pub`) |
 | [fan-in-and-fan-out-specification.md](design/fan-in-and-fan-out-specification.md) | `executor fan-in` merge and concurrent `executor fan-out` | shipped (B6) |
@@ -831,6 +832,22 @@ gitignored artifact) is never loaded and editing the runner takes effect without
 source fallback applies only to a genuine checkout whose package copy is missing. Runner and sidecar
 resolution, and the delegated stage names, are in §7.
 
+**Multi-format bundle freeze (G866 R2):**
+- `kk stage run freeze-bundle <work_dir> <content_type> <run_id|-> <key>=<path>...`: hashes each named
+  `Content` variant exactly as it sits on disk and writes `<work_dir>/4-publish/bundle.json` with
+  `path` values resolved against the bundle's own directory, so a bundle and its variants move as one
+  artifact. A variant that is missing, not JSON, or not a `Content` payload (no `body` string) refuses
+  the freeze before the workflow reports success. Re-freezing the same run keeps the run date it was
+  first frozen under, so the bundle's bytes change only when a variant or the run identity does —
+  immutability is the digest, never a lock. `-` as the run id derives the identity from the run
+  directory's name (the workflow that publishes no engine run id). Schema parity is pinned by
+  `apps/cli/tests/multi-format-bundle.test.ts`, which parses every emitted bundle with `BundleSchema`.
+- `kk-solo-podcast.yaml`, `kk-video-generate.yaml` and `kk-music.yaml` each gain one `freeze` state
+  between their last verifying state and `done`, so podcast, video and song publish through the same
+  frozen handover `kk-publish.yaml` consumes. `kk-desk` freezes its own productions in-process
+  (`apps/cli/src/desk/freeze.ts`) and now records the item's real `contentType` (`article`, `image`, …)
+instead of the hardcoded `article`.
+
 **Standalone video stages and the `kk-video-generate` workflow (D91, task 0457):**
 - `kk stage run video-prepare <brief_file> <run_dir> <run_id> [runtime_file]`: resolves an authored
   `brief.yaml` (format → style → brief presentation precedence, `runtime_file` > operator `video:`
@@ -846,7 +863,7 @@ resolution, and the delegated stage names, are in §7.
   `verification.json` is written only after every check passes; any miss exits nonzero.
 
 `plugins/kk/workflows/kk-video-generate.yaml` is the standalone state machine over those stages and
-the existing generator: `prepare → render → verify → done|failed`, with `render` submitting the
+the existing generator: `prepare → render → verify → freeze → done|failed`, with `render` submitting the
 generator as a durable external job (`kind: job.await`, `wait: daemon`, §1.16). Vars: `brief_file`,
 `run_dir` (the parent of the run's own `<__runId>` directory), optional `runtime_file`, and the
 required absolute `works_root`; all paths travel as quoted argv, never as templated command text. The default is local editorial — a GPU provider must be named by the runtime
@@ -1377,7 +1394,7 @@ lazily inside the actions, so `--help`, `bot list` and `plugin status` never nee
 binaries.
 
 ```text
-kk bot list                        # one tab-separated row per profile:
+kk bot list [--json]               # one tab-separated row per profile (`--json`: {bots:[…]}):
                                    # name<TAB>cached<TAB>defaultUrl<TAB>identity<TAB>lastLogin<TAB>expires
                                    # (each fact column prints `unknown` when absent)
 kk bot login <url> --save <bot>    # headed login; a matched channel adapter saves site-verified
@@ -1661,8 +1678,9 @@ for both nouns. They resolve `content_types`, create/read the canonical run dire
   child → cleanup, with `--dry-run` running the preflight only.
 - `publish` launches the shipped `kk-publish` workflow (0366) for both nouns and passes `noun`
   (`news` | `article`), which selects the step verbs its nodes call.
-- `content_types.<type>` is shipped with built-in `itc` and `news` resolution; the five publish-step
-  verbs are available on both nouns with named flags only.
+- `content_types.<type>` is shipped with built-in `itc` and `news` resolution, plus the six Media
+  Desk formats `article`, `image`, `storyboard`, `song`, `podcast` and `video` (G866); the five
+  publish-step verbs are available on both nouns with named flags only.
 
 ```text
 kk article new       --type <t> (--topic <text> | --from <file.md>) --slug <s> [--locale …] [--work-dir <dir>]
@@ -1766,7 +1784,9 @@ is accepted design, not surface: do not invoke it as if it exists.
   window whose optional syndication row fails beside a success still exits `0`, and a `--dummy`
   rehearsal never fails a window (it asserts nothing about the channel).
 - Shipped config key `content_types.<type>` = `{workflow, writer_skill, publish_preset, channels}`;
-  built-in types `news` and `itc` (0363). Resolution: flag → `content_types` →
+  built-in types `news` and `itc` (0363) plus `article`, `image`, `storyboard`, `song`, `podcast` and
+  `video`, which bind the Media Desk formats to `kk-desk-generate` / `kk-music` / `kk-solo-podcast` /
+  `kk-video-generate` (G866). Resolution: flag → `content_types` →
   `workflows.<workflow>.publish_preset` → built-in.
 - `generate` launches `content_types.<type>.workflow`, `publish` launches the literal `kk-publish`;
   the YAML path is `<workflows_dir>/<workflow>.yaml` when that override carries it, else
@@ -1990,26 +2010,36 @@ from the same `needsWrite` comparison a real run makes, prints `would compile: <
 - `kk wiki publish` copies compiled frontmatter-less `index.md` (`index.reserved` with `kind === 'index'`)
   alongside `index.pages` so Quartz always receives `content/index.md`.
 
-### 1.18 `desk` — shipped (G86, tasks 0494–0496, ADR-069)
+### 1.18 `desk` — shipped (G86 0494–0498; G862–G868, ADR-069)
 
-The Media Desk workbench: an interactive article pipeline over its own disposable store
-(`<works_dir>/kk-desk/desk.db`) with durable voice config under `~/.config/kk/desk/` (ADR-042).
+The Media Desk workbench: an interactive multi-format pipeline over a rebuildable SQLite index
+(the `desk_*` tables in `<works_dir>/kk.db`, G869) whose canonical ideas are `desk-idea/v1` frontmatter Markdown under
+`desk.root` (default `~/kk-desk/ideas`), with durable voice config under `~/.config/kk/desk/`
+(ADR-042, ADR-069 amendment 2026-12-07).
 
 | Verb | Shape | What it does |
 | ------ | ------- | -------------- |
-| `kk desk list [--limit n] [--json]` | read | Items, newest first |
-| `kk desk capture (--url <url> \| --title <t>) [--body <b>] [--json]` | write | Create an idea; `--url` goes through the SSRF-safe harvester |
-| `kk desk produce --item <id> [--stage plan\|draft\|all] [--mode article\|script-storyboard] [--shots <1-12>] [--style <card>] [--reference <text>] [--json]` | write | Plan-first production: stage 1 freezes the plan (facts/outline/anchors), stage 2 drafts sections + figures with ≤3 calls in flight and stores the immutable `ai_body` baseline |
-| `kk desk revise --item <id> --message <text> [--quote <passage>] [--json]` | write | One scoped chat turn as surgical `{find, replace}` patches: one undo entry, only changed images regenerated, an ambiguous patch refuses the whole turn |
-| `kk desk quality --item <id> [--json]` | write | `kk:taste-unslop` → `kk:content-judge` → `kk:content-safety`; verdicts land on a production row; any non-PASS is `exclude` |
-| `kk desk freeze --item <id> [--locale <l>]... [--json]` | write | Adapts requested locales, hashes each variant, writes `<works_dir>/kk-desk/articles/<slug>/4-publish/bundle.json` (`BundleSchema`); a non-passing quality outcome cannot freeze |
-| `kk desk publish --item <id> [--preset <name>] [--channels <list>] [--live] [--json]` | write | Launches the shared `kk-publish.yaml` over the frozen bundle; `--dummy` is the default window (ADR-022) |
-| `kk desk export --item <id> [--json]` | write | Writes `article.md` + figures with per-file SHA-256; a hand-edited file is `*.backup-<ts>`-renamed first |
+| `kk desk list [--limit n] [--status <s>] [--type <output_type>] [--json]` | read | Items, newest first; the two filters compose |
+| `kk desk capture (--url <url> \| --title <t>) [--body <b>] [--type <output_type>] [--template <id>] [--ref <url\|collect-id>]... [--json]` | write | Create an idea — from its `output_type` template when `--body` is omitted; `--url` goes through the SSRF-safe harvester and is recorded as a `url` ref |
+| `kk desk sync [--json]` | write | Reconcile `desk.root` Markdown with the SQLite index both ways: adopt new files, re-read externally edited ones, prune rows whose file vanished |
+| `kk desk delete --item <id\|slug> [--json]` | write | Delete one item, its productions/chat/undo rows and its durable `.md` |
+| `kk desk produce --item <id\|slug> [--stage plan\|draft\|all] [--mode article\|script-storyboard] [--shots <1-12>] [--style <card>] [--reference <text>] [--json]` | write | Plan-first production: stage 1 freezes the plan (facts/outline/anchors), stage 2 drafts sections + figures with ≤3 calls in flight and stores the immutable `ai_body` baseline; an `output_type: image` item produces through the image job instead |
+| `kk desk revise --item <id\|slug> --message <text> [--quote <passage>] [--json]` | write | One scoped chat turn as surgical `{find, replace}` patches: one undo entry, only changed images regenerated, an ambiguous patch refuses the whole turn |
+| `kk desk quality --item <id\|slug> [--json]` | write | `kk:taste-unslop` → `kk:content-judge` → `kk:content-safety`; verdicts land on a production row; any non-PASS is `exclude` |
+| `kk desk freeze --item <id\|slug> [--locale <l>]... [--json]` | write | Adapts requested locales, hashes each `ContentSchema` variant written under `4-publish/variants/<key>.json`, and references them from `4-publish/bundle.json` (`BundleSchema`); a non-passing quality outcome cannot freeze |
+| `kk desk publish --item <id\|slug> [--preset <name>] [--channels <list>] [--live] [--json]` | write | Launches the shared `kk-publish.yaml` over the frozen bundle; defaults to the shipped `desk-article` (`desk-image` for an image item); `--dummy` is the default window (ADR-022) |
+| `kk desk export --item <id\|slug> [--out <dir>] [--json]` | write | Writes `article.md` + figures with per-file SHA-256 into `<works_dir>/kk-desk/exports/<slug>/` (or `--out`), never into a frozen `articles/<slug>/4-publish/` workspace; a hand-edited file is `*.backup-<ts>`-renamed first |
 | `kk desk style list \| add \| extract [--sample/--url]` | read/write | Merged card catalog (12 shipped bilingual presets + operator cards) and extraction from samples or a public URL |
 | `kk desk insights import --csv <path\|-> \| learn \| rule --id --text [--activate] \| sync --platform <p> --handle <h> [--importer bot-readback\|external-cli --bin --arg]` | read/write | CSV metrics upsert, edit-ratio/platform rule proposals (stored INACTIVE), rule activation, and pluggable account sync. `import`ed counters are CUMULATIVE (newest snapshot wins); `manual`/CSV rows are ADDITIVE. Accounts dedupe posts by `(platform, external_id)`; a paid-credential `external-cli` adapter is argv-only (no shell) and reports `unavailable` with a reason instead of failing the sync |
 | `kk desk readiness [--project <path>] [--json]` | read | The G861 cutover gate: every G86 task `done` **and** `.spur/run/e2e/G86-desk-e2e.json` at `status: PASS`. Fails closed (exit 1) naming each unmet condition |
 | `kk desk migrate-itc [--apply] [--json]` | read/write | Imports legacy `<works_dir>/kk-article-generate/<slug>/` workspaces into the desk store, figures and `articles/<slug>/4-publish/` evidence. **Dry run unless `--apply`**; idempotent by slug; the legacy workspace is read, never written |
 
+- **Every `kk desk` verb also accepts `--desk-root <dir>`** (durable ideas root override) and every
+  `--item` accepts an id **or** a slug. `GET /api/desk/templates` lists the six built-in
+  `output_type` templates plus `<config dir>/desk/templates/<output_type>.md` overrides; the
+  `ops` plane accepts `item.delete`, `outputType`, `templateId`, `refs`, `targetChannels`,
+  `scheduledAt` and `publishedAt`; `/api/desk/produce` also accepts `mode: 'image'` with
+  `imageJob { kind: cover|illustration|cards|free, prompt?, format?, style?, count? }`.
 - **Voice & Insights UI (G863, task 0504):** the tab renders one card per connected account
   (platform · handle, importer, post count, top titles views-descending) with **Refresh metrics** and
   **Extract style from top posts**, plus a **Connect account** modal that states what the chosen
@@ -2032,16 +2062,171 @@ The Media Desk workbench: an interactive article pipeline over its own disposabl
   sheet. Default `article` mode is unchanged: no chars sheet, no shots.
 - Roots: `--works-dir` / `--config` override the resolved workspace and kk config; `resolveDeskRoots`
   is the one resolver the CLI and the Board share.
-- Model stages go through `spur agent run` (`apps/cli/src/desk/agent.ts`), never an in-process
-  provider (ADR-007). `--agent-bin` points it at another spur binary.
+- Text and prompt stages go through `spur agent run` (`apps/cli/src/desk/agent.ts`); image stages
+  go through the shipped generator via `kk executor run image-gen`. Neither path calls an
+  in-process provider (ADR-007). `--agent-bin` points the agent at another spur binary.
 - Exit codes: `0` done, `1` an engine refusal (message printed, nothing half-applied).
-- Board parity: `/api/desk/*` exposes `state, items, items/:id, collect-inbox, insights, files/:path`
-  (GET) and `ops, undo, capture-url, upload, produce, produce/regen, revise, export, style/extract,
-  insights/import, insights/learn, quality, freeze, publish` (POST). Every POST fails closed with 403
-  when `board.actions.enabled` is false, requires `X-KK-Action: 1`, refuses a cross-origin request or
+- **Async runs and the HITL resume route (G866 R4/R5):** `kk desk publish` (and the Board's publish
+  action) launch `kk-publish.yaml` with `--async --json`, persist the returned `runId` on the
+  production row (`desk_productions.workflow_run_id`, indexed by migration `0006_desk_workflow_runs`)
+  and return immediately. `GET /api/desk/items/:id` carries the production rows plus a
+  `workflowRuns: [{runId, kind, status}]` projection read straight from `kk.db`, so the handler
+  never blocks on a Spur call. `POST /api/desk/runs/:runId/continue` resumes a run **this desk
+  launched** (an untracked id is 404 `desk.run.unknown`): its body is the strict
+  `DeskRunContinueSchema` (`{answer?: 'yes'|'no'|'cancel', answerText?: string}`, at least one
+  required), it forwards through the `createSpurWorkflowRunner` seam (`spur workflow continue <runId>
+  --yes --no-logo --json` with `--answer`/`--answer-text`), and returns `{runId, status}`. A refusal
+  from Spur answers 502 `desk.run.continue_failed`. The route sits behind the same action-plane guard
+  as every other desk mutation (403 without `X-KK-Action: 1`, from another origin, or when
+  `board.actions.enabled` is false), and `DeskClient.continueRun(runId, payload)` is its browser
+  boundary.
+- **One store for the workbench (G869 0527):** `openDeskStore` now opens `<works>/kk.db` — the same
+  file `openStore` opens — with `journal_mode = WAL` and the shared `SQLITE_BUSY_TIMEOUT_MS = 30000`, and applies the
+  **store's** migration journal (the desk tables arrive through `0005_desk_merge`). A caller passes
+  `legacyDeskDbPath` (`<works>/kk-desk/desk.db`), which the opener folds in on first use and then
+  leaves alone; `resolveDeskRoots().dbPath` and `deskPaths().db` resolve to `kk.db` while
+  `legacyDbPath`/`legacyDb` keep pointing at the pre-merge file, and `files/`/`articles/`/`exports/`
+  stay under `kk-desk/`. A pre-merge standalone `desk.db` is still recognized by its
+  `__kk_desk_migrations` journal and upgraded through its own journal; the orphaned-`-wal` repair runs
+  for either shape, because a sidecar whose main file is gone breaks any opener.
+- **desk.db → kk.db merge (G869):** migration `0005_desk_merge` creates the seven Media Desk tables
+  (`desk_items`, `desk_productions`, `desk_chat_messages`, `desk_metrics`, `desk_undo_log`,
+  `desk_accounts`, `desk_account_posts`) plus their indexes at their **final** shape (every column the
+  desk's own `0001`–`0006` journal added is inline, no `ALTER`) and a `desk_merge_state` marker table.
+  The `desk_` prefix is what keeps zero collision with the store's own objects. `migrateLegacyDeskDb`
+  (`packages/kk-store/src/desk/migrate-db.ts`) is the one-shot fold: absent legacy file → `no-legacy`
+  with nothing written; marker present → `already-migrated`; otherwise it copies `desk.db` and its
+  `-wal`/`-shm` sidecars into `<desk dir>/backups/desk-<stamp>.db` **before** any write, then
+  `ATTACH`es the legacy file and copies all seven tables with `INSERT OR IGNORE` inside one
+  `BEGIN IMMEDIATE` transaction that also records the marker. A pre-0510 database with unprefixed
+  table names is accepted, and only the columns both schemas share are copied.
+- **Format-adaptive Studio (G868 R6):** `studio-panel.tsx` keeps only what all formats share — the
+  title/save header, the action row, the revision rail and the publish drawer — and delegates the body
+  by `studioFormatOf(item)`: `studio-article.tsx` (editor with a live Markdown **preview built from
+  parsed blocks**, never `dangerouslySetInnerHTML`; selecting text seeds the rail's quote; the 1920×1080
+  cover compositor and the figure list), `studio-image.tsx` (prompt + `format`/`style` preset pickers
+  read from `GET /api/desk/presets`, plus the rendered gallery), `studio-storyboard.tsx` (**every**
+  recorded shot — the 6-tile cap is gone — with the rendered frame inside the lightbox beside
+  Revise/Regenerate), and `studio-media.tsx` (`song`/`podcast`/`video`: an HTML5 `<audio>`/`<video>`
+  player bound to `/api/desk/files/…` with the run's `.vtt` as its caption track, the launched
+  `workflow_run_id` rows with HITL Continue/Cancel through `client.continueRun`, and the shared
+  `ExternalJobsPanel` filtered to the desk's media workflows).
+- **Insights controls (G868 R4):** the tab's `7d | 30d | 90d` presets drive `dailyViewBuckets`, the KPI cards (views, likes and the platform count), the top-pieces table and the chart/table from one `windowDays` — `metricsInWindow` folds cumulative rows first, then keeps the window's days, so every surface sums the same rows; **Import CSV** posts `POST /api/desk/insights/import` (`{csv}`, refused above the 200 000-character `CSV_IMPORT_LIMIT`) and **Add manual metrics** posts the ops plane `{op: 'metric.upsert', ...}` (non-negative integer `views`/`likes`/`comments`/`shares`, blank = 0); **Learn rules** posts `/api/desk/insights/learn` and lists the proposals, which stay inactive until the Styles tab activates them; the **Channels & Bots** grid projects `GET /api/desk/channels` verbatim (`channelCards`) and degrades to a hint when the route fails or is empty.
+- **Styles, rules and the preset catalog (G868 R5):** `GET /api/desk/presets` (read-only) projects the
+  four preset families the Styles tab browses — `image`, `music` and `video` as the YAML files under
+  their generator plugins' `presets/{formats,styles|themes}` with a `~/.config/kk/<family>-presets`
+  user overlay, and `voice` as the profile names inside the TTS registries
+  (`plugins/generations/<plugin>/profiles.json` and `~/.config/kk/voices/*-profiles.json`). Order is
+  low → high, so a user preset replaces the shipped one of the same name; an absent root is an empty
+  family and one malformed registry is skipped, never a failed route. No plugin is imported, so no
+  generator runtime reaches the Board API bundle. Writing rules and operator style cards are mutated
+  through the ops plane — `rule.upsert` (`{id?, text, active}`), `rule.delete` (`{id}`),
+  `style.upsert` (`{id?, name, locale, tone, directives}`) and `style.delete` (`{id}`) — which write the
+  durable `<config>/desk/{rules.json,styles.json}` through the same config writers the CLI uses. A
+  shipped style preset is immutable: editing or deleting one answers 400 `desk.style.builtin`, and an
+  unknown rule answers 400. `DeskClient.presets()` is the browser boundary.
+- **Media Desk 2.0 UI surfaces (G868):** the module's hash carries the shell state —
+  `#tab=<ideas|content|schedule|insights|styles>[&item=<id>][&type=<all|article|image|storyboard|song|podcast|video>]`;
+  `type` is omitted at `all`, so a bare link keeps its pre-2.0 shape, and an unknown value falls back
+  to `all` instead of an empty workbench. The Content Kanban moves cards with HTML5 drag-and-drop
+  (persisting `stage`) while keeping the accessible `<select>` fallback, sorts inside each column with
+  the same `sortItems` the table uses, and filters by tag chips derived from `tags_json` plus the
+  format filter. The Schedule calendar places a pill on `scheduled_at`, then `published_at`, then
+  `updated_at`, and drag/click scheduling (or the pill's clear control) writes `scheduledAt` through
+  the guarded `ops item.update` seam; the calendar and its rails take the same search + format filter
+  as the Kanban, and every drag source sets a `dataTransfer` payload (Firefox starts no drag without
+  one). Status notices are dismissible and each failure renders a classified hint (`offline`,
+  `board.actions.enabled` lock, 400 payload, 503 unconfigured runner) keyed on the refusal's `code`,
+  which the shell keeps beside the message.
+- **Channel-aware Publish drawer (G867 R4):** `apps/board/src/desk/publish-drawer.tsx` mounts inside
+  Studio (`studio-panel.tsx`) and renders the channel catalog from `client.channels()`: one readiness
+  badge per channel (`ready` / `needs-login` / `unavailable` / `unknown`, with the reason), a
+  per-bot **Refresh** button calling `client.refreshBot(name)`, target-channel checkboxes, and the
+  `dummy` (default) / `draft` / `live` mode selector. `live` is refused structurally unless every
+  selected channel reports `ready` — a public post cannot be undone — and the launch posts
+  `{id, channels, live}` through the shell's guarded `run`, so `board.actions.enabled` locks every
+  mutating control. Recorded publish receipts (run id, status, working directory) list below the
+  form from the same item-detail read. Every rule lives in the kit-free
+  `apps/board/src/desk/publish-drawer-view.ts` (`modeOptions`, `selectionValid`, `launchPayload`,
+  `channelBadgeLabel`, `readyChannels`, `platformChoices`, `publishReceipts`) because the component's
+  `@gobing-ai/spur/board/ui` import is a types-only host module that `bun test` cannot load. Voice
+  Insights' platform selector reads the same `platformChoices(catalog.platforms)` instead of the
+  retired six-name literal, falling back to the canonical list while loading; the catalog is read
+  once per client, not on every selection. A recorded publish receipt's run id links to the Board's
+  run detail (`DeskClient.runUrl` → `<board>/api/runs/<runId>`, gateway prefix kept).
+- **First-party bot readback (G867 R3):** `botReadbackImporter` keeps its in-process `readPosts`
+  seam and adds a real `kk bot` driver, both argv-only through the `ProcessExecutor` seam. Per
+  platform the operator configures either a declarative collection plan (`plans[xhs] = <plan.json>`,
+  run as `kk bot plan <bot> <plan>`) or a JSON endpoint (`endpoints[juejin] =
+  https://…/{handle}`, fetched as `kk bot exec <bot> <url>`); a plan's artifacts are scanned for one
+  carrying `{ "posts": [...] }`, an endpoint's body is parsed as the same payload, and every post is
+  validated by `ImportedPostSchema` before the store sees it. The bot profile each platform reads
+  through is `botProfiles[platform]`, defaulting to the canonical platform id, and `probe()` reports
+  `unavailable` with `kk bot login <url> --save <bot>` guidance when that profile is missing or its
+  recorded expiry has passed. Selectors and endpoints belong to the site, so the adapter never
+  invents them: a platform with neither configured is a named `no collection plan or endpoint`
+  refusal rather than a silently empty import. `fetchAccount(handle, platform?)` gained the optional
+  platform so one adapter can serve the four bot-backed channels.
+  The shipped Board and `kk desk insights sync` read those maps from the operator file
+  `<dirname(config)>/desk/readback.json` (`{ botProfiles?, plans?, endpoints? }`, each keyed by
+  platform; keys are canonicalized, a relative plan path is anchored at the `desk/` dir, endpoints
+  must be `http(s)://`). It is re-read on every probe/fetch, so an edit needs no restart; a missing
+  file is "nothing configured" and a malformed one reports `kk.desk.config.invalid: readback.json …`
+  as `unavailable`. `probe(platform)` checks only the account's own platform, so a ready xhs bot
+  never masks a missing juejin bot. `insights sync --platform` canonicalizes its id (`wechat` →
+  `wechatmp`) and exits 1 with `kk.desk.platform.invalid` on a non-slug.
+  `ImportedPostSchema.platform` canonicalizes every adapter's spelling the same way, so a `wechat`
+  post updates the `wechatmp` row instead of splitting the `(platform, external_id)` dedupe key;
+  a non-slug fails validation like any other malformed post.
+- **Manifest-driven channels and bot readiness (G867 R1/R2):** platform ids are no longer a
+  hardcoded enum. `apps/cli/src/desk/channels.ts` derives them from the discovered
+  `plugins/publishings/*-pub` manifests (`wechatmp-pub` → `wechatmp`, `xhs-pub` → `xhs`), keeps
+  `manual` for offline entries, and normalizes the one legacy alias (`wechat` → `wechatmp`), so
+  existing `desk.db` accounts and metrics stay valid. `DeskPlatformIdSchema` is the validated
+  replacement for the old enum in `metric.upsert` and `accounts/connect`, and the first-party
+  importer's default platform list now names `wechatmp`.
+  `GET /api/desk/channels` returns `{ schemaVersion: 1, platforms, channels }`: one row per publish
+  plugin with its `publishing.profiles`, the bot its `browserSession.profileName` binds (`exists`,
+  `loggedIn` — `null` when the inventory has no session facts), and a readiness verdict
+  (`ready` | `needs-login` | `unavailable` | `unknown`). A missing or expired bot profile outranks a
+  passing plugin probe, so a logged-out channel never reads `ready`. Probes are cached per handler for
+  `CHANNEL_PROBE_TTL_MS` (30 s) behind an injectable seam, so opening Studio does not spawn a `check`
+  child on every read. `POST /api/desk/bots/:name/refresh` (guarded by `board.actions.enabled`,
+  same-origin and `X-KK-Action: 1`, with the name validated as one path segment) drops that plugin's
+  cached verdict, re-probes, and answers the fresh row; an unbound name is 404 `desk.bot.unknown`.
+  `DeskClient.channels()` / `refreshBot(name)` are the browser boundary.
+  `POST /api/desk/generate` (`DeskGenerateSchema`: `{id}`) launches the long-running generation
+  workflow the item's output type is registered to (`song` → `kk-music` with `idea_file` = the
+  item's desk-idea Markdown or `topic` = its title; `podcast` → `kk-solo-podcast` with
+  `work_dir = <works>/kk-solo-podcast/<slug>`) through the `createSpurWorkflowLauncher` seam
+  (`spur workflow run <workflow>.yaml --vars … --async --json`), writes a `generate` production
+  carrying the `runId` after a successful launch, and answers 202
+  `{productionId, workflow, runId, status}`, so the continue route can resume the run's HITL gates.
+  It refuses with 400 `desk.generate.refused` for in-process formats (`article`/`image`/`storyboard`
+  use `produce`) and for `video`, whose `kk-video-generate` needs an authored `brief.yaml`.
+- Board parity: `/api/desk/*` exposes `state, items, items/:id, collect-inbox, templates, presets,
+  insights, channels, files/:path` (GET) and
+  `ops, undo, capture-url, upload, produce, produce/regen, revise, export, style/extract,
+  insights/import, insights/learn, quality, freeze, publish, generate, runs/:runId/continue,
+  bots/:name/refresh` (POST). Every POST
+  fails closed with 403 when `board.actions.enabled` is false, requires `X-KK-Action: 1`, refuses a cross-origin request or
   a `Host` ≠ `Origin`, parses its body through a strict Zod schema under a 512 KB cap, and serves
   media only through a `realpath` jail (403 on escape, 404 on absence). A model/launcher seam that is
   not configured answers 503 `desk.runner.unavailable`.
+
+- **Board module UI (G864).** `apps/board/src/desk/` renders on the host kit
+  (`@gobing-ai/spur/board/ui`: `ModuleShell`/`ModuleHeader`/`ModuleTabs` + `Card`/`Button`/`Badge`/
+  `Diagnostic`/`EmptyState`/`Loading`) inside `.kk-board.kk-board-desk`, with the append-only tab strip
+  `ideas · content · schedule · insights · styles` and the Studio workbench opened by selecting an item
+  (the panel element persists so `ModuleTabs`' `aria-controls` never orphans). `#tab=<tab>&item=<id>`
+  is the module's state, so reload and Back preserve both. One file per view —
+  `ideas-panel`/`content-panel`/`schedule-panel`/`insights-panel`/`styles-panel`/`studio-panel`, plus
+  `voice-insights` — over the pure projections in `view.ts` (`monthGrid`, `dailyViewBuckets`,
+  `platformShares`, `topPieces`, `scheduleRail`, stage/series/cover rules) and the single HTTP seam
+  `client.ts`. All layout rules live in `apps/board/src/shared/board.css` scoped to
+  `.kk-board-desk` and consume only `--color-spur-*` tokens, so light and dark follow the host theme;
+  `vendors/dsh-media-desk` is a UX reference only and `scripts/tests/board-package.test.ts` asserts
+  neither the emitted bundle nor its stylesheet mentions it.
 
 ## 2. Configuration keys
 
@@ -2054,7 +2239,8 @@ Product file: `$KK_CONFIG` (default `~/.config/kk/config.yaml`). Spur harness co
 | `workflows_dir` | string | `$HOME/.config/kk/workflows` | User-override root for workflow YAMLs (`KK_WORKFLOWS_DIR` wins); resolution falls back: this → `KK_WORKFLOWS_SOURCE` → bun global → npm global → kk package root → repo checkout. ADR-042: an override silently wins over newer shipped copies — keep it deliberate and re-diff after upgrades, or omit the key |
 | `defaults.maxResults` | int | `8` | STORM ingest cap |
 | `defaults.fixture` | bool | `false` | STORM live vs fixture |
-| `content_types.<type>` | object | built-in `itc` / `news` | Content workflow, writer skill, publish preset and per-channel mode switches; resolved by `kk article` / `kk news` (`0363`) |
+| `content_types.<type>` | object | built-in `itc` / `news` + the six Media Desk formats (G866) | Content workflow, writer skill, publish preset and per-channel mode switches; resolved by `kk article` / `kk news` (`0363`) |
+| `desk.root` | string | `~/kk-desk/ideas` | Durable Media Desk ideas root: one `<slug>.md` (`desk-idea/v1`) per item, outside disposable `.works/` (ADR-042). `--desk-root` beats `KK_DESK_ROOT`, which beats this key. A value resolving inside `works_dir` is refused (`kk.desk.root`, exit 1); `kk desk sync` rebuilds `desk.db` from it |
 | `plugins.<collection>.<name>.env` | map of scalars | — | Injected into that plugin's process env at `spawnPluginEntry`. Real env vars win (`flag > env > config > compiled default`). Collection names: `ingestions` / `generations` / `publishings`. Missing file or missing key → no extra env. Empty-string values are skipped. |
 
 ## 3. Environment variables
@@ -2070,6 +2256,7 @@ Product file: `$KK_CONFIG` (default `~/.config/kk/config.yaml`). Spur harness co
 | `KNOWLEDGE_KIT_PROJECT_ROOT` | no | Project root the executor hands to every spawned plugin (default: the `kk` process cwd). `content-gen`'s STORM stages pass it as `spur agent run --cwd` so agents anchor to the project, not the plugin package dir |
 | `KK_PLUGIN_PATH` | no | `path.delimiter`-separated (`:` POSIX / `;` win32) extra plugin roots to union with the default discovery roots; relative entries resolve against the cwd and returned roots are absolute (ADR-012); overridden by `--plugins-root` |
 | `KK_CONFIG` | no | Path to the operator YAML (`works_dir`, workflow defaults, `plugins.<collection>.<name>.env`). Default: `~/.config/kk/config.yaml` |
+| `KK_DESK_ROOT` | no (desk) | Durable Media Desk ideas root; beats config `desk.root`, loses to `--desk-root`. A path inside `works_dir` is refused (exit 1) unless a test fixture opts in via `allowIdeasInWorksDir` |
 | `FIRECRAWL_API_KEY` | yes (web-search live) | Bearer token for the live Firecrawl client (task 0057; selected when `fixture` is absent/false) — unset → exit 1, no `--out` (fail loud) |
 | `VOICEBOX_URL` | no (voice-gen) | Origin for Voicebox REST API (default: `http://127.0.0.1:17493`). Local origins (`127.0.0.1`/`localhost`/`::1`) are **auto-started** when not already healthy (0146): voice-gen spawns the server binary detached, polls `/health` for 30s (500ms interval, fixed defaults), logs stderr to `/tmp/voicebox-server.log`. Non-local URLs and a missing binary (`VOICEBOX_SERVER_BIN`, default `/Applications/Voicebox.app/Contents/MacOS/voicebox-server`; data dir `VOICEBOX_DATA_DIR`) are configuration errors — fail loud, never spawn |
 | `VOICEBOX_REQUIRE_GPU` | no (voice-gen) | `1`/`true`/`yes` turns the silent-CPU-fallback report into a failure. `/health` answering `gpu_available: true` with a non-GPU `backend_variant` (e.g. `cpu`, measured at ~5.6x RTF on 2026-11-20) always logs a loud warning; this flag makes it fatal instead (task 0417 R2) |
@@ -2187,9 +2374,10 @@ type crosses `src/index.ts`.
 | `storyTokens(title)`, `storyIdFor(title, candidates, threshold)`, `storyIdForUrls(urls, candidates)`, `StoryPolicy`, `StoryCandidate`, `StoryUrlIdentity`, `DEFAULT_STORY_POLICY`, `DEFAULT_STORY_THRESHOLD`, `DEFAULT_STORY_WINDOW_HOURS` | functions / types / consts | Deterministic story key (0227 R2; URL identity 0316 R1): `storyIdForUrls` matches URL identity first — the item's own `canonical_url` or its `bodyUrls` against a candidate's `canonicalUrl`/`bodyUrls`, either direction — then `storyIdFor` clusters titles: CJK bigrams + Latin words, Jaccard at `>= threshold`; ties by earliest `first_seen_at` then smallest `id` |
 | `ItemRecord`, `UpsertDocsResult`, `CollectRunRecord`, `LabelRecord`, `LabelSource`, `LabelConfidence`, `LockRecord`, … | types | Row and input types for the DAOs above; `LabelRecord.confidence` is the `HIGH \| MEDIUM \| LOW` level, `null` only on a row no `kk store label` pass wrote |
 | `CollectViewDao`, `CollectViewChannelDay`, `CollectViewRunDay` | class / type | Read-only aggregate tier over the four Collect tables (GROUP BY only, no writes): `channelYield(sinceMs, untilMs?)` — new items per local day per `items.source`, behind `kk store stats` and the 0319 channels route — plus `channelRunYield(fromMs, untilMs)` (daily `collect_runs` ticks and validated plugin counts), and the Board reader's `runRows` / `itemSources` / `itemsPage` views |
+| `openDeskStore(opts)`, `DeskStore`, `OpenDeskStoreOptions`, `Desk*Record`, `DESK_UNDO_LIMIT`, `jsonEqual`, `revertField` | function / interfaces / consts | The Media Desk store (ADR-069 amendment): opens `<works_dir>/kk.db` (WAL, shared 30 s `busy_timeout`), applies the store's migrations (`0005_desk_merge`), folds `legacyDeskDbPath` in via `migrateLegacyDeskDb`, still adopts a standalone pre-merge `desk.db` under `__kk_desk_migrations`, and mirrors `openStore`'s lifecycle — WAL suppressed when `migrate === false`, `close(): Promise<void>` — with `deleteItem(id)` cascading productions, chat and undo rows in one batch |
 
-Migrations are embedded `KkMigration[]` (`{id, sql}`, append-only; `0001_kk_store_init` + `0002_labels_confidence_run_id` today) whose
-DDL is derived from each `defineTable(...).createTableSql` — there is no hand-written DDL file — and
+Migrations are embedded `KkMigration[]` (`{id, sql}`, append-only; `0001_kk_store_init` through
+`0004_external_jobs` today) whose DDL is derived from each `defineTable(...).createTableSql` — there is no hand-written DDL file — and
 journaled in `__kk_store_migrations(id TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)`. A released id
 is never edited. Because a fresh `0001` derives its DDL from the live schema, it already carries any
 column a later migration adds; `applyKkMigrations` therefore skips (and reports) a `duplicate column
@@ -3561,8 +3749,15 @@ below names the two render call sites); a cancelled or crashed reservation there
 instead of undercounts.
 
 **Board.** `GET /api/runs/external-jobs?status=active` (upstream projection, project gateway prefix)
-feeds the Daily AI Voice Generation tab's *active renders* table — run, node, job, state, elapsed,
-progress and the `colab-gpu` slot. kk ships no second job API.
+feeds the *active renders* table — run, node, job, state, elapsed, progress and the `colab-gpu`
+slot. kk ships no second job API. One component renders it for both modules (G866 R6):
+`apps/board/src/shared/external-jobs.tsx` exports `ExternalJobsPanel({client, workflows})` — Daily AI
+Voice keeps `kk-video-generate` + `kk-news-generate` (its default set) and Media Desk passes
+`DESK_JOB_WORKFLOWS` (`kk-video-generate`, `kk-music`, `kk-desk-generate`). The filter is the
+component's (`selectWorkflowRows`), the fetch is the panel's, and empty/unavailable stay explicit
+states that never take the module down. The file is deliberately kit-free so it unit-renders through
+`react-dom/server`; the browser proof (`apps/board/tests/external-jobs.heavy.test.ts`) still mounts
+it in the real Generation tab.
 
 **Call sites.** `kk-news-generate` submits its teaser through `kind: job.await` with `wait: worker`
 (node `video`, after the new `video-request` node), `deadlineMs: 7200000`, `commandTimeoutMs:

@@ -1,43 +1,48 @@
-import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { boardBasePath } from '../shared/api';
+import { Badge, Button, Diagnostic, Loading, ModuleHeader, ModuleShell, ModuleTabs } from '@gobing-ai/spur/board/ui';
+import { type ComponentType, useCallback, useEffect, useMemo, useState } from 'react';
+import { type BoardClient, boardBasePath, createBoardClient } from '../shared/api';
+import { ExternalJobsPanel } from '../shared/external-jobs-panel';
 import { createDeskClient, type DeskClient, type DeskState } from './client';
+import { ContentPanel } from './content-panel';
+import { IdeasPanel, type InboxItem } from './ideas-panel';
+import { InsightsPanel } from './insights-panel';
+import { SchedulePanel } from './schedule-panel';
+import { StudioPanel } from './studio-panel';
+import { StylesPanel } from './styles-panel';
 import {
     type AccountRows,
     accountCards,
-    COVER_HEIGHT,
-    COVER_WIDTH,
-    clampShotCount,
+    appendDeskRef,
+    availableTags,
+    captureRoute,
     clusterIdeas,
-    coverLayout,
-    DESK_MODES,
-    DESK_STAGES,
-    type DeskMode,
+    contentFilters,
+    DESK_JOB_WORKFLOWS,
+    DESK_TAB_LABELS,
+    DESK_TABS,
+    type DeskLocation,
+    type DeskOutputFilter,
+    type DeskOutputType,
     type DeskSortKey,
+    type DeskTab,
     type DeskViewItem,
-    type DeskViewShot,
-    filterItems,
+    errorHintFor,
     groupByStage,
+    deskHash as hashForLocation,
     ideaStreak,
-    lightboxShot,
-    MAX_SHOTS,
-    MODE_LABELS,
-    metricSeries,
-    STAGE_LABELS,
-    shotTiles,
-    sortItems,
+    OUTPUT_FILTER_LABELS,
+    parseDeskHash,
+    parseRefs,
+    schedulePatch,
     stageCounts,
-    stageOf,
-    storyboardVisible,
 } from './view';
-import { VoiceInsights } from './voice-insights';
 
 /**
- * Media Desk — the `kk-desk` Board module (ADR-069 / task 0497).
+ * Media Desk — the `kk-desk` Board module (ADR-069 / 0497; shell 0507; panels 0508; Studio 0509).
  *
- * Thin by construction: every rule (stage grouping, relatedness, streak, cover geometry, series) is
- * a pure function in `./view.ts`, and every request goes through `./client.ts`. This file owns the
- * React state and the five panels — Ideas, Pipeline, Studio, Schedule, Voice & Insights — so a
- * missing or refused action degrades to a visible banner instead of a dead control.
+ * Thin by construction: every rule is a pure function in `./view.ts`, every request goes through
+ * `./client.ts`, and each view lives in its own panel file. This file owns the module chrome, the
+ * loaded state, the single guarded mutation seam (`run`) and the tab/Studio routing.
  */
 
 /** The host's contribution ABI (`@gobing-ai/spur/board/index.d.ts`, apiVersion 1). */
@@ -46,130 +51,51 @@ interface BoardContribution {
     readonly component: ComponentType;
 }
 
-const TABS = ['Ideas', 'Pipeline', 'Studio', 'Schedule', 'Voice & Insights'] as const;
-type DeskTab = (typeof TABS)[number];
+/** `ModuleTabs` id prefix: a tab is `desk-workbench-<id>` and its panel `desk-workbench-panel-<id>`. */
+const TABS_ID = 'desk-workbench';
+
+/** The one refusal the UI translates into its lock banner (`apps/cli/src/board/desk.ts`). */
+const MUTATION_LOCK = 'Mutations are disabled (board.actions.enabled is false).';
 
 function messageOf(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
 
-/** One stage column. */
-function StageColumn(props: {
-    stage: (typeof DESK_STAGES)[number];
-    items: DeskViewItem[];
-    onOpen: (id: string) => void;
-    onMove: (id: string, stage: string) => void;
-    disabled: boolean;
-}) {
-    return (
-        <section className="kk-desk-column" aria-label={STAGE_LABELS[props.stage]}>
-            <header>
-                <h3>{STAGE_LABELS[props.stage]}</h3>
-                <span>{props.items.length}</span>
-            </header>
-            <ul>
-                {props.items.map((item) => (
-                    <li key={item.id}>
-                        <button type="button" className="kk-desk-card" onClick={() => props.onOpen(item.id)}>
-                            <strong>{item.title === '' ? '(untitled)' : item.title}</strong>
-                            <small>{new Date(item.updatedAt).toLocaleDateString()}</small>
-                        </button>
-                        {props.disabled ? null : (
-                            <select
-                                aria-label={`Move ${item.title}`}
-                                value={stageOf(item)}
-                                onChange={(event) => props.onMove(item.id, event.target.value)}
-                            >
-                                {DESK_STAGES.map((stage) => (
-                                    <option key={stage} value={stage}>
-                                        {STAGE_LABELS[stage]}
-                                    </option>
-                                ))}
-                            </select>
-                        )}
-                    </li>
-                ))}
-            </ul>
-        </section>
-    );
-}
-
-/** The 1920×1080 cover compositor: an HTML5 Canvas with a typographic fallback. */
-function CoverCompositor(props: { title: string; coverText: string; imageSrc?: string }) {
-    const canvasRef = useRef<HTMLCanvasElement | null>(null);
-    const layout = useMemo(() => coverLayout(props.title, props.coverText), [props.title, props.coverText]);
-
-    useEffect(() => {
-        const canvas = canvasRef.current;
-        if (canvas === null) return;
-        canvas.width = COVER_WIDTH;
-        canvas.height = COVER_HEIGHT;
-        const context = canvas.getContext('2d');
-        if (context === null) return;
-        context.fillStyle = '#101418';
-        context.fillRect(0, 0, COVER_WIDTH, COVER_HEIGHT);
-        if (props.imageSrc !== undefined && props.imageSrc !== '') {
-            const image = new Image();
-            image.crossOrigin = 'anonymous';
-            image.onload = () => {
-                context.drawImage(image, 0, 0, COVER_WIDTH, COVER_HEIGHT);
-                context.fillStyle = 'rgba(16,20,24,0.55)';
-                context.fillRect(0, COVER_HEIGHT / 2 - 220, COVER_WIDTH, 440);
-                paintText(context);
-            };
-            image.src = props.imageSrc;
-            return;
-        }
-        paintText(context);
-
-        function paintText(target: CanvasRenderingContext2D): void {
-            target.textAlign = 'center';
-            target.fillStyle = '#f7f8fa';
-            for (const line of layout.title) {
-                target.font = `700 ${line.size}px system-ui, -apple-system, "PingFang SC", sans-serif`;
-                target.fillText(line.text, COVER_WIDTH / 2, line.y, COVER_WIDTH - 240);
-            }
-            if (layout.subtitle !== null) {
-                target.fillStyle = '#c3c9d4';
-                target.font = `400 ${layout.subtitle.size}px system-ui, -apple-system, "PingFang SC", sans-serif`;
-                target.fillText(layout.subtitle.text, COVER_WIDTH / 2, layout.subtitle.y, COVER_WIDTH - 240);
-            }
-        }
-    }, [layout, props.imageSrc]);
-
-    return (
-        <figure className="kk-desk-cover">
-            <canvas ref={canvasRef} width={COVER_WIDTH} height={COVER_HEIGHT} aria-label="Cover preview" />
-            <figcaption>
-                {COVER_WIDTH}×{COVER_HEIGHT} — Typographic fallback when no cover image was generated.
-            </figcaption>
-        </figure>
-    );
-}
-
 /** The whole module. */
 function DeskModule() {
     const [state, setState] = useState<DeskState | null>(null);
-    const [error, setError] = useState<string | null>(null);
+    // The refusal code rides with the message so the hint can tell a lock from a rejected payload.
+    const [error, setError] = useState<{ code?: string; message: string } | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
-    const [tab, setTab] = useState<DeskTab>('Ideas');
+    const [location, setLocation] = useState<DeskLocation>(() =>
+        parseDeskHash(typeof globalThis.location === 'undefined' ? '' : globalThis.location.hash),
+    );
     const [search, setSearch] = useState('');
     const [sortKey, setSortKey] = useState<DeskSortKey>('updated');
-    const [selectedId, setSelectedId] = useState<string | null>(null);
-    const [draftTitle, setDraftTitle] = useState('');
-    const [draftBody, setDraftBody] = useState('');
-    const [quote, setQuote] = useState('');
-    const [revising, setRevising] = useState(false);
-    const [mode, setMode] = useState<DeskMode>('article');
-    const [shotCount, setShotCount] = useState(0);
-    const [shots, setShots] = useState<DeskViewShot[]>([]);
-    const [lightbox, setLightbox] = useState<number | null>(null);
-    const [shotPrompt, setShotPrompt] = useState('');
+    const [tagFilter, setTagFilter] = useState<string[]>([]);
     const [accountRows, setAccountRows] = useState<AccountRows>({ accounts: [], posts: [] });
+    const [inbox, setInbox] = useState<{
+        available: boolean;
+        diagnostic?: string;
+        items: InboxItem[];
+    } | null>(null);
 
     const client: DeskClient = useMemo(
         () =>
             createDeskClient({
+                boardOrigin: typeof window === 'undefined' ? 'http://127.0.0.1:4310' : window.location.origin,
+                pathname: typeof window === 'undefined' ? '' : window.location.pathname,
+                moduleId: 'kk-desk',
+                fetchImpl: typeof window === 'undefined' ? undefined : window.fetch.bind(window),
+            }),
+        [],
+    );
+
+    // The shared external-jobs panel reads the Board-level `/api/runs/external-jobs` route, which is
+    // not a desk route — it needs the Board client, not the desk client (G866 R6).
+    const boardClient: BoardClient = useMemo(
+        () =>
+            createBoardClient({
                 boardOrigin: typeof window === 'undefined' ? 'http://127.0.0.1:4310' : window.location.origin,
                 pathname: typeof window === 'undefined' ? '' : window.location.pathname,
                 moduleId: 'kk-desk',
@@ -183,12 +109,18 @@ function DeskModule() {
             setState(await client.state());
             setError(null);
         } catch (cause) {
-            setError(messageOf(cause));
+            setError({ message: messageOf(cause) });
         }
         try {
             setAccountRows(await client.accounts());
         } catch {
             /* the account panel is optional chrome; a failure must not blank the workbench */
+        }
+        try {
+            setInbox(await client.collectInbox());
+        } catch {
+            /* an unreadable Collect store renders as "unavailable", never as an empty inbox */
+            setInbox({ available: false, items: [] });
         }
     }, [client]);
 
@@ -196,529 +128,317 @@ function DeskModule() {
         void refresh();
     }, [refresh]);
 
+    // The hash is the module's state: tabs and the Studio selection survive a reload, and the
+    // browser's own Back button leaves Studio without any extra routing.
+    useEffect(() => {
+        const next = hashForLocation(location.tab, location.itemId, location.outputType);
+        if (typeof globalThis.location !== 'undefined' && globalThis.location.hash !== next) {
+            globalThis.location.hash = next;
+        }
+    }, [location.tab, location.itemId, location.outputType]);
+
+    useEffect(() => {
+        const onHashChange = (): void =>
+            setLocation(parseDeskHash(typeof globalThis.location === 'undefined' ? '' : globalThis.location.hash));
+        globalThis.addEventListener?.('hashchange', onHashChange);
+        return () => globalThis.removeEventListener?.('hashchange', onHashChange);
+    }, []);
+
     const items = useMemo<DeskViewItem[]>(() => state?.items ?? [], [state]);
-    const visible = useMemo(() => filterItems(items, search), [items, search]);
+    // One filter path for every tab (G868 R1/R2): search + format filter + tag chips + sort.
+    const visible = useMemo(
+        () =>
+            contentFilters(items, {
+                search,
+                outputType: location.outputType,
+                tags: tagFilter,
+                sortKey,
+            }),
+        [items, search, location.outputType, tagFilter, sortKey],
+    );
+    const tags = useMemo(() => availableTags(visible), [visible]);
     const groups = useMemo(() => groupByStage(visible), [visible]);
-    const counts = useMemo(() => stageCounts(items), [items]);
+    const counts = useMemo(() => stageCounts(visible), [visible]);
     const streak = useMemo(() => ideaStreak(items), [items]);
     const clusters = useMemo(() => clusterIdeas(groups.idea), [groups.idea]);
-    const series = useMemo(() => metricSeries(state?.metrics ?? []), [state]);
-    const selected = useMemo(() => items.find((item) => item.id === selectedId) ?? null, [items, selectedId]);
+    const selected = useMemo(() => items.find((item) => item.id === location.itemId) ?? null, [items, location.itemId]);
 
-    // Keyed on the selection's own fields: a background refresh that rewrites the same item must not
-    // clobber an edit in progress, and switching items must always reload the draft.
-    useEffect(() => {
-        setDraftTitle(selected?.title ?? '');
-        setDraftBody(selected?.body ?? '');
-    }, [selected?.title, selected?.body]);
-
+    // The single mutation seam: one lock mapping, one refresh, one notice — every panel calls it and
+    // none of them decides what a refusal means.
     const run = useCallback(
-        async (action: () => Promise<{ ok: boolean; code?: string; message?: string }>, okMessage: string) => {
+        async (
+            action: () => Promise<{ ok: boolean; code?: string; message?: string }>,
+            okMessage: string,
+        ): Promise<boolean> => {
             const result = await action();
             if (result.ok) {
                 setNotice(okMessage);
                 setError(null);
                 await refresh();
-                return;
+                return true;
             }
             if (result.code === 'desk.action.disabled') {
-                setError('Mutations are disabled (board.actions.enabled is false).');
-                return;
+                setError({ code: result.code, message: MUTATION_LOCK });
+                return false;
             }
-            setError(result.message ?? 'the action was refused');
+            setError({ code: result.code, message: result.message ?? 'the action was refused' });
+            return false;
         },
         [refresh],
     );
 
-    const createItem = async (title: string, body: string): Promise<void> => {
-        if (title.trim() === '' && body.trim() === '') return;
-        await run(() => client.op({ op: 'item.create', title, body }), 'idea captured');
+    // Capture is type-aware: a URL in the title box harvests through the server (SSRF guards live
+    // there), anything else creates an item from the chosen output type's template (0514 R1).
+    const capture = async (input: { title: string; body: string; outputType: DeskOutputType }): Promise<boolean> => {
+        const trimmed = input.title.trim();
+        if (trimmed === '' && input.body.trim() === '') return false;
+        const isUrl = captureRoute(trimmed) === 'url';
+        const result = await run(
+            () =>
+                isUrl
+                    ? client.post('capture-url', { url: trimmed, outputType: input.outputType })
+                    : client.op({
+                          op: 'item.create',
+                          title: input.title,
+                          body: input.body,
+                          outputType: input.outputType,
+                      }),
+            isUrl ? 'reference harvested into an idea' : 'idea captured',
+        );
+        return result;
+    };
+
+    const promoteInboxItem = async (item: InboxItem, outputType: DeskOutputType): Promise<void> => {
+        await run(
+            () =>
+                client.op({
+                    op: 'item.create',
+                    title: item.title,
+                    body: item.canonicalUrl ?? item.source,
+                    outputType,
+                    refs: [
+                        {
+                            kind: 'collect',
+                            itemId: item.id,
+                            ...(item.canonicalUrl === null ? {} : { url: item.canonicalUrl }),
+                        },
+                    ],
+                }),
+            'idea promoted from Collect',
+        );
+    };
+
+    const attachReference = async (ideaId: string, item: InboxItem): Promise<void> => {
+        const idea = items.find((candidate) => candidate.id === ideaId);
+        if (idea === undefined) return;
+        const refs = appendDeskRef(parseRefs(idea.refsJson), item);
+        await run(() => client.op({ op: 'item.update', id: ideaId, patch: { refs } }), 'reference attached');
     };
 
     const moveItem = async (id: string, stage: string): Promise<void> => {
         await run(() => client.op({ op: 'item.update', id, patch: { status: stage, stage } }), `moved to ${stage}`);
     };
 
-    const saveDraft = async (): Promise<void> => {
-        if (selected === null) return;
+    // Scheduling writes the slot through the same guarded seam as every other mutation (G868 R3).
+    const scheduleItem = async (id: string, dayKey: string | null): Promise<void> => {
+        const patch = schedulePatch(dayKey);
         await run(
-            () => client.op({ op: 'item.update', id: selected.id, patch: { title: draftTitle, body: draftBody } }),
-            'saved',
+            () => client.op({ op: 'item.update', id, patch }),
+            dayKey === null ? 'slot cleared' : `scheduled for ${dayKey}`,
         );
     };
 
-    const reviseSelection = async (): Promise<void> => {
-        if (selected === null || quote.trim() === '') return;
-        setRevising(true);
-        await run(
-            () =>
-                client.post('revise', {
-                    id: selected.id,
-                    message: `Revise this passage: ${quote}`,
-                    quote,
-                }),
-            'revision applied',
-        );
-        setRevising(false);
-        setQuote('');
+    const extractStyle = async (url: string): Promise<void> => {
+        await run(() => client.post('style/extract', { url }), 'style card extracted');
     };
 
-    const loadShots = useCallback(
-        async (id: string): Promise<void> => {
-            try {
-                const detail = await client.item(id);
-                const storyboard = (detail.productions ?? []).find(
-                    (row) => row.kind === 'storyboard' && row.shotsJson !== null,
-                );
-                if (storyboard?.shotsJson == null) {
-                    setShots([]);
-                    return;
-                }
-                setShots(JSON.parse(storyboard.shotsJson) as DeskViewShot[]);
-                setMode('script-storyboard');
-            } catch {
-                setShots([]);
-            }
-        },
-        [client],
-    );
+    const mutationsDisabled = state?.actionsEnabled === false || error?.code === 'desk.action.disabled';
 
-    useEffect(() => {
-        setLightbox(null);
-        setShotPrompt('');
-        setMode('article');
-        if (selectedId === null) {
-            setShots([]);
-            return;
+    const openTab = (tab: DeskTab): void =>
+        setLocation((prior) => ({ tab, itemId: null, outputType: prior.outputType }));
+    const openItem = (id: string): void => setLocation((prior) => ({ ...prior, itemId: id }));
+
+    const tabPanel = () => {
+        if (location.tab === 'ideas') {
+            return (
+                <IdeasPanel
+                    items={items}
+                    ideas={groups.idea}
+                    clusters={clusters}
+                    streak={streak}
+                    inbox={inbox}
+                    disabled={mutationsDisabled}
+                    onCreate={capture}
+                    onOpen={openItem}
+                    onPromote={promoteInboxItem}
+                    onAttachRef={attachReference}
+                />
+            );
         }
-        void loadShots(selectedId);
-    }, [selectedId, loadShots]);
-
-    const produceItem = async (): Promise<void> => {
-        if (selected === null) return;
-        await run(
-            () =>
-                client.post('produce', {
-                    id: selected.id,
-                    mode,
-                    ...(mode === 'script-storyboard' ? { shots: shotCount } : {}),
-                }),
-            mode === 'script-storyboard' ? 'storyboard produced' : 'article produced',
+        if (location.tab === 'content') {
+            return (
+                <ContentPanel
+                    visible={visible}
+                    groups={groups}
+                    counts={counts}
+                    sortKey={sortKey}
+                    onSortKey={setSortKey}
+                    tags={tags}
+                    activeTags={tagFilter}
+                    onToggleTag={(tag) =>
+                        setTagFilter((prior) =>
+                            prior.includes(tag) ? prior.filter((x) => x !== tag) : [...prior, tag],
+                        )
+                    }
+                    onOpen={openItem}
+                    onMove={moveItem}
+                    disabled={mutationsDisabled}
+                />
+            );
+        }
+        if (location.tab === 'schedule') {
+            return (
+                <SchedulePanel
+                    items={visible}
+                    onOpen={openItem}
+                    disabled={mutationsDisabled}
+                    onSchedule={scheduleItem}
+                />
+            );
+        }
+        if (location.tab === 'insights') {
+            return (
+                <InsightsPanel
+                    metrics={state?.metrics ?? []}
+                    items={items}
+                    accounts={accountCards(accountRows)}
+                    client={client}
+                    disabled={mutationsDisabled}
+                    onChanged={() => void refresh()}
+                />
+            );
+        }
+        return (
+            <StylesPanel
+                styles={state?.styles ?? []}
+                rules={state?.rules ?? []}
+                disabled={mutationsDisabled}
+                onExtract={extractStyle}
+                client={client}
+                run={run}
+            />
         );
-        await loadShots(selected.id);
     };
-
-    const reviseShot = async (shot: DeskViewShot): Promise<void> => {
-        if (selected === null || shotPrompt.trim() === '') return;
-        await run(
-            () =>
-                client.post('revise', {
-                    id: selected.id,
-                    message: `Revise shot ${shot.no}: ${shotPrompt}`,
-                    quote: shot.visual,
-                }),
-            `shot ${shot.no} revised`,
-        );
-        setShotPrompt('');
-        if (selected !== null) await loadShots(selected.id);
-    };
-
-    const regenerateShot = async (shot: DeskViewShot): Promise<void> => {
-        if (selected === null) return;
-        await run(
-            () => client.post('produce/regen', { id: selected.id, target: 'shot', index: shot.no }),
-            `shot ${shot.no} regenerated`,
-        );
-        await loadShots(selected.id);
-    };
-
-    const act = async (path: string, okMessage: string): Promise<void> => {
-        if (selected === null) return;
-        await run(() => client.post(path, { id: selected.id }), okMessage);
-    };
-
-    const mutationsDisabled =
-        state?.actionsEnabled === false || error === 'Mutations are disabled (board.actions.enabled is false).';
 
     return (
+        // `kk-board-desk` is the module's host identity class (the Board's module list and the
+        // installed-board E2E key on it), exactly like `kk-board-collect` / `kk-board-itc`.
         <div className="kk-board kk-board-desk">
-            {/* The module owns its heading: the host supplies no chrome, so every contribution
-                renders its own h1 (the installed-Board suite asserts it by display name). */}
-            <h1>Media Desk</h1>
-            <nav aria-label="Media Desk views">
-                {TABS.map((name) => (
-                    <button
-                        key={name}
-                        type="button"
-                        aria-pressed={tab === name}
-                        className={tab === name ? 'kk-desk-tab is-active' : 'kk-desk-tab'}
-                        onClick={() => setTab(name)}
-                    >
-                        {name}
-                    </button>
-                ))}
-            </nav>
-            {error === null ? null : (
-                <p role="alert" className="kk-desk-error">
-                    {error}
-                </p>
-            )}
-            {notice === null ? null : (
-                <p role="status" className="kk-desk-notice">
-                    {notice}
-                </p>
-            )}
-
-            {tab === 'Ideas' ? (
-                <section>
-                    <form
-                        onSubmit={(event) => {
-                            event.preventDefault();
-                            const form = new FormData(event.currentTarget);
-                            void createItem(String(form.get('title') ?? ''), String(form.get('body') ?? ''));
-                            event.currentTarget.reset();
-                        }}
-                    >
-                        <input name="title" placeholder="Idea, URL or quote…" aria-label="New idea" />
-                        <input name="body" placeholder="Notes (optional)" aria-label="Idea notes" />
-                        <button type="submit" disabled={mutationsDisabled}>
-                            Capture
-                        </button>
-                    </form>
-                    <p className="kk-desk-streak">
-                        {streak.streak} day streak · {streak.days.length} capture day(s)
-                    </p>
-                    <h3>Related ideas</h3>
-                    <ul className="kk-desk-clusters">
-                        {clusters.map((cluster) => (
-                            <li key={cluster.lead.id}>
-                                <button type="button" onClick={() => setSelectedId(cluster.lead.id)}>
-                                    {cluster.lead.title}
-                                </button>
-                                <small>
-                                    {cluster.members.length} related · similarity {cluster.score}
-                                </small>
-                                <ul>
-                                    {cluster.members.map((member) => (
-                                        <li key={member.id}>
-                                            <button type="button" onClick={() => setSelectedId(member.id)}>
-                                                {member.title}
-                                            </button>
-                                        </li>
-                                    ))}
-                                </ul>
-                            </li>
-                        ))}
-                    </ul>
-                </section>
-            ) : null}
-
-            {tab === 'Pipeline' ? (
-                <section>
-                    <p>{DESK_STAGES.map((stage) => `${STAGE_LABELS[stage]}: ${counts[stage]}`).join(' · ')}</p>
-                    <input
-                        type="search"
-                        value={search}
-                        onChange={(event) => setSearch(event.target.value)}
-                        placeholder="Search items…"
-                        aria-label="Search items"
-                    />
-                    <label>
-                        Sort
-                        <select value={sortKey} onChange={(event) => setSortKey(event.target.value as DeskSortKey)}>
-                            <option value="updated">Updated</option>
-                            <option value="title">Title</option>
-                            <option value="stage">Stage</option>
-                        </select>
-                    </label>
-                    <div className="kk-desk-kanban">
-                        {DESK_STAGES.map((stage) => (
-                            <StageColumn
-                                key={stage}
-                                stage={stage}
-                                items={groups[stage]}
-                                onOpen={setSelectedId}
-                                onMove={(id, next) => void moveItem(id, next)}
-                                disabled={mutationsDisabled}
+            <ModuleShell>
+                <ModuleHeader
+                    icon={<span aria-hidden="true">🗒️</span>}
+                    title="Media Desk"
+                    subtitle="Capture ideas, run the pipeline, draft in Studio, schedule, and review insights."
+                    status={
+                        state === null ? null : (
+                            <Badge variant="neutral" size="sm">
+                                {`${items.length} items · ${streak.streak}-day streak`}
+                            </Badge>
+                        )
+                    }
+                    filters={
+                        <div className="kk-desk-filters">
+                            <input
+                                className="input input-sm"
+                                type="search"
+                                value={search}
+                                onChange={(event) => setSearch(event.target.value)}
+                                placeholder="Search items…"
+                                aria-label="Search items"
                             />
-                        ))}
-                    </div>
-                    <table className="kk-desk-table">
-                        <caption>Sortable item table</caption>
-                        <thead>
-                            <tr>
-                                <th scope="col">Title</th>
-                                <th scope="col">Stage</th>
-                                <th scope="col">Updated</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {sortItems(visible, sortKey).map((item) => (
-                                <tr key={item.id}>
-                                    <td>
-                                        <button type="button" onClick={() => setSelectedId(item.id)}>
-                                            {item.title}
-                                        </button>
-                                    </td>
-                                    <td>{STAGE_LABELS[stageOf(item)]}</td>
-                                    <td>{new Date(item.updatedAt).toLocaleDateString()}</td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                </section>
-            ) : null}
-
-            {tab === 'Studio' ? (
-                <section className="kk-desk-studio">
-                    {selected === null ? (
-                        <p>Pick an item from Ideas or Pipeline.</p>
-                    ) : (
-                        <>
-                            <div className="kk-desk-editor">
-                                <input
-                                    value={draftTitle}
-                                    onChange={(event) => setDraftTitle(event.target.value)}
-                                    aria-label="Title"
-                                />
-                                <textarea
-                                    value={draftBody}
-                                    onChange={(event) => setDraftBody(event.target.value)}
-                                    rows={18}
-                                    aria-label="Article body"
-                                />
-                                <div className="kk-desk-actions">
-                                    <button type="button" disabled={mutationsDisabled} onClick={() => void saveDraft()}>
-                                        Save
-                                    </button>
-                                    <button
-                                        type="button"
-                                        disabled={mutationsDisabled}
-                                        onClick={() => void act('undo', 'reverted the last edit')}
-                                    >
-                                        Undo
-                                    </button>
-                                    <button
-                                        type="button"
-                                        disabled={mutationsDisabled}
-                                        onClick={() => void act('quality', 'quality gates ran')}
-                                    >
-                                        Quality gates
-                                    </button>
-                                    <button
-                                        type="button"
-                                        disabled={mutationsDisabled}
-                                        onClick={() => void act('freeze', 'article frozen')}
-                                    >
-                                        Freeze
-                                    </button>
-                                    <button
-                                        type="button"
-                                        disabled={mutationsDisabled}
-                                        onClick={() => void act('publish', 'draft publish launched')}
-                                    >
-                                        Publish (draft)
-                                    </button>
-                                    <button
-                                        type="button"
-                                        disabled={mutationsDisabled}
-                                        onClick={() => void act('export', 'exported locally')}
-                                    >
-                                        Export
-                                    </button>
-                                </div>
-                                <label>
-                                    Selected passage
-                                    <textarea
-                                        value={quote}
-                                        onChange={(event) => setQuote(event.target.value)}
-                                        rows={2}
-                                        aria-label="Selected passage"
-                                    />
-                                </label>
-                                <button
-                                    type="button"
-                                    disabled={mutationsDisabled || revising}
-                                    onClick={() => void reviseSelection()}
+                            <label className="kk-desk-filter">
+                                <span>Format</span>
+                                <select
+                                    className="select select-xs"
+                                    value={location.outputType}
+                                    onChange={(event) =>
+                                        setLocation((prior) => ({
+                                            ...prior,
+                                            outputType: event.target.value as DeskOutputFilter,
+                                        }))
+                                    }
+                                    aria-label="Filter by format"
                                 >
-                                    {revising ? 'Revising…' : 'Revise selection'}
-                                </button>
-                            </div>
-                            <fieldset className="kk-desk-mode">
-                                <legend>Production</legend>
-                                <label>
-                                    Mode
-                                    <select value={mode} onChange={(event) => setMode(event.target.value as DeskMode)}>
-                                        {DESK_MODES.map((candidate) => (
-                                            <option key={candidate} value={candidate}>
-                                                {MODE_LABELS[candidate]}
-                                            </option>
-                                        ))}
-                                    </select>
-                                </label>
-                                {mode === 'script-storyboard' ? (
-                                    <label>
-                                        Shots
-                                        <input
-                                            type="number"
-                                            min={0}
-                                            max={MAX_SHOTS}
-                                            value={shotCount}
-                                            onChange={(event) =>
-                                                setShotCount(clampShotCount(Number(event.target.value)))
-                                            }
-                                            aria-label="Shot count"
-                                        />
-                                    </label>
-                                ) : null}
-                                <button type="button" disabled={mutationsDisabled} onClick={() => void produceItem()}>
-                                    Produce
-                                </button>
-                            </fieldset>
-                            {storyboardVisible(mode, shots) ? (
-                                <section className="kk-desk-storyboard" aria-label="Storyboard">
-                                    <h3>Storyboard ({shots.length} shots)</h3>
-                                    <ul className="kk-desk-bento">
-                                        {shotTiles(shots).map((tile) => (
-                                            <li key={tile.no} className={`kk-desk-shot is-${tile.status}`}>
-                                                <button type="button" onClick={() => setLightbox(tile.no)}>
-                                                    <span className="kk-desk-shot-no">{tile.label}</span>
-                                                    <strong>{tile.shot}</strong>
-                                                    <p>{tile.visual}</p>
-                                                    {tile.voice === '' ? null : (
-                                                        <p className="kk-desk-shot-voice">{tile.voice}</p>
-                                                    )}
-                                                    {tile.frame === null ? null : (
-                                                        <img
-                                                            src={`${boardBasePath(window.location.pathname)}/api/modules/kk-desk/api/desk/files/${encodeURIComponent(`${selected.id}/${tile.frame}`)}`}
-                                                            alt={`Shot ${tile.no}`}
-                                                        />
-                                                    )}
-                                                    <small>{tile.status}</small>
-                                                </button>
-                                            </li>
-                                        ))}
-                                    </ul>
-                                </section>
-                            ) : null}
-                            {lightboxShot(shots, lightbox) === null ? null : (
-                                <div role="dialog" aria-label={`Shot ${lightbox}`} className="kk-desk-lightbox">
-                                    <h3>
-                                        Shot {lightbox} · {lightboxShot(shots, lightbox)?.seconds}s
-                                    </h3>
-                                    <p>{lightboxShot(shots, lightbox)?.visual}</p>
-                                    <p>{lightboxShot(shots, lightbox)?.voice}</p>
-                                    <label>
-                                        Revise this shot
-                                        <textarea
-                                            value={shotPrompt}
-                                            rows={2}
-                                            onChange={(event) => setShotPrompt(event.target.value)}
-                                            aria-label="Shot revision"
-                                        />
-                                    </label>
-                                    <div className="kk-desk-actions">
-                                        <button
-                                            type="button"
-                                            disabled={mutationsDisabled}
-                                            onClick={() => {
-                                                const shot = lightboxShot(shots, lightbox);
-                                                if (shot !== null) void reviseShot(shot);
-                                            }}
-                                        >
-                                            Revise shot
-                                        </button>
-                                        <button
-                                            type="button"
-                                            disabled={mutationsDisabled}
-                                            onClick={() => {
-                                                const shot = lightboxShot(shots, lightbox);
-                                                if (shot !== null) void regenerateShot(shot);
-                                            }}
-                                        >
-                                            Regenerate
-                                        </button>
-                                        <button type="button" onClick={() => setLightbox(null)}>
-                                            Close
-                                        </button>
-                                    </div>
-                                </div>
-                            )}
-                            <CoverCompositor title={draftTitle} coverText={selected.title} />
-                        </>
-                    )}
-                </section>
-            ) : null}
-
-            {tab === 'Schedule' ? (
-                <section>
-                    <p>
-                        {items.filter((item) => stageOf(item) === 'ready' || stageOf(item) === 'published').length}{' '}
-                        item(s) on the calendar rail.
-                    </p>
-                    <ul className="kk-desk-calendar">
-                        {sortItems(visible, 'updated').map((item) => (
-                            <li key={item.id}>
-                                <time dateTime={new Date(item.updatedAt).toISOString().slice(0, 10)}>
-                                    {new Date(item.updatedAt).toLocaleDateString()}
-                                </time>
-                                <button type="button" onClick={() => setSelectedId(item.id)}>
-                                    {item.title}
-                                </button>
-                                <small>{STAGE_LABELS[stageOf(item)]}</small>
-                            </li>
-                        ))}
-                    </ul>
-                </section>
-            ) : null}
-
-            {tab === 'Voice & Insights' ? (
-                <section>
-                    <h3>Style cards</h3>
-                    <ul>
-                        {(state?.styles ?? []).map((card) => (
-                            <li key={card.id}>
-                                <strong>{card.name}</strong> <small>{card.locale}</small>
-                                <p>{card.tone}</p>
-                                <ul>
-                                    {card.directives.map((line) => (
-                                        <li key={line}>{line}</li>
+                                    {(Object.keys(OUTPUT_FILTER_LABELS) as DeskOutputFilter[]).map((value) => (
+                                        <option key={value} value={value}>
+                                            {OUTPUT_FILTER_LABELS[value]}
+                                        </option>
                                     ))}
-                                </ul>
-                            </li>
-                        ))}
-                    </ul>
-                    <h3>Writing rules</h3>
-                    <ul>
-                        {(state?.rules ?? []).map((rule) => (
-                            <li key={rule.id}>
-                                <label>
-                                    <input type="checkbox" checked={rule.active} readOnly /> {rule.text}
-                                </label>
-                            </li>
-                        ))}
-                    </ul>
-                    <VoiceInsights
-                        client={client}
-                        accounts={accountCards(accountRows).map((card) => card)}
-                        disabled={mutationsDisabled}
-                        onChanged={() => void refresh()}
+                                </select>
+                            </label>
+                            <Button variant="ghost" size="xs" onClick={() => void refresh()}>
+                                Reload
+                            </Button>
+                        </div>
+                    }
+                    tabs={
+                        <ModuleTabs
+                            tabs={DESK_TABS.map((id) => ({ id, label: DESK_TAB_LABELS[id] }))}
+                            value={location.tab}
+                            onChange={(id) => openTab(id as DeskTab)}
+                            label="Media Desk views"
+                            idPrefix={TABS_ID}
+                        />
+                    }
+                />
+                {error === null ? null : (
+                    <Diagnostic
+                        title="The workbench reported a failure"
+                        detail={error.message}
+                        hint={errorHintFor(error) ?? undefined}
                     />
-                    <h3>Insights</h3>
-                    {series.length === 0 ? (
-                        <p>No metrics imported yet.</p>
+                )}
+                {mutationsDisabled ? (
+                    <Diagnostic
+                        tone="warning"
+                        title="Mutations are disabled"
+                        code="board.actions.enabled is false"
+                        detail="Every write control in Media Desk is locked; reads, search and filters still work."
+                        hint="Enable the action plane in the Board settings to edit, produce or publish from here."
+                    />
+                ) : null}
+                {state === null && error === null ? <Loading size="sm" /> : null}
+                <ExternalJobsPanel client={boardClient} workflows={DESK_JOB_WORKFLOWS} />
+                {notice === null ? null : (
+                    <div role="status" className="kk-board-state kk-desk-notice">
+                        <span>{notice}</span>
+                        <Button variant="ghost" size="xs" aria-label="Dismiss notice" onClick={() => setNotice(null)}>
+                            Dismiss
+                        </Button>
+                    </div>
+                )}
+                {/* The panel element always exists: `ModuleTabs` points `aria-controls` at it, so
+                    opening Studio swaps the panel's content instead of orphaning that reference. */}
+                <div role="tabpanel" id={`${TABS_ID}-panel-${location.tab}`}>
+                    {selected === null ? (
+                        tabPanel()
                     ) : (
-                        <ul>
-                            {series.map((entry) => (
-                                <li key={entry.platform}>
-                                    <strong>{entry.platform}</strong> {entry.total} views over {entry.points.length}{' '}
-                                    day(s)
-                                </li>
-                            ))}
-                        </ul>
+                        // Keyed by item: one item's draft can never leak into the next one.
+                        <StudioPanel
+                            key={selected.id}
+                            item={selected}
+                            client={client}
+                            disabled={mutationsDisabled}
+                            backLabel={DESK_TAB_LABELS[location.tab]}
+                            onBack={() => setLocation((prior) => ({ ...prior, itemId: null }))}
+                            run={run}
+                            frameUrl={(frame) =>
+                                `${boardBasePath(window.location.pathname)}/api/modules/kk-desk/api/desk/files/${encodeURIComponent(`${selected.id}/${frame}`)}`
+                            }
+                        />
                     )}
-                </section>
-            ) : null}
+                </div>
+            </ModuleShell>
         </div>
     );
 }

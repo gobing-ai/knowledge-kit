@@ -417,8 +417,10 @@ describe('itc-publish-plan (0150)', () => {
         expect(run(['itc-publish-plan', withCover, 'xhs-pub', 'zh', 'false']).status, 'cover.jpg counts').toBe(0);
     });
 
-    it('rejects podcast-pub and unknown targets by name', () => {
-        for (const target of ['podcast-pub', 'nosuch-pub']) {
+    it('rejects a non-publish plugin and unknown targets by name', () => {
+        // Every publish plugin now declares publishing.profiles (G866 R3), so the unsupported case is
+        // a plugin of another kind or an unknown name.
+        for (const target of ['aihot-ingest', 'nosuch-pub']) {
             const workDir = seedWorkDir();
             const res = run(['itc-publish-plan', workDir, target, 'en', 'false']);
             expect(res.status, target).toBe(1);
@@ -653,7 +655,7 @@ describe('itc stages in-process (coverage of the spawned module body)', () => {
         ).toEqual(['en-article']);
 
         for (const [targets, live, message] of [
-            ['podcast-pub', 'false', 'unsupported publish target'],
+            ['aihot-ingest', 'false', 'unsupported publish target'],
             ['x-pub', 'false', 'no draft mode'],
         ] as const) {
             const workDir = seedWorkDir();
