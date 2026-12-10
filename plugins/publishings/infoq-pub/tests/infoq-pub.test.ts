@@ -109,11 +109,15 @@ function makeFakePage(options: FakePageOptions, calls: string[]): Page {
         url: () => url,
         locator(selector: string) {
             return {
+                count: async () => attached(selector),
                 first: () => ({
                     count: async () => attached(selector),
                     isVisible: async () => attached(selector) > 0,
                     fill: async (text: string) => {
                         calls.push(`fill:${selector}|${text}`);
+                    },
+                    setInputFiles: async (path: string) => {
+                        calls.push(`setInputFiles:${selector}|${path}`);
                     },
                     click: async () => {
                         calls.push(`click:${selector}`);
@@ -125,7 +129,13 @@ function makeFakePage(options: FakePageOptions, calls: string[]): Page {
             };
         },
         async evaluate(expression: string) {
-            calls.push(`evaluate:${expression.slice(0, 32)}`);
+            calls.push(`evaluate:${expression.slice(0, 64)}`);
+            if (expression.includes('/api/v1/upload/base64')) {
+                return 'https://static001.geekbang.org/infoq/test/chart.png';
+            }
+            if (expression.includes("setData('text/html'")) {
+                calls.push(`pastedHtml:${expression}`);
+            }
             // The logged-out marker scan (0191): scripted per page.
             if (expression.includes('登录')) return options.loggedOut === true;
             return 'pasted body text';
@@ -539,5 +549,74 @@ describe('task 0205 R2 — declared mode refuses unknown operations pre-browser'
         const result = await transport.publish({ content, options: { operation: 'editorial' } });
         expect(result.ok).toBe(false);
         expect(result.error).toContain("unsupported operation 'editorial'");
+    });
+});
+
+describe('infoq-pub inline image upload and cover preview (dogfood 2026-12-09)', () => {
+    test('uploads local inline markdown image resolved from coverImage root and matches .preview-panel img', async () => {
+        const tmpDir = join(process.cwd(), '.works/tmp/test-infoq-inline-img');
+        const imgDir = join(tmpDir, '4-illustrations');
+        const profileDir = join(tmpDir, 'profile');
+        await mkdir(imgDir, { recursive: true });
+        await mkdir(profileDir, { recursive: true });
+        const png1x1 = Buffer.from(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+            'base64',
+        );
+        const coverPath = join(imgDir, 'cover.jpg');
+        await writeFile(coverPath, png1x1);
+        await writeFile(join(imgDir, 'chart.png'), png1x1);
+
+        const handle = makeFakeLauncher();
+        const transport = new InfoqBrowserTransport('script', {
+            launcher: handle.launcher,
+            stepTimeoutMs: 500,
+            checkTimeoutMs: 500,
+        });
+        try {
+            const result = await transport.publish({
+                content: {
+                    ...content,
+                    title: 'Inline Image Test',
+                    body: 'Paragraph before\n\n![chart](./4-illustrations/chart.png)\n\nParagraph after',
+                    metadata: { coverImage: coverPath, publishStatus: 'draft' },
+                },
+                options: { profileDir },
+            });
+            expect(result.ok).toBe(true);
+            const pasted = handle.calls.find((c) => c.startsWith('pastedHtml:')) ?? '';
+            expect(pasted).toContain('https://static001.geekbang.org/infoq/test/chart.png');
+            expect(result.metadata?.warnings).toBeUndefined();
+        } finally {
+            await rm(tmpDir, { recursive: true, force: true });
+        }
+    });
+
+    test('records non-fatal warning when local inline image is missing', async () => {
+        const tmpDir = join(process.cwd(), '.works/tmp/test-infoq-inline-warn');
+        const profileDir = join(tmpDir, 'profile');
+        await mkdir(profileDir, { recursive: true });
+        const handle = makeFakeLauncher();
+        const transport = new InfoqBrowserTransport('script', {
+            launcher: handle.launcher,
+            stepTimeoutMs: 500,
+            checkTimeoutMs: 500,
+        });
+        try {
+            const result = await transport.publish({
+                content: {
+                    ...content,
+                    body: '![missing](./4-illustrations/does-not-exist.png)',
+                    metadata: { publishStatus: 'draft' },
+                },
+                options: { profileDir },
+            });
+            expect(result.ok).toBe(true);
+            expect(result.metadata?.warnings).toEqual([
+                'body-image: local image not found: ./4-illustrations/does-not-exist.png',
+            ]);
+        } finally {
+            await rm(tmpDir, { recursive: true, force: true });
+        }
     });
 });

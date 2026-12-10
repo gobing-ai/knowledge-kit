@@ -69,7 +69,7 @@ export const SELECTORS = {
      *  visible `input[type=file][accept="image/*"]`), so an article can carry a cover here. */
     coverUpload: ['.upload-action', 'text=上传封面'],
     coverFile: ['input[type="file"][accept="image/*"]', 'input.Upload_file_EkxQo'],
-    coverPreview: ['.upload-action img', '[class*="cover" i] img', '[class*="Cover" i] img'],
+    coverPreview: ['.preview-panel img', '.upload-action img', '[class*="cover" i] img', '[class*="Cover" i] img'],
 } as const;
 
 /**
@@ -237,10 +237,101 @@ async function attachCover(page: Page, content: Content, timeoutMs: number): Pro
     const fileSelector = input.selector ?? SELECTORS.coverFile[0];
     await page.locator(fileSelector).first().setInputFiles(coverPath);
     const shown = await waitUntil(
-        async () => (await page.locator(SELECTORS.coverPreview[0]).count()) > 0,
+        async () => {
+            for (const selector of SELECTORS.coverPreview) {
+                if ((await page.locator(selector).count()) > 0) return true;
+            }
+            return false;
+        },
         Math.min(timeoutMs, 20_000),
     );
     return shown ? null : 'cover: the upload landed but the editor shows no cover preview';
+}
+
+const IMAGE_REF_RE = /!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+
+function imageMimeType(filePath: string): string {
+    const lower = filePath.toLowerCase();
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    if (lower.endsWith('.gif')) return 'image/gif';
+    return 'image/png';
+}
+
+async function resolveLocalImagePath(rawSrc: string, content: Content): Promise<string | null> {
+    if (/^(https?:\/\/|data:)/i.test(rawSrc)) return null;
+    const fs = createNodeFileSystem();
+    const candidates: string[] = [];
+    if (isAbsolute(rawSrc)) {
+        candidates.push(rawSrc);
+    } else {
+        const workDir = content.metadata?.workDir;
+        if (typeof workDir === 'string' && workDir.trim() !== '') {
+            candidates.push(isAbsolute(workDir) ? `${workDir}/${rawSrc}` : rawSrc);
+        }
+        const coverPath = content.metadata?.coverImage;
+        if (typeof coverPath === 'string' && isAbsolute(coverPath)) {
+            const coverDir = dirname(coverPath);
+            candidates.push(`${coverDir}/${rawSrc}`, `${dirname(coverDir)}/${rawSrc}`);
+        }
+        candidates.push(`${process.cwd()}/${rawSrc}`);
+    }
+    for (const candidate of candidates) {
+        if (await fs.exists(candidate)) return candidate;
+    }
+    return null;
+}
+
+/**
+ * Upload local inline markdown images via InfoQ's authenticated `/api/v1/upload/base64` endpoint
+ * so pasted HTML carries `static001.geekbang.org` CDN URLs instead of broken relative paths.
+ */
+async function uploadBodyImages(page: Page, content: Content): Promise<{ body: string; warnings: string[] }> {
+    const warnings: string[] = [];
+    const matches = [...content.body.matchAll(IMAGE_REF_RE)];
+    if (matches.length === 0) return { body: content.body, warnings };
+
+    const replacements = new Map<string, string>();
+    for (const match of matches) {
+        const rawSrc = match[2];
+        if (!rawSrc || /^(https?:\/\/|data:)/i.test(rawSrc) || replacements.has(rawSrc)) continue;
+        const localPath = await resolveLocalImagePath(rawSrc, content);
+        if (!localPath) {
+            warnings.push(`body-image: local image not found: ${rawSrc}`);
+            continue;
+        }
+        try {
+            const bytes = await Bun.file(localPath).arrayBuffer();
+            const b64 = Buffer.from(bytes).toString('base64');
+            const dataUri = `data:${imageMimeType(localPath)};base64,${b64}`;
+            const uploadedUrl = (await page.evaluate(
+                `(async (file) => {
+                    const res = await fetch('/api/v1/upload/base64', {
+                        method: 'POST',
+                        credentials: 'include',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ file }),
+                    });
+                    const json = await res.json();
+                    return json && json.code === 0 && json.data && json.data.url ? String(json.data.url) : '';
+                })(${JSON.stringify(dataUri)})`,
+            )) as unknown;
+            if (typeof uploadedUrl === 'string' && uploadedUrl.startsWith('http')) {
+                replacements.set(rawSrc, uploadedUrl);
+            } else {
+                warnings.push(`body-image: upload returned no URL for ${rawSrc}`);
+            }
+        } catch (error: unknown) {
+            warnings.push(`body-image: upload failed for ${rawSrc}: ${errorMessage(error)}`);
+        }
+    }
+
+    if (replacements.size === 0) return { body: content.body, warnings };
+    const rewritten = content.body.replace(IMAGE_REF_RE, (full, alt: string, src: string) => {
+        const next = replacements.get(src);
+        return next ? `![${alt}](${next})` : full;
+    });
+    return { body: rewritten, warnings };
 }
 
 export class InfoqBrowserTransport implements PublishTransport {
@@ -339,18 +430,50 @@ export class InfoqBrowserTransport implements PublishTransport {
         }
         // The draft id exists before any content is typed: the entry itself created the draft.
         const id = DRAFT_URL_RE.exec(page.url())?.[1];
+        // Wait briefly for initial draft hydration (`pullData` + initial `pullIncre`) so Vue does
+        // not overwrite the title input and ProseMirror collab does not throw a mismatched
+        // transaction on paste. Fake pages in tests omit `waitForResponse`.
+        if (typeof (page as { waitForResponse?: unknown }).waitForResponse === 'function') {
+            await page
+                .waitForResponse((res) => res.url().includes('/api/v1/draft/pullData') && res.status() === 200, {
+                    timeout: Math.min(this.stepTimeoutMs, 5_000),
+                })
+                .catch(() => {});
+            await page
+                .waitForResponse((res) => res.url().includes('/api/v1/draft/pullIncre') && res.status() === 200, {
+                    timeout: Math.min(this.stepTimeoutMs, 3_000),
+                })
+                .catch(() => {});
+        }
         await dismissNoticeModal(page, this.stepTimeoutMs);
 
+        const titleText = content.title ?? '';
         const titleSelector = await findSelector(page, SELECTORS.title, 'title input', this.stepTimeoutMs);
-        await page
-            .locator(titleSelector)
-            .first()
-            .fill(content.title ?? '');
+        await page.locator(titleSelector).first().fill(titleText);
 
         // No summary step: the measured console has no summary field (see SELECTORS).
 
+        const { body: preparedBody, warnings: bodyImageWarnings } = await uploadBodyImages(page, content);
         const bodySelector = await findSelector(page, SELECTORS.body, 'body editor', this.stepTimeoutMs);
-        await pasteHtml(page, bodySelector, markdownToHtml(content.body), { timeoutMs: this.stepTimeoutMs });
+        const pushIncrePromise =
+            typeof (page as { waitForResponse?: unknown }).waitForResponse === 'function'
+                ? page
+                      .waitForResponse((res) => res.url().includes('/api/v1/draft/pushIncre') && res.status() === 200, {
+                          timeout: Math.min(this.stepTimeoutMs, 8_000),
+                      })
+                      .catch(() => null)
+                : Promise.resolve(null);
+        await pasteHtml(page, bodySelector, markdownToHtml(preparedBody), { timeoutMs: this.stepTimeoutMs });
+
+        // Re-assert title if late draft hydration cleared it before autosave fires.
+        const titleLoc = page.locator(titleSelector).first();
+        if (titleText && typeof (titleLoc as { inputValue?: unknown }).inputValue === 'function') {
+            const currentTitle = await titleLoc.inputValue().catch(() => titleText);
+            if (currentTitle !== titleText) {
+                await titleLoc.fill(titleText);
+            }
+        }
+
         // pasteHtml sets innerHTML without an input event, so ProseMirror's autosave may not see
         // the change; dispatch one so the 已保存 indicator actually fires (measured 0191 probe:
         // the indicator appeared only after a real input event reached the editor).
@@ -364,7 +487,26 @@ export class InfoqBrowserTransport implements PublishTransport {
 
         // 封面 rides the same draft: set it before the save signal so one save covers both.
         const coverWarning = await attachCover(page, content, this.stepTimeoutMs);
-        if (coverWarning !== null) Object.assign(metadata, { warnings: [coverWarning] });
+        const warnings = [...bodyImageWarnings, ...(coverWarning === null ? [] : [coverWarning])];
+        if (warnings.length > 0) Object.assign(metadata, { warnings });
+
+        // Wait for ProseMirror collab `pushIncre` and flush `handleSave` (`pushFull`) so title,
+        // body, and cover are durably persisted on the server before closing the page.
+        if (typeof (page as { waitForResponse?: unknown }).waitForResponse === 'function') {
+            const pushFullPromise = page
+                .waitForResponse((res) => res.url().includes('/api/v1/draft/pushFull') && res.status() === 200, {
+                    timeout: Math.min(this.stepTimeoutMs, 10_000),
+                })
+                .catch(() => null);
+            await page
+                .evaluate(
+                    '(() => { const vm = document.querySelector(".page-draft-frame")?.__vue__?.$parent; if (vm && typeof vm.handleSave === "function") vm.handleSave(); else if (vm && typeof vm.saveDoc === "function") vm.saveDoc(); })()',
+                )
+                .catch(() => {});
+            await Promise.all([pushIncrePromise, pushFullPromise]);
+        } else {
+            await pushIncrePromise;
+        }
 
         // Signal = the autosave 已保存 indicator, measured within ~6 s of paste (0201 walk);
         // the 30 s default window is the 5× margin (see STEP_TIMEOUT_MS).
