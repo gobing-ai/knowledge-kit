@@ -1784,6 +1784,7 @@ async function composeArticle(
         );
         const srcs = await waitForInlineFigureSrcs(page, figures.length, deps);
         const body = bodyOf(deps.content);
+        await clearScratchEditor(page);
         await insertHtmlBody(page, body, markdownToWechatHtml(withInlineFigureHtml(body, figures, srcs)), deps);
         await verifyInlineFigureDom(page, BODY_BLOCK, figures, srcs);
     } else {
@@ -1806,6 +1807,7 @@ async function composeArticle(
                         rewritten = rewritten.replaceAll(`(${rawSrc})`, `(${cdnSrc})`);
                     }
                 }
+                await clearScratchEditor(page);
                 await insertHtmlBody(page, rewritten, markdownToWechatHtml(rewritten), deps);
             } else {
                 await insertBody(page, deps);
@@ -3144,6 +3146,26 @@ export async function runMode(input: ModeInput, deps: ModeRunDeps): Promise<Resu
  */
 const MARKDOWN_LOCAL_IMAGE_RE = /!\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
 
+async function clearScratchEditor(page: WechatPage): Promise<void> {
+    await page
+        .evaluate(
+            `(() => {
+                const selectors = ${JSON.stringify(BODY_BLOCK)};
+                for (const sel of selectors) {
+                    const el = document.querySelector(sel);
+                    if (el && typeof el.focus === 'function') {
+                        el.focus();
+                        document.execCommand('selectAll', false);
+                        document.execCommand('delete', false);
+                        return true;
+                    }
+                }
+                return false;
+            })()`,
+        )
+        .catch(() => {});
+}
+
 async function localMarkdownImagesOf(
     content: Content,
     bodyOverride?: string,
@@ -3364,7 +3386,7 @@ export function markdownToWechatHtml(markdown: string): string {
                 listType = 'ul';
                 out.push('<ul>');
             }
-            out.push(`<li>${inline(ul[1])}</li>`);
+            out.push(`<li><p>${inline(ul[1])}</p></li>`);
             continue;
         }
         const ol = line.match(/^\d+\.\s+(.+)$/);
@@ -3374,7 +3396,7 @@ export function markdownToWechatHtml(markdown: string): string {
                 listType = 'ol';
                 out.push('<ol>');
             }
-            out.push(`<li>${inline(ol[1])}</li>`);
+            out.push(`<li><p>${inline(ol[1])}</p></li>`);
             continue;
         }
         closeList();
