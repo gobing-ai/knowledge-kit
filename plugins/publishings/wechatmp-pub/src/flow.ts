@@ -1787,25 +1787,35 @@ async function composeArticle(
         await insertHtmlBody(page, body, markdownToWechatHtml(withInlineFigureHtml(body, figures, srcs)), deps);
         await verifyInlineFigureDom(page, BODY_BLOCK, figures, srcs);
     } else {
-        const localImages = await localMarkdownImagesOf(deps.content);
-        if (localImages.length > 0) {
-            await attachImages(
-                page,
-                localImages.map((img) => img.path),
-                deps,
-            );
-            const srcs = await waitForInlineFigureSrcs(page, localImages.length, deps);
-            let rewritten = bodyOf(deps.content);
-            for (let i = 0; i < localImages.length; i += 1) {
-                const rawSrc = localImages[i]?.rawSrc;
-                const cdnSrc = srcs[i];
-                if (rawSrc && cdnSrc) {
-                    rewritten = rewritten.replaceAll(`(${rawSrc})`, `(${cdnSrc})`);
+        const tableTmpDir = join(tmpdir(), `kk-wechat-tables-${randomUUID()}`);
+        try {
+            const renderedBody = await renderMarkdownTablesToPng(page, bodyOf(deps.content), tableTmpDir);
+            const localImages = await localMarkdownImagesOf(deps.content, renderedBody);
+            if (localImages.length > 0) {
+                await attachImages(
+                    page,
+                    localImages.map((img) => img.path),
+                    deps,
+                );
+                const srcs = await waitForInlineFigureSrcs(page, localImages.length, deps);
+                let rewritten = renderedBody;
+                for (let i = 0; i < localImages.length; i += 1) {
+                    const rawSrc = localImages[i]?.rawSrc;
+                    const cdnSrc = srcs[i];
+                    if (rawSrc && cdnSrc) {
+                        rewritten = rewritten.replaceAll(`(${rawSrc})`, `(${cdnSrc})`);
+                    }
                 }
+                await insertHtmlBody(page, rewritten, markdownToWechatHtml(rewritten), deps);
+            } else {
+                await insertBody(page, deps);
             }
-            await insertHtmlBody(page, rewritten, markdownToWechatHtml(rewritten), deps);
-        } else {
-            await insertBody(page, deps);
+        } finally {
+            try {
+                rmdir(tableTmpDir);
+            } catch {
+                // ignore cleanup errors
+            }
         }
     }
     // Images go in AFTER the body: the v2 editor's own `execCommand('insertHTML')` body path
@@ -3134,8 +3144,11 @@ export async function runMode(input: ModeInput, deps: ModeRunDeps): Promise<Resu
  */
 const MARKDOWN_LOCAL_IMAGE_RE = /!\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
 
-async function localMarkdownImagesOf(content: Content): Promise<Array<{ rawSrc: string; path: string }>> {
-    const body = bodyOf(content);
+async function localMarkdownImagesOf(
+    content: Content,
+    bodyOverride?: string,
+): Promise<Array<{ rawSrc: string; path: string }>> {
+    const body = bodyOverride ?? bodyOf(content);
     const fs = createNodeFileSystem();
     const out: Array<{ rawSrc: string; path: string }> = [];
     const seen = new Set<string>();
@@ -3175,6 +3188,91 @@ const TABLE_SEP_RE = /^\s*\|?(?:\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?\s*$/;
 function splitTableRow(line: string): string[] {
     const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
     return trimmed.split('|').map((cell) => cell.trim());
+}
+
+function tableCellHtml(text: string): string {
+    return escapeHtml(text)
+        .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+        .replace(/\*([^*]+)\*/g, '<em>$1</em>')
+        .replace(/`([^`]+)`/g, '<code>$1</code>');
+}
+
+function buildTableCardHtml(headers: string[], rows: string[][]): string {
+    const ths = headers.map((h) => `<th>${tableCellHtml(h)}</th>`).join('');
+    const trs = rows
+        .map((cells) => `<tr>${headers.map((_h, idx) => `<td>${tableCellHtml(cells[idx] ?? '')}</td>`).join('')}</tr>`)
+        .join('');
+    return `<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0;padding:16px;background:#ffffff;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Helvetica Neue",sans-serif;}
+#kk-table-card{display:inline-block;min-width:720px;max-width:960px;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;box-shadow:0 2px 8px rgba(15,23,42,0.06);}
+table{border-collapse:collapse;width:100%;font-size:15px;line-height:1.55;color:#1e293b;background:#ffffff;}
+thead tr{background:#f1f5f9;}
+th{padding:12px 16px;text-align:left;font-weight:600;color:#0f172a;border-bottom:2px solid #cbd5e1;}
+td{padding:11px 16px;text-align:left;border-top:1px solid #e2e8f0;vertical-align:top;}
+tbody tr:nth-child(even){background:#f8fafc;}
+code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:13.5px;}
+</style></head><body><div id="kk-table-card"><table><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table></div></body></html>`;
+}
+
+/**
+ * Render GFM markdown tables to crisp PNG cards via the active browser context so WeChat MP's
+ * ProseMirror paste sanitizer cannot strip `<table>` elements into flat paragraphs.
+ */
+async function renderMarkdownTablesToPng(page: WechatPage, markdown: string, outDir: string): Promise<string> {
+    const pwPage = page as unknown as {
+        context?: () => { newPage?: () => Promise<Page> };
+    };
+    if (typeof pwPage.context !== 'function') return markdown;
+    const ctx = pwPage.context();
+    if (!ctx || typeof ctx.newPage !== 'function') return markdown;
+
+    const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+    const blocks: Array<{ start: number; end: number; headers: string[]; rows: string[][] }> = [];
+    let inCode = false;
+    for (let i = 0; i < lines.length; i += 1) {
+        const line = lines[i] ?? '';
+        if (line.startsWith('```')) {
+            inCode = !inCode;
+            continue;
+        }
+        if (inCode) continue;
+        const trimmed = line.trim();
+        if (trimmed.startsWith('|') && i + 1 < lines.length && TABLE_SEP_RE.test(lines[i + 1] ?? '')) {
+            const start = i;
+            const headers = splitTableRow(trimmed);
+            const rows: string[][] = [];
+            i += 2;
+            while (i < lines.length && (lines[i] ?? '').trim().startsWith('|')) {
+                rows.push(splitTableRow(lines[i] ?? ''));
+                i += 1;
+            }
+            blocks.push({ start, end: i, headers, rows });
+            i -= 1;
+        }
+    }
+    if (blocks.length === 0) return markdown;
+
+    await createNodeFileSystem().ensureDir(outDir);
+    const outLines: string[] = [];
+    let cursor = 0;
+    const renderPage = await ctx.newPage();
+    try {
+        await renderPage.setViewportSize({ width: 1024, height: 800 });
+        for (let idx = 0; idx < blocks.length; idx += 1) {
+            const block = blocks[idx];
+            if (!block) continue;
+            outLines.push(...lines.slice(cursor, block.start));
+            const pngPath = join(outDir, `wechat-table-${idx + 1}.png`);
+            await renderPage.setContent(buildTableCardHtml(block.headers, block.rows), { waitUntil: 'load' });
+            await renderPage.locator('#kk-table-card').screenshot({ path: pngPath, type: 'png' });
+            outLines.push(`![table-${idx + 1}](${pngPath})`);
+            cursor = block.end;
+        }
+        outLines.push(...lines.slice(cursor));
+    } finally {
+        await renderPage.close().catch(() => {});
+    }
+    return outLines.join('\n');
 }
 
 export function markdownToWechatHtml(markdown: string): string {
