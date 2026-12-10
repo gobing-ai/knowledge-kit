@@ -48,7 +48,7 @@
             "transport": "browser"
         },
         {
-            "plugin": "wechatmp-pub",
+            "plugin": "wechatmp2-pub",
             "profile": "article",
             "operation": "文章",
             "variant": "zh-article",

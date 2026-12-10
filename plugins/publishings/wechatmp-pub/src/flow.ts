@@ -82,14 +82,14 @@ const PODCAST_BODY = [
     'div.ProseMirror:not([data-placeholder])',
 ];
 /** The body is the second ProseMirror instance: `ProseMirror-focused`, no `data-placeholder` (§5.2). */
-const BODY_BLOCK = [
+export const BODY_BLOCK = [
     'div.ProseMirror.ProseMirror-focused:not([data-placeholder])',
     'div.ProseMirror:not([data-placeholder])',
     'div.ProseMirror[contenteditable="true"]',
 ];
 /** 文章's 摘要 (`textarea#js_description`, 0/120, 选填) and 作者 (`input#author`, 0/8, 原创-gated). */
-const DIGEST_INPUT = ['textarea#js_description', 'textarea.js_desc'];
-const AUTHOR_INPUT = ['input#author', 'input.js_author'];
+export const DIGEST_INPUT = ['textarea#js_description', 'textarea.js_desc'];
+export const AUTHOR_INPUT = ['input#author', 'input.js_author'];
 /** The editor's own image input (§3: `accept="image/gif,image/jpeg,image/jpg,image/png,image/svg,image/webp"`). */
 const IMAGE_FILE_INPUT = ['input[type="file"][accept*="image/"]', 'input[type="file"][accept*=".png"]'];
 
@@ -214,7 +214,7 @@ const DIALOG_CLOSE = [
  * Returns `'residual'` when a dialog is still open — or its state is UNREADABLE — after all passes:
  * an unknown overlay must never read as cleaned up (task 0260 R3/AC5).
  */
-async function closeOpenDialogs(page: WechatPage): Promise<'closed' | 'residual'> {
+export async function closeOpenDialogs(page: WechatPage): Promise<'closed' | 'residual'> {
     for (let pass = 0; pass < 3; pass += 1) {
         const state = await modalState(page);
         if (state === 'closed') return 'closed';
@@ -420,7 +420,7 @@ export interface DraftBaseline {
     stamp: string | null;
 }
 
-interface ModeEntry {
+export interface ModeEntry {
     /** The page every editor step acts on: the tab the creation click opened, or the route tab. */
     editor: WechatPage;
     /** Which verified entry path was used. */
@@ -437,7 +437,7 @@ function fail(error: string): Result {
  * A failure that left no content behind on the channel (nothing was inserted or saved), so a bounded
  * retry — not an operator — is the right next step. See `itcDelivery` in `apps/cli/src/itc-publish.ts`.
  */
-function failNoEffect(error: string): Result {
+export function failNoEffect(error: string): Result {
     return ResultSchema.parse({
         ok: false,
         target: TARGET,
@@ -454,7 +454,7 @@ function titleOf(content: Content): string {
     return (content.title ?? '').trim();
 }
 
-function bodyOf(content: Content): string {
+export function bodyOf(content: Content): string {
     return content.body ?? '';
 }
 
@@ -639,7 +639,7 @@ function assertEditorMode(editor: WechatPage, operation: WechatmpOperation, path
  * route from the console's session token and deep-links it — the route template is verified for all
  * four types (§2), while a *stored* editor URL is not reusable (§1/W2).
  */
-async function enterMode(deps: ModeRunDeps, operation: WechatmpOperation): Promise<ModeEntry> {
+export async function enterMode(deps: ModeRunDeps, operation: WechatmpOperation): Promise<ModeEntry> {
     const viaMenu = await enterViaMenu(deps, operation);
     if (viaMenu !== undefined) return assertEditorMode(viaMenu, operation, 'menu');
 
@@ -659,7 +659,7 @@ async function enterMode(deps: ModeRunDeps, operation: WechatmpOperation): Promi
  * The FIRST attached image is the one the cover panel's 默认首图为封面 rule turns into the cover
  * (§5.2), which is why `metadata.wechatmp.coverPath` is ordered first (`./modes`).
  */
-async function attachImages(page: WechatPage, images: string[], deps: ModeRunDeps): Promise<void> {
+export async function attachImages(page: WechatPage, images: string[], deps: ModeRunDeps): Promise<void> {
     const selector = await findAttachedSelector(page, IMAGE_FILE_INPUT, 'image file input', deps.stepTimeoutMs);
     await page.setInputFiles(selector, images);
     if (images.length === 0) return;
@@ -696,7 +696,10 @@ async function attachImages(page: WechatPage, images: string[], deps: ModeRunDep
  * the mirror back: a readable mirror that disagrees is the trap firing, and it fails loud instead of
  * letting an untitled draft through.
  */
-async function typeTitle(page: WechatPage, deps: ModeRunDeps): Promise<'absent' | 'mirror-agreed' | 'mirror-unread'> {
+export async function typeTitle(
+    page: WechatPage,
+    deps: ModeRunDeps,
+): Promise<'absent' | 'mirror-agreed' | 'mirror-unread'> {
     const title = titleOf(deps.content);
     if (title.length === 0) return 'absent';
     const selector = await findSelector(page, TITLE_BLOCK, 'title block', deps.stepTimeoutMs);
@@ -1665,7 +1668,7 @@ function genericCoverPathOf(content: Content): string | undefined {
     return genericPath !== undefined && genericPath.length > 0 ? genericPath : undefined;
 }
 
-function libraryCoverFallback(content: Content): string | undefined {
+export function libraryCoverFallback(content: Content): string | undefined {
     const meta = content.metadata?.wechatmp;
     if (meta !== null && typeof meta === 'object' && !Array.isArray(meta)) {
         const coverPath = (meta as Record<string, unknown>).coverPath;
@@ -1674,7 +1677,7 @@ function libraryCoverFallback(content: Content): string | undefined {
     return genericCoverPathOf(content);
 }
 
-function coverSourceOf(content: Content): 'library' | 'body' {
+export function coverSourceOf(content: Content): 'library' | 'body' {
     const meta = content.metadata?.wechatmp;
     if (meta !== null && typeof meta === 'object' && !Array.isArray(meta)) {
         const declared = (meta as Record<string, unknown>).coverSource;
@@ -1685,7 +1688,7 @@ function coverSourceOf(content: Content): 'library' | 'body' {
 
 /** The audio-embed block of `metadata.wechatmp`, or null when this run embeds no audio. Shared by
  *  the cover step (the library only holds the episode cover once audio uploaded — task 0272). */
-function audioBlockOf(content: Content): { title: string; audioPath: string; coverPath: string } | null {
+export function audioBlockOf(content: Content): { title: string; audioPath: string; coverPath: string } | null {
     const meta = content.metadata?.wechatmp;
     if (meta === null || typeof meta !== 'object' || Array.isArray(meta)) return null;
     const m = meta as Record<string, unknown>;
@@ -2149,7 +2152,7 @@ async function awaitSaveBar(page: WechatPage, deps: ModeRunDeps): Promise<void> 
 }
 
 /** What composing one mode reported: warnings, the title route, and the 文章 enrichment warnings. */
-interface ComposeReport {
+export interface ComposeReport {
     warnings: string[];
     titlePath: 'absent' | 'mirror-agreed' | 'mirror-unread';
     enrichWarnings: string[];
@@ -2170,7 +2173,7 @@ async function compose(input: ModeInput, deps: ModeRunDeps, entry: ModeEntry): P
     }
 }
 
-function authorOf(content: Content): string {
+export function authorOf(content: Content): string {
     // The 作者 field is the byline readers see. The daily stage carries it as `metadata.wechatmp.author`
     // (with the other MP preferences); `metadata.author` is the generic Content field and wins when a
     // producer sets it directly. Reading only the generic one left 请输入作者 empty on every daily run
@@ -2212,7 +2215,7 @@ function baseMetadata(input: ModeInput, deps: ModeRunDeps, entry: ModeEntry): Re
 /** The 草稿箱 stamp the console shows for a draft it considers incomplete (0423 R2, 2026-11-22). */
 export const INCOMPLETE_DRAFT_MARKER = '图文内容不完整';
 
-async function saveDraft(
+export async function saveDraft(
     input: ModeInput,
     deps: ModeRunDeps,
     entry: ModeEntry,
@@ -2949,7 +2952,7 @@ export async function publishContent(
  * the Playwright timeout). Covers the inner dialog and the overlay wrapper, both of which can be the
  * element that intercepts pointer events.
  */
-async function openDialogInventory(page: WechatPage): Promise<string> {
+export async function openDialogInventory(page: WechatPage): Promise<string> {
     const raw = await page
         .evaluate(
             `[...document.querySelectorAll('.weui-desktop-dialog, .weui-desktop-dialog__wrp')]` +
@@ -3146,7 +3149,7 @@ export async function runMode(input: ModeInput, deps: ModeRunDeps): Promise<Resu
  */
 const MARKDOWN_LOCAL_IMAGE_RE = /!\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
 
-async function clearScratchEditor(page: WechatPage): Promise<void> {
+export async function clearScratchEditor(page: WechatPage): Promise<void> {
     await page
         .evaluate(
             `(() => {
@@ -3166,7 +3169,7 @@ async function clearScratchEditor(page: WechatPage): Promise<void> {
         .catch(() => {});
 }
 
-async function localMarkdownImagesOf(
+export async function localMarkdownImagesOf(
     content: Content,
     bodyOverride?: string,
 ): Promise<Array<{ rawSrc: string; path: string }>> {

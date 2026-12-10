@@ -333,7 +333,7 @@ async function prepareTargetPayloads(
             ...cleanedMetadata,
             ...target.metadata,
         };
-        if (target.plugin === 'wechatmp-pub') {
+        if (target.plugin === 'wechatmp-pub' || target.plugin === 'wechatmp2-pub') {
             let surfdashZhUrl: string | undefined;
             const surfdashZhResultPath = join(publishDir, 'fanout-result.surfdash-pub.article-zh.json');
             if (await fs.exists(surfdashZhResultPath)) {

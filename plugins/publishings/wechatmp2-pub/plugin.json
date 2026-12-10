@@ -1,0 +1,44 @@
+{
+    "name": "wechatmp2-pub",
+    "kind": "publish",
+    "entry": "./src/index.ts",
+    "check": "./src/profile-check.ts",
+    "version": "1.0.0",
+    "description": "Publish plugin for the WeChat MP console using native Markdown file import (文档导入) with one-by-one external resource upload and full wechatmp-pub enrichment/layout/draft rails.",
+    "browserSession": {
+        "profileName": "wechatmp",
+        "homeUrl": "https://mp.weixin.qq.com/"
+    },
+    "publishing": {
+        "defaultProfile": "article",
+        "profiles": {
+            "article": {
+                "format": "wechat-article",
+                "locale": "zh",
+                "requires": {
+                    "cover": true
+                },
+                "limits": {
+                    "title": {
+                        "max": 64,
+                        "unit": "unicode_code_points"
+                    }
+                },
+                "modes": {
+                    "draft": {
+                        "metadata": {
+                            "operation": "文章",
+                            "publishStatus": "draft"
+                        }
+                    },
+                    "live": {
+                        "metadata": {
+                            "operation": "文章",
+                            "publishStatus": "public"
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

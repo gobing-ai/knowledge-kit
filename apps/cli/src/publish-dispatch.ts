@@ -141,7 +141,7 @@ export function dispatchTargetId(target: DispatchTarget): string {
 export function effectiveMode(target: DispatchTarget): { mode: DispatchMode; manualStep?: 'qr-scan' } {
     const declared = target.mode ?? 'draft';
     if (declared === 'off') return { mode: 'off' };
-    if (target.plugin === 'wechatmp-pub') {
+    if (target.plugin === 'wechatmp-pub' || target.plugin === 'wechatmp2-pub') {
         return declared === 'dummy' ? { mode: 'dummy' } : { mode: 'draft', manualStep: 'qr-scan' };
     }
     return { mode: declared };

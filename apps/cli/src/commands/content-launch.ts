@@ -318,7 +318,7 @@ export function inlineFigureRefusal(
 ): string | null {
     const rows = targets.filter(
         (target) =>
-            target.plugin === 'wechatmp-pub' &&
+            (target.plugin === 'wechatmp-pub' || target.plugin === 'wechatmp2-pub') &&
             target.operation === INLINE_FIGURE_OPERATION &&
             target.variant === INLINE_FIGURE_VARIANT,
     );

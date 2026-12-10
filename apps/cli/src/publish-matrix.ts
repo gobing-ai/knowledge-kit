@@ -607,7 +607,7 @@ async function composePlan(
     const PLATFORM_EXCLUSIONS: Readonly<Record<string, readonly string[]>> = {
         xiaoyuzhou: ['podcast-pub'],
         'apple-podcasts': ['podcast-pub'],
-        wechatmp: ['wechatmp-pub'],
+        wechatmp: ['wechatmp-pub', 'wechatmp2-pub'],
         surfdash: ['surfdash-pub'],
         x: ['x-pub'],
         weibo: ['weibo-pub'],
@@ -817,7 +817,7 @@ async function composePlan(
               };
 
         let wechatmpMeta: Record<string, unknown> | undefined;
-        if (target.plugin === 'wechatmp-pub') {
+        if (target.plugin === 'wechatmp-pub' || target.plugin === 'wechatmp2-pub') {
             let surfdashZhUrl: string | undefined;
             const surfdashZhResultPath = join(input.workDir, '4-publish', 'fanout-result.surfdash-pub.article-zh.json');
             if (await fs.exists(surfdashZhResultPath)) {

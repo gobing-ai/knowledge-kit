@@ -2,6 +2,16 @@
     "name": "@gobing-ai/wechatmp-pub",
     "type": "module",
     "private": true,
+    "exports": {
+        ".": "./src/index.ts",
+        "./cgi": "./src/cgi.ts",
+        "./cgi-media": "./src/cgi-media.ts",
+        "./enrich": "./src/enrich.ts",
+        "./flow": "./src/flow.ts",
+        "./modes": "./src/modes.ts",
+        "./page": "./src/page.ts",
+        "./profile-check": "./src/profile-check.ts"
+    },
     "scripts": {
         "typecheck": "tsc --noEmit"
     },
