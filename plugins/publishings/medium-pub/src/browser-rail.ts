@@ -4,6 +4,9 @@
 //   Headless Chromium gets the Cloudflare interstitial (`Just a moment...`), so the rail is
 //   headed-only and fails closed on a challenge; Medium no longer issues integration tokens,
 //   which makes this browser rail the primary path.
+import { mkdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { type Content, type Result, ResultSchema } from '@gobing-ai/kk-core';
 import {
     type BrowserDriver,
@@ -30,6 +33,7 @@ import {
     withProfilePage,
 } from '@gobing-ai/ts-browser-automation';
 import type { Page } from 'playwright';
+import { composeMediumBody, splitMediumBodySegments, waitForMediumSaved } from './article-blocks';
 
 export const CHANNEL = 'medium';
 const TARGET = 'medium';
@@ -230,7 +234,38 @@ export class MediumBrowserTransport implements PublishTransport {
             timeoutMs: this.stepTimeoutMs,
             label: 'body editor',
         });
-        await pasteHtml(page, bodySelector, markdownToHtml(content.body), { timeoutMs: this.stepTimeoutMs });
+        const segments = splitMediumBodySegments(content.body);
+        const needsRichCompose =
+            segments.some((seg) => seg.kind === 'image' || seg.kind === 'table') || segments.length > 1;
+        if (!needsRichCompose) {
+            await page.locator(bodySelector).first().click();
+            await pasteHtml(page, bodySelector, markdownToHtml(content.body), { timeoutMs: this.stepTimeoutMs });
+        } else {
+            const tmpDir = join(tmpdir(), `kk-medium-tables-${Date.now()}`);
+            mkdirSync(tmpDir, { recursive: true });
+            try {
+                const rawCover = content.metadata?.coverImage;
+                const coverPath =
+                    typeof rawCover === 'string'
+                        ? rawCover
+                        : rawCover !== null &&
+                            typeof rawCover === 'object' &&
+                            typeof (rawCover as { path?: unknown }).path === 'string'
+                          ? (rawCover as { path: string }).path
+                          : undefined;
+                await composeMediumBody(page, bodySelector, content, {
+                    timeoutMs: this.stepTimeoutMs,
+                    coverPath,
+                    tmpDir,
+                });
+                await waitForMediumSaved(page, this.stepTimeoutMs);
+            } finally {
+                rmSync(tmpDir, { recursive: true, force: true });
+            }
+        }
+        if (typeof page.waitForTimeout === 'function') {
+            await page.waitForTimeout(Math.min(2_000, this.stepTimeoutMs));
+        }
 
         const draft = await expectOutcome(() => probeDraft(page), {
             timeoutMs: this.stepTimeoutMs,
