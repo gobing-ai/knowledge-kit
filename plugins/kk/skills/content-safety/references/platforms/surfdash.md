@@ -1,4 +1,4 @@
-# Salty Talk / Surfing (surfdash) — platform reference
+# Salty Club / Surfing (surfdash) — platform reference
 
 `surfing.salty.vip` 是本项目自有的静态发布站点（Robin Min 自有域名，栏目「AI 乱炖」，zh/en/ja 三语）。
 这是**自有渠道**，不是第三方分发平台：没有平台审核队列、字级词表或 AI 标注接口可引用。
