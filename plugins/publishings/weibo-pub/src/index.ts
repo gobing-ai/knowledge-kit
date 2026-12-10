@@ -33,6 +33,7 @@ import {
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { echoError } from '@gobing-ai/ts-utils';
 import type { Page } from 'playwright';
+import { resolveWeiboImagePath, splitWeiboArticleBody, truncateWeiboTitle } from './article-blocks';
 
 /** Site-owned target slug; also the profile channel key (`WEIBO_PROFILE_DIR`). */
 const TARGET = 'weibo';
@@ -509,9 +510,14 @@ export class WeiboBrowserTransport implements PublishTransport {
         profileDir: string,
     ): Promise<Result> {
         const metadata = { operation: 'article', driver: this.driver, publishStatus, profileDir };
-        const title = content.title ?? 'Untitled';
+        const title = truncateWeiboTitle(content.title ?? 'Untitled');
 
         const blank = await page.evaluate(ensureArticleDraftScript());
+        if (blank === 'draft-box-full') {
+            return refuse(
+                'weibo 草稿箱已满 (30/30) — delete at least one old draft in https://card.weibo.com/article/v5/editor#/draft then retry',
+            );
+        }
         if (blank !== true) {
             return refuse(
                 'weibo article editor never reset to a blank draft — the auto-restored draft still carries a title or a cover, so filling and cover-attaching would land on the wrong article; open the editor, start 写文章, then retry',
@@ -530,13 +536,58 @@ export class WeiboBrowserTransport implements PublishTransport {
             timeoutMs: this.stepTimeoutMs,
             label: 'article body editor',
         });
-        // 头条文章 is rich text: the body goes in as rendered HTML through the shared paste (E91-D4).
-        await pasteHtml(page, bodySelector, markdownToHtml(content.body), { timeoutMs: this.stepTimeoutMs });
+        // 头条文章 is rich text: paste markdown segments as HTML (keeping native tables intact)
+        // and upload local inline images through the toolbar's 插入图片 modal so Weibo's
+        // asyncuploadimg never chokes on relative local paths.
+        const segments = splitWeiboArticleBody(content.body);
+        if (segments.length <= 1 && segments[0]?.kind !== 'image') {
+            await pasteHtml(page, bodySelector, markdownToHtml(content.body), { timeoutMs: this.stepTimeoutMs });
+        } else {
+            for (let i = 0; i < segments.length; i += 1) {
+                const seg = segments[i];
+                if (!seg) continue;
+                if (seg.kind === 'markdown') {
+                    if (i > 0) {
+                        await page.evaluate(moveCaretToEndScript(bodySelector));
+                    }
+                    await pasteHtml(page, bodySelector, markdownToHtml(seg.markdown), {
+                        timeoutMs: this.stepTimeoutMs,
+                    });
+                    continue;
+                }
+                const imgPath = resolveWeiboImagePath(seg.src, { content, coverPath });
+                if (imgPath === null) {
+                    return refuse(`weibo-pub: could not resolve local inline image '${seg.src}'`);
+                }
+                if (i > 0) {
+                    await page.evaluate(moveCaretToEndScript(bodySelector));
+                }
+                const opened = await page.evaluate(openBodyImageModalScript());
+                if (opened !== true) {
+                    return refuse('weibo article inline-image modal never opened (no 插入图片 toolbar button)');
+                }
+                const bodyFileInput = await resolveSelector(page, ['.n-modal input[type="file"]'], {
+                    timeoutMs: this.stepTimeoutMs,
+                    label: 'article inline image file input',
+                });
+                await uploadFile(page, bodyFileInput, imgPath, { timeoutMs: this.stepTimeoutMs });
+                const inserted = await page.evaluate(confirmBodyImageModalScript());
+                if (inserted !== true) {
+                    return refuse(`weibo article inline image '${seg.src}' failed to insert into editor`);
+                }
+            }
+        }
 
         if (coverPath !== undefined) {
             const baseline = await this.countImages(page, bodySelector);
             const preAttached = (await trySelectors(page, WEIBO_ARTICLE_SELECTORS.fileInput, { visible: false })).found;
-            if (!preAttached) {
+            const hasCoverEmpty = Boolean(
+                await page.evaluate(
+                    '() => Boolean(document.querySelector("div.cover-empty, [class*=\\"cover-empty\\"]"))',
+                ),
+            );
+            const useCoverModal = !preAttached || hasCoverEmpty;
+            if (useCoverModal) {
                 await page.evaluate(openCoverLibraryScript());
                 // The modal is the only place the library upload happens. Without it the file input
                 // below would be the BODY image input, and the upload would land in the article text.
@@ -549,12 +600,22 @@ export class WeiboBrowserTransport implements PublishTransport {
                 );
                 if (!modal.ok) return refuse(`weibo cover modal never opened (no .n-modal after 15s)`);
             }
-            const fileInputSelector = await resolveSelector(page, WEIBO_ARTICLE_SELECTORS.fileInput, {
-                timeoutMs: this.stepTimeoutMs,
-                label: 'article cover file input',
-            });
+            const fileInputSelector = await resolveSelector(
+                page,
+                useCoverModal
+                    ? [
+                          '.n-modal input[type="file"][accept*="image"]',
+                          '.n-modal input[type="file"]',
+                          ...WEIBO_ARTICLE_SELECTORS.fileInput,
+                      ]
+                    : WEIBO_ARTICLE_SELECTORS.fileInput,
+                {
+                    timeoutMs: this.stepTimeoutMs,
+                    label: 'article cover file input',
+                },
+            );
             await uploadFile(page, fileInputSelector, coverPath, { timeoutMs: this.stepTimeoutMs });
-            if (!preAttached) {
+            if (useCoverModal) {
                 await page.evaluate(confirmCoverModalScript());
             }
             // A requested cover needs a fresh observed attachment, not a successful upload call.
@@ -581,7 +642,8 @@ export class WeiboBrowserTransport implements PublishTransport {
         // never become a saved draft or a live article (R4).
         const titleReadback = await this.requireReadback(page, titleSelector, title, 'article title readback');
         if (!titleReadback.ok) return refuse(titleReadback.error);
-        const bodyReadback = await this.requireReadback(page, bodySelector, content.body, 'article body readback');
+        const firstMarkdown = segments.find((s) => s.kind === 'markdown')?.markdown ?? content.body;
+        const bodyReadback = await this.requireReadback(page, bodySelector, firstMarkdown, 'article body readback');
         if (!bodyReadback.ok) return refuse(bodyReadback.error);
 
         if (publishStatus === 'draft') {
@@ -589,7 +651,26 @@ export class WeiboBrowserTransport implements PublishTransport {
                 timeoutMs: this.stepTimeoutMs,
                 label: 'article 保存草稿 control',
             });
+            const saveResponse =
+                typeof page.waitForResponse === 'function'
+                    ? page
+                          .waitForResponse(
+                              (res) =>
+                                  res.url().includes('/article/v5/aj/editor/draft/save') &&
+                                  res.request().method() === 'POST',
+                              { timeout: this.stepTimeoutMs },
+                          )
+                          .then(
+                              async (res) =>
+                                  (await res.json().catch(() => null)) as { code?: number; msg?: string } | null,
+                          )
+                          .catch(() => null)
+                    : Promise.resolve(null);
             await page.locator(saveSelector).first().click();
+            const saved = await saveResponse;
+            if (saved !== null && saved.code !== undefined && saved.code !== 100000) {
+                return fail(`weibo article draft save failed: code=${saved.code} ${saved.msg ?? ''}`);
+            }
             const draft = await expectOutcome(() => this.probeDraft(page, editorUrl, toastsBefore), {
                 timeoutMs: this.stepTimeoutMs,
                 label: `weibo article draft '${saveSelector}'`,
@@ -1091,6 +1172,10 @@ function ensureArticleDraftScript(): string {
     const hasCover = () => document.querySelectorAll('.cover-preview, img.cover-img').length > 0;
     const isBlank = () => titleVal().length === 0 && !hasCover();
     if (spin() || !isBlank()) {
+        for (const btn of document.querySelectorAll('button')) {
+            const t = (btn.textContent || '').trim();
+            if (t.includes('草稿箱已满')) return 'draft-box-full';
+        }
         let clicked = false;
         for (const btn of document.querySelectorAll('button')) {
             const t = (btn.textContent || '').trim();
@@ -1193,6 +1278,77 @@ function confirmCoverModalScript(): string {
         await sleep(200);
     }
     return true;
+})()`;
+}
+
+/** Moves the ProseMirror / contenteditable caret to the end so subsequent pastes append cleanly. */
+function moveCaretToEndScript(selector: string): string {
+    return `(() => { // kk-weibo-caret-end
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el) return false;
+    if (el instanceof HTMLElement) el.focus();
+    const sel = window.getSelection();
+    if (!sel) return false;
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    range.collapse(false);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    return true;
+})()`;
+}
+
+/** Clicks the v5 toolbar `插入图片` control and waits for `.n-modal input[type="file"]` to mount. */
+function openBodyImageModalScript(): string {
+    return `(async () => { // kk-weibo-open-body-image
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const btn = document.querySelector('.main-editor-toolbar .wb-toobar-item');
+    if (!(btn instanceof HTMLElement)) return false;
+    btn.click();
+    for (let i = 0; i < 30 && !document.querySelector('.n-modal input[type="file"]'); i += 1) {
+        await sleep(200);
+    }
+    return Boolean(document.querySelector('.n-modal input[type="file"]'));
+})()`;
+}
+
+/** Selects the newly uploaded image in the v5 inline-image modal and clicks `插入`. */
+function confirmBodyImageModalScript(): string {
+    return `(async () => { // kk-weibo-confirm-body-image
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    if (!document.querySelector('.n-modal')) return true;
+    await sleep(1500);
+    let item = null;
+    for (let i = 0; i < 25; i += 1) {
+        const items = Array.from(document.querySelectorAll('.n-modal .image-item'));
+        const imgs = Array.from(document.querySelectorAll('.n-modal img[src]')).filter(
+            (img) => !img.closest('[class*="qrcode"], [class*="mobile"], [class*="upload"]'),
+        );
+        item = items.at(-1) ?? imgs.at(-1) ?? null;
+        if (item) break;
+        await sleep(200);
+    }
+    if (item instanceof HTMLElement && !item.classList.contains('is-selected')) {
+        item.click();
+        await sleep(500);
+    }
+    let clicked = false;
+    for (let i = 0; i < 20; i += 1) {
+        const insertBtn = Array.from(document.querySelectorAll('.n-modal button')).find(
+            (b) => (b.textContent || '').trim() === '插入' && !b.disabled,
+        );
+        if (insertBtn) {
+            insertBtn.click();
+            clicked = true;
+            break;
+        }
+        await sleep(200);
+    }
+    if (!clicked) return false;
+    for (let i = 0; i < 25 && document.querySelector('.n-modal'); i += 1) {
+        await sleep(200);
+    }
+    return !document.querySelector('.n-modal');
 })()`;
 }
 
