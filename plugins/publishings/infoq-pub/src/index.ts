@@ -306,7 +306,7 @@ async function uploadBodyImages(page: Page, content: Content): Promise<{ body: s
             const dataUri = `data:${imageMimeType(localPath)};base64,${b64}`;
             const uploadedUrl = (await page.evaluate(
                 `(async (file) => {
-                    const res = await fetch('/api/v1/upload/base64', {
+                    const res = await window.fetch('/api/v1/upload/base64', {
                         method: 'POST',
                         credentials: 'include',
                         headers: { 'Content-Type': 'application/json' },
