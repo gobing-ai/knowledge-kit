@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { extname, join } from 'node:path';
+import { dirname, extname, isAbsolute, join } from 'node:path';
 import type { Content, Result } from '@gobing-ai/kk-core';
 import { ResultSchema } from '@gobing-ai/kk-core';
 import { trySelectors } from '@gobing-ai/publish-harness';
@@ -1472,6 +1472,41 @@ export async function setCover(
             },
             Math.min(deps.stepTimeoutMs, 8_000),
         );
+        if (
+            source === 'library' &&
+            rawIdentify === 'missing' &&
+            identity.requested &&
+            isAbsolute(identity.requested) &&
+            (await createNodeFileSystem().exists(identity.requested))
+        ) {
+            const myImagesTab = await tryFindSelector(
+                page,
+                ['.weui-desktop-dialog_img-picker :text("我的图片")', '.weui-desktop-dialog:visible :text("我的图片")'],
+                1_000,
+            );
+            if (myImagesTab !== undefined) {
+                await clickSelector(page, myImagesTab, deps.stepTimeoutMs);
+                rawIdentify = String(await page.evaluate(IDENTIFY));
+            }
+            if (rawIdentify === 'missing') {
+                const pickerUpload = await trySelectors(page, [
+                    '.weui-desktop-dialog_img-picker input[type="file"]',
+                    '.weui-desktop-dialog:visible input[type="file"]',
+                ]);
+                if (pickerUpload.found && pickerUpload.selector) {
+                    await uploadFile(asPlaywrightPage(page), pickerUpload.selector, identity.requested, {
+                        timeoutMs: deps.stepTimeoutMs,
+                    });
+                    await waitUntil(
+                        async () => {
+                            rawIdentify = String(await page.evaluate(IDENTIFY));
+                            return rawIdentify !== 'missing';
+                        },
+                        Math.min(deps.stepTimeoutMs, 20_000),
+                    );
+                }
+            }
+        }
         const paginationScript = `(() => {
             const dialog = [...document.querySelectorAll('.weui-desktop-dialog')].find(d => d.offsetWidth > 0 && d.querySelector('h3')?.textContent?.includes('选择图片'));
             const labels = dialog?.querySelectorAll('.weui-desktop-pagination__num');
@@ -1752,7 +1787,26 @@ async function composeArticle(
         await insertHtmlBody(page, body, markdownToWechatHtml(withInlineFigureHtml(body, figures, srcs)), deps);
         await verifyInlineFigureDom(page, BODY_BLOCK, figures, srcs);
     } else {
-        await insertBody(page, deps);
+        const localImages = await localMarkdownImagesOf(deps.content);
+        if (localImages.length > 0) {
+            await attachImages(
+                page,
+                localImages.map((img) => img.path),
+                deps,
+            );
+            const srcs = await waitForInlineFigureSrcs(page, localImages.length, deps);
+            let rewritten = bodyOf(deps.content);
+            for (let i = 0; i < localImages.length; i += 1) {
+                const rawSrc = localImages[i]?.rawSrc;
+                const cdnSrc = srcs[i];
+                if (rawSrc && cdnSrc) {
+                    rewritten = rewritten.replaceAll(`(${rawSrc})`, `(${cdnSrc})`);
+                }
+            }
+            await insertHtmlBody(page, rewritten, markdownToWechatHtml(rewritten), deps);
+        } else {
+            await insertBody(page, deps);
+        }
     }
     // Images go in AFTER the body: the v2 editor's own `execCommand('insertHTML')` body path
     // REPLACES the document, so an image attached first is silently wiped — and with it the
@@ -3078,6 +3132,51 @@ export async function runMode(input: ModeInput, deps: ModeRunDeps): Promise<Resu
  * `javascript:` link destinations, while this renderer escapes text and refuses non-http(s) link
  * schemes (R9). The *insertion* is the shared `pasteHtml` either way, so the ADR-029 rail holds.
  */
+const MARKDOWN_LOCAL_IMAGE_RE = /!\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+
+async function localMarkdownImagesOf(content: Content): Promise<Array<{ rawSrc: string; path: string }>> {
+    const body = bodyOf(content);
+    const fs = createNodeFileSystem();
+    const out: Array<{ rawSrc: string; path: string }> = [];
+    const seen = new Set<string>();
+    const coverPath =
+        (content.metadata?.wechatmp as { coverPath?: unknown } | undefined)?.coverPath ?? content.metadata?.coverImage;
+    const workDir = content.metadata?.workDir;
+
+    for (const match of body.matchAll(MARKDOWN_LOCAL_IMAGE_RE)) {
+        const rawSrc = match[1];
+        if (!rawSrc || /^(https?:\/\/|data:)/i.test(rawSrc) || seen.has(rawSrc)) continue;
+        seen.add(rawSrc);
+        const candidates: string[] = [];
+        if (isAbsolute(rawSrc)) {
+            candidates.push(rawSrc);
+        } else {
+            if (typeof workDir === 'string' && workDir.trim() !== '') {
+                candidates.push(join(workDir, rawSrc));
+            }
+            if (typeof coverPath === 'string' && isAbsolute(coverPath)) {
+                const coverDir = dirname(coverPath);
+                candidates.push(join(coverDir, rawSrc), join(dirname(coverDir), rawSrc));
+            }
+            candidates.push(join(process.cwd(), rawSrc));
+        }
+        for (const candidate of candidates) {
+            if (await fs.exists(candidate)) {
+                out.push({ rawSrc, path: candidate });
+                break;
+            }
+        }
+    }
+    return out;
+}
+
+const TABLE_SEP_RE = /^\s*\|?(?:\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?\s*$/;
+
+function splitTableRow(line: string): string[] {
+    const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+    return trimmed.split('|').map((cell) => cell.trim());
+}
+
 export function markdownToWechatHtml(markdown: string): string {
     const lines = markdown.replace(/\r\n/g, '\n').split('\n');
     const out: string[] = [];
@@ -3100,11 +3199,15 @@ export function markdownToWechatHtml(markdown: string): string {
             // `href` is already HTML-escaped (inline() escapes before replacing), so a `"` can no
             // longer close the attribute. The scheme allowlist is still required: escaping does not
             // neutralise `javascript:`. Non-http(s) links degrade to their label text.
+            .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_m, alt: string, href: string) =>
+                /^https?:\/\//i.test(href) ? `<img src="${href}" alt="${alt}" />` : alt,
+            )
             .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, text: string, href: string) =>
                 /^https?:\/\//i.test(href) ? `<a href="${href}">${text}</a>` : text,
             );
 
-    for (const line of lines) {
+    for (let i = 0; i < lines.length; i += 1) {
+        const line = lines[i] ?? '';
         if (line.startsWith('```')) {
             if (inCode) {
                 out.push(
@@ -3120,6 +3223,33 @@ export function markdownToWechatHtml(markdown: string): string {
         }
         if (inCode) {
             code.push(line);
+            continue;
+        }
+        const trimmed = line.trim();
+        if (trimmed.startsWith('|') && i + 1 < lines.length && TABLE_SEP_RE.test(lines[i + 1] ?? '')) {
+            closeList();
+            const headers = splitTableRow(trimmed);
+            out.push('<ul>');
+            i += 2;
+            while (i < lines.length && (lines[i] ?? '').trim().startsWith('|')) {
+                const cells = splitTableRow(lines[i] ?? '');
+                const lead = inline(cells[0] ?? '');
+                const pairs: string[] = [];
+                for (let c = 1; c < headers.length; c += 1) {
+                    const h = inline(headers[c] ?? '');
+                    const val = inline(cells[c] ?? '');
+                    if (val) pairs.push(h ? `${h}: ${val}` : val);
+                }
+                out.push(`<li><strong>${lead}</strong>${pairs.length > 0 ? ` — ${pairs.join(' ｜ ')}` : ''}</li>`);
+                i += 1;
+            }
+            i -= 1;
+            out.push('</ul>');
+            continue;
+        }
+        if (/^(-{3,}|\*{3,})$/.test(trimmed)) {
+            closeList();
+            out.push('<hr />');
             continue;
         }
         const heading = line.match(/^(#{1,6})\s+(.+)$/);
@@ -3150,8 +3280,8 @@ export function markdownToWechatHtml(markdown: string): string {
             continue;
         }
         closeList();
-        if (line.trim().length === 0) continue;
-        out.push(`<p>${inline(line.trim())}</p>`);
+        if (trimmed.length === 0) continue;
+        out.push(`<p>${inline(trimmed)}</p>`);
     }
     closeList();
     if (inCode) out.push(`<pre><code>${escapeHtml(code.join('\n'))}</code></pre>`);

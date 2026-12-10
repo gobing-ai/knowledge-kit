@@ -816,12 +816,51 @@ async function composePlan(
                   'zenn-pub': { published: false },
               };
 
+        let wechatmpMeta: Record<string, unknown> | undefined;
+        if (target.plugin === 'wechatmp-pub') {
+            let surfdashZhUrl: string | undefined;
+            const surfdashZhResultPath = join(input.workDir, '4-publish', 'fanout-result.surfdash-pub.article-zh.json');
+            if (await fs.exists(surfdashZhResultPath)) {
+                try {
+                    const raw = JSON.parse(await fs.readFile(surfdashZhResultPath)) as {
+                        url?: string;
+                        targets?: Array<{ url?: string }>;
+                    };
+                    const candidate = raw.targets?.[0]?.url ?? raw.url;
+                    if (typeof candidate === 'string' && candidate.startsWith('http')) {
+                        surfdashZhUrl = candidate;
+                    }
+                } catch {
+                    // ignore malformed prior receipt
+                }
+            }
+            const existingWechatmp =
+                typeof inherited.wechatmp === 'object' && inherited.wechatmp !== null
+                    ? (inherited.wechatmp as Record<string, unknown>)
+                    : {};
+            const coverImage =
+                typeof inherited.coverImage === 'string' && inherited.coverImage.trim() !== ''
+                    ? inherited.coverImage
+                    : undefined;
+            wechatmpMeta = {
+                original: true,
+                reward: false,
+                author: '冰原奔狼',
+                claimSource: '含AI生成内容',
+                coverSource: 'library',
+                ...(coverImage ? { coverPath: coverImage } : {}),
+                ...(surfdashZhUrl ? { originalUrl: surfdashZhUrl } : {}),
+                ...existingWechatmp,
+            };
+        }
+
         const payload: Content = {
             ...parsedContent.data,
             metadata: {
                 ...inherited,
                 ...(target.operation !== undefined ? { operation: target.operation } : {}),
                 ...(nativeMode[target.plugin] ?? {}),
+                ...(wechatmpMeta !== undefined ? { wechatmp: wechatmpMeta } : {}),
                 publishStatus: mode === 'live' ? 'public' : 'draft',
             },
         };

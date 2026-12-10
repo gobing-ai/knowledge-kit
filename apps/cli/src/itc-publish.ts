@@ -329,12 +329,50 @@ async function prepareTargetPayloads(
         }
 
         // Apply target metadata binding
+        const targetMeta: Record<string, unknown> = {
+            ...cleanedMetadata,
+            ...target.metadata,
+        };
+        if (target.plugin === 'wechatmp-pub') {
+            let surfdashZhUrl: string | undefined;
+            const surfdashZhResultPath = join(publishDir, 'fanout-result.surfdash-pub.article-zh.json');
+            if (await fs.exists(surfdashZhResultPath)) {
+                try {
+                    const raw = JSON.parse(await fs.readFile(surfdashZhResultPath)) as {
+                        ok?: boolean;
+                        url?: string;
+                        targets?: Array<{ ok?: boolean; url?: string }>;
+                    };
+                    const candidate = raw.targets?.[0]?.url ?? raw.url;
+                    if (typeof candidate === 'string' && candidate.startsWith('http')) {
+                        surfdashZhUrl = candidate;
+                    }
+                } catch {
+                    // ignore malformed prior receipt
+                }
+            }
+            const existingWechatmp =
+                typeof cleanedMetadata.wechatmp === 'object' && cleanedMetadata.wechatmp !== null
+                    ? (cleanedMetadata.wechatmp as Record<string, unknown>)
+                    : {};
+            const coverImage =
+                typeof cleanedMetadata.coverImage === 'string' && cleanedMetadata.coverImage.trim() !== ''
+                    ? cleanedMetadata.coverImage
+                    : undefined;
+            targetMeta.wechatmp = {
+                original: true,
+                reward: false,
+                author: '冰原奔狼',
+                claimSource: '含AI生成内容',
+                coverSource: 'library',
+                ...(coverImage ? { coverPath: coverImage } : {}),
+                ...(surfdashZhUrl ? { originalUrl: surfdashZhUrl } : {}),
+                ...existingWechatmp,
+            };
+        }
         const isolatedContent: Content = {
             ...baseContent,
-            metadata: {
-                ...cleanedMetadata,
-                ...target.metadata,
-            },
+            metadata: targetMeta,
         };
 
         const targetFileName = `content.${targetKey(target)}.json`;
