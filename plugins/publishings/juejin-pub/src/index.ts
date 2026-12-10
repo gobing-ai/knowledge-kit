@@ -204,6 +204,107 @@ async function attachCover(page: Page, content: Content, timeoutMs: number): Pro
     return shown ? null : 'cover: the upload landed but the popup shows no cover preview';
 }
 
+const IMAGE_REF_RE = /!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+
+async function resolveLocalImagePath(rawSrc: string, content: Content): Promise<string | null> {
+    if (/^(https?:\/\/|data:)/i.test(rawSrc)) return null;
+    const fs = createNodeFileSystem();
+    const candidates: string[] = [];
+    if (isAbsolute(rawSrc)) {
+        candidates.push(rawSrc);
+    } else {
+        const workDir = content.metadata?.workDir;
+        if (typeof workDir === 'string' && workDir.trim() !== '') {
+            candidates.push(isAbsolute(workDir) ? `${workDir}/${rawSrc}` : rawSrc);
+        }
+        const coverPath = content.metadata?.coverImage;
+        if (typeof coverPath === 'string' && isAbsolute(coverPath)) {
+            const coverDir = dirname(coverPath);
+            candidates.push(`${coverDir}/${rawSrc}`, `${dirname(coverDir)}/${rawSrc}`);
+        }
+        candidates.push(`${process.cwd()}/${rawSrc}`);
+    }
+    for (const candidate of candidates) {
+        if (await fs.exists(candidate)) return candidate;
+    }
+    return null;
+}
+
+/**
+ * Upload local inline markdown images through Juejin's bytemd image toolbar button so CodeMirror
+ * carries real `p*-xtjj-*.juejin.cn` CDN URLs instead of broken relative paths.
+ */
+async function uploadBodyImages(
+    page: Page,
+    bodySelector: string,
+    content: Content,
+    timeoutMs: number,
+): Promise<{ body: string; warnings: string[] }> {
+    const warnings: string[] = [];
+    const matches = [...content.body.matchAll(IMAGE_REF_RE)];
+    if (matches.length === 0) return { body: content.body, warnings };
+
+    const replacements = new Map<string, string>();
+    for (const match of matches) {
+        const rawSrc = match[2];
+        if (!rawSrc || /^(https?:\/\/|data:)/i.test(rawSrc) || replacements.has(rawSrc)) continue;
+        const localPath = await resolveLocalImagePath(rawSrc, content);
+        if (!localPath) {
+            warnings.push(`body-image: local image not found: ${rawSrc}`);
+            continue;
+        }
+        if (typeof (page as { waitForEvent?: unknown }).waitForEvent !== 'function') {
+            warnings.push(`body-image: filechooser unavailable in test page for ${rawSrc}`);
+            continue;
+        }
+        try {
+            const toolbarIcon = page.locator('.bytemd-toolbar-icon').nth(5);
+            const [fileChooser] = await Promise.all([
+                page.waitForEvent('filechooser', { timeout: Math.min(timeoutMs, 10_000) }),
+                toolbarIcon.click(),
+            ]);
+            await fileChooser.setFiles(localPath);
+            let uploadedUrl = '';
+            await waitUntil(
+                async () => {
+                    const md = await page
+                        .evaluate(
+                            `((selector) => { const el = document.querySelector(selector); return el && el.CodeMirror ? el.CodeMirror.getValue() : ''; })(${JSON.stringify(bodySelector)})`,
+                        )
+                        .catch(() => '');
+                    const m = /!\[[^\]]*\]\((https?:\/\/[^)]+)\)/.exec(String(md));
+                    if (m?.[1]) {
+                        uploadedUrl = m[1];
+                        return true;
+                    }
+                    return false;
+                },
+                Math.min(timeoutMs, 20_000),
+            );
+            // Clear the temporary markdown inserted by bytemd before uploading the next image / filling body.
+            await page
+                .evaluate(
+                    `((selector) => { const el = document.querySelector(selector); if (el && el.CodeMirror) el.CodeMirror.setValue(''); })(${JSON.stringify(bodySelector)})`,
+                )
+                .catch(() => {});
+            if (uploadedUrl.startsWith('http')) {
+                replacements.set(rawSrc, uploadedUrl);
+            } else {
+                warnings.push(`body-image: upload timed out for ${rawSrc}`);
+            }
+        } catch (error: unknown) {
+            warnings.push(`body-image: upload failed for ${rawSrc}: ${errorMessage(error)}`);
+        }
+    }
+
+    if (replacements.size === 0) return { body: content.body, warnings };
+    const rewritten = content.body.replace(IMAGE_REF_RE, (full, alt: string, src: string) => {
+        const next = replacements.get(src);
+        return next ? `![${alt}](${next})` : full;
+    });
+    return { body: rewritten, warnings };
+}
+
 export class JuejinBrowserTransport implements PublishTransport {
     public readonly kind = 'browser';
     public readonly driver: BrowserDriver;
@@ -302,11 +403,27 @@ export class JuejinBrowserTransport implements PublishTransport {
             timeoutMs: this.stepTimeoutMs,
             label: 'body editor',
         });
+        const { body: preparedBody, warnings: bodyImageWarnings } = await uploadBodyImages(
+            page,
+            bodySelector,
+            content,
+            this.stepTimeoutMs,
+        );
         // bytemd is CodeMirror over markdown: the body goes in as markdown, never as HTML (E91-D4).
-        await fillCodeMirror(page, bodySelector, content.body, { timeoutMs: this.stepTimeoutMs });
+        const draftUpdatePromise =
+            typeof (page as { waitForResponse?: unknown }).waitForResponse === 'function'
+                ? page
+                      .waitForResponse(
+                          (res) => res.url().includes('/content_api/v1/article_draft/update') && res.status() === 200,
+                          { timeout: Math.min(this.stepTimeoutMs, 10_000) },
+                      )
+                      .catch(() => null)
+                : Promise.resolve(null);
+        await fillCodeMirror(page, bodySelector, preparedBody, { timeoutMs: this.stepTimeoutMs });
 
-        // Draft evidence (E91-D6): the autosave gets its window, then the manual save key is pressed
-        // once when the page showed nothing. Success still needs the observed signal.
+        // Draft evidence (E91-D6): wait for the real article_draft/update response (if available)
+        // plus the autosave/save-key signal so an earlier image upload cannot satisfy probeDraft early.
+        await draftUpdatePromise;
         const autosaveMs = Math.min(AUTOSAVE_TIMEOUT_MS, this.stepTimeoutMs);
         if (!(await waitUntil(async () => (await probeDraft(page)) !== null, autosaveMs))) {
             await page.keyboard.press(SAVE_KEY);
@@ -324,13 +441,14 @@ export class JuejinBrowserTransport implements PublishTransport {
                 content.metadata?.coverImage === undefined
                     ? null
                     : 'cover: juejin keeps 封面 only in the publish popup — this draft carries none (publish live to attach it)';
+            const warnings = [...bodyImageWarnings, ...(coverWarning === null ? [] : [coverWarning])];
             return ResultSchema.parse({
                 ok: true,
                 target: TARGET,
                 ...(id === undefined ? {} : { id }),
                 url,
                 message: `${TARGET} draft saved (unpublished) in profile ${run.profileDir}`,
-                metadata: { ...metadata, ...(coverWarning === null ? {} : { warnings: [coverWarning] }) },
+                metadata: { ...metadata, ...(warnings.length === 0 ? {} : { warnings }) },
             });
         }
 
@@ -341,7 +459,8 @@ export class JuejinBrowserTransport implements PublishTransport {
         await page.locator(publishSelector).first().click();
         await fillPublishPopup(page, run.live, this.stepTimeoutMs);
         const coverWarning = await attachCover(page, content, this.stepTimeoutMs);
-        if (coverWarning !== null) Object.assign(metadata, { warnings: [coverWarning] });
+        const warnings = [...bodyImageWarnings, ...(coverWarning === null ? [] : [coverWarning])];
+        if (warnings.length > 0) Object.assign(metadata, { warnings });
 
         const confirmSelector = await resolveSelector(page, SELECTORS.confirm, {
             timeoutMs: this.stepTimeoutMs,
