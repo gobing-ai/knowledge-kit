@@ -12,7 +12,8 @@
  * Usage (bound from `.spur/config.yaml` → `builder.actions.test-changed`):
  *   bun scripts/test-changed.ts <workspace> [<path>...]
  */
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 /** Where a changed-scope run deposits its coverage, never the repo-wide `.coverage/`. */
@@ -55,12 +56,26 @@ export function main(argv: string[], root = process.cwd(), spawn: typeof Bun.spa
     const coverageDir = resolve(root, SCOPED_COVERAGE_DIR);
     rmSync(coverageDir, { recursive: true, force: true });
     mkdirSync(coverageDir, { recursive: true });
-    const result = spawn(testArgv(argv.slice(1), coverageDir), {
-        cwd: resolve(root, workspace),
-        stdout: 'inherit',
-        stderr: 'inherit',
-    });
-    return result.exitCode ?? 1;
+    const env: Record<string, string | undefined> = { ...process.env };
+    const registryDir =
+        env.SPUR_PROJECTS_FILE && env.SPUR_SLASH_COMMANDS_FILE
+            ? null
+            : mkdtempSync(join(tmpdir(), 'kk-spur-registry-'));
+    if (registryDir !== null) {
+        env.SPUR_PROJECTS_FILE ??= join(registryDir, 'projects.json');
+        env.SPUR_SLASH_COMMANDS_FILE ??= join(registryDir, 'slash_commands.json');
+    }
+    try {
+        const result = spawn(testArgv(argv.slice(1), coverageDir), {
+            cwd: resolve(root, workspace),
+            stdout: 'inherit',
+            stderr: 'inherit',
+            env,
+        });
+        return result.exitCode ?? 1;
+    } finally {
+        if (registryDir !== null) rmSync(registryDir, { recursive: true, force: true });
+    }
 }
 
 if (import.meta.main) process.exit(main(Bun.argv.slice(2)));

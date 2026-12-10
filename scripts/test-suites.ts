@@ -13,7 +13,8 @@
  *   bun scripts/test-suites.ts fast [-- <extra bun test args>]
  *   bun scripts/test-suites.ts heavy [-- <extra bun test args>]
  */
-import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { Glob } from 'bun';
 
@@ -188,13 +189,25 @@ export async function main(
     };
     delete env.FORCE_COLOR;
     delete env.CLICOLOR_FORCE;
-    const result = spawn(buildTestArgv(mode, selected, extraArgs, heavyConfig), {
-        cwd: root,
-        stdout: 'inherit',
-        stderr: 'inherit',
-        env,
-    });
-    return result.exitCode ?? 1;
+    const registryDir =
+        env.SPUR_PROJECTS_FILE && env.SPUR_SLASH_COMMANDS_FILE
+            ? null
+            : mkdtempSync(join(tmpdir(), 'kk-spur-registry-'));
+    if (registryDir !== null) {
+        env.SPUR_PROJECTS_FILE ??= join(registryDir, 'projects.json');
+        env.SPUR_SLASH_COMMANDS_FILE ??= join(registryDir, 'slash_commands.json');
+    }
+    try {
+        const result = spawn(buildTestArgv(mode, selected, extraArgs, heavyConfig), {
+            cwd: root,
+            stdout: 'inherit',
+            stderr: 'inherit',
+            env,
+        });
+        return result.exitCode ?? 1;
+    } finally {
+        if (registryDir !== null) rmSync(registryDir, { recursive: true, force: true });
+    }
 }
 
 if (import.meta.main) {
