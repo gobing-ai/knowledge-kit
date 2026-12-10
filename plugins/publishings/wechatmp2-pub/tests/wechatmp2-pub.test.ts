@@ -332,6 +332,57 @@ describe('uploadResourcesOneByOne', () => {
         }
     });
 
+    it('runs the shipped upload ops for local and remote images without an override', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'wechatmp2-default-ops-'));
+        try {
+            const img = join(dir, 'only.png');
+            writeFileSync(img, 'png');
+            const body = ['# Heading', '![only](only.png)', '![remote](https://example.com/remote.png)'].join('\n\n');
+            const content: Content = {
+                title: 'Default ops',
+                format: 'wechat-article',
+                body,
+                metadata: { source: join(dir, 'article.md') },
+            };
+            const uploaded: string[] = [];
+            const page = makeFakePage({
+                setInputFilesFn: async (_selector, files) => {
+                    uploaded.push(...(Array.isArray(files) ? files : [files]));
+                },
+                evaluateFn: (expr) => {
+                    // No console modal is up, so the dialog sweep settles on its first probe.
+                    if (expr.includes('.weui-desktop-dialog')) return false;
+                    // The shipped transfer op dispatches uploadimg2cdn through the console page.
+                    if (expr.includes('uploadimg2cdn')) {
+                        return JSON.stringify({
+                            kind: 'ok',
+                            text: JSON.stringify({
+                                errcode: 0,
+                                file_id: 'remote-1',
+                                url: 'https://mmbiz.qpic.cn/mmbiz_png/remote/0?wx_fmt=png',
+                            }),
+                        });
+                    }
+                    // The shipped ops read the body's uploaded image count and its CDN srcs.
+                    if (expr.includes('__KK_WECHAT_BODY_IMAGE_COUNT__')) return uploaded.length;
+                    if (expr.includes("querySelectorAll('img')")) {
+                        return uploaded.map((_, index) => `https://mmbiz.qpic.cn/mmbiz_png/${index}/0?wx_fmt=png`);
+                    }
+                    return null;
+                },
+            });
+
+            const result = await uploadResourcesOneByOne(page, content, body, makeDeps(content, page));
+
+            expect(uploaded).toEqual([img]);
+            expect(result.uploadedCount).toBe(2);
+            expect(result.markdown).toContain('![only](https://mmbiz.qpic.cn/mmbiz_png/0/0?wx_fmt=png)');
+            expect(result.markdown).toContain('![remote](https://mmbiz.qpic.cn/mmbiz_png/remote/0?wx_fmt=png)');
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     it('fails loudly when remote transfer lacks token or returns non-CDN URL', async () => {
         const body = '![remote](https://example.com/x.png)';
         const content: Content = {
