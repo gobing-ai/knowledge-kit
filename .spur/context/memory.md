@@ -448,3 +448,22 @@ Batch: sequential task-pipeline v9 runs, all three → done, each verdict PASS /
   0.4.58 still deferred.
 - **Gate**: `bun run gate` 0 at `14c1e64c` (6875/0, 445 files, 3 rules); `kk news generate --dry-run`
   exit 0 on the same commit; `wechatmp-pub` resolves from the checkout (`origin: project`).
+- **Close-out (12-08 evening)**: Robin scanned the shipinhao QR; `publish-matrix-send … --retry` →
+  `retry-1 / succeeded / confirmed` in 67.6 s, settle `published (final)`, `unresolved: []`. Pushed
+  `60c4e6b4..1a4745bc` (8 local commits plus the merge of `60c4e6b4`, 154 files from the other machine).
+  Merged-tree gate: format/build/lint/tests 7036/0 green; red only on spur rule
+  `no-dead-run-scoped-citation` — incoming tasks 0516–0526 cite `.spur/run/<wbs>-check-receipt.json`
+  files this tree lacks (pre-existing on origin, unfixed).
+- **Installed kk 0.2.2 → 0.2.4, then rsync**: npm 0.2.4 was published without `b230d7da`, so the
+  install alone would have reverted the 创作来源 label; `rsync -a --delete` of
+  `plugins/kk/{scripts,workflows}` from the checkout restored it. `kk news generate --dry-run` exit 0 on
+  `1a4745bc`; tools:fresh clean for kk. The 0.2.2 install is kept at `/tmp/kk-install-0.2.2-backup`
+  (79 MB) until the next 04:30 tick passes.
+- **Unattributed — open**: migration `0005_desk_merge` was applied to the live `.works/kk.db` at
+  19:07:50 PT, 25 s into the merged-tree fast tier (19:07:25–19:09:23). Installed 0.2.2 has no `0005`,
+  so checkout code did it. `no-legacy` path: no backup, `desk_merge_state` empty, nothing merged — only
+  the empty `desk_*` tables were created. Not reproduced under `KK_CONFIG` or `$HOME` canaries
+  (7036/0, no canary store), so no test resolves the store through config; 29 incoming suspect files
+  are isolated when run alone. Remaining candidates: a test that builds `<repo>/.works` directly, or the
+  long-lived `spur-serve` backend loading the `apps/cli/dist/board/api.js` that `board-package.test.ts`
+  rebuilds into the shared `dist`. File under the G869 follow-up.

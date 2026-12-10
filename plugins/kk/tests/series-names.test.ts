@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'bun:test';
 import { join } from 'node:path';
-import { DAILY_SERIES_NAMES, findRetiredSeriesNames, normalizeSeriesNames } from '../scripts/series-names';
+import {
+    DAILY_SERIES_NAMES,
+    findRetiredSeriesNames,
+    normalizeSeriesNames,
+    proseOutsideUrls,
+} from '../scripts/series-names';
 
 /**
  * 2026-10-23 regression — the translate agent invented locale series names for the daily posts
@@ -13,7 +18,7 @@ describe('series-names (2026-10-23 retired-name regression)', () => {
     it('defines one canonical series/show pair per locale', () => {
         expect(DAILY_SERIES_NAMES).toEqual({
             zh: { series: '每日AI乱炖', show: '咸话咸说' },
-            en: { series: 'Daily AI Stew', show: 'Salty Talk' },
+            en: { series: 'Daily AI Stew', show: 'Salty Club' },
             ja: { series: 'デイリーAIシチュー', show: '咸話咸説' },
         });
     });
@@ -34,11 +39,11 @@ describe('series-names (2026-10-23 retired-name regression)', () => {
             'AI乱炖',
         ]) {
             const { markdown, remaining } = normalizeSeriesNames(
-                `This is Robin's Salty Talk: the ${bad}. [listen to ${bad} · 2026-10-23](https://pod.example/i/1).`,
+                `This is Robin's Salty Club: the ${bad}. [listen to ${bad} · 2026-10-23](https://pod.example/i/1).`,
                 'en',
             );
             expect(markdown, `en rewrite of ${bad}`).toBe(
-                "This is Robin's Salty Talk: the Daily AI Stew. [listen to Daily AI Stew · 2026-10-23](https://pod.example/i/1).",
+                "This is Robin's Salty Club: the Daily AI Stew. [listen to Daily AI Stew · 2026-10-23](https://pod.example/i/1).",
             );
             expect(remaining, `en remaining for ${bad}`).toEqual([]);
         }
@@ -86,8 +91,8 @@ describe('series-names (2026-10-23 retired-name regression)', () => {
     });
 
     it('rewrites the observed en intro phrasing, not just the bare name', () => {
-        expect(normalizeSeriesNames('Your daily AI hodgepodge from Robin, on Salty Talk.', 'en').markdown).toBe(
-            'Your Daily AI Stew from Robin, on Salty Talk.',
+        expect(normalizeSeriesNames('Your daily AI hodgepodge from Robin, on Salty Club.', 'en').markdown).toBe(
+            'Your Daily AI Stew from Robin, on Salty Club.',
         );
         expect(normalizeSeriesNames("Robin's daily AI hodgepodge of models.", 'en').markdown).toBe(
             "Robin's Daily AI Stew of models.",
@@ -100,7 +105,7 @@ describe('series-names (2026-10-23 retired-name regression)', () => {
             'title: Daily AI Medley · 2026-10-23',
             '---',
             '',
-            'Your daily AI hodgepodge from Robin, on Salty Talk.',
+            'Your daily AI hodgepodge from Robin, on Salty Club.',
             '咸話咸説の毎日AIブレンド、Robin がお届けします。',
             '[每日AI乱炖 · 2026-10-23 を聴く](https://pod.example/i/1)。',
             '这里是由Robin为你带来的咸话咸说之AI乱炖。',
@@ -112,6 +117,15 @@ describe('series-names (2026-10-23 retired-name regression)', () => {
             expect(twice.markdown, `${locale} second pass`).toBe(once.markdown);
             expect(twice.remaining, `${locale} second remaining`).toEqual(once.remaining);
         }
+    });
+
+    it('drops URL destinations before a show-name check so a slug is not prose', () => {
+        const prose = proseOutsideUrls(
+            'This is Salty Club. [Previous episode](https://pod.example/salty-talk/episode-1).',
+        );
+        expect(prose).toContain('This is Salty Club.');
+        expect(prose).not.toContain('salty-talk');
+        expect(prose).toContain('[Previous episode](');
     });
 
     it('never touches or flags series tokens inside URLs', () => {
