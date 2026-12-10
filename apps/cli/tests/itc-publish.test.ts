@@ -1136,11 +1136,14 @@ describe('itc publish stage edge contracts (0302)', () => {
             const content = JSON.parse(readFileSync(join(workDir, '4-publish/content.json'), 'utf-8'));
             expect(content.outline).toBe('- a');
             expect(content.references).toEqual([{ url: 'https://x.test/d1', title: 'Doc', cite: 'd1' }, {}]);
+            // The plan stamps the source locale into content metadata (e027f436) so each variant row
+            // carries the locale its text is written in.
             expect(content.metadata).toEqual({
                 published: false,
                 tags: ['ai', 'llm'],
                 keywords: ['rag', 'agents'],
                 description: 'A short one',
+                locale: 'en',
             });
             const plan = JSON.parse(readFileSync(join(workDir, '4-publish/publish-plan.json'), 'utf-8'));
             expect(plan.targets).toEqual([]);
@@ -1151,7 +1154,7 @@ describe('itc publish stage edge contracts (0302)', () => {
             expect(await itcMaterializePlan([workDir, '', 'en', 'false'])).toBe(0);
             const again = JSON.parse(readFileSync(join(workDir, '4-publish/content.json'), 'utf-8'));
             expect(again.references).toBeUndefined();
-            expect(again.metadata).toEqual({ published: false });
+            expect(again.metadata).toEqual({ published: false, locale: 'en' });
         });
     });
 

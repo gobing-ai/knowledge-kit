@@ -113,7 +113,7 @@ describe('content type resolution (0363)', () => {
             .filter((entry) => entry.isDirectory())
             .map((entry) => ({ name: entry.name, path: join(dir, entry.name, 'plugin.json') }))
             .filter((entry) => existsSync(entry.path));
-        expect(manifests.length).toBe(23);
+        expect(manifests.length).toBe(24);
         for (const manifest of manifests) {
             const parsed = parsePluginManifest(JSON.parse(readFileSync(manifest.path, 'utf8')));
             expect(parsed.publishing, manifest.name).toBeDefined();
