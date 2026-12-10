@@ -135,7 +135,7 @@ export async function itcMaterializePlan(args: string[], fs: FileSystem = create
     }
 
     const metadata: Record<string, unknown> = { published: live };
-    let requestMeta: { tags?: unknown; description?: unknown; cover?: unknown } = {};
+    let requestMeta: { tags?: unknown; description?: unknown; cover?: unknown; locale?: unknown; slug?: unknown } = {};
     const requestPath = join(workDir, 'request.json');
     if (await fs.exists(requestPath)) {
         try {
@@ -143,6 +143,14 @@ export async function itcMaterializePlan(args: string[], fs: FileSystem = create
         } catch {
             // ignore malformed request.json
         }
+    }
+    const locale =
+        typeof requestMeta.locale === 'string' && requestMeta.locale.trim() !== ''
+            ? requestMeta.locale.trim()
+            : sourceLocale || undefined;
+    if (locale) metadata.locale = locale;
+    if (typeof requestMeta.slug === 'string' && requestMeta.slug.trim() !== '') {
+        metadata.slug = requestMeta.slug.trim();
     }
     const cover =
         (await findCover(fs, workDir)) ??

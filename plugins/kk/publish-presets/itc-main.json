@@ -10,6 +10,28 @@
             "required": true
         },
         {
+            "plugin": "surfdash-pub",
+            "profile": "article-zh",
+            "id": "surfdash-pub.article-zh",
+            "variant": "zh-article",
+            "tier": 0,
+            "required": false,
+            "metadata": {
+                "locale": "zh"
+            }
+        },
+        {
+            "plugin": "surfdash-pub",
+            "profile": "article-ja",
+            "id": "surfdash-pub.article-ja",
+            "variant": "ja-article",
+            "tier": 0,
+            "required": false,
+            "metadata": {
+                "locale": "ja"
+            }
+        },
+        {
             "plugin": "infoq-pub",
             "profile": "article",
             "variant": "zh-article",

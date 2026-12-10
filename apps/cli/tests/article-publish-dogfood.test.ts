@@ -37,8 +37,21 @@ describe('article publish pipeline fixes (dogfood 2026-11-22)', () => {
             projectRoot: '/tmp/no-kk-project',
             packageRoot: REPO,
         });
+        const byId = new Map(preset.targets.map((t) => [t.id ?? t.plugin, t]));
         const byPlugin = new Map(preset.targets.map((t) => [t.plugin, t]));
-        expect(byPlugin.get('surfdash-pub')).toMatchObject({ variant: 'article', tier: 0, required: true });
+        expect(byId.get('surfdash-pub')).toMatchObject({ variant: 'article', tier: 0, required: true });
+        expect(byId.get('surfdash-pub.article-zh')).toMatchObject({
+            profile: 'article-zh',
+            variant: 'zh-article',
+            tier: 0,
+            required: false,
+        });
+        expect(byId.get('surfdash-pub.article-ja')).toMatchObject({
+            profile: 'article-ja',
+            variant: 'ja-article',
+            tier: 0,
+            required: false,
+        });
         expect(byPlugin.get('x-pub')).toMatchObject({
             operation: 'article',
             variant: 'zh-article',
