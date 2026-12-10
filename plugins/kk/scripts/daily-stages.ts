@@ -6031,6 +6031,9 @@ export function newsLocalizeValidate(args: string[]): void {
             }
             // Rewrite safe compound retired/wrong-locale series brands before freezing and refuse
             // any unrewritable retired brand or wrong-language show name that check:seo rejects.
+            // ja uses 咸話咸説, so either English show name fails there (current or retired, any
+            // capitalization, closed or split by space, hyphen, or underscore). en may use the
+            // current show name and rejects the retired one the same way, plus the zh/ja names.
             const normalized = normalizeSeriesNames(raw, locale);
             const activeText = normalized.markdown;
             if (activeText !== raw) {
@@ -6040,12 +6043,14 @@ export function newsLocalizeValidate(args: string[]): void {
                 problems.push(`${locale}: retired series name (${normalized.remaining.join(', ')})`);
                 continue;
             }
-            if (locale === 'ja' && /ごった煮|寄せ鍋|咸话咸说|Salty Talk/i.test(activeText)) {
+            const retiredEnglishShow = /\bSalty[ _-]*Talk\b/i;
+            const englishShow = /\bSalty[ _-]*(?:Talk|Club)\b/i;
+            if (locale === 'ja' && (/ごった煮|寄せ鍋|咸话咸说/.test(activeText) || englishShow.test(activeText))) {
                 problems.push(`${locale}: retired series or wrong-language show name in translated body`);
                 continue;
             }
-            if (locale === 'en' && /咸话咸说|咸話咸説/.test(activeText)) {
-                problems.push(`${locale}: wrong-language show name in translated body`);
+            if (locale === 'en' && (/咸话咸说|咸話咸説/.test(activeText) || retiredEnglishShow.test(activeText))) {
+                problems.push(`${locale}: retired or wrong-language show name in translated body`);
                 continue;
             }
             accepted.push(locale);

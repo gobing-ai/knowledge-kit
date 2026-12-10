@@ -126,6 +126,8 @@ describe('news-localize-validate (0409 R1)', () => {
     });
 
     it('fails when bare ごった煮 or wrong-locale show names remain', () => {
+        // "Salty Talk" stays in this fixture on purpose: it is the retired English show name,
+        // and ja must still reject it (ごった煮 is the other half of this case).
         const jaBad = workDir({
             en: EN,
             ja: '# デイリーAIシチュー · 2026-11-21\n\nSalty Talkのごった煮回です。\n',
@@ -145,6 +147,56 @@ describe('news-localize-validate (0409 R1)', () => {
         } finally {
             rmSync(jaBad, { recursive: true, force: true });
             rmSync(enBad, { recursive: true, force: true });
+        }
+    });
+
+    it('rejects either English show name in ja, including separator spellings of the retired name', () => {
+        // Literals of the retired name are rejection fixtures, not the name the pipeline should emit.
+        for (const show of [
+            'Salty Talk',
+            'Salty Club',
+            'Salty-Talk',
+            'SaltyTalk',
+            'salty_talk',
+            'Salty-Club',
+            'salty_club',
+        ]) {
+            const dir = workDir({
+                en: EN,
+                ja: `# デイリーAIシチュー · 2026-11-21\n\n今日は${show}の回です。\n`,
+            });
+            try {
+                const result = run(dir);
+                expect(result.status, show).toBe(1);
+                expect(result.stderr, show).toContain('ja');
+                expect(result.stderr, show).toContain('wrong-language show name');
+            } finally {
+                rmSync(dir, { recursive: true, force: true });
+            }
+        }
+    });
+
+    it('rejects the retired English show name in en and keeps the current one', () => {
+        const retired = workDir({
+            en: '# Daily AI Stew · 2026-11-21\n\nThis is Robin with Salty Talk, your Daily AI Stew.\n',
+            ja: JA,
+        });
+        const current = workDir({
+            en: '# Daily AI Stew · 2026-11-21\n\nThis is Robin with Salty Club, your Daily AI Stew.\n',
+            ja: JA,
+        });
+        try {
+            const retiredRes = run(retired);
+            expect(retiredRes.status).toBe(1);
+            expect(retiredRes.stderr).toContain('en');
+            expect(retiredRes.stderr).toContain('retired or wrong-language show name');
+
+            const currentRes = run(current);
+            expect(currentRes.status).toBe(0);
+            expect(readFileSync(join(current, '22-article', 'locales', 'en.md'), 'utf-8')).toContain('Salty Club');
+        } finally {
+            rmSync(retired, { recursive: true, force: true });
+            rmSync(current, { recursive: true, force: true });
         }
     });
 });
@@ -178,5 +230,14 @@ describe('the news DAG localizes before the freeze (0409 R1/R4)', () => {
     it('the validator cannot be swallowed: no onError: continue on the check node', () => {
         const check = byId.get('localize-check') as { action?: { onError?: string } } | undefined;
         expect(check?.action?.onError).toBeUndefined();
+    });
+
+    it('instructs the localizer to use Salty Club and not the retired English show name', () => {
+        const input = String(byId.get('localize')?.action?.options?.input);
+        expect(input).toContain('en: series "Daily AI Stew", show "Salty Club"');
+        expect(input).toContain('ja: series "デイリーAIシチュー", show "咸話咸説"');
+        // Absence check: the prompt must not teach the retired name. The string stays here so a
+        // regression that puts it back fails, and so reviewers can see why git grep still finds it.
+        expect(input).not.toContain('Salty Talk');
     });
 });

@@ -26,7 +26,7 @@ export interface DailySeriesNames {
 /** The single per-locale table; en/ja names are fixed identity, the zh column name is the source. */
 export const DAILY_SERIES_NAMES: Record<DailyLocale, DailySeriesNames> = {
     zh: { series: '每日AI乱炖', show: '咸话咸说' },
-    en: { series: 'Daily AI Stew', show: 'Salty Talk' },
+    en: { series: 'Daily AI Stew', show: 'Salty Club' },
     ja: { series: 'デイリーAIシチュー', show: '咸話咸説' },
 };
 

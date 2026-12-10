@@ -409,7 +409,7 @@ nodes:
           Rules: (1) Title MUST keep issue prefix + topic (`en`: `Issue <YYMMDD> · <topic>`, `ja`: `第<YYMMDD>回 · <topic>` — never date-only); (2) never start the opening paragraph with a digit; (3) keep dates (`YYYY-MM-DD`) and proper nouns/company names (`OpenAI`, `Amazon`, `Google`, `Reuters`, etc.) consistent in headings and prose across zh/en/ja.
           Keep every code block, URL, model name, company name and reference intact; translate prose only.
           Canonical series/show names (NEVER invent alternatives like Hotchpotch, Hodgepodge, ごった煮, or 寄せ鍋):
-          - en: series "Daily AI Stew", show "Salty Talk"
+          - en: series "Daily AI Stew", show "Salty Club"
           - ja: series "デイリーAIシチュー", show "咸話咸説"
           English: natural tech-journalism English. Japanese: natural です・ます tech-journalism Japanese.
           Neither file may contain Chinese text — a zh draft under /en/ or /ja/ fails the gate.
