@@ -70,6 +70,8 @@ interface FakePageOptions {
     categories?: string[];
     /** The publish popup's 上传封面 input + a preview that appears once a file is set. */
     cover?: { inputPresent?: boolean };
+    /** Body images: the CDN URL bytemd writes back into CodeMirror after the fake file chooser lands. */
+    bodyImage?: { uploadedUrl: string };
 }
 
 /**
@@ -157,8 +159,23 @@ function makeFakePage(options: FakePageOptions, calls: string[]): Page {
             // The fill script carries the CodeMirror API probes; the post-condition read is the
             // only expression that reads `textContent` back out of the editor element.
             if (expression.includes('textContent')) return options.emptyBody === true ? '' : 'Body.';
+            // bytemd's upload toolbar inserts `![](cdn-url)` into the editor; the body-image wait
+            // reads it back through the CodeMirror API before the body fill overwrites it.
+            if (expression.includes('getValue')) {
+                return options.bodyImage === undefined ? '' : `![shot](${options.bodyImage.uploadedUrl})`;
+            }
             apply(options.onBodyFill, '保存成功');
             return 'cm6';
+        },
+        // Only the body-image path asks for a file chooser; the fake resolves it with a recorder so
+        // the test can assert the resolved local path reached `setFiles`.
+        async waitForEvent(_event: string) {
+            calls.push('waitForEvent:filechooser');
+            return {
+                setFiles: async (file: string) => {
+                    calls.push(`setFiles:${file}`);
+                },
+            };
         },
     };
     return page as unknown as Page;
@@ -346,6 +363,26 @@ describe('juejin-pub draft flow (R2, R3 / AC1)', () => {
         expect(result.ok).toBe(false);
         expect(result.error).toContain('editor text is empty');
         expect(liveClicks(fake.calls)).toEqual([]);
+    });
+});
+
+describe('juejin-pub body images (2026-12-09)', () => {
+    test('a local markdown image is uploaded through bytemd and rewritten to its CDN URL', async () => {
+        const workDir = mkdtempSync(join(tmpdir(), 'kk-juejin-body-image-'));
+        writeFileSync(join(workDir, 'shot.png'), 'png');
+        const uploadedUrl = 'https://p3-xtjj-sign.byteimg.com/tos-cn-i-shot.png';
+        const fake = makeFakeLauncher({ page: { onBodyFill: 'url', bodyImage: { uploadedUrl } } });
+
+        const result = await transport(fake).publish({
+            content: { ...content, body: '# T\n\n![shot](./shot.png)\n\nText.', metadata: { workDir } },
+        });
+
+        expect(result.ok).toBe(true);
+        // The resolved local path (workDir-relative) reached the bytemd file chooser.
+        expect(fake.calls.filter((call) => call === `waitForEvent:filechooser`)).toHaveLength(1);
+        expect(fake.calls).toContain(`setFiles:${workDir}/./shot.png`);
+        // Uploaded, so no warning rides on the draft result.
+        expect(result.metadata?.warnings).toBeUndefined();
     });
 });
 
