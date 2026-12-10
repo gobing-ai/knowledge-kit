@@ -160,6 +160,8 @@ describe('news-localize-validate (0409 R1)', () => {
             'salty_talk',
             'Salty-Club',
             'salty_club',
+            '_Salty Talk_',
+            '_Salty Club_',
         ]) {
             const dir = workDir({
                 en: EN,
@@ -173,6 +175,29 @@ describe('news-localize-validate (0409 R1)', () => {
             } finally {
                 rmSync(dir, { recursive: true, force: true });
             }
+        }
+    });
+
+    it('ignores a show-name slug inside a URL and still rejects Markdown emphasis', () => {
+        const linked = workDir({
+            en: '# Daily AI Stew · 2026-11-21\n\nThis is Robin with Salty Club. [Previous episode](https://pod.example/salty-talk/episode-1).\n',
+            ja: '# デイリーAIシチュー · 2026-11-21\n\n咸話咸説のデイリーAIシチューです。[前回](https://pod.example/salty-club/episode-1)。\n',
+        });
+        const emphasized = workDir({
+            en: '# Daily AI Stew · 2026-11-21\n\nThis is Robin with _Salty Talk_, your Daily AI Stew.\n',
+            ja: '# デイリーAIシチュー · 2026-11-21\n\n今日は_Salty Club_の回です。\n',
+        });
+        try {
+            const linkedRes = run(linked);
+            expect(linkedRes.status).toBe(0);
+
+            const emphasizedRes = run(emphasized);
+            expect(emphasizedRes.status).toBe(1);
+            expect(emphasizedRes.stderr).toContain('en');
+            expect(emphasizedRes.stderr).toContain('ja');
+        } finally {
+            rmSync(linked, { recursive: true, force: true });
+            rmSync(emphasized, { recursive: true, force: true });
         }
     });
 

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'bun:test';
 import { join } from 'node:path';
-import { DAILY_SERIES_NAMES, findRetiredSeriesNames, normalizeSeriesNames } from '../scripts/series-names';
+import {
+    DAILY_SERIES_NAMES,
+    findRetiredSeriesNames,
+    normalizeSeriesNames,
+    proseOutsideUrls,
+} from '../scripts/series-names';
 
 /**
  * 2026-10-23 regression — the translate agent invented locale series names for the daily posts
@@ -112,6 +117,15 @@ describe('series-names (2026-10-23 retired-name regression)', () => {
             expect(twice.markdown, `${locale} second pass`).toBe(once.markdown);
             expect(twice.remaining, `${locale} second remaining`).toEqual(once.remaining);
         }
+    });
+
+    it('drops URL destinations before a show-name check so a slug is not prose', () => {
+        const prose = proseOutsideUrls(
+            'This is Salty Club. [Previous episode](https://pod.example/salty-talk/episode-1).',
+        );
+        expect(prose).toContain('This is Salty Club.');
+        expect(prose).not.toContain('salty-talk');
+        expect(prose).toContain('[Previous episode](');
     });
 
     it('never touches or flags series tokens inside URLs', () => {

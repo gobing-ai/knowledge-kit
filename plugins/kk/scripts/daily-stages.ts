@@ -124,7 +124,7 @@ import {
     type LockPort,
 } from './news-editorial-ledger.ts';
 import { splitSentences } from './sentences.ts';
-import { normalizeSeriesNames } from './series-names.ts';
+import { normalizeSeriesNames, proseOutsideUrls } from './series-names.ts';
 import { resolveSourceCitation } from './source-citation.ts';
 import {
     readSelectionAttempts,
@@ -5983,6 +5983,13 @@ export function dailyShowNotes(args: string[]): void {
 const CJK_TEXT = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f]/u;
 /** Kana only: a ja translation always carries hiragana/katakana; a zh copy of the draft never does. */
 const KANA_TEXT = /[\u3040-\u309f\u30a0-\u30ff]/u;
+/**
+ * English show names in visible prose. JavaScript `\b` treats `_` as a word character, so a
+ * name wrapped in Markdown emphasis underscores would slip past it. Boundaries are ASCII letters
+ * and digits only, which still rejects the closed, spaced, hyphenated, and underscored spellings.
+ */
+const RETIRED_ENGLISH_SHOW = /(?<![A-Za-z0-9])Salty[ _-]*Talk(?![A-Za-z0-9])/i;
+const ENGLISH_SHOW = /(?<![A-Za-z0-9])Salty[ _-]*(?:Talk|Club)(?![A-Za-z0-9])/i;
 
 /**
  * `news-localize-validate <workDir>` — the pre-freeze gate on the news pipeline's en/ja translations
@@ -6032,8 +6039,10 @@ export function newsLocalizeValidate(args: string[]): void {
             // Rewrite safe compound retired/wrong-locale series brands before freezing and refuse
             // any unrewritable retired brand or wrong-language show name that check:seo rejects.
             // ja uses 咸話咸説, so either English show name fails there (current or retired, any
-            // capitalization, closed or split by space, hyphen, or underscore). en may use the
-            // current show name and rejects the retired one the same way, plus the zh/ja names.
+            // capitalization, closed or split by space, hyphen, or underscore, including Markdown
+            // `_emphasis_`). en may use the current show name and rejects the retired one the same
+            // way, plus the zh/ja names. Both checks read prose only — a URL destination may keep
+            // an old slug.
             const normalized = normalizeSeriesNames(raw, locale);
             const activeText = normalized.markdown;
             if (activeText !== raw) {
@@ -6043,13 +6052,12 @@ export function newsLocalizeValidate(args: string[]): void {
                 problems.push(`${locale}: retired series name (${normalized.remaining.join(', ')})`);
                 continue;
             }
-            const retiredEnglishShow = /\bSalty[ _-]*Talk\b/i;
-            const englishShow = /\bSalty[ _-]*(?:Talk|Club)\b/i;
-            if (locale === 'ja' && (/ごった煮|寄せ鍋|咸话咸说/.test(activeText) || englishShow.test(activeText))) {
+            const visible = proseOutsideUrls(activeText);
+            if (locale === 'ja' && (/ごった煮|寄せ鍋|咸话咸说/.test(visible) || ENGLISH_SHOW.test(visible))) {
                 problems.push(`${locale}: retired series or wrong-language show name in translated body`);
                 continue;
             }
-            if (locale === 'en' && (/咸话咸说|咸話咸説/.test(activeText) || retiredEnglishShow.test(activeText))) {
+            if (locale === 'en' && (/咸话咸说|咸話咸説/.test(visible) || RETIRED_ENGLISH_SHOW.test(visible))) {
                 problems.push(`${locale}: retired or wrong-language show name in translated body`);
                 continue;
             }

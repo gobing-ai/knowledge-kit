@@ -67,6 +67,18 @@ function mapOutsideUrls(markdown: string, fn: (text: string) => string): string 
         .join('');
 }
 
+/**
+ * Visible markdown with every URL destination removed. Segments are separated by a newline so
+ * text on either side of a link cannot join into a token. Show-name checks use this so a slug
+ * inside a link destination is not treated as prose.
+ */
+export function proseOutsideUrls(markdown: string): string {
+    return markdown
+        .split(URL_SPLIT)
+        .filter((_, index) => index % 2 === 0)
+        .join('\n');
+}
+
 /** The short/spacing zh form (`AI 乱炖`/`AI乱炖`) as a series name; `每日` already prefixing it is correct zh. */
 const SHORT_ZH_FORM = /(?<!每日)AI ?乱炖/g;
 
