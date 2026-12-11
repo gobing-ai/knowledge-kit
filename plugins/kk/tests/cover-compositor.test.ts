@@ -121,7 +121,8 @@ describe('buildCoverSvg', () => {
         expect(svg).not.toContain('<filter');
         expect(svg).not.toContain('filter=');
         expect(svg).toContain('fill-opacity="0.72"');
-        expect(svg).toContain('DAILY AI PODCAST');
+        expect(svg).toContain('fill="url(#bottomScrim)"');
+        expect(svg).not.toContain('DAILY AI PODCAST');
     });
 
     it('draws each headline row twice — dark offset behind the visible line — without a filter', () => {
@@ -134,7 +135,7 @@ describe('buildCoverSvg', () => {
             expect(svg).toContain(`y="${row.y}" text-anchor="middle"`);
             expect(svg).toContain(`y="${row.y + 3}" text-anchor="middle"`);
         }
-        expect(svg.match(/DAILY AI PODCAST/g) ?? []).toHaveLength(1);
+        expect(svg.match(/fill="url\(#bottomScrim\)"/g) ?? []).toHaveLength(1);
     });
 
     // 2026-11-11 regression: `sips` cannot fetch an SVG `<image href="file://…">`, so the real
@@ -172,9 +173,8 @@ describe('buildCoverSvg', () => {
             category: '安全警报',
             issue: '261211',
         });
-        expect(svg).toContain('每日AI乱炖');
-        expect(svg).toContain('EP.261211');
-        expect(svg).toContain('安全警报');
+        expect(svg).not.toContain('每日AI乱炖');
+        expect(svg).toContain('EP.261211 · 安全警报');
         expect(svg).toContain('#F43F5E');
     });
 

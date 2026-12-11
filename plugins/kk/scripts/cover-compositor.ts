@@ -47,7 +47,7 @@ export interface CoverThemeStyle {
 }
 
 interface CoverLayoutTokens {
-    masthead: { label: string; sublabel: string; issuePrefix: string };
+    masthead: { issuePrefix: string };
     layout: {
         topScrimRatio: number;
         topScrimOpacity: number;
@@ -55,8 +55,7 @@ interface CoverLayoutTokens {
         bottomScrimMidOpacity: number;
         bottomScrimEndOpacity: number;
         headlineBottomPadding: number;
-        mastheadPillHeight: number;
-        categoryPillHeight: number;
+        eyebrowFontSize: number;
     };
     defaultTheme: string;
     defaultCategory: string;
@@ -64,28 +63,27 @@ interface CoverLayoutTokens {
 }
 
 const DEFAULT_LAYOUT_TOKENS: CoverLayoutTokens = {
-    masthead: { label: '每日AI乱炖', sublabel: 'DAILY AI PODCAST', issuePrefix: 'EP.' },
+    masthead: { issuePrefix: 'EP.' },
     layout: {
-        topScrimRatio: 0.22,
-        topScrimOpacity: 0.68,
-        bottomScrimStartRatio: 0.36,
-        bottomScrimMidOpacity: 0.62,
-        bottomScrimEndOpacity: 0.94,
-        headlineBottomPadding: 14,
-        mastheadPillHeight: 28,
-        categoryPillHeight: 24,
+        topScrimRatio: 0.2,
+        topScrimOpacity: 0.55,
+        bottomScrimStartRatio: 0.34,
+        bottomScrimMidOpacity: 0.65,
+        bottomScrimEndOpacity: 0.95,
+        headlineBottomPadding: 18,
+        eyebrowFontSize: 14,
     },
     defaultTheme: 'news',
     defaultCategory: 'AI 快讯',
     themes: {
         news: {
             label: 'AI 快讯',
-            scrim: '#0A1424',
+            scrim: '#070D1A',
             primaryText: '#FFFFFF',
             secondaryText: '#FFB800',
             accent: '#FFB800',
             badgeBg: '#FFB800',
-            badgeText: '#0A1424',
+            badgeText: '#070D1A',
         },
     },
 };
@@ -436,9 +434,17 @@ export function logoBadgeSvg(logoPath: string, x: number, y: number, width: numb
  * so the badge renders no matter the process CWD. `existsSync` treats a relative path as CWD-relative,
  * which is exactly how the badge went missing from shipped covers.
  */
-export const DEFAULT_LOGO_PATH = resolve(import.meta.dir, '..', '..', '..', 'assets', 'general', 'xhxs.svg');
+export const DEFAULT_LOGO_PATH = resolve(
+    import.meta.dir,
+    '..',
+    '..',
+    '..',
+    'assets',
+    'general',
+    'xhxs-transparent.svg',
+);
 
-/** Deterministic SVG overlay: background image, top/bottom news scrims, crop-safe masthead, category pill, and bottom-anchored headline. */
+/** Deterministic SVG overlay: background image, top/bottom news scrims, transparent blended emblem, minimal eyebrow + accent rule, and bottom-anchored headline. */
 export function buildCoverSvg(options: CoverCompositorOptions): string {
     const width = options.width ?? COVER_WIDTH;
     const height = options.height ?? COVER_HEIGHT;
@@ -461,36 +467,25 @@ export function buildCoverSvg(options: CoverCompositorOptions): string {
     };
     const typography = layout.rows.map(row).join('\n  ');
 
-    // Crop-safe top masthead (inside `layout.safe` so both 21:9 and 1:1 keep the series badge + issue).
-    const safe = layout.safe;
-    const mastheadY = safe.y;
-    const mastheadH = tokens.layout.mastheadPillHeight;
-    const mastheadLabel = tokens.masthead.label;
-    const mastheadW = Math.round(estimateWidth(mastheadLabel, 14) + 30);
-    const issueText =
-        options.issue && options.issue.trim() !== ''
-            ? `${tokens.masthead.issuePrefix}${options.issue.trim()}`
-            : 'DAILY AI';
-    const mastheadSvg = [
-        `<rect x="${safe.x}" y="${mastheadY}" width="${mastheadW}" height="${mastheadH}" rx="4" fill="${theme.scrim}" fill-opacity="0.78" stroke="${theme.accent}" stroke-opacity="0.75" stroke-width="1" />`,
-        `<circle cx="${safe.x + 12}" cy="${mastheadY + Math.round(mastheadH / 2)}" r="4" fill="${theme.accent}" />`,
-        `<text x="${safe.x + 22}" y="${mastheadY + 19}" font-family="${FONT_STACK}" font-size="14" font-weight="700" fill="${theme.primaryText}">${esc(mastheadLabel)}</text>`,
-        `<text x="${safe.x + safe.width}" y="${mastheadY + 19}" text-anchor="end" font-family="${FONT_STACK}" font-size="13" font-weight="700" letter-spacing="1.5" fill="${theme.accent}">${esc(issueText)}</text>`,
-    ].join('\n  ');
+    // Soft radial halo behind the transparent top-right emblem so it blends smoothly into any background.
+    const haloCx = badge.x + Math.round(badge.width / 2);
+    const haloCy = badge.y + Math.round(badge.height / 2);
+    const haloR = Math.round(Math.max(badge.width, badge.height) * 1.1);
+    const emblemHaloSvg =
+        logo !== '' ? `<circle cx="${haloCx}" cy="${haloCy}" r="${haloR}" fill="url(#emblemHalo)" />` : '';
 
-    // Crop-safe category badge + accent divider above the headline block (only when headline is present).
-    let categorySvg = '';
+    // Minimal crop-safe editorial eyebrow (`EP.261211 · 产品动态` or `产品动态`) + accent rule above the headline.
+    let eyebrowSvg = '';
     if (layout.rows.length > 0) {
         const categoryLabel = (options.category ?? '').trim() || theme.label || tokens.defaultCategory;
-        const catH = tokens.layout.categoryPillHeight;
-        const catW = Math.round(estimateWidth(categoryLabel, 13) + 24);
-        const catY = Math.max(mastheadY + mastheadH + 8, layout.block.y - catH - 14);
+        const issueLabel =
+            options.issue && options.issue.trim() !== '' ? `${tokens.masthead.issuePrefix}${options.issue.trim()}` : '';
+        const eyebrowText = issueLabel ? `${issueLabel} · ${categoryLabel}` : categoryLabel;
         const centerX = Math.round(width / 2);
-        const catX = Math.round(centerX - catW / 2);
-        categorySvg = [
-            `<rect x="${catX}" y="${catY}" width="${catW}" height="${catH}" rx="4" fill="${theme.badgeBg}" />`,
-            `<text x="${centerX}" y="${catY + 16}" text-anchor="middle" font-family="${FONT_STACK}" font-size="13" font-weight="800" fill="${theme.badgeText}">${esc(categoryLabel)}</text>`,
-            `<rect x="${centerX - 24}" y="${catY + catH + 6}" width="48" height="3" rx="1.5" fill="${theme.accent}" />`,
+        const eyebrowY = Math.max(layout.safe.y + 18, layout.block.y - 20);
+        eyebrowSvg = [
+            `<text x="${centerX}" y="${eyebrowY}" text-anchor="middle" font-family="${FONT_STACK}" font-size="${tokens.layout.eyebrowFontSize}" font-weight="700" letter-spacing="1.5" fill="${theme.accent}">${esc(eyebrowText)}</text>`,
+            `<rect x="${centerX - 20}" y="${eyebrowY + 7}" width="40" height="3" rx="1.5" fill="${theme.accent}" />`,
         ].join('\n  ');
     }
 
@@ -500,6 +495,10 @@ export function buildCoverSvg(options: CoverCompositorOptions): string {
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
   <image href="${options.backgroundUri ?? encodeURI(`file://${resolve(options.backgroundImagePath)}`)}" x="0" y="0" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice" />
   <defs>
+    <radialGradient id="emblemHalo" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="${theme.scrim}" stop-opacity="0.52" />
+      <stop offset="1" stop-color="${theme.scrim}" stop-opacity="0" />
+    </radialGradient>
     <linearGradient id="topScrim" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="${theme.scrim}" stop-opacity="${tokens.layout.topScrimOpacity}" />
       <stop offset="1" stop-color="${theme.scrim}" stop-opacity="0" />
@@ -512,11 +511,10 @@ export function buildCoverSvg(options: CoverCompositorOptions): string {
   </defs>
   <rect x="0" y="0" width="${width}" height="${topScrimH}" fill="url(#topScrim)" />
   <rect x="0" y="${scrimTop}" width="${width}" height="${height - scrimTop}" fill="url(#bottomScrim)" />
+  ${emblemHaloSvg}
   ${logo}
-  ${mastheadSvg}
-  ${categorySvg}
+  ${eyebrowSvg}
   ${typography}
-  <text x="${width - 48}" y="${height - 40}" text-anchor="end" font-family="${FONT_STACK}" font-size="18" font-weight="600" letter-spacing="2" fill="#FFFFFF" fill-opacity="0.85">${esc(tokens.masthead.sublabel)}</text>
 </svg>
 `;
 }

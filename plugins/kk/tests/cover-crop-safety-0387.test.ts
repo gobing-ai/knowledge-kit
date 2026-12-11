@@ -216,7 +216,7 @@ describe('withheld headline (0385 `coverHeadline: null`)', () => {
         expect(layout.truncated).toBe(false);
         const svg = buildCoverSvg({ backgroundImagePath: '/tmp/bg.png', headline: '' });
         expect(svg).not.toContain('fill-opacity="0.72"'); // no shadow → no headline rows
-        expect(svg).toContain('DAILY AI PODCAST');
+        expect(svg).not.toContain('DAILY AI PODCAST');
     });
 });
 
@@ -504,6 +504,7 @@ describe('0387 P2 — the shipped badge never depends on the process CWD', () =>
         expect(existsSync(DEFAULT_LOGO_PATH)).toBe(true);
 
         const svg = buildCoverSvg({ backgroundImagePath: 'unused.png', headline: '回归守卫' });
-        expect(svg).toContain('<title>XHS icon</title>');
+        expect(svg).toContain('<title>Salty Club emblem</title>');
+        expect(svg).not.toContain('M0.25 0.25');
     });
 });

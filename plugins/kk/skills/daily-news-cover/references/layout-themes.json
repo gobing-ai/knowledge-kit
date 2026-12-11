@@ -1,45 +1,41 @@
 {
-    "version": 1,
+    "version": 2,
     "masthead": {
-        "label": "每日AI乱炖",
-        "sublabel": "DAILY AI PODCAST",
         "issuePrefix": "EP."
     },
     "layout": {
-        "topScrimRatio": 0.22,
-        "topScrimOpacity": 0.68,
-        "bottomScrimStartRatio": 0.36,
-        "bottomScrimMidOpacity": 0.62,
-        "bottomScrimEndOpacity": 0.94,
-        "accentBarWidth": 5,
-        "headlineBottomPadding": 14,
-        "mastheadPillHeight": 28,
-        "categoryPillHeight": 24
+        "topScrimRatio": 0.2,
+        "topScrimOpacity": 0.55,
+        "bottomScrimStartRatio": 0.34,
+        "bottomScrimMidOpacity": 0.65,
+        "bottomScrimEndOpacity": 0.95,
+        "headlineBottomPadding": 18,
+        "eyebrowFontSize": 14
     },
     "defaultTheme": "news",
     "defaultCategory": "AI 快讯",
     "themes": {
         "news": {
             "label": "AI 快讯",
-            "scrim": "#0A1424",
+            "scrim": "#070D1A",
             "primaryText": "#FFFFFF",
             "secondaryText": "#FFB800",
             "accent": "#FFB800",
             "badgeBg": "#FFB800",
-            "badgeText": "#0A1424"
+            "badgeText": "#070D1A"
         },
         "product": {
             "label": "产品动态",
-            "scrim": "#091322",
+            "scrim": "#060E1E",
             "primaryText": "#FFFFFF",
             "secondaryText": "#38BDF8",
             "accent": "#38BDF8",
             "badgeBg": "#38BDF8",
-            "badgeText": "#091322"
+            "badgeText": "#060E1E"
         },
         "security": {
             "label": "安全警报",
-            "scrim": "#160A12",
+            "scrim": "#140810",
             "primaryText": "#FFFFFF",
             "secondaryText": "#FB7185",
             "accent": "#F43F5E",
@@ -48,30 +44,30 @@
         },
         "market": {
             "label": "资本市场",
-            "scrim": "#0C1320",
+            "scrim": "#09101C",
             "primaryText": "#FFFFFF",
             "secondaryText": "#FBBF24",
             "accent": "#F59E0B",
             "badgeBg": "#F59E0B",
-            "badgeText": "#0C1320"
+            "badgeText": "#09101C"
         },
         "policy": {
             "label": "行业政策",
-            "scrim": "#0A1222",
+            "scrim": "#070E1C",
             "primaryText": "#FFFFFF",
             "secondaryText": "#93C5FD",
             "accent": "#60A5FA",
             "badgeBg": "#60A5FA",
-            "badgeText": "#0A1222"
+            "badgeText": "#070E1C"
         },
         "research": {
             "label": "技术研究",
-            "scrim": "#08161A",
+            "scrim": "#061418",
             "primaryText": "#FFFFFF",
             "secondaryText": "#5EEAD4",
             "accent": "#2DD4BF",
             "badgeBg": "#2DD4BF",
-            "badgeText": "#08161A"
+            "badgeText": "#061418"
         }
     }
 }
