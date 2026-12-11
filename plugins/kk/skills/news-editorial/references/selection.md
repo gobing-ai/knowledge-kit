@@ -28,7 +28,8 @@ Every candidate `id` from `21-plan/<date>_04_quality-control-content_candidates.
    costs, whether it changes how they work. Prefer the story a commuter can act on over the one only a model
    engineer can appreciate; the deep technical story is the weekly's, not the daily's lead.
 2. Mix categories (industry, research, tools) instead of running three reddit technical threads in a row.
-3. Episode length comes from item count and complete facts, not from long commentary. The style contract
+3. **Cross-day lead diversity (防连续撞车):** Before locking item #1 (which freezes `第<YYMMDD>期 · 当日要点`), check the recent episode headlines in `conclusion.md` (or the previous 2–3 days). Do **not** lead with the same primary company/vendor or product line (e.g., Google/Gemini, OpenAI, Anthropic) for more than **2 consecutive episodes**, unless it is an industry-level milestone (major model family launch, major M&A/lawsuit/outage) and no other strong non-duplicate story exists. Otherwise, keep that item in the body (positions #2–#4) and promote the strongest non-repeating story to #1.
+4. Episode length comes from item count and complete facts, not from long commentary. The style contract
    gives the per-driver character rates. If kept items cannot reach the floor, keep more in-scope items rather
    than padding.
 

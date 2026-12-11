@@ -57,6 +57,7 @@ const DESIGN_NODES = [
     'curate-fix',
     'curate-final',
     'script-write',
+    'script-humanize',
     'script-check',
     'script-fix',
     'editorial-judge',
@@ -184,7 +185,7 @@ describe('kk-news-generate — AC1: twenty nodes, one executor variable, no padd
         expect(text).not.toContain(`\${vars.model}`);
         // Every agent node resolves through the one var; the only literal is the var's own default.
         const literalAgents = [...text.matchAll(/agent: (.+)/g)].map((match) => match[1]?.trim());
-        expect(literalAgents).toEqual(['inline', ...Array(8).fill(`\${vars.agent}`)]);
+        expect(literalAgents).toEqual(['inline', ...Array(9).fill(`\${vars.agent}`)]);
     });
 
     it('runs the 0360 executor probe first: the shared real-traffic prompt', () => {
@@ -248,6 +249,7 @@ describe('kk-news-generate — R7: the node bodies', () => {
             'curate',
             'curate-fix',
             'script-write',
+            'script-humanize',
             'script-fix',
             'editorial-judge',
             // 0426 R1: the opt-in figure plan (scribal work, same executor var).

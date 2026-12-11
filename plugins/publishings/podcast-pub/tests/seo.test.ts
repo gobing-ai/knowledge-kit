@@ -584,7 +584,7 @@ describe('podcast-pub titles, descriptions, and numbering (R1–R6, R11)', () =>
 });
 
 describe('podcast-pub slug, link, social image, and legacy payload (R7–R9)', () => {
-    test('slug rules fail before the network, and a 409 retries then publishes', async () => {
+    test('slug rules fail before the network, and a 409 refuses instead of publishing a duplicate', async () => {
         expect(isValidItemSlug('daily-ai-2026-10-22')).toBe(true);
         expect(isValidItemSlug('daily-ai-2026-10-22-')).toBe(false);
         expect(isValidItemSlug('')).toBe(false);
@@ -629,45 +629,12 @@ describe('podcast-pub slug, link, social image, and legacy payload (R7–R9)', (
                 const result = await new PodcastPubTransport().publish({
                     content: episodeContent({ audioUrl: 'https://cdn.example.com/ep.mp3', runDate: '20261022' }),
                 });
-                expect(result.ok).toBe(true);
+                expect(result.ok).toBe(false);
+                expect(result.error).toContain('Refusing duplicate episode');
+                expect(result.error).toContain('daily-ai-2026-10-22');
                 const creates = api.requests.filter((req) => req.method === 'POST');
-                const slugs = creates.map((req) => (req.body as { _microfeed?: { slug?: string } })._microfeed?.slug);
-                expect(slugs[0]).toBe('daily-ai-2026-10-22');
-                expect(slugs[1]).toBe('daily-ai-2026-10-22-2');
-                const keys = creates.map((req) => req.headers.get('Idempotency-Key'));
-                expect(keys[0]).not.toBe(keys[1]);
-            } finally {
-                api.restore();
-            }
-        });
-        await withEnv(BASE, async () => {
-            let api: { requests: CapturedRequest[]; restore: () => void };
-            api = installFakeApi([
-                {
-                    match: (req) => req.method === 'POST' && req.url.endsWith('/api/v1/items'),
-                    respond: () => {
-                        const body = api.requests.at(-1)?.body as { _microfeed?: { slug?: string } };
-                        if (body._microfeed?.slug) {
-                            return new Response(JSON.stringify({ error: 'taken' }), {
-                                status: 409,
-                                statusText: 'Conflict',
-                            });
-                        }
-                        return new Response(JSON.stringify({ id: 'SLUG2' }), { status: 201 });
-                    },
-                },
-            ]);
-            try {
-                const result = await new PodcastPubTransport().publish({
-                    content: episodeContent({ audioUrl: 'https://cdn.example.com/ep.mp3', runDate: '20261022' }),
-                });
-                expect(result.ok).toBe(true);
-                expect(result.metadata?.warnings).toEqual(
-                    expect.arrayContaining([expect.stringContaining('publishing without a custom slug')]),
-                );
-                const creates = api.requests.filter((req) => req.method === 'POST');
-                expect(creates).toHaveLength(3);
-                expect(microfeedOf(creates[2]).slug).toBeUndefined();
+                expect(creates).toHaveLength(1);
+                expect(microfeedOf(creates[0]).slug).toBe('daily-ai-2026-10-22');
             } finally {
                 api.restore();
             }
