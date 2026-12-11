@@ -2729,7 +2729,7 @@ Route and limits are measured: `docs/design/weibo-ui-discovery.md` §2b (mobile 
 | ------ | ------ | ------- |
 | `LinkedinBrowserTransport` | class | `browser` / `driver: script`; headless session preflight, then one headed flow. `post` refusal order, all pre-browser: driver ≠ `script` → `metadata.publishStatus` absent/`draft` (live-only, feed drafts are not addressable) or not `public` → empty body → body over `MAX_TEXT_CHARS` code points (never truncated) → more than one image or an invalid image (non-`.png .jpg .jpeg .webp .gif`, missing file) → session preflight. `article` refusal order: driver → `publishStatus` not in {absent, `draft`, `public`} → empty title → empty body → invalid `coverImage` → unresolvable inline image → session preflight |
 | `LINKEDIN_OPERATIONS` / `resolveOperation` | const / function | `['post', 'article']`; an unknown operation is refused before any transport (ADR-029), and the default stays `post` |
-| `LINKEDIN_ARTICLE_URL` / `LINKEDIN_ARTICLE_SELECTORS` | const | `https://www.linkedin.com/article/new/`; title, body editor, cover picker, insert-media picker, Publish + confirm, save marker — **all provisional** ladders; a drifted selector is a typed stage refusal |
+| `LINKEDIN_ARTICLE_URL` / `LINKEDIN_ARTICLE_SELECTORS` | const | `https://www.linkedin.com/article/new/`; title, body editor, cover trigger, insert-media trigger, media-modal Next, placed-cover/inline markers, Publish + confirm, save marker — first entries pinned live 2026-12-10, the Publish confirm still provisional; a drifted selector is a typed stage refusal |
 | `src/article-blocks.ts` | module | `splitLinkedinBodySegments`, `resolveLinkedinImagePath`, `renderLinkedinTableToPng`, `moveLinkedinCaretToEnd`, `composeLinkedinBody` — the per-plugin copy of the medium segmenter, reusing the harness primitives |
 | `MAX_TEXT_CHARS` | const | `3000` — LinkedIn's per-post cap |
 | `LINKEDIN_POST_SELECTORS` | const | Share trigger, modal composer, dialog-scoped file input, Post control — **all provisional** (not measured live); a drifted selector is a typed stage refusal |
@@ -2757,9 +2757,13 @@ the editor's auto-saved `/article/edit/<id>` URL, and only `public` completes th
 requires the `/pulse/` URL. Title and first-text-segment readback must match before either is reported; the
 title field's own `maxlength` is read at runtime and an over-long title is refused, never truncated. The
 Result carries `metadata.segments` (`markdown`/`image`/`table` counts) and the draft's `savedIndicator`
-presence. Selectors were never measured live from this checkout, so every article control is a provisional
-ladder and a drifted one is a typed stage refusal (`article-entry`, `article-cover`, `article-title`,
-`article-body`, `article-draft`, `article-publish`). Scheduling, tags/SEO fields, newsletter attach and
+presence. Live behaviour pinned 2026-12-10: the session page opens on the feed and the flow enters the editor
+with a `domcontentloaded` goto (the editor never fires `load`); each cover/inline image goes trigger → native
+file chooser → media modal → Next, and counts only once its placed node renders; the title's first auto-save
+creates the draft and re-initialises the body editor, so the flow waits for `/article/edit/<id>` before
+composing; media after text first opens an empty paragraph, since the modal replaces the caret's block. The
+Publish confirm dialog is still unmeasured (probing it publishes). A drifted control is a typed stage refusal
+(`article-entry`, `article-cover`, `article-title`, `article-draft`, `article-body`, `article-publish`). Scheduling, tags/SEO fields, newsletter attach and
 editing an existing article are out of scope.
 
 ### Leftover CMS browser plugins (`juejin-pub`, `infoq-pub`, `substack-pub`, `xhs-pub`)

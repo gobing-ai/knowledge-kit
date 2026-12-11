@@ -234,6 +234,9 @@ export async function composeLinkedinBody(
         const segment = segments[i];
         if (segment === undefined) continue;
         if (placed > 0) await moveLinkedinCaretToEnd(page, opts.editorSelector);
+        // The media modal replaces the caret's whole block with the upload (live 2026-12-10), so media
+        // after text first opens an empty paragraph; media leaves one behind itself.
+        if (segment.kind !== 'markdown' && segments[i - 1]?.kind === 'markdown') await page.keyboard.press('Enter');
         if (segment.kind === 'markdown') {
             await pasteHtml(page, opts.editorSelector, markdownToHtml(segment.markdown), {
                 timeoutMs: opts.timeoutMs,

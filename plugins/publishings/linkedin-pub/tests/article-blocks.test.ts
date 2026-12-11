@@ -100,6 +100,8 @@ interface ComposeSink {
     uploads: string[];
     tables: string[];
     presses: number;
+    /** Keys and uploads in the order the composer issued them. */
+    order?: string[];
 }
 
 /** A page double over the primitives `composeLinkedinBody` drives (paste, caret, table render). */
@@ -128,8 +130,9 @@ function composePage(sink: ComposeSink): Page {
         locator: () => ({ first: () => editor, count: async () => 1 }),
         evaluate: async () => 'ok',
         keyboard: {
-            press: async () => {
+            press: async (key: string) => {
                 sink.presses += 1;
+                sink.order?.push(`press:${key}`);
             },
         },
         context: () => ({ newPage: async () => renderPage }),
@@ -140,6 +143,7 @@ describe('composeLinkedinBody', () => {
     let dir = '';
     const upload = (sink: ComposeSink) => async (_page: Page, imagePath: string) => {
         sink.uploads.push(imagePath);
+        sink.order?.push('upload');
     };
 
     test('markdown is pasted in order and images/tables are uploaded at their position', async () => {
@@ -166,6 +170,35 @@ describe('composeLinkedinBody', () => {
             expect(sink.uploads[0]).toBe(imagePath);
             expect(sink.uploads[1]).toBe(join(dir, 'linkedin-table-1.png'));
             expect(sink.tables[0]).toContain('<td>alpha</td>');
+        } finally {
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('media after text opens a fresh paragraph first, since the editor replaces the caret block', async () => {
+        // Live 2026-12-10: the media modal's Next swapped the caret's whole paragraph for the upload,
+        // erasing the text just pasted; on an empty paragraph it inserts without loss.
+        dir = mkdtempSync(join(tmpdir(), 'kk-linkedin-compose-'));
+        const sink: ComposeSink = { uploads: [], tables: [], presses: 0, order: [] };
+        try {
+            await composeLinkedinBody(
+                composePage(sink),
+                [
+                    { kind: 'table', markdown: TABLE },
+                    { kind: 'markdown', markdown: 'Between.' },
+                    { kind: 'table', markdown: TABLE },
+                    { kind: 'table', markdown: TABLE },
+                ],
+                {
+                    editorSelector: 'div.ProseMirror',
+                    timeoutMs: 100,
+                    content: { body: 'x', format: 'markdown' },
+                    tmpDir: dir,
+                    uploadMedia: upload(sink),
+                },
+            );
+            // Leading media and media after media sit on an empty paragraph already: no extra Enter.
+            expect(sink.order).toEqual(['upload', 'press:Enter', 'upload', 'upload']);
         } finally {
             await rm(dir, { recursive: true, force: true });
         }

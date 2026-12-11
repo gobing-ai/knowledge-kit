@@ -11,7 +11,12 @@ import { join } from 'node:path';
 import type { Content } from '@gobing-ai/kk-core';
 import type { BrowserLauncher, ProfileLaunchRequest } from '@gobing-ai/ts-browser-automation';
 import type { BrowserContext, Page } from 'playwright';
-import { LINKEDIN_ARTICLE_SELECTORS, LINKEDIN_ARTICLE_URL, LinkedinBrowserTransport } from '../src/index';
+import {
+    LINKEDIN_ARTICLE_SELECTORS,
+    LINKEDIN_ARTICLE_URL,
+    LINKEDIN_HOME_URL,
+    LinkedinBrowserTransport,
+} from '../src/index';
 
 const TMP_DIR = join(process.cwd(), '.works', 'tmp', 'test-linkedin-article');
 const COVER_PATH = join(TMP_DIR, 'cover.png');
@@ -32,6 +37,8 @@ interface ArticlePageOptions {
     titleMaxlengthThrows?: boolean;
     /** The publish-dialog confirm click is intercepted (the URL transition is still the signal). */
     confirmClickThrows?: boolean;
+    /** The media modal's Next is clicked but no placed node ever appears on the page. */
+    mediaNeverPlaces?: boolean;
 }
 
 interface Handle {
@@ -44,7 +51,13 @@ function makeArticlePage(options: ArticlePageOptions, calls: string[]): Page {
     let url = 'about:blank';
     let titleText = '';
     let bodyText = '';
-    let mediaNodes = 0;
+    // The live media rail (2026-12-10): trigger → file chooser → modal preview → Next places the node.
+    const placed = { cover: 0, inline: 0 };
+    let pendingTarget: 'cover' | 'inline' | null = null;
+    let chosenFile = false;
+    // Live 2026-12-10: the title's first autosave creates the draft (`/article/new/` → `/article/edit/<id>`)
+    // and re-initialises the body editor, so anything pasted before that lands is lost.
+    let draftPending = false;
 
     const isTitle = (selector: string): boolean =>
         (LINKEDIN_ARTICLE_SELECTORS.title as readonly string[]).includes(selector);
@@ -58,11 +71,18 @@ function makeArticlePage(options: ArticlePageOptions, calls: string[]): Page {
         (LINKEDIN_ARTICLE_SELECTORS.publishButton as readonly string[]).includes(selector);
     const isConfirm = (selector: string): boolean =>
         (LINKEDIN_ARTICLE_SELECTORS.publishConfirm as readonly string[]).includes(selector);
+    const isModalNext = (selector: string): boolean =>
+        (LINKEDIN_ARTICLE_SELECTORS.mediaModalNext as readonly string[]).includes(selector);
 
     const maybeSave = (): void => {
-        if (options.neverSaves === true) return;
-        if (titleText === '' || bodyText === '') return;
+        if (options.neverSaves === true || titleText === '' || url === DRAFT_URL) return;
+        draftPending = true;
+    };
+    const createDraft = (): void => {
+        if (!draftPending) return;
+        draftPending = false;
         url = DRAFT_URL;
+        bodyText = '';
     };
 
     const attached = (selector: string): number => {
@@ -72,8 +92,9 @@ function makeArticlePage(options: ArticlePageOptions, calls: string[]): Page {
         if (isMediaButton(selector)) return 1;
         if (isPublishButton(selector)) return options.missingPublishButton === true ? 0 : 1;
         if (isConfirm(selector)) return 1;
-        if ((LINKEDIN_ARTICLE_SELECTORS.coverFileInput as readonly string[]).includes(selector)) return 1;
-        if ((LINKEDIN_ARTICLE_SELECTORS.mediaFileInput as readonly string[]).includes(selector)) return 1;
+        if (isModalNext(selector)) return chosenFile ? 1 : 0;
+        if (selector === LINKEDIN_ARTICLE_SELECTORS.coverPlaced) return placed.cover;
+        if (selector === LINKEDIN_ARTICLE_SELECTORS.inlinePlaced) return placed.inline;
         return 1;
     };
 
@@ -105,6 +126,13 @@ function makeArticlePage(options: ArticlePageOptions, calls: string[]): Page {
                 if (options.confirmClickThrows === true) throw new Error('confirm intercepted');
             }
             if (isPublishButton(selector)) calls.push('publish:attempt');
+            if (isCoverButton(selector)) pendingTarget = 'cover';
+            if (isMediaButton(selector)) pendingTarget = 'inline';
+            if (isModalNext(selector) && pendingTarget !== null) {
+                if (options.mediaNeverPlaces !== true) placed[pendingTarget] += 1;
+                pendingTarget = null;
+                chosenFile = false;
+            }
         },
         evaluate: async () => bodyText,
     });
@@ -127,7 +155,10 @@ function makeArticlePage(options: ArticlePageOptions, calls: string[]): Page {
             calls.push(`goto:${target}`);
             url = target;
         },
-        url: () => url,
+        url: () => {
+            createDraft();
+            return url;
+        },
         locator(selector: string) {
             const locator = {
                 first: () => leaf(selector),
@@ -139,9 +170,14 @@ function makeArticlePage(options: ArticlePageOptions, calls: string[]): Page {
         },
         context: () => ({ newPage: async () => renderPage }),
         keyboard: { press: async () => {} },
-        async setInputFiles(selector: string) {
-            calls.push(`setInputFiles:${selector}`);
-            mediaNodes += 1;
+        async waitForEvent(event: string) {
+            calls.push(`waitForEvent:${event}`);
+            return {
+                setFiles: async (path: string) => {
+                    calls.push(`setFiles:${pendingTarget}:${path}`);
+                    chosenFile = true;
+                },
+            };
         },
         async evaluate(expression: string) {
             calls.push(`evaluate:${expression.slice(0, 40)}`);
@@ -150,14 +186,15 @@ function makeArticlePage(options: ArticlePageOptions, calls: string[]): Page {
             // Both the article's own readback script and the harness's paste post-condition read the
             // editor's text; the marker is only on the former, so match on the read itself.
             if (expression.includes('textContent')) return options.emptyBodyReadback === true ? '' : bodyText;
-            if (expression.includes('kk-linkedin-media-evidence')) return String(mediaNodes);
             if (expression.includes("setData('text/plain'")) {
                 // The harness's paste script: append the plain-text payload, like a real paste event.
                 const payload = /setData\('text\/plain', ("(?:[^"\\]|\\.)*")\)/.exec(expression)?.[1];
-                if (payload !== undefined) {
-                    bodyText += JSON.parse(payload) as string;
-                    maybeSave();
+                // A paste racing the draft's creation is discarded with the editor it landed in.
+                if (draftPending) {
+                    createDraft();
+                    return true;
                 }
+                if (payload !== undefined) bodyText += JSON.parse(payload) as string;
                 return true;
             }
             return '';
@@ -287,6 +324,20 @@ describe('linkedin-pub article flow stages (R2/R3)', () => {
         expect(handle.calls).toContain(`goto:${LINKEDIN_ARTICLE_URL}`);
     });
 
+    test('the session page opens on the feed, not the editor, so the editor is never awaited on `load`', async () => {
+        // Live 2026-12-10: `withProfilePage` navigates its `url` with the default `load` wait, which
+        // linkedin.com/article/new/ never fires within 30s; the flow's own domcontentloaded goto owns it.
+        const handle = makeLauncher();
+        await articleTransport(handle).publish({ content: content() });
+        const gotos = handle.calls.filter((call) => call.startsWith('goto:'));
+        // preflight probe → session page → the flow's own editor navigation (exactly once).
+        expect(gotos).toEqual([
+            `goto:${LINKEDIN_HOME_URL}`,
+            `goto:${LINKEDIN_HOME_URL}`,
+            `goto:${LINKEDIN_ARTICLE_URL}`,
+        ]);
+    });
+
     test('public completes the publish dialog and reports the /pulse/ URL', async () => {
         const handle = makeLauncher();
         const result = await articleTransport(handle).publish({
@@ -353,6 +404,37 @@ describe('linkedin-pub article flow stages (R2/R3)', () => {
         expect(result.ok).toBe(false);
         expect(result.metadata?.stage).toBe('article-cover');
         expect(result.error).toContain('cover control not found');
+    });
+
+    test('the cover is chosen through the file chooser and placed only by the media modal Next', async () => {
+        const handle = makeLauncher();
+        const result = await articleTransport(handle).publish({ content: content({ coverImage: COVER_PATH }) });
+
+        expect(result.ok).toBe(true);
+        const chosen = handle.calls.indexOf(`setFiles:cover:${COVER_PATH}`);
+        const next = handle.calls.indexOf(`click:${LINKEDIN_ARTICLE_SELECTORS.mediaModalNext[0]}`);
+        expect(chosen).toBeGreaterThan(-1);
+        expect(next).toBeGreaterThan(chosen);
+        // The table segment rides the same rail through the insert-media trigger.
+        expect(handle.calls.some((call) => call.startsWith('setFiles:inline:'))).toBe(true);
+    });
+
+    test('a cover whose modal Next never places it fails the cover stage', async () => {
+        const result = await articleTransport(makeLauncher({ mediaNeverPlaces: true })).publish({
+            content: content({ coverImage: COVER_PATH }),
+        });
+
+        expect(result.ok).toBe(false);
+        expect(result.metadata?.stage).toBe('article-cover');
+        expect(result.error).toContain('never rendered');
+    });
+
+    test('an inline image (rendered table) that never places fails body composition', async () => {
+        const result = await articleTransport(makeLauncher({ mediaNeverPlaces: true })).publish({ content: content() });
+
+        expect(result.ok).toBe(false);
+        expect(result.metadata?.stage).toBe('article-body');
+        expect(result.error).toContain('never rendered');
     });
 
     test('a draft URL that never appears is not reported as saved', async () => {

@@ -135,8 +135,11 @@ const FAILURE_TOAST_RE = /post failed|couldn't post|something went wrong/i;
  * measured live from this checkout — so every control is an ordered ladder and every stage fails
  * loud by name when none resolves; a drifted selector can never become a half-filled article.
  */
+// Selector ladders: the first entry of each was pinned from the live editor on 2026-12-10 (task 0528
+// verify); later entries are fallbacks for markup drift.
 export const LINKEDIN_ARTICLE_SELECTORS = {
     title: [
+        'textarea#article-editor-headline__textarea',
         'input[placeholder*="Title" i]',
         'input[aria-label*="Title" i]',
         'textarea[placeholder*="Title" i]',
@@ -144,27 +147,39 @@ export const LINKEDIN_ARTICLE_SELECTORS = {
         'h1[contenteditable="true"]',
     ],
     body: [
+        'div.ProseMirror[aria-label="Article editor content"]',
         'div.ProseMirror[contenteditable="true"]',
         'div[role="textbox"][contenteditable="true"]',
         '.tiptap.ProseMirror',
         'div.editor-content[contenteditable="true"]',
     ],
+    // Each media trigger opens a native file chooser, then a media modal whose Next places the file.
     coverButton: [
+        'button[aria-label="Upload from computer"]',
         'button[aria-label*="cover" i]',
         'button:has-text("Add a cover image")',
         'div[role="button"]:has-text("Add a cover image")',
         'button:has-text("Change cover")',
     ],
-    coverFileInput: ['input[type="file"][accept*="image"]', 'input[type="file"]'],
     insertMediaButton: [
+        'button:has(svg[data-test-icon="image-medium"])',
         'button[aria-label*="Insert media" i]',
         'button[aria-label*="Add media" i]',
         'button[aria-label*="Image" i]',
         'button:has-text("Insert media")',
         'button[aria-label*="Media" i]',
     ],
-    mediaFileInput: ['input[type="file"][accept*="image"]', 'input[type="file"]'],
+    mediaModalNext: [
+        '.article-editor__media-editor-modal button.share-box-footer__primary-btn',
+        '[role="dialog"] button.share-box-footer__primary-btn',
+    ],
+    /** Placed-media evidence, counted before and after each upload. */
+    coverPlaced: 'img.article-editor-cover-image-v2__image',
+    inlinePlaced: 'figure.article-editor-figure-image',
+    // The editor's own entry is "Next" (opens the publish dialog); the confirm ladder is unproven
+    // live — a public run never reports success without the /pulse/ URL either way.
     publishButton: [
+        'button.article-editor-nav__publish',
         'button:text-is("Publish")',
         'button:has-text("Publish")',
         'div[role="button"]:has-text("Publish")',
@@ -175,7 +190,12 @@ export const LINKEDIN_ARTICLE_SELECTORS = {
         '[role="dialog"] button:has-text("Publish")',
         '[role="dialog"] div[role="button"]:has-text("Publish")',
     ],
-    savedIndicator: ['[class*="save-status" i]', '[aria-label*="saved" i]', '[class*="saved" i]'],
+    savedIndicator: [
+        '.article-editor-article-status__message',
+        '[class*="save-status" i]',
+        '[aria-label*="saved" i]',
+        '[class*="saved" i]',
+    ],
 } as const;
 
 /** Draft URL the editor auto-saves to (`/article/edit/<id>`); publishing rewrites it to `/pulse/`. */
@@ -605,7 +625,10 @@ export class LinkedinBrowserTransport implements PublishTransport {
             return await withProfilePage(
                 {
                     profileDir,
-                    url: LINKEDIN_ARTICLE_URL,
+                    // The harness navigates `url` with the default `load` wait, which the article
+                    // editor never fires (live 2026-12-10: 30s timeout); open on the feed and let
+                    // runArticleFlow's own domcontentloaded goto enter the editor.
+                    url: LINKEDIN_HOME_URL,
                     isAuthenticated: isLinkedinAuthenticated,
                     headless: payload.options?.headless === true,
                     launcher: this.launcher,
@@ -707,6 +730,23 @@ export class LinkedinBrowserTransport implements PublishTransport {
             await titleField.fill(title);
         }
 
+        // The first autosave creates the draft (`/article/new/` → `/article/edit/<id>`) and re-initialises the
+        // body editor, dropping anything already in it (live 2026-12-10). Compose only once the draft exists.
+        const draft = await expectOutcome(
+            async () => {
+                const match = ARTICLE_EDIT_URL_RE.exec(page.url());
+                return match === null ? null : page.url();
+            },
+            { timeoutMs: this.stepTimeoutMs, label: 'linkedin article draft URL' },
+        );
+        if (!draft.ok) {
+            return stageFail(
+                `linkedin article draft URL never appeared — ${draft.error}; the editor URL was ${page.url()}`,
+                'article-draft',
+                metadata,
+            );
+        }
+
         let editorSelector: string;
         try {
             editorSelector = await resolveSelector(page, LINKEDIN_ARTICLE_SELECTORS.body, {
@@ -784,25 +824,11 @@ export class LinkedinBrowserTransport implements PublishTransport {
         }
 
         if (publishStatus === 'draft') {
-            const saved = await expectOutcome(
-                async () => {
-                    const match = ARTICLE_EDIT_URL_RE.exec(page.url());
-                    return match === null ? null : page.url();
-                },
-                { timeoutMs: this.stepTimeoutMs, label: 'linkedin article draft URL' },
-            );
-            if (!saved.ok) {
-                return stageFail(
-                    `linkedin article draft URL never appeared — ${saved.error}; the editor URL was ${page.url()}`,
-                    'article-draft',
-                    { ...metadata, segments: counts },
-                );
-            }
             return ResultSchema.parse({
                 ok: true,
                 target: TARGET,
-                id: ARTICLE_EDIT_URL_RE.exec(saved.evidence)?.[1],
-                url: saved.evidence,
+                id: ARTICLE_EDIT_URL_RE.exec(draft.evidence)?.[1],
+                url: draft.evidence,
                 message: `linkedin article saved as a draft in profile ${profileDir}`,
                 // The URL is the gate; the editor's own save marker is reported, never required.
                 metadata: {
@@ -867,32 +893,26 @@ export class LinkedinBrowserTransport implements PublishTransport {
         page: Page,
         coverPath: string,
     ): Promise<{ ok: true; evidence: string } | { ok: false; error: string }> {
+        // A bounded wait, not an instant probe: the editor renders after domcontentloaded (live 2026-12-10).
+        const button = await resolveSelector(page, LINKEDIN_ARTICLE_SELECTORS.coverButton, {
+            timeoutMs: this.stepTimeoutMs,
+            label: 'linkedin article cover control',
+        }).catch(() => '');
+        if (button === '') {
+            return {
+                ok: false,
+                error: 'linkedin article cover control not found, so a supplied coverImage cannot be placed',
+            };
+        }
         try {
-            const button = await trySelectors(page, LINKEDIN_ARTICLE_SELECTORS.coverButton);
-            if (!button.found) {
-                return {
-                    ok: false,
-                    error: 'linkedin article cover control not found, so a supplied coverImage cannot be placed',
-                };
-            }
-            await page
-                .locator(button.selector ?? LINKEDIN_ARTICLE_SELECTORS.coverButton[0])
-                .first()
-                .click();
-            const input = await resolveSelector(page, LINKEDIN_ARTICLE_SELECTORS.coverFileInput, {
-                timeoutMs: this.stepTimeoutMs,
-                label: 'linkedin article cover input',
-            });
-            const before = Number(await page.evaluate(mediaEvidenceScript()));
-            await uploadFile(page, input, coverPath, { timeoutMs: this.stepTimeoutMs });
-            const confirmed = await expectOutcome(
-                async () => {
-                    const count = Number(await page.evaluate(mediaEvidenceScript()));
-                    return count >= before + 1 ? `cover nodes ${before} → ${count}` : null;
-                },
-                { timeoutMs: PREVIEW_TIMEOUT_MS, pollMs: PREVIEW_POLL_MS, label: 'linkedin article cover preview' },
+            const evidence = await this.placeArticleMedia(
+                page,
+                button,
+                LINKEDIN_ARTICLE_SELECTORS.coverPlaced,
+                coverPath,
+                'cover',
             );
-            return confirmed.ok ? confirmed : { ok: false, error: 'linkedin article cover never rendered' };
+            return { ok: true, evidence };
         } catch (error) {
             return { ok: false, error: `linkedin article cover upload failed — ${errorMessage(error)}` };
         }
@@ -904,21 +924,42 @@ export class LinkedinBrowserTransport implements PublishTransport {
             timeoutMs: this.stepTimeoutMs,
             label: 'linkedin article insert media',
         });
-        await page.locator(button).filter({ visible: true }).first().click();
-        const input = await resolveSelector(page, LINKEDIN_ARTICLE_SELECTORS.mediaFileInput, {
+        await this.placeArticleMedia(page, button, LINKEDIN_ARTICLE_SELECTORS.inlinePlaced, imagePath, 'image');
+    }
+
+    /**
+     * The editor's media rail (live 2026-12-10): the trigger opens a native file chooser, the chosen
+     * file previews in a modal, and only the modal's Next places it. Success is a new placed node on
+     * the page, never the preview alone.
+     */
+    private async placeArticleMedia(
+        page: Page,
+        trigger: string,
+        placedSelector: string,
+        filePath: string,
+        label: string,
+    ): Promise<string> {
+        const before = await page.locator(placedSelector).count();
+        const [chooser] = await Promise.all([
+            page.waitForEvent('filechooser', { timeout: this.stepTimeoutMs }),
+            page.locator(trigger).filter({ visible: true }).first().click(),
+        ]);
+        await chooser.setFiles(filePath);
+        const next = await resolveSelector(page, LINKEDIN_ARTICLE_SELECTORS.mediaModalNext, {
             timeoutMs: this.stepTimeoutMs,
-            label: 'linkedin article media input',
+            label: `linkedin article ${label} modal Next`,
         });
-        const before = Number(await page.evaluate(mediaEvidenceScript()));
-        await uploadFile(page, input, imagePath, { timeoutMs: this.stepTimeoutMs });
-        const landed = await expectOutcome(
+        // Next stays disabled until the upload finishes; click() waits for it to enable.
+        await page.locator(next).filter({ visible: true }).first().click({ timeout: this.stepTimeoutMs });
+        const placed = await expectOutcome(
             async () => {
-                const count = Number(await page.evaluate(mediaEvidenceScript()));
-                return count >= before + 1 ? `media nodes ${before} → ${count}` : null;
+                const count = await page.locator(placedSelector).count();
+                return count >= before + 1 ? `${label} nodes ${before} → ${count}` : null;
             },
-            { timeoutMs: PREVIEW_TIMEOUT_MS, pollMs: PREVIEW_POLL_MS, label: 'linkedin article media preview' },
+            { timeoutMs: this.stepTimeoutMs, pollMs: PREVIEW_POLL_MS, label: `linkedin article ${label} placed` },
         );
-        if (!landed.ok) throw new Error(`linkedin article image '${imagePath}' never rendered in the editor`);
+        if (!placed.ok) throw new Error(`linkedin article ${label} '${filePath}' never rendered in the editor`);
+        return placed.evidence;
     }
 
     /**

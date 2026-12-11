@@ -4,10 +4,13 @@
  * whose only reachable origin is `https://www.linkedin.com`, served by route interception. A
  * catch-all route aborts every other request — zero live calls.
  *
- * The editor shape is a faithful double of what the article flow needs (title field, ProseMirror
- * body, cover picker, insert-media picker, save marker, publish dialog) and it reproduces the three
+ * The editor shape mirrors the live editor's markup as observed on 2026-12-10 (headline textarea,
+ * ProseMirror body, "Upload from computer" cover trigger, image-icon insert trigger, each opening a
+ * native file chooser and then a media modal whose Next places the file, the status message, the
+ * "Next" publish entry and its dialog) and it reproduces the three
  * behaviours the flow must observe rather than assume: the paste has to land in the editor, the
- * auto-save has to move the URL to `/article/edit/<id>`, and publishing has to move it to `/pulse/`.
+ * title's first auto-save moves the URL to `/article/edit/<id>` and wipes the body (live 2026-12-10, so
+ * the body must be composed after it), and publishing has to move the URL to `/pulse/`.
  *
  * Scenarios:
  * - `draft` — cover + title + body + table compose, auto-save rewrites the URL; the run reports ok.
@@ -68,14 +71,14 @@ export function articleHtml(scenario: ArticleScenario): string {
 <html><body>
 <button aria-label="Start a post" style="display:none">Start a post</button>
 <main>
-  <button id="cover-btn" type="button" aria-label="Add cover image">Add cover image</button>
+  <button id="cover-btn" type="button" aria-label="Upload from computer">Upload from computer</button>
   <div id="cover-slot"></div>
-  <input id="title" placeholder="Title" maxlength="150">
-  <div id="body" role="textbox" contenteditable="true" class="ProseMirror"></div>
-  <button id="media-btn" type="button" aria-label="Insert media">Insert media</button>
+  <textarea id="article-editor-headline__textarea" placeholder="Title" maxlength="150"></textarea>
+  <div id="body" role="textbox" contenteditable="true" class="ProseMirror" aria-label="Article editor content"></div>
+  <button id="media-btn" type="button" class="scaffold-formatted-text-editor-icon-button"><svg data-test-icon="image-medium" width="24" height="24"></svg></button>
   <div id="media-slot"></div>
-  <span id="save" class="save-status">Saved</span>
-  <button id="publish" type="button">Publish</button>
+  <span id="save" class="article-editor-article-status__message">Draft - saved</span>
+  <button id="publish" type="button" class="article-editor-nav__publish">Next</button>
 </main>
 <script>
   const MODE = ${mode};
@@ -87,17 +90,22 @@ export function articleHtml(scenario: ArticleScenario): string {
     }
   }
 
-  const title = document.getElementById('title');
+  const title = document.getElementById('article-editor-headline__textarea');
   const body = document.getElementById('body');
   let typedTitle = '';
   let pasted = '';
   let saved = false;
   let mediaCount = 0;
 
+  // The first auto-save creates the draft a beat after the title, re-initialising the body editor.
   function maybeSave() {
-    if (saved || typedTitle.length === 0 || pasted.length === 0) return;
+    if (saved || typedTitle.length === 0) return;
     saved = true;
-    history.pushState({}, '', '/article/edit/${ARTICLE_ID}');
+    setTimeout(() => {
+      history.pushState({}, '', '/article/edit/${ARTICLE_ID}');
+      pasted = '';
+      body.textContent = '';
+    }, 300);
   }
 
   title.addEventListener('input', () => {
@@ -112,22 +120,47 @@ export function articleHtml(scenario: ArticleScenario): string {
     pasted += MODE.truncatePaste ? incoming.slice(0, 5) : incoming;
     body.textContent = pasted;
     step('body');
-    maybeSave();
   });
 
+  // Live rail: the trigger opens a native chooser; the file previews in a modal; only Next places it.
   function mountPicker(slot) {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = 'image/*';
+    input.className = 'visually-hidden';
+    input.accept = 'image/jpeg,image/png';
     input.addEventListener('change', () => {
-      const file = input.files[0];
-      const img = document.createElement('img');
-      img.src = URL.createObjectURL(file);
-      document.getElementById(slot).appendChild(img);
-      step(slot === 'cover-slot' ? 'cover' : 'media-' + (mediaCount += 1));
+      const src = URL.createObjectURL(input.files[0]);
       input.remove();
+      const modal = document.createElement('div');
+      modal.setAttribute('role', 'dialog');
+      modal.className = 'artdeco-modal article-editor__media-editor-modal';
+      const preview = document.createElement('img');
+      preview.src = src;
+      const next = document.createElement('button');
+      next.type = 'button';
+      next.className = 'share-box-footer__primary-btn';
+      next.textContent = 'Next';
+      next.addEventListener('click', () => {
+        const img = document.createElement('img');
+        img.src = src;
+        if (slot === 'cover-slot') {
+          img.className = 'article-editor-cover-image-v2__image';
+          document.getElementById(slot).appendChild(img);
+          step('cover');
+        } else {
+          const figure = document.createElement('figure');
+          figure.className = 'article-editor-figure-image';
+          figure.appendChild(img);
+          document.getElementById(slot).appendChild(figure);
+          step('media-' + (mediaCount += 1));
+        }
+        modal.remove();
+      });
+      modal.append(preview, next);
+      document.body.appendChild(modal);
     });
-    document.getElementById(slot).appendChild(input);
+    document.body.appendChild(input);
+    input.click();
   }
 
   document.getElementById('cover-btn').addEventListener('click', () => mountPicker('cover-slot'));
