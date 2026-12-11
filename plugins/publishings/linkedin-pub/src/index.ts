@@ -801,18 +801,16 @@ export class LinkedinBrowserTransport implements PublishTransport {
                 },
             );
         }
-        const plainBodyText = (md: string): string =>
-            md
+        const firstText = segments.find((segment) => segment.kind === 'markdown');
+        const lastText = [...segments].reverse().find((segment) => segment.kind === 'markdown');
+        const textChecks = firstText === lastText ? [firstText] : [firstText, lastText];
+        for (const textSeg of textChecks) {
+            if (textSeg === undefined || textSeg.kind !== 'markdown') continue;
+            const stripped = textSeg.markdown
                 .replace(/^[#>*\-\s]+/gm, '')
                 .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
                 .replace(/[*_`]/g, '');
-        const textChecks = [
-            segments.find((segment) => segment.kind === 'markdown'),
-            [...segments].reverse().find((segment) => segment.kind === 'markdown'),
-        ].filter((seg, idx, arr) => seg !== undefined && seg.kind === 'markdown' && arr.indexOf(seg) === idx);
-        for (const textSeg of textChecks) {
-            if (textSeg === undefined || textSeg.kind !== 'markdown') continue;
-            const bodyExcerpt = excerpt(plainBodyText(textSeg.markdown));
+            const bodyExcerpt = excerpt(stripped);
             if (bodyExcerpt === '') continue;
             const bodyReadback = await expectOutcome(
                 async () => {
@@ -841,13 +839,16 @@ export class LinkedinBrowserTransport implements PublishTransport {
             async () => {
                 const probe = await trySelectors(page, LINKEDIN_ARTICLE_SELECTORS.savedIndicator);
                 if (!probe.found || probe.selector === null) return 'no-indicator';
-                const statusText = String(
-                    await page
-                        .evaluate(
+                let statusText = '';
+                try {
+                    statusText = String(
+                        await page.evaluate(
                             `(() => document.querySelector(${JSON.stringify(probe.selector)})?.textContent ?? '')()`,
-                        )
-                        .catch(() => ''),
-                );
+                        ),
+                    );
+                } catch {
+                    statusText = '';
+                }
                 return /saving/i.test(statusText) ? null : 'settled';
             },
             { timeoutMs: Math.min(this.stepTimeoutMs, 15_000), label: 'linkedin article autosave settle' },

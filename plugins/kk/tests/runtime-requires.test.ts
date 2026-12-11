@@ -173,8 +173,9 @@ describe('runtime-requires (task 0342 / feature F81 R1, R2, R3)', () => {
         // supplies prose to `kk desk` and dispatches no other skill.
         // 2026-12-09 adds `skills/humanizer-zh/SKILL.md` (cf2ec757): [local-fs] — it edits supplied text
         // with file tools and dispatches nothing.
-        expect(entities.length).toBe(25);
-        expect(byPath.size).toBe(25);
+        // 2026-12-10 adds `commands/article.md` and `commands/news.md` (dba459d3): both [cli:kk, cli:spur, local-fs].
+        expect(entities.length).toBe(27);
+        expect(byPath.size).toBe(27);
     });
 
     test('AC1: every entity declares a valid, sorted, de-duplicated requires list equal to the derived closure', () => {
@@ -192,9 +193,8 @@ describe('runtime-requires (task 0342 / feature F81 R1, R2, R3)', () => {
             groups[key] = (groups[key] ?? 0) + 1;
         }
         expect(groups).toEqual({
-            // 10 after 0402: music-authoring invokes `kk music` directly and inherits spur through its
-            // `kk:content-judge` dispatch.
-            'cli:kk,cli:spur,local-fs': 10,
+            // 12 after dba459d3: `commands/article.md` and `commands/news.md` both declare [cli:kk, cli:spur, local-fs].
+            'cli:kk,cli:spur,local-fs': 12,
             // 9 after G86/0495: desk-authoring renders through `kk desk` and dispatches nothing.
             'cli:kk,local-fs': 9,
             // 6 after cf2ec757: humanizer-zh joins the file-tools-only group.

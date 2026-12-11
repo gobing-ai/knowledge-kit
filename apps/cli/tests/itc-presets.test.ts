@@ -19,6 +19,7 @@ const ITC_MAIN_TARGETS = [
     'qiita-pub',
     'medium-pub',
     'substack-pub',
+    'linkedin-pub',
     'weibo-pub',
 ];
 

@@ -534,11 +534,9 @@ export class ThreadsPostBrowserTransport implements PublishTransport {
             { timeoutMs: Math.min(12_000, this.stepTimeoutMs), label: 'threads new-thread entry' },
         );
         if (entry.ok) {
-            await page
-                .locator(entry.evidence)
-                .first()
-                .click({ force: true })
-                .catch(() => {});
+            try {
+                await page.locator(entry.evidence).first().click({ force: true });
+            } catch {}
             await page.waitForTimeout(800);
         }
         await evidence(page, '01-article-home');
@@ -584,27 +582,27 @@ export class ThreadsPostBrowserTransport implements PublishTransport {
         }
 
         const dialogBoxSelector = 'div[role="dialog"] div[role="textbox"][contenteditable="true"]';
-        const beforeBoxes = await page
-            .locator(dialogBoxSelector)
-            .count()
-            .catch(() => 0);
-        await page
-            .locator(String(control.evidence))
-            .first()
-            .click()
-            .catch(() => {});
+        let beforeBoxes = 0;
+        try {
+            beforeBoxes = await page.locator(dialogBoxSelector).count();
+        } catch {
+            beforeBoxes = 0;
+        }
+        try {
+            await page.locator(String(control.evidence)).first().click();
+        } catch {}
         const attachmentEditor = await expectOutcome(
             async () => {
                 const specific = await trySelectors(page, THREADS_POST_SELECTORS.textAttachmentEditor.slice(0, 2));
                 if (specific.found) return specific.selector ?? THREADS_POST_SELECTORS.textAttachmentEditor[0];
-                if (
-                    beforeBoxes > 0 &&
-                    (await page
-                        .locator(dialogBoxSelector)
-                        .count()
-                        .catch(() => 0)) > beforeBoxes
-                ) {
-                    return dialogBoxSelector;
+                if (beforeBoxes > 0) {
+                    let afterBoxes = 0;
+                    try {
+                        afterBoxes = await page.locator(dialogBoxSelector).count();
+                    } catch {
+                        afterBoxes = 0;
+                    }
+                    if (afterBoxes > beforeBoxes) return dialogBoxSelector;
                 }
                 return null;
             },
@@ -621,17 +619,17 @@ export class ThreadsPostBrowserTransport implements PublishTransport {
         if (attachTitle !== '') {
             const titleProbe = await trySelectors(page, THREADS_POST_SELECTORS.textAttachmentTitle);
             if (titleProbe.found && titleProbe.selector !== null) {
-                await page
-                    .locator(titleProbe.selector)
-                    .first()
-                    .fill(attachTitle)
-                    .catch(() => {});
+                try {
+                    await page.locator(titleProbe.selector).first().fill(attachTitle);
+                } catch {}
             }
         }
         // The attachment editor is the last contenteditable the control mounted; the hook composer is
         // still in the DOM above it, so the LAST match is the attachment.
         const attachmentBox = page.locator(String(attachmentEditor.evidence)).last();
-        await attachmentBox.click().catch(() => {});
+        try {
+            await attachmentBox.click();
+        } catch {}
         await page.waitForTimeout(600);
         if (typeof page.keyboard.insertText === 'function') {
             await page.keyboard.insertText(built.attachment);
@@ -648,11 +646,9 @@ export class ThreadsPostBrowserTransport implements PublishTransport {
         // Confirm the Attach text sub-view via Done so the attachment commits to the post.
         const doneProbe = await trySelectors(page, THREADS_POST_SELECTORS.textAttachmentDone);
         if (doneProbe.found && doneProbe.selector !== null) {
-            await page
-                .locator(doneProbe.selector)
-                .first()
-                .click({ force: true })
-                .catch(() => {});
+            try {
+                await page.locator(doneProbe.selector).first().click({ force: true });
+            } catch {}
             await page.waitForTimeout(600);
         }
 
