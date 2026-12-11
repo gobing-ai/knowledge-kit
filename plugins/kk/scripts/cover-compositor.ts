@@ -141,16 +141,16 @@ export const SAFE_MARGIN = 32;
 /** Rows the headline may occupy inside the safe area (a 25-char point needs 3 at the 1:1 width). */
 export const HEADLINE_MAX_ROWS = 3;
 /** First-row size cap and the legibility floor the fit loop may shrink to. */
-export const HEADLINE_FIRST_SIZE = 46;
-export const HEADLINE_MIN_SIZE = 26;
+export const HEADLINE_FIRST_SIZE = 58;
+export const HEADLINE_MIN_SIZE = 28;
 /**
  * 0387 R1 — the emblem is scaled down (was 72x50) and sits in the TOP-RIGHT corner. It keeps its
  * own alpha: the old dark plate behind it (`fill-opacity="0.7"`) is gone, so the transparent
  * emblem blends over the AI background instead of sitting on a chrome rectangle.
  */
-export const LOGO_WIDTH = 56;
-export const LOGO_HEIGHT = 38;
-export const LOGO_MARGIN = 24;
+export const LOGO_WIDTH = 64;
+export const LOGO_HEIGHT = 64;
+export const LOGO_MARGIN = 22;
 
 /** An axis-aligned pixel rectangle, integer edges (the form `sips --cropOffset` and SVG take). */
 export interface Rect {
@@ -320,9 +320,9 @@ export function layoutHeadline(headline: string, width = COVER_WIDTH, height = C
     }
     const texts = wrapped.rows.filter((row) => row.trim() !== '');
     const sizes = texts.map((_row, index) =>
-        index === 0 ? size : Math.max(HEADLINE_MIN_SIZE, Math.round(size * 0.8)),
+        index === 0 ? size : Math.max(HEADLINE_MIN_SIZE, Math.round(size * 0.86)),
     );
-    const lineHeights = sizes.map((lineSize) => Math.round(lineSize * 1.28));
+    const lineHeights = sizes.map((lineSize) => Math.round(lineSize * 1.24));
     const blockHeight = lineHeights.reduce((sum, lineHeight) => sum + lineHeight, 0);
     const tokens = loadCoverLayoutTokens();
     const bottomPad = Math.min(
@@ -339,7 +339,7 @@ export function layoutHeadline(headline: string, width = COVER_WIDTH, height = C
             x: centerX,
             y: cursor + Math.round(lineSize * 0.82),
             size: lineSize,
-            weight: index === 0 ? 800 : 700,
+            weight: index === 0 ? 900 : 800,
             fill: index === 0 ? '#FFFFFF' : '#FFB800',
             width: Math.round(estimateWidth(text, lineSize)),
         };
@@ -426,7 +426,8 @@ export function logoBadgeSvg(logoPath: string, x: number, y: number, width: numb
         return '';
     }
     const inner = raw.slice(open + 1, close);
-    return `<svg x="${x}" y="${y}" width="${width}" height="${height}" viewBox="0 0 1095 760" preserveAspectRatio="xMidYMid meet">${inner}</svg>`;
+    const viewBox = raw.includes('Salty Club emblem') ? '140 180 815 820' : '0 0 1095 760';
+    return `<svg x="${x}" y="${y}" width="${width}" height="${height}" viewBox="${viewBox}" preserveAspectRatio="xMidYMid meet">${inner}</svg>`;
 }
 
 /**
@@ -463,6 +464,7 @@ export function buildCoverSvg(options: CoverCompositorOptions): string {
     const row = (line: HeadlineRow, index: number): string => {
         const fill = index === 0 ? theme.primaryText : theme.secondaryText;
         return `<text x="${line.x}" y="${line.y + 3}" text-anchor="middle" font-family="${FONT_STACK}" font-size="${line.size}" font-weight="${line.weight}" fill="#000000" fill-opacity="0.72">${esc(line.text)}</text>
+  <text x="${line.x}" y="${line.y}" text-anchor="middle" font-family="${FONT_STACK}" font-size="${line.size}" font-weight="${line.weight}" stroke="#050A14" stroke-width="6" stroke-linejoin="round" fill="#050A14">${esc(line.text)}</text>
   <text x="${line.x}" y="${line.y}" text-anchor="middle" font-family="${FONT_STACK}" font-size="${line.size}" font-weight="${line.weight}" fill="${fill}">${esc(line.text)}</text>`;
     };
     const typography = layout.rows.map(row).join('\n  ');
@@ -470,11 +472,11 @@ export function buildCoverSvg(options: CoverCompositorOptions): string {
     // Soft radial halo behind the transparent top-right emblem so it blends smoothly into any background.
     const haloCx = badge.x + Math.round(badge.width / 2);
     const haloCy = badge.y + Math.round(badge.height / 2);
-    const haloR = Math.round(Math.max(badge.width, badge.height) * 1.1);
+    const haloR = Math.round(Math.max(badge.width, badge.height) * 0.95);
     const emblemHaloSvg =
         logo !== '' ? `<circle cx="${haloCx}" cy="${haloCy}" r="${haloR}" fill="url(#emblemHalo)" />` : '';
 
-    // Minimal crop-safe editorial eyebrow (`EP.261211 · 产品动态` or `产品动态`) + accent rule above the headline.
+    // High-contrast crop-safe editorial eyebrow pill (`EP.261211 · 产品动态` or `产品动态`) above the headline.
     let eyebrowSvg = '';
     if (layout.rows.length > 0) {
         const categoryLabel = (options.category ?? '').trim() || theme.label || tokens.defaultCategory;
@@ -482,10 +484,13 @@ export function buildCoverSvg(options: CoverCompositorOptions): string {
             options.issue && options.issue.trim() !== '' ? `${tokens.masthead.issuePrefix}${options.issue.trim()}` : '';
         const eyebrowText = issueLabel ? `${issueLabel} · ${categoryLabel}` : categoryLabel;
         const centerX = Math.round(width / 2);
-        const eyebrowY = Math.max(layout.safe.y + 18, layout.block.y - 20);
+        const pillH = 24;
+        const pillW = Math.round(estimateWidth(eyebrowText, tokens.layout.eyebrowFontSize) + 22);
+        const pillX = Math.round(centerX - pillW / 2);
+        const pillY = Math.max(layout.safe.y + 4, layout.block.y - pillH - 12);
         eyebrowSvg = [
-            `<text x="${centerX}" y="${eyebrowY}" text-anchor="middle" font-family="${FONT_STACK}" font-size="${tokens.layout.eyebrowFontSize}" font-weight="700" letter-spacing="1.5" fill="${theme.accent}">${esc(eyebrowText)}</text>`,
-            `<rect x="${centerX - 20}" y="${eyebrowY + 7}" width="40" height="3" rx="1.5" fill="${theme.accent}" />`,
+            `<rect x="${pillX}" y="${pillY}" width="${pillW}" height="${pillH}" rx="4" fill="${theme.badgeBg}" />`,
+            `<text x="${centerX}" y="${pillY + 17}" text-anchor="middle" font-family="${FONT_STACK}" font-size="${tokens.layout.eyebrowFontSize}" font-weight="800" letter-spacing="1" fill="${theme.badgeText}">${esc(eyebrowText)}</text>`,
         ].join('\n  ');
     }
 

@@ -152,16 +152,17 @@ describe('buildCoverSvg', () => {
     });
 
     it('styles the first row white/heavy and every later row signal yellow', () => {
-        const single = buildCoverSvg(base);
-        const singleLayout = layoutHeadline(HEADLINE);
+        const short = '量子芯片算力暴涨';
+        const single = buildCoverSvg({ ...base, headline: short });
+        const singleLayout = layoutHeadline(short);
         expect(singleLayout.rows).toHaveLength(1);
-        expect(single).toContain(`font-size="${singleLayout.rows[0].size}" font-weight="800" fill="#FFFFFF"`);
-        expect(single).not.toContain(`font-size="${singleLayout.rows[0].size}" font-weight="700" fill="#FFB800"`);
+        expect(single).toContain(`font-size="${singleLayout.rows[0].size}" font-weight="900" fill="#FFFFFF"`);
+        expect(single).not.toContain(`font-size="${singleLayout.rows[0].size}" font-weight="800" fill="#FFB800"`);
 
         const headline = `${HEADLINE}\n全球科技巨头底层暗战打响！`;
         const two = buildCoverSvg({ ...base, headline });
         for (const row of layoutHeadline(headline).rows.slice(1)) {
-            expect(two).toContain(`font-size="${row.size}" font-weight="700" fill="#FFB800"`);
+            expect(two).toContain(`font-size="${row.size}" font-weight="800" fill="#FFB800"`);
         }
     });
 
