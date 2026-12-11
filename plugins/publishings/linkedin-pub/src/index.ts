@@ -801,13 +801,23 @@ export class LinkedinBrowserTransport implements PublishTransport {
                 },
             );
         }
-        const firstText = segments.find((segment) => segment.kind === 'markdown');
-        if (firstText !== undefined && firstText.kind === 'markdown') {
-            const bodyExcerpt = excerpt(firstText.markdown.replace(/^[#>*\-\s]+/, ''));
+        const plainBodyText = (md: string): string =>
+            md
+                .replace(/^[#>*\-\s]+/gm, '')
+                .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+                .replace(/[*_`]/g, '');
+        const textChecks = [
+            segments.find((segment) => segment.kind === 'markdown'),
+            [...segments].reverse().find((segment) => segment.kind === 'markdown'),
+        ].filter((seg, idx, arr) => seg !== undefined && seg.kind === 'markdown' && arr.indexOf(seg) === idx);
+        for (const textSeg of textChecks) {
+            if (textSeg === undefined || textSeg.kind !== 'markdown') continue;
+            const bodyExcerpt = excerpt(plainBodyText(textSeg.markdown));
+            if (bodyExcerpt === '') continue;
             const bodyReadback = await expectOutcome(
                 async () => {
                     const value = normalizeText(String(await page.evaluate(editorTextScript(editorSelector))));
-                    return bodyExcerpt !== '' && value.includes(bodyExcerpt) ? 'body retained' : null;
+                    return value.includes(bodyExcerpt) ? 'body retained' : null;
                 },
                 { timeoutMs: this.stepTimeoutMs, label: 'linkedin article body readback' },
             );
@@ -822,6 +832,26 @@ export class LinkedinBrowserTransport implements PublishTransport {
                 );
             }
         }
+
+        // LinkedIn debounces draft autosave (~1-2s after the final paste/media edit); closing the
+        // tab immediately after the last paste drops trailing segments on reload.
+        const settleMs = Math.min(3_000, Math.floor(this.stepTimeoutMs / 10));
+        if (settleMs > 0 && typeof page.waitForTimeout === 'function') await page.waitForTimeout(settleMs);
+        await expectOutcome(
+            async () => {
+                const probe = await trySelectors(page, LINKEDIN_ARTICLE_SELECTORS.savedIndicator);
+                if (!probe.found || probe.selector === null) return 'no-indicator';
+                const statusText = String(
+                    await page
+                        .evaluate(
+                            `(() => document.querySelector(${JSON.stringify(probe.selector)})?.textContent ?? '')()`,
+                        )
+                        .catch(() => ''),
+                );
+                return /saving/i.test(statusText) ? null : 'settled';
+            },
+            { timeoutMs: Math.min(this.stepTimeoutMs, 15_000), label: 'linkedin article autosave settle' },
+        );
 
         if (publishStatus === 'draft') {
             return ResultSchema.parse({
