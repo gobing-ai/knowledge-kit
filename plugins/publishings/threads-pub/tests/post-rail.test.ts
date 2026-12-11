@@ -87,6 +87,8 @@ interface FakePageOptions {
     linkPreviewLands?: boolean;
     /** The web composer exposes no Text Attachment control — `article` must refuse (0528 R4). */
     missingTextAttachment?: boolean;
+    /** An `article` click reports failure after it lands — the rail's defensive catches must hold. */
+    articleClickThrows?: boolean;
 }
 
 /**
@@ -195,10 +197,12 @@ function makeFakePostPage(options: FakePageOptions, calls: string[]): Page {
                 }
                 if (isAttachmentControl(selector)) {
                     attachmentOpen = true;
+                    if (options.articleClickThrows === true) throw new Error('control intercepted');
                     return;
                 }
                 if (selector === THREADS_POST_SELECTORS.text[0] || isAttachmentEditor(selector)) {
                     focused = isAttachmentEditor(selector) ? 'attachment' : 'post';
+                    if (options.articleClickThrows === true) throw new Error('editor intercepted');
                     return;
                 }
                 if (selector !== THREADS_POST_SELECTORS.submit[0]) return;
@@ -1033,6 +1037,21 @@ describe('threads article browser rail (0528 R4)', () => {
         expect(result.metadata).toMatchObject({ operation: 'article', mediaDropped: true, droppedLinks: 0 });
         expect(fake.calls).toContain('type:Long form\n\nFirst sentence. Second sentence.');
         expect(fake.calls).toContain('type:First sentence. Second sentence.\n\nSecond paragraph here.');
+    });
+
+    test('an intercepted composer or attachment click does not stop the article', async () => {
+        const fake = makeFakeLauncher({
+            pages: [{ postHrefAfterSubmit: '/@robin/post/ARTicle2', articleClickThrows: true }],
+        });
+        const result = await articleTransport(fake).publish({
+            content: articleContent,
+            options: { profileDir: dir },
+        });
+
+        // The rail's forced-click + catch shape is deliberate: the click reports failure while the
+        // editor still receives the text, so the article goes out and the receipt is the arbiter.
+        expect(result.ok).toBe(true);
+        expect(result.url).toBe('https://www.threads.com/@robin/post/ARTicle2');
     });
 
     test('an unobserved submit is never reported as published', async () => {
