@@ -38,27 +38,30 @@ daily AI news cover's visual system:
 The calling prompt supplies the paths. Write only the file it names, as one valid JSON value, and
 never edit the input plan.
 
-## Topic-adaptive theme selection
+## Topic-adaptive theme & concrete news-visual selection
 
 Pick the single `theme` (and optional `category` override) from `references/layout-themes.json` that
-matches the lead story:
+matches the lead story, and author a **concrete, news-specific visual scene** — never a generic
+abstract wallpaper or dark-desk still life:
 
-| Theme | Default `category` | Use when the lead story is | Visual cues for `scene` |
+| Theme | Default `category` | Use when the lead story is | Concrete news-visual direction for `scene` |
 | --- | --- | --- | --- |
-| `product` | `产品动态` | Model/product/app/hardware launch or major upgrade | Hardware, physical interface, studio dark desk, crisp rim light |
-| `security` | `安全警报` | Vulnerability, exploit, data leak, prompt injection, outage | Padlock, severed cable, warning light, dark server rack |
-| `market` | `资本市场` | Stock selloff, funding round, M&A, valuation, capex | Architectural glass, ticker/trading floor reflection, dark metal |
-| `policy` | `行业政策` | Regulation, lawsuit, export control, government order | Neoclassical facade, sealed dossier, cargo crates |
-| `research` | `技术研究` | Benchmark, alignment study, paper, open-source architecture | Lab glassware, optical prism, cleanroom wafer/module |
-| `news` | `AI 快讯` | General industry news that does not fit the five above | Clean concrete editorial object in upper-center |
+| `product` | `产品动态` | Model/product/app/hardware launch or major upgrade | Show the concrete product/interface silhouette (tablet workspace with glowing structured note cards & neural threads, robot arm, hardware chassis) + subtle brand-signature color glow |
+| `security` | `安全警报` | Vulnerability, exploit, data leak, prompt injection, outage | Cracked steel padlock, severed network cable, red warning beacon over server blades |
+| `market` | `资本市场` | Stock selloff, funding round, M&A, valuation, capex | Dark trading-floor display showing steep red downward candlestick chart (no readable numbers) + silicon wafer |
+| `policy` | `行业政策` | Regulation, lawsuit, export control, government order | Neoclassical courthouse/capitol facade with searchlights, sealed legal dossier, or shipping crates |
+| `research` | `技术研究` | Benchmark, alignment study, paper, open-source architecture | Cleanroom optical bench, neural-signal sensor array, or split A/B hardware rig |
+| `news` | `AI 快讯` | General industry news that does not fit the five above | Concrete physical object directly named in the lead story |
 
 ## Rules
 
 1. **Pick the lead, once.** Use the episode's selected lead — the item whose `sourceIds` the frozen
    headline rests on. When the lead's mainline is a political figure, an armed conflict or a non-AI
    event, take the first in-scope item instead; an AI-subject public-policy story is in scope.
-2. **Pick one pattern** from `../news-editorial/references/daily-visual-composition.md` (product-led,
-   then comparison, then metaphor) and say which one in one clause. Never stack two.
+2. **Concrete news subject over abstract metaphor.** Always depict the specific news event's
+   tangible subject (an app workspace, a crashing stock chart screen, a cracked padlock on a server,
+   a courthouse facade), not generic glass prisms or empty dark desks. Pick one pattern from
+   `../news-editorial/references/daily-visual-composition.md` and never stack two.
 3. **Place the subject in the upper-center band for the crop.** Focal subject in `y 15%..55%`,
    centered inside `x 384..960` so it survives the 1:1 feed crop; avoid placing bright white screens
    or glare in the lower half (`y > 55%`), which stays dark and uncluttered for the composited news

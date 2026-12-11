@@ -1280,6 +1280,74 @@ function imageFallback(fallback: string): true | string[] {
  * invalid brief degrades to the format's default subject (R4) — a plugin failure still fails
  * the stage, matching the pre-F614 cover behavior.
  */
+const MAX_OG_REF_BYTES = 5 * 1024 * 1024;
+const SCENE_REF_UNSUPPORTED_PROVIDERS = new Set(['minimax']);
+
+/** Extract a safe `https://` `og:image` or `twitter:image` URL from article HTML. */
+export function extractOgImageUrl(html: string, baseUrl: string): string | null {
+    const patterns = [
+        /<meta[^>]+(?:property|name)=["'](?:og:image|og:image:secure_url|twitter:image)["'][^>]+content=["']([^"']+)["']/i,
+        /<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og:image|og:image:secure_url|twitter:image)["']/i,
+    ];
+    for (const re of patterns) {
+        const match = re.exec(html);
+        const raw = match?.[1]?.trim();
+        if (!raw) continue;
+        try {
+            const resolved = new URL(raw, baseUrl);
+            if (resolved.protocol === 'https:') return resolved.toString();
+        } catch {
+            // Invalid URL — try next candidate.
+        }
+    }
+    return null;
+}
+
+function resolveLeadReferenceImage(workDir: string, runDate: string, briefPath: string): string | undefined {
+    if (process.env.NODE_ENV === 'test' || process.env.KK_COVER_DISABLE_OG_REF === '1') return undefined;
+    const briefJson = readJson(briefPath);
+    if (briefJson === null || typeof briefJson !== 'object' || Array.isArray(briefJson)) return undefined;
+    const record = briefJson as Record<string, unknown>;
+    const explicitRefs = Array.isArray(record.referenceImages)
+        ? record.referenceImages.filter((item): item is string => typeof item === 'string' && isFile(item))
+        : [];
+    if (explicitRefs[0]) return explicitRefs[0];
+
+    const coverDir = join(workDir, '23-cover');
+    for (const ext of ['jpg', 'png']) {
+        const cached = join(coverDir, `${runDate}_07_cover_source-ref.${ext}`);
+        if (isFile(cached)) return cached;
+    }
+    const leadSourceUri = typeof record.leadSourceUri === 'string' ? record.leadSourceUri.trim() : '';
+    if (!leadSourceUri.startsWith('https://')) return undefined;
+    try {
+        const pageRes = spawnSync('curl', ['-fsSL', '--max-time', '5', '--max-filesize', '1048576', leadSourceUri], {
+            encoding: 'utf-8',
+        });
+        if (pageRes.status !== 0 || !pageRes.stdout) return undefined;
+        const ogUrl = extractOgImageUrl(pageRes.stdout, leadSourceUri);
+        if (!ogUrl) return undefined;
+        const ext = /\.png(?:\?|$)/i.test(ogUrl) ? 'png' : 'jpg';
+        const refOut = join(coverDir, `${runDate}_07_cover_source-ref.${ext}`);
+        const imgRes = spawnSync(
+            'curl',
+            ['-fsSL', '--max-time', '5', '--max-filesize', String(MAX_OG_REF_BYTES), '-o', refOut, ogUrl],
+            { stdio: 'ignore' },
+        );
+        if (imgRes.status !== 0 || !isFile(refOut)) {
+            try {
+                rmSync(refOut, { force: true });
+            } catch {
+                // ignore cleanup error
+            }
+            return undefined;
+        }
+        return refOut;
+    } catch {
+        return undefined;
+    }
+}
+
 export function dailyCover(args: string[]): void {
     const [workDir = '', runDate = '', pluginsPath = '', provider = '', model = '', fallback = ''] = args;
     const briefPath = join(workDir, '23-cover', `${runDate}_07_cover-brief.json`);
@@ -1306,10 +1374,28 @@ export function dailyCover(args: string[]): void {
         // F614's pinned look stays the default; 'true' = retry down AUTO_ORDER; anything else is a
         // comma-split, trimmed candidate list. Unknown names are rejected by image-gen, not here.
         if (fallback !== '') imageGen.fallback = imageFallback(fallback);
+        const refPath = resolveLeadReferenceImage(workDir, runDate, briefPath);
+        const canUseSceneRef =
+            refPath !== undefined &&
+            (!SCENE_REF_UNSUPPORTED_PROVIDERS.has(provider.trim().toLowerCase()) ||
+                process.env.KK_COVER_FORCE_REF === '1');
+        if (canUseSceneRef && refPath !== undefined) {
+            imageGen.referenceImages = [refPath];
+        }
         sted('write', envPath, () =>
             writeJsonText(envPath, [{ id: 'daily-cover', title: runDate, body: '', metadata: { imageGen } }]),
         );
-        kk(['executor', 'run', 'image-gen', '--in', envPath, '--out', contentOut, ...pluginsArgs(pluginsPath)]);
+        try {
+            kk(['executor', 'run', 'image-gen', '--in', envPath, '--out', contentOut, ...pluginsArgs(pluginsPath)]);
+        } catch (error) {
+            if (!Array.isArray(imageGen.referenceImages)) throw error;
+            console.error(`cover ref fallback: retrying text-only after reference-image error`);
+            delete imageGen.referenceImages;
+            sted('write', envPath, () =>
+                writeJsonText(envPath, [{ id: 'daily-cover', title: runDate, body: '', metadata: { imageGen } }]),
+            );
+            kk(['executor', 'run', 'image-gen', '--in', envPath, '--out', contentOut, ...pluginsArgs(pluginsPath)]);
+        }
     });
 }
 
@@ -5659,6 +5745,7 @@ export function dailyEditorialRender(args: string[]): void {
     const leadId = orderedIds[0];
     const leadDoc = leadId !== undefined ? docById.get(leadId) : undefined;
     const leadStoryTitle = typeof leadDoc?.title === 'string' ? leadDoc.title.trim() : '';
+    const leadSourceUri = typeof leadDoc?.sourceUri === 'string' ? leadDoc.sourceUri.trim() : '';
     // 0385 R4: freeze ONE episode identity (run date + one point + the source ids the point rests
     // on) for every publishing surface. The point is the script plan's cover headline and the cover
     // reuses it verbatim, never a second wording. Two non-frozen outcomes are explicit: an existing
@@ -5740,6 +5827,7 @@ export function dailyEditorialRender(args: string[]): void {
                 ...(coverTheme !== '' ? { theme: coverTheme } : {}),
                 ...(coverCategory !== '' ? { category: coverCategory } : {}),
                 leadStoryTitle,
+                ...(leadSourceUri !== '' ? { leadSourceUri } : {}),
                 episodeIdentity: identity,
             }),
         );
