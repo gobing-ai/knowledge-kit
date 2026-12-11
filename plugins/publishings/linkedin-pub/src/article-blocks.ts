@@ -127,6 +127,11 @@ export async function resolveLinkedinImagePath(
     const bases: string[] = [];
     const source = content.metadata?.source;
     if (typeof source === 'string' && source.trim() !== '') bases.push(dirname(source));
+    const coverImage = content.metadata?.coverImage;
+    if (typeof coverImage === 'string' && coverImage.trim() !== '') {
+        const coverDir = dirname(coverImage);
+        bases.push(coverDir, dirname(coverDir));
+    }
     bases.push(process.cwd());
 
     for (const base of bases) {

@@ -94,6 +94,23 @@ describe('resolveLinkedinImagePath', () => {
     test('an empty reference resolves to null', async () => {
         expect(await resolveLinkedinImagePath('   ', content())).toBeNull();
     });
+
+    test('a relative path resolves against coverImage parent directory when metadata.source is absent', async () => {
+        dir = mkdtempSync(join(tmpdir(), 'kk-linkedin-cover-base-'));
+        const illuDir = join(dir, '4-illustrations');
+        const coverPath = join(illuDir, 'cover.jpg');
+        const chartPath = join(illuDir, 'chart.png');
+        const { mkdirSync } = await import('node:fs');
+        mkdirSync(illuDir, { recursive: true });
+        writeFileSync(coverPath, 'jpg');
+        writeFileSync(chartPath, 'png');
+        try {
+            const c = { title: 't', body: 'b', format: 'markdown', metadata: { coverImage: coverPath } };
+            expect(await resolveLinkedinImagePath('./4-illustrations/chart.png', c)).toBe(chartPath);
+        } finally {
+            void rm(dir, { recursive: true, force: true });
+        }
+    });
 });
 
 interface ComposeSink {
