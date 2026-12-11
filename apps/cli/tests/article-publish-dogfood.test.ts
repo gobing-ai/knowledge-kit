@@ -57,7 +57,7 @@ describe('article publish pipeline fixes (dogfood 2026-11-22)', () => {
             variant: 'zh-article',
             transport: 'browser',
         });
-        expect(byPlugin.get('wechatmp-pub')).toMatchObject({
+        expect(byPlugin.get('wechatmp2-pub')).toMatchObject({
             operation: '文章',
             variant: 'zh-article',
             transport: 'browser',
@@ -74,7 +74,7 @@ describe('article publish pipeline fixes (dogfood 2026-11-22)', () => {
             transport: 'browser',
         });
         expect(() =>
-            validatePublishChannelTokens(preset, ['x-pub.article', 'wechatmp-pub.文章', 'weibo-pub.article']),
+            validatePublishChannelTokens(preset, ['x-pub.article', 'wechatmp2-pub.文章', 'weibo-pub.article']),
         ).not.toThrow();
     });
 
