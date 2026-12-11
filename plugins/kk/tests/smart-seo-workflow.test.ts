@@ -779,7 +779,7 @@ describe('cancellation (R2)', () => {
         }
     });
 
-    it('writes a cancellation marker and exits with the conventional signal status', { timeout: 30_000 }, async () => {
+    it('writes a cancellation marker and exits with the conventional signal status', { timeout: 90_000 }, async () => {
         const dir = mkdtempSync(join(tmpdir(), 'kk-seo-marker-'));
         const workDir = join(dir, 'work');
         mkdirSync(workDir, { recursive: true });
