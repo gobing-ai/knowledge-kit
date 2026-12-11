@@ -1,16 +1,17 @@
 ---
 schema_version: 1
 name: Record per-segment presenter timing and a pilot clip id in the run log and Content metadata
-status: backlog
+status: todo
 template: feature-impl
 created_at: 2026-12-11T20:03:19.819Z
-updated_at: "2026-12-11T20:05:35.954Z"
+updated_at: "2026-12-11T22:36:30.877Z"
 feature_id: D92
 
 ac_altitude: task-local
 ac_numbering: task-local
 priority: P2
 dependencies: ["0530"]
+estimate_hours: 2.5
 ---
 
 ## 0531. Record per-segment presenter timing and a pilot clip id in the run log and Content metadata
@@ -19,44 +20,64 @@ dependencies: ["0530"]
 
 The pilot needs to know whether the 183 s + 18.75 s/s estimate holds, and each render must be joinable to the operator's tracking ledger (clip ids `C<episode>-<seq>`, kept outside this repo). Today the MuseTalk worker prints `env ready after Xs` and `inference done after Xs` to stderr (`plugins/generations/video-gen/python/colab_musetalk.py:260,267`), but those lines are kept only in the worker log on failure, and the Content metadata has no per-segment timing or clip id. The CCU ledger records only job-level totals (`plugins/generations/video-gen/src/ccu-ledger.ts:21`).
 
+**Refine corrections (2026-12-11)**
+
+- Design said "`performance.now()` deltas around the `colab` calls" → `runReservedJob` already takes an injectable clock (`const now = deps.now ?? Date.now`) and routes allocate/upload through one `stage()` helper (`plugins/generations/video-gen/src/colab-runner.ts:524-560`). Resolution: time stages with `deps.now` inside that helper and around exec/download/stop, so tests drive the clock deterministically; no new clock.
+- Verified: worker timing lines at `plugins/generations/video-gen/python/colab_musetalk.py:251,260,267`; `ColabJobResult` at `colab-runner.ts:60` has no success log today; Content metadata is `z.looseObject` at `packages/kk-core/src/schemas.ts:124`; `syntheticPresenter` is emitted at `plugins/generations/video-gen/src/index.ts:81`.
+
 ### Requirements
 
-- [ ] R1. A brief may carry an optional `clipId` (string, trimmed, non-empty, no whitespace); it is copied into the Content metadata and every timing record.
-- [ ] R2. After each presenter job, `index.ts` appends one JSON line to `<outputDir>/presenter-timing.jsonl` with: `clipId`, window index and `startSec`/`endSec`, audio seconds, estimate seconds, total job seconds, and when parseable from the worker log: allocation+upload, bootstrap (`env ready`), inference (`inference done`) seconds; unparseable parts are `null`, never invented.
-- [ ] R3. The Content metadata carries `clipId` and per-window `totalSec` and `estimateSec`; the `videoGenContentSchema` in `@gobing-ai/kk-core` accepts the new optional fields without breaking existing payloads.
-- [ ] R4. The worker keeps its stderr timing lines; on success the runner returns them so the timing parser can read them (today they are kept only for failures).
+- [ ] R1. A brief may carry an optional `clipId` matching `^C\d{4}-\d{2}$` (the operator ledger format `C<episode>-<seq>`, e.g. `C0012-02`); anything else is refused by name. It is copied into the Content metadata and every timing record.
+- [ ] R2. The runner measures its own stage durations in `runReservedJob` (`plugins/generations/video-gen/src/colab-runner.ts`) with a monotonic clock — `allocate` (`colab new`), `upload`, `exec`, `download`, `stop` — and returns them on `ColabJobResult` as `stageSec` (success and failure). These are measured, never derived.
+- [ ] R3. On success the runner also returns the worker stderr (`workerLog`, bounded like the failure log). A pure parser reads `env ready after Xs` (= bootstrap) and `inference done after Ys` from it; both are measured from worker start (`python/colab_musetalk.py:251` `started = time.monotonic()`), so **inference = Y − X**. A missing or unparseable line yields `null` for that field, never a guess.
+- [ ] R4. After each presenter job (each window, or the single clip), `index.ts` appends one JSON line to `<outputDir>/presenter-timing.jsonl` with: `clipId` (or `null`), window index and `startSec`/`endSec` (video clock), audio seconds, estimate seconds (0530), runner `stageSec`, bootstrap and inference seconds, and the ledger total `durationSec`.
+- [ ] R5. The Content metadata carries `clipId` and a `presenterTiming` list of `{ window, totalSec, estimateSec }`, written through the existing loose `metadata` object (`packages/kk-core/src/schemas.ts:124`) the way `syntheticPresenter` already is. `@gobing-ai/kk-core` is **not** edited.
 
 ### Acceptance Criteria
 
 ```gherkin
-Scenario: AC1 — Every presenter job leaves a per-segment timing record tied to a clip id (req: R1, R2, R3, R4)
-  Given a brief that carries clip id C0012-02 and two presenter windows, and a fake `runJob` returning worker log lines `env ready after 145.2s` and `inference done after 370.4s`
+Scenario: AC1 — Every presenter job leaves a per-segment timing record tied to a clip id (req: R1, R2, R3, R4, R5)
+  Given a brief that carries clip id C0012-02 and two presenter windows, and a fake `runJob` returning `stageSec` and a worker log with `env ready after 145.2s` and `inference done after 370.4s`
   When its presenter windows are rendered
-  Then `presenter-timing.jsonl` has two lines with the window, audio seconds, estimate, total, bootstrap and inference seconds and the clip id
-  And the Content metadata carries `clipId` C0012-02 and the per-window totals
-  And a log line that cannot be parsed yields `null` for that field, not a guess
-  (observed by `plugins/generations/video-gen/tests/video-gen.test.ts`, `plugins/generations/video-gen/tests/colab-runner.test.ts` and the kk-core schema test)
+  Then `presenter-timing.jsonl` has two lines, each with the window, audio seconds, estimate, `stageSec`, bootstrap 145.2, inference 225.2, total and the clip id
+  And the Content metadata carries `clipId` C0012-02 and the per-window totals and estimates, and still passes `videoGenContentSchema` unchanged
+  (observed by `plugins/generations/video-gen/tests/video-gen.test.ts`)
+
+Scenario: AC2 — Timing parts are measured or null, never invented (req: R2, R3)
+  Given a worker log missing the `inference done` line, and one with garbage text
+  When the parser runs
+  Then the missing field is `null` and the runner `stageSec` fields are still present from its own clock
+  And a scripted `colab` fake shows `stageSec` keys allocate, upload, exec, download and stop on both a successful and a failed job
+  (observed by `plugins/generations/video-gen/tests/colab-runner.test.ts`)
+
+Scenario: AC3 — A malformed clip id is refused by name (req: R1)
+  Given a brief with `clipId: "C12 02"` or `clipId: "pilot"`
+  When the brief is resolved
+  Then it fails naming `clipId` and the expected pattern, and nothing is rendered
+  (observed by `plugins/generations/video-gen/tests/brief.test.ts`)
 ```
 
 ### Q&A
 
-<!-- CLOSED decisions from refinement: what was chosen and why, what was deferred and on what
-     condition. Not a parking lot for open questions — an unanswered question here means the task
-     is not ready to hand off. Keep empty if none. -->
+- **Contract (review 2026-12-11, closed).** No `@gobing-ai/kk-core` change. The Content `metadata` is a `z.looseObject`, so new fields pass already; `syntheticPresenter` set the precedent. Typing them in kk-core is deferred until a consumer outside video-gen reads them.
+- **Allocation/upload source (closed).** Measured by the runner around its own `colab` subprocesses, not parsed from the worker log, which never prints them. Only the bootstrap/inference split inside `exec` comes from the log.
+- **Inference definition (closed).** `inference done` minus `env ready`, both worker-start-relative.
+- **clipId format (closed).** `^C\d{4}-\d{2}$`, the operator ledger join key.
 
 ### Design
 
+- Frozen names: brief/request key `clipId` (pattern `^C\d{4}-\d{2}$`); `ColabJobResult.stageSec?: { allocate: number; upload: number; exec: number; download: number; stop: number }` (seconds, 2 decimals, a stage that never ran is absent); `ColabJobResult.workerLog?: string` (bounded tail like the failure log); pure `parseMusetalkTiming(log: string): { bootstrapSec: number | null; inferenceSec: number | null }` in `colab-runner.ts`; run artifact `<outputDir>/presenter-timing.jsonl`; Content metadata keys `clipId` and `presenterTiming: { window: number; totalSec: number; estimateSec: number }[]` (single clip → `window: 0`).
+- `stageSec` uses the runner's injectable `deps.now` inside the existing `stage()` helper and around exec/download/stop in `runReservedJob`; no schema change to the CCU ledger (`plugins/generations/video-gen/src/ccu-ledger.ts:21`, stays job-level).
 - The timing file is a run artifact beside `video.mp4`, never inside the daily `<date>_*` names, like the other standalone artifacts.
-- Parsing is a small pure function over the worker stderr text, tested with the real log format from 0493.
-- `ColabJobResult` (`plugins/generations/video-gen/src/colab-runner.ts:60`) gains an optional `workerLog` field on success; the failure path keeps today's bounded error text.
-- No behaviour change to the ledger file; this task adds finer records beside it.
+- **Anti-patterns:** do not derive allocate/upload from the worker log; do not estimate a missing field (write `null`); do not edit `@gobing-ai/kk-core`; do not write timing into the ledger file.
+- Dependencies: assumes 0530's per-window loop, estimate function and per-job `ColabJobResult`; nothing downstream depends on it except 0534/0535 reading the jsonl.
 
 ### Plan
 
-- [ ] Failing tests: log parser (good, partial, garbage), jsonl append, Content metadata, schema compatibility.
-- [ ] Add `clipId` to brief and request; add the schema fields in `@gobing-ai/kk-core`.
-- [ ] Return `workerLog` on success; write the timing file after each window.
-- [ ] Update README and `docs/04_DESIGN.md` (Content metadata table); `bun run gate`.
+- [ ] Failing tests: clipId pattern, log parser (good, partial, garbage), runner `stageSec` on success and failure, jsonl append, Content metadata still passing `videoGenContentSchema`.
+- [ ] Add `clipId` to `VideoBriefSchema` / `ExplicitVideoRequestSchema`.
+- [ ] Time the runner stages and return `stageSec` + `workerLog`; write the timing file after each presenter job; add the metadata fields.
+- [ ] Update README and `docs/04_DESIGN.md` (brief key + Content metadata table); `bun run gate`.
 
 ### Solution
 
@@ -73,6 +94,9 @@ Scenario: AC1 — Every presenter job leaves a per-segment timing record tied to
 ### References
 
 - Parent feature: D92. Depends on 0530.
-- Code: `plugins/generations/video-gen/python/colab_musetalk.py`, `plugins/generations/video-gen/src/colab-runner.ts`, `plugins/generations/video-gen/src/ccu-ledger.ts`, `packages/kk-core` (`videoGenContentSchema`).
+- Code: `plugins/generations/video-gen/python/colab_musetalk.py:251,260,267`, `plugins/generations/video-gen/src/colab-runner.ts`, `plugins/generations/video-gen/src/ccu-ledger.ts`, `plugins/generations/video-gen/src/index.ts` (`emitContent`, `syntheticPresenter`), `packages/kk-core/src/schemas.ts:124` (read-only: loose metadata).
 
 ### History
+
+- 2026-12-11T22:36:30.877Z backlog → todo (system)
+

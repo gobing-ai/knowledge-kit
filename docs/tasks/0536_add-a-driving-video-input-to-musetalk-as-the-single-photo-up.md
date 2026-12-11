@@ -4,7 +4,7 @@ name: Add a driving-video input to MuseTalk as the single-photo upgrade (deferre
 status: backlog
 template: feature-impl
 created_at: 2026-12-11T20:03:23.668Z
-updated_at: "2026-12-11T20:05:37.535Z"
+updated_at: "2026-12-11T22:23:53.905Z"
 feature_id: D92
 
 ac_altitude: task-local
@@ -22,7 +22,7 @@ Deferred upgrade, **not scheduled**. The single-photo MuseTalk host may read as 
 ### Requirements
 
 - [ ] R1. (Draft, to be refined when triggered.) The MuseTalk job accepts an optional short driving video in place of the single portrait photo and renders the host from it; the single-photo path stays the default.
-- [ ] R2. (Draft.) The same 600 s budget rule, per-window guard and timing record apply; a driving video that cannot fit is refused before GPU spend.
+- [ ] R2. (Draft.) The same 600 s budget rule, the 0530 pre-flight guard on every MuseTalk job and the 0531 timing record apply; a driving video that cannot fit is refused before GPU spend.
 
 ### Acceptance Criteria
 
