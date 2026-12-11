@@ -25,7 +25,7 @@
     },
     "apps/cli": {
       "name": "@gobing-ai/knowledge-kit",
-      "version": "0.1.31",
+      "version": "0.2.4",
       "bin": {
         "kk": "./dist/index.js",
         "knowledge-kit": "./dist/index.js",
@@ -560,6 +560,21 @@
         "@types/bun": "1.4.3",
       },
     },
+    "plugins/publishings/wechatmp2-pub": {
+      "name": "@gobing-ai/wechatmp2-pub",
+      "dependencies": {
+        "@gobing-ai/kk-core": "workspace:*",
+        "@gobing-ai/publish-harness": "workspace:*",
+        "@gobing-ai/ts-browser-automation": "catalog:",
+        "@gobing-ai/ts-runtime": "catalog:",
+        "@gobing-ai/ts-utils": "catalog:",
+        "@gobing-ai/wechatmp-pub": "workspace:*",
+        "playwright": "catalog:",
+      },
+      "devDependencies": {
+        "@types/bun": "1.4.3",
+      },
+    },
     "plugins/publishings/weibo-pub": {
       "name": "@gobing-ai/weibo-pub",
       "dependencies": {
@@ -829,6 +844,8 @@
     "@gobing-ai/web-search": ["@gobing-ai/web-search@workspace:plugins/ingestions/web-search"],
 
     "@gobing-ai/wechatmp-pub": ["@gobing-ai/wechatmp-pub@workspace:plugins/publishings/wechatmp-pub"],
+
+    "@gobing-ai/wechatmp2-pub": ["@gobing-ai/wechatmp2-pub@workspace:plugins/publishings/wechatmp2-pub"],
 
     "@gobing-ai/weibo-pub": ["@gobing-ai/weibo-pub@workspace:plugins/publishings/weibo-pub"],
 

@@ -47,6 +47,7 @@ const CHECK_DECLARING_PLUGINS = [
     'threads-pub',
     'xiaoyuzhou-pub',
     'wechatmp-pub',
+    'wechatmp2-pub',
     'weibo-pub',
     'x-pub',
     'xhs-pub',

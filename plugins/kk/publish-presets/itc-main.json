@@ -10,6 +10,28 @@
             "required": true
         },
         {
+            "plugin": "surfdash-pub",
+            "profile": "article-zh",
+            "id": "surfdash-pub.article-zh",
+            "variant": "zh-article",
+            "tier": 0,
+            "required": false,
+            "metadata": {
+                "locale": "zh"
+            }
+        },
+        {
+            "plugin": "surfdash-pub",
+            "profile": "article-ja",
+            "id": "surfdash-pub.article-ja",
+            "variant": "ja-article",
+            "tier": 0,
+            "required": false,
+            "metadata": {
+                "locale": "ja"
+            }
+        },
+        {
             "plugin": "infoq-pub",
             "profile": "article",
             "variant": "zh-article",
@@ -26,7 +48,7 @@
             "transport": "browser"
         },
         {
-            "plugin": "wechatmp-pub",
+            "plugin": "wechatmp2-pub",
             "profile": "article",
             "operation": "文章",
             "variant": "zh-article",
@@ -67,6 +89,15 @@
         {
             "plugin": "substack-pub",
             "profile": "article",
+            "variant": "en-article",
+            "tier": 2,
+            "required": false,
+            "transport": "browser"
+        },
+        {
+            "plugin": "linkedin-pub",
+            "profile": "article",
+            "operation": "article",
             "variant": "en-article",
             "tier": 2,
             "required": false,

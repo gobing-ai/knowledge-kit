@@ -171,8 +171,11 @@ describe('runtime-requires (task 0342 / feature F81 R1, R2, R3)', () => {
         // package skills in place and render through `kk`, and dispatch nothing.
         // 2026-12-06 adds `skills/desk-authoring/SKILL.md` (G86 / task 0495): [cli:kk, local-fs] — it
         // supplies prose to `kk desk` and dispatches no other skill.
-        expect(entities.length).toBe(24);
-        expect(byPath.size).toBe(24);
+        // 2026-12-09 adds `skills/humanizer-zh/SKILL.md` (cf2ec757): [local-fs] — it edits supplied text
+        // with file tools and dispatches nothing.
+        // 2026-12-10 adds `commands/article.md` and `commands/news.md` (dba459d3): both [cli:kk, cli:spur, local-fs].
+        expect(entities.length).toBe(27);
+        expect(byPath.size).toBe(27);
     });
 
     test('AC1: every entity declares a valid, sorted, de-duplicated requires list equal to the derived closure', () => {
@@ -183,19 +186,19 @@ describe('runtime-requires (task 0342 / feature F81 R1, R2, R3)', () => {
         }
     });
 
-    test('AC3: the group snapshot matches the frozen table (10/8/0/5)', () => {
+    test('AC3: the group snapshot matches the frozen table (10/9/0/6)', () => {
         const groups: Record<string, number> = {};
         for (const entity of entities) {
             const key = [...deriveRequires(entity.path)].sort().join(',');
             groups[key] = (groups[key] ?? 0) + 1;
         }
         expect(groups).toEqual({
-            // 10 after 0402: music-authoring invokes `kk music` directly and inherits spur through its
-            // `kk:content-judge` dispatch.
-            'cli:kk,cli:spur,local-fs': 10,
+            // 12 after dba459d3: `commands/article.md` and `commands/news.md` both declare [cli:kk, cli:spur, local-fs].
+            'cli:kk,cli:spur,local-fs': 12,
             // 9 after G86/0495: desk-authoring renders through `kk desk` and dispatches nothing.
             'cli:kk,local-fs': 9,
-            'local-fs': 5,
+            // 6 after cf2ec757: humanizer-zh joins the file-tools-only group.
+            'local-fs': 6,
         });
         // No kk entity may claim hooks or subagents (kk ships none).
         for (const entity of entities) {

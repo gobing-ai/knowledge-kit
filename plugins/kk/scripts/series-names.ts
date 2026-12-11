@@ -26,7 +26,7 @@ export interface DailySeriesNames {
 /** The single per-locale table; en/ja names are fixed identity, the zh column name is the source. */
 export const DAILY_SERIES_NAMES: Record<DailyLocale, DailySeriesNames> = {
     zh: { series: '每日AI乱炖', show: '咸话咸说' },
-    en: { series: 'Daily AI Stew', show: 'Salty Talk' },
+    en: { series: 'Daily AI Stew', show: 'Salty Club' },
     ja: { series: 'デイリーAIシチュー', show: '咸話咸説' },
 };
 
@@ -65,6 +65,18 @@ function mapOutsideUrls(markdown: string, fn: (text: string) => string): string 
         .split(URL_SPLIT)
         .map((part, index) => (index % 2 === 1 ? part : fn(part)))
         .join('');
+}
+
+/**
+ * Visible markdown with every URL destination removed. Segments are separated by a newline so
+ * text on either side of a link cannot join into a token. Show-name checks use this so a slug
+ * inside a link destination is not treated as prose.
+ */
+export function proseOutsideUrls(markdown: string): string {
+    return markdown
+        .split(URL_SPLIT)
+        .filter((_, index) => index % 2 === 0)
+        .join('\n');
 }
 
 /** The short/spacing zh form (`AI 乱炖`/`AI乱炖`) as a series name; `每日` already prefixing it is correct zh. */

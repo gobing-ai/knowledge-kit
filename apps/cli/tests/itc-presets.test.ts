@@ -9,14 +9,17 @@ const REPO = resolve(import.meta.dir, '../../..');
 
 const ITC_MAIN_TARGETS = [
     'surfdash-pub',
+    'surfdash-pub',
+    'surfdash-pub',
     'infoq-pub',
     'juejin-pub',
-    'wechatmp-pub',
+    'wechatmp2-pub',
     'x-pub',
     'zenn-pub',
     'qiita-pub',
     'medium-pub',
     'substack-pub',
+    'linkedin-pub',
     'weibo-pub',
 ];
 

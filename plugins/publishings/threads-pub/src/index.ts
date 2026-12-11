@@ -4,6 +4,7 @@ import { type Content, ContentSchema, type Result, ResultSchema } from '@gobing-
 import { FakeFileCliTransport, type PublishTransport, type PublishTransportPayload } from '@gobing-ai/publish-harness';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { echoError } from '@gobing-ai/ts-utils';
+import { buildThreadsArticlePayload } from './article-blocks';
 import { ThreadsPostBrowserTransport } from './post-rail';
 
 export { ThreadsPostBrowserTransport } from './post-rail';
@@ -26,8 +27,8 @@ const MAX_TEXT_CHARS = 500;
 const FIRST_URL_RE = /https?:\/\/[^\s<>"'`]+/;
 const TRAILING_PUNCT_RE = /[),.;:!?，。；：！？）》」』]+$/;
 
-/** Declared operations (ADR-029 dispatch): threads-pub posts text only. */
-export const THREADS_OPERATIONS = ['post'] as const;
+/** Declared operations (ADR-029 dispatch): a 500-char post, or a post plus a Text Attachment. */
+export const THREADS_OPERATIONS = ['post', 'article'] as const;
 export type ThreadsOperation = (typeof THREADS_OPERATIONS)[number];
 
 /** Removes every configured credential — raw and percent-encoded — from a message (R4). */
@@ -144,6 +145,13 @@ interface StepId {
 export class ThreadsPostApiTransport implements PublishTransport {
     public readonly kind = 'file-cli';
 
+    /** `post` (default) keeps the short-post flow; `article` adds the Text Attachment (task 0528). */
+    private readonly operation: ThreadsOperation;
+
+    constructor(operation: ThreadsOperation = 'post') {
+        this.operation = operation;
+    }
+
     /**
      * Publishes `Content.body` (or `title`) as one Threads text post.
      * @param payload - Target content plus per-call options.
@@ -155,10 +163,11 @@ export class ThreadsPostApiTransport implements PublishTransport {
 
         // 0330 R2: the post API publishes immediately — there is no draft. Intercept before the
         // credential lookup so a planned draft never reaches Threads, and fail closed on unknown modes.
+        const label = this.operation === 'article' ? 'threads article' : 'threads post';
         const requestedStatus = payload.content.metadata?.publishStatus;
         if (requestedStatus === 'draft') {
             return fail(
-                'threads post has no draft: the Threads API publishes immediately — plan this target dummy/off or launch it live',
+                `${label} has no draft: the Threads API publishes immediately — plan this target dummy/off or launch it live`,
             );
         }
         if (requestedStatus !== undefined && requestedStatus !== 'public') {
@@ -176,6 +185,42 @@ export class ThreadsPostApiTransport implements PublishTransport {
         }
 
         const text = payload.content.body.trim() || payload.content.title?.trim() || '';
+        const token = process.env.THREADS_ACCESS_TOKEN ?? '';
+        const userId = process.env.THREADS_USER_ID ?? '';
+
+        if (this.operation === 'article') {
+            // The attachment carries the article; the main post is the hook. No `link_attachment` here —
+            // Meta rejects an attachment link when the main post already carries one, so the canonical
+            // URL rides `text_attachment.link_attachment_url` instead (R5).
+            const built = buildThreadsArticlePayload(payload.content);
+            if ('error' in built) return fail(built.error);
+            const container = await this.postForm('threads container', `${THREADS_API_BASE}/${userId}/threads`, {
+                media_type: 'TEXT',
+                text: built.text,
+                access_token: token,
+                text_attachment: JSON.stringify({
+                    plaintext: built.attachment,
+                    ...(built.linkAttachmentUrl === undefined ? {} : { link_attachment_url: built.linkAttachmentUrl }),
+                }),
+            });
+            if ('error' in container) return fail(container.error);
+            const articlePublished = await this.publishContainer(token, userId, container.id);
+            if ('error' in articlePublished) return fail(articlePublished.error);
+            const articlePermalink = await this.fetchPermalink(token, articlePublished.id);
+            return ResultSchema.parse({
+                ok: true,
+                target: TARGET,
+                id: articlePublished.id,
+                ...(articlePermalink === undefined ? {} : { url: articlePermalink }),
+                message: 'Posted via the Threads publishing API',
+                metadata: {
+                    operation: 'article',
+                    ...(built.truncatedFrom === undefined ? {} : { truncatedFrom: built.truncatedFrom }),
+                    droppedLinks: built.droppedLinks,
+                },
+            });
+        }
+
         if (text.length === 0) {
             return fail('threads post requires Content.body or Content.title');
         }
@@ -186,8 +231,6 @@ export class ThreadsPostApiTransport implements PublishTransport {
             );
         }
 
-        const token = process.env.THREADS_ACCESS_TOKEN ?? '';
-        const userId = process.env.THREADS_USER_ID ?? '';
         // Meta's opt-in card parameter. Passing it makes the preview deterministic: the implicit
         // "first URL in the text becomes the card" rule did not fire for our `…完整节目：<url>` copy
         // (measured 2026-11-25 — Threads stored `link_preview_attachment: null` and rendered a bare
@@ -201,12 +244,7 @@ export class ThreadsPostApiTransport implements PublishTransport {
         });
         if ('error' in container) return fail(container.error);
 
-        const published = await this.postForm(
-            'threads_publish',
-            `${THREADS_API_BASE}/${userId}/threads_publish`,
-            { creation_id: container.id, access_token: token },
-            ` for container ${container.id}`,
-        );
+        const published = await this.publishContainer(token, userId, container.id);
         if ('error' in published) return fail(published.error);
 
         const permalink = await this.fetchPermalink(token, published.id);
@@ -218,6 +256,20 @@ export class ThreadsPostApiTransport implements PublishTransport {
             message: 'Posted via the Threads publishing API',
             metadata: { operation: 'post' },
         });
+    }
+
+    /** Second Graph step: POST the container to `threads_publish`; shared by `post` and `article`. */
+    private async publishContainer(
+        token: string,
+        userId: string,
+        creationId: string,
+    ): Promise<StepId | { error: string }> {
+        return this.postForm(
+            'threads_publish',
+            `${THREADS_API_BASE}/${userId}/threads_publish`,
+            { creation_id: creationId, access_token: token },
+            ` for container ${creationId}`,
+        );
     }
 
     /** One form-encoded Graph POST; failures name the step, the created container and the status. */
@@ -284,13 +336,13 @@ export class ThreadsPostApiTransport implements PublishTransport {
  * under `KNOWLEDGE_KIT_PUBLISH_TRANSPORT=fake`, otherwise the real Threads Graph transport (R6).
  * @returns The publish transport for this channel.
  */
-export function getPublishTransport(): PublishTransport {
+export function getPublishTransport(operation: ThreadsOperation = 'post'): PublishTransport {
     if (process.env.KNOWLEDGE_KIT_PUBLISH_TRANSPORT === 'fake') return new FakeFileCliTransport();
     // kk bot first (2026-11-16 operator decision): the web composer rides the `threads` profile, so no
     // Graph API credentials are needed. `THREADS_POST_TRANSPORT=api` keeps the official API path.
     return process.env.THREADS_POST_TRANSPORT === 'api'
-        ? new ThreadsPostApiTransport()
-        : new ThreadsPostBrowserTransport();
+        ? new ThreadsPostApiTransport(operation)
+        : new ThreadsPostBrowserTransport({ operation });
 }
 
 /** Writes the Result to `--out`, creating its directory when the caller named a nested path. */
@@ -333,7 +385,7 @@ export async function processPublishIO(
         await writePublishResult(outputPath, fail(mode.error));
         throw new Error(mode.error);
     }
-    const resolved = transport ?? getPublishTransport();
+    const resolved = transport ?? getPublishTransport(mode.operation);
     const result = ResultSchema.parse(await resolved.publish({ content, options }));
     await writePublishResult(outputPath, result);
     if (!result.ok) throw new Error(result.error ?? 'Publish failed');

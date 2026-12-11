@@ -56,7 +56,31 @@ const MODULES = [
 const LAN_HOST = 'lan.test';
 
 /** Every long-running child + temp dir the suite owns, torn down in `afterAll`. */
-const children: { kill(): void }[] = [];
+const children: { kill(signal?: number | NodeJS.Signals): void; exited?: Promise<number> }[] = [];
+
+async function stopChild(child: {
+    kill(signal?: number | NodeJS.Signals): void;
+    exited?: Promise<number>;
+}): Promise<void> {
+    try {
+        child.kill();
+    } catch {
+        return;
+    }
+    if (!child.exited) return;
+    const exited = await Promise.race([
+        child.exited.then(() => true).catch(() => true),
+        Bun.sleep(3_000).then(() => false),
+    ]);
+    if (!exited) {
+        try {
+            child.kill('SIGKILL');
+        } catch {
+            // already gone
+        }
+        await Promise.race([child.exited.catch(() => undefined), Bun.sleep(1_000)]);
+    }
+}
 /** Every long-running server, with the log file that captured its stdout+stderr. */
 const servers: {
     name: string;
@@ -198,6 +222,10 @@ function childEnv(): NodeJS.ProcessEnv {
     // suite asserts (and lets it mutate the operator's stores). A project-local path that does not
     // exist keeps the plane off, as the fixture intends.
     if (project !== '') env.KK_CONFIG = join(project, 'kk-config.yaml');
+    if (project !== '') {
+        env.SPUR_PROJECTS_FILE = join(project, '.spur', 'test-projects.json');
+        env.SPUR_SLASH_COMMANDS_FILE = join(project, '.spur', 'test-slash-commands.json');
+    }
     return env;
 }
 
@@ -959,8 +987,8 @@ beforeAll(async () => {
 }, 240_000);
 
 afterAll(async () => {
-    if (browser !== null) await browser.close();
-    for (const child of children) child.kill();
+    if (browser !== null) await browser.close().catch(() => undefined);
+    await Promise.all(children.map(stopChild));
     for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
 });
 

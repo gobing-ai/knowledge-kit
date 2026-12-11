@@ -37,14 +37,27 @@ describe('article publish pipeline fixes (dogfood 2026-11-22)', () => {
             projectRoot: '/tmp/no-kk-project',
             packageRoot: REPO,
         });
+        const byId = new Map(preset.targets.map((t) => [t.id ?? t.plugin, t]));
         const byPlugin = new Map(preset.targets.map((t) => [t.plugin, t]));
-        expect(byPlugin.get('surfdash-pub')).toMatchObject({ variant: 'article', tier: 0, required: true });
+        expect(byId.get('surfdash-pub')).toMatchObject({ variant: 'article', tier: 0, required: true });
+        expect(byId.get('surfdash-pub.article-zh')).toMatchObject({
+            profile: 'article-zh',
+            variant: 'zh-article',
+            tier: 0,
+            required: false,
+        });
+        expect(byId.get('surfdash-pub.article-ja')).toMatchObject({
+            profile: 'article-ja',
+            variant: 'ja-article',
+            tier: 0,
+            required: false,
+        });
         expect(byPlugin.get('x-pub')).toMatchObject({
             operation: 'article',
             variant: 'zh-article',
             transport: 'browser',
         });
-        expect(byPlugin.get('wechatmp-pub')).toMatchObject({
+        expect(byPlugin.get('wechatmp2-pub')).toMatchObject({
             operation: '文章',
             variant: 'zh-article',
             transport: 'browser',
@@ -61,7 +74,7 @@ describe('article publish pipeline fixes (dogfood 2026-11-22)', () => {
             transport: 'browser',
         });
         expect(() =>
-            validatePublishChannelTokens(preset, ['x-pub.article', 'wechatmp-pub.文章', 'weibo-pub.article']),
+            validatePublishChannelTokens(preset, ['x-pub.article', 'wechatmp2-pub.文章', 'weibo-pub.article']),
         ).not.toThrow();
     });
 

@@ -31,6 +31,14 @@ import {
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { echoError } from '@gobing-ai/ts-utils';
 import type { Page } from 'playwright';
+import {
+    humanRest,
+    insertArticleMedia,
+    insertArticleTable,
+    moveComposerCursorToEnd,
+    resolveArticleImagePath,
+    splitArticleBodySegments,
+} from './article-blocks';
 import { XPostBrowserTransport } from './post-rail';
 
 export {
@@ -383,9 +391,43 @@ export class XArticleBrowserTransport implements PublishTransport {
             timeoutMs: this.stepTimeoutMs,
             label: 'body editor',
         });
-        // X's article editor is Draft.js rich text: the body goes in as rendered HTML through the
-        // shared paste, never as plain markdown text (E91-D4).
-        await pasteHtml(page, bodySelector, markdownToHtml(content.body), { timeoutMs: this.stepTimeoutMs });
+        const segments = splitArticleBodySegments(content.body);
+        const hasRichBlocks = segments.some((seg) => seg.kind === 'image' || seg.kind === 'table');
+        if (!hasRichBlocks) {
+            // X's article editor is Draft.js rich text: focus the composer, paste rendered HTML, and
+            // allow Draft.js's debounced autosave to flush before returning/closing the context.
+            await page.locator(bodySelector).first().click({ timeout: this.stepTimeoutMs });
+            await pasteHtml(page, bodySelector, markdownToHtml(content.body), { timeoutMs: this.stepTimeoutMs });
+            if (typeof page.waitForTimeout === 'function') {
+                await page.waitForTimeout(Math.min(3_000, this.stepTimeoutMs));
+            }
+        } else {
+            const restRangeMs: readonly [number, number] =
+                process.env.X_ARTICLE_REST_MS === '0' ? [0, 0] : [5_000, 20_000];
+            let tableIndex = 0;
+            for (const seg of segments) {
+                await moveComposerCursorToEnd(page, bodySelector);
+                if (seg.kind === 'markdown') {
+                    await pasteHtml(page, bodySelector, markdownToHtml(seg.text), { timeoutMs: this.stepTimeoutMs });
+                    await page.keyboard.press('Enter');
+                } else if (seg.kind === 'image') {
+                    const imgPath = resolveArticleImagePath(seg.src, { content, coverPath });
+                    if (imgPath === null) {
+                        return fail(`x-pub: could not resolve local inline image '${seg.src}'`);
+                    }
+                    await insertArticleMedia(page, imgPath, { timeoutMs: this.stepTimeoutMs });
+                } else if (seg.kind === 'table') {
+                    await insertArticleTable(page, seg.markdown, seg.rows, seg.cols, tableIndex, {
+                        timeoutMs: this.stepTimeoutMs,
+                    });
+                    tableIndex += 1;
+                }
+                await humanRest(page, restRangeMs);
+            }
+            if (typeof page.waitForTimeout === 'function') {
+                await page.waitForTimeout(Math.min(4_000, this.stepTimeoutMs));
+            }
+        }
 
         if (coverPath !== undefined) {
             // The base `fileInput` handles a set file directly: X itself opens an "Edit media" crop

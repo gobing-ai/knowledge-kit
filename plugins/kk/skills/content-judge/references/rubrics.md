@@ -49,6 +49,8 @@ Thresholds: `pass_threshold = 0.80`
   described behavior. A sample that contradicts its own explanation is a `fail`.
 - `no-fabricated-citations`: every cited source must appear in the input Docs. An invented DOI,
   URL, or author is an immediate `fail`.
+- **Specificity & copy-paste check:** generic "studies show" claims or copy-pasteable filler with
+  neither a cited source nor an explicit author stance should be flagged `warn` in `findings[]`.
 
 ## brand-tone
 

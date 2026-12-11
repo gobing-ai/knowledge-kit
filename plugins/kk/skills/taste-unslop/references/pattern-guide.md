@@ -130,6 +130,11 @@ single hit.
     `2025-XX-XX`). Strip leaked chat citation tokens (`citeturn0search0`, `oai_citation`,
     `contentReference[oaicite:…]`). Strip `utm_source` values that name an AI product; leave the
     rest of the URL intact.
+34. **Juxtaposed incomplete reasoning.** Two short claims placed side-by-side (`"X happened. Y also
+    happened."`) masquerade as an argument when the causal or contrastive link is missing. Wedge in
+    *because*, *although*, or *so*; if no real relationship holds, rewrite or cut one claim.
+35. **Laundry-list endings.** Cut closings that recap a list of things to avoid or reach for a
+    corny quotable line; return to one concrete point from the piece and stop.
 
 ## Diagnostics
 
@@ -139,6 +144,9 @@ These are writer-side tests, not findings by themselves.
   list of points, not a building argument. Add the missing through-line, or make the list explicit.
 - **Treadmill.** For each paragraph, name the one fact, claim, or turn it adds. If there isn't one,
   cut it. If there is, lead with it.
+- **Copy-paste.** Ask whether a paragraph could be pasted word-for-word into someone else's article
+  on the same topic. If yes, cut it or ground it in a specific measurement, counterargument, or
+  first-hand observation.
 
 ## Provenance
 

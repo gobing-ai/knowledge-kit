@@ -1,5 +1,146 @@
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-10
+
+### Added
+
+- feat(commands): add /kk:article and /kk:news with generate, publish, check and fix (dba459d3)
+<!-- src: plugins/kk/commands/article.md:8 · confidence: HIGH -->
+
+- feat(publish): add the article operation to linkedin-pub and threads-pub (0692d202)
+<!-- src: plugins/publishings/linkedin-pub/plugin.json:15 · confidence: HIGH -->
+
+- feat(wechatmp2-pub): add the markdown-import publishing channel (fe537ee1)
+<!-- src: plugins/publishings/wechatmp2-pub/src/import-md.ts:42 · confidence: HIGH -->
+
+- feat(wechatmp-pub): render markdown tables as PNG cards and upload them to the CDN (98eb6ab0)
+<!-- src: plugins/publishings/wechatmp-pub/src/page.ts:63 · confidence: HIGH -->
+
+### Fixed
+
+- fix(threads-pub): open the composer dialog, attach text via Attach text + Done, and submit the dialog Post (84e5e3c0)
+<!-- src: plugins/publishings/threads-pub/src/post-rail.ts:95 · confidence: HIGH -->
+
+- fix(linkedin-pub): verify the trailing body readback and wait for draft autosave (a97dd789)
+<!-- src: plugins/publishings/linkedin-pub/src/index.ts:836 · confidence: HIGH -->
+
+- fix(linkedin-pub): resolve relative inline images via metadata.coverImage (3ebea3d3)
+<!-- src: plugins/publishings/linkedin-pub/src/article-blocks.ts:130 · confidence: HIGH -->
+
+- fix(linkedin-pub): pin the article rail to the live editor (927c3813)
+<!-- src: plugins/publishings/linkedin-pub/src/index.ts:961 · confidence: HIGH -->
+
+- fix(weibo-pub): upload inline images via the toolbar modal and confirm the draft save (b3ec8bae)
+<!-- src: plugins/publishings/weibo-pub/src/article-blocks.ts:23 · confidence: HIGH -->
+
+- fix(test): isolate the spur registry and await board server teardown (9178d272)
+<!-- src: scripts/test-suites.ts:195 · confidence: HIGH -->
+
+- fix(news): ignore show-name slugs in URLs and catch emphasized names (da1087d4)
+<!-- src: plugins/kk/scripts/series-names.ts:72 · confidence: HIGH -->
+
+- fix(news): rename the English show to Salty Club (e2940ef4)
+<!-- src: plugins/kk/scripts/series-names.ts:29 · confidence: HIGH -->
+
+- fix(substack-pub): upload inline images and table PNGs and wait for autosave (e664358f)
+<!-- src: plugins/publishings/substack-pub/src/article-blocks.ts:10 · confidence: HIGH -->
+
+- fix(medium-pub): upload inline images and table PNGs without truncation or extra blank lines (93f8d4c7)
+<!-- src: plugins/publishings/medium-pub/src/article-blocks.ts:10 · confidence: HIGH -->
+
+- fix(x-pub): insert article images and tables natively via the Insert menu (51e96318)
+<!-- src: plugins/publishings/x-pub/src/article-blocks.ts:195 · confidence: HIGH -->
+
+- fix(infoq-pub): call the page's window.fetch when uploading body images (8c5340d2)
+<!-- src: plugins/publishings/infoq-pub/src/index.ts:309 · confidence: HIGH -->
+
+- fix(wechatmp-pub): clear pre-uploaded scratch images before the body paste and wrap list item paragraphs (7dc3b609)
+<!-- src: plugins/publishings/wechatmp-pub/src/flow.ts:1765 · confidence: HIGH -->
+
+- fix(wechatmp-pub): wire ITC metadata defaults, upload inline images and render markdown tables (70f4657e)
+<!-- src: plugins/publishings/wechatmp-pub/src/flow.ts:445 · confidence: HIGH -->
+
+- fix(juejin-pub): upload local inline images via bytemd and wait for the draft update (8654fe3c)
+<!-- src: plugins/publishings/juejin-pub/src/index.ts:234 · confidence: HIGH -->
+
+- fix(infoq-pub): upload inline images, wait for draft hydration and fix the cover preview selector (8e572838)
+<!-- src: plugins/publishings/infoq-pub/src/index.ts:69 · confidence: HIGH -->
+
+- fix(publish): propagate slug and multi-locale surfdash-pub targets in itc-main (e027f436)
+<!-- src: apps/cli/src/itc-publish.ts:147 · confidence: HIGH -->
+
+- fix(kk-article-generate): make the outline recommendation mandatory in auto mode (d2af17dd)
+<!-- src: plugins/kk/workflows/kk-article-generate.yaml:58 · confidence: HIGH -->
+
+- fix(itc-publish): take cover, tags and description from the request envelope (23f9ff65)
+<!-- src: apps/cli/src/itc-publish.ts:166 · confidence: HIGH -->
+
+- fix(content-gen): read agent JSON past non-JSON fences and result envelopes (fb088115)
+<!-- src: plugins/generations/content-gen/src/agent-json.ts:16 · confidence: HIGH -->
+
+- fix(wechatmp): scope the audio upload control to its dialog and release it when a step throws (14c1e64c)
+<!-- src: plugins/publishings/wechatmp-pub/src/flow.ts:190 · confidence: HIGH -->
+
+- fix(surfdash-pub): fail the digest pre-check under the site's two-key-point floor (35e64686)
+<!-- src: plugins/publishings/surfdash-pub/src/digest-check.ts:10 · confidence: HIGH -->
+
+- fix(surfdash-pub): carry a locally edited topic map in the publish commit (fd9c775e)
+<!-- src: plugins/publishings/surfdash-pub/src/index.ts:547 · confidence: HIGH -->
+
+- fix(news): follow WeChat's renamed AI-generation 创作来源 label (b230d7da)
+<!-- src: plugins/kk/scripts/daily-stages.ts:2756 · confidence: HIGH -->
+
+- fix(skills): declare humanizer-zh as a local-fs skill (8dfe860e)
+<!-- src: plugins/kk/skills/humanizer-zh/SKILL.md:4 · confidence: HIGH -->
+
+### Other
+
+- chore(publish-presets): add a linkedin-pub article target to itc-main (a6872729)
+<!-- src: plugins/kk/publish-presets/itc-main.json:98 · confidence: HIGH -->
+
+- test(article-publish): assert the renamed wechatmp2-pub channel id (30578aa6)
+<!-- src: apps/cli/tests/article-publish-dogfood.test.ts:60 · confidence: HIGH -->
+
+- test(threads-pub): cover the article rail's defensive clicks (3aefbc0d)
+<!-- src: plugins/publishings/threads-pub/tests/post-rail.test.ts:58 · confidence: HIGH -->
+
+- test(wechatmp2-pub): cover the shipped upload ops (70f6577a)
+<!-- src: plugins/publishings/wechatmp2-pub/tests/wechatmp2-pub.test.ts:261 · confidence: HIGH -->
+
+- test(wechatmp-pub): cover the markdown table PNG card path (7f2a801f)
+<!-- src: plugins/publishings/wechatmp-pub/tests/wechatmp-pub.test.ts:239 · confidence: HIGH -->
+
+- test(infoq-pub): cover the hydration and save-wait rejections (70f441d1)
+<!-- src: plugins/publishings/infoq-pub/tests/infoq-pub.test.ts:66 · confidence: HIGH -->
+
+- test(juejin-pub): cover the bytemd inline image upload (9f72419d)
+<!-- src: plugins/publishings/juejin-pub/tests/juejin-pub.test.ts:73 · confidence: HIGH -->
+
+- test(publish): re-pin the channel, preset and locale inventories (4d890ff0)
+<!-- src: apps/cli/tests/content-types.test.ts:69 · confidence: HIGH -->
+
+- docs(skills): push article authoring toward essay craft and add a zh humanizer (cf2ec757)
+<!-- src: plugins/kk/skills/itc-generating/references/generic-craft.md:80 · confidence: HIGH -->
+
+- docs(wechatmp): record the renamed 创作来源 label in the design doc and fixture (c580ab61)
+<!-- src: docs/04_DESIGN.md:2595 · confidence: HIGH -->
+
+- docs(tasks): update tasks after refinement (dd826cc4)
+
+- docs(context): record the 2026-12-08 close-out, kk 0.2.4 upgrade and the unattributed live-store migration (d33c5d0f)
+
+- docs(context): record the 2026-12-08 wechatmp audio-dialog root cause and draft repair (0c2d2071)
+
+- docs(context): record the 2026-12-07 视频号 catch-up (e8aee0fc)
+
+- docs(context): close out the 2026-12-07 daily publish repair (8d0b7892)
+
+- chore: merge 4cf9e744 into main (cd20044d)
+
+- Merge pull request #18 from gobing-ai/cursor/salty-club-show-rename-ad54 (4cf9e744)
+
+- chore: merge 60c4e6b4 into main (1a4745bc)
+
 ## [0.2.4] - 2026-12-08
 
 ### Added

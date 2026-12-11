@@ -200,6 +200,13 @@ function makeFakePage(options: FakePageOptions, calls: string[]): Page {
             // A function-valued evaluate is the session probe (`/api/config`): this fake models a
             // signed-in profile unless a test says otherwise via the surface helpers.
             if (typeof expression === 'function') return true;
+            if (expression.includes('cover-empty')) return options.v5CoverModal === true;
+            if (expression.includes('kk-weibo-caret-end')) return true;
+            if (expression.includes('kk-weibo-open-body-image')) return true;
+            if (expression.includes('kk-weibo-confirm-body-image')) {
+                images += 1;
+                return true;
+            }
             if (expression.includes('kk-weibo-draft-init')) return options.draftPaneReset !== false;
             if (expression.includes('kk-weibo-confirm-publish'))
                 return options.onPublish === 'article' ? 'clicked' : 'none';
@@ -589,6 +596,26 @@ describe('weibo-pub article flow (R2, R4)', () => {
         expect(result.url).toBe(v5Url);
         expect(fake.calls.some((call) => call.includes('kk-weibo-open-cover'))).toBe(true);
         expect(fake.calls.some((call) => call.includes('kk-weibo-confirm-cover'))).toBe(true);
+    });
+
+    test('v5 article editor uploads local inline images through 插入图片 modal while preserving multi-segment paste', async () => {
+        const v5Url = 'https://card.weibo.com/article/v5/editor#/draft/4072308';
+        const fake = makeFakeLauncher({
+            landedUrl: v5Url,
+            v5CoverModal: true,
+            onSaveDraft: 'v5ListItem',
+        });
+        const inlineContent: Content = {
+            title: 'V5 Article',
+            body: '# Heading\n\nBody text\n\n![chart](cover.png)\n\nClosing text',
+            format: 'markdown',
+            metadata: { coverImage: COVER_PATH },
+        };
+        const result = await transport(fake).publish({ content: inlineContent });
+        expect(result.ok).toBe(true);
+        expect(fake.calls.some((call) => call.includes('kk-weibo-open-body'))).toBe(true);
+        expect(fake.calls.some((call) => call.includes('kk-weibo-confirm-body'))).toBe(true);
+        expect(fake.calls.some((call) => call.includes('kk-weibo-caret-end'))).toBe(true);
     });
 });
 

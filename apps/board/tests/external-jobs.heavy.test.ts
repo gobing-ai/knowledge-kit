@@ -44,7 +44,31 @@ const MODULE_ID = 'kk-daily-ai-voice2';
 const DAY = '20261115';
 
 const tempDirs: string[] = [];
-const children: { kill(): void }[] = [];
+const children: { kill(signal?: number | NodeJS.Signals): void; exited?: Promise<number> }[] = [];
+
+async function stopChild(child: {
+    kill(signal?: number | NodeJS.Signals): void;
+    exited?: Promise<number>;
+}): Promise<void> {
+    try {
+        child.kill();
+    } catch {
+        return;
+    }
+    if (!child.exited) return;
+    const exited = await Promise.race([
+        child.exited.then(() => true).catch(() => true),
+        Bun.sleep(3_000).then(() => false),
+    ]);
+    if (!exited) {
+        try {
+            child.kill('SIGKILL');
+        } catch {
+            // already gone
+        }
+        await Promise.race([child.exited.catch(() => undefined), Bun.sleep(1_000)]);
+    }
+}
 
 function realTempDir(prefix: string): string {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
@@ -57,6 +81,10 @@ function childEnv(extra: Record<string, string> = {}): Record<string, string> {
     for (const [key, value] of Object.entries(process.env)) if (value !== undefined) env[key] = value;
     delete env.SPUR_WORKFLOW_RUN_ACTIVE;
     delete env.SPUR_EXPECTED_DEFINITION_DIGEST;
+    if (project !== '') {
+        env.SPUR_PROJECTS_FILE = join(project, '.spur', 'test-projects.json');
+        env.SPUR_SLASH_COMMANDS_FILE = join(project, '.spur', 'test-slash-commands.json');
+    }
     return { ...env, ...extra };
 }
 
@@ -332,8 +360,8 @@ beforeAll(async () => {
 afterAll(async () => {
     await page?.close().catch(() => undefined);
     await browser?.close().catch(() => undefined);
-    for (const child of children) child.kill();
-    for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
+    await Promise.all(children.map(stopChild));
+    for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
 });
 
 describe('active external jobs in the Daily AI Voice Generation view (AC5)', () => {

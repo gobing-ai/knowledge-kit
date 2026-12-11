@@ -45,11 +45,13 @@ export {
     sendRows,
 };
 
-/** First `cover.*` in 4-illustrations as an ABSOLUTE path (plugins run with cwd != workDir and reject relative paths), or undefined. */
+/** First `cover*` image file in 4-illustrations as an ABSOLUTE path (plugins run with cwd != workDir and reject relative paths), or undefined. */
 async function findCover(fs: FileSystem, workDir: string): Promise<string | undefined> {
     const dir = join(workDir, '4-illustrations');
     if (!(await fs.exists(dir))) return undefined;
-    const cover = (await fs.readDir(dir)).find((file) => file.startsWith('cover.'));
+    const cover = (await fs.readDir(dir)).find(
+        (file) => file.startsWith('cover') && /\.(png|jpe?g|webp|gif)$/i.test(file),
+    );
     return cover ? join(dir, cover) : undefined;
 }
 
@@ -133,12 +135,39 @@ export async function itcMaterializePlan(args: string[], fs: FileSystem = create
     }
 
     const metadata: Record<string, unknown> = { published: live };
-    const cover = await findCover(fs, workDir);
+    let requestMeta: { tags?: unknown; description?: unknown; cover?: unknown; locale?: unknown; slug?: unknown } = {};
+    const requestPath = join(workDir, 'request.json');
+    if (await fs.exists(requestPath)) {
+        try {
+            requestMeta = JSON.parse(await fs.readFile(requestPath)) as typeof requestMeta;
+        } catch {
+            // ignore malformed request.json
+        }
+    }
+    const locale =
+        typeof requestMeta.locale === 'string' && requestMeta.locale.trim() !== ''
+            ? requestMeta.locale.trim()
+            : sourceLocale || undefined;
+    if (locale) metadata.locale = locale;
+    if (typeof requestMeta.slug === 'string' && requestMeta.slug.trim() !== '') {
+        metadata.slug = requestMeta.slug.trim();
+    }
+    const cover =
+        (await findCover(fs, workDir)) ??
+        (typeof requestMeta.cover === 'string' && requestMeta.cover.trim() !== '' ? requestMeta.cover : undefined);
     if (cover) metadata.coverImage = cover;
     const brief = await readFrontmatter(fs, join(workDir, 'brief.md'));
-    if (brief.tags) metadata.tags = splitList(brief.tags);
+    if (brief.tags) {
+        metadata.tags = splitList(brief.tags);
+    } else if (Array.isArray(requestMeta.tags) && requestMeta.tags.length > 0) {
+        metadata.tags = requestMeta.tags.filter((t): t is string => typeof t === 'string' && t.trim() !== '');
+    }
     if (brief.keywords) metadata.keywords = splitList(brief.keywords);
-    if (brief.description) metadata.description = brief.description;
+    if (brief.description) {
+        metadata.description = brief.description;
+    } else if (typeof requestMeta.description === 'string' && requestMeta.description.trim() !== '') {
+        metadata.description = requestMeta.description.trim();
+    }
     content.metadata = metadata;
 
     const publishDir = join(workDir, '4-publish');
@@ -300,12 +329,50 @@ async function prepareTargetPayloads(
         }
 
         // Apply target metadata binding
+        const targetMeta: Record<string, unknown> = {
+            ...cleanedMetadata,
+            ...target.metadata,
+        };
+        if (target.plugin === 'wechatmp-pub' || target.plugin === 'wechatmp2-pub') {
+            let surfdashZhUrl: string | undefined;
+            const surfdashZhResultPath = join(publishDir, 'fanout-result.surfdash-pub.article-zh.json');
+            if (await fs.exists(surfdashZhResultPath)) {
+                try {
+                    const raw = JSON.parse(await fs.readFile(surfdashZhResultPath)) as {
+                        ok?: boolean;
+                        url?: string;
+                        targets?: Array<{ ok?: boolean; url?: string }>;
+                    };
+                    const candidate = raw.targets?.[0]?.url ?? raw.url;
+                    if (typeof candidate === 'string' && candidate.startsWith('http')) {
+                        surfdashZhUrl = candidate;
+                    }
+                } catch {
+                    // ignore malformed prior receipt
+                }
+            }
+            const existingWechatmp =
+                typeof cleanedMetadata.wechatmp === 'object' && cleanedMetadata.wechatmp !== null
+                    ? (cleanedMetadata.wechatmp as Record<string, unknown>)
+                    : {};
+            const coverImage =
+                typeof cleanedMetadata.coverImage === 'string' && cleanedMetadata.coverImage.trim() !== ''
+                    ? cleanedMetadata.coverImage
+                    : undefined;
+            targetMeta.wechatmp = {
+                original: true,
+                reward: false,
+                author: '冰原奔狼',
+                claimSource: '含AI生成内容',
+                coverSource: 'library',
+                ...(coverImage ? { coverPath: coverImage } : {}),
+                ...(surfdashZhUrl ? { originalUrl: surfdashZhUrl } : {}),
+                ...existingWechatmp,
+            };
+        }
         const isolatedContent: Content = {
             ...baseContent,
-            metadata: {
-                ...cleanedMetadata,
-                ...target.metadata,
-            },
+            metadata: targetMeta,
         };
 
         const targetFileName = `content.${targetKey(target)}.json`;

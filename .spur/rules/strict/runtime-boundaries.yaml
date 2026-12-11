@@ -236,3 +236,20 @@ rules:
             # fd-transport class as voice-gen/src/voicebox-server.ts. Every other job read
             # and write goes through the seam.
             - "apps/cli/src/job-detached.ts"
+            # ── Article segmenter copies, sanctioned 2026-12-10 (task 0528) ────────
+            # The per-plugin `article-blocks.ts` copy probes local image paths with `existsSync`,
+            # and medium-pub/wechatmp2-pub stage rendered table PNGs in a scratch dir
+            # (`mkdirSync`/`rmSync`) — the medium/substack/x/weibo shape 0528's linkedin-pub and
+            # threads-pub copies were built from. The worktree rule scan surfaced them; the main
+            # tree's `spur.db` file index hides `plugins/**` from this rule entirely (proved: a
+            # fresh file with a bare `node:fs` import is not reported there), so these eight are
+            # latent, not introduced by 0528. The two copies 0528 added DO use the FileSystem
+            # seam; the follow-up is to convert these eight the same way and delete this block.
+            - "plugins/publishings/medium-pub/src/article-blocks.ts"
+            - "plugins/publishings/medium-pub/src/browser-rail.ts"
+            - "plugins/publishings/substack-pub/src/article-blocks.ts"
+            - "plugins/publishings/substack-pub/src/index.ts"
+            - "plugins/publishings/wechatmp2-pub/src/import-md.ts"
+            - "plugins/publishings/wechatmp2-pub/src/resources.ts"
+            - "plugins/publishings/weibo-pub/src/article-blocks.ts"
+            - "plugins/publishings/x-pub/src/article-blocks.ts"

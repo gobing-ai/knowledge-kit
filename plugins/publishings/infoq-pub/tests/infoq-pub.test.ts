@@ -61,6 +61,14 @@ interface FakePageOptions {
     onLive?: ClickOutcome;
     /** A label present only in the pasted article body (the false-success input, 0195). */
     bodySignal?: string;
+    /** Real `waitForResponse` timing out: Playwright rejects, and the flow must keep going. */
+    waitsReject?: boolean;
+    /** Late draft hydration clears the title input after the first fill (the re-assert path). */
+    titleClearedByHydration?: boolean;
+    /** The mid-save evaluates (input event, handleSave) reject — a destroyed execution context. */
+    evaluateRejects?: boolean;
+    /** Reading the title back rejects (the re-assert read is caught, not fatal). */
+    titleReadRejects?: boolean;
 }
 
 /**
@@ -107,13 +115,33 @@ function makeFakePage(options: FakePageOptions, calls: string[]): Page {
             url = options.landedUrl ?? target;
         },
         url: () => url,
+        // The flow's hydration/save waits are latency hints, not gates: a real Playwright timeout
+        // rejects, and every one of those promises is caught so the flow continues.
+        ...(options.waitsReject === true
+            ? {
+                  async waitForResponse(): Promise<never> {
+                      calls.push('waitForResponse');
+                      throw new Error('page.waitForResponse: Timeout 5000ms exceeded.');
+                  },
+              }
+            : {}),
         locator(selector: string) {
+            let title = '';
             return {
+                count: async () => attached(selector),
                 first: () => ({
                     count: async () => attached(selector),
                     isVisible: async () => attached(selector) > 0,
                     fill: async (text: string) => {
+                        if (selector.includes('标题')) title = text;
                         calls.push(`fill:${selector}|${text}`);
+                    },
+                    inputValue: async () => {
+                        if (options.titleReadRejects === true) throw new Error('Element is not attached to the DOM');
+                        return options.titleClearedByHydration === true ? '' : title;
+                    },
+                    setInputFiles: async (path: string) => {
+                        calls.push(`setInputFiles:${selector}|${path}`);
                     },
                     click: async () => {
                         calls.push(`click:${selector}`);
@@ -125,9 +153,21 @@ function makeFakePage(options: FakePageOptions, calls: string[]): Page {
             };
         },
         async evaluate(expression: string) {
-            calls.push(`evaluate:${expression.slice(0, 32)}`);
+            calls.push(`evaluate:${expression.slice(0, 64)}`);
+            if (expression.includes('/api/v1/upload/base64')) {
+                return 'https://static001.geekbang.org/infoq/test/chart.png';
+            }
+            if (expression.includes("setData('text/html'")) {
+                calls.push(`pastedHtml:${expression}`);
+            }
             // The logged-out marker scan (0191): scripted per page.
             if (expression.includes('登录')) return options.loggedOut === true;
+            if (
+                options.evaluateRejects === true &&
+                (expression.includes('InputEvent') || expression.includes('handleSave'))
+            ) {
+                throw new Error('Execution context was destroyed.');
+            }
             return 'pasted body text';
         },
     };
@@ -286,6 +326,28 @@ describe('infoq-pub draft flow', () => {
         const result = await transport(fake).publish({ content: { ...content, metadata: { summary: 'Abstract.' } } });
         expect(result.ok).toBe(true);
         expect(fake.calls.some((call) => call.includes('摘要'))).toBe(false);
+    });
+
+    test('rejects from the hydration and save response waits are tolerated, not fatal', async () => {
+        // Playwright rejects `waitForResponse` on its timeout; these waits only shorten the window
+        // before the autosave signal is read, so a rejection must leave the draft flow intact.
+        const fake = makeFakeLauncher({ page: { waitsReject: true, titleClearedByHydration: true } });
+        const result = await transport(fake).publish({ content });
+
+        expect(result.ok).toBe(true);
+        expect(fake.calls.filter((call) => call === 'waitForResponse').length).toBeGreaterThan(0);
+        // Late hydration cleared the title, so the flow re-filled it before the save signal.
+        expect(fake.calls.filter((call) => call.startsWith('fill:input[placeholder="请输入标题"]|'))).toHaveLength(2);
+    });
+
+    test('a destroyed execution context on the mid-save evaluates is tolerated', async () => {
+        // The input-event dispatch and the handleSave poke are best-effort: a page that replaced its
+        // document rejects both, and the run still lands its draft on the observed autosave signal.
+        const fake = makeFakeLauncher({ page: { evaluateRejects: true, titleReadRejects: true } });
+        const result = await transport(fake).publish({ content });
+
+        expect(result.ok).toBe(true);
+        expect(result.metadata?.publishStatus).toBe('draft');
     });
 
     test('the 知道了 feature-notice modal is dismissed before the editor is filled (0201)', async () => {
@@ -539,5 +601,74 @@ describe('task 0205 R2 — declared mode refuses unknown operations pre-browser'
         const result = await transport.publish({ content, options: { operation: 'editorial' } });
         expect(result.ok).toBe(false);
         expect(result.error).toContain("unsupported operation 'editorial'");
+    });
+});
+
+describe('infoq-pub inline image upload and cover preview (dogfood 2026-12-09)', () => {
+    test('uploads local inline markdown image resolved from coverImage root and matches .preview-panel img', async () => {
+        const tmpDir = join(process.cwd(), '.works/tmp/test-infoq-inline-img');
+        const imgDir = join(tmpDir, '4-illustrations');
+        const profileDir = join(tmpDir, 'profile');
+        await mkdir(imgDir, { recursive: true });
+        await mkdir(profileDir, { recursive: true });
+        const png1x1 = Buffer.from(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+            'base64',
+        );
+        const coverPath = join(imgDir, 'cover.jpg');
+        await writeFile(coverPath, png1x1);
+        await writeFile(join(imgDir, 'chart.png'), png1x1);
+
+        const handle = makeFakeLauncher();
+        const transport = new InfoqBrowserTransport('script', {
+            launcher: handle.launcher,
+            stepTimeoutMs: 500,
+            checkTimeoutMs: 500,
+        });
+        try {
+            const result = await transport.publish({
+                content: {
+                    ...content,
+                    title: 'Inline Image Test',
+                    body: 'Paragraph before\n\n![chart](./4-illustrations/chart.png)\n\nParagraph after',
+                    metadata: { coverImage: coverPath, publishStatus: 'draft' },
+                },
+                options: { profileDir },
+            });
+            expect(result.ok).toBe(true);
+            const pasted = handle.calls.find((c) => c.startsWith('pastedHtml:')) ?? '';
+            expect(pasted).toContain('https://static001.geekbang.org/infoq/test/chart.png');
+            expect(result.metadata?.warnings).toBeUndefined();
+        } finally {
+            await rm(tmpDir, { recursive: true, force: true });
+        }
+    });
+
+    test('records non-fatal warning when local inline image is missing', async () => {
+        const tmpDir = join(process.cwd(), '.works/tmp/test-infoq-inline-warn');
+        const profileDir = join(tmpDir, 'profile');
+        await mkdir(profileDir, { recursive: true });
+        const handle = makeFakeLauncher();
+        const transport = new InfoqBrowserTransport('script', {
+            launcher: handle.launcher,
+            stepTimeoutMs: 500,
+            checkTimeoutMs: 500,
+        });
+        try {
+            const result = await transport.publish({
+                content: {
+                    ...content,
+                    body: '![missing](./4-illustrations/does-not-exist.png)',
+                    metadata: { publishStatus: 'draft' },
+                },
+                options: { profileDir },
+            });
+            expect(result.ok).toBe(true);
+            expect(result.metadata?.warnings).toEqual([
+                'body-image: local image not found: ./4-illustrations/does-not-exist.png',
+            ]);
+        } finally {
+            await rm(tmpDir, { recursive: true, force: true });
+        }
     });
 });

@@ -1,0 +1,20 @@
+{
+    "name": "@gobing-ai/wechatmp2-pub",
+    "type": "module",
+    "private": true,
+    "scripts": {
+        "typecheck": "tsc --noEmit"
+    },
+    "dependencies": {
+        "@gobing-ai/kk-core": "workspace:*",
+        "@gobing-ai/publish-harness": "workspace:*",
+        "@gobing-ai/ts-browser-automation": "catalog:",
+        "@gobing-ai/ts-runtime": "catalog:",
+        "@gobing-ai/ts-utils": "catalog:",
+        "@gobing-ai/wechatmp-pub": "workspace:*",
+        "playwright": "catalog:"
+    },
+    "devDependencies": {
+        "@types/bun": "1.4.3"
+    }
+}

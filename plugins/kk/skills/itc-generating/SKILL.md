@@ -100,11 +100,11 @@ workspace — it delegates to `topic`, which writes exactly these paths:
    gates: outline options → explicit selection gate (`--outline <a|b|c>` or interactive) → approved
    outline → draft → review gate (approve or bounded `--revise`). This skill never reimplements
    those gates (R1, R3).
-5. **Apply the method while drafting** — using the loaded references, apply the five disciplines
-   (one goal per document, value proposition as scope firewall, explicit prerequisites and POLA,
-   show-don't-tell with diagrams/examples, accessibility) plus the platform playbook's constraints
-   (e.g. WeChat mobile formatting or English-platform framing). The draft is written by `topic`
-   from the approved outline; the method shapes it.
+5. **Apply the method while drafting** — using the loaded references, apply the essayist craft in
+   `references/generic-craft.md` (single reader, one arguable claim, *"yours"* anchors, copy-paste
+   test, plain spoken prose, show-don't-tell with tables/examples/images, no doc-manual scaffolding)
+   plus the platform playbook's constraints (e.g. WeChat mobile formatting or English-platform
+   framing). The draft is written by `topic` from the approved outline; the method shapes it.
 6. **Optional judge gate** — if `--judge` and `3-draft-draft-article.md` is approved, invoke
    `content-judge` with the `tech-accuracy` rubric. A non-`PASS` verdict is reported to the operator; it
    does **not** auto-publish and does not auto-revise past `topic`'s 3-round bound.

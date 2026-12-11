@@ -360,7 +360,7 @@ export const wechatSessionConfig: ChannelBrowserConfig = {
  * 2026-09-29), so no window is popped — the preflight is what keeps a sessionless run from even
  * trying.
  */
-async function defaultOpenConsole(profileDir: string): Promise<OpenedConsole> {
+export async function defaultOpenConsole(profileDir: string): Promise<OpenedConsole> {
     // Headless is the unattended default (ADR-026). `WECHATMP_HEADLESS=false` is the operator repro
     // switch: the 音频 upload dialog's progress text is rendered by the console, and a headed pass is
     // the only way to see what it actually shows when the upload never reads 100% (2026-11-23).

@@ -106,7 +106,30 @@ function expectedReaderMiss(error: ConsoleError): boolean {
 interface Server {
     name: string;
     logFile: string;
-    child: { kill(): void; exited: Promise<number> };
+    child: { kill(signal?: number | NodeJS.Signals): void; exited: Promise<number> };
+}
+
+async function stopChild(child: {
+    kill(signal?: number | NodeJS.Signals): void;
+    exited: Promise<number>;
+}): Promise<void> {
+    try {
+        child.kill();
+    } catch {
+        return;
+    }
+    const exited = await Promise.race([
+        child.exited.then(() => true).catch(() => true),
+        Bun.sleep(3_000).then(() => false),
+    ]);
+    if (!exited) {
+        try {
+            child.kill('SIGKILL');
+        } catch {
+            // already gone
+        }
+        await Promise.race([child.exited.catch(() => undefined), Bun.sleep(1_000)]);
+    }
 }
 
 function argValue(name: string): string | undefined {
@@ -126,10 +149,14 @@ function resolvePaths(): Paths {
 }
 
 /** Child environment for every spawned CLI/server: drop the nested-workflow-run guard. */
-function childEnv(): NodeJS.ProcessEnv {
+function childEnv(cwd?: string): NodeJS.ProcessEnv {
     const env: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'production' };
     delete env.SPUR_WORKFLOW_RUN_ACTIVE;
     delete env.SPUR_EXPECTED_DEFINITION_DIGEST;
+    if (cwd !== undefined) {
+        env.SPUR_PROJECTS_FILE = join(cwd, '.spur', 'test-projects.json');
+        env.SPUR_SLASH_COMMANDS_FILE = join(cwd, '.spur', 'test-slash-commands.json');
+    }
     return env;
 }
 
@@ -326,7 +353,7 @@ function freePort(): number {
 function spawnServer(name: string, args: string[], cwd: string, out: string): Server {
     const logFile = join(out, `server-${name}.log`);
     const fd = openSync(logFile, 'a');
-    const child = Bun.spawn({ cmd: args, cwd, stdout: fd, stderr: fd, env: childEnv() });
+    const child = Bun.spawn({ cmd: args, cwd, stdout: fd, stderr: fd, env: childEnv(cwd) });
     return { name, logFile, child };
 }
 
@@ -662,7 +689,7 @@ async function main(): Promise<number> {
         console.error(`spur db sha256: ${spurDbSha256}`);
         return ok ? 0 : 1;
     } finally {
-        for (const server of servers) server.child.kill();
+        await Promise.all(servers.map((server) => stopChild(server.child)));
         rmSync(boardTemp, { recursive: true, force: true, maxRetries: 3 });
     }
 }

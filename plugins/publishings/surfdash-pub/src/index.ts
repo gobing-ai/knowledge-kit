@@ -1423,7 +1423,11 @@ async function preparePost(payload: PublishTransportPayload): Promise<PrepareOut
               ? payload.content.metadata.date.replaceAll('-', '')
               : '';
     const dateStamp = runDate || new Date().toISOString().slice(0, 10).replaceAll('-', '');
-    const titleSlug = slugify(payload.content.title ?? '');
+    const rawExplicitSlug =
+        typeof payload.content.metadata?.slug === 'string' && payload.content.metadata.slug.trim() !== ''
+            ? slugify(payload.content.metadata.slug)
+            : '';
+    const titleSlug = rawExplicitSlug || slugify(payload.content.title ?? '');
     const slug = titleSlug ? `${dateStamp}-${titleSlug}` : `${dateStamp}-post`;
     if (runDate !== '' && !/^\d{8}$/.test(runDate)) {
         return { ok: false, result: failNotSent(`metadata.runDate must be YYYYMMDD, got '${runDate}'`) };

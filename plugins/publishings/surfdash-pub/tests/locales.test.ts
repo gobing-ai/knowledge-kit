@@ -284,6 +284,17 @@ describe('per-locale profiles and metadata.locale precedence (0461)', () => {
         expect(existsSync(join(ROOT, 'content', 'posts', 'articles', 'zh', ARTICLE_SLUG))).toBe(false);
         expect(existsSync(join(ROOT, 'content', 'posts', 'articles', 'en', ARTICLE_SLUG))).toBe(false);
     });
+
+    test('metadata.slug keeps translated articles on one shared slug across locales', async () => {
+        const { coverUrl } = writeStubRoot(ROOT);
+        const result = await prepare({
+            ...article(coverUrl, { locale: 'zh' }),
+            title: '中文标题测试',
+            metadata: { runDate: '20261119', coverImage: coverUrl, locale: 'zh', slug: 'shared-article-slug' },
+        });
+        expect(result.ok).toBe(true);
+        expect(String(result.metadata?.postPath)).toContain(join('articles', 'zh', '20261119-shared-article-slug'));
+    });
 });
 
 describe('digest primary locale stays environment-owned (0461 R3)', () => {

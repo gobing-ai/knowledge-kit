@@ -9,7 +9,8 @@
  * drafts are not addressable, so an absent or `draft` `publishStatus` refuses before any browser
  * opens (0328 R1).
  */
-import { dirname, extname } from 'node:path';
+import { tmpdir } from 'node:os';
+import { dirname, extname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { type Content, ContentSchema, type Result, ResultSchema } from '@gobing-ai/kk-core';
 import {
@@ -38,6 +39,7 @@ import {
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { echoError } from '@gobing-ai/ts-utils';
 import type { Page } from 'playwright';
+import { composeLinkedinBody, resolveLinkedinImagePath, splitLinkedinBodySegments } from './article-blocks';
 
 /** Site-owned target slug; also the profile channel key (`browser-profiles/linkedin`, ADR-042). */
 const TARGET = 'linkedin';
@@ -50,9 +52,12 @@ export const LINKEDIN_HOME_URL = 'https://www.linkedin.com/feed/';
  */
 export const LINKEDIN_LOGIN_URL_RE = /(\/authwall|\/login|\/checkpoint)/;
 
-/** Declared operations (ADR-029 dispatch): the feed-post flow only. */
-export const LINKEDIN_OPERATIONS = ['post'] as const;
+/** Declared operations (ADR-029 dispatch): the feed post, plus the long-form article editor. */
+export const LINKEDIN_OPERATIONS = ['post', 'article'] as const;
 export type LinkedinOperation = (typeof LINKEDIN_OPERATIONS)[number];
+
+/** LinkedIn's native long-form article editor (R2). */
+export const LINKEDIN_ARTICLE_URL = 'https://www.linkedin.com/article/new/';
 
 /**
  * LinkedIn's own hard cap on one feed post: 3000 characters. Counted in code points; overlong text
@@ -124,6 +129,79 @@ export const LINKEDIN_POST_SELECTORS = {
 
 /** Failure toast words. **Provisional** (LinkedIn's artdeco toast wording). */
 const FAILURE_TOAST_RE = /post failed|couldn't post|something went wrong/i;
+
+/**
+ * Article-editor controls (task 0528 R2). **All provisional** — the long-form editor was never
+ * measured live from this checkout — so every control is an ordered ladder and every stage fails
+ * loud by name when none resolves; a drifted selector can never become a half-filled article.
+ */
+// Selector ladders: the first entry of each was pinned from the live editor on 2026-12-10 (task 0528
+// verify); later entries are fallbacks for markup drift.
+export const LINKEDIN_ARTICLE_SELECTORS = {
+    title: [
+        'textarea#article-editor-headline__textarea',
+        'input[placeholder*="Title" i]',
+        'input[aria-label*="Title" i]',
+        'textarea[placeholder*="Title" i]',
+        'div[role="textbox"][aria-label*="Title" i]',
+        'h1[contenteditable="true"]',
+    ],
+    body: [
+        'div.ProseMirror[aria-label="Article editor content"]',
+        'div.ProseMirror[contenteditable="true"]',
+        'div[role="textbox"][contenteditable="true"]',
+        '.tiptap.ProseMirror',
+        'div.editor-content[contenteditable="true"]',
+    ],
+    // Each media trigger opens a native file chooser, then a media modal whose Next places the file.
+    coverButton: [
+        'button[aria-label="Upload from computer"]',
+        'button[aria-label*="cover" i]',
+        'button:has-text("Add a cover image")',
+        'div[role="button"]:has-text("Add a cover image")',
+        'button:has-text("Change cover")',
+    ],
+    insertMediaButton: [
+        'button:has(svg[data-test-icon="image-medium"])',
+        'button[aria-label*="Insert media" i]',
+        'button[aria-label*="Add media" i]',
+        'button[aria-label*="Image" i]',
+        'button:has-text("Insert media")',
+        'button[aria-label*="Media" i]',
+    ],
+    mediaModalNext: [
+        '.article-editor__media-editor-modal button.share-box-footer__primary-btn',
+        '[role="dialog"] button.share-box-footer__primary-btn',
+    ],
+    /** Placed-media evidence, counted before and after each upload. */
+    coverPlaced: 'img.article-editor-cover-image-v2__image',
+    inlinePlaced: 'figure.article-editor-figure-image',
+    // The editor's own entry is "Next" (opens the publish dialog); the confirm ladder is unproven
+    // live — a public run never reports success without the /pulse/ URL either way.
+    publishButton: [
+        'button.article-editor-nav__publish',
+        'button:text-is("Publish")',
+        'button:has-text("Publish")',
+        'div[role="button"]:has-text("Publish")',
+        'button[aria-label*="Publish" i]',
+    ],
+    publishConfirm: [
+        '[role="dialog"] button:text-is("Publish")',
+        '[role="dialog"] button:has-text("Publish")',
+        '[role="dialog"] div[role="button"]:has-text("Publish")',
+    ],
+    savedIndicator: [
+        '.article-editor-article-status__message',
+        '[class*="save-status" i]',
+        '[aria-label*="saved" i]',
+        '[class*="saved" i]',
+    ],
+} as const;
+
+/** Draft URL the editor auto-saves to (`/article/edit/<id>`); publishing rewrites it to `/pulse/`. */
+const ARTICLE_EDIT_URL_RE = /\/article\/edit\/([A-Za-z0-9_-]+)/;
+/** Published article URL shape (R3). */
+const ARTICLE_PULSE_URL_RE = /\/pulse\/[^/]+-activity-(\d{6,})/;
 /** Success toast words. **Provisional** ("Post successful"). */
 const SUCCESS_TOAST_RE = /post successful/i;
 /** Toast/notice containers — artdeco toasts. **Provisional**. */
@@ -422,6 +500,7 @@ export class LinkedinBrowserTransport implements PublishTransport {
         if (this.driver !== 'script') {
             return fail(`unsupported driver '${bounded(this.driver)}' for linkedin: expected one of script`);
         }
+        if (this.operation === 'article') return this.publishArticle(payload);
         const requested = payload.content.metadata?.publishStatus;
         if (requested === undefined || requested === 'draft') {
             return fail(
@@ -490,6 +569,428 @@ export class LinkedinBrowserTransport implements PublishTransport {
                     : detail,
             );
         }
+    }
+
+    /**
+     * The long-form article flow's refusals (task 0528 R2/R3), then the browser stages.
+     *
+     * Unlike `post`, an absent or `draft` `publishStatus` does NOT refuse: the article editor
+     * auto-saves to an addressable `/article/edit/<id>` URL, so a draft is a non-destructive success.
+     * Refusal order (all pre-browser): driver → publishStatus → title → body → cover → inline images
+     * → session preflight.
+     */
+    private async publishArticle(payload: PublishTransportPayload): Promise<Result> {
+        const requested = payload.content.metadata?.publishStatus;
+        if (requested !== undefined && requested !== 'draft' && requested !== 'public') {
+            return fail(
+                `unknown publishStatus '${bounded(requested)}' for linkedin article: expected absent, 'draft' or 'public'`,
+            );
+        }
+        const publishStatus = requested === 'public' ? 'public' : 'draft';
+        const title = payload.content.title?.trim() ?? '';
+        if (title === '') {
+            return fail('linkedin article requires a non-empty Content.title: the article editor has a title field');
+        }
+        if (payload.content.body.trim() === '') {
+            return fail('linkedin article requires non-empty Content.body Markdown');
+        }
+        const cover = await this.resolveArticleCover(payload.content);
+        if ('error' in cover) return fail(cover.error);
+        for (const segment of splitLinkedinBodySegments(payload.content.body)) {
+            if (segment.kind === 'image' && (await resolveLinkedinImagePath(segment.src, payload.content)) === null) {
+                return fail(`linkedin article inline image is not a resolvable local file: '${bounded(segment.src)}'`);
+            }
+        }
+
+        const override = typeof payload.options?.profileDir === 'string' ? payload.options.profileDir : undefined;
+        const profileDir = resolveChannelProfileDir(TARGET, override);
+        const session = await checkChannelSession(LINKEDIN_CONFIG, {
+            profileDir,
+            launcher: this.launcher,
+            headedOnly: LINKEDIN_CONFIG.checkHeadedOnly === true,
+            timeoutMs: this.preflightTimeoutMs,
+        });
+        if (session.status !== 'verified') {
+            return fail(
+                `${TARGET} session preflight refused — run: ${LINKEDIN_LOGIN_INSTRUCTION} — detail: ${session.detail}`,
+            );
+        }
+
+        // Rendered table PNGs need a scratch dir; the FileSystem seam owns it so this plugin keeps no
+        // `node:fs` import (`no-direct-fs-io`). `deleteFile` removes a directory recursively.
+        const tmpDir = join(tmpdir(), `kk-linkedin-tables-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`);
+        const scratch = createNodeFileSystem();
+        await scratch.ensureDir(tmpDir);
+        try {
+            return await withProfilePage(
+                {
+                    profileDir,
+                    // The harness navigates `url` with the default `load` wait, which the article
+                    // editor never fires (live 2026-12-10: 30s timeout); open on the feed and let
+                    // runArticleFlow's own domcontentloaded goto enter the editor.
+                    url: LINKEDIN_HOME_URL,
+                    isAuthenticated: isLinkedinAuthenticated,
+                    headless: payload.options?.headless === true,
+                    launcher: this.launcher,
+                    timeoutMs: this.stepTimeoutMs,
+                },
+                async ({ page }) =>
+                    this.runArticleFlow(page, payload.content, publishStatus, cover.path, profileDir, tmpDir),
+            );
+        } catch (error) {
+            const detail = errorMessage(error);
+            return fail(
+                needsLogin(error)
+                    ? `${TARGET} session failed — run: ${LINKEDIN_LOGIN_INSTRUCTION} — detail: ${detail}`
+                    : detail,
+            );
+        } finally {
+            await Promise.resolve(scratch.deleteFile(tmpDir)).catch(() => {});
+        }
+    }
+
+    /** The optional article cover: an existing local image, refused by name when it is not one. */
+    private async resolveArticleCover(content: Content): Promise<{ path?: string } | { error: string }> {
+        const raw = content.metadata?.coverImage;
+        if (raw === undefined) return {};
+        if (typeof raw !== 'string' || raw.trim() === '') {
+            return { error: `linkedin article coverImage must be a local image path, got '${bounded(raw)}'` };
+        }
+        if (!IMAGE_EXTS.has(extname(raw).toLowerCase())) {
+            return {
+                error: `linkedin article coverImage must be one of ${[...IMAGE_EXTS].join(', ')}, got '${extname(raw) || '(none)'}'`,
+            };
+        }
+        if (!(await createNodeFileSystem().exists(raw))) {
+            return { error: `linkedin article coverImage does not exist: '${raw}'` };
+        }
+        return { path: raw };
+    }
+
+    /**
+     * The article flow (R2/R3): editor → cover → title → segmented body (markdown pasted, images and
+     * rendered tables uploaded) → readback → draft URL (`/article/edit/<id>`) or published
+     * `/pulse/` URL. Nothing is reported as saved or published without the observed URL transition.
+     */
+    private async runArticleFlow(
+        page: Page,
+        content: Content,
+        publishStatus: 'draft' | 'public',
+        coverPath: string | undefined,
+        profileDir: string,
+        tmpDir: string,
+    ): Promise<Result> {
+        const metadata = { operation: 'article', driver: this.driver, publishStatus, profileDir };
+        await page.goto(LINKEDIN_ARTICLE_URL, { waitUntil: 'domcontentloaded', timeout: this.stepTimeoutMs });
+        if (LINKEDIN_LOGIN_URL_RE.test(page.url())) {
+            return stageFail(
+                `linkedin article editor redirected to a login wall — run: ${LINKEDIN_LOGIN_INSTRUCTION}`,
+                'article-entry',
+                metadata,
+            );
+        }
+
+        if (coverPath !== undefined) {
+            const cover = await this.uploadArticleCover(page, coverPath);
+            if (!cover.ok) return stageFail(cover.error, 'article-cover', metadata);
+        }
+
+        let titleSelector: string;
+        try {
+            titleSelector = await resolveSelector(page, LINKEDIN_ARTICLE_SELECTORS.title, {
+                timeoutMs: this.stepTimeoutMs,
+                label: 'linkedin article title',
+            });
+        } catch {
+            return stageFail(
+                `linkedin article title field not found on ${LINKEDIN_ARTICLE_URL} (selector drift or a logged-out session) — run: ${LINKEDIN_LOGIN_INSTRUCTION}`,
+                'article-title',
+                metadata,
+            );
+        }
+        const title = content.title?.trim() ?? '';
+        // Read the field's own cap (Q&A: refuse an over-long title, never truncate). Absent → no cap.
+        const maxLength = await page
+            .locator(titleSelector)
+            .first()
+            .getAttribute('maxlength')
+            .catch(() => null);
+        if (maxLength !== null && /^\d+$/.test(maxLength) && [...title].length > Number(maxLength)) {
+            return stageFail(
+                `linkedin article title is ${[...title].length} code points, over the editor's ${maxLength}-character limit: linkedin-pub never truncates`,
+                'article-title',
+                metadata,
+            );
+        }
+        const titleField = page.locator(titleSelector).first();
+        if (typeof titleField.pressSequentially === 'function') {
+            await titleField.click();
+            await titleField.pressSequentially(title, { delay: 3 });
+        } else {
+            await titleField.fill(title);
+        }
+
+        // The first autosave creates the draft (`/article/new/` → `/article/edit/<id>`) and re-initialises the
+        // body editor, dropping anything already in it (live 2026-12-10). Compose only once the draft exists.
+        const draft = await expectOutcome(
+            async () => {
+                const match = ARTICLE_EDIT_URL_RE.exec(page.url());
+                return match === null ? null : page.url();
+            },
+            { timeoutMs: this.stepTimeoutMs, label: 'linkedin article draft URL' },
+        );
+        if (!draft.ok) {
+            return stageFail(
+                `linkedin article draft URL never appeared — ${draft.error}; the editor URL was ${page.url()}`,
+                'article-draft',
+                metadata,
+            );
+        }
+
+        let editorSelector: string;
+        try {
+            editorSelector = await resolveSelector(page, LINKEDIN_ARTICLE_SELECTORS.body, {
+                timeoutMs: this.stepTimeoutMs,
+                label: 'linkedin article editor',
+            });
+        } catch {
+            return stageFail(
+                `linkedin article editor not found on ${LINKEDIN_ARTICLE_URL} — run: ${LINKEDIN_LOGIN_INSTRUCTION}`,
+                'article-body',
+                metadata,
+            );
+        }
+
+        const segments = splitLinkedinBodySegments(content.body);
+        const counts = { markdown: 0, image: 0, table: 0 };
+        for (const segment of segments) counts[segment.kind] += 1;
+        try {
+            await page.locator(editorSelector).first().click();
+            await composeLinkedinBody(page, segments, {
+                editorSelector,
+                timeoutMs: this.stepTimeoutMs,
+                content,
+                tmpDir,
+                uploadMedia: async (target, imagePath) => this.uploadArticleMedia(target, imagePath),
+            });
+        } catch (error) {
+            return stageFail(`linkedin article body composition failed — ${errorMessage(error)}`, 'article-body', {
+                ...metadata,
+                segments: counts,
+            });
+        }
+
+        // Readback (R3): the title as stored, and the first text segment actually present in the editor.
+        const wanted = excerpt(title);
+        const titleReadback = await expectOutcome(
+            async () => {
+                const value = normalizeText(
+                    String(await page.evaluate(titleTextScript(titleSelector)).catch(() => '')),
+                );
+                return wanted !== '' && value.includes(wanted) ? 'title retained' : null;
+            },
+            { timeoutMs: this.stepTimeoutMs, label: 'linkedin article title readback' },
+        );
+        if (!titleReadback.ok) {
+            return stageFail(
+                `linkedin article title was not retained — ${titleReadback.error}`,
+                'article-title-readback',
+                {
+                    ...metadata,
+                    segments: counts,
+                },
+            );
+        }
+        const firstText = segments.find((segment) => segment.kind === 'markdown');
+        const lastText = [...segments].reverse().find((segment) => segment.kind === 'markdown');
+        const textChecks = firstText === lastText ? [firstText] : [firstText, lastText];
+        for (const textSeg of textChecks) {
+            if (textSeg === undefined || textSeg.kind !== 'markdown') continue;
+            const stripped = textSeg.markdown
+                .replace(/^[#>*\-\s]+/gm, '')
+                .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+                .replace(/[*_`]/g, '');
+            const bodyExcerpt = excerpt(stripped);
+            if (bodyExcerpt === '') continue;
+            const bodyReadback = await expectOutcome(
+                async () => {
+                    const value = normalizeText(String(await page.evaluate(editorTextScript(editorSelector))));
+                    return value.includes(bodyExcerpt) ? 'body retained' : null;
+                },
+                { timeoutMs: this.stepTimeoutMs, label: 'linkedin article body readback' },
+            );
+            if (!bodyReadback.ok) {
+                return stageFail(
+                    `linkedin article body was not retained — ${bodyReadback.error}`,
+                    'article-body-readback',
+                    {
+                        ...metadata,
+                        segments: counts,
+                    },
+                );
+            }
+        }
+
+        // LinkedIn debounces draft autosave (~1-2s after the final paste/media edit); closing the
+        // tab immediately after the last paste drops trailing segments on reload.
+        const settleMs = Math.min(3_000, Math.floor(this.stepTimeoutMs / 10));
+        if (settleMs > 0 && typeof page.waitForTimeout === 'function') await page.waitForTimeout(settleMs);
+        await expectOutcome(
+            async () => {
+                const probe = await trySelectors(page, LINKEDIN_ARTICLE_SELECTORS.savedIndicator);
+                if (!probe.found || probe.selector === null) return 'no-indicator';
+                let statusText = '';
+                try {
+                    statusText = String(
+                        await page.evaluate(
+                            `(() => document.querySelector(${JSON.stringify(probe.selector)})?.textContent ?? '')()`,
+                        ),
+                    );
+                } catch {
+                    statusText = '';
+                }
+                return /saving/i.test(statusText) ? null : 'settled';
+            },
+            { timeoutMs: Math.min(this.stepTimeoutMs, 15_000), label: 'linkedin article autosave settle' },
+        );
+
+        if (publishStatus === 'draft') {
+            return ResultSchema.parse({
+                ok: true,
+                target: TARGET,
+                id: ARTICLE_EDIT_URL_RE.exec(draft.evidence)?.[1],
+                url: draft.evidence,
+                message: `linkedin article saved as a draft in profile ${profileDir}`,
+                // The URL is the gate; the editor's own save marker is reported, never required.
+                metadata: {
+                    ...metadata,
+                    segments: counts,
+                    savedIndicator: (await trySelectors(page, LINKEDIN_ARTICLE_SELECTORS.savedIndicator)).found,
+                },
+            });
+        }
+
+        const publishButton = await resolveSelector(page, LINKEDIN_ARTICLE_SELECTORS.publishButton, {
+            timeoutMs: this.stepTimeoutMs,
+            label: 'linkedin article Publish button',
+        }).catch(() => '');
+        if (publishButton === '') {
+            return stageFail('linkedin article Publish button not found', 'article-publish', {
+                ...metadata,
+                segments: counts,
+            });
+        }
+        await page.locator(publishButton).filter({ visible: true }).first().click();
+        const confirm = await resolveSelector(page, LINKEDIN_ARTICLE_SELECTORS.publishConfirm, {
+            timeoutMs: Math.min(this.stepTimeoutMs, 15_000),
+            label: 'linkedin article publish confirm',
+        }).catch(() => '');
+        if (confirm !== '')
+            await page
+                .locator(confirm)
+                .filter({ visible: true })
+                .first()
+                .click()
+                .catch(() => {});
+
+        const published = await expectOutcome(
+            async () => {
+                const url = page.url();
+                return ARTICLE_PULSE_URL_RE.test(url) ? url : null;
+            },
+            { timeoutMs: this.stepTimeoutMs, label: 'linkedin article published URL' },
+        );
+        if (!published.ok) {
+            return stageFail(
+                `linkedin article publish not confirmed — ${published.error}; the editor URL was ${page.url()}`,
+                'article-publish',
+                { ...metadata, segments: counts },
+            );
+        }
+        return ResultSchema.parse({
+            ok: true,
+            target: TARGET,
+            ...(ARTICLE_PULSE_URL_RE.exec(published.evidence)?.[1] === undefined
+                ? {}
+                : { id: ARTICLE_PULSE_URL_RE.exec(published.evidence)?.[1] }),
+            url: published.evidence,
+            message: `linkedin article published live in profile ${profileDir}`,
+            metadata: { ...metadata, segments: counts },
+        });
+    }
+
+    /** Uploads the article cover through the editor's cover picker and confirms it landed. */
+    private async uploadArticleCover(
+        page: Page,
+        coverPath: string,
+    ): Promise<{ ok: true; evidence: string } | { ok: false; error: string }> {
+        // A bounded wait, not an instant probe: the editor renders after domcontentloaded (live 2026-12-10).
+        const button = await resolveSelector(page, LINKEDIN_ARTICLE_SELECTORS.coverButton, {
+            timeoutMs: this.stepTimeoutMs,
+            label: 'linkedin article cover control',
+        }).catch(() => '');
+        if (button === '') {
+            return {
+                ok: false,
+                error: 'linkedin article cover control not found, so a supplied coverImage cannot be placed',
+            };
+        }
+        try {
+            const evidence = await this.placeArticleMedia(
+                page,
+                button,
+                LINKEDIN_ARTICLE_SELECTORS.coverPlaced,
+                coverPath,
+                'cover',
+            );
+            return { ok: true, evidence };
+        } catch (error) {
+            return { ok: false, error: `linkedin article cover upload failed — ${errorMessage(error)}` };
+        }
+    }
+
+    /** Places one inline image (or a rendered table PNG) at the caret through the media picker. */
+    private async uploadArticleMedia(page: Page, imagePath: string): Promise<void> {
+        const button = await resolveSelector(page, LINKEDIN_ARTICLE_SELECTORS.insertMediaButton, {
+            timeoutMs: this.stepTimeoutMs,
+            label: 'linkedin article insert media',
+        });
+        await this.placeArticleMedia(page, button, LINKEDIN_ARTICLE_SELECTORS.inlinePlaced, imagePath, 'image');
+    }
+
+    /**
+     * The editor's media rail (live 2026-12-10): the trigger opens a native file chooser, the chosen
+     * file previews in a modal, and only the modal's Next places it. Success is a new placed node on
+     * the page, never the preview alone.
+     */
+    private async placeArticleMedia(
+        page: Page,
+        trigger: string,
+        placedSelector: string,
+        filePath: string,
+        label: string,
+    ): Promise<string> {
+        const before = await page.locator(placedSelector).count();
+        const [chooser] = await Promise.all([
+            page.waitForEvent('filechooser', { timeout: this.stepTimeoutMs }),
+            page.locator(trigger).filter({ visible: true }).first().click(),
+        ]);
+        await chooser.setFiles(filePath);
+        const next = await resolveSelector(page, LINKEDIN_ARTICLE_SELECTORS.mediaModalNext, {
+            timeoutMs: this.stepTimeoutMs,
+            label: `linkedin article ${label} modal Next`,
+        });
+        // Next stays disabled until the upload finishes; click() waits for it to enable.
+        await page.locator(next).filter({ visible: true }).first().click({ timeout: this.stepTimeoutMs });
+        const placed = await expectOutcome(
+            async () => {
+                const count = await page.locator(placedSelector).count();
+                return count >= before + 1 ? `${label} nodes ${before} → ${count}` : null;
+            },
+            { timeoutMs: this.stepTimeoutMs, pollMs: PREVIEW_POLL_MS, label: `linkedin article ${label} placed` },
+        );
+        if (!placed.ok) throw new Error(`linkedin article ${label} '${filePath}' never rendered in the editor`);
+        return placed.evidence;
     }
 
     /**
@@ -855,6 +1356,14 @@ function editorTextScript(selector: string): string {
     return `(() => { // kk-linkedin-editor-text
     const el = document.querySelector(${JSON.stringify(selector)});
     return el === null ? '' : String(el.textContent ?? '').trim();
+})()`;
+}
+
+/** Reads a form control's value or a contenteditable's text — the title field may be either. */
+function titleTextScript(selector: string): string {
+    return `(() => { // kk-linkedin-title-text
+    const el = document.querySelector(${JSON.stringify(selector)});
+    return el === null ? '' : String(el.value ?? el.textContent ?? '').trim();
 })()`;
 }
 

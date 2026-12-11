@@ -305,14 +305,15 @@ describe('linkedin-pub declared surface', () => {
         expect(LINKEDIN_CONFIG.isAuthenticated).toBe(isLinkedinAuthenticated);
     });
 
-    test('only the feed post is declared, with options.operation winning over metadata.operation', () => {
-        expect([...LINKEDIN_OPERATIONS]).toEqual(['post']);
+    test('declares post and article, with options.operation winning over metadata.operation', () => {
+        // 0528 R2 adds `article`; the default stays `post`.
+        expect([...LINKEDIN_OPERATIONS]).toEqual(['post', 'article']);
         expect(resolveOperation(undefined, undefined)).toEqual({ operation: 'post' });
         expect(resolveOperation(undefined, { ...draftContent, metadata: { operation: 'post' } })).toEqual({
             operation: 'post',
         });
-        const unknown = resolveOperation({ operation: 'article' }, draftContent);
-        expect(unknown.error).toContain("unsupported operation 'article' for linkedin: expected one of post");
+        const unknown = resolveOperation({ operation: 'comment' }, draftContent);
+        expect(unknown.error).toContain("unsupported operation 'comment' for linkedin: expected one of post, article");
         const fallback = resolveOperation(undefined, { ...draftContent, metadata: { operation: 'comment' } });
         expect(fallback.error).toContain('comment');
         const precedence = resolveOperation(
@@ -826,9 +827,9 @@ describe('linkedin-pub fake transport and --in/--out IO', () => {
     test('processPublishIO refuses an undeclared operation before any transport exists', async () => {
         const inPath = join(TMP_DIR, 'op-in.json');
         const outPath = join(TMP_DIR, 'op-out.json');
-        await writeFile(inPath, JSON.stringify({ ...draftContent, options: { operation: 'article' } }));
+        await writeFile(inPath, JSON.stringify({ ...draftContent, options: { operation: 'comment' } }));
         await expect(processPublishIO(inPath, outPath, new FakeBrowserTransport('script'))).rejects.toThrow(
-            /unsupported operation 'article'/,
+            /unsupported operation 'comment'/,
         );
         const written = ResultSchema.parse(JSON.parse(await readFile(outPath, 'utf-8')));
         expect(written.ok).toBe(false);

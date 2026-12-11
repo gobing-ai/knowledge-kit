@@ -280,7 +280,7 @@ function parseTransferReceipt(text: string, source: string): WechatUploadedImage
 }
 
 /** One frozen uploadimg2cdn dispatch: query lang/token/t; multipart imgurl + editor contract. */
-async function transferPublicImage(
+export async function transferPublicImage(
     page: WechatPage,
     session: WechatCgiSession,
     source: string,

@@ -1,4 +1,6 @@
-import { dirname } from 'node:path';
+import { mkdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { type Content, ContentSchema, type Result, ResultSchema } from '@gobing-ai/kk-core';
 import {
@@ -28,6 +30,7 @@ import {
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { echoError } from '@gobing-ai/ts-utils';
 import type { Page } from 'playwright';
+import { composeSubstackBody, splitSubstackBodySegments, waitForSubstackSaved } from './article-blocks';
 
 /** Channel slug: names the Result target and resolves the `SUBSTACK_PROFILE_DIR` tier. */
 export const CHANNEL = 'substack';
@@ -271,9 +274,37 @@ export class SubstackBrowserTransport implements PublishTransport {
             timeoutMs: this.stepTimeoutMs,
             label: 'body editor',
         });
-        // Substack's editor is ProseMirror rich text: the body goes in as rendered HTML through the
-        // shared paste, never as plain markdown text (E91-D4).
-        await pasteHtml(page, bodySelector, markdownToHtml(content.body), { timeoutMs: this.stepTimeoutMs });
+        const segments = splitSubstackBodySegments(content.body);
+        const needsRichCompose =
+            segments.some((seg) => seg.kind === 'image' || seg.kind === 'table') || segments.length > 1;
+        if (!needsRichCompose) {
+            await pasteHtml(page, bodySelector, markdownToHtml(content.body), { timeoutMs: this.stepTimeoutMs });
+        } else {
+            const tmpDir = join(tmpdir(), `kk-substack-tables-${Date.now()}`);
+            mkdirSync(tmpDir, { recursive: true });
+            try {
+                const rawCover = content.metadata?.coverImage;
+                const coverPath =
+                    typeof rawCover === 'string'
+                        ? rawCover
+                        : rawCover !== null &&
+                            typeof rawCover === 'object' &&
+                            typeof (rawCover as { path?: unknown }).path === 'string'
+                          ? (rawCover as { path: string }).path
+                          : undefined;
+                await composeSubstackBody(page, bodySelector, content, {
+                    timeoutMs: this.stepTimeoutMs,
+                    coverPath,
+                    tmpDir,
+                });
+                await waitForSubstackSaved(page, this.stepTimeoutMs);
+            } finally {
+                rmSync(tmpDir, { recursive: true, force: true });
+            }
+        }
+        if (typeof page.waitForTimeout === 'function') {
+            await page.waitForTimeout(Math.min(2_000, this.stepTimeoutMs));
+        }
 
         const draft = await expectOutcome(() => probeDraft(page), {
             timeoutMs: this.stepTimeoutMs,

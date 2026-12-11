@@ -51,9 +51,37 @@ const DAY = '20261125';
 /** A browser navigation plus a real verb launch does not fit bun's 5 s default per test. */
 const TEST_TIMEOUT = 90_000;
 
-const children: { kill(): void }[] = [];
-const servers: { label: string; logFile: string; child: { kill(): void; exited: Promise<number> } }[] = [];
+const children: { kill(signal?: number | NodeJS.Signals): void; exited?: Promise<number> }[] = [];
+const servers: {
+    label: string;
+    logFile: string;
+    child: { kill(signal?: number | NodeJS.Signals): void; exited: Promise<number> };
+}[] = [];
 const tempDirs: string[] = [];
+
+async function stopChild(child: {
+    kill(signal?: number | NodeJS.Signals): void;
+    exited?: Promise<number>;
+}): Promise<void> {
+    try {
+        child.kill();
+    } catch {
+        return;
+    }
+    if (!child.exited) return;
+    const exited = await Promise.race([
+        child.exited.then(() => true).catch(() => true),
+        Bun.sleep(3_000).then(() => false),
+    ]);
+    if (!exited) {
+        try {
+            child.kill('SIGKILL');
+        } catch {
+            // already gone
+        }
+        await Promise.race([child.exited.catch(() => undefined), Bun.sleep(1_000)]);
+    }
+}
 
 let project = '';
 let works = '';
@@ -76,10 +104,14 @@ function realTempDir(prefix: string): string {
 
 /** Child environment for every spawned CLI/server in this fixture. */
 function childEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
-    const env: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'production', ...extra };
+    const env: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'production' };
     delete env.SPUR_WORKFLOW_RUN_ACTIVE;
     delete env.SPUR_EXPECTED_DEFINITION_DIGEST;
-    return env;
+    if (project !== '') {
+        env.SPUR_PROJECTS_FILE = join(project, '.spur', 'test-projects.json');
+        env.SPUR_SLASH_COMMANDS_FILE = join(project, '.spur', 'test-slash-commands.json');
+    }
+    return { ...env, ...extra };
 }
 
 /** Resolve the Spur CLI: `$SPUR_BIN`, then the PATH, then the module resolver. */
@@ -154,7 +186,12 @@ async function startBoard(root: string, config: string, bin: string): Promise<st
     const server = spawnServer(
         'Board (spur self serve)',
         [...spur, 'self', 'serve', '--port', String(port), '--host', '127.0.0.1', '--no-open', '--cwd', root],
-        { KK_CONFIG: config, PATH: `${bin}:${process.env.PATH ?? ''}` },
+        {
+            KK_CONFIG: config,
+            PATH: `${bin}:${process.env.PATH ?? ''}`,
+            SPUR_PROJECTS_FILE: join(root, '.spur', 'test-projects.json'),
+            SPUR_SLASH_COMMANDS_FILE: join(root, '.spur', 'test-slash-commands.json'),
+        },
     );
     await waitFor(`${origin}/api/modules/${MODULE_ID}/api/health`, server);
     return origin;
@@ -277,9 +314,8 @@ beforeAll(setup, 600_000);
 afterAll(async () => {
     if (page !== null) await page.close().catch(() => undefined);
     if (browser !== null) await browser.close().catch(() => undefined);
-    for (const server of servers) server.child.kill();
-    for (const child of children) child.kill();
-    for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
+    await Promise.all(children.map(stopChild));
+    for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
 });
 
 /** A navigation counter: a hash-only change is a same-document jump, so each visit gets a fresh URL. */

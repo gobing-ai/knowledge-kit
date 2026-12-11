@@ -236,6 +236,8 @@ interface ConsoleState {
     incompleteStamp?: boolean;
     /** The editor raised its 内容结构检测 notice after the paste; only 我知道了 / 关闭 dismiss it. */
     noticeDialog?: boolean;
+    /** The editor page exposes a Playwright `context()` so markdown tables render to PNG cards. */
+    tableRender?: boolean;
     coverDirectEntryTrap?: boolean;
     coverOpensLibraryDirectly?: boolean;
 }
@@ -738,6 +740,11 @@ function makeConsole(initial: ConsoleState) {
                     if (state.podcastTranscodeFails) return '转码中';
                     return podcastSaved ? '模式标题' : 'NONE';
                 }
+                // The inline-figure src read: the console assigns a CDN URL to every uploaded body
+                // image (the table PNG cards included).
+                if (expression.includes("querySelectorAll('img')")) {
+                    return uploads.map((path) => `https://mmbiz.qpic.cn/${path.split('/').pop() ?? ''}`);
+                }
                 // 0423 R7: `attachImages` waits for the asynchronous upload to reach the body
                 // before the cover picker opens; the console needs a short settling window.
                 if (expression.includes('__KK_WECHAT_BODY_IMAGE_COUNT__')) {
@@ -923,6 +930,21 @@ function makeConsole(initial: ConsoleState) {
                 publishConfirmPending = false;
                 return;
             }
+        }
+        if (state.tableRender === true && role === 'editor') {
+            // markdown tables render as PNG cards in their own throwaway page; the fake writes a
+            // one-byte PNG at the path the flow asks for so its local-image resolution finds it.
+            const renderPage = {
+                setViewportSize: async () => undefined,
+                setContent: async () => undefined,
+                locator: () => ({
+                    screenshot: async (opts: { path: string }) => {
+                        await writeFile(opts.path, 'png');
+                    },
+                }),
+                close: async () => undefined,
+            };
+            (page as unknown as Record<string, unknown>).context = () => ({ newPage: async () => renderPage });
         }
         return page;
     }
@@ -1411,6 +1433,30 @@ describe('wechatmp-pub per-mode draft flows (fake console)', () => {
         expect(layoutTargetIndex).toBeGreaterThan(layoutIndex);
         // A draft run never touches a publish control.
         expect(selectorsOf(editor, 'click').some(isPublishControl)).toBe(false);
+    });
+
+    test('文章: a markdown table renders to a PNG card and uploads with the body images (2026-12-09)', async () => {
+        await seedMedia();
+        const console = makeConsole(happyState({ tableRender: true }));
+        const body = '# 今日头条\n\n| 模型 | 发布 |\n| --- | --- |\n| A | 周三 |\n';
+        const result = await makeTransport(console).publish({
+            content: { ...ARTICLE, body, metadata: { wechatmp: { coverPath: bodyImage } } },
+        });
+
+        expect(result.ok).toBe(true);
+        const editor = console.calls.editor;
+        // The card is a real file in the temp dir, uploaded like any other body image.
+        const uploaded = editor
+            .filter((call) => call.op === 'setInputFiles' && isImageInput(String(call.args[0])))
+            .flatMap((call) => (call.args[1] as string[]).map(String));
+        expect(uploaded.some((path) => /wechat-table-1\.png$/.test(path))).toBe(true);
+        // The pasted body carries the card's CDN URL, never the local render path.
+        const pasted = editor.filter(
+            (call) => call.op === 'evaluate' && String(call.args[0]).includes('ClipboardEvent'),
+        );
+        expect(pasted).toHaveLength(1);
+        const html = String(pasted[0]?.args[0]);
+        expect(html).toContain('src=\\"https://mmbiz.qpic.cn/wechat-table-1.png\\"');
     });
 
     test('贴图: images only, optional title, observed save', async () => {

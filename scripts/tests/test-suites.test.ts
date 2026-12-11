@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { realpathSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, realpathSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import {
     buildTestArgv,
     classifyTestFiles,
@@ -78,5 +78,32 @@ describe('scripts/test-suites (0429)', () => {
         expect(capturedArgv.some((arg) => arg.startsWith('--config='))).toBe(true);
         expect(capturedArgv).toContain('--bail');
         expect(capturedArgv.some((arg) => arg.endsWith('wechatmp-dom.test.ts'))).toBe(true);
+    });
+
+    test('main isolates SPUR_PROJECTS_FILE and SPUR_SLASH_COMMANDS_FILE when unset and cleans up the scratch dir', async () => {
+        const prevProjects = process.env.SPUR_PROJECTS_FILE;
+        const prevSlash = process.env.SPUR_SLASH_COMMANDS_FILE;
+        delete process.env.SPUR_PROJECTS_FILE;
+        delete process.env.SPUR_SLASH_COMMANDS_FILE;
+        let spawnedEnv: Record<string, string | undefined> = {};
+        try {
+            const code = await main(['fast'], REPO_ROOT, ((
+                _cmd: string[],
+                options: { env: Record<string, string | undefined> },
+            ) => {
+                spawnedEnv = options.env;
+                expect(spawnedEnv.SPUR_PROJECTS_FILE).toBeDefined();
+                expect(spawnedEnv.SPUR_SLASH_COMMANDS_FILE).toBeDefined();
+                expect(existsSync(dirname(spawnedEnv.SPUR_PROJECTS_FILE ?? ''))).toBe(true);
+                return { exitCode: 0 } as ReturnType<typeof Bun.spawnSync>;
+            }) as typeof Bun.spawnSync);
+            expect(code).toBe(0);
+            expect(existsSync(dirname(spawnedEnv.SPUR_PROJECTS_FILE ?? ''))).toBe(false);
+        } finally {
+            if (prevProjects === undefined) delete process.env.SPUR_PROJECTS_FILE;
+            else process.env.SPUR_PROJECTS_FILE = prevProjects;
+            if (prevSlash === undefined) delete process.env.SPUR_SLASH_COMMANDS_FILE;
+            else process.env.SPUR_SLASH_COMMANDS_FILE = prevSlash;
+        }
     });
 });

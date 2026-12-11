@@ -60,6 +60,8 @@ export interface WechatPage {
      * text probes can read is otherwise unobservable (the 2026-11-23 音频 upload stall).
      */
     screenshot?(path: string): Promise<void>;
+    /** Underlying browser context for rendering local table cards to PNG. */
+    context?(): ReturnType<Page['context']>;
 }
 
 /** One frame of the console page: enough to name it and count a signal inside it. */
@@ -361,6 +363,7 @@ export function wrapPlaywrightPage(raw: unknown): WechatPage {
         screenshot: async (path) => {
             await (raw as Page).screenshot({ path });
         },
+        context: () => (raw as Page).context(),
         url: () => pw.url(),
         evaluate: (expression) => pw.evaluate(expression),
         waitForTimeout: (ms) => pw.waitForTimeout(ms),

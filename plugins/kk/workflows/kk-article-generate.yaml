@@ -75,7 +75,7 @@ states:
             Follow the writer skill ${vars.skill_dir}/SKILL.md (read its references first).
             Write outline options a and b (optionally c) for the brief ${vars.work_dir}/brief.md into ${vars.work_dir}/2-outline/ as outline-option-a.md, outline-option-b.md (and outline-option-c.md).
             Operator feedback from the last review, if any: ${vars.work_dir}/.itc/feedback.md
-            When auto mode is on (auto=${vars.auto}), also write ${vars.work_dir}/2-outline/outline-recommendation.json as {"pick":"a|b|c","rationale":"<why>"}.
+            When auto=${vars.auto} is "true", you MUST also write ${vars.work_dir}/2-outline/outline-recommendation.json as {"pick":"a|b|c","rationale":"<why>"} before finishing (generate-check fails without it).
             Do not wait for a selection; write the option files.
           expectFile: ${vars.work_dir}/2-outline/outline-option-a.md
       - kind: shell
