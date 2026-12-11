@@ -1,0 +1,77 @@
+{
+    "version": 1,
+    "masthead": {
+        "label": "每日AI乱炖",
+        "sublabel": "DAILY AI PODCAST",
+        "issuePrefix": "EP."
+    },
+    "layout": {
+        "topScrimRatio": 0.22,
+        "topScrimOpacity": 0.68,
+        "bottomScrimStartRatio": 0.36,
+        "bottomScrimMidOpacity": 0.62,
+        "bottomScrimEndOpacity": 0.94,
+        "accentBarWidth": 5,
+        "headlineBottomPadding": 14,
+        "mastheadPillHeight": 28,
+        "categoryPillHeight": 24
+    },
+    "defaultTheme": "news",
+    "defaultCategory": "AI 快讯",
+    "themes": {
+        "news": {
+            "label": "AI 快讯",
+            "scrim": "#0A1424",
+            "primaryText": "#FFFFFF",
+            "secondaryText": "#FFB800",
+            "accent": "#FFB800",
+            "badgeBg": "#FFB800",
+            "badgeText": "#0A1424"
+        },
+        "product": {
+            "label": "产品动态",
+            "scrim": "#091322",
+            "primaryText": "#FFFFFF",
+            "secondaryText": "#38BDF8",
+            "accent": "#38BDF8",
+            "badgeBg": "#38BDF8",
+            "badgeText": "#091322"
+        },
+        "security": {
+            "label": "安全警报",
+            "scrim": "#160A12",
+            "primaryText": "#FFFFFF",
+            "secondaryText": "#FB7185",
+            "accent": "#F43F5E",
+            "badgeBg": "#F43F5E",
+            "badgeText": "#FFFFFF"
+        },
+        "market": {
+            "label": "资本市场",
+            "scrim": "#0C1320",
+            "primaryText": "#FFFFFF",
+            "secondaryText": "#FBBF24",
+            "accent": "#F59E0B",
+            "badgeBg": "#F59E0B",
+            "badgeText": "#0C1320"
+        },
+        "policy": {
+            "label": "行业政策",
+            "scrim": "#0A1222",
+            "primaryText": "#FFFFFF",
+            "secondaryText": "#93C5FD",
+            "accent": "#60A5FA",
+            "badgeBg": "#60A5FA",
+            "badgeText": "#0A1222"
+        },
+        "research": {
+            "label": "技术研究",
+            "scrim": "#08161A",
+            "primaryText": "#FFFFFF",
+            "secondaryText": "#5EEAD4",
+            "accent": "#2DD4BF",
+            "badgeBg": "#2DD4BF",
+            "badgeText": "#08161A"
+        }
+    }
+}

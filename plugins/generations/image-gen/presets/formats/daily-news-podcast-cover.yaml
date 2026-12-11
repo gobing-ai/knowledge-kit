@@ -14,5 +14,5 @@ variables:
 template: |-
     Ultrawide quasi-news podcast cover background scene for a daily technology news report.
     Scene: {{subject | an illuminated advanced semiconductor wafer glowing under industrial microscope inspection in a dark cleanroom}}.
-    Composition: dramatic cinematic lighting, clear focal subject in upper-center or right-third, generous dark negative space in the lower third for headline text overlay, uncluttered background.
+    Composition: dramatic editorial documentary lighting, clear focal subject in the upper-center band (middle 40% horizontally so it survives 1:1 center crop), deep dark uncluttered negative space in the lower third (bottom 42%) and top 15% for news masthead and headline overlay, avoid bright white screens in the lower half.
     Atmosphere: urgent, authoritative, investigative, cutting-edge technology journalism.

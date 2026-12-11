@@ -28,6 +28,106 @@ export interface CoverCompositorOptions {
     height?: number; // default 576
     /** Raster output format passed to macOS `sips` (default `'png'`). */
     format?: 'png' | 'jpeg';
+    /** Optional editorial theme key from `daily-news-cover/references/layout-themes.json` (e.g. `product`, `security`, `market`). */
+    theme?: string;
+    /** Optional Chinese category badge override (e.g. `产品动态`, `安全警报`). */
+    category?: string;
+    /** Optional issue code (e.g. `261211` → `EP.261211`). */
+    issue?: string;
+}
+
+export interface CoverThemeStyle {
+    label: string;
+    scrim: string;
+    primaryText: string;
+    secondaryText: string;
+    accent: string;
+    badgeBg: string;
+    badgeText: string;
+}
+
+interface CoverLayoutTokens {
+    masthead: { label: string; sublabel: string; issuePrefix: string };
+    layout: {
+        topScrimRatio: number;
+        topScrimOpacity: number;
+        bottomScrimStartRatio: number;
+        bottomScrimMidOpacity: number;
+        bottomScrimEndOpacity: number;
+        headlineBottomPadding: number;
+        mastheadPillHeight: number;
+        categoryPillHeight: number;
+    };
+    defaultTheme: string;
+    defaultCategory: string;
+    themes: Record<string, CoverThemeStyle>;
+}
+
+const DEFAULT_LAYOUT_TOKENS: CoverLayoutTokens = {
+    masthead: { label: '每日AI乱炖', sublabel: 'DAILY AI PODCAST', issuePrefix: 'EP.' },
+    layout: {
+        topScrimRatio: 0.22,
+        topScrimOpacity: 0.68,
+        bottomScrimStartRatio: 0.36,
+        bottomScrimMidOpacity: 0.62,
+        bottomScrimEndOpacity: 0.94,
+        headlineBottomPadding: 14,
+        mastheadPillHeight: 28,
+        categoryPillHeight: 24,
+    },
+    defaultTheme: 'news',
+    defaultCategory: 'AI 快讯',
+    themes: {
+        news: {
+            label: 'AI 快讯',
+            scrim: '#0A1424',
+            primaryText: '#FFFFFF',
+            secondaryText: '#FFB800',
+            accent: '#FFB800',
+            badgeBg: '#FFB800',
+            badgeText: '#0A1424',
+        },
+    },
+};
+
+export const LAYOUT_THEMES_PATH = resolve(
+    import.meta.dir,
+    '..',
+    'skills',
+    'daily-news-cover',
+    'references',
+    'layout-themes.json',
+);
+
+export function loadCoverLayoutTokens(tokensPath = LAYOUT_THEMES_PATH): CoverLayoutTokens {
+    try {
+        if (!existsSync(tokensPath)) return DEFAULT_LAYOUT_TOKENS;
+        const parsed = JSON.parse(readFileSync(tokensPath, 'utf-8')) as Partial<CoverLayoutTokens>;
+        return {
+            masthead: { ...DEFAULT_LAYOUT_TOKENS.masthead, ...(parsed.masthead ?? {}) },
+            layout: { ...DEFAULT_LAYOUT_TOKENS.layout, ...(parsed.layout ?? {}) },
+            defaultTheme: parsed.defaultTheme ?? DEFAULT_LAYOUT_TOKENS.defaultTheme,
+            defaultCategory: parsed.defaultCategory ?? DEFAULT_LAYOUT_TOKENS.defaultCategory,
+            themes: { ...DEFAULT_LAYOUT_TOKENS.themes, ...(parsed.themes ?? {}) },
+        };
+    } catch {
+        return DEFAULT_LAYOUT_TOKENS;
+    }
+}
+
+export function resolveCoverTheme(
+    themeKey?: string,
+    tokens = loadCoverLayoutTokens(),
+): { key: string; style: CoverThemeStyle } {
+    const normalized = (themeKey ?? '').trim().toLowerCase();
+    if (normalized !== '' && tokens.themes[normalized]) {
+        return { key: normalized, style: tokens.themes[normalized] };
+    }
+    const fallbackKey = tokens.defaultTheme;
+    return {
+        key: fallbackKey,
+        style: tokens.themes[fallbackKey] ?? DEFAULT_LAYOUT_TOKENS.themes.news,
+    };
 }
 
 export const COVER_WIDTH = 1344;
@@ -226,7 +326,12 @@ export function layoutHeadline(headline: string, width = COVER_WIDTH, height = C
     );
     const lineHeights = sizes.map((lineSize) => Math.round(lineSize * 1.28));
     const blockHeight = lineHeights.reduce((sum, lineHeight) => sum + lineHeight, 0);
-    const top = safe.y + Math.round((safe.height - blockHeight) / 2);
+    const tokens = loadCoverLayoutTokens();
+    const bottomPad = Math.min(
+        tokens.layout.headlineBottomPadding,
+        Math.max(0, Math.floor((safe.height - blockHeight) / 4)),
+    );
+    const top = Math.max(safe.y, safe.y + safe.height - blockHeight - bottomPad);
     const centerX = Math.round(width / 2);
     let cursor = top;
     const rows: HeadlineRow[] = texts.map((text, index) => {
@@ -333,10 +438,12 @@ export function logoBadgeSvg(logoPath: string, x: number, y: number, width: numb
  */
 export const DEFAULT_LOGO_PATH = resolve(import.meta.dir, '..', '..', '..', 'assets', 'general', 'xhxs.svg');
 
-/** Deterministic SVG overlay: background image, bottom scrim, top-right emblem, centered headline. */
+/** Deterministic SVG overlay: background image, top/bottom news scrims, crop-safe masthead, category pill, and bottom-anchored headline. */
 export function buildCoverSvg(options: CoverCompositorOptions): string {
     const width = options.width ?? COVER_WIDTH;
     const height = options.height ?? COVER_HEIGHT;
+    const tokens = loadCoverLayoutTokens();
+    const { style: theme } = resolveCoverTheme(options.theme, tokens);
     const layout = layoutHeadline(options.headline, width, height);
     const badge = logoRect(width);
     // Resolve the default emblem from this module, never the CWD: the production caller passes no
@@ -347,28 +454,69 @@ export function buildCoverSvg(options: CoverCompositorOptions): string {
     // headline never rasterized (both the 11-11 and 11-12 covers shipped chrome with no headline).
     // Contrast comes from the scrim plus a geometric shadow — the same text drawn once in dark
     // behind the visible line — because that is plain geometry, not a filter.
-    const row = (line: HeadlineRow): string =>
-        `<text x="${line.x}" y="${line.y + 3}" text-anchor="middle" font-family="${FONT_STACK}" font-size="${line.size}" font-weight="${line.weight}" fill="#000000" fill-opacity="0.72">${esc(line.text)}</text>
-  <text x="${line.x}" y="${line.y}" text-anchor="middle" font-family="${FONT_STACK}" font-size="${line.size}" font-weight="${line.weight}" fill="${line.fill}">${esc(line.text)}</text>`;
+    const row = (line: HeadlineRow, index: number): string => {
+        const fill = index === 0 ? theme.primaryText : theme.secondaryText;
+        return `<text x="${line.x}" y="${line.y + 3}" text-anchor="middle" font-family="${FONT_STACK}" font-size="${line.size}" font-weight="${line.weight}" fill="#000000" fill-opacity="0.72">${esc(line.text)}</text>
+  <text x="${line.x}" y="${line.y}" text-anchor="middle" font-family="${FONT_STACK}" font-size="${line.size}" font-weight="${line.weight}" fill="${fill}">${esc(line.text)}</text>`;
+    };
     const typography = layout.rows.map(row).join('\n  ');
-    // 0387 R1: the emblem is drawn straight onto the background — no plate behind it — so its own
-    // alpha is what the audience sees (the old `rect fill-opacity="0.7"` chrome is gone).
-    // 0387 R1: the scrim starts at 20% height because the headline now sits mid-frame (centered in
-    // the crop-safe column) instead of in the lower third.
-    const scrimTop = Math.round(height * 0.2);
+
+    // Crop-safe top masthead (inside `layout.safe` so both 21:9 and 1:1 keep the series badge + issue).
+    const safe = layout.safe;
+    const mastheadY = safe.y;
+    const mastheadH = tokens.layout.mastheadPillHeight;
+    const mastheadLabel = tokens.masthead.label;
+    const mastheadW = Math.round(estimateWidth(mastheadLabel, 14) + 30);
+    const issueText =
+        options.issue && options.issue.trim() !== ''
+            ? `${tokens.masthead.issuePrefix}${options.issue.trim()}`
+            : 'DAILY AI';
+    const mastheadSvg = [
+        `<rect x="${safe.x}" y="${mastheadY}" width="${mastheadW}" height="${mastheadH}" rx="4" fill="${theme.scrim}" fill-opacity="0.78" stroke="${theme.accent}" stroke-opacity="0.75" stroke-width="1" />`,
+        `<circle cx="${safe.x + 12}" cy="${mastheadY + Math.round(mastheadH / 2)}" r="4" fill="${theme.accent}" />`,
+        `<text x="${safe.x + 22}" y="${mastheadY + 19}" font-family="${FONT_STACK}" font-size="14" font-weight="700" fill="${theme.primaryText}">${esc(mastheadLabel)}</text>`,
+        `<text x="${safe.x + safe.width}" y="${mastheadY + 19}" text-anchor="end" font-family="${FONT_STACK}" font-size="13" font-weight="700" letter-spacing="1.5" fill="${theme.accent}">${esc(issueText)}</text>`,
+    ].join('\n  ');
+
+    // Crop-safe category badge + accent divider above the headline block (only when headline is present).
+    let categorySvg = '';
+    if (layout.rows.length > 0) {
+        const categoryLabel = (options.category ?? '').trim() || theme.label || tokens.defaultCategory;
+        const catH = tokens.layout.categoryPillHeight;
+        const catW = Math.round(estimateWidth(categoryLabel, 13) + 24);
+        const catY = Math.max(mastheadY + mastheadH + 8, layout.block.y - catH - 14);
+        const centerX = Math.round(width / 2);
+        const catX = Math.round(centerX - catW / 2);
+        categorySvg = [
+            `<rect x="${catX}" y="${catY}" width="${catW}" height="${catH}" rx="4" fill="${theme.badgeBg}" />`,
+            `<text x="${centerX}" y="${catY + 16}" text-anchor="middle" font-family="${FONT_STACK}" font-size="13" font-weight="800" fill="${theme.badgeText}">${esc(categoryLabel)}</text>`,
+            `<rect x="${centerX - 24}" y="${catY + catH + 6}" width="48" height="3" rx="1.5" fill="${theme.accent}" />`,
+        ].join('\n  ');
+    }
+
+    const topScrimH = Math.round(height * tokens.layout.topScrimRatio);
+    const scrimTop = Math.round(height * tokens.layout.bottomScrimStartRatio);
 
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
   <image href="${options.backgroundUri ?? encodeURI(`file://${resolve(options.backgroundImagePath)}`)}" x="0" y="0" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice" />
   <defs>
+    <linearGradient id="topScrim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="${theme.scrim}" stop-opacity="${tokens.layout.topScrimOpacity}" />
+      <stop offset="1" stop-color="${theme.scrim}" stop-opacity="0" />
+    </linearGradient>
     <linearGradient id="bottomScrim" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#0a1424" stop-opacity="0" />
-      <stop offset="1" stop-color="#0a1424" stop-opacity="0.92" />
+      <stop offset="0" stop-color="${theme.scrim}" stop-opacity="0" />
+      <stop offset="0.42" stop-color="${theme.scrim}" stop-opacity="${tokens.layout.bottomScrimMidOpacity}" />
+      <stop offset="1" stop-color="${theme.scrim}" stop-opacity="${tokens.layout.bottomScrimEndOpacity}" />
     </linearGradient>
   </defs>
+  <rect x="0" y="0" width="${width}" height="${topScrimH}" fill="url(#topScrim)" />
   <rect x="0" y="${scrimTop}" width="${width}" height="${height - scrimTop}" fill="url(#bottomScrim)" />
   ${logo}
+  ${mastheadSvg}
+  ${categorySvg}
   ${typography}
-  <text x="${width - 48}" y="${height - 40}" text-anchor="end" font-family="${FONT_STACK}" font-size="18" font-weight="600" letter-spacing="2" fill="#FFFFFF" fill-opacity="0.85">DAILY AI PODCAST</text>
+  <text x="${width - 48}" y="${height - 40}" text-anchor="end" font-family="${FONT_STACK}" font-size="18" font-weight="600" letter-spacing="2" fill="#FFFFFF" fill-opacity="0.85">${esc(tokens.masthead.sublabel)}</text>
 </svg>
 `;
 }

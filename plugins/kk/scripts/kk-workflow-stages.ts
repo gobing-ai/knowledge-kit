@@ -928,18 +928,33 @@ export function coverBrief(briefPath: string): { reason: string | null; subject:
     return { reason: null, subject: trimmed };
 }
 
-/** The 0347 cover brief's Hook headline, or '' when the brief is absent, malformed, or headline-less. */
-function briefHeadline(briefPath: string): string {
-    if (!existsSync(briefPath)) return '';
+/** The 0347 cover brief's Hook headline + optional editorial theme/category/issue. */
+function briefCoverMeta(
+    briefPath: string,
+    runDate: string,
+): {
+    headline: string;
+    theme?: string;
+    category?: string;
+    issue?: string;
+} {
+    if (!existsSync(briefPath)) return { headline: '' };
     let parsed: unknown;
     try {
         parsed = JSON.parse(readFileSync(briefPath, 'utf-8'));
     } catch {
-        return '';
+        return { headline: '' };
     }
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return '';
-    const headline = (parsed as Record<string, unknown>).headline;
-    return typeof headline === 'string' ? headline.trim() : '';
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return { headline: '' };
+    const record = parsed as Record<string, unknown>;
+    const headline = typeof record.headline === 'string' ? record.headline.trim() : '';
+    const theme = typeof record.theme === 'string' && record.theme.trim() !== '' ? record.theme.trim() : undefined;
+    const category =
+        typeof record.category === 'string' && record.category.trim() !== '' ? record.category.trim() : undefined;
+    const identity = record.episodeIdentity as Record<string, unknown> | undefined;
+    const issueFromIdentity = typeof identity?.issue === 'string' ? identity.issue.trim() : '';
+    const issue = issueFromIdentity || (/^\d{8}$/.test(runDate) ? runDate.slice(2) : undefined);
+    return { headline, theme, category, issue };
 }
 
 export function coverNormalizeBody(workDir: string, runDate: string): void {
@@ -987,17 +1002,31 @@ export function coverNormalizeBody(workDir: string, runDate: string): void {
     // normalized cover. Missing/invalid brief or empty headline keeps the raw background —
     // downstream stages read the same `${runDate}_07_cover_cover.png` either way.
     const briefPath = join(workDir, '23-cover', `${runDate}_07_cover-brief.json`);
-    const headline = briefHeadline(briefPath);
-    if (headline !== '') {
+    const coverMeta = briefCoverMeta(briefPath, runDate);
+    if (coverMeta.headline !== '') {
         const socialOut = join(workDir, '23-cover', `${runDate}_07_cover_social.jpg`);
         try {
             // Render the 1200×630 OG card FIRST from the raw AI background before overwriting `out`.
-            compositeSocialCover({ backgroundImagePath: out, headline, outputPath: socialOut });
-            compositeCover({ backgroundImagePath: out, headline, outputPath: out });
+            compositeSocialCover({
+                backgroundImagePath: out,
+                headline: coverMeta.headline,
+                theme: coverMeta.theme,
+                category: coverMeta.category,
+                issue: coverMeta.issue,
+                outputPath: socialOut,
+            });
+            compositeCover({
+                backgroundImagePath: out,
+                headline: coverMeta.headline,
+                theme: coverMeta.theme,
+                category: coverMeta.category,
+                issue: coverMeta.issue,
+                outputPath: out,
+            });
         } catch (error) {
             failWith(1, `cover composite: ${(error as Error).message}`);
         }
-        console.error(`cover composited: headline=${headline.replaceAll('\n', ' ')}`);
+        console.error(`cover composited: headline=${coverMeta.headline.replaceAll('\n', ' ')}`);
     }
     console.error(`cover normalized: ${runDate}_07_cover_cover.png`);
 }

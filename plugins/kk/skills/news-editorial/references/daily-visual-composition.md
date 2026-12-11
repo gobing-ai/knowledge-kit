@@ -1,9 +1,10 @@
 # Daily visual composition — one text-free scene per episode
 
-Shared by `kk:daily-news-cover` (the cover) and the card series. It owns *how to pick and describe*
-the scene; the renderers own pixels, typography and pins. Nothing here is vendor artwork or vendor
-prose: every pattern and example is written for this product, so the reference ships inside the
-package and reads the same on any machine.
+Shared by `kk:daily-news-cover` (the cover — canonical owner of the cover design system and
+`../daily-news-cover/references/layout-themes.json`) and the card series. It owns *how to pick and
+describe* the scene; the renderers own pixels, typography and pins. Nothing here is vendor artwork
+or vendor prose: every pattern and example is written for this product, so the reference ships
+inside the package and reads the same on any machine.
 
 ## The canvas the scene has to survive
 

@@ -5645,12 +5645,16 @@ export function dailyEditorialRender(args: string[]): void {
     const rawCover = master.cover;
     let coverSubject = '';
     let coverHeadline = '';
+    let coverTheme = '';
+    let coverCategory = '';
     if (typeof rawCover === 'string') {
         coverSubject = rawCover.trim();
     } else if (rawCover !== null && typeof rawCover === 'object') {
         const coverObj = rawCover as Record<string, unknown>;
         coverSubject = typeof coverObj.scene === 'string' ? coverObj.scene.trim() : '';
         coverHeadline = typeof coverObj.headline === 'string' ? coverObj.headline.trim() : '';
+        coverTheme = typeof coverObj.theme === 'string' ? coverObj.theme.trim() : '';
+        coverCategory = typeof coverObj.category === 'string' ? coverObj.category.trim() : '';
     }
     const leadId = orderedIds[0];
     const leadDoc = leadId !== undefined ? docById.get(leadId) : undefined;
@@ -5733,6 +5737,8 @@ export function dailyEditorialRender(args: string[]): void {
                 // The cover reuses the frozen point verbatim (0385 R4); `episodeIdentity` carries the
                 // title so a retry or a replay re-renders the same episode identity.
                 headline: identity.coverHeadline ?? coverHeadline,
+                ...(coverTheme !== '' ? { theme: coverTheme } : {}),
+                ...(coverCategory !== '' ? { category: coverCategory } : {}),
                 leadStoryTitle,
                 episodeIdentity: identity,
             }),

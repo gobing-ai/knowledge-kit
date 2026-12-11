@@ -155,13 +155,27 @@ describe('buildCoverSvg', () => {
         const singleLayout = layoutHeadline(HEADLINE);
         expect(singleLayout.rows).toHaveLength(1);
         expect(single).toContain(`font-size="${singleLayout.rows[0].size}" font-weight="800" fill="#FFFFFF"`);
-        expect(single).not.toContain('#FFB800');
+        expect(single).not.toContain(`font-size="${singleLayout.rows[0].size}" font-weight="700" fill="#FFB800"`);
 
         const headline = `${HEADLINE}\n全球科技巨头底层暗战打响！`;
         const two = buildCoverSvg({ ...base, headline });
         for (const row of layoutHeadline(headline).rows.slice(1)) {
             expect(two).toContain(`font-size="${row.size}" font-weight="700" fill="#FFB800"`);
         }
+    });
+
+    it('renders crop-safe masthead, issue badge, and topic-adaptive theme/category', () => {
+        const svg = buildCoverSvg({
+            ...base,
+            headline: 'orjson 严重漏洞无补丁',
+            theme: 'security',
+            category: '安全警报',
+            issue: '261211',
+        });
+        expect(svg).toContain('每日AI乱炖');
+        expect(svg).toContain('EP.261211');
+        expect(svg).toContain('安全警报');
+        expect(svg).toContain('#F43F5E');
     });
 
     it('XML-escapes model-authored headline text', () => {

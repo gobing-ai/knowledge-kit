@@ -1,28 +1,32 @@
 ---
 name: daily-news-cover
 description: >-
-  Use the daily-news-cover skill to author the one text-free visual scene a daily AI news episode's
-  cover and social crop are rendered from — "write today's cover scene", "author the cover brief",
-  "fix the cover subject", "why did the cover miss the story". Owns scene selection and wording
-  against the shipped composition reference; never owns the headline, the pins or the renderer.
-  Modes: scene | brief.
+  Use the daily-news-cover skill to design and author the daily AI news episode cover — "write
+  today's cover scene", "author the cover brief", "fix the cover subject", "update cover layout or
+  themes", "why did the cover miss the story". Centralizes the editorial cover design system:
+  topic-adaptive theme/category selection, scene composition, crop-safe geometry, and declarative
+  layout tokens in references/layout-themes.json. Modes: scene | brief.
 requires: [cli:kk, local-fs]
 ---
 
-# daily-news-cover — the episode's one text-free scene
+# daily-news-cover — editorial news cover design system
 
 ## Purpose
 
-One episode, one scene. This skill turns the episode's selected lead into a single concrete visual
-scene that the pinned cover format renders and the deterministic compositor then carries the frozen
-headline onto. Everything deterministic stays in code and is **out of scope**: the headline and
-`sourceIds` (`news-editorial` mode `write`), the format/style/provider/model pins, the 1344 × 576 PNG
-and 1200 × 630 JPG outputs, typography, cropping and caching (`plugins/kk/scripts/cover-compositor.ts`,
-`kk stage daily-cover`, `kk stage daily-cover-normalize`).
+One episode, one authoritative news cover. This skill is the **single source of truth** for the
+daily AI news cover's visual system:
 
-The composition knowledge is shared, not restated here: read
-`../news-editorial/references/daily-visual-composition.md` first. It owns the ten patterns, the
-protected regions and the eight worked examples; this skill owns how a caller reaches them.
+1. **Art direction & scene authoring** (`scene` / `brief` modes): turns the episode's selected lead
+   into a concrete, text-free visual scene in the **upper-center band** (`y 15%..55%`), leaving the
+   bottom editorial zone clean for typography.
+2. **Topic-adaptive news styling** (`references/layout-themes.json`): maps the lead story's
+   nature to a deterministic editorial theme (`product`, `security`, `market`, `policy`, `research`,
+   `news`) and Chinese category badge (`产品动态`, `安全警报`, `资本市场`, `行业政策`, `技术研究`,
+   `AI 快讯`), which `plugins/kk/scripts/cover-compositor.ts` reads at render time.
+3. **Crop-safe editorial chrome** (`plugins/kk/scripts/cover-compositor.ts`): composites the top
+   masthead (`每日AI乱炖` + `EP.<YYMMDD>`), bottom dark scrim, category pill, accent bar, and
+   high-contrast headline **strictly inside the 1:1 / 2.35:1 safe intersection** (`x 416..928` of
+   `1344 × 576`), plus the `1200 × 630` social OG card.
 
 ## Invocation contract
 
@@ -34,23 +38,38 @@ protected regions and the eight worked examples; this skill owns how a caller re
 The calling prompt supplies the paths. Write only the file it names, as one valid JSON value, and
 never edit the input plan.
 
+## Topic-adaptive theme selection
+
+Pick the single `theme` (and optional `category` override) from `references/layout-themes.json` that
+matches the lead story:
+
+| Theme | Default `category` | Use when the lead story is | Visual cues for `scene` |
+| --- | --- | --- | --- |
+| `product` | `产品动态` | Model/product/app/hardware launch or major upgrade | Hardware, physical interface, studio dark desk, crisp rim light |
+| `security` | `安全警报` | Vulnerability, exploit, data leak, prompt injection, outage | Padlock, severed cable, warning light, dark server rack |
+| `market` | `资本市场` | Stock selloff, funding round, M&A, valuation, capex | Architectural glass, ticker/trading floor reflection, dark metal |
+| `policy` | `行业政策` | Regulation, lawsuit, export control, government order | Neoclassical facade, sealed dossier, cargo crates |
+| `research` | `技术研究` | Benchmark, alignment study, paper, open-source architecture | Lab glassware, optical prism, cleanroom wafer/module |
+| `news` | `AI 快讯` | General industry news that does not fit the five above | Clean concrete editorial object in upper-center |
+
 ## Rules
 
 1. **Pick the lead, once.** Use the episode's selected lead — the item whose `sourceIds` the frozen
    headline rests on. When the lead's mainline is a political figure, an armed conflict or a non-AI
    event, take the first in-scope item instead; an AI-subject public-policy story is in scope.
-2. **Pick one pattern** from the shared reference (product-led, then comparison, then metaphor) and
-   say which one in one clause. Never stack two.
-3. **Place the subject for the crop.** Focal subject in the upper-centre or right-third band; the
-   lower third stays empty for the composited headline; the subject's readable detail must survive
-   the 1:1 feed crop (the middle column, `x 384..960` of 1344).
+2. **Pick one pattern** from `../news-editorial/references/daily-visual-composition.md` (product-led,
+   then comparison, then metaphor) and say which one in one clause. Never stack two.
+3. **Place the subject in the upper-center band for the crop.** Focal subject in `y 15%..55%`,
+   centered inside `x 384..960` so it survives the 1:1 feed crop; avoid placing bright white screens
+   or glare in the lower half (`y > 55%`), which stays dark and uncluttered for the composited news
+   headline, category badge, and scrim.
 4. **Ground every noun in the sources.** No product, benchmark, number, place or person the plan item
    does not name. A thin story gets a smaller, simpler object — never an invented one.
 5. **Scene only.** English, ≤240 characters, objects/settings/metaphor only. No text, letters,
    numbers, logos, flags, or recognizable people; no style, colour, lighting or composition
-   instruction — the pinned style owns those.
+   instruction that conflicts with `quasi-news-podcast`.
 6. **Never touch the frozen identity.** `headline` and `sourceIds` come from editorial and stay
-   byte-identical; a scene edit is never a reason to re-freeze the title.
+   byte-identical; a scene or theme edit is never a reason to re-freeze the title.
 
 ## Mode: scene
 
@@ -60,37 +79,35 @@ Return the plan's `cover` field, keeping whatever the editorial layer already fr
 {
   "scene": "…",
   "headline": "…",
+  "theme": "product",
+  "category": "产品动态",
   "sourceIds": ["…"]
 }
 ```
 
-`scene` is the only field this skill authors. `headline` and `sourceIds` are copied through unchanged
-when present. When the plan's `cover` is still the plain-string form, emit the object form only if the
-headline is available to the caller; otherwise emit the string and let the title fall back to the
-legacy shape.
+`scene`, `theme`, and `category` are the visual fields this skill authors. `headline` and
+`sourceIds` are copied through unchanged when present.
 
 ## Mode: brief
 
-Write the legacy-compatible subject brief the existing render entry points already read:
+Write the legacy-compatible subject brief:
 
 ```json
-{ "subject": "…" }
+{ "subject": "…", "theme": "product", "category": "产品动态" }
 ```
-
-This is the same scene, wrapped for the pre-0385 shape. `kk stage daily-cover` reads `subject` and
-degrades to the format's default subject when the brief is missing or invalid — so a brief you are not
-sure about is still worth writing, but it is never worth inventing facts for.
 
 ## Rejections
 
 Return the scene again (or nothing, for a legacy brief) instead of spending a render when the draft
-carries lettering, a logo, a flag, a recognizable person, a style instruction, a subject in the
-headline zone, an unnamed product, or more than 240 characters. The shared reference's **Refusals**
-section is the binding list.
+carries lettering, a logo, a flag, a recognizable person, a subject in the bottom headline zone, an
+unnamed product, or more than 240 characters. The shared reference's **Refusals** section is the
+binding list.
 
 ## References
 
+- `references/layout-themes.json`: declarative masthead, scrim, accent palette, category badges, and
+  typography layout parameters read by `cover-compositor.ts`.
 - `../news-editorial/references/daily-visual-composition.md`: the ten patterns, protected regions,
   eight worked examples, refusals.
 - `../news-editorial/SKILL.md`: editorial ownership of the plan, the lead and the frozen headline.
-- `plugins/kk/scripts/cover-compositor.ts`: the real crop and headline geometry.
+- `plugins/kk/scripts/cover-compositor.ts`: the real crop, masthead, scrim, and headline geometry (`kk stage daily-cover`, `kk stage daily-cover-normalize`).
