@@ -95,6 +95,15 @@
             "transport": "browser"
         },
         {
+            "plugin": "linkedin-pub",
+            "profile": "article",
+            "operation": "article",
+            "variant": "en-article",
+            "tier": 2,
+            "required": false,
+            "transport": "browser"
+        },
+        {
             "plugin": "weibo-pub",
             "profile": "article",
             "operation": "article",
