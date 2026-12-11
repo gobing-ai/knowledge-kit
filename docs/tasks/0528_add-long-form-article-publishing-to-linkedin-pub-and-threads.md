@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Add long-form article publishing to linkedin-pub and threads-pub
-status: todo
+status: wip
 template: feature-impl
 created_at: 2026-12-10T23:39:50.854Z
-updated_at: "2026-12-10T23:46:28.526Z"
+updated_at: "2026-12-11T03:33:53.772Z"
 feature_id: E92
 
 ac_altitude: task-local
@@ -161,7 +161,26 @@ No dependent tasks. Preset rows (`itc-main.json`) are left for the operator afte
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+| File | Change (what / why) |
+| --- | --- |
+| `plugins/publishings/threads-pub/src/article-blocks.ts` (new, 1-248) | Pure `buildThreadsArticlePayload`: ≤500-code-point hook, ≤10,000-char Text Attachment, 5-URL budget, paragraph-boundary truncation — the whole `article` contract as arithmetic over the Content, shared by both transports (R5). |
+| `plugins/publishings/threads-pub/src/index.ts:44-52,120-133,289-410,415-425` | `THREADS_OPERATIONS = ['post','article']`, operation-aware draft refusal, the API `article` branch (`text_attachment.plaintext`, never a main-post `link_attachment`), `publishContainer` extracted so `post` and `article` share the second Graph step, `getPublishTransport(operation)` (R4, R5). |
+| `plugins/publishings/threads-pub/src/post-rail.ts:88-110,176-196,246-330,470-640` | `textAttachment`/`textAttachmentEditor` ladders, `publishArticle` (pre-browser refusals incl. live-only draft), `runArticleFlow` (control resolved **before** the hook is typed; `mediaDropped`; profile-timeline receipt), `requireReadback`/`submitInventory`/`clickSubmit` extracted from the post flow without changing it (R4). |
+| `plugins/publishings/threads-pub/plugin.json:4,20-39` | Description drops the post-only claim; an `article` profile ships beside `short` (R6). |
+| `plugins/publishings/linkedin-pub/src/article-blocks.ts` (new, 1-262) | `splitLinkedinBodySegments`, `resolveLinkedinImagePath`, `renderLinkedinTableToPng`, `moveLinkedinCaretToEnd`, `composeLinkedinBody` — the per-plugin segmenter copy that makes tables PNGs and images inline uploads, on harness primitives (R2). |
+| `plugins/publishings/linkedin-pub/src/index.ts:69-71,120-160,330-350,455-915,1290-1305` | `LINKEDIN_OPERATIONS = ['post','article']`, `LINKEDIN_ARTICLE_URL`, `LINKEDIN_ARTICLE_SELECTORS`, `publishArticle` (article refusal order + session preflight + temp table dir), `runArticleFlow` (cover → title with runtime `maxlength` guard → composed body → readback → `/article/edit/<id>` draft or `/pulse/` publish), `resolveArticleCover`, `uploadArticleCover`, `uploadArticleMedia`, `titleTextScript` (R2, R3). The `post` path is untouched. |
+| `plugins/publishings/linkedin-pub/plugin.json:11` | Description stops claiming live-only/feed-only and names the article operation (R6). |
+| `plugins/publishings/threads-pub/tests/article-blocks.test.ts` (new) | Hook fitting, table→bullets, 5-URL budget, 10,000-char truncation at a paragraph boundary, empty-body refusal. |
+| `plugins/publishings/threads-pub/tests/threads-pub.test.ts:333-345,565-632` | Operation set updated to `post`+`article` (the two existing assertions hard-coded the pre-change set — the only R1 divergence, required by R4); stubbed-`fetch` assertions that the container carries `text_attachment.plaintext` and no `link_attachment`, plus draft/underivable refusals and an unchanged `post` request. |
+| `plugins/publishings/threads-pub/tests/post-rail.test.ts:100-110,150-250,300-320,955-1045` | Fake page models the attachment control/editor and a focused-editor text buffer; new cases: draft refusal, underivable payload, no-control refusal (hook never typed), hook+attachment typed with `mediaDropped`, unobserved submit never reported. |
+| `plugins/publishings/linkedin-pub/tests/article-blocks.test.ts` (new) | Segmentation (images, adjacent tables, fenced pipes, chunking), path resolution (remote/missing/relative/absolute), composition order and the unresolvable-image failure. |
+| `plugins/publishings/linkedin-pub/tests/fixtures/linkedin-article-dom-runner.ts` (new) | Real-Chromium article-editor double on the real linkedin.com origin (all other requests aborted): paste handling, cover/insert-media pickers, auto-save URL, publish dialog, plus an ordered DOM-event beacon for the fill-order assertion. |
+| `plugins/publishings/linkedin-pub/tests/linkedin-article-dom.test.ts` (new) | AC2 real-DOM cases: cover → title → body → image → table → closing text with the draft URL; a partial paste failing at `article-body-readback`; `public` confirmed only by the `/pulse/` URL. |
+| `plugins/publishings/linkedin-pub/tests/linkedin-article-flow.test.ts` (new) | Offline per-stage control: every article refusal and stage failure (title, maxlength, body, cover, draft URL, publish URL) plus the two best-effort branches. |
+| `plugins/publishings/linkedin-pub/tests/linkedin-pub.test.ts:308-323,826-835` | The two assertions that hard-coded `['post']` / `article`-as-unknown now use an undeclared operation (`comment`) so the refusal contract stays tested (same R1 divergence as threads). |
+| `docs/04_DESIGN.md:2606-2620,2729-2750` | threads-pub and linkedin-pub surface docs: export tables, the `article` operation, and the removal of threads' stale "no browser path at all" claim (R6, same-commit T3). |
+
+**Deviation to review:** the article table PNG scratch dir is `mkdtempSync(join(tmpdir(), 'kk-linkedin-tables-'))` (the `medium-pub` pattern) rather than a path under the works tree; the design named the works `tmp/`, and no workspace-dir seam is importable from a plugin.
 
 ### Testing
 
@@ -169,7 +188,57 @@ No dependent tasks. Preset rows (`itc-main.json`) are left for the operator afte
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+## Findings
+
+- **P2 — R1 divergence, unavoidable.** `R1` asks that the existing `post` flows and their suites stay
+  byte-identical (`operation` omitted or `'post'`). Behaviour does: `resolveOperation` still defaults to
+  `post` (`plugins/publishings/threads-pub/src/index.ts:104-121`, `plugins/publishings/linkedin-pub/src/index.ts:398-410`),
+  the `post` branches are untouched, and the refactor that moved the Graph publish step into
+  `publishContainer` (`threads-pub/src/index.ts:415-425`) keeps the same step name, suffix and messages.
+  Two pre-existing assertions could not survive: they asserted the operation set was `['post']` and that
+  `article` was UNKNOWN (`plugins/publishings/threads-pub/tests/threads-pub.test.ts:336-345`,
+  `plugins/publishings/linkedin-pub/tests/linkedin-pub.test.ts:308-323`), which R4/R6 directly contradict.
+  Both now assert the declared set and use `comment` as the undeclared operation, so the refusal
+  contract is still tested. Every other pre-existing case in both suites is unmodified and green.
+- **P3 — live draft evidence OWED.** AC2's third clause asks for one recorded live `draft` run against
+  `https://www.linkedin.com/article/new/`. It was NOT performed: the article selectors
+  (`linkedin-pub/src/index.ts:138-175`) are provisional ladders, and a live run writes to the operator's
+  LinkedIn account, which this run is not authorised for. Evidence in hand is the real-Chromium fixture
+  (`linkedin-pub/tests/linkedin-article-dom.test.ts`) plus the per-stage fake-page suite. The same gap
+  applies to the threads `article` browser rail's attachment-control ladder
+  (`threads-pub/src/post-rail.ts:88-100`); its API rail is stubbed-fetch verified.
+- **P4 — pre-existing rule debt recorded, not fixed.** `no-direct-fs-io` flagged eight sibling-plugin
+  files this task never touched; on the operator's decision they are allowlisted with rationale in
+  `.spur/rules/strict/runtime-boundaries.yaml`, and converting them to the FileSystem seam is a
+  follow-up. 0528's own two new files use the seam (`linkedin-pub/src/article-blocks.ts:118-136`,
+  `linkedin-pub/src/index.ts:604-612`).
+
+## Residual risk
+
+`article` on both channels is only as good as its unmeasured ladders: the first live run may fail by
+name at any stage rather than publish a half-formed article — which is the intended fail-closed
+behaviour, but it means the operation is not yet proven end-to-end against the live editors.
+
+## Requirement traceability
+
+| Req | Status | Evidence |
+| --- | --- | --- |
+| R1 | PARTIAL | `plugins/publishings/threads-pub/src/index.ts:104-121` and `plugins/publishings/linkedin-pub/src/index.ts:398-410` keep `post` as the default and the `post` refusal order; `threads-pub/src/index.ts:415-425` keeps the publish step identical. Suites green except the two operation-set assertions above. |
+| R2 | MET | `plugins/publishings/linkedin-pub/src/index.ts:56,60,138,562,652,866,902`; `plugins/publishings/linkedin-pub/src/article-blocks.ts:40,118,177,189,225`; `plugins/publishings/linkedin-pub/tests/article-blocks.test.ts`, `plugins/publishings/linkedin-pub/tests/linkedin-article-dom.test.ts` (cover → title → body → image → table, tables rendered to PNG). |
+| R3 | MET | `plugins/publishings/linkedin-pub/src/index.ts:566-600` (draft/public, absent ⇒ draft), `:680-700` (runtime `maxlength` refusal), `:730-800` (title + body readback, `/article/edit/<id>`), `:840-860` (`/pulse/`). Cases: `plugins/publishings/linkedin-pub/tests/linkedin-article-flow.test.ts:275-370` and the `readback-mismatch` / `public` DOM scenarios. |
+| R4 | MET | `plugins/publishings/threads-pub/src/index.ts:31`; `plugins/publishings/threads-pub/src/post-rail.ts:88-100,247-330,482-620`; no-control refusal and both-transports cases in `plugins/publishings/threads-pub/tests/post-rail.test.ts:963-1045`. |
+| R5 | MET | `plugins/publishings/threads-pub/src/article-blocks.ts:181-250`; `plugins/publishings/threads-pub/tests/article-blocks.test.ts` (hook ≤500, tables→bullets, 5-URL budget, 10,000-char paragraph-boundary truncation, empty-body refusal); `plugins/publishings/threads-pub/tests/threads-pub.test.ts:568-632` asserts `text_attachment.plaintext`, `link_attachment_url` and no main-post `link_attachment`. |
+| R6 | MET | `plugins/publishings/threads-pub/plugin.json:6,27-38`; `plugins/publishings/linkedin-pub/plugin.json:7`; `docs/04_DESIGN.md:2606-2620,2729-2750` (both surfaces, and threads' stale "no browser path" claim removed). |
+
+## AC traceability
+
+| AC | Status | Evidence Type | Evidence |
+| --- | --- | --- | --- |
+| AC1 | PARTIAL | test | `plugins/publishings/linkedin-pub/tests/linkedin-pub.test.ts`, `.../linkedin-pub-dom.test.ts`, `plugins/publishings/threads-pub/tests/threads-pub.test.ts`, `.../post-rail.test.ts` — 56 + 96 cases green; two operation-set assertions edited (P2). |
+| AC2 | PARTIAL | test | `plugins/publishings/linkedin-pub/tests/article-blocks.test.ts` (segmentation/path resolution) and `plugins/publishings/linkedin-pub/tests/linkedin-article-dom.test.ts` (fill order, readback mismatch, draft vs public URL) MET; the recorded live `draft` run is OWED (P3). |
+| AC3 | MET | test | `plugins/publishings/threads-pub/tests/threads-pub.test.ts:568-632` (stubbed `fetch`: `text_attachment.plaintext`, no `link_attachment`, draft refuses before any request), `plugins/publishings/threads-pub/tests/article-blocks.test.ts` (limits, truncation), `plugins/publishings/threads-pub/tests/post-rail.test.ts:963-1045` (browser rail). |
+
+Verdict: PARTIAL
 
 ### References
 
@@ -186,4 +255,5 @@ No dependent tasks. Preset rows (`itc-main.json`) are left for the operator afte
 ### History
 
 - 2026-12-10T23:46:28.526Z backlog → todo (system)
+- 2026-12-11T00:10:31.078Z todo → wip (system)
 

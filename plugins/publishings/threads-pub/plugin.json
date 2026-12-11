@@ -3,7 +3,7 @@
     "kind": "publish",
     "entry": "./src/index.ts",
     "version": "1.0.0",
-    "description": "post text via the web composer (script browser transport, `kk bot` route) or the official Threads two-step publishing API (`THREADS_POST_TRANSPORT=api`)",
+    "description": "post text via the web composer (script browser transport, `kk bot` route) or the official Threads two-step publishing API (`THREADS_POST_TRANSPORT=api`); the article operation adds a Text Attachment (hook post + up to 10,000 characters)",
     "check": "./src/profile-check.ts",
     "browserSession": {
         "profileName": "threads",
@@ -14,6 +14,18 @@
         "profiles": {
             "short": {
                 "format": "short",
+                "locale": "source",
+                "modes": {
+                    "draft": {
+                        "metadata": {}
+                    },
+                    "live": {
+                        "metadata": {}
+                    }
+                }
+            },
+            "article": {
+                "format": "article",
                 "locale": "source",
                 "modes": {
                     "draft": {

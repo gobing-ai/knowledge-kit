@@ -85,6 +85,8 @@ interface FakePageOptions {
     rejectEvaluate?: boolean;
     /** Whether `THREADS_POST_SELECTORS.linkPreview` is attached once a URL is typed. */
     linkPreviewLands?: boolean;
+    /** The web composer exposes no Text Attachment control — `article` must refuse (0528 R4). */
+    missingTextAttachment?: boolean;
 }
 
 /**
@@ -95,9 +97,17 @@ interface FakePageOptions {
 function makeFakePostPage(options: FakePageOptions, calls: string[]): Page {
     let url = 'about:blank';
     let typed = '';
+    let attachmentTyped = '';
+    let attachmentOpen = false;
+    let focused: 'post' | 'attachment' = 'post';
     let submitted = false;
     let mediaUploaded = false;
     let submitClicks = 0;
+
+    const isAttachmentControl = (selector: string): boolean =>
+        (THREADS_POST_SELECTORS.textAttachment as readonly string[]).includes(selector);
+    const isAttachmentEditor = (selector: string): boolean =>
+        (THREADS_POST_SELECTORS.textAttachmentEditor as readonly string[]).includes(selector);
 
     const onProfile = (): boolean => url === PROFILE_URL;
     const postHref = (): string | null => {
@@ -124,6 +134,8 @@ function makeFakePostPage(options: FakePageOptions, calls: string[]): Page {
             calls.push('probe:linkPreview');
             return options.linkPreviewLands === true && typed !== '' ? 1 : 0;
         }
+        if (isAttachmentControl(selector)) return options.missingTextAttachment === true ? 0 : 1;
+        if (isAttachmentEditor(selector)) return attachmentOpen ? 1 : 0;
         return 0;
     };
 
@@ -181,6 +193,14 @@ function makeFakePostPage(options: FakePageOptions, calls: string[]): Page {
                 if (selector === THREADS_POST_SELECTORS.createEntry[0] && options.rejectCreateEntryClick === true) {
                     throw new Error('entry intercepted');
                 }
+                if (isAttachmentControl(selector)) {
+                    attachmentOpen = true;
+                    return;
+                }
+                if (selector === THREADS_POST_SELECTORS.text[0] || isAttachmentEditor(selector)) {
+                    focused = isAttachmentEditor(selector) ? 'attachment' : 'post';
+                    return;
+                }
                 if (selector !== THREADS_POST_SELECTORS.submit[0]) return;
                 submitClicks += 1;
                 if (options.submitClickIntercepted === true && clickOptions?.force !== true && submitClicks === 1) {
@@ -192,7 +212,8 @@ function makeFakePostPage(options: FakePageOptions, calls: string[]): Page {
             evaluate: async () => {
                 calls.push(`evaluate:${selector}`);
                 if (options.rejectInteractions === true) throw new Error('composer detached');
-                return options.emptyReadback === true ? '' : typed;
+                const text = isAttachmentEditor(selector) ? attachmentTyped : typed;
+                return options.emptyReadback === true ? '' : text;
             },
         };
     };
@@ -211,12 +232,17 @@ function makeFakePostPage(options: FakePageOptions, calls: string[]): Page {
         },
         url: () => url,
         locator(selector: string) {
-            return { first: () => leaf(selector), count: async () => attached(selector) };
+            return {
+                first: () => leaf(selector),
+                last: () => leaf(selector),
+                count: async () => attached(selector),
+            };
         },
         keyboard: {
             type: async (text: string) => {
                 calls.push(`type:${text}`);
-                typed = text;
+                if (focused === 'attachment') attachmentTyped = text;
+                else typed = text;
             },
         },
         async waitForTimeout() {},
@@ -931,5 +957,92 @@ describe('OG link preview wait (2026-11-21 live composer probe)', () => {
         } finally {
             await rm(dir, { recursive: true, force: true });
         }
+    });
+});
+
+describe('threads article browser rail (0528 R4)', () => {
+    let dir = '';
+    beforeEach(() => {
+        dir = mkdtempSync(join(tmpdir(), 'kk-threads-article-'));
+    });
+    afterEach(async () => {
+        await rm(dir, { recursive: true, force: true });
+    });
+
+    const articleContent: Content = {
+        title: 'Long form',
+        body: 'First sentence. Second sentence.\n\nSecond paragraph here.',
+        format: 'markdown',
+        metadata: { canonicalUrl: 'https://example.com/article' },
+    };
+
+    function articleTransport(fake: ReturnType<typeof makeFakeLauncher>): ThreadsPostBrowserTransport {
+        return new ThreadsPostBrowserTransport({ launcher: fake.launcher, stepTimeoutMs: 60, operation: 'article' });
+    }
+
+    test('a draft is refused before any browser opens', async () => {
+        const fake = makeFakeLauncher();
+        const result = await articleTransport(fake).publish({
+            content: { ...articleContent, metadata: { ...articleContent.metadata, publishStatus: 'draft' } },
+            options: { profileDir: dir },
+        });
+
+        expect(result.ok).toBe(false);
+        expect(result.error).toContain('threads article has no draft');
+        expect(fake.requests).toEqual([]);
+    });
+
+    test('an underivable payload (no body) is refused before any browser opens', async () => {
+        const fake = makeFakeLauncher();
+        const result = await articleTransport(fake).publish({
+            content: { title: 'Only a title', body: ' ', format: 'markdown' },
+            options: { profileDir: dir },
+        });
+
+        expect(result.ok).toBe(false);
+        expect(result.error).toContain('non-empty Content.body');
+        expect(fake.requests).toEqual([]);
+    });
+
+    test('a composer with no text attachment control refuses instead of posting the hook alone', async () => {
+        const fake = makeFakeLauncher({ pages: [{ missingTextAttachment: true }] });
+        const result = await articleTransport(fake).publish({
+            content: articleContent,
+            options: { profileDir: dir },
+        });
+
+        expect(result.ok).toBe(false);
+        expect(result.error).toContain('THREADS_POST_TRANSPORT=api');
+        // The refusal lands before anything is typed: no hook-only post can reach the timeline.
+        expect(fake.calls.some((call) => call.startsWith('type:'))).toBe(false);
+    });
+
+    test('the hook and the attachment are both typed, and a supplied cover is recorded as dropped', async () => {
+        const fake = makeFakeLauncher({ pages: [{ postHrefAfterSubmit: '/@robin/post/ARTicle1' }] });
+        const result = await articleTransport(fake).publish({
+            content: {
+                ...articleContent,
+                metadata: { ...articleContent.metadata, coverImage: '/tmp/cover.png' },
+            },
+            options: { profileDir: dir },
+        });
+
+        expect(result.ok).toBe(true);
+        expect(result.url).toBe('https://www.threads.com/@robin/post/ARTicle1');
+        expect(result.id).toBe('ARTicle1');
+        expect(result.metadata).toMatchObject({ operation: 'article', mediaDropped: true, droppedLinks: 0 });
+        expect(fake.calls).toContain('type:Long form\n\nFirst sentence. Second sentence.');
+        expect(fake.calls).toContain('type:First sentence. Second sentence.\n\nSecond paragraph here.');
+    });
+
+    test('an unobserved submit is never reported as published', async () => {
+        const fake = makeFakeLauncher({ pages: [{ postHrefAfterSubmit: null }] });
+        const result = await articleTransport(fake).publish({
+            content: articleContent,
+            options: { profileDir: dir },
+        });
+
+        expect(result.ok).toBe(false);
+        expect(result.error).toContain('threads article receipt not confirmed');
     });
 });

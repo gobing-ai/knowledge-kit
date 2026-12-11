@@ -333,8 +333,9 @@ describe('threads-pub failure reporting (R4)', () => {
 });
 
 describe('threads-pub operation, driver and media refusals (R5, R11)', () => {
-    test('only the post operation is declared', () => {
-        expect([...THREADS_OPERATIONS]).toEqual(['post']);
+    test('declares post and article, and still defaults to post when the operation is absent', () => {
+        // R4/R6 add `article`; the default stays `post`, so `defaultProfile` never selects an operation.
+        expect([...THREADS_OPERATIONS]).toEqual(['post', 'article']);
         expect(resolveOperation(undefined, undefined)).toEqual({ operation: 'post' });
         expect(resolveOperation({ operation: undefined }, content)).toEqual({ operation: 'post' });
         expect(resolveOperation({ operation: 'post' }, content)).toEqual({ operation: 'post' });
@@ -513,7 +514,9 @@ describe('threads-pub fake transport and IO (R6)', () => {
                     plugin: 'threads-pub',
                     inPath,
                     outPath,
-                    pluginsRoot: join(process.cwd(), 'plugins'),
+                    // Repo root from THIS file, not `process.cwd()`: the light gate runs each
+                    // workspace's tests from the workspace directory, where `cwd/plugins` does not exist.
+                    pluginsRoot: join(import.meta.dir, '..', '..', '..', '..', 'plugins'),
                 }),
             ).toBe(0);
         } finally {
@@ -559,5 +562,69 @@ describe('task 0330 R2 — threads post refuses draft requests before credential
             expect(result.error).toContain('THREADS_ACCESS_TOKEN');
         });
         expect(calls).toHaveLength(0);
+    });
+});
+
+describe('task 0528 R4/R5 — threads article over the Graph API', () => {
+    const articleContent: Content = {
+        title: 'Long form',
+        body: 'First sentence. Second sentence.\n\n| A | B |\n| --- | --- |\n| 1 | 2 |',
+        format: 'markdown',
+        metadata: { canonicalUrl: 'https://example.com/article' },
+    };
+
+    test('the container carries text_attachment.plaintext and never a main-post link_attachment', async () => {
+        const calls = stubFetch(happyResponses());
+        await withEnv(credentials, async () => {
+            const result = await new ThreadsPostApiTransport('article').publish({ content: articleContent });
+            expect(result.ok).toBe(true);
+            expect(result.metadata?.operation).toBe('article');
+        });
+        expect(calls).toHaveLength(3);
+        const body = new URLSearchParams(calls[0]?.body ?? '');
+        expect(body.get('media_type')).toBe('TEXT');
+        expect(body.get('text')).toBe('Long form\n\nFirst sentence. Second sentence.');
+        expect(body.has('link_attachment')).toBe(false);
+        const attachment = JSON.parse(body.get('text_attachment') ?? '{}') as Record<string, string>;
+        expect(attachment.plaintext).toContain('- A: 1; B: 2');
+        expect(attachment.link_attachment_url).toBe('https://example.com/article');
+    });
+
+    test('a draft is refused before any request: the API publishes immediately', async () => {
+        const calls = stubFetch([]);
+        await withEnv(credentials, async () => {
+            const result = await new ThreadsPostApiTransport('article').publish({
+                content: { ...articleContent, metadata: { ...articleContent.metadata, publishStatus: 'draft' } },
+            });
+            expect(result.ok).toBe(false);
+            expect(result.error).toContain('threads article has no draft');
+        });
+        expect(calls).toHaveLength(0);
+    });
+
+    test('an underivable payload is refused before any request', async () => {
+        const calls = stubFetch([]);
+        await withEnv(credentials, async () => {
+            const result = await new ThreadsPostApiTransport('article').publish({
+                content: { body: '   ', format: 'markdown' },
+            });
+            expect(result.ok).toBe(false);
+            expect(result.error).toContain('non-empty Content.body');
+        });
+        expect(calls).toHaveLength(0);
+    });
+
+    test('the post operation still posts the plain text path unchanged', async () => {
+        const calls = stubFetch(happyResponses());
+        await withEnv(credentials, async () => {
+            const result = await new ThreadsPostApiTransport().publish({
+                content: { title: 'Parity', body: 'Body with https://example.com/x.', format: 'markdown' },
+            });
+            expect(result.ok).toBe(true);
+        });
+        const body = new URLSearchParams(calls[0]?.body ?? '');
+        expect(body.get('text')).toBe('Body with https://example.com/x.');
+        expect(body.get('link_attachment')).toBe('https://example.com/x');
+        expect(body.has('text_attachment')).toBe(false);
     });
 });
