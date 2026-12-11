@@ -53,7 +53,13 @@ export const THREADS_POST_SELECTORS = {
     // entry is the INLINE composer, a contenteditable whose aria-label starts "Empty text field.
     // Type to compose a new thread". Typing there expands it and renders the Post control.
     /** The nav "New thread" control — visible only: the DOM also carries a hidden duplicate. */
-    createEntry: ['div[role="button"]:text-is("New thread"):visible', 'a[href="/compose"]:visible'],
+    createEntry: [
+        'div[role="button"]:text-is("New thread"):visible',
+        'a[href="/compose"]:visible',
+        '[aria-label*="Create" i]:visible',
+        'div[role="button"]:has(svg[aria-label="Create"]):visible',
+        'div[role="button"]:has(> div:text-is("Post")):visible',
+    ],
     text: [
         'div[role="dialog"] div[role="textbox"][contenteditable="true"]',
         'div[aria-label^="Empty text field"]',
@@ -86,10 +92,23 @@ export const THREADS_POST_SELECTORS = {
      * ladder is a typed refusal, never a hook-only post that reads as a published article.
      */
     textAttachment: [
+        'div[role="dialog"] div[role="button"]:has-text("Attach text")',
+        'div[role="button"]:has-text("Attach text")',
         'div[role="button"]:text-is("Text attachment")',
         'div[role="button"]:has(> div:text-is("Text attachment"))',
         'div[role="menuitem"]:text-is("Text attachment")',
         'div[role="button"][aria-label*="Text attachment" i]',
+    ],
+    /** Optional title textarea inside the Attach text sub-view (measured 2026-12-10). */
+    textAttachmentTitle: [
+        'div[role="dialog"] textarea[placeholder="Add a title"]',
+        'textarea[aria-label="Add a title"]',
+    ],
+    /** Done button inside the Attach text sub-view that commits the attachment to the post. */
+    textAttachmentDone: [
+        'div[role="dialog"] div[role="button"]:has(> div:text-is("Done"))',
+        'div[role="dialog"] div[role="button"]:text-is("Done")',
+        'div[role="button"]:has-text("Done")',
     ],
     /** The attachment editor the control mounts; the rail fills the LAST match inside the composer. */
     textAttachmentEditor: [
@@ -281,7 +300,7 @@ export class ThreadsPostBrowserTransport implements PublishTransport {
                     launcher: this.launcher,
                     timeoutMs: this.stepTimeoutMs,
                 },
-                async ({ page }) => this.runArticleFlow(page, built, profileDir, mediaDropped),
+                async ({ page }) => this.runArticleFlow(page, built, profileDir, mediaDropped, payload.content.title),
             );
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
@@ -484,6 +503,7 @@ export class ThreadsPostBrowserTransport implements PublishTransport {
         built: ThreadsArticlePayload,
         profileDir: string,
         mediaDropped: boolean,
+        articleTitle?: string,
     ): Promise<Result> {
         const metadata = {
             operation: 'article',
@@ -505,6 +525,21 @@ export class ThreadsPostBrowserTransport implements PublishTransport {
         const baselineId = await this.newestPostId(page, handle).catch(() => null);
         if (new URL(page.url()).pathname !== '/') {
             await page.goto(THREADS_HOME_URL, { waitUntil: 'domcontentloaded', timeout: this.stepTimeoutMs });
+        }
+        const entry = await expectOutcome(
+            async () => {
+                const found = await trySelectors(page, THREADS_POST_SELECTORS.createEntry);
+                return found.found ? (found.selector ?? THREADS_POST_SELECTORS.createEntry[0]) : null;
+            },
+            { timeoutMs: Math.min(12_000, this.stepTimeoutMs), label: 'threads new-thread entry' },
+        );
+        if (entry.ok) {
+            await page
+                .locator(entry.evidence)
+                .first()
+                .click({ force: true })
+                .catch(() => {});
+            await page.waitForTimeout(800);
         }
         await evidence(page, '01-article-home');
 
@@ -534,9 +569,13 @@ export class ThreadsPostBrowserTransport implements PublishTransport {
             );
         }
 
-        await editor.click({ force: true }).catch(() => {});
+        await editor.click().catch(() => {});
         await page.waitForTimeout(1_200);
-        await page.keyboard.type(built.text, { delay: 12 });
+        if (typeof page.keyboard.insertText === 'function') {
+            await page.keyboard.insertText(built.text);
+        } else {
+            await page.keyboard.type(built.text, { delay: 12 });
+        }
         await evidence(page, '03-article-hook-typed');
         const hookReadback = await this.requireReadback(editor, built.text);
         if (!hookReadback.ok) {
@@ -544,15 +583,30 @@ export class ThreadsPostBrowserTransport implements PublishTransport {
             return fail(`threads article hook was not retained: ${hookReadback.error}`);
         }
 
+        const dialogBoxSelector = 'div[role="dialog"] div[role="textbox"][contenteditable="true"]';
+        const beforeBoxes = await page
+            .locator(dialogBoxSelector)
+            .count()
+            .catch(() => 0);
         await page
             .locator(String(control.evidence))
             .first()
-            .click({ force: true })
+            .click()
             .catch(() => {});
         const attachmentEditor = await expectOutcome(
             async () => {
-                const found = await trySelectors(page, THREADS_POST_SELECTORS.textAttachmentEditor);
-                return found.found ? (found.selector ?? THREADS_POST_SELECTORS.textAttachmentEditor[0]) : null;
+                const specific = await trySelectors(page, THREADS_POST_SELECTORS.textAttachmentEditor.slice(0, 2));
+                if (specific.found) return specific.selector ?? THREADS_POST_SELECTORS.textAttachmentEditor[0];
+                if (
+                    beforeBoxes > 0 &&
+                    (await page
+                        .locator(dialogBoxSelector)
+                        .count()
+                        .catch(() => 0)) > beforeBoxes
+                ) {
+                    return dialogBoxSelector;
+                }
+                return null;
             },
             { timeoutMs: this.stepTimeoutMs, label: 'threads text attachment editor' },
         );
@@ -562,12 +616,28 @@ export class ThreadsPostBrowserTransport implements PublishTransport {
                 `threads text attachment editor never attached after the control: ${attachmentEditor.error} — set THREADS_POST_TRANSPORT=api for article`,
             );
         }
+        // Fill the optional attachment title if the Attach text sub-view exposes one.
+        const attachTitle = articleTitle?.trim() ?? '';
+        if (attachTitle !== '') {
+            const titleProbe = await trySelectors(page, THREADS_POST_SELECTORS.textAttachmentTitle);
+            if (titleProbe.found && titleProbe.selector !== null) {
+                await page
+                    .locator(titleProbe.selector)
+                    .first()
+                    .fill(attachTitle)
+                    .catch(() => {});
+            }
+        }
         // The attachment editor is the last contenteditable the control mounted; the hook composer is
         // still in the DOM above it, so the LAST match is the attachment.
         const attachmentBox = page.locator(String(attachmentEditor.evidence)).last();
-        await attachmentBox.click({ force: true }).catch(() => {});
+        await attachmentBox.click().catch(() => {});
         await page.waitForTimeout(600);
-        await page.keyboard.type(built.attachment, { delay: 2 });
+        if (typeof page.keyboard.insertText === 'function') {
+            await page.keyboard.insertText(built.attachment);
+        } else {
+            await page.keyboard.type(built.attachment, { delay: 2 });
+        }
         await evidence(page, '06-article-attachment-typed');
         const attachmentReadback = await this.requireReadback(attachmentBox, built.attachment);
         if (!attachmentReadback.ok) {
@@ -575,9 +645,25 @@ export class ThreadsPostBrowserTransport implements PublishTransport {
             return fail(`threads article attachment was not retained: ${attachmentReadback.error}`);
         }
 
+        // Confirm the Attach text sub-view via Done so the attachment commits to the post.
+        const doneProbe = await trySelectors(page, THREADS_POST_SELECTORS.textAttachmentDone);
+        if (doneProbe.found && doneProbe.selector !== null) {
+            await page
+                .locator(doneProbe.selector)
+                .first()
+                .click({ force: true })
+                .catch(() => {});
+            await page.waitForTimeout(600);
+        }
+
         const submit = await expectOutcome(
             async () => {
-                const found = await trySelectors(page, THREADS_POST_SELECTORS.submit);
+                const found = await trySelectors(page, [
+                    'div[role="dialog"] div[role="button"]:has(> div:text-is("Post")):visible',
+                    'div[role="dialog"] div[role="button"]:has(div:text-is("Post")):visible',
+                    'div[role="dialog"] div[role="button"]:text-is("Post"):visible',
+                    ...THREADS_POST_SELECTORS.submit,
+                ]);
                 return found.found ? (found.selector ?? THREADS_POST_SELECTORS.submit[0]) : null;
             },
             { timeoutMs: this.stepTimeoutMs, label: 'threads article submit' },
@@ -617,14 +703,18 @@ export class ThreadsPostBrowserTransport implements PublishTransport {
 
     /** Polls an already-resolved editor locator for the text it was given (a dropped fill refuses). */
     private async requireReadback(
-        editor: { evaluate(script: string): Promise<unknown> },
+        editor: {
+            evaluate(
+                fn: (el: { innerText?: string; textContent?: string | null; value?: string }) => string,
+            ): Promise<unknown>;
+        },
         expected: string,
     ): Promise<{ ok: true; evidence: string } | { ok: false; error: string }> {
         const wanted = expected.replace(/\s+/g, '').slice(0, 30);
         return expectOutcome(
             async () => {
                 const value = String(
-                    await editor.evaluate(`(el) => (el.innerText || el.textContent || el.value || '')`).catch(() => ''),
+                    await editor.evaluate((el) => el.innerText || el.textContent || el.value || '').catch(() => ''),
                 );
                 return value.replace(/\s+/g, '').includes(wanted) ? 'text retained' : null;
             },
