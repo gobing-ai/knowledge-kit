@@ -4,8 +4,8 @@ name: Add a driving-video input to MuseTalk as the single-photo upgrade (deferre
 status: backlog
 template: feature-impl
 created_at: 2026-12-11T20:03:23.668Z
-updated_at: "2026-12-11T22:23:53.905Z"
-feature_id: D92
+updated_at: "2026-12-12T16:43:40.838Z"
+feature_id: D93
 
 ac_altitude: task-local
 ac_numbering: task-local
