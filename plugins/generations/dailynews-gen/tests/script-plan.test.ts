@@ -863,6 +863,24 @@ describe('0385 R3/R4 — optional insight and the object cover', () => {
         expect(validateScriptPlan(legacy, docs, style)).toEqual({ ok: true, plan: legacy });
     });
 
+    it('declares the optional visual theme and category on the object cover (0538 R1.4)', () => {
+        const themed: ScriptPlan = {
+            ...twoDocPlan(),
+            cover: {
+                scene: 'a cracked steel padlock',
+                headline: '开源模型许可收紧',
+                theme: 'security',
+                category: '安全警报',
+            },
+        };
+        const res = validateScriptPlan(themed, docs, style);
+        expect(res.ok).toBe(true);
+        if (res.ok) expect(res.plan.cover).toEqual(themed.cover);
+        expect(
+            validateScriptPlan({ ...twoDocPlan(), cover: { headline: '开源模型许可收紧', theme: '' } }, docs, style),
+        ).toEqual(schemaError);
+    });
+
     it('rejects a cover that is neither a string nor an object with a headline (schema)', () => {
         expect(validateScriptPlan({ ...twoDocPlan(), cover: { scene: 'a scene' } }, docs, style)).toEqual(schemaError);
         expect(validateScriptPlan({ ...twoDocPlan(), cover: {} }, docs, style)).toEqual(schemaError);

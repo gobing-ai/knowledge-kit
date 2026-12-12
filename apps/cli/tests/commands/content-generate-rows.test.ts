@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import {
+    GENERATE_ROWS,
     type GenerateContext,
     type GenerateVerbRow,
     NEWS_STAGE_DEFAULTS,
@@ -202,6 +203,23 @@ describe('runGenerateRow — plain stage rows and the pool gate', () => {
             expect(await gate(undefined, undefined)).toBe('EMPTY');
         } finally {
             deps();
+        }
+    });
+});
+
+describe('daily-cover argv (0538 AC5)', () => {
+    test('the reference provider is off by default and the cover stage passes all eight positional args', async () => {
+        expect(NEWS_STAGE_DEFAULTS.cover_ref_provider).toBe('');
+        expect(NEWS_STAGE_DEFAULTS.cover_ref_model).toBe('');
+        const cover = GENERATE_ROWS.flatMap((row) => row.stages).find((stage) => stage.name === 'daily-cover');
+        const workDir = scratch();
+        try {
+            const settings = { ...NEWS_STAGE_DEFAULTS, cover_ref_provider: 'seedream', cover_ref_model: 'm-ref' };
+            const argv = await cover?.args(context(workDir, { settings }));
+            expect(argv).toHaveLength(8);
+            expect(argv?.slice(6)).toEqual(['seedream', 'm-ref']);
+        } finally {
+            rmSync(workDir, { recursive: true, force: true });
         }
     });
 });

@@ -27,8 +27,8 @@ describe('daily visual composition reference (0424 R1)', () => {
         }
     });
 
-    it('ships eight worked examples that each name a sourced subject, a placement and a crop-safe region', () => {
-        expect(examples).toHaveLength(8);
+    it('ships nine worked examples that each name a sourced subject, a placement and a crop-safe region', () => {
+        expect(examples).toHaveLength(9);
         for (const example of examples) {
             const label = example.slice(0, 2);
             expect(example, label).toContain('- Source:');
@@ -53,6 +53,13 @@ describe('daily visual composition reference (0424 R1)', () => {
             expect(reference).toContain(refusal);
         }
     });
+
+    it('allows a text-free chart or display and one brand-colour cue without dropping any refusal (0538 R1.2)', () => {
+        const allowed = reference.slice(reference.indexOf('## Refusals'));
+        expect(allowed).toContain('no legible text or numerals');
+        expect(allowed).toContain('one generic brand-signature colour cue');
+        expect(allowed).toContain('not a logo');
+    });
 });
 
 describe('daily-news-cover skill (0424 R1/R2)', () => {
@@ -65,5 +72,15 @@ describe('daily-news-cover skill (0424 R1/R2)', () => {
         expect(skill).toContain('headline');
         expect(skill).toContain('cover-compositor.ts');
         expect(skill).toContain('240');
+    });
+
+    it('ships one worked scene per layout theme under the renderer limits (0538 R1.1)', () => {
+        for (const theme of ['product', 'market', 'security', 'policy', 'research', 'news']) {
+            const scene = new RegExp(`^- \`${theme}\` — \`([^\`]+)\`$`, 'm').exec(skill)?.[1];
+            expect(scene, `${theme} worked scene`).toBeString();
+            expect(scene?.length ?? 0, `${theme} scene chars`).toBeLessThanOrEqual(240);
+            expect(scene ?? '', `${theme} scene ASCII`).toMatch(/^[a-z][a-z0-9 ,.'-]*$/);
+            expect(scene ?? '', `${theme} scene lower third`).toEndWith('empty dark lower third');
+        }
     });
 });

@@ -4,7 +4,7 @@ name: "Daily cover: news-specific imagery (concrete visuals + lead og:image refe
 status: done
 template: feature-impl
 created_at: 2026-12-12T00:01:33.521Z
-updated_at: "2026-12-12T03:43:57.616Z"
+updated_at: "2026-12-12T06:42:25.121Z"
 feature_id: F614
 
 ac_altitude: task-local
@@ -286,23 +286,23 @@ Each entry cites the first changed line per file (`file:line`).
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | Plan A (concrete visual direction) shipped earlier and is outside this diff: commit `1dee91af` (theme→concrete-visual table + per-theme worked scenes) and `92d2692e`/`92827c05`/`69c767c0` (layout/typography/emblem). Structure pins green on the final tree: `plugins/generations/image-gen/tests/presets.test.ts` (35 pass), `plugins/kk/tests/daily-visual-composition.test.ts` (4 pass), `plugins/generations/dailynews-gen/tests/script-plan.test.ts` (38 pass). All drive-by edits to R1 files were reverted, so this change does not re-touch them. |
-| R2 | MET | Brief contract consumed at `plugins/kk/scripts/daily-stages.ts:1340` (`leadSourceUri`) and `:1343` (`referenceImages`, operator key, absolute local paths — an operator trust boundary, matching the requirement text). Written by the pre-existing `dailyEditorialRender`; unchanged. Test: `apps/cli/tests/kk-workflow-stages.test.ts` (F614 AC5 block — brief carrying both keys is read but not acted on when off). |
-| R3 | MET | New `plugins/kk/scripts/cover-reference.ts` exporting `extractOgImageUrl` and `acquireLeadReference`. Bounds pinned by test and visible in source: HTTPS-only + HTTPS-only redirects `cover-reference.ts:28` (`BASE_CURL_FLAGS`, `--proto =https --proto-redir =https --max-redirs 3 --max-time 5`), page ≤1 MB `:21`, image ≤5 MB `:22`, skip hosts `:26`, content-type AND magic-byte cross-check (`sniffImageMagic`, `parseContentType`). `daily-stages.ts` growth is the import (`:71`) and the call site (`:1348`) only. Unit: `plugins/kk/tests/cover-reference.test.ts` (19 pass). |
-| R4 | MET | Frozen `COVER_REF_INSTRUCTION` at `plugins/kk/scripts/cover-reference.ts:14`; attached as `imageGen.extra` only on the reference branch at `plugins/kk/scripts/daily-stages.ts:1357`; absent on the default/text-only envelope (`runPinned`, `:1327`). Pinned verbatim by `cover-reference.test.ts` and by the AC2 envelope assertions in `kk-workflow-stages.test.ts`. |
-| R5 | MET | Settings `cover_ref_provider`/`cover_ref_model` (default `''`) at `apps/cli/src/commands/content-generate.ts:120` (interface) and `:155` (defaults); positional args 7/8 at `:728`. Off-by-default short-circuit: `plugins/kk/scripts/daily-stages.ts:1337` returns before any acquisition or I/O. Failure ladder: miss → `runPinned()` `:1350`; provider throw → one `cover ref fallback: retrying text-only on <provider>/<model> (<error>)` line then `runPinned()` `:1372`. Tests: AC5 byte-identical envelope + zero curl spawns; AC3 full miss ladder; AC4 two-envelope fallback, exit 0. |
-| R6 | MET | `metadata.coverReference = { path, provider, model, url? }` merged only after a successful reference render at `plugins/kk/scripts/daily-stages.ts:1378`; `url` omitted for override/cached hits (`:1383`); nothing recorded on miss or fallback. Test: AC2 asserts the object; AC4 asserts absence after fallback. |
-| R7 | MET | `docs/04_DESIGN.md` daily-cover row documents args 7/8, both settings keys, brief `leadSourceUri`/`referenceImages`, the failure ladder and the off-by-default rule. `.spur/context/learnings.md` carries the dated MiniMax `subject_reference` lesson (character-consistency only; `supportsReferenceImages` is not a scene-img2img capability signal). |
+| R1 | MET | `plugins/kk/skills/news-editorial/references/daily-visual-composition.md:63` (Nine worked examples; E9 at :133; Allowed list at :154); `plugins/kk/skills/daily-news-cover/SKILL.md:59` (six per-theme scenes; Rule 5 allowance at :83); `plugins/generations/image-gen/presets/formats/daily-news-podcast-cover.yaml:13`; `plugins/generations/dailynews-gen/src/script-plan.ts:124` (theme/category); tests `plugins/kk/tests/daily-visual-composition.test.ts:30`, `:57`, `:77`, `plugins/generations/image-gen/tests/presets.test.ts:575`, `plugins/generations/dailynews-gen/tests/script-plan.test.ts:866` |
+| R2 | MET | `apps/cli/tests/kk-workflow-stages.test.ts:3118` (old-shape brief works for daily-cover and normalize) |
+| R3 | MET | `plugins/kk/scripts/cover-reference.ts:181` (acquireLeadReference, never throws); `plugins/kk/tests/cover-reference.test.ts:134` through `:594` (19 cases, all distinct miss reasons) |
+| R4 | MET | `plugins/kk/scripts/cover-reference.ts:14` (COVER_REF_INSTRUCTION); `plugins/kk/tests/cover-reference.test.ts:532`; `apps/cli/tests/kk-workflow-stages.test.ts:2926` |
+| R5 | MET | `apps/cli/tests/kk-workflow-stages.test.ts:2865` (off by default), `:3010` (miss), `:3055` (provider error fallback); `apps/cli/tests/commands/content-generate-rows.test.ts:210` |
+| R6 | MET | `apps/cli/tests/kk-workflow-stages.test.ts:2926` (metadata.coverReference stamped on hit), `:3055` (absent on fallback) |
+| R7 | MET | `docs/04_DESIGN.md:2993` (0538 paragraph; "nine worked examples"); `.spur/context/learnings.md:29` |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `plugins/kk/tests/daily-visual-composition.test.ts` (4 pass) and `plugins/generations/image-gen/tests/presets.test.ts` (35 pass) on the final tree; direction content lives in commits `1dee91af`/`92d2692e`, not in this diff. |
-| AC2 | MET | test | `apps/cli/tests/kk-workflow-stages.test.ts` F614 "reference hit attaches the reference on the reference provider" — envelope `provider: seedream`, model, `referenceImages=[path]`, `extra === COVER_REF_INSTRUCTION`, no `fallback`; `23-cover/content.json` has `metadata.coverReference`. |
-| AC3 | MET | test | `plugins/kk/tests/cover-reference.test.ts` — each miss (no og tag, non-https og URL, skip host incl. subdomains, curl failure, redirect-to-http refusal, exit-63 and streamed oversize, wrong content-type, HTML-as-jpeg, magic mismatch) returns `{ path: null, reason }` with a distinct reason, leaves no ref/tmp file, and logs exactly one `cover ref: miss (<reason>)` line. |
-| AC4 | MET | test | `apps/cli/tests/kk-workflow-stages.test.ts` F614 "reference provider error falls back" — fake `kk` throws whenever `referenceImages` is present; two envelopes logged (ref provider, then original pinned provider/model/fallback without `referenceImages`/`extra`), exactly one `cover ref fallback:` line, stage exits 0, no `coverReference`. |
-| AC5 | MET | test | `apps/cli/tests/kk-workflow-stages.test.ts` F614 "off by default is byte-identical" — 6-arg and explicit `'' ''` invocations; logged envelope deep-equals the pre-change key set; fake `curl` on PATH records zero calls; no `*_07_cover_source-ref.*` created, despite the brief carrying `leadSourceUri` + `referenceImages`. |
-| AC6 | MET | test | `plugins/kk/tests/daily-cover-normalize.test.ts` runs `daily-cover-normalize` with a ref file present and asserts it is neither renamed nor copied; ref dest is only `<coverDir>/<runDate>_07_cover_source-ref.{jpg,png}` (`plugins/kk/scripts/cover-reference.ts:260`). |
-| AC7 | MET | test | `spur task gate 0538 light` → PASS on the final tree (4 checks, 0 skipped: `format-lint:changed`, `typecheck:apps/cli`, `test:apps/cli`, `rules:pre`). Full suite earlier in this run: 7153 pass / 1 pre-existing environmental failure. `bun run gate` was not re-run in this worktree — see "Not claimed" below. |
+| AC1 | MET | test | `plugins/kk/tests/daily-visual-composition.test.ts:30`, `:57`, `:77`; `plugins/generations/image-gen/tests/presets.test.ts:575`; `bun run gate` exit 0 |
+| AC2 | MET | test | `apps/cli/tests/kk-workflow-stages.test.ts:2926`, `:2980`; `plugins/kk/tests/cover-reference.test.ts:448` |
+| AC3 | MET | test | `plugins/kk/tests/cover-reference.test.ts:158`, `:192`, `:244`, `:272`, `:307`, `:328`, `:370`; `apps/cli/tests/kk-workflow-stages.test.ts:3010` |
+| AC4 | MET | test | `apps/cli/tests/kk-workflow-stages.test.ts:3055` |
+| AC5 | MET | test | `apps/cli/tests/kk-workflow-stages.test.ts:2865`; `apps/cli/tests/commands/content-generate-rows.test.ts:210` (added this pass: defaults '' and 8 argv) |
+| AC6 | MET | test | `apps/cli/tests/kk-workflow-stages.test.ts:1331` |
+| AC7 | MET | command | `bun run lint` exit 0; `bun run test` exit 0 (7200 pass, 0 fail); `bun run gate` exit 0 (7201 pass, 0 fail, rules green) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

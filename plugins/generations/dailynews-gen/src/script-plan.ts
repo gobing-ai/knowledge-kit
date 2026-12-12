@@ -26,7 +26,7 @@ export interface ScriptPlanSocial {
 /**
  * The cover slot has two legal forms (0347 R4, widened by 0385 R4):
  *  - a plain string = the English visual scene (the pre-0347 shape), unchanged;
- *  - an object = `{ scene?, headline, sourceIds? }`, where `headline` is the Chinese 当日要点 the
+ *  - an object = `{ scene?, headline, theme?, category?, sourceIds? }`, where `headline` is the Chinese 当日要点 the
  *    episode identity freezes (0385 R4) and `sourceIds` names the plan items the point rests on,
  *    so admission dropping them can withhold the point instead of publishing it unsupported.
  */
@@ -35,6 +35,10 @@ export interface ScriptPlanCoverObject {
     scene?: string;
     /** The frozen 当日要点 — the one point the title and the cover share (≤ `caps.coverHeadline`). */
     headline: string;
+    /** Layout theme key from `daily-news-cover/references/layout-themes.json` (0538 R1.4). */
+    theme?: string;
+    /** Chinese category badge override for the theme (0538 R1.4). */
+    category?: string;
     /** Plan item ids the headline rests on; withheld when admission drops every one of them. */
     sourceIds?: string[];
 }
@@ -115,6 +119,10 @@ const ScriptPlanItemSchema = z.object({
 const ScriptPlanCoverObjectSchema = z.object({
     scene: z.string().min(1).optional(),
     headline: z.string().min(1),
+    // 0538 R1.4: the visual fields `kk:daily-news-cover` authors; `dailyEditorialRender` copies them
+    // into the cover brief, so they are a declared contract rather than keys that merely survive.
+    theme: z.string().min(1).optional(),
+    category: z.string().min(1).optional(),
     sourceIds: z.array(z.string().min(1)).optional(),
 });
 

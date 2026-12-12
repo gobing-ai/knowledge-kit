@@ -60,7 +60,7 @@ Each row is a layout you may describe. "Focal band" is where the subject sits on
 Two patterns may not be stacked: pick one, and let the negative space in the lower third stay empty
 for the composited headline.
 
-## Eight worked examples
+## Nine worked examples
 
 Every example names a **sourced focal subject** (the plan item it comes from), its **spatial placement**
 and the **crop-safe region** it protects. The quoted string is what you hand the renderer: English,
@@ -130,6 +130,14 @@ and the **crop-safe region** it protects. The quoted string is what you hand the
 - Crop-safe: the box and its seal remain inside the middle column.
 - Scene: `a single sealed cardboard document box taped shut on a bare metal desk, one bare bulb above, deep shadow around it, empty dark lower third`
 
+### E9 — screen-in-room, a measured move on a display (pattern 4)
+
+- Source: an item whose fact is a sourced move — a share drop, a usage surge, a price cut.
+- Focal subject: one wall display with an unlabeled chart turning sharply, no numerals on it.
+- Placement: right third screen, dark room to the left.
+- Crop-safe: the display frame and the chart's turn sit inside `x 384..960`.
+- Scene: `a large wall display in a dark trading room showing an unlabeled red line chart falling steeply, no numbers or text on it, empty chairs in shadow, empty dark lower third`
+
 ## Refusals
 
 A scene is rejected before any spend when it contains any of:
@@ -137,10 +145,19 @@ A scene is rejected before any spend when it contains any of:
 - lettering of any kind — words, captions, labels, UI text, code, numbers, signage;
 - a logo, brand mark, crest, flag or uniform insignia;
 - a recognizable real person, or a person's face as the focal subject;
-- a style, colour, lighting or lens instruction (the pinned style owns those);
+- a style, lighting or lens instruction, or any colour instruction beyond the single cue allowed below
+  (the pinned style owns those);
 - two patterns at once, or a focal subject in the lower third where the headline is composited;
 - a product, benchmark or actor the sources do not name;
 - more than 240 characters, or a non-English scene.
+
+Allowed, and not a refusal (0538):
+
+- a screen, display or chart whose surface carries no legible text or numerals — an unlabeled
+  candlestick or line chart, a dashboard of plain shapes — because the story's tangible subject is
+  often exactly that surface;
+- one generic brand-signature colour cue (a soft glow or accent in the vendor's colour) — not a logo,
+  mark, wordmark or product name.
 
 ## Pointers
 

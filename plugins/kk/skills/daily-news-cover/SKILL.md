@@ -53,6 +53,16 @@ abstract wallpaper or dark-desk still life:
 | `research` | `技术研究` | Benchmark, alignment study, paper, open-source architecture | Cleanroom optical bench, neural-signal sensor array, or split A/B hardware rig |
 | `news` | `AI 快讯` | General industry news that does not fit the five above | Concrete physical object directly named in the lead story |
 
+Worked scenes, one per theme — the shape to copy, not text to reuse (each obeys Rule 5 and the
+shared reference's **Refusals**):
+
+- `product` — `a tablet workspace on a dark desk showing glowing unlabeled note cards linked by thin light threads, a soft brand colour glow behind it, focal subject upper centre, empty dark lower third`
+- `security` — `a cracked steel padlock hanging from a severed network cable in front of dark server blades, one red warning beacon above, focal subject upper centre, empty dark lower third`
+- `market` — `a dark trading floor wall display showing a steep red downward candlestick chart with no numbers or labels, empty desks in shadow, focal subject upper centre, empty dark lower third`
+- `policy` — `the stone steps of a neoclassical courthouse at night, searchlights crossing an unmarked facade, a sealed legal dossier on the top step, focal subject upper centre, empty dark lower third`
+- `research` — `a split hardware test rig on a dark optical bench, the left board dim and the right board brightly lit, thin cables between them, focal subject upper centre, empty dark lower third`
+- `news` — `a new unmarked server hall at dusk beside a cooling tower venting white steam, wet tarmac reflecting cold light, focal subject upper centre, empty dark lower third`
+
 ## Rules
 
 1. **Pick the lead, once.** Use the episode's selected lead — the item whose `sourceIds` the frozen
@@ -70,7 +80,8 @@ abstract wallpaper or dark-desk still life:
    does not name. A thin story gets a smaller, simpler object — never an invented one.
 5. **Scene only.** English, ≤240 characters, objects/settings/metaphor only. No text, letters,
    numbers, logos, flags, or recognizable people; no style, colour, lighting or composition
-   instruction that conflicts with `quasi-news-podcast`.
+   instruction that conflicts with `quasi-news-podcast`. A screen or chart with no legible text or
+   numerals, and one generic brand-colour cue that is not a logo, are allowed.
 6. **Never touch the frozen identity.** `headline` and `sourceIds` come from editorial and stay
    byte-identical; a scene or theme edit is never a reason to re-freeze the title.
 
@@ -111,6 +122,6 @@ binding list.
 - `references/layout-themes.json`: declarative masthead, scrim, accent palette, category badges, and
   typography layout parameters read by `cover-compositor.ts`.
 - `../news-editorial/references/daily-visual-composition.md`: the ten patterns, protected regions,
-  eight worked examples, refusals.
+  nine worked examples, refusals.
 - `../news-editorial/SKILL.md`: editorial ownership of the plan, the lead and the frozen headline.
 - `plugins/kk/scripts/cover-compositor.ts`: the real crop, masthead, scrim, and headline geometry (`kk stage daily-cover`, `kk stage daily-cover-normalize`).

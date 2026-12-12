@@ -224,6 +224,6 @@ Rules the deterministic commit enforces (a violation is a failed run, not a sile
 ## References
 
 - `references/style-contract.zh.md`: the column's style contract and machine block (caps, banned).
-- `references/daily-visual-composition.md`: the shared cover-scene direction — the ten patterns, the protected headline/logo zones, eight worked examples and the refusal list. Read it before authoring `cover`, or follow `../daily-news-cover/SKILL.md` mode `scene`, which owns the scene contract.
+- `references/daily-visual-composition.md`: the shared cover-scene direction — the ten patterns, the protected headline/logo zones, nine worked examples and the refusal list. Read it before authoring `cover`, or follow `../daily-news-cover/SKILL.md` mode `scene`, which owns the scene contract.
 - `../daily-news-illustrations/SKILL.md`: the card series' artwork direction (mode `card`) — one sourced scene per card, cover/closing from the existing fallback, never a new episode-level field.
 - `references/selection.md`: curate policy (boundary, ordering, depth budget, translation).

@@ -570,10 +570,10 @@ describe('quasi-news podcast cover presets (L2 0347 R1-R3)', () => {
         expect(prompt).toContain('editorial documentary, dramatic contrast, news podcast, lead story scene');
         expect(prompt).toContain('editorial documentary photography');
 
-        // Omitting vars resolves the fixed default scene.
-        expect(composePrompt(format, style, {})).toContain(
-            'an illuminated advanced semiconductor wafer glowing under industrial microscope inspection',
-        );
+        // Omitting vars resolves the fixed default scene: a neutral news-desk still, no lab bias (0538 R1.3).
+        const fallback = composePrompt(format, style, {});
+        expect(fallback).toContain('a darkened broadcast newsroom');
+        expect(fallback).not.toMatch(/wafer|prism|\blab\b/i);
     });
 });
 

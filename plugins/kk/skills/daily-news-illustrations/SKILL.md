@@ -23,7 +23,7 @@ format/style/provider/model pins, the Chinese compositor, the published manifest
 
 The composition knowledge is shared, not restated here: read
 `../news-editorial/references/daily-visual-composition.md` first. It owns the ten patterns, the
-protected regions and the eight worked examples. Card art differs from the cover only in what it
+protected regions and the nine worked examples. Card art differs from the cover only in what it
 must survive: a card is composed with deterministic Chinese text, so the scene carries no lettering
 and keeps its focal detail clear of the copy band.
 

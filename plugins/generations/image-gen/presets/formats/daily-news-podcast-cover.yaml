@@ -10,9 +10,9 @@ outputFilename: 'daily-news-podcast-cover.png'
 variables:
     subject:
         description: Concrete visual scene for the day's lead story (objects, settings, symbols, dramatic lighting; no text)
-        default: an illuminated advanced semiconductor wafer glowing under industrial microscope inspection in a dark cleanroom
+        default: a darkened broadcast newsroom with one unlabeled wall display glowing above empty anchor desks
 template: |-
     Ultrawide AI technology news editorial cover artwork for a daily tech briefing.
-    Scene: {{subject | a precision glass optical prism refracting luminous cyan and amber data beams above a dark silicon wafer in a modern research lab}}.
+    Scene: {{subject | a darkened broadcast newsroom with one unlabeled wall display glowing above empty anchor desks}}.
     Composition: Wired and The Verge editorial tech-journalism aesthetic, crisp focal subject in the upper-center band (middle 40% horizontally so it survives 1:1 center crop), deep dark uncluttered negative space in the lower third for headline overlay, avoid bright white screens in the lower half.
     Atmosphere: sharp, contemporary AI newsroom, high-contrast luminous tech highlights.
