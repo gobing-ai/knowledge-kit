@@ -584,6 +584,33 @@ describe('resolveVideoBrief — salty-pilot style (0533)', () => {
     });
 });
 
+describe('resolveVideoBrief — clip id (0531 R1)', () => {
+    it('copies a ledger clip id onto the resolved request and refuses anything else', async () => {
+        const dir = briefDir();
+        const withId = writeBrief(
+            dir.root,
+            ['title: t', 'audio: media/episode.wav', 'images: [media/cover.png]', 'clipId: C0012-02'].join('\n'),
+        );
+        const resolved = await resolveVideoBrief(withId, options());
+        expect(resolved.request.clipId).toBe('C0012-02');
+
+        for (const bad of ['"C12 02"', '"pilot"', '"C0012-2"']) {
+            const other = briefDir();
+            await expect(
+                resolveVideoBrief(
+                    writeBrief(
+                        other.root,
+                        ['title: t', 'audio: media/episode.wav', 'images: [media/cover.png]', `clipId: ${bad}`].join(
+                            '\n',
+                        ),
+                    ),
+                    options(),
+                ),
+            ).rejects.toThrow(/invalid brief .*clipId/);
+        }
+    });
+});
+
 /** Write a runtime YAML fragment and return its path. */
 function writeRuntime(body: string): string {
     const path = join(mkdtempSync(join(tmpdir(), 'kk-video-runtime-')), 'runtime.yaml');

@@ -33,6 +33,9 @@ export const AVATAR_PROVIDERS = ['musetalk', 'echomimic-v2'] as const;
 /** Image extensions an accepted host portrait may carry. */
 export const PORTRAIT_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp'] as const;
 
+/** The operator's tracking-ledger id shape: `C<episode>-<seq>` (0531). */
+export const CLIP_ID_PATTERN = /^C\d{4}-\d{2}$/;
+
 /** Explicit teaser window; both bounds are seconds into the episode audio. */
 export const HookWindowSchema = z.strictObject({
     startSec: z.number().min(0),
@@ -124,6 +127,8 @@ export const ExplicitVideoRequestSchema = z.strictObject({
      * frame — dropping the key is how a brief keeps the legacy full-length bubble.
      */
     presenterWindows: z.array(PresenterWindowSchema).min(1).optional(),
+    /** Operator tracking-ledger id (`C0012-02`), copied into the Content metadata (0531). */
+    clipId: z.string().regex(CLIP_ID_PATTERN, 'clipId must look like C0012-02').optional(),
     presentation: VideoPresentationSchema,
     provider: VideoRenderProviderSchema.optional(),
     /** Standalone editorial GPU failures propagate unless this is explicitly `true`. */

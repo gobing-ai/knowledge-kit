@@ -100,6 +100,7 @@ format: editorial                               # editorial | avatar | hybrid-pi
 style: daily-ai                                 # neutral | daily-ai | salty-pilot (default neutral)
 description: 一句话说明                        # optional; becomes the Content body
 portrait: media/host.png                        # required by avatar and hybrid-pip
+clipId: C0012-02                                # optional; operator ledger id, copied into the Content
 clip: { startSec: 2, endSec: 22 }               # optional; must sit inside the probed audio
 presentation: { captionStyle: off }             # optional; kinetic | off, brandLabel, cta, aiLabel
 ```
@@ -143,7 +144,11 @@ presenterWindows:
 `allowEditorialFallback: true` — the daily path keeps its unconditional Wan→Ken-Burns fallback.
 
 Artifacts land in the brief's `outputDir` (default `<brief dir>/output`) as `hook.wav`, `words.json`,
-`video.mp4`, `public/` and the `--out` Content — never the daily `<date>_*` names.
+`video.mp4`, `public/` and the `--out` Content — never the daily `<date>_*` names. A presenter render
+also writes `presenter-timing.jsonl`: one JSON line per MuseTalk job (window, audio seconds, estimate,
+measured `stageSec` for allocate/upload/exec/download/stop, the worker's own bootstrap and inference
+seconds, and the ledger total), and the Content metadata carries `clipId` plus the per-window
+`presenterTiming` totals so a render can be joined to the operator's tracking ledger.
 
 ### The standalone workflow (`kk-video-generate`)
 

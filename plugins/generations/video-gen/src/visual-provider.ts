@@ -314,6 +314,8 @@ export interface AvatarProviderOptions extends Wan21ProviderOptions {
     outputName?: string;
     /** Worker-log suffix, so one window's failure log does not overwrite the next (0530). */
     logSuffix?: string;
+    /** Called with every job's result (success or failure) so the caller can record its timing (0531). */
+    onJobResult?: (result: import('./colab-runner').ColabJobResult) => void;
 }
 
 /** GPU defaults and deadlines from design §4 / 0452 refine. */
@@ -386,6 +388,7 @@ function createAvatarProvider(jobType: 'musetalk' | 'echomimic-v2', options: Ava
                 env: options.env ?? {},
                 ...(options.logSuffix === undefined ? {} : { logSuffix: options.logSuffix }),
             });
+            options.onJobResult?.(result);
             if (!result.ok) throw new Error(result.error ?? `${jobType} job failed`);
             const [clip] = result.outputs;
             if (clip === undefined) throw new Error(`${jobType} job produced no presenter clip`);

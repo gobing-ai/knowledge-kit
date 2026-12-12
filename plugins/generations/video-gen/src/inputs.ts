@@ -82,6 +82,8 @@ export interface RenderInput {
     hook?: HookWindow;
     /** Standalone `hybrid-pip` only: the bubble's windows on the video clock (0529). */
     presenterWindows?: PresenterWindow[];
+    /** Operator tracking-ledger id, copied into the Content metadata and the timing records (0531). */
+    clipId?: string;
     presentation: VideoPresentation;
     /** `false` makes a standalone editorial GPU failure fail the run instead of falling back. */
     allowEditorialFallback: boolean;
@@ -288,6 +290,7 @@ async function resolveExplicitRenderInput(request: ExplicitVideoRequest, fs: Fil
         durationTargetSec: request.durationTargetSec,
         ...(request.hook === undefined ? {} : { hook: request.hook }),
         ...(request.presenterWindows === undefined ? {} : { presenterWindows: request.presenterWindows }),
+        ...(request.clipId === undefined ? {} : { clipId: request.clipId }),
         presentation: request.presentation,
         allowEditorialFallback: request.allowEditorialFallback === true,
         providerNameBase: 'standalone',

@@ -860,7 +860,10 @@ instead of the hardcoded `article`.
   `cta`, `aiLabel`) resolve brief → style → format → built-in. Shipped styles are `neutral`, `daily-ai`
   and `salty-pilot` (the 咸话咸说 pilot's show CTA, brand chip and always-on editorial chip); `aiLabel: always` draws the `AI生成` chip
   on an editorial (cloned-voice) reel, while `avatar`/`hybrid-pip` force exactly one chip and refuse
-  `aiLabel: "off"` by name.
+  `aiLabel: "off"` by name. A brief may carry `clipId` (`C<episode>-<seq>`), which the Content metadata and
+  every presenter timing record copy, and a presenter render writes `presenter-timing.jsonl`
+  (per-window audio seconds, estimate, measured stage seconds, worker bootstrap/inference) beside its
+  `video.mp4`.
 - `kk stage run video-verify <run_dir> <run_id>`: proves the MP4 is *this run's* deliverable — the
   Content's `metadata.videoPath` must resolve to `<run_dir>/<run_id>/video.mp4`, the media must not
   predate the run's request, and one bounded `ffprobe` (local protocols, JSON) must report H.264 at

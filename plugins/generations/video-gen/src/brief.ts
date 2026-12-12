@@ -8,6 +8,7 @@ import { probeAudioDuration } from './hook-slicer';
 import { type RunProcess, runtimeRunProcess } from './process';
 import {
     AVATAR_PROVIDERS,
+    CLIP_ID_PATTERN,
     ColabRequestSchema,
     type ExplicitVideoRequest,
     HookWindowSchema,
@@ -75,6 +76,8 @@ export const VideoBriefSchema = z.strictObject({
     clip: HookWindowSchema.optional(),
     /** `hybrid-pip` only; `.min(1)` so an empty list fails instead of rendering a full-length bubble. */
     presenterWindows: z.array(PresenterWindowSchema).min(1).optional(),
+    /** Operator tracking-ledger id, `C<episode>-<seq>`; the pilot joins renders to its ledger with it. */
+    clipId: z.string().regex(CLIP_ID_PATTERN).optional(),
     presentation: VideoPresentationOverrideSchema.optional(),
 });
 
@@ -467,6 +470,7 @@ export async function resolveVideoBrief(
             durationTargetSec: format.durationTargetSec ?? DEFAULT_DURATION_TARGET_SEC,
             ...(hook === undefined ? {} : { hook }),
             ...(brief.presenterWindows === undefined ? {} : { presenterWindows: brief.presenterWindows }),
+            ...(brief.clipId === undefined ? {} : { clipId: brief.clipId }),
             presentation,
             ...(runtime.provider === undefined ? {} : { provider: runtime.provider }),
             // Explicit, not implied: a standalone brief propagates editorial GPU failures unless

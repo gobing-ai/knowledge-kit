@@ -6,7 +6,13 @@ import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { echoError } from '@gobing-ai/ts-utils';
 import { transcribeWords } from './captions';
 import { type BudgetLock, resolveLedgerPath } from './ccu-ledger';
-import { type ColabJob, runColabJob } from './colab-runner';
+import {
+    type ColabJob,
+    type ColabJobResult,
+    type ColabStageSec,
+    parseMusetalkTiming,
+    runColabJob,
+} from './colab-runner';
 import { nodeFileSystem } from './fs';
 import { probeAudioDuration, sliceHookAudio } from './hook-slicer';
 import { OUTPUT_DIR_NAME, type RenderInput, resolveRenderInput } from './inputs';
@@ -27,6 +33,7 @@ import { type RenderVideo, renderReel, stageAssets, stageAudio } from './render'
 import { parseVideoGenRequestInput } from './request';
 import {
     assertMusetalkBudget,
+    estimateMusetalkJobSec,
     MUSETALK_DEFAULT_GPU,
     MUSETALK_DEFAULT_TIMEOUT_MS,
     prepareVisualLayer,
@@ -66,6 +73,8 @@ async function emitContent(args: {
     fallbackUsed?: boolean;
     warnings?: string[];
     syntheticPresenter?: boolean;
+    /** 0531 R5: per-presenter-job totals, so the pilot can compare estimate against reality. */
+    presenterTiming?: PresenterTimingEntry[];
 }): Promise<number> {
     const content = videoGenContentSchema.parse({
         title: args.input.title,
@@ -87,12 +96,56 @@ async function emitContent(args: {
             // Captions ship under every layout, including `captionStyle: off`.
             captionsPath: args.input.artifacts.wordsPath,
             ...(args.syntheticPresenter === true ? { syntheticPresenter: true } : {}),
+            ...(args.input.clipId === undefined ? {} : { clipId: args.input.clipId }),
+            ...(args.presenterTiming === undefined || args.presenterTiming.length === 0
+                ? {}
+                : {
+                      presenterTiming: args.presenterTiming.map((entry) => ({
+                          window: entry.window,
+                          totalSec: entry.totalSec,
+                          estimateSec: entry.estimateSec,
+                      })),
+                  }),
             ...(args.input.tags.length > 0 ? { tags: args.input.tags } : {}),
         },
     });
     await args.fs.ensureDir(dirname(args.outPath));
     await args.fs.writeFile(args.outPath, `${JSON.stringify(content, null, 4)}\n`);
     return 0;
+}
+
+/** One presenter job's timing, as written to `presenter-timing.jsonl` and the Content (0531). */
+export interface PresenterTimingEntry {
+    /** 1-based presenter window; 0 for the legacy single clip. */
+    window: number;
+    startSec: number;
+    endSec: number;
+    /** Audio seconds the job was given. */
+    audioSec: number;
+    /** 0530's pre-flight estimate for those audio seconds (null when the provider has no model). */
+    estimateSec: number | null;
+    /** The ledger's own total for the job. */
+    totalSec: number;
+    stageSec: Partial<ColabStageSec>;
+    bootstrapSec: number | null;
+    inferenceSec: number | null;
+}
+
+/**
+ * 0531 R4: append one JSON line per presenter job to `<outputDir>/presenter-timing.jsonl`. A run
+ * artifact beside `video.mp4`, never inside the daily `<date>_*` names; a failed job still records
+ * what was measured, which is what makes an over-budget window diagnosable.
+ */
+async function appendPresenterTiming(args: {
+    fs: FileSystem;
+    outputDir: string;
+    clipId: string | undefined;
+    entry: PresenterTimingEntry;
+}): Promise<void> {
+    const path = join(args.outputDir, 'presenter-timing.jsonl');
+    const line = JSON.stringify({ ...args.entry, clipId: args.clipId ?? null });
+    await args.fs.ensureDir(args.outputDir);
+    await args.fs.appendFile(path, `${line}\n`);
 }
 
 /**
@@ -241,7 +294,10 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
             // 0452: avatar modes have NO fallback — a missing presenter is a broken video, so a
             // failure exits nonzero (the daily node's `onError: continue` keeps the episode alive).
             const providerId = input.provider ?? 'musetalk';
-            const avatarFor = (audioPath: string, extra: { outputName?: string; logSuffix?: string }) =>
+            const avatarFor = (
+                audioPath: string,
+                extra: { outputName?: string; logSuffix?: string; onJobResult?: (result: ColabJobResult) => void },
+            ) =>
                 resolveAvatarProvider(providerId, {
                     runJob,
                     outputDir: input.outputDir,
@@ -271,10 +327,44 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
                 runProcess,
             });
             const presenterClips: string[] = [];
+            const presenterTiming: PresenterTimingEntry[] = [];
+            const timingWrites: Promise<void>[] = [];
+            const providedWindows = input.presenterWindows ?? [];
+            /** 0531 R4/R5: one record per job, written as soon as the job settles. */
+            const recordTiming = async (
+                job: { window: number; startSec: number; endSec: number },
+                result: ColabJobResult,
+            ) => {
+                const audioSec = job.endSec - job.startSec;
+                const timing =
+                    result.workerLog === undefined
+                        ? { bootstrapSec: null, inferenceSec: null }
+                        : parseMusetalkTiming(result.workerLog);
+                const entry: PresenterTimingEntry = {
+                    window: job.window,
+                    startSec: job.startSec,
+                    endSec: job.endSec,
+                    audioSec: Number(audioSec.toFixed(2)),
+                    estimateSec: providerId === 'musetalk' ? Number(estimateMusetalkJobSec(audioSec).toFixed(0)) : null,
+                    totalSec: result.durationSec,
+                    stageSec: result.stageSec ?? {},
+                    bootstrapSec: timing.bootstrapSec,
+                    inferenceSec: timing.inferenceSec,
+                };
+                presenterTiming.push(entry);
+                await appendPresenterTiming({ fs, outputDir: input.outputDir, clipId: input.clipId, entry });
+            };
             for (const [position, audioPath] of windowAudios.entries()) {
+                const window = providedWindows[position] as PresenterWindow;
+                const job = { window: position + 1, startSec: window.startSec, endSec: window.endSec };
                 const layer = await avatarFor(audioPath, {
                     outputName: `${input.providerNameBase}_presenter_${position + 1}.mp4`,
                     logSuffix: `-${position + 1}`,
+                    onJobResult: (result) => {
+                        // Fire-and-forget would lose the line on a failed job; the promise is awaited
+                        // below through `timingWrites`.
+                        timingWrites.push(recordTiming(job, result));
+                    },
                 }).prepare({ images: [] });
                 const produced = layer.kind === 'clips' ? layer.clips : [];
                 if (produced.length !== 1) {
@@ -285,9 +375,15 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
                 presenterClips.push(...produced);
             }
             if (presenterClips.length === 0) {
-                const single = await avatarFor(artifacts.hookPath, {}).prepare({ images: [] });
+                const job = { window: 0, startSec: 0, endSec: window.durationSec };
+                const single = await avatarFor(artifacts.hookPath, {
+                    onJobResult: (result) => {
+                        timingWrites.push(recordTiming(job, result));
+                    },
+                }).prepare({ images: [] });
                 presenterClips.push(...(single.kind === 'clips' ? single.clips : []));
             }
+            await Promise.allSettled(timingWrites);
             // R3: nothing reaches `public/` until every window has succeeded, so a failed window
             // leaves no partial clip for the renderer to read.
             const stagedPresenter = await stageAssets({
@@ -352,6 +448,7 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
                 durationSec: window.durationSec,
                 providerId: input.provider ?? 'musetalk',
                 syntheticPresenter: true,
+                presenterTiming,
             });
         }
 
