@@ -3,11 +3,17 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { videoGenContentSchema } from '@gobing-ai/kk-core';
-import { main, OUTPUT_DIR_NAME } from '../src/index';
+import { main } from '../src/index';
 import type { RunProcess } from '../src/process';
 import type { RenderVideo } from '../src/render';
-import { createEchomimicV2Provider, createMusetalkProvider } from '../src/visual-provider';
-import { docListInput, fakeBudgetLock, fixtureRequest, makeFixtureRun } from './fixtures';
+import {
+    assertMusetalkBudget,
+    createEchomimicV2Provider,
+    createMusetalkProvider,
+    estimateMusetalkJobSec,
+    MUSETALK_BUDGET_RATIO,
+} from '../src/visual-provider';
+import { docListInput, fakeBudgetLock, fixtureRequest, makeFixtureRun, makeStandaloneBrief } from './fixtures';
 
 /**
  * AC1/AC3 (0452 R1/R2/R4/R5/R6) — the avatar providers over a stub `colab`, the request-level
@@ -33,12 +39,15 @@ interface Harness {
     compositions: string[];
 }
 
-function harness(colab: (argv: string[]) => { code: number; stdout: string; stderr: string }): Harness {
+function harness(
+    colab: (argv: string[]) => { code: number; stdout: string; stderr: string },
+    options: { duration?: string } = {},
+): Harness {
     const calls: string[][] = [];
     const compositions: string[] = [];
     const runProcess: RunProcess = async (argv) => {
         calls.push(argv);
-        if (argv[0] === 'ffprobe') return { code: 0, stdout: '52.5\n', stderr: '' };
+        if (argv[0] === 'ffprobe') return { code: 0, stdout: `${options.duration ?? '52.5'}\n`, stderr: '' };
         if (argv[0] === 'ffmpeg') {
             writeFileSync(argv[argv.length - 1] as string, 'WAV');
             return { code: 0, stdout: '', stderr: '' };
@@ -76,6 +85,141 @@ function argvFor(payload: Record<string, unknown>): { argv: string[]; outPath: s
 }
 
 const colabCalls = (calls: string[][]): string[][] => calls.filter((argv) => (argv[0] as string).startsWith('colab'));
+
+describe('MuseTalk job budget (0530 R2)', () => {
+    it('matches the measured 0493 run and the 19/20 s boundary (AC3)', () => {
+        expect(estimateMusetalkJobSec(12)).toBeCloseTo(408, 5);
+        expect(Math.abs(estimateMusetalkJobSec(12) - 408.9)).toBeLessThan(5);
+        expect(estimateMusetalkJobSec(19)).toBeLessThan(540);
+        expect(estimateMusetalkJobSec(20)).toBeGreaterThan(540);
+    });
+
+    it('refuses an over-budget job by name and skips the guard off a T4', () => {
+        expect(() =>
+            assertMusetalkBudget({ label: 'presenter window 1 (0s–22s)', audioSec: 22, gpu: 'T4', timeoutMs: 600_000 }),
+        ).toThrow(/presenter window 1 \(0s–22s\) \(22\.0s of audio\).*59[56]s on a T4.*540s budget/);
+        expect(() =>
+            assertMusetalkBudget({ label: 'single clip', audioSec: 20, gpu: 'T4', timeoutMs: 600_000 }),
+        ).toThrow(/single clip \(20\.0s of audio\)/);
+        // The T4 model describes no other card.
+        expect(() =>
+            assertMusetalkBudget({ label: 'single clip', audioSec: 45, gpu: 'A100', timeoutMs: 600_000 }),
+        ).not.toThrow();
+        // An effective timeout below the default tightens the budget with it.
+        expect(() =>
+            assertMusetalkBudget({ label: 'presenter window 1', audioSec: 12, gpu: 'T4', timeoutMs: 300_000 }),
+        ).toThrow(/270s budget of the 300000ms job timeout/);
+        expect(MUSETALK_BUDGET_RATIO).toBe(0.9);
+    });
+});
+
+describe('one MuseTalk job per presenter window (0530 R1/R3/R5)', () => {
+    /** Two 12 s windows on a 24 s reel: each estimate (408 s) fits the 540 s budget. */
+    const windowsBrief = (overrides: Record<string, unknown> = {}) => ({
+        ...makeStandaloneBrief({ visualMode: 'hybrid-pip', durationTargetSec: 24 }),
+        presenterWindows: [
+            { startSec: 0, endSec: 12 },
+            { startSec: 12, endSec: 24 },
+        ],
+        ...overrides,
+    });
+
+    it('submits one job per window in order, each sliced un-faded from the hook audio', async () => {
+        const brief = windowsBrief();
+        const h = harness(colabOk);
+        const { argv, outPath } = argvFor(brief);
+
+        expect(
+            await main(argv, {
+                runProcess: h.runProcess,
+                render: h.render,
+                now: () => NOW,
+                budgetLock: fakeBudgetLock().lock,
+            }),
+        ).toBe(0);
+
+        const execs = colabCalls(h.calls).filter((call) => call[1] === 'exec');
+        expect(execs).toHaveLength(2);
+        // Window order, the unchanged 600s timeout, and the stable T4 the estimate assumes.
+        for (const exec of execs) expect(exec.join(' ')).toContain('--timeout 600');
+        expect(colabCalls(h.calls).find((call) => call[1] === 'new')).toContain('T4');
+        // Each job is fed its own un-faded slice of the hook audio (video clock 0–12 / 12–24).
+        const slices = h.calls.filter(
+            (call) => call[0] === 'ffmpeg' && call.some((arg) => arg.endsWith('presenter-audio-1.wav')),
+        );
+        expect(slices).toHaveLength(1);
+        expect(slices[0]?.join(' ')).not.toContain('afade');
+        expect(slices[0]?.[slices[0].indexOf('-ss') + 1]).toBe('0');
+        const second = h.calls.find(
+            (call) => call[0] === 'ffmpeg' && call.some((arg) => arg.endsWith('presenter-audio-2.wav')),
+        );
+        expect(second?.[second.indexOf('-ss') + 1]).toBe('12');
+        // The upload argv carries the local slice: window 1's job gets slice 1, window 2's slice 2.
+        const uploads = colabCalls(h.calls)
+            .filter((call) => call[1] === 'upload')
+            .map((call) => call.slice(2).join(' '));
+        expect(uploads.filter((line) => line.includes('presenter-audio-1.wav'))).toHaveLength(1);
+        expect(uploads.filter((line) => line.includes('presenter-audio-2.wav'))).toHaveLength(1);
+
+        const content = videoGenContentSchema.parse(JSON.parse(readFileSync(outPath, 'utf-8')));
+        expect(content.metadata.syntheticPresenter).toBe(true);
+        expect(h.compositions).toEqual(['HybridPipReel']);
+        expect(existsSync(join(brief.outputDir, 'video.mp4'))).toBe(true);
+    });
+
+    it('fails the whole render when one window fails and stages no clip', async () => {
+        let execs = 0;
+        const h = harness((call) => {
+            if (call[1] !== 'exec') return colabOk(call);
+            execs += 1;
+            if (execs === 2) return { code: 1, stdout: '', stderr: 'musetalk: window 2 died' };
+            return colabOk(call);
+        });
+        const brief = windowsBrief();
+        const { argv, outPath } = argvFor(brief);
+
+        expect(
+            await main(argv, {
+                runProcess: h.runProcess,
+                render: h.render,
+                now: () => NOW,
+                budgetLock: fakeBudgetLock().lock,
+            }),
+        ).toBe(1);
+        expect(existsSync(outPath)).toBe(false);
+        expect(existsSync(join(brief.outputDir, 'video.mp4'))).toBe(false);
+        // No clip reached the renderer's public dir, and the renderer never ran.
+        expect(existsSync(join(brief.outputDir, 'public', 'still-0.mp4'))).toBe(false);
+        expect(h.compositions).toHaveLength(0);
+        // Each window keeps its own worker log (R4).
+        expect(existsSync(join(brief.outputDir, 'colab-musetalk-worker-2.log'))).toBe(true);
+    });
+
+    it('refuses a window that cannot fit before any slice or job', async () => {
+        // 28 s of audio estimates 708 s on a T4: refused before the first slice or job.
+        const brief = windowsBrief({
+            durationTargetSec: 45,
+            presenterWindows: [
+                { startSec: 0, endSec: 12 },
+                { startSec: 12, endSec: 40 },
+            ],
+        });
+        const h = harness(colabOk);
+        const { argv, outPath } = argvFor(brief);
+        expect(
+            await main(argv, {
+                runProcess: h.runProcess,
+                render: h.render,
+                now: () => NOW,
+                budgetLock: fakeBudgetLock().lock,
+            }),
+        ).toBe(1);
+        expect(existsSync(outPath)).toBe(false);
+        expect(colabCalls(h.calls)).toEqual([]);
+        expect(h.calls.some((call) => call[0] === 'ffmpeg')).toBe(false);
+        expect(h.render).toBeDefined();
+    });
+});
 
 describe('avatar request ladder (R4/R5)', () => {
     const refuse = async (payload: Record<string, unknown>, pattern: RegExp) => {
@@ -146,20 +290,34 @@ describe('avatar request ladder (R4/R5)', () => {
 });
 
 describe('avatar render (AC1)', () => {
+    /**
+     * 0530 R2 changed what renders here: a MuseTalk job over more than ~19 s of audio cannot finish
+     * inside the 600 s T4 timeout, so the pilot renders short standalone briefs. The daily 45–60s
+     * countdown is exactly the clip the budget guard now refuses (see
+     * `video-gen.test.ts` — single-clip guard).
+     */
+    const avatarBrief = (visualMode: 'avatar' | 'hybrid-pip', audioSec = 18) =>
+        makeStandaloneBrief({ visualMode, durationTargetSec: audioSec });
+    const runAvatar = async (
+        brief: ReturnType<typeof avatarBrief>,
+        h: Harness,
+    ): Promise<{ code: number; outPath: string }> => {
+        const { argv, outPath } = argvFor(brief);
+        const code = await main(argv, {
+            runProcess: h.runProcess,
+            render: h.render,
+            now: () => NOW,
+            budgetLock: fakeBudgetLock().lock,
+        });
+        return { code, outPath };
+    };
+
     it('renders the AvatarReel and marks the Content as a synthetic presenter', async () => {
-        const run = makeFixtureRun();
-        const h = harness(colabOk);
-        const { argv, outPath } = argvFor(fixtureRequest(run, { visualMode: 'avatar', hostPortraitPath: portrait() }));
+        const brief = avatarBrief('avatar');
+        const h = harness(colabOk, { duration: '18' });
+        const { code, outPath } = await runAvatar(brief, h);
 
-        expect(
-            await main(argv, {
-                runProcess: h.runProcess,
-                render: h.render,
-                now: () => NOW,
-                budgetLock: fakeBudgetLock().lock,
-            }),
-        ).toBe(0);
-
+        expect(code).toBe(0);
         const content = videoGenContentSchema.parse(JSON.parse(readFileSync(outPath, 'utf-8')));
         expect(content.metadata.renderProvider).toBe('musetalk');
         expect(content.metadata.syntheticPresenter).toBe(true);
@@ -171,68 +329,49 @@ describe('avatar render (AC1)', () => {
         expect(colabCalls(h.calls).find((call) => call[1] === 'new')).toContain('T4');
         expect(runCall?.[runCall.indexOf('--timeout') + 1]).toBe('600');
         expect(runCall?.join(' ')).toContain('"--audio","/content/kk-input-1.wav"');
-        expect(existsSync(join(run.workDir, OUTPUT_DIR_NAME, `${run.runDate}_video.mp4`))).toBe(true);
+        // The legacy single-clip name holds: only a presenter window numbers its clips.
+        expect(existsSync(join(brief.outputDir, 'standalone_presenter.mp4'))).toBe(true);
+        expect(existsSync(join(brief.outputDir, 'video.mp4'))).toBe(true);
     });
 
     it('renders the HybridPipReel for hybrid-pip with a musetalk bubble', async () => {
-        const run = makeFixtureRun();
-        const h = harness(colabOk);
-        const { argv, outPath } = argvFor(
-            fixtureRequest(run, { visualMode: 'hybrid-pip', hostPortraitPath: portrait() }),
-        );
+        const h = harness(colabOk, { duration: '18' });
+        const { code, outPath } = await runAvatar(avatarBrief('hybrid-pip'), h);
 
-        expect(
-            await main(argv, {
-                runProcess: h.runProcess,
-                render: h.render,
-                now: () => NOW,
-                budgetLock: fakeBudgetLock().lock,
-            }),
-        ).toBe(0);
+        expect(code).toBe(0);
         const content = videoGenContentSchema.parse(JSON.parse(readFileSync(outPath, 'utf-8')));
         expect(content.metadata.syntheticPresenter).toBe(true);
         expect(h.compositions).toEqual(['HybridPipReel']);
     });
 
     it('exits nonzero with no MP4 when the presenter synthesis fails (no fallback)', async () => {
-        const run = makeFixtureRun();
-        const h = harness(() => ({ code: 1, stdout: '', stderr: 'musetalk: synthesis failed' }));
-        const { argv } = argvFor(fixtureRequest(run, { visualMode: 'avatar', hostPortraitPath: portrait() }));
+        const brief = avatarBrief('avatar');
+        const h = harness(() => ({ code: 1, stdout: '', stderr: 'musetalk: synthesis failed' }), { duration: '18' });
+        const { code } = await runAvatar(brief, h);
 
-        expect(
-            await main(argv, {
-                runProcess: h.runProcess,
-                render: h.render,
-                now: () => NOW,
-                budgetLock: fakeBudgetLock().lock,
-            }),
-        ).toBe(1);
+        expect(code).toBe(1);
         expect(h.compositions).toHaveLength(0);
-        expect(existsSync(join(run.workDir, OUTPUT_DIR_NAME, `${run.runDate}_video.mp4`))).toBe(false);
+        expect(existsSync(join(brief.outputDir, 'video.mp4'))).toBe(false);
     });
 
     it('a missing presenter clip on disk is a failure, not a fallback', async () => {
-        const run = makeFixtureRun();
-        const h = harness((argv) => {
-            if (argv[1] === 'exec') {
-                return {
-                    code: 0,
-                    stdout: `${RESULT}{"cache":"drive","outputs":["/content/kk-video/p.mp4"]}`,
-                    stderr: '',
-                };
-            }
-            // The download claims success but writes nothing to the local path.
-            return { code: 0, stdout: '', stderr: '' };
-        });
-        const { argv } = argvFor(fixtureRequest(run, { visualMode: 'avatar', hostPortraitPath: portrait() }));
-        expect(
-            await main(argv, {
-                runProcess: h.runProcess,
-                render: h.render,
-                now: () => NOW,
-                budgetLock: fakeBudgetLock().lock,
-            }),
-        ).toBe(1);
+        const brief = avatarBrief('avatar');
+        const h = harness(
+            (argv) => {
+                if (argv[1] === 'exec') {
+                    return {
+                        code: 0,
+                        stdout: `${RESULT}{"cache":"drive","outputs":["/content/kk-video/p.mp4"]}`,
+                        stderr: '',
+                    };
+                }
+                // The download claims success but writes nothing to the local path.
+                return { code: 0, stdout: '', stderr: '' };
+            },
+            { duration: '18' },
+        );
+        const { code } = await runAvatar(brief, h);
+        expect(code).toBe(1);
         expect(h.compositions).toHaveLength(0);
     });
 });
@@ -252,7 +391,7 @@ describe('standalone avatar without stills (0455)', () => {
             hostPortraitPath: portrait(),
             outputDir,
             visualMode: 'avatar',
-            durationTargetSec: 20,
+            durationTargetSec: 18,
             presentation: { captionStyle: 'kinetic' },
         });
 

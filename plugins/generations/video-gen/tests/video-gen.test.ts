@@ -188,6 +188,46 @@ describe('video-gen standalone brief (D91 R1)', () => {
     });
 });
 
+describe('single-clip MuseTalk budget (0530 R2)', () => {
+    const avatarBrief = (audioSec: number, extra: Record<string, unknown> = {}) => ({
+        ...makeStandaloneBrief({ visualMode: 'avatar', durationTargetSec: audioSec }),
+        ...extra,
+    });
+
+    it('refuses an avatar clip that cannot fit and submits one that can', async () => {
+        // 20 s of audio estimates 558 s on a T4, over the 540 s budget of the 600 s timeout.
+        const refused = argvFor(avatarBrief(20));
+        const h = harness({ duration: '20' });
+        expect(await main(refused.argv, { runProcess: h.runProcess, render: h.render })).toBe(1);
+        expect(existsSync(refused.outPath)).toBe(false);
+        expect(h.calls.some((call) => call[0] !== 'ffprobe')).toBe(false);
+        expect(h.renderCalls).toHaveLength(0);
+
+        // 18 s estimates 521 s: submitted (the presenter job itself is covered in avatar-provider).
+        const submitted = argvFor(avatarBrief(18));
+        const ok = harness({ duration: '18' });
+        expect(await main(submitted.argv, { runProcess: ok.runProcess, render: ok.render })).toBe(1);
+        // The fake runner has no `colab`, so the job fails — the point is that the guard let it run.
+        expect(ok.calls.some((call) => call[0] !== 'ffprobe')).toBe(true);
+    });
+
+    it('guards the no-window hybrid-pip clip and skips the model off a T4', async () => {
+        const daily = makeFixtureRun();
+        const pip = argvFor(fixtureRequest(daily, { visualMode: 'hybrid-pip', hostPortraitPath: daily.coverPath }));
+        const h = harness({ duration: '52.5' });
+        expect(await main(pip.argv, { runProcess: h.runProcess, render: h.render })).toBe(1);
+        expect(h.calls.some((call) => call[0] !== 'ffprobe')).toBe(false);
+
+        // The T4 constants describe no other card: an A100 job is not refused by the guard.
+        const brief = makeStandaloneBrief({ visualMode: 'avatar', durationTargetSec: 45 });
+        const a100 = argvFor({ ...brief, colab: { gpu: 'A100' } });
+        const ok = harness({ duration: '45' });
+        expect(await main(a100.argv, { runProcess: ok.runProcess, render: ok.render })).toBe(1);
+        // Not the guard's refusal: the fake runner has no `colab`, so the job itself fails.
+        expect(ok.calls.some((call) => call[0] !== 'ffprobe')).toBe(true);
+    });
+});
+
 describe('video-gen presenter windows (0529 R2)', () => {
     /** A PiP brief whose windows are judged against the reel the hook window resolves to. */
     const pipBrief = (durationTargetSec: number, presenterWindows: { startSec: number; endSec: number }[]) =>

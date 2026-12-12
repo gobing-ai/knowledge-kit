@@ -29,6 +29,7 @@ import {
     sessionName,
     WORKER_LOG_MAX_BYTES,
     WORKER_RESULT_MARKER,
+    workerLogPath,
 } from '../src/colab-runner';
 import type { RunProcess } from '../src/process';
 import { WAN21_SUPPORT_FILES } from '../src/visual-provider';
@@ -125,6 +126,14 @@ describe('frozen argv (step-0 spike)', () => {
         ]);
         expect(buildStopArgv('s1')).toContain('stop');
         expect(buildStopArgv('s1')).toContain('s1');
+    });
+});
+
+describe('worker log naming (0530 R4)', () => {
+    it('keeps one log per presenter window and the legacy name for a single job', () => {
+        expect(workerLogPath('/out', 'musetalk')).toBe(join('/out', 'colab-musetalk-worker.log'));
+        expect(workerLogPath('/out', 'musetalk', '-1')).toBe(join('/out', 'colab-musetalk-worker-1.log'));
+        expect(workerLogPath('/out', 'musetalk', '-2')).toBe(join('/out', 'colab-musetalk-worker-2.log'));
     });
 });
 

@@ -16,6 +16,7 @@ import {
     COMPOSITION_ID,
     chunkCaptions,
     HYBRID_PIP_COMPOSITION_ID,
+    type PresenterWindow,
     resolveHookWindow,
     resolveStandaloneWindow,
     VIDEO,
@@ -24,7 +25,13 @@ import { type RunProcess, runtimeRunProcess } from './process';
 import { buildAvatarProps, buildEditorialProps, buildHybridPipProps } from './props';
 import { type RenderVideo, renderReel, stageAssets, stageAudio } from './render';
 import { parseVideoGenRequestInput } from './request';
-import { prepareVisualLayer, resolveAvatarProvider } from './visual-provider';
+import {
+    assertMusetalkBudget,
+    MUSETALK_DEFAULT_GPU,
+    MUSETALK_DEFAULT_TIMEOUT_MS,
+    prepareVisualLayer,
+    resolveAvatarProvider,
+} from './visual-provider';
 
 export { OUTPUT_DIR_NAME };
 
@@ -89,6 +96,57 @@ async function emitContent(args: {
 }
 
 /**
+ * 0530 R2: refuse a MuseTalk job that cannot fit its timeout, before ffmpeg or a GPU session. The
+ * guard covers every presenter window and the single clip an avatar (or no-window PiP) brief renders.
+ * A non-T4 card is not judged by the T4 cost model, and an EchoMimic job is not modelled at all.
+ */
+function assertAvatarBudget(input: RenderInput, videoDurationSec: number): void {
+    if (input.visualMode === 'editorial') return;
+    if ((input.provider ?? 'musetalk') !== 'musetalk') return;
+    const gpu = input.colab?.gpu ?? MUSETALK_DEFAULT_GPU;
+    const timeoutMs = input.colab?.timeoutMs ?? MUSETALK_DEFAULT_TIMEOUT_MS;
+    const windows = input.presenterWindows;
+    if (windows === undefined || windows.length === 0) {
+        assertMusetalkBudget({ label: 'single clip', audioSec: videoDurationSec, gpu, timeoutMs });
+        return;
+    }
+    for (const [index, window] of windows.entries()) {
+        assertMusetalkBudget({
+            label: `presenter window ${index + 1} (${window.startSec}s–${window.endSec}s)`,
+            audioSec: window.endSec - window.startSec,
+            gpu,
+            timeoutMs,
+        });
+    }
+}
+
+/**
+ * 0530 R1: cut each presenter window out of the already-sliced hook audio (video clock), without the
+ * teaser fades. An empty window list is the legacy single-clip path: no slice, the hook audio is the
+ * job input.
+ */
+async function slicePresenterWindows(args: {
+    windows: readonly PresenterWindow[];
+    hookPath: string;
+    outputDir: string;
+    runProcess: RunProcess;
+}): Promise<string[]> {
+    const audios: string[] = [];
+    for (const [index, window] of args.windows.entries()) {
+        const outputPath = join(args.outputDir, `presenter-audio-${index + 1}.wav`);
+        await sliceHookAudio({
+            audioPath: args.hookPath,
+            outputPath,
+            window,
+            runProcess: args.runProcess,
+            fades: false,
+        });
+        audios.push(outputPath);
+    }
+    return audios;
+}
+
+/**
  * The teaser window for this run: a standalone brief obeys its own duration target and source
  * bounds, while the daily path keeps the 45–60s cadence in `resolveHookWindow` (D91 R2).
  */
@@ -137,6 +195,9 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
         const window = resolveWindow(input, audioDurationSec);
         // 0529 R2: the video length is known only now, and it is what bounds every presenter window.
         assertPresenterWindows(input.presenterWindows ?? [], window.durationSec);
+        // 0530 R2: a MuseTalk job that cannot fit the job timeout is refused before any GPU spend —
+        // every presenter window, plus the single clip of an avatar or no-window PiP brief.
+        assertAvatarBudget(input, window.durationSec);
 
         const { artifacts } = input;
         await fs.ensureDir(artifacts.publicDir);
@@ -179,26 +240,58 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
         if (portraitPath !== undefined) {
             // 0452: avatar modes have NO fallback — a missing presenter is a broken video, so a
             // failure exits nonzero (the daily node's `onError: continue` keeps the episode alive).
-            const avatar = resolveAvatarProvider(input.provider ?? 'musetalk', {
-                runJob,
+            const providerId = input.provider ?? 'musetalk';
+            const avatarFor = (audioPath: string, extra: { outputName?: string; logSuffix?: string }) =>
+                resolveAvatarProvider(providerId, {
+                    runJob,
+                    outputDir: input.outputDir,
+                    runDate: input.providerNameBase,
+                    script: join(
+                        pluginRoot,
+                        'python',
+                        providerId === 'echomimic-v2' ? 'colab_echomimic_v2.py' : 'colab_musetalk.py',
+                    ),
+                    remoteDir: '/content/kk-video',
+                    portraitPath,
+                    audioPath,
+                    exists: async (path: string) => (await fs.exists(path)) === true,
+                    ...(input.colab?.gpu === undefined ? {} : { gpu: input.colab.gpu }),
+                    ...(input.colab?.timeoutMs === undefined ? {} : { timeoutMs: input.colab.timeoutMs }),
+                    ...extra,
+                    env: { KK_COLAB_CACHE_DIR: input.colab?.cacheDir ?? '/content/drive/MyDrive/kk-video-cache' },
+                });
+            // 0530 R1: one job per presenter window, sequentially — the CCU lock serialises Colab jobs
+            // anyway, and concurrent T4 sessions are not safe. Each window is sliced un-faded from the
+            // already-cut hook audio on the video clock, so a brief `clip` offset is never applied
+            // twice and no fade closes the mouth mid-sentence.
+            const windowAudios = await slicePresenterWindows({
+                windows: input.presenterWindows ?? [],
+                hookPath: artifacts.hookPath,
                 outputDir: input.outputDir,
-                runDate: input.providerNameBase,
-                script: join(
-                    pluginRoot,
-                    'python',
-                    input.provider === 'echomimic-v2' ? 'colab_echomimic_v2.py' : 'colab_musetalk.py',
-                ),
-                remoteDir: '/content/kk-video',
-                portraitPath,
-                audioPath: artifacts.hookPath,
-                exists: async (path: string) => (await fs.exists(path)) === true,
-                ...(input.colab?.gpu === undefined ? {} : { gpu: input.colab.gpu }),
-                ...(input.colab?.timeoutMs === undefined ? {} : { timeoutMs: input.colab.timeoutMs }),
-                env: { KK_COLAB_CACHE_DIR: input.colab?.cacheDir ?? '/content/drive/MyDrive/kk-video-cache' },
+                runProcess,
             });
-            const presenterLayer = await avatar.prepare({ images: [] });
+            const presenterClips: string[] = [];
+            for (const [position, audioPath] of windowAudios.entries()) {
+                const layer = await avatarFor(audioPath, {
+                    outputName: `${input.providerNameBase}_presenter_${position + 1}.mp4`,
+                    logSuffix: `-${position + 1}`,
+                }).prepare({ images: [] });
+                const produced = layer.kind === 'clips' ? layer.clips : [];
+                if (produced.length !== 1) {
+                    throw new Error(
+                        `video-gen: presenter window ${position + 1} produced ${produced.length} clips, expected 1`,
+                    );
+                }
+                presenterClips.push(...produced);
+            }
+            if (presenterClips.length === 0) {
+                const single = await avatarFor(artifacts.hookPath, {}).prepare({ images: [] });
+                presenterClips.push(...(single.kind === 'clips' ? single.clips : []));
+            }
+            // R3: nothing reaches `public/` until every window has succeeded, so a failed window
+            // leaves no partial clip for the renderer to read.
             const stagedPresenter = await stageAssets({
-                images: presenterLayer.kind === 'clips' ? presenterLayer.clips : [],
+                images: presenterClips,
                 audioPath: artifacts.hookPath,
                 publicDir: artifacts.publicDir,
                 fs,

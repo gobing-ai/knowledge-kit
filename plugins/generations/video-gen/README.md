@@ -253,6 +253,21 @@ the env's interpreter, `MPLBACKEND=Agg` and no inherited `PYTHONPATH`, its outpu
 Any failed step exits 1 with `musetalk: bootstrap failed: <step>: …`. Live T4 run (2026-12-05): 408.9 s
 end-to-end for a 12 s hook against the 600 s timeout; the env is ready about 145 s after the worker starts.
 
+**The T4 job budget (0530).** That measurement is a cost model, not an anecdote: one job costs
+`estimateMusetalkJobSec(audioSec) = 183 s + 18.75 s × audioSec`, so 12 s ≈ 408 s, 18 s ≈ 521 s and
+19 s ≈ 539 s — the largest clip that clears the 540 s budget (90 % of the 600 s timeout). Every
+MuseTalk job on a `T4` (each `presenterWindows` entry, the full-screen `avatar` clip and the
+no-window `hybrid-pip` clip) is refused before its slice or session when the estimate exceeds that
+budget, naming the window, its audio length, the estimate and the limit. On `L4`/`A100` the guard
+does not run — the constants describe a T4 only. The timeout itself never moves: a job that cannot
+fit is a shorter window, not a longer deadline.
+
+A brief with `presenterWindows` therefore runs **one job per window**, sequentially, each slicing
+the already-cut hook audio without the teaser fades (`presenter-audio-<n>.wav`), writing
+`<runDate>_presenter_<n>.mp4` and keeping its own failure log
+(`colab-musetalk-worker-<n>.log`). Each window pays the fixed bootstrap again, which is why the
+pilot uses two short windows rather than one long clip.
+
 **Wan2.1 weight source (0453 R2).** `createWan21Provider` stages `python/wan21-i2v-models.json` (the
 pinned `Wan-AI/Wan2.1-I2V-14B-480P-Diffusers` snapshot, 34 files / 90.1 GB) beside the worker, and
 uploads the Drive token when `KK_DRIVE_TOKEN_FILE` exists (default `~/.config/kk/drive-token.json`).

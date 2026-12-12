@@ -310,6 +310,10 @@ export interface AvatarProviderOptions extends Wan21ProviderOptions {
     /** Absolute path of the operator's (or consented) portrait. */
     portraitPath: string;
     audioPath: string;
+    /** Output clip name; a presenter window names its own (0530). Defaults to `<runDate>_presenter.mp4`. */
+    outputName?: string;
+    /** Worker-log suffix, so one window's failure log does not overwrite the next (0530). */
+    logSuffix?: string;
 }
 
 /** GPU defaults and deadlines from design §4 / 0452 refine. */
@@ -319,6 +323,43 @@ export const ECHOMIMIC_DEFAULT_GPU: ColabGpu = 'A100';
 export const ECHOMIMIC_DEFAULT_TIMEOUT_MS = 900_000;
 /** EchoMimicV2 (half-body, 14B-class) does not fit a 16 GB T4. */
 export const ECHOMIMIC_REFUSED_GPUS: readonly ColabGpu[] = ['T4'];
+
+/**
+ * MuseTalk T4 cost model (0530), measured once on a live run (0493: 408.9 s for 12 s of audio) and
+ * retuned from the 0534 measurements. Each job pays a fresh VM bootstrap, so the fixed part matters:
+ * two 12 s windows cost about twice one 24 s job.
+ */
+export const MUSETALK_FIXED_SEC = 183;
+export const MUSETALK_SEC_PER_AUDIO_SEC = 18.75;
+/** Submit only while the estimate stays under this share of the job timeout. */
+export const MUSETALK_BUDGET_RATIO = 0.9;
+
+/** Estimated wall-clock seconds for one MuseTalk job over `audioSec` seconds of audio. */
+export function estimateMusetalkJobSec(audioSec: number): number {
+    return MUSETALK_FIXED_SEC + MUSETALK_SEC_PER_AUDIO_SEC * audioSec;
+}
+
+/**
+ * Refuse a MuseTalk job that cannot finish inside the (effective) timeout before it is submitted:
+ * a job that overruns burns the GPU session and still exits nonzero. Only T4 is modelled — the
+ * constants describe no other card, so an L4/A100 job is not judged by them.
+ */
+export function assertMusetalkBudget(args: {
+    label: string;
+    audioSec: number;
+    gpu: ColabGpu;
+    timeoutMs: number;
+}): void {
+    if (args.gpu !== 'T4') return;
+    const estimate = estimateMusetalkJobSec(args.audioSec);
+    // The timeout arrives in milliseconds, the cost model is in seconds.
+    const limit = (args.timeoutMs / 1000) * MUSETALK_BUDGET_RATIO;
+    if (estimate > limit) {
+        throw new Error(
+            `video-gen: ${args.label} (${args.audioSec.toFixed(1)}s of audio) is estimated at ${estimate.toFixed(0)}s on a T4, over the ${limit.toFixed(0)}s budget of the ${args.timeoutMs}ms job timeout (${Math.round(MUSETALK_BUDGET_RATIO * 100)}%); shorten the clip or the window`,
+        );
+    }
+}
 
 function createAvatarProvider(jobType: 'musetalk' | 'echomimic-v2', options: AvatarProviderOptions): VisualProvider {
     const gpu = options.gpu ?? (jobType === 'musetalk' ? MUSETALK_DEFAULT_GPU : ECHOMIMIC_DEFAULT_GPU);
@@ -332,7 +373,7 @@ function createAvatarProvider(jobType: 'musetalk' | 'echomimic-v2', options: Ava
                     `video-gen: echomimic-v2 cannot run on ${gpu} (half-body synthesis needs an A100, or an L4)`,
                 );
             }
-            const outputName = `${options.runDate}_presenter.mp4`;
+            const outputName = options.outputName ?? `${options.runDate}_presenter.mp4`;
             const result = await options.runJob({
                 jobType,
                 gpu,
@@ -343,6 +384,7 @@ function createAvatarProvider(jobType: 'musetalk' | 'echomimic-v2', options: Ava
                 runDate: options.runDate,
                 timeoutMs,
                 env: options.env ?? {},
+                ...(options.logSuffix === undefined ? {} : { logSuffix: options.logSuffix }),
             });
             if (!result.ok) throw new Error(result.error ?? `${jobType} job failed`);
             const [clip] = result.outputs;

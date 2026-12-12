@@ -51,6 +51,8 @@ export interface ColabJob {
     env?: Record<string, string>;
     /** H3 only: native frames at 24 fps for the generated clip. */
     frames?: number;
+    /** Appended to the worker log name so per-window jobs keep their own log (0530). */
+    logSuffix?: string;
 }
 
 /** Worker-reported provenance beyond the cache mode (H3 today); every field is optional. */
@@ -240,9 +242,12 @@ export function parseWorkerResult(
     return null;
 }
 
-/** Where a failed run keeps the worker's complete output (0453 R3); named in the returned error. */
-export function workerLogPath(outputDir: string, jobType: ColabJobType): string {
-    return join(outputDir, `colab-${jobType}-worker.log`);
+/**
+ * Where a failed run keeps the worker's complete output (0453 R3); named in the returned error.
+ * `suffix` keeps one job's log from overwriting another's (0530 runs one MuseTalk job per window).
+ */
+export function workerLogPath(outputDir: string, jobType: ColabJobType, suffix = ''): string {
+    return join(outputDir, `colab-${jobType}-worker${suffix}.log`);
 }
 
 /** Keep the tail: a Python traceback states its cause on its last line, after the frames. */
@@ -268,7 +273,7 @@ function tailBytes(text: string, maxBytes: number): string {
  * logger, so a log that could not be written rides on the returned error instead (0453 R3).
  */
 async function logSuffix(deps: ColabDeps, job: ColabJob, result: ProcessResult): Promise<string> {
-    const path = workerLogPath(deps.outputDir, job.jobType);
+    const path = workerLogPath(deps.outputDir, job.jobType, job.logSuffix ?? '');
     // Unbounded, unlike the inline excerpt (this file is what an operator reads to find the frame), but
     // proxy-token queries are stripped all the same: the log lands in the shareable output dir.
     const body =
