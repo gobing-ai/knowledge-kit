@@ -505,3 +505,11 @@ Batch: sequential task-pipeline v9 runs, all three → done, each verdict PASS /
   host fake) has not fired and its design is a draft — not admitted to this batch.
 - Landing needed a rebase, not an FF: `main` had advanced (0538 cover work plus an equivalent
   check-receipt repair), so the branch was rebased onto it with the duplicate repair commit dropped.
+
+## 2026-12-12 — D92 worktree retired
+- `sp/runall-d92-ec46` is merged (FF after a rebase) and its worktree
+  `/Users/robin/xprojects/knowledge-kit-runall-d92-ec46` was removed. Batch report, state and the
+  operator question were copied to `.spur/run/` in this checkout first; the parked 0534 run
+  `4add3520-…` lived in the removed worktree's own `.spur` plane and cannot be resumed — relaunch it in
+  a fresh worktree using the command in `.spur/run/0534-question.md`.
+
