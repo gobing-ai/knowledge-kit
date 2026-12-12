@@ -2,6 +2,30 @@
 
 Conventions / decisions discovered the hard way. Newest first.
 
+## Learning: a presenter render is one MuseTalk job per window, and the T4 budget is a pre-flight gate (2026-12-12, D92 batch 0529–0535)
+
+- **Convention/quirk:** `video-gen` costs a MuseTalk job at `183 s + 18.75 s × audioSec` on a T4
+  (`estimateMusetalkJobSec`, `plugins/generations/video-gen/src/visual-provider.ts`). Any job whose
+  estimate exceeds 90 % of the job timeout is refused **before** its slice or session, and the timeout
+  stays 600 s: a job that cannot fit is a shorter window, not a longer deadline. A `hybrid-pip` brief
+  names `presenterWindows` on the rendered video's clock and the renderer runs one sequential job per
+  window, each slicing the already-cut hook audio with `fades: false` (a teaser fade at a window edge
+  closes the mouth mid-sentence).
+- **Why it matters:** a 45 s clip can never fit (≈1 030 s). Consequence accepted by design: the
+  **daily** avatar/PiP request path is now refused up front, because its hook cadence is always ≥ 45 s.
+  The pilot renders 15–18 s standalone briefs; do not "fix" this by raising the timeout or by pointing
+  the daily path at long audio.
+
+## Learning: count rendered chips in markup, not pixels (2026-12-12, 0532)
+
+- **Convention/quirk:** the `AI生成` disclosure is one chip per frame. Two identical chips stacked at
+  the same coordinates differ by only ~10 grey levels after H.264, so a frame-pixel test cannot tell
+  one from two. `plugins/generations/video-gen/tests/remotion-markup.test.ts` stubs `remotion` and
+  counts `AI生成` in `renderToStaticMarkup` output (JSX-free, `.test.ts` not `.tsx` — a `.tsx` test file
+  is skipped by the `**/*.test.ts` suite glob, so it would be a fake green).
+- **Why it matters:** the naive pixel assertion passed even with the duplicate chip present; only the
+  markup count failed when the `aiLabel={false}` override was removed.
+
 ## Learning: MiniMax `subject_reference` is character-consistency only and `supportsReferenceImages` still returns true (2026-12-12, task 0538)
 
 - **Convention/quirk:** `plugins/generations/image-gen/src/providers/minimax.ts` returns

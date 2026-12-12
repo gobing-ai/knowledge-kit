@@ -491,3 +491,17 @@ Batch: sequential task-pipeline v9 runs, all three → done, each verdict PASS /
 - Open: whether the server expiry is idle-based is unverified; a scheduled read-only `kk plugin check`
   is a cheap trial, but shipinhao's check is headed (`checkHeadedOnly`). The 12-09 shipinhao episode was
   never published (backfill is Robin's call).
+
+## 2026-12-12 — D92 batch: digital-human pilot (0529, 0530, 0531, 0532, 0533, 0535)
+- Shipped 6 of 8 D92 tasks through `task-pipeline` (host-inline) in worktree `sp/runall-d92-ec46`, one
+  atomic commit each: presenter windows + per-window MuseTalk jobs under a T4 budget guard, the
+  `AI生成` chip as a resolved `aiLabel` field, the `salty-pilot` style, a per-job
+  `presenter-timing.jsonl` + `clipId` ledger join, and the pilot runbook with three tested brief
+  templates. `bun run gate` green on the merged tree (7197 tests, 60/60 + 3/3 rules).
+- 0534 (live T4 proof) is parked at its operator gate: it needs the portrait, a 45 s and a 15–18 s
+  audio file, and GPU spend authorization — see `.spur/run/0534-question.md`; its run
+  `4add3520-4a9f-46bd-bb37-32361fd76c9f` stays paused at `implement`.
+- 0536 (driving-video upgrade) stays in `backlog`: its own trigger (10 % of pilot comments calling the
+  host fake) has not fired and its design is a draft — not admitted to this batch.
+- Landing needed a rebase, not an FF: `main` had advanced (0538 cover work plus an equivalent
+  check-receipt repair), so the branch was rebased onto it with the duplicate repair commit dropped.
