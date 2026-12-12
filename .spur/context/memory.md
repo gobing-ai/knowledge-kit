@@ -467,3 +467,27 @@ Batch: sequential task-pipeline v9 runs, all three → done, each verdict PASS /
   are isolated when run alone. Remaining candidates: a test that builds `<repo>/.works` directly, or the
   long-lived `spur-serve` backend loading the `apps/cli/dist/board/api.js` that `board-package.test.ts`
   rebuilds into the shared `dist`. File under the G869 follow-up.
+- **2026-12-10 episode — both auth failures recovered; both were server-side session deaths.**
+  Read-only probes found every cookie and localStorage key present while the console still redirected
+  to login. `shipinhao-pub.audio` failed a second day running (12-09 161.5 s, 12-10); last confirmed
+  login 12-08 19:02, refused by 12-09 05:46. `wechatmp-pub.文章` succeeded 12-09 05:46 and was refused
+  12-10 05:46. The 17:00 cn-peak window (weibo) was `full`.
+- Recovery: `publish-matrix-send … --window after-generate --retry --tier 1` (tier 1 = shipinhao audio,
+  tier 2 = wechatmp, so `--tier` scopes a retry cleanly) → `retry-1 / succeeded / confirmed` in 96.3 s
+  (`publishStatus: public`, `confirmedBy: audio-list-row`, `rowsWithTitle: 1`). After a fresh QR scan,
+  `--retry --tier 2` → draft `appmsgid 100001893` in 95.6 s. Then `publish-matrix-settle` →
+  `published (final)`, `unresolved: []`; `publish-matrix-classify` → `full`.
+- Draft `100001893` verified on the platform, not on the receipt (12-08 lesson): card `更新于 23:13`, no
+  `图文内容不完整`, audio node at top, 61 blocks, tail identical to the payload. Robin publishes.
+- `kk plugin login` is not proof either way. The shipinhao command refused a scan that had landed (the
+  profile checked `verified` minutes later, snapshot never refreshed because `onAuthenticated` did not
+  fire), and on wechatmp it failed 5/5 while an equivalent headed probe (`isConsoleReady` on
+  `/cgi-bin/home`, then `persistWechatSessionState`) caught the next scan at 96 s. After any login
+  attempt run `profile-check.ts check` before opening more windows, and batch the two QR windows in one ask.
+- **Latent, not today's cause**: `restoreChannelSessionState` (`packages/publish-harness/src/session-state.ts`)
+  replays localStorage on `pages[0]` before any navigation, and its origin guard compares `about:blank`
+  with the saved origin, so the replay is a silent no-op on a fresh context (shipinhao's profile kept
+  its 36 keys, which is why nothing broke). wechatmp's own restore does `page.goto(origin)` first. Follow-up task.
+- Open: whether the server expiry is idle-based is unverified; a scheduled read-only `kk plugin check`
+  is a cheap trial, but shipinhao's check is headed (`checkHeadedOnly`). The 12-09 shipinhao episode was
+  never published (backfill is Robin's call).
