@@ -1,16 +1,18 @@
 ---
 schema_version: 1
 name: Add presenter windows to hybrid-pip briefs so the host bubble shows only inside them
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-11T20:03:09.855Z
-updated_at: "2026-12-11T22:36:25.719Z"
+updated_at: "2026-12-12T01:21:11.969Z"
 feature_id: D92
 
 ac_altitude: task-local
 ac_numbering: task-local
 priority: P2
 estimate_hours: 3
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0529. Add presenter windows to hybrid-pip briefs so the host bubble shows only inside them
@@ -29,11 +31,11 @@ The pilot instead shows the host bubble only in a short opening window and a sho
 
 ### Requirements
 
-- [ ] R1. `VideoBriefSchema` (`plugins/generations/video-gen/src/brief.ts`) and `ExplicitVideoRequestSchema` (`plugins/generations/video-gen/src/request.ts`) accept an optional `presenterWindows: [{ startSec, endSec }, …]` on the **video clock** (t = 0 is the first frame of the rendered video, which is the start of the sliced hook audio, not of the source audio). The schema/resolver refuses by name: windows that are unordered, overlapping, zero or negative length, or given on an `editorial` or `avatar` brief; an unknown key still fails the strict parse.
-- [ ] R2. The upper bound (a window must end at or before the rendered video's `durationSec`) is checked in `plugins/generations/video-gen/src/index.ts` right after `resolveWindow()` and before any audio slice, transcription or job, because the video length is known only once the hook window resolves (`resolveStandaloneWindow`, `plugins/generations/video-gen/src/layout.ts:160`). The refusal names `presenterWindows`, the offending window and the video length.
-- [ ] R3. `buildHybridPipProps` / `HybridPipReelProps` carry one presenter clip per window with its start and duration, and `HybridPipReel` draws the circular bubble (same `pipBox()` position and border) only inside each window using remotion `Sequence`; between windows the editorial canvas shows alone. The bubble appears and disappears with a hard cut (no fade).
-- [ ] R4. A `hybrid-pip` brief with no `presenterWindows` produces the same props and the same frames as today (one full-length clip); the daily request path and `presets/formats/hybrid-pip.yaml` defaults are unchanged.
-- [ ] R5. The audio track is untouched: the video length and audio come from the brief and its hook window, not from the presenter windows.
+- [x] R1. `VideoBriefSchema` (`plugins/generations/video-gen/src/brief.ts`) and `ExplicitVideoRequestSchema` (`plugins/generations/video-gen/src/request.ts`) accept an optional `presenterWindows: [{ startSec, endSec }, …]` on the **video clock** (t = 0 is the first frame of the rendered video, which is the start of the sliced hook audio, not of the source audio). The schema/resolver refuses by name: windows that are unordered, overlapping, zero or negative length, or given on an `editorial` or `avatar` brief; an unknown key still fails the strict parse.
+- [x] R2. The upper bound (a window must end at or before the rendered video's `durationSec`) is checked in `plugins/generations/video-gen/src/index.ts` right after `resolveWindow()` and before any audio slice, transcription or job, because the video length is known only once the hook window resolves (`resolveStandaloneWindow`, `plugins/generations/video-gen/src/layout.ts:160`). The refusal names `presenterWindows`, the offending window and the video length.
+- [x] R3. `buildHybridPipProps` / `HybridPipReelProps` carry one presenter clip per window with its start and duration, and `HybridPipReel` draws the circular bubble (same `pipBox()` position and border) only inside each window using remotion `Sequence`; between windows the editorial canvas shows alone. The bubble appears and disappears with a hard cut (no fade).
+- [x] R4. A `hybrid-pip` brief with no `presenterWindows` produces the same props and the same frames as today (one full-length clip); the daily request path and `presets/formats/hybrid-pip.yaml` defaults are unchanged.
+- [x] R5. The audio track is untouched: the video length and audio come from the brief and its hook window, not from the presenter windows.
 
 ### Acceptance Criteria
 
@@ -87,15 +89,55 @@ Scenario: AC3 — A hybrid-pip brief without windows is unchanged (req: R4)
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**Change map (0529, video-gen plugin).** Scope held to the composition + schema half; clip production stays in 0530.
+
+- `src/layout.ts:43` — `PresenterWindow { startSec, endSec }` beside `HookWindow`, documenting the video clock (t = 0 is the first rendered frame = start of the sliced hook audio).
+- `src/layout.ts:200` — pure `assertPresenterWindows(windows, videoDurationSec)`: refuses an unordered list, an overlap, a zero/negative-length window and a window past the last frame. One function, one place, because order/overlap/length and the render bound are the same predicate; the bound is supplied by the caller that knows it.
+- `src/request.ts:46` — `PresenterWindowSchema = z.strictObject({ startSec: nonnegative, endSec: positive })` (the frozen shape; it owns only the numeric bounds, matching the brief's documented split).
+- `src/request.ts:120` — `ExplicitVideoRequestSchema.presenterWindows` optional; `src/request.ts:233` refuses the key on any mode but `hybrid-pip` by name. The daily `VideoGenRequestSchema` is untouched (R4).
+- `src/brief.ts:74` + `:447` — `VideoBriefSchema.presenterWindows` (strict, so an unknown key inside a window still fails the brief parse) threaded onto the resolved request, which is where the mode is known.
+- `src/inputs.ts:84` + `:290` — `RenderInput.presenterWindows` carries the list to the render path without re-deriving it.
+- `src/index.ts:139` — `assertPresenterWindows(input.presenterWindows ?? [], window.durationSec)` immediately after `resolveWindow()` and **before** `sliceHookAudio`, transcription or any job: the reel length exists only here (R2). `src/index.ts:243` hands the list to the props builder.
+- `src/props.ts:125` — `PresenterClip { clip, startSec, durationSec }`; `HybridPipReelProps.presenterClips` replaces `presenterClip`, and `buildPresenterClips` (`src/props.ts:215`) builds one entry per window. No windows → the single clip spans the whole reel (`startSec: 0`, `durationSec` = reel length), so a legacy brief renders exactly as before. A window list whose clip count differs fails closed — clips are matched to windows positionally, and 0530 is what supplies one clip per window.
+- `src/remotion/HybridPipReel.tsx:20` — one `<Sequence from={round(startSec*fps)} durationInFrames={round(durationSec*fps)}>` per entry around the unchanged bubble markup (`pipBox()`, same border/shadow, `muted` kept: the presenter audio would otherwise double the hook track). Hard cut in and out, no fade.
+- `src/remotion/Root.tsx:43` — `DEFAULT_HYBRID_PROPS` carries one full-length entry so Studio/default props stay renderable.
+
+**Refusals by name** — `presenterWindows[i] (a s–b s) starts before presenterWindows[i-1] …` / `… overlaps …` / `… must end after it starts` / `… ends after the video ends (Ns)`, and `presenterWindows need visualMode "hybrid-pip", got "<mode>"`. All of them run before any ffmpeg slice, worker or Colab job.
+
+**Surface (T3)** — `plugins/generations/video-gen/README.md` (brief example + a `hybrid-pip` `presenterWindows` snippet, preflight list, `HybridPipReel` row), `docs/design/reusable-video-generation.md:7` (brief field list + the window semantics) and `docs/04_DESIGN.md` §video-prepare refusal list, in this commit.
+
+**Residual seam for 0530** — index.ts still produces exactly one presenter clip (`avatar.prepare`), so a brief with ≥2 windows is refused by the props builder until 0530 submits one MuseTalk job per window. That is deliberate fail-closed: pairing a single clip with several windows would desync the lip-sync audio.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 optional `presenterWindows` on the video clock, refused by name | MET | `plugins/generations/video-gen/src/request.ts:46` (`PresenterWindowSchema`), `:124` (`.min(1)`, strict array), `:238` (non-`hybrid-pip` refusal), `plugins/generations/video-gen/src/brief.ts:75` + `:449` (brief key threaded onto the request); `plugins/generations/video-gen/src/layout.ts:200` refuses unordered / overlapping / zero-length by window index. Observed: `plugins/generations/video-gen/tests/brief.test.ts:337`, `plugins/generations/video-gen/tests/request-inputs.test.ts:216`, `plugins/generations/video-gen/tests/remotion-props.test.ts:160`. Strictness: an unknown key inside a window fails the brief parse (`brief.test.ts:337` last case). |
+| R2 window end checked against the rendered length in `index.ts` before any slice | MET | `plugins/generations/video-gen/src/index.ts:139` — `assertPresenterWindows(input.presenterWindows ?? [], window.durationSec)` sits immediately after `resolveWindow()` and before `sliceHookAudio`; message names `presenterWindows[i]`, the window and `ends after the video ends (Ns)`. Observed: `plugins/generations/video-gen/tests/video-gen.test.ts:177` (window ending at 50 s of a 20 s reel, zero expensive spawns, no render call). |
+| R3 one presenter clip per window in the props; `Sequence` per window; hard cut | MET | `plugins/generations/video-gen/src/props.ts:125` (`PresenterClip`), `:137` (`presenterClips`), `:215` (`buildPresenterClips`); `plugins/generations/video-gen/src/remotion/HybridPipReel.tsx:21-27` (one `Sequence` per entry, `from=round(startSec*fps)`, `durationInFrames=round(durationSec*fps)`), bubble markup unchanged (`pipBox()`, border, shadow) and still `muted` (`:54`). Observed by a real render: `plugins/generations/video-gen/tests/render-avatar-e2e.test.ts:202` samples `pipBox()`'s centre at 0.5 s / 1.5 s / 2.5 s and asserts clip A inside window 1, clip B inside window 2, neither between them. |
+| R4 no windows → one full-length clip, daily path untouched | MET | `plugins/generations/video-gen/src/props.ts:215-221` (one entry `{ clip, startSec: 0, durationSec: videoDurationSec }`); `VideoGenRequestSchema` and `presets/formats/hybrid-pip.yaml` are unchanged in the diff. Observed: `plugins/generations/video-gen/tests/remotion-props.test.ts:107` (exact single-entry snapshot), `plugins/generations/video-gen/tests/video-gen.test.ts` daily cases unchanged and green. |
+| R5 audio track and reel length untouched | MET | No diff in `src/hook-slicer.ts`, `src/render.ts` audio staging or `emitContent` duration; `durationSec` reaches the props from `window.durationSec` only (`src/index.ts:210`). Observed: `plugins/generations/video-gen/tests/remotion-props.test.ts:183` asserts the props duration stays the reel length while two windows are set; the heavy render's audio stream is still AAC over `teaser.wav`. |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 bubble only inside the named windows | MET | test | `plugins/generations/video-gen/tests/brief.test.ts:337` (45 s reel, windows 0–12 / 33–45 resolved onto the request), `plugins/generations/video-gen/tests/remotion-props.test.ts:160` (two entries with start + duration), `plugins/generations/video-gen/tests/render-avatar-e2e.test.ts:202` (frame check: bubble present in both windows, absent between them) |
+| AC2 invalid windows refused by name before any render | MET | test | `plugins/generations/video-gen/tests/remotion-props.test.ts:160` (unordered / overlapping / zero-length / past the reel, message names the window), `plugins/generations/video-gen/tests/brief.test.ts:337` (editorial + avatar refusal, strict shape), `plugins/generations/video-gen/tests/video-gen.test.ts:177` (render-start refusal: `expensiveSpawns` empty, zero render calls) |
+| AC3 no-window brief unchanged | MET | test | `plugins/generations/video-gen/tests/remotion-props.test.ts:107` (single full-length entry, images/cta/duration asserts), `plugins/generations/video-gen/tests/render-avatar-e2e.test.ts` first case renders the legacy one-clip bubble to 1080x1920 H.264/AAC |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -105,4 +147,7 @@ Scenario: AC3 — A hybrid-pip brief without windows is unchanged (req: R4)
 ### History
 
 - 2026-12-11T22:36:25.719Z backlog → todo (system)
+- 2026-12-12T00:56:35.944Z todo → wip (system)
+- 2026-12-12T01:20:11.376Z wip → testing (system)
+- 2026-12-12T01:21:11.960Z testing → done (system)
 

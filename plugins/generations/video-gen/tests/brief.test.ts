@@ -334,6 +334,102 @@ describe('resolveVideoBrief — preflight refusals (AC2)', () => {
     });
 });
 
+describe('resolveVideoBrief — presenter windows (0529)', () => {
+    /** A PiP brief needs a still, a portrait and a named presenter provider with a GPU class. */
+    const pipBrief = (extra: string[] = []): string =>
+        [
+            'title: 主播口播',
+            'audio: media/episode.wav',
+            'images: [media/cover.png]',
+            'format: hybrid-pip',
+            'portrait: media/host.png',
+            ...extra,
+        ].join('\n');
+    const pipOptions = (extra: Record<string, unknown> = {}) =>
+        options({ runtimeFile: writeRuntime('provider: musetalk\ncolab:\n  gpu: T4\n'), ...extra });
+
+    it('carries the windows onto the resolved request on the video clock', async () => {
+        const dir = briefDir();
+        const path = writeBrief(
+            dir.root,
+            pipBrief(['presenterWindows:', '  - { startSec: 0, endSec: 12 }', '  - startSec: 33', '    endSec: 45']),
+        );
+        const resolved = await resolveVideoBrief(path, pipOptions());
+        expect(resolved.request.visualMode).toBe('hybrid-pip');
+        expect(resolved.request.presenterWindows).toEqual([
+            { startSec: 0, endSec: 12 },
+            { startSec: 33, endSec: 45 },
+        ]);
+        // R5: the windows never move the reel length.
+        expect(resolved.request.durationTargetSec).toBe(60);
+        expect(resolved.request.hook).toBeUndefined();
+    });
+
+    it('leaves a brief without windows exactly as before (R4)', async () => {
+        const dir = briefDir();
+        const resolved = await resolveVideoBrief(writeBrief(dir.root, pipBrief()), pipOptions());
+        expect(resolved.request.presenterWindows).toBeUndefined();
+    });
+
+    it('refuses windows on an editorial or avatar brief by name', async () => {
+        const editorial = briefDir();
+        await expect(
+            resolveVideoBrief(
+                writeBrief(
+                    editorial.root,
+                    [
+                        'title: t',
+                        'audio: media/episode.wav',
+                        'images: [media/cover.png]',
+                        'presenterWindows: [{ startSec: 0, endSec: 12 }]',
+                    ].join('\n'),
+                ),
+                options(),
+            ),
+        ).rejects.toThrow(/presenterWindows need visualMode "hybrid-pip", got "editorial"/);
+
+        const avatar = briefDir();
+        await expect(
+            resolveVideoBrief(
+                writeBrief(
+                    avatar.root,
+                    [
+                        'title: t',
+                        'audio: media/episode.wav',
+                        'format: avatar',
+                        'portrait: media/host.png',
+                        'presenterWindows: [{ startSec: 0, endSec: 12 }]',
+                    ].join('\n'),
+                ),
+                pipOptions({ runtimeFile: writeRuntime('provider: musetalk\ncolab:\n  gpu: T4\n') }),
+            ),
+        ).rejects.toThrow(/presenterWindows need visualMode "hybrid-pip", got "avatar"/);
+    });
+
+    it('keeps the window list a strict object (unknown or negative fields fail the parse)', async () => {
+        const dir = briefDir();
+        await expect(
+            resolveVideoBrief(
+                writeBrief(dir.root, pipBrief(['presenterWindows: [{ startSec: 0, endSec: 12, fade: 1 }]'])),
+                pipOptions(),
+            ),
+        ).rejects.toThrow(/invalid brief .*presenterWindows\.0/);
+
+        const negative = briefDir();
+        await expect(
+            resolveVideoBrief(
+                writeBrief(negative.root, pipBrief(['presenterWindows: [{ startSec: -1, endSec: 12 }]'])),
+                pipOptions(),
+            ),
+        ).rejects.toThrow(/invalid brief .*presenterWindows\.0\.startSec/);
+
+        const empty = briefDir();
+        await expect(
+            resolveVideoBrief(writeBrief(empty.root, pipBrief(['presenterWindows: []'])), pipOptions()),
+        ).rejects.toThrow(/invalid brief .*presenterWindows/);
+    });
+});
+
 /** Write a runtime YAML fragment and return its path. */
 function writeRuntime(body: string): string {
     const path = join(mkdtempSync(join(tmpdir(), 'kk-video-runtime-')), 'runtime.yaml');

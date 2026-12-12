@@ -118,8 +118,24 @@ The schema is strict: an unknown key fails the run. Resolution order:
 
 Preflight refusals (all before a renderer or GPU exists): missing/empty audio, image or portrait;
 `editorial`/`hybrid-pip` without a still; `avatar`/`hybrid-pip` without a portrait or without a named
-presenter provider; any GPU provider without `colab.gpu`; a clip outside the probed source; an
-unknown format/style/preset key. Standalone editorial GPU failures propagate unless the runtime sets
+presenter provider; any GPU provider without `colab.gpu`; a clip outside the probed source;
+`presenterWindows` on anything but `hybrid-pip`, an empty window list, or windows that are
+unordered, overlapping, zero-length or end after the resolved reel; an unknown format/style/preset
+key.
+
+`presenterWindows` are seconds on the **rendered video** (t = 0 is the first frame, i.e. the start of
+the sliced hook audio), not on the source audio, and one presenter clip is required per window. The
+bubble hard cuts in and out — there is no fade — and the windows never change the reel's length or
+audio.
+
+```yaml
+# a hybrid-pip half: the host bubble shows only in the opening and closing windows
+format: hybrid-pip
+portrait: media/host.png
+presenterWindows:
+  - { startSec: 0, endSec: 8 }      # 0–8s of the rendered video
+  - { startSec: 37, endSec: 45 }    # last 8s; the checked reel here is 45s long
+``` Standalone editorial GPU failures propagate unless the runtime sets
 `allowEditorialFallback: true` — the daily path keeps its unconditional Wan→Ken-Burns fallback.
 
 Artifacts land in the brief's `outputDir` (default `<brief dir>/output`) as `hook.wav`, `words.json`,
@@ -205,7 +221,7 @@ reserved for platform UI, so nothing readable renders there:
 | --- | --- |
 | `EditorialReel` | Ken-Burns stills (or `wan21-i2v` clips) in equal slices, headline card, kinetic word-highlighted captions, waveform strip, 3.5s podcast CTA tail. |
 | `AvatarReel` | The synthesized presenter clip fills the frame, with the same captions, waveform and CTA, plus the always-on `AI生成` label. |
-| `HybridPipReel` | `EditorialReel` canvas plus a 320px circular MuseTalk bubble at bottom-left, clear of the overlay margins by construction. |
+| `HybridPipReel` | `EditorialReel` canvas plus a 320px circular MuseTalk bubble at bottom-left, clear of the overlay margins by construction; one `Sequence` per `presenterWindows` entry, so the bubble only shows inside them. |
 
 ## 5. Colab GPU runner
 

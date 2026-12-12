@@ -105,7 +105,12 @@ export function makeFixtureRun(
  * every path already absolute so the parser's own resolution is a no-op here.
  */
 export function makeStandaloneBrief(
-    options: { durationTargetSec?: number; hook?: { startSec: number; endSec: number } } = {},
+    options: {
+        durationTargetSec?: number;
+        hook?: { startSec: number; endSec: number };
+        visualMode?: 'editorial' | 'avatar' | 'hybrid-pip';
+        presenterWindows?: { startSec: number; endSec: number }[];
+    } = {},
 ): import('../src/request').ExplicitVideoRequest {
     const root = mkdtempSync(join(tmpdir(), 'kk-video-brief-'));
     const audioPath = join(root, 'audio.wav');
@@ -116,15 +121,19 @@ export function makeStandaloneBrief(
     writeFileSync(cardPath, 'PNG');
     const outputDir = join(root, 'out');
     mkdirSync(outputDir, { recursive: true });
+    const visualMode = options.visualMode ?? 'editorial';
     return {
         inputKind: 'explicit',
         title: 'A short reel',
         audioPath,
         imagePaths: [coverPath, cardPath],
+        // A presenter mode needs the operator's portrait; the cover stands in for it here.
+        ...(visualMode === 'editorial' ? {} : { hostPortraitPath: coverPath }),
         outputDir,
-        visualMode: 'editorial',
+        visualMode,
         durationTargetSec: options.durationTargetSec ?? 20,
         ...(options.hook === undefined ? {} : { hook: options.hook }),
+        ...(options.presenterWindows === undefined ? {} : { presenterWindows: options.presenterWindows }),
         presentation: { captionStyle: 'off', brandLabel: 'KK' },
     };
 }

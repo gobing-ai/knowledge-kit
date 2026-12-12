@@ -12,6 +12,7 @@ import { probeAudioDuration, sliceHookAudio } from './hook-slicer';
 import { OUTPUT_DIR_NAME, type RenderInput, resolveRenderInput } from './inputs';
 import {
     AVATAR_COMPOSITION_ID,
+    assertPresenterWindows,
     COMPOSITION_ID,
     chunkCaptions,
     HYBRID_PIP_COMPOSITION_ID,
@@ -134,6 +135,8 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
 
         const audioDurationSec = await probeAudioDuration(input.audioPath, runProcess);
         const window = resolveWindow(input, audioDurationSec);
+        // 0529 R2: the video length is known only now, and it is what bounds every presenter window.
+        assertPresenterWindows(input.presenterWindows ?? [], window.durationSec);
 
         const { artifacts } = input;
         await fs.ensureDir(artifacts.publicDir);
@@ -237,6 +240,7 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
                 : buildHybridPipProps({
                       layer: { kind: 'stills', images: stagedEditorial.imageNames },
                       presenterLayer: { kind: 'clips', clips: stagedPresenter.imageNames },
+                      ...(input.presenterWindows === undefined ? {} : { presenterWindows: input.presenterWindows }),
                       ...shared,
                   });
             await renderReel({

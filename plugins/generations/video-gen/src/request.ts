@@ -39,6 +39,15 @@ export const HookWindowSchema = z.strictObject({
     endSec: z.number().positive(),
 });
 
+/**
+ * A window on the **video** clock (t = 0 is the first rendered frame) where the host bubble shows
+ * (0529). Order, overlap and the render-length bound are judged by `assertPresenterWindows`.
+ */
+export const PresenterWindowSchema = z.strictObject({
+    startSec: z.number().nonnegative(),
+    endSec: z.number().positive(),
+});
+
 /** Colab GPU options (0451); ignored unless `provider` is `wan21-i2v`. */
 export const ColabRequestSchema = z.strictObject({
     gpu: z.enum(['T4', 'L4', 'A100']).optional(),
@@ -107,6 +116,12 @@ export const ExplicitVideoRequestSchema = z.strictObject({
     /** Reel length when the brief names no hook window. */
     durationTargetSec: z.number().positive(),
     hook: HookWindowSchema.optional(),
+    /**
+     * `hybrid-pip` only: the bubble's windows on the video clock; one presenter clip per window.
+     * `.min(1)` because an empty list reads as "no bubble" while the renderer would show one on every
+     * frame — dropping the key is how a brief keeps the legacy full-length bubble.
+     */
+    presenterWindows: z.array(PresenterWindowSchema).min(1).optional(),
     presentation: VideoPresentationSchema,
     provider: VideoRenderProviderSchema.optional(),
     /** Standalone editorial GPU failures propagate unless this is explicitly `true`. */
@@ -217,6 +232,10 @@ export function parseExplicitVideoRequest(raw: unknown, baseDir: string = proces
         throw new Error(
             `video-gen: visualMode "${request.visualMode}" needs at least one image (avatar is the only mode without stills)`,
         );
+    }
+    // 0529: only the PiP shell has a bubble to place, so windows on any other mode are a brief bug.
+    if (request.presenterWindows !== undefined && request.visualMode !== 'hybrid-pip') {
+        throw new Error(`video-gen: presenterWindows need visualMode "hybrid-pip", got "${request.visualMode}"`);
     }
     const provider = resolveModeProvider({
         visualMode: request.visualMode,

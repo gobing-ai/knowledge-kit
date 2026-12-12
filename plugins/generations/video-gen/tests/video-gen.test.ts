@@ -174,6 +174,45 @@ describe('video-gen standalone brief (D91 R1)', () => {
     });
 });
 
+describe('video-gen presenter windows (0529 R2)', () => {
+    /** A PiP brief whose windows are judged against the reel the hook window resolves to. */
+    const pipBrief = (durationTargetSec: number, presenterWindows: { startSec: number; endSec: number }[]) =>
+        makeStandaloneBrief({ visualMode: 'hybrid-pip', durationTargetSec, presenterWindows });
+
+    it('refuses a window that ends after the rendered video, before any slice or job', async () => {
+        // 20 s video, second window ends at 50 s: the length is known only after `resolveWindow()`, so
+        // this is the render-start check (`assertPresenterWindows`), not the brief parse.
+        const { argv, outPath } = argvFor(
+            pipBrief(20, [
+                { startSec: 0, endSec: 12 },
+                { startSec: 33, endSec: 50 },
+            ]),
+        );
+        const h = harness({ duration: '90' });
+        expect(await main(argv, { runProcess: h.runProcess, render: h.render })).toBe(1);
+        expect(existsSync(outPath)).toBe(false);
+        expect(expensiveSpawns(h.calls)).toEqual([]);
+        expect(h.renderCalls).toHaveLength(0);
+    });
+
+    it('refuses overlapping and zero-length windows before any slice or job', async () => {
+        for (const windows of [
+            [
+                { startSec: 0, endSec: 12 },
+                { startSec: 8, endSec: 20 },
+            ],
+            [{ startSec: 5, endSec: 5 }],
+        ]) {
+            const { argv, outPath } = argvFor(pipBrief(45, windows));
+            const h = harness({ duration: '90' });
+            expect(await main(argv, { runProcess: h.runProcess, render: h.render })).toBe(1);
+            expect(existsSync(outPath)).toBe(false);
+            expect(expensiveSpawns(h.calls)).toEqual([]);
+            expect(h.renderCalls).toHaveLength(0);
+        }
+    });
+});
+
 describe('video-gen fails closed', () => {
     const expectRefusal = async (payload: Record<string, unknown>, pattern: RegExp, h = harness()) => {
         const { argv, outPath } = argvFor(payload);

@@ -38,7 +38,10 @@ const DEFAULT_AVATAR_PROPS: AvatarReelProps = {
     fps: 30,
 };
 
-const DEFAULT_HYBRID_PROPS: HybridPipReelProps = { ...DEFAULT_PROPS, presenterClip: 'presenter.mp4' };
+const DEFAULT_HYBRID_PROPS: HybridPipReelProps = {
+    ...DEFAULT_PROPS,
+    presenterClips: [{ clip: 'presenter.mp4', startSec: 0, durationSec: DEFAULT_PROPS.durationSec }],
+};
 
 /** Composition registry: the editorial shell plus the two avatar compositions (0452). */
 export const RemotionRoot = () => (

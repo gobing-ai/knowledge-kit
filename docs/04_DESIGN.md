@@ -854,8 +854,9 @@ instead of the hardcoded `article`.
   config) into the generator's request at `<run_dir>/<run_id>/request.json`. The run id must be one
   plain path segment, and a run directory that already holds outputs is refused — a retry needs a
   fresh run id, so a stale render can never be read as this run's media. Every refusal (unknown
-  preset/key, unreadable media, presenter/GPU mismatch, clip outside the source) happens before a
-  renderer or GPU exists.
+  preset/key, unreadable media, presenter/GPU mismatch, clip outside the source, `presenterWindows`
+  that are unordered, overlapping, zero-length, on a non-`hybrid-pip` format or past the resolved reel
+  length) happens before a renderer or GPU exists.
 - `kk stage run video-verify <run_dir> <run_id>`: proves the MP4 is *this run's* deliverable — the
   Content's `metadata.videoPath` must resolve to `<run_dir>/<run_id>/video.mp4`, the media must not
   predate the run's request, and one bounded `ffprobe` (local protocols, JSON) must report H.264 at

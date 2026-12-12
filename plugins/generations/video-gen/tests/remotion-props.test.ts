@@ -7,6 +7,7 @@ import {
     activeWordIndex,
     aiLabelBox,
     assertInSafeArea,
+    assertPresenterWindows,
     buildWaveform,
     type CaptionChunk,
     chunkCaptions,
@@ -103,15 +104,106 @@ describe('avatar props (0452)', () => {
         );
     });
 
-    it('builds a hybrid-PiP reel from the editorial layer plus one presenter clip', () => {
+    it('builds a hybrid-PiP reel from the editorial layer plus the bubble clips', () => {
         const props = buildHybridPipProps({
             layer: { kind: 'stills', images: ['still-0.png'] },
             presenterLayer: { kind: 'clips', clips: ['presenter.mp4'] },
             ...shared,
         });
-        expect(props.presenterClip).toBe('presenter.mp4');
+        // AC3 (R4): no windows — one clip spanning the whole reel, exactly as before 0529.
+        expect(props.presenterClips).toEqual([{ clip: 'presenter.mp4', startSec: 0, durationSec: shared.durationSec }]);
         expect(props.images).toEqual(['still-0.png']);
         expect(props.cta).toBe(PODCAST_CTA);
+    });
+
+    it('places one bubble clip per presenter window (0529 R3)', () => {
+        const props = buildHybridPipProps({
+            layer: { kind: 'stills', images: ['still-0.png'] },
+            presenterLayer: { kind: 'clips', clips: ['presenter-0.mp4', 'presenter-1.mp4'] },
+            presenterWindows: [
+                { startSec: 0, endSec: 12 },
+                { startSec: 33, endSec: 45 },
+            ],
+            ...shared,
+        });
+        expect(props.presenterClips).toEqual([
+            { clip: 'presenter-0.mp4', startSec: 0, durationSec: 12 },
+            { clip: 'presenter-1.mp4', startSec: 33, durationSec: 12 },
+        ]);
+        // R5: the video length still comes from the hook window, never from the presenter windows.
+        expect(props.durationSec).toBe(shared.durationSec);
+    });
+
+    it('refuses a presenter layer that does not match the window list', () => {
+        expect(() =>
+            buildHybridPipProps({
+                layer: { kind: 'stills', images: ['still-0.png'] },
+                presenterLayer: { kind: 'clips', clips: ['presenter-0.mp4'] },
+                presenterWindows: [
+                    { startSec: 0, endSec: 12 },
+                    { startSec: 33, endSec: 45 },
+                ],
+                ...shared,
+            }),
+        ).toThrow(/one presenter clip per presenter window \(windows: 2, clips: 1\)/);
+        expect(() =>
+            buildHybridPipProps({
+                layer: { kind: 'stills', images: ['still-0.png'] },
+                presenterLayer: { kind: 'stills', images: ['host.png'] },
+                presenterWindows: [{ startSec: 0, endSec: 12 }],
+                ...shared,
+            }),
+        ).toThrow(/needs a presenter clip layer/);
+    });
+});
+
+describe('presenter windows (0529 R1/R2)', () => {
+    it('accepts ordered windows inside the video', () => {
+        expect(() =>
+            assertPresenterWindows(
+                [
+                    { startSec: 0, endSec: 12 },
+                    { startSec: 33, endSec: 45 },
+                ],
+                45,
+            ),
+        ).not.toThrow();
+        // A window ending exactly on the last frame is inside the video.
+        expect(() => assertPresenterWindows([{ startSec: 30, endSec: 45 }], 45)).not.toThrow();
+        expect(() => assertPresenterWindows([], 45)).not.toThrow();
+    });
+
+    it('refuses unordered, overlapping, zero-length and out-of-range windows by name', () => {
+        expect(() =>
+            assertPresenterWindows(
+                [
+                    { startSec: 33, endSec: 45 },
+                    { startSec: 0, endSec: 12 },
+                ],
+                45,
+            ),
+        ).toThrow(/presenterWindows\[1\] \(0s–12s\) starts before presenterWindows\[0\] \(33s\)/);
+        expect(() =>
+            assertPresenterWindows(
+                [
+                    { startSec: 0, endSec: 12 },
+                    { startSec: 8, endSec: 20 },
+                ],
+                45,
+            ),
+        ).toThrow(/presenterWindows\[1\] \(8s–20s\) overlaps presenterWindows\[0\] \(ends 12s\)/);
+        expect(() => assertPresenterWindows([{ startSec: 5, endSec: 5 }], 45)).toThrow(
+            /presenterWindows\[0\] \(5s–5s\) must end after it starts/,
+        );
+        expect(() =>
+            assertPresenterWindows(
+                [
+                    { startSec: 0, endSec: 12 },
+                    { startSec: 33, endSec: 50 },
+                ],
+                45,
+            ),
+        ).toThrow(/presenterWindows\[1\] \(33s–50s\) ends after the video ends \(45\.0s\)/);
     });
 });
 

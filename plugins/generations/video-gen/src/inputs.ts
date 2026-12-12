@@ -2,7 +2,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import type { VideoRenderProvider, VideoVisualMode } from '@gobing-ai/kk-core';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { nodeFileSystem } from './fs';
-import type { HookWindow } from './layout';
+import type { HookWindow, PresenterWindow } from './layout';
 import type {
     ColabRequest,
     ExplicitVideoRequest,
@@ -80,6 +80,8 @@ export interface RenderInput {
     /** Standalone only: reel length when the brief names no window. */
     durationTargetSec?: number;
     hook?: HookWindow;
+    /** Standalone `hybrid-pip` only: the bubble's windows on the video clock (0529). */
+    presenterWindows?: PresenterWindow[];
     presentation: VideoPresentation;
     /** `false` makes a standalone editorial GPU failure fail the run instead of falling back. */
     allowEditorialFallback: boolean;
@@ -285,6 +287,7 @@ async function resolveExplicitRenderInput(request: ExplicitVideoRequest, fs: Fil
         ...(request.hostPortraitPath === undefined ? {} : { hostPortraitPath: request.hostPortraitPath }),
         durationTargetSec: request.durationTargetSec,
         ...(request.hook === undefined ? {} : { hook: request.hook }),
+        ...(request.presenterWindows === undefined ? {} : { presenterWindows: request.presenterWindows }),
         presentation: request.presentation,
         allowEditorialFallback: request.allowEditorialFallback === true,
         providerNameBase: 'standalone',

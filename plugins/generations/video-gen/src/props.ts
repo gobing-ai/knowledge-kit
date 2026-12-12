@@ -1,4 +1,4 @@
-import { buildWaveform, type CaptionChunk } from './layout';
+import { buildWaveform, type CaptionChunk, type PresenterWindow } from './layout';
 import type { VideoPresentation } from './request';
 import type { VisualLayer } from './visual-provider';
 
@@ -121,10 +121,20 @@ export interface AvatarReelProps {
     fps: number;
 }
 
-/** Hybrid-PiP props: the editorial reel plus the bubble's presenter clip. */
+/** One bubble clip placed on the video clock (0529): a `hybrid-pip` window plus its presenter clip. */
+export interface PresenterClip {
+    /** Public-dir-relative clip name. */
+    clip: string;
+    /** Offset on the video clock where the bubble appears. */
+    startSec: number;
+    /** How long the bubble stays on screen. */
+    durationSec: number;
+}
+
+/** Hybrid-PiP props: the editorial reel plus the bubble's presenter clips. */
 export interface HybridPipReelProps extends EditorialReelProps {
-    /** Public-dir-relative presenter clip name for the PiP bubble. */
-    presenterClip: string;
+    /** One entry per presenter window, in video-clock order; a legacy brief gets one full-length entry. */
+    presenterClips: PresenterClip[];
 }
 
 /**
@@ -164,10 +174,12 @@ export function buildAvatarProps(args: {
     };
 }
 
-/** Hybrid-PiP props (0452 R3): the editorial reel plus the bubble's presenter clip. */
+/** Hybrid-PiP props (0452 R3): the editorial reel plus one bubble clip per presenter window. */
 export function buildHybridPipProps(args: {
     layer: VisualLayer;
     presenterLayer: VisualLayer;
+    /** Absent means 0529's legacy shape: one clip spanning the whole reel. */
+    presenterWindows?: readonly PresenterWindow[] | undefined;
     captions: CaptionChunk[];
     waveform?: number[] | undefined;
     headline: string;
@@ -190,7 +202,37 @@ export function buildHybridPipProps(args: {
         fps: args.fps,
         presentation: args.presentation,
     });
-    return { ...editorial, presenterClip: requireSingleClip(args.presenterLayer, 'hybrid-pip') };
+    return {
+        ...editorial,
+        presenterClips: buildPresenterClips(args.presenterLayer, args.presenterWindows, args.durationSec),
+    };
+}
+
+/**
+ * Pair each presenter window with its clip (0529). Clips and windows are matched positionally, so a
+ * count mismatch is a producer bug (0530 submits one job per window) and fails closed here.
+ */
+function buildPresenterClips(
+    layer: VisualLayer,
+    windows: readonly PresenterWindow[] | undefined,
+    videoDurationSec: number,
+): PresenterClip[] {
+    if (windows === undefined || windows.length === 0) {
+        return [{ clip: requireSingleClip(layer, 'hybrid-pip'), startSec: 0, durationSec: videoDurationSec }];
+    }
+    if (layer.kind !== 'clips') {
+        throw new Error('video-gen: hybrid-pip needs a presenter clip layer, got a stills layer');
+    }
+    if (layer.clips.length !== windows.length) {
+        throw new Error(
+            `video-gen: hybrid-pip needs one presenter clip per presenter window (windows: ${windows.length}, clips: ${layer.clips.length})`,
+        );
+    }
+    return windows.map((window, index) => ({
+        clip: layer.clips[index] as string,
+        startSec: window.startSec,
+        durationSec: window.endSec - window.startSec,
+    }));
 }
 
 function requireSingleClip(layer: VisualLayer, mode: string): string {

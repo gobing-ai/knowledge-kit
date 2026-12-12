@@ -11,6 +11,7 @@ import {
     ColabRequestSchema,
     type ExplicitVideoRequest,
     HookWindowSchema,
+    PresenterWindowSchema,
     parseExplicitVideoRequest,
     VideoPresentationSchema,
 } from './request';
@@ -70,6 +71,8 @@ export const VideoBriefSchema = z.strictObject({
     description: z.string().min(1).optional(),
     portrait: z.string().min(1).optional(),
     clip: HookWindowSchema.optional(),
+    /** `hybrid-pip` only; `.min(1)` so an empty list fails instead of rendering a full-length bubble. */
+    presenterWindows: z.array(PresenterWindowSchema).min(1).optional(),
     presentation: VideoPresentationOverrideSchema.optional(),
 });
 
@@ -442,6 +445,7 @@ export async function resolveVideoBrief(
             visualMode: format.visualMode,
             durationTargetSec: format.durationTargetSec ?? DEFAULT_DURATION_TARGET_SEC,
             ...(hook === undefined ? {} : { hook }),
+            ...(brief.presenterWindows === undefined ? {} : { presenterWindows: brief.presenterWindows }),
             presentation,
             ...(runtime.provider === undefined ? {} : { provider: runtime.provider }),
             // Explicit, not implied: a standalone brief propagates editorial GPU failures unless
