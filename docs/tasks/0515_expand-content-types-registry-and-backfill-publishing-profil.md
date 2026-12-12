@@ -4,7 +4,7 @@ name: Expand content_types registry and backfill publishing.profiles across all 
 status: done
 template: feature-impl
 created_at: 2026-12-07T23:49:15.293Z
-updated_at: "2026-12-08T05:46:15.079Z"
+updated_at: "2026-12-12T03:32:29.344Z"
 feature_id: G866
 priority: P1
 tags:
@@ -110,7 +110,7 @@ Expanded the content-type registry and completed the publishing matrix.
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| R1 Unified content_types registry for all six Media Desk formats | MET | test | `.spur/run/0515-check-receipt.json` (`test:apps/cli` PASS) over `apps/cli/tests/content-types.test.ts:67` |
+| R1 Unified content_types registry for all six Media Desk formats | MET | test | `.spur/run/0515-check-receipt.json (receipt LOST with its gitignored .spur/run plane, ADR-131)` (`test:apps/cli` PASS) over `apps/cli/tests/content-types.test.ts:67` |
 | R3 Backfilled publishing.profiles across all 23 publishing plugins | MET | test | `apps/cli/tests/content-types.test.ts:110`; `plugins/publishings/podcast-pub/plugin.json:12-37` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
@@ -126,7 +126,7 @@ Expanded the content-type registry and completed the publishing matrix.
 
 | AC | Status | Evidence Type | Evidence |
 | --- | --- | --- | --- |
-| R1 Unified content_types registry for all six Media Desk formats | MET | test | `.spur/run/0515-check-receipt.json` (`test:apps/cli` PASS) over `apps/cli/tests/content-types.test.ts:67` |
+| R1 Unified content_types registry for all six Media Desk formats | MET | test | `.spur/run/0515-check-receipt.json (receipt LOST with its gitignored .spur/run plane, ADR-131)` (`test:apps/cli` PASS) over `apps/cli/tests/content-types.test.ts:67` |
 | R3 Backfilled publishing.profiles across all 23 publishing plugins | MET | test + static-ref | `apps/cli/tests/content-types.test.ts:110`; `plugins/publishings/podcast-pub/plugin.json:12-37` |
 
 **SECUA**
@@ -145,7 +145,7 @@ Expanded the content-type registry and completed the publishing matrix.
 - P3 · fixed in this pass · `apps/cli/src/content-types.ts` `resolveRun` said `--slug is required for article content`; generalized to `non-news content`.
 - P3 · deferred to G866 R2 · `itc-publish-plan` derives the variant from the resolved profile's `format`, so `podcast-pub` is now routable from an article plan (variant `en-audio`); podcast-pub rejects content without its audio/show-notes metadata, so the failure is closed, but the pairing is only really supported once the pod desk freeze stage (0516) exists.
 
-**Review surface** — host-inline run: the reviewer executed in the same session as the implement stage (no independent executor), which is the documented `--agent inline` limitation; the two fixed P3s were re-gated afterwards (`spur task gate 0515 light`, receipt `.spur/run/0515-check-receipt.json`, tree of 15 changed files).
+**Review surface** — host-inline run: the reviewer executed in the same session as the implement stage (no independent executor), which is the documented `--agent inline` limitation; the two fixed P3s were re-gated afterwards (`spur task gate 0515 light`, receipt `.spur/run/0515-check-receipt.json (receipt LOST with its gitignored .spur/run plane, ADR-131)`, tree of 15 changed files).
 
 ### References
 

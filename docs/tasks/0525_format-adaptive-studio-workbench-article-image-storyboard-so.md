@@ -4,7 +4,7 @@ name: Format-adaptive Studio workbench (article, image, storyboard, song/podcast
 status: done
 template: feature-impl
 created_at: 2026-12-08T00:21:57.910Z
-updated_at: "2026-12-08T08:41:24.968Z"
+updated_at: "2026-12-12T03:32:40.958Z"
 feature_id: G868
 priority: P2
 tags:
@@ -110,11 +110,11 @@ Studio is format-adaptive: one shell, four bodies, every rule still pure.
 |-------------|--------|----------|
 | R1 | MET | `apps/board/src/desk/studio-article.tsx` (editor/preview toggle over `markdownBlocks`, `onSelect` seeding the rail's quote, `CoverCompositor` moved verbatim, figure list) and `apps/board/src/desk/studio-image.tsx` (prompt + `format`/`style` pickers from `client.presets()`, Generate, gallery); `studio-panel.tsx` is now the router (`body()` switch on `studioFormatOf`). Proven by `apps/board/tests/desk/view.test.ts` (format routing for all six types, Markdown blocks/spans, raw HTML kept as text, `javascript:` link refused). |
 | R2 | MET | `studio-storyboard.tsx` renders `shotTiles(shots)` with **no** 6-tile slice and the lightbox resolves the frame by shot number (`tile.frame` → `frameUrl`); `studio-media.tsx` renders `<audio>`/`<video>` bound to the item's file route with the run's `.vtt` caption track, the `workflow_run_id` rows with Continue/Cancel through `client.continueRun`, a `Launch generation` control, and `ExternalJobsPanel` filtered to `kk-music`/`kk-solo-podcast`/`kk-video-generate`. Proven by the nine-shot uncapped assertion, `mediaFileOf` cases, and `mediaKindOf`. |
-| R3 | MET | `bun scripts/build-board.ts` emitted the desk bundle; `apps/board/tests/installed-board.test.ts` + `scripts/tests/board-package.test.ts` → 38 pass (the two selectors that referenced the pre-split DOM now locate the cover by `.kk-desk-cover canvas` and assert the article body's toggle); `bun run lint` clean, `bun run test-pre-check` 60/60, light gate receipt `.spur/run/0525-check-receipt.json` PASS. |
+| R3 | MET | `bun scripts/build-board.ts` emitted the desk bundle; `apps/board/tests/installed-board.test.ts` + `scripts/tests/board-package.test.ts` → 38 pass (the two selectors that referenced the pre-split DOM now locate the cover by `.kk-desk-cover canvas` and assert the article body's toggle); `bun run lint` clean, `bun run test-pre-check` 60/60, light gate receipt `.spur/run/0525-check-receipt.json (receipt LOST with its gitignored .spur/run plane, ADR-131)` PASS. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| R6 Format-adaptive Studio for article, image, storyboard, song/podcast/video | MET | test | `apps/board/tests/desk/view.test.ts` (G868 R6 block) + `apps/board/tests/installed-board.test.ts` under `.spur/run/0525-check-receipt.json` |
+| R6 Format-adaptive Studio for article, image, storyboard, song/podcast/video | MET | test | `apps/board/tests/desk/view.test.ts` (G868 R6 block) + `apps/board/tests/installed-board.test.ts` under `.spur/run/0525-check-receipt.json (receipt LOST with its gitignored .spur/run plane, ADR-131)` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
@@ -125,11 +125,11 @@ Studio is format-adaptive: one shell, four bodies, every rule still pure.
 | --- | --- | --- |
 | R1 | MET | `apps/board/src/desk/studio-article.tsx` (editor/preview toggle over `markdownBlocks`, `onSelect` seeding the rail's quote, `CoverCompositor` moved verbatim, figure list) and `apps/board/src/desk/studio-image.tsx` (prompt + `format`/`style` pickers from `client.presets()`, Generate, gallery); `studio-panel.tsx` is now the router (`body()` switch on `studioFormatOf`). Proven by `apps/board/tests/desk/view.test.ts` (format routing for all six types, Markdown blocks/spans, raw HTML kept as text, `javascript:` link refused). |
 | R2 | MET | `studio-storyboard.tsx` renders `shotTiles(shots)` with **no** 6-tile slice and the lightbox resolves the frame by shot number (`tile.frame` → `frameUrl`); `studio-media.tsx` renders `<audio>`/`<video>` bound to the item's file route with the run's `.vtt` caption track, the `workflow_run_id` rows with Continue/Cancel through `client.continueRun`, a `Launch generation` control, and `ExternalJobsPanel` filtered to `kk-music`/`kk-solo-podcast`/`kk-video-generate`. Proven by the nine-shot uncapped assertion, `mediaFileOf` cases, and `mediaKindOf`. |
-| R3 | MET | `bun scripts/build-board.ts` emitted the desk bundle; `apps/board/tests/installed-board.test.ts` + `scripts/tests/board-package.test.ts` → 38 pass (the two selectors that referenced the pre-split DOM now locate the cover by `.kk-desk-cover canvas` and assert the article body's toggle); `bun run lint` clean, `bun run test-pre-check` 60/60, light gate receipt `.spur/run/0525-check-receipt.json` PASS. |
+| R3 | MET | `bun scripts/build-board.ts` emitted the desk bundle; `apps/board/tests/installed-board.test.ts` + `scripts/tests/board-package.test.ts` → 38 pass (the two selectors that referenced the pre-split DOM now locate the cover by `.kk-desk-cover canvas` and assert the article body's toggle); `bun run lint` clean, `bun run test-pre-check` 60/60, light gate receipt `.spur/run/0525-check-receipt.json (receipt LOST with its gitignored .spur/run plane, ADR-131)` PASS. |
 
 | AC | Status | Evidence Type | Evidence |
 | --- | --- | --- | --- |
-| R6 Format-adaptive Studio for article, image, storyboard, song/podcast/video | MET | test | `apps/board/tests/desk/view.test.ts` (G868 R6 block) + `apps/board/tests/installed-board.test.ts` under `.spur/run/0525-check-receipt.json` |
+| R6 Format-adaptive Studio for article, image, storyboard, song/podcast/video | MET | test | `apps/board/tests/desk/view.test.ts` (G868 R6 block) + `apps/board/tests/installed-board.test.ts` under `.spur/run/0525-check-receipt.json (receipt LOST with its gitignored .spur/run plane, ADR-131)` |
 
 **SECUA**
 

@@ -4,7 +4,7 @@ name: Media Desk 2.0 shell polish, drag-and-drop Content Kanban, and interactive
 status: done
 template: feature-impl
 created_at: 2026-12-08T00:21:57.900Z
-updated_at: "2026-12-08T08:41:22.641Z"
+updated_at: "2026-12-12T03:32:37.275Z"
 feature_id: G868
 priority: P2
 tags:
@@ -134,7 +134,7 @@ function the view tests prove.
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| R1 Unified shell with output_type filter, dismissible notices, accurate error hints | MET | test | `apps/board/tests/desk/view.test.ts` under `.spur/run/0522-check-receipt.json` |
+| R1 Unified shell with output_type filter, dismissible notices, accurate error hints | MET | test | `apps/board/tests/desk/view.test.ts` under `.spur/run/0522-check-receipt.json (receipt LOST with its gitignored .spur/run plane, ADR-131)` |
 | R2 Content drag-and-drop Kanban with Board sort, tag/format filters, status badges | MET | test | same file (filter helpers) + `apps/board/src/desk/content-panel.tsx` |
 | R3 Interactive Schedule calendar keyed on scheduled_at/published_at | MET | test | same file (keying) + `apps/board/src/desk/schedule-panel.tsx` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
@@ -151,7 +151,7 @@ function the view tests prove.
 
 | AC | Status | Evidence Type | Evidence |
 | --- | --- | --- | --- |
-| R1 Unified shell with output_type filter, dismissible notices, accurate error hints | MET | test | `apps/board/tests/desk/view.test.ts` under `.spur/run/0522-check-receipt.json` |
+| R1 Unified shell with output_type filter, dismissible notices, accurate error hints | MET | test | `apps/board/tests/desk/view.test.ts` under `.spur/run/0522-check-receipt.json (receipt LOST with its gitignored .spur/run plane, ADR-131)` |
 | R2 Content drag-and-drop Kanban with Board sort, tag/format filters, status badges | MET | test + static-ref | same file (filter helpers) + `apps/board/src/desk/content-panel.tsx` |
 | R3 Interactive Schedule calendar keyed on scheduled_at/published_at | MET | test + static-ref | same file (keying) + `apps/board/src/desk/schedule-panel.tsx` |
 

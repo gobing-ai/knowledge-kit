@@ -4,7 +4,7 @@ name: Shared ExternalJobsPanel for colab-gpu renders in Daily AI Voice and Media
 status: done
 template: feature-impl
 created_at: 2026-12-07T23:49:15.297Z
-updated_at: "2026-12-08T05:46:17.455Z"
+updated_at: "2026-12-12T03:32:32.417Z"
 feature_id: G866
 priority: P1
 tags:
@@ -108,7 +108,7 @@ One panel, two modules: the colab-gpu external-jobs projection is no longer Dail
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| R6 Shared ExternalJobsPanel for colab-gpu renders in Daily AI Voice and Media Desk | MET | test | `apps/board/tests/shared/external-jobs.test.tsx` (filter + empty + unavailable) and `.spur/run/0518-check-receipt.json` (`test:apps/cli` PASS) |
+| R6 Shared ExternalJobsPanel for colab-gpu renders in Daily AI Voice and Media Desk | MET | test | `apps/board/tests/shared/external-jobs.test.tsx` (filter + empty + unavailable) and `.spur/run/0518-check-receipt.json (receipt LOST with its gitignored .spur/run plane, ADR-131)` (`test:apps/cli` PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
@@ -123,7 +123,7 @@ One panel, two modules: the colab-gpu external-jobs projection is no longer Dail
 
 | AC | Status | Evidence Type | Evidence |
 | --- | --- | --- | --- |
-| R6 Shared ExternalJobsPanel for colab-gpu renders in Daily AI Voice and Media Desk | MET | test | `apps/board/tests/shared/external-jobs.test.tsx` (filter + empty + unavailable) and `.spur/run/0518-check-receipt.json` (`test:apps/cli` PASS) |
+| R6 Shared ExternalJobsPanel for colab-gpu renders in Daily AI Voice and Media Desk | MET | test | `apps/board/tests/shared/external-jobs.test.tsx` (filter + empty + unavailable) and `.spur/run/0518-check-receipt.json (receipt LOST with its gitignored .spur/run plane, ADR-131)` (`test:apps/cli` PASS) |
 
 **SECUA**
 
@@ -140,7 +140,7 @@ One panel, two modules: the colab-gpu external-jobs projection is no longer Dail
 - P3 · fixed in this pass · the re-export file repeated the workflow literal instead of aliasing `DAILY_VOICE_JOB_WORKFLOWS`; two identical literals are how the view and the shared default would drift apart.
 - P3 · deferred · `formatElapsed` now exists twice in `apps/board/src/shared/` — `format.ts:64` takes `(startedAt, now)` for the Collect tables and the external-jobs one takes a duration. They are different contracts, so merging them would mean reinventing one; a follow-up could narrow the names (`formatElapsedSince` / `formatDuration`) once another caller needs the duration form.
 
-**Review surface** — host-inline run: reviewer and implementer are the same session; the P3 fix was re-gated afterwards (`spur task gate 0518 light`, receipt `.spur/run/0518-check-receipt.json`, 50 changed files).
+**Review surface** — host-inline run: reviewer and implementer are the same session; the P3 fix was re-gated afterwards (`spur task gate 0518 light`, receipt `.spur/run/0518-check-receipt.json (receipt LOST with its gitignored .spur/run plane, ADR-131)`, 50 changed files).
 
 ### References
 

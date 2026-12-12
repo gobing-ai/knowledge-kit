@@ -4,7 +4,7 @@ name: Styles & Presets editable writing rules, full style CRUD, and multi-format
 status: done
 template: feature-impl
 created_at: 2026-12-08T00:21:57.909Z
-updated_at: "2026-12-08T08:41:24.248Z"
+updated_at: "2026-12-12T03:32:39.595Z"
 feature_id: G868
 priority: P2
 tags:
@@ -110,7 +110,7 @@ Styles is editable and the four preset families are browsable.
 |-------------|--------|----------|
 | R1 | MET | `apps/board/src/desk/styles-panel.tsx` — writing rules are real toggles (`onChange` → `rule.upsert` with the flipped `active`), a Delete per rule (`rule.delete`), and an add-rule form; style cards gain Edit/Delete for operator cards and a create/edit form (name, locale, tone, one-directive-per-line) posting `style.upsert`/`style.delete`. All of it goes through the shell's `run` seam and disables under `props.disabled`. Proven by `apps/cli/tests/board/desk.test.ts` (rule create/toggle/delete + unknown-rule 400; style create/edit/delete with the builtin refusal 400 `desk.style.builtin`). |
 | R2 | MET | `apps/cli/src/desk/presets.ts:collectPresets` + the `GET /api/desk/presets` route in `apps/cli/src/board/desk.ts` (read-only, injectable `homeDir`), `DeskClient.presets()` in `apps/board/src/desk/client.ts`, and a four-tab browser (`Image`/`Voice`/`Music`/`Video`) in `styles-panel.tsx` rendering name, `shipped`/`user` badge and the file's last two segments, with an `EmptyState` per empty family and a hint when the route fails. Proven by `apps/cli/tests/desk/presets.test.ts` (bare tree → four empty families, shipped+user overlay with the user copy winning, non-preset files ignored, music/video roots, voice registry names with a malformed registry skipped), the route test, and `apps/board/tests/desk/client.test.ts`. |
-| R3 | MET | `docs/04_DESIGN.md` documents the route, the four ops verbs, the immutability rule and the overlay order in this commit; every mutating control is gated on `props.disabled` (asserted by the 403 case in the ops tests); `bun run lint` (Biome + typecheck), `bun run test-pre-check` (60 rules) and the light gate (`.spur/run/0524-check-receipt.json`) are clean. The new pure helpers and routes carry unit tests (45 → 50 view tests, 4 preset tests, 4 route tests, 1 client test). |
+| R3 | MET | `docs/04_DESIGN.md` documents the route, the four ops verbs, the immutability rule and the overlay order in this commit; every mutating control is gated on `props.disabled` (asserted by the 403 case in the ops tests); `bun run lint` (Biome + typecheck), `bun run test-pre-check` (60 rules) and the light gate (`.spur/run/0524-check-receipt.json (receipt LOST with its gitignored .spur/run plane, ADR-131)`) are clean. The new pure helpers and routes carry unit tests (45 → 50 view tests, 4 preset tests, 4 route tests, 1 client test). |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
@@ -125,7 +125,7 @@ Styles is editable and the four preset families are browsable.
 | --- | --- | --- |
 | R1 | MET | `apps/board/src/desk/styles-panel.tsx` — writing rules are real toggles (`onChange` → `rule.upsert` with the flipped `active`), a Delete per rule (`rule.delete`), and an add-rule form; style cards gain Edit/Delete for operator cards and a create/edit form (name, locale, tone, one-directive-per-line) posting `style.upsert`/`style.delete`. All of it goes through the shell's `run` seam and disables under `props.disabled`. Proven by `apps/cli/tests/board/desk.test.ts` (rule create/toggle/delete + unknown-rule 400; style create/edit/delete with the builtin refusal 400 `desk.style.builtin`). |
 | R2 | MET | `apps/cli/src/desk/presets.ts:collectPresets` + the `GET /api/desk/presets` route in `apps/cli/src/board/desk.ts` (read-only, injectable `homeDir`), `DeskClient.presets()` in `apps/board/src/desk/client.ts`, and a four-tab browser (`Image`/`Voice`/`Music`/`Video`) in `styles-panel.tsx` rendering name, `shipped`/`user` badge and the file's last two segments, with an `EmptyState` per empty family and a hint when the route fails. Proven by `apps/cli/tests/desk/presets.test.ts` (bare tree → four empty families, shipped+user overlay with the user copy winning, non-preset files ignored, music/video roots, voice registry names with a malformed registry skipped), the route test, and `apps/board/tests/desk/client.test.ts`. |
-| R3 | MET | `docs/04_DESIGN.md` documents the route, the four ops verbs, the immutability rule and the overlay order in this commit; every mutating control is gated on `props.disabled` (asserted by the 403 case in the ops tests); `bun run lint` (Biome + typecheck), `bun run test-pre-check` (60 rules) and the light gate (`.spur/run/0524-check-receipt.json`) are clean. The new pure helpers and routes carry unit tests (45 → 50 view tests, 4 preset tests, 4 route tests, 1 client test). |
+| R3 | MET | `docs/04_DESIGN.md` documents the route, the four ops verbs, the immutability rule and the overlay order in this commit; every mutating control is gated on `props.disabled` (asserted by the 403 case in the ops tests); `bun run lint` (Biome + typecheck), `bun run test-pre-check` (60 rules) and the light gate (`.spur/run/0524-check-receipt.json (receipt LOST with its gitignored .spur/run plane, ADR-131)`) are clean. The new pure helpers and routes carry unit tests (45 → 50 view tests, 4 preset tests, 4 route tests, 1 client test). |
 
 | AC | Status | Evidence Type | Evidence |
 | --- | --- | --- | --- |
@@ -147,7 +147,7 @@ Styles is editable and the four preset families are browsable.
 - P3 · noted, no change · `rule.upsert` mints an id (`rule-<base36 time>`) when the panel creates a rule; two rules created in the same millisecond would collide. The ops plane is operator-driven, so the window is theoretical, and a duplicate id simply overwrites rather than corrupts.
 - P3 · noted, no change · the preset browser is read-only by design (design §3 "read-only projection"); editing a preset file stays an operator action on disk, which is also why the card shows the path.
 
-**Review surface** — host-inline run: reviewer and implementer are the same session; the P2 fixture seam was made during the remediate hop and re-gated (`spur task gate 0524 light`, receipt `.spur/run/0524-check-receipt.json`, 22 changed files).
+**Review surface** — host-inline run: reviewer and implementer are the same session; the P2 fixture seam was made during the remediate hop and re-gated (`spur task gate 0524 light`, receipt `.spur/run/0524-check-receipt.json (receipt LOST with its gitignored .spur/run plane, ADR-131)`, 22 changed files).
 
 ### References
 
