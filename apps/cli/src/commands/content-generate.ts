@@ -117,6 +117,8 @@ export interface NewsStageSettings {
     cover_provider: string;
     cover_model: string;
     cover_fallback: string;
+    cover_ref_provider: string;
+    cover_ref_model: string;
     cards_enabled: boolean;
     cards: number;
     xhs_style: string;
@@ -150,6 +152,8 @@ export const NEWS_STAGE_DEFAULTS: NewsStageSettings = {
     cover_provider: 'minimax',
     cover_model: 'image-01',
     cover_fallback: '',
+    cover_ref_provider: '',
+    cover_ref_model: '',
     cards_enabled: true,
     cards: 6,
     xhs_style: 'xhs-knowledge',
@@ -721,6 +725,8 @@ const ARGS = {
         ctx.settings.cover_provider,
         ctx.settings.cover_model,
         ctx.settings.cover_fallback,
+        ctx.settings.cover_ref_provider,
+        ctx.settings.cover_ref_model,
     ],
     coverNormalize: (ctx: GenerateContext): string[] => [ctx.workDir, ctx.runDate],
     wrapDocs: (ctx: GenerateContext): string[] => [ctx.workDir, ctx.runDate, ctx.settings.voice_profile],

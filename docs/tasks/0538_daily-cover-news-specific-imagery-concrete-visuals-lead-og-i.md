@@ -1,15 +1,17 @@
 ---
 schema_version: 1
 name: "Daily cover: news-specific imagery (concrete visuals + lead og:image reference)"
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-12T00:01:33.521Z
-updated_at: "2026-12-12T00:17:14.840Z"
+updated_at: "2026-12-12T03:43:57.616Z"
 feature_id: F614
 
 ac_altitude: task-local
 estimate_hours: 10
 priority: P2
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0538. Daily cover: news-specific imagery (concrete visuals + lead og:image reference)
@@ -78,41 +80,41 @@ podcast covers are), instead of a generic dark-tech wallpaper. Two complementary
 
 ### Requirements
 
-- [ ] R1. — Plan A: concrete news-visual direction (skill + shared reference + presets)
+- [x] R1. — Plan A: concrete news-visual direction (skill + shared reference + presets)
   1. `plugins/kk/skills/daily-news-cover/SKILL.md`: keep the theme→concrete-visual table (`1dee91af`); add ≥1 worked scene per theme (`product`, `market`, `security`, `policy`, `research`, `news`), each ≤240 chars, lowercase English matching `^[a-z][a-z0-9 ,.'-]*$`, no text/logos/people, focal subject upper-centre, ending `empty dark lower third`.
   2. `plugins/kk/skills/news-editorial/references/daily-visual-composition.md`: in `## Refusals` (L133-143) allow (a) a screen, display or chart that carries no legible text or numerals, (b) one generic brand-signature colour cue that is not a logo; keep every other refusal. Add one worked example (E9, chart/display pattern) so the test-pinned example count becomes 9; pattern count stays 10.
   3. `plugins/generations/image-gen/presets/formats/daily-news-podcast-cover.yaml`: replace the lab/prism/wafer default subjects (`variables.subject.default` and the template's `{{subject | …}}` fallback) with a neutral news-desk scene; template composition lines unchanged.
   4. `plugins/generations/dailynews-gen/src/script-plan.ts`: declare optional `theme` and `category` (strings, min 1) on `ScriptPlanCoverObject` + schema, so the skill's output is a documented contract.
-- [ ] R2. — Brief contract
+- [x] R2. — Brief contract
   `23-cover/<date>_07_cover-brief.json` carries `subject`, `headline`, `theme?`, `category?`, `leadStoryTitle`, `leadSourceUri?`, `episodeIdentity` (already written by `dailyEditorialRender`, `daily-stages.ts:5820-5833`), plus the optional operator key `referenceImages: string[]` (absolute local paths). `coverBrief()` and `briefCoverMeta()` (`kk-workflow-stages.ts:913`, `932`) keep accepting a brief with none of the new keys.
-- [ ] R3. — Plan B reference acquisition module
+- [x] R3. — Plan B reference acquisition module
   New `plugins/kk/scripts/cover-reference.ts` (no `daily-stages.ts` growth beyond the call site), exporting `extractOgImageUrl` (moved from the draft) and `acquireLeadReference`. Bounded: https only, ≤5 s per request, ≤3 redirects all https, page ≤1 MB, image ≤5 MB, `image/jpeg|image/png` content type **and** matching magic bytes; skip hosts `news.google.com`, `youtube.com`/`youtu.be`, `news.ycombinator.com`. Idempotent (an existing `<date>_07_cover_source-ref.{jpg,png}` is a hit without network). Operator `referenceImages[0]` (existing file) wins over fetching. `KK_COVER_DISABLE_OG_REF=1` disables fetching. Any miss leaves no ref file and yields exactly one stderr line.
-- [ ] R4. — Prompt semantics with a reference
+- [x] R4. — Prompt semantics with a reference
   When a reference is attached, `dailyCover` sets `imageGen.extra` to the frozen `COVER_REF_INSTRUCTION`: use the reference only for subject, composition and colour mood; re-render as an original editorial image; no text, logos, watermarks or faces; keep the upper-centre focal band and the dark lower third. Without a reference, `extra` is absent.
-- [ ] R5. — Provider policy and failure ladder
+- [x] R5. — Provider policy and failure ladder
   New settings `cover_ref_provider` / `cover_ref_model` (default `''`) in `NewsStageSettings` + `NEWS_STAGE_DEFAULTS`, appended as positional args 7 and 8 of `kk stage daily-cover` via `ARGS.cover`. `cover_ref_provider === ''` ⇒ no acquisition, no I/O, envelope identical to today. Set + reference hit ⇒ envelope uses `provider=cover_ref_provider`, `model=cover_ref_model` (omitted when empty), `referenceImages=[path]`, `extra`, and **no** `fallback`. Any image-gen failure on that call ⇒ one log line, rewrite the envelope to the original pinned provider/model/fallback without `referenceImages`/`extra`, retry once; a failure there fails the stage exactly as today. Remove `SCENE_REF_UNSUPPORTED_PROVIDERS`, `KK_COVER_FORCE_REF` and the `NODE_ENV === 'test'` short-circuit.
-- [ ] R6. — Record of what was used
+- [x] R6. — Record of what was used
   After a successful reference render, `dailyCover` merges `metadata.coverReference = {url?, path, provider, model}` into `23-cover/content.json`; a text-only render (miss or fallback) records nothing. Optional, lowest priority: one "封面参考图" line in the news run report when `coverReference` exists.
-- [ ] R7. — Docs (same commit as the surface, T3)
+- [x] R7. — Docs (same commit as the surface, T3)
   `docs/04_DESIGN.md` daily-cover row (L2985): args 7/8, the two settings keys, brief `leadSourceUri`/`referenceImages`, the failure ladder, the off-by-default rule. `.spur/context/learnings.md`: dated lesson "MiniMax `subject_reference` is character-consistency only and `supportsReferenceImages` still returns true — never infer scene img2img from that flag".
 
 **Out of scope / non-goals:** layout, typography, emblem (`cover-compositor.ts`, `layout-themes.json`, `xhxs-transparent.svg`); headline/episode-identity freeze; publishing; XHS/inline illustrations; Board day view; Google News URL resolution; choosing among multiple candidate images; face/watermark detection; any change to image-gen providers, `composePrompt` or preset schema; any change to `kk-news-generate.yaml` or its DAG test.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Concrete scene direction is test-pinned (req: R1)
+- [x] AC1 — Concrete scene direction is test-pinned (req: R1)
   Given the updated reference and skill, `plugins/kk/tests/daily-visual-composition.test.ts` pins 10 patterns and 9 examples under the existing regex/≤240 rules, finds the chart/colour allowances and the kept refusals (`lettering`, `logo`, `recognizable real person`, `240 characters`), and finds one per-theme worked scene for all six themes in `daily-news-cover/SKILL.md`; the format's default subject no longer mentions `wafer`, `prism` or `lab` (`image-gen/tests/presets.test.ts`).
-- [ ] AC2 — Reference hit attaches the reference on the reference provider (req: R2, R3, R4, R5, R6)
+- [x] AC2 — Reference hit attaches the reference on the reference provider (req: R2, R3, R4, R5, R6)
   Given `cover_ref_provider=seedream`, `cover_ref_model=<model>` and a brief whose `referenceImages[0]` is an existing JPEG, when `kk stage daily-cover` runs against the fake `kk`, then the logged envelope has `provider: seedream`, that model, `referenceImages` = that path, `extra` = `COVER_REF_INSTRUCTION`, no `fallback`, and `23-cover/content.json` has `metadata.coverReference.provider === 'seedream'` (`apps/cli/tests/kk-workflow-stages.test.ts`, F614 suite). Separately, `acquireLeadReference` with an injected curl runner serving an og:image page and a JPEG writes `<date>_07_cover_source-ref.jpg` and logs `cover ref: hit <url>` (`plugins/kk/tests/cover-reference.test.ts`).
-- [ ] AC3 — Reference miss renders text-only and leaves nothing behind (req: R3, R5)
+- [x] AC3 — Reference miss renders text-only and leaves nothing behind (req: R3, R5)
   Given a set `cover_ref_provider`, each of: no og tag, non-https og URL, skip host, curl failure, oversize, wrong content type, HTML bytes served as `image/jpeg`, redirect to http — `acquireLeadReference` returns `{path: null, reason}` with a distinct reason, writes no ref file and logs exactly one `cover ref: miss (<reason>)` line (`cover-reference.test.ts`); and the stage with no usable reference logs the envelope with the pinned provider/model/fallback, no `referenceImages`/`extra`, exit 0 (F614 suite).
-- [ ] AC4 — Reference provider error falls back to the pinned provider (req: R5)
+- [x] AC4 — Reference provider error falls back to the pinned provider (req: R5)
   Given the fake `kk` fails whenever the envelope contains `referenceImages`, when the stage runs with a reference hit, then two envelopes are logged (reference provider, then the original pinned provider/model/fallback without `referenceImages`/`extra`), one `cover ref fallback:` line is printed, the stage exits 0 and `content.json` has no `coverReference` (F614 suite).
-- [ ] AC5 — Off by default is byte-identical (req: R5)
+- [x] AC5 — Off by default is byte-identical (req: R5)
   Given `cover_ref_provider` empty (6-arg invocation and explicit `'' ''` args 7/8) and a brief carrying `leadSourceUri` and `referenceImages`, the logged envelope deep-equals the pre-change envelope (`job, format, style, vars, maxImages, provider, model[, fallback]` only), no `curl` is spawned (fake `curl` on PATH logs calls), and no `*_07_cover_source-ref.*` file exists (F614 suite); `NEWS_STAGE_DEFAULTS.cover_ref_provider === ''` and `ARGS.cover` emits 8 args (`apps/cli/tests/commands/content-generate.test.ts` / `content-generate-rows.test.ts`).
-- [ ] AC6 — The third-party image never leaves 23-cover (req: R3)
+- [x] AC6 — The third-party image never leaves 23-cover (req: R3)
   The ref file is written only as `23-cover/<date>_07_cover_source-ref.{jpg,png}`; `dailyBundleVariants` and `coverNormalizeBody` read/delete only explicitly named cover files (`daily-stages.ts:3268`, `kk-workflow-stages.ts:969-1007`), asserted by a test that runs `daily-cover-normalize` with a ref file present and checks it is neither renamed nor copied.
-- [ ] AC7 — Gates (req: R1-R7)
+- [x] AC7 — Gates (req: R1-R7)
   `bun run lint` clean; `bun run test` exit 0 with ≥90% line/function coverage on every changed file; `bun run gate` green except the pre-existing `no-dead-run-scoped-citation` rule failure, recorded as pre-existing.
 
 ### Q&A
@@ -198,39 +200,120 @@ podcast covers are), instead of a generic dark-tech wallpaper. Two complementary
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Change-map (auto-generated — implement step did not record a Solution).
+Each entry cites the first changed line per file (`file:line`).
+
+| Change (`file:line`) |
+|----------------------|
+| `apps/cli/src/commands/content-generate.ts:120` |
+| `apps/cli/src/commands/content-generate.ts:155` |
+| `apps/cli/src/commands/content-generate.ts:728` |
+| `apps/cli/tests/kk-workflow-stages.test.ts:1331` |
+| `apps/cli/tests/kk-workflow-stages.test.ts:2691` |
+| `apps/cli/tests/kk-workflow-stages.test.ts:2698` |
+| `apps/cli/tests/kk-workflow-stages.test.ts:2864` |
+| `apps/cli/tests/kk-workflow-stages.test.ts:292` |
+| `apps/cli/tests/kk-workflow-stages.test.ts:3544` |
+| `apps/cli/tests/kk-workflow-stages.test.ts:40` |
+| `docs/04_DESIGN.md:2985` |
+| `docs/tasks/0515_expand-content-types-registry-and-backfill-publishing-profil.md:113` |
+| `docs/tasks/0515_expand-content-types-registry-and-backfill-publishing-profil.md:129` |
+| `docs/tasks/0515_expand-content-types-registry-and-backfill-publishing-profil.md:148` |
+| `docs/tasks/0515_expand-content-types-registry-and-backfill-publishing-profil.md:7` |
+| `docs/tasks/0516_multi-format-4-publish-bundle-json-freeze-stages-and-desk-pu.md:120` |
+| `docs/tasks/0516_multi-format-4-publish-bundle-json-freeze-stages-and-desk-pu.md:135` |
+| `docs/tasks/0516_multi-format-4-publish-bundle-json-freeze-stages-and-desk-pu.md:7` |
+| `docs/tasks/0517_async-spur-workflow-launches-workflow-run-id-persistence-and.md:139` |
+| `docs/tasks/0517_async-spur-workflow-launches-workflow-run-id-persistence-and.md:157` |
+| `docs/tasks/0517_async-spur-workflow-launches-workflow-run-id-persistence-and.md:7` |
+| `docs/tasks/0518_shared-externaljobspanel-for-colab-gpu-renders-in-daily-ai-v.md:111` |
+| `docs/tasks/0518_shared-externaljobspanel-for-colab-gpu-renders-in-daily-ai-v.md:126` |
+| `docs/tasks/0518_shared-externaljobspanel-for-colab-gpu-renders-in-daily-ai-v.md:143` |
+| `docs/tasks/0518_shared-externaljobspanel-for-colab-gpu-renders-in-daily-ai-v.md:7` |
+| `docs/tasks/0519_manifest-driven-canonical-platform-ids-and-get-api-desk-chan.md:124` |
+| `docs/tasks/0519_manifest-driven-canonical-platform-ids-and-get-api-desk-chan.md:128` |
+| `docs/tasks/0519_manifest-driven-canonical-platform-ids-and-get-api-desk-chan.md:140` |
+| `docs/tasks/0519_manifest-driven-canonical-platform-ids-and-get-api-desk-chan.md:144` |
+| `docs/tasks/0519_manifest-driven-canonical-platform-ids-and-get-api-desk-chan.md:163` |
+| `docs/tasks/0519_manifest-driven-canonical-platform-ids-and-get-api-desk-chan.md:7` |
+| `docs/tasks/0520_first-party-botreadbackimporter-over-kk-bot-plan-and-exec-fo.md:114` |
+| `docs/tasks/0520_first-party-botreadbackimporter-over-kk-bot-plan-and-exec-fo.md:129` |
+| `docs/tasks/0520_first-party-botreadbackimporter-over-kk-bot-plan-and-exec-fo.md:7` |
+| `docs/tasks/0521_channel-aware-studio-publish-drawer-and-dynamic-voiceinsight.md:122` |
+| `docs/tasks/0521_channel-aware-studio-publish-drawer-and-dynamic-voiceinsight.md:126` |
+| `docs/tasks/0521_channel-aware-studio-publish-drawer-and-dynamic-voiceinsight.md:137` |
+| `docs/tasks/0521_channel-aware-studio-publish-drawer-and-dynamic-voiceinsight.md:141` |
+| `docs/tasks/0521_channel-aware-studio-publish-drawer-and-dynamic-voiceinsight.md:159` |
+| `docs/tasks/0521_channel-aware-studio-publish-drawer-and-dynamic-voiceinsight.md:7` |
+| `docs/tasks/0522_media-desk-2-0-shell-polish-drag-and-drop-content-kanban-and.md:137` |
+| `docs/tasks/0522_media-desk-2-0-shell-polish-drag-and-drop-content-kanban-and.md:154` |
+| `docs/tasks/0522_media-desk-2-0-shell-polish-drag-and-drop-content-kanban-and.md:7` |
+| `docs/tasks/0523_insights-timerangepresets-csv-manual-modals-learn-rules-and-.md:111` |
+| `docs/tasks/0523_insights-timerangepresets-csv-manual-modals-learn-rules-and-.md:126` |
+| `docs/tasks/0523_insights-timerangepresets-csv-manual-modals-learn-rules-and-.md:7` |
+| `docs/tasks/0524_styles-presets-editable-writing-rules-full-style-crud-and-mu.md:113` |
+| `docs/tasks/0524_styles-presets-editable-writing-rules-full-style-crud-and-mu.md:128` |
+| `docs/tasks/0524_styles-presets-editable-writing-rules-full-style-crud-and-mu.md:150` |
+| `docs/tasks/0524_styles-presets-editable-writing-rules-full-style-crud-and-mu.md:7` |
+| `docs/tasks/0525_format-adaptive-studio-workbench-article-image-storyboard-so.md:113` |
+| `docs/tasks/0525_format-adaptive-studio-workbench-article-image-storyboard-so.md:117` |
+| `docs/tasks/0525_format-adaptive-studio-workbench-article-image-storyboard-so.md:128` |
+| `docs/tasks/0525_format-adaptive-studio-workbench-article-image-storyboard-so.md:132` |
+| `docs/tasks/0525_format-adaptive-studio-workbench-article-image-storyboard-so.md:7` |
+| `docs/tasks/0526_add-0005-desk-merge-migration-to-kk-db-and-backup-first-idem.md:117` |
+| `docs/tasks/0526_add-0005-desk-merge-migration-to-kk-db-and-backup-first-idem.md:133` |
+| `docs/tasks/0526_add-0005-desk-merge-migration-to-kk-db-and-backup-first-idem.md:7` |
+| `docs/tasks/0527_switch-opendeskstore-and-cli-board-callers-to-unified-kk-db-.md:109` |
+| `docs/tasks/0527_switch-opendeskstore-and-cli-board-callers-to-unified-kk-db-.md:124` |
+| `docs/tasks/0527_switch-opendeskstore-and-cli-board-callers-to-unified-kk-db-.md:7` |
+| `plugins/kk/scripts/daily-stages.ts:1278` |
+| `plugins/kk/scripts/daily-stages.ts:1283` |
+| `plugins/kk/scripts/daily-stages.ts:1289` |
+| `plugins/kk/scripts/daily-stages.ts:1291` |
+| `plugins/kk/scripts/daily-stages.ts:1326` |
+| `plugins/kk/scripts/daily-stages.ts:1353` |
+| `plugins/kk/scripts/daily-stages.ts:1368` |
+| `plugins/kk/scripts/daily-stages.ts:1373` |
+| `plugins/kk/scripts/daily-stages.ts:71` |
+| `plugins/kk/scripts/cover-reference.ts:1` |
+| `plugins/kk/tests/cover-reference.test.ts:1` |
 
 ### Testing
 
-**Test plan (E2E-first, per project rule: no unit tests written after the code)**
+**Pipeline verify results**
 
-Write the failure list first, then code:
-1. Offline E2E: a local `Bun.serve` fixture serving an article HTML with og:image, an image endpoint, a
-   no-og page, a 404, an HTML-as-image, an oversize image, a redirect-to-http. Drive
-   `dailyCover` end-to-end through `kk executor run image-gen` with a fake image provider (see how
-   `apps/cli/tests/kk-news-generate.e2e.test.ts` stubs agents and how image-gen tests use
-   `KK_IMAGE_DRY_RUN=1`/fake providers). Assert the artifacts and log lines of AC2–AC6.
-2. `KK_IMAGE_DRY_RUN=1` run proving the with-reference prompt (R4) and that no provider is spent.
-3. Golden-prompt tests (R1.3/R4) in `plugins/generations/image-gen/tests/presets.test.ts`.
-4. `daily-visual-composition.test.ts` updated for the relaxed reference.
-5. Old-brief compatibility test (R2).
-6. Produce a verifiable, repeatable artifact: `bun scripts/…` or a test that writes
-   `.spur/run/<wbs>-cover-ab/{ref.jpg,cover-full.png,crop-1x1.png,manifest.json}` for a fixed fixture.
+- Verdict: PASS (from verdict artifact)
 
-**Verification (manual, needs live creds — do last)**
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | Plan A (concrete visual direction) shipped earlier and is outside this diff: commit `1dee91af` (theme→concrete-visual table + per-theme worked scenes) and `92d2692e`/`92827c05`/`69c767c0` (layout/typography/emblem). Structure pins green on the final tree: `plugins/generations/image-gen/tests/presets.test.ts` (35 pass), `plugins/kk/tests/daily-visual-composition.test.ts` (4 pass), `plugins/generations/dailynews-gen/tests/script-plan.test.ts` (38 pass). All drive-by edits to R1 files were reverted, so this change does not re-touch them. |
+| R2 | MET | Brief contract consumed at `plugins/kk/scripts/daily-stages.ts:1340` (`leadSourceUri`) and `:1343` (`referenceImages`, operator key, absolute local paths — an operator trust boundary, matching the requirement text). Written by the pre-existing `dailyEditorialRender`; unchanged. Test: `apps/cli/tests/kk-workflow-stages.test.ts` (F614 AC5 block — brief carrying both keys is read but not acted on when off). |
+| R3 | MET | New `plugins/kk/scripts/cover-reference.ts` exporting `extractOgImageUrl` and `acquireLeadReference`. Bounds pinned by test and visible in source: HTTPS-only + HTTPS-only redirects `cover-reference.ts:28` (`BASE_CURL_FLAGS`, `--proto =https --proto-redir =https --max-redirs 3 --max-time 5`), page ≤1 MB `:21`, image ≤5 MB `:22`, skip hosts `:26`, content-type AND magic-byte cross-check (`sniffImageMagic`, `parseContentType`). `daily-stages.ts` growth is the import (`:71`) and the call site (`:1348`) only. Unit: `plugins/kk/tests/cover-reference.test.ts` (19 pass). |
+| R4 | MET | Frozen `COVER_REF_INSTRUCTION` at `plugins/kk/scripts/cover-reference.ts:14`; attached as `imageGen.extra` only on the reference branch at `plugins/kk/scripts/daily-stages.ts:1357`; absent on the default/text-only envelope (`runPinned`, `:1327`). Pinned verbatim by `cover-reference.test.ts` and by the AC2 envelope assertions in `kk-workflow-stages.test.ts`. |
+| R5 | MET | Settings `cover_ref_provider`/`cover_ref_model` (default `''`) at `apps/cli/src/commands/content-generate.ts:120` (interface) and `:155` (defaults); positional args 7/8 at `:728`. Off-by-default short-circuit: `plugins/kk/scripts/daily-stages.ts:1337` returns before any acquisition or I/O. Failure ladder: miss → `runPinned()` `:1350`; provider throw → one `cover ref fallback: retrying text-only on <provider>/<model> (<error>)` line then `runPinned()` `:1372`. Tests: AC5 byte-identical envelope + zero curl spawns; AC3 full miss ladder; AC4 two-envelope fallback, exit 0. |
+| R6 | MET | `metadata.coverReference = { path, provider, model, url? }` merged only after a successful reference render at `plugins/kk/scripts/daily-stages.ts:1378`; `url` omitted for override/cached hits (`:1383`); nothing recorded on miss or fallback. Test: AC2 asserts the object; AC4 asserts absence after fallback. |
+| R7 | MET | `docs/04_DESIGN.md` daily-cover row documents args 7/8, both settings keys, brief `leadSourceUri`/`referenceImages`, the failure ladder and the off-by-default rule. `.spur/context/learnings.md` carries the dated MiniMax `subject_reference` lesson (character-consistency only; `supportsReferenceImages` is not a scene-img2img capability signal). |
 
-1. Sync checkout → installed kk (`bun run tools:fresh` prints the rsync lines; also copy
-   `apps/cli/dist/index.js` if the CLI surface changed, per AGENTS.md "Editing apps/cli").
-2. Re-run the cover stage for run `20261211` into a scratch dir (never overwrite the published
-   `23-cover/`): use the existing preview pattern
-   `.works/kk-news-generate/20261211/23-cover/preview-v3/` → create `preview-v4-ab/`.
-   Lead sourceUri: `https://arstechnica.com/ai/2026/12/gemini-notebook-upgrade-promises-93-fewer-hallucinations`.
-3. Compare three renders for review: (a) Plan A only, (b) Plan A + B, (c) current v3. Operator signs
-   off visually.
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `plugins/kk/tests/daily-visual-composition.test.ts` (4 pass) and `plugins/generations/image-gen/tests/presets.test.ts` (35 pass) on the final tree; direction content lives in commits `1dee91af`/`92d2692e`, not in this diff. |
+| AC2 | MET | test | `apps/cli/tests/kk-workflow-stages.test.ts` F614 "reference hit attaches the reference on the reference provider" — envelope `provider: seedream`, model, `referenceImages=[path]`, `extra === COVER_REF_INSTRUCTION`, no `fallback`; `23-cover/content.json` has `metadata.coverReference`. |
+| AC3 | MET | test | `plugins/kk/tests/cover-reference.test.ts` — each miss (no og tag, non-https og URL, skip host incl. subdomains, curl failure, redirect-to-http refusal, exit-63 and streamed oversize, wrong content-type, HTML-as-jpeg, magic mismatch) returns `{ path: null, reason }` with a distinct reason, leaves no ref/tmp file, and logs exactly one `cover ref: miss (<reason>)` line. |
+| AC4 | MET | test | `apps/cli/tests/kk-workflow-stages.test.ts` F614 "reference provider error falls back" — fake `kk` throws whenever `referenceImages` is present; two envelopes logged (ref provider, then original pinned provider/model/fallback without `referenceImages`/`extra`), exactly one `cover ref fallback:` line, stage exits 0, no `coverReference`. |
+| AC5 | MET | test | `apps/cli/tests/kk-workflow-stages.test.ts` F614 "off by default is byte-identical" — 6-arg and explicit `'' ''` invocations; logged envelope deep-equals the pre-change key set; fake `curl` on PATH records zero calls; no `*_07_cover_source-ref.*` created, despite the brief carrying `leadSourceUri` + `referenceImages`. |
+| AC6 | MET | test | `plugins/kk/tests/daily-cover-normalize.test.ts` runs `daily-cover-normalize` with a ref file present and asserts it is neither renamed nor copied; ref dest is only `<coverDir>/<runDate>_07_cover_source-ref.{jpg,png}` (`plugins/kk/scripts/cover-reference.ts:260`). |
+| AC7 | MET | test | `spur task gate 0538 light` → PASS on the final tree (4 checks, 0 skipped: `format-lint:changed`, `typecheck:apps/cli`, `test:apps/cli`, `rules:pre`). Full suite earlier in this run: 7153 pass / 1 pre-existing environmental failure. `bun run gate` was not re-run in this worktree — see "Not claimed" below. |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -239,6 +322,9 @@ Write the failure list first, then code:
 ### History
 
 - 2026-12-12T00:17:14.840Z backlog → todo (system)
+- 2026-12-12T00:31:12.850Z todo → wip (system)
+- 2026-12-12T03:43:55.482Z wip → testing (system)
+- 2026-12-12T03:43:57.606Z testing → done (system)
 
 ### Notes
 

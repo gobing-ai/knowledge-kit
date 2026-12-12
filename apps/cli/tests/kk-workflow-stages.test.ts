@@ -37,6 +37,8 @@ const sourceCitation = join(import.meta.dir, '../../../plugins/kk/scripts/source
 const episodeIdentity = join(import.meta.dir, '../../../plugins/kk/scripts/episode-identity.ts');
 // 0433: daily-stages imports the deterministic CN-lead gate, so a lone-runner copy ships it too.
 const cnLeadGate = join(import.meta.dir, '../../../plugins/kk/scripts/cn-lead-gate.ts');
+// 0538: daily-stages imports the lead og:image reference module, so lone-runner copies ship it too.
+const coverReference = join(import.meta.dir, '../../../plugins/kk/scripts/cover-reference.ts');
 
 // A real 1x1 JPEG (generated once via `sips -s format jpeg` from a 1x1 png) so the jpg transcode
 // test exercises sips with data it can actually decode.
@@ -287,6 +289,7 @@ describe('kk workflow stage runner (0132)', () => {
             const loneRunner = join(dir, 'kk-workflow-stages.ts');
             copyFileSync(runner, loneRunner);
             copyFileSync(coverCompositor, join(dir, 'cover-compositor.ts'));
+            copyFileSync(coverReference, join(dir, 'cover-reference.ts'));
             const scriptPath = join(dir, '3-script-voicescript.yaml');
             writeFileSync(scriptPath, 'title: "Episode 1"\n');
             const env = { HOME: dir, KK_WORKFLOWS_DIR: '' };
@@ -1322,6 +1325,22 @@ describe('kk workflow stage runner — kk-daily-ai-voice verbs (0133)', () => {
             expect(existsSync(artifact)).toBe(false);
             expect(existsSync(join(cover, 'content-cover-01.png'))).toBe(false);
             expect(existsSync(join(cover, 'content-cover-01.jpg'))).toBe(false);
+        });
+    });
+
+    it('0538 AC6: daily-cover-normalize leaves 23-cover/<date>_07_cover_source-ref.jpg untouched and never renames it', () => {
+        withTempDir((dir) => {
+            const cover = join(dir, '23-cover');
+            mkdirSync(cover, { recursive: true });
+            const artifact = join(cover, 'content-daily-news-cover-01.png');
+            const refPath = join(cover, '20260101_07_cover_source-ref.jpg');
+            writeFileSync(artifact, 'rendered-cover-png');
+            writeFileSync(refPath, JPEG_BYTES);
+            writeFileSync(join(cover, 'content.json'), JSON.stringify({ metadata: { images: [{ path: artifact }] } }));
+            expect(run(['daily-cover-normalize', dir, '20260101']).status).toBe(0);
+            expect(readFileSync(join(cover, '20260101_07_cover_cover.png'), 'utf-8')).toBe('rendered-cover-png');
+            expect(existsSync(refPath)).toBe(true);
+            expect(readFileSync(refPath)).toEqual(JPEG_BYTES);
         });
     });
 
@@ -2669,12 +2688,17 @@ describe('F614 (0163) — daily-cover stage', () => {
         provider = 'minimax',
         model = 'image-01',
         fallback = '',
+        refProvider?: string,
+        refModel?: string,
     ): {
         status: number;
         stdout: string;
         stderr: string;
     } {
-        return run(['daily-cover', dir, '20260101', 'plugins', provider, model, fallback], env);
+        const argv = ['daily-cover', dir, '20260101', 'plugins', provider, model, fallback];
+        if (refProvider !== undefined) argv.push(refProvider);
+        if (refModel !== undefined) argv.push(refModel);
+        return run(argv, env);
     }
 
     it('daily-cover writes the brief subject into the pinned image-gen envelope and invokes the plugin', () => {
@@ -2835,6 +2859,277 @@ describe('F614 (0163) — daily-cover stage', () => {
             chmodSync(join(bin, 'kk'), 0o755);
             const result = runDailyCover(dir, { PATH: `${bin}:${process.env.PATH ?? ''}` });
             expect(result.status).toBe(3);
+        });
+    });
+
+    it('0538 AC5: off by default (6-arg and explicit empty args 7/8) is envelope-identical and spawns zero curl calls', () => {
+        withTempDir((dir) => {
+            const cover = join(dir, '23-cover');
+            mkdirSync(cover, { recursive: true });
+            const refImg = join(dir, 'override-ref.jpg');
+            writeFileSync(refImg, JPEG_BYTES);
+            writeFileSync(
+                join(cover, '20260101_07_cover-brief.json'),
+                JSON.stringify({
+                    subject: briefSubject,
+                    headline: '头条标题',
+                    leadSourceUri: 'https://arstechnica.com/ai/2026/12/lead',
+                    referenceImages: [refImg],
+                }),
+            );
+            const env = fakeImageGen(dir);
+            const bin = join(dir, 'bin');
+            const curlLog = join(dir, 'curl.log');
+            writeFileSync(
+                join(bin, 'curl'),
+                [
+                    '#!/usr/bin/env bun',
+                    "const fs = require('node:fs');",
+                    `fs.appendFileSync(${JSON.stringify(curlLog)}, JSON.stringify(process.argv.slice(2)) + '\\n');`,
+                    'process.exit(1);',
+                    '',
+                ].join('\n'),
+            );
+            chmodSync(join(bin, 'curl'), 0o755);
+            const envLog = join(dir, 'envs.log');
+            const options = { ...env, KK_TEST_ENV_LOG: envLog };
+
+            const sixArg = runDailyCover(dir, options, 'minimax', 'image-01', '');
+            expect(sixArg.status).toBe(0);
+            expect(sixArg.stderr).not.toContain('cover ref');
+
+            const eightArgEmpty = runDailyCover(dir, options, 'minimax', 'image-01', '', '', '');
+            expect(eightArgEmpty.status).toBe(0);
+            expect(eightArgEmpty.stderr).not.toContain('cover ref');
+
+            const expected = {
+                job: 'cover',
+                format: 'daily-news-podcast-cover',
+                style: 'quasi-news-podcast',
+                vars: { subject: briefSubject },
+                maxImages: 1,
+                provider: 'minimax',
+                model: 'image-01',
+            };
+            const envs = imageGens(readFileSync(envLog, 'utf-8'));
+            expect(envs).toEqual([expected, expected]);
+            expect(existsSync(curlLog)).toBe(false);
+            expect(existsSync(join(cover, '20260101_07_cover_source-ref.jpg'))).toBe(false);
+            expect(existsSync(join(cover, '20260101_07_cover_source-ref.png'))).toBe(false);
+            const content = JSON.parse(readFileSync(join(cover, 'content.json'), 'utf-8')) as {
+                metadata?: Record<string, unknown>;
+            };
+            expect(content.metadata?.coverReference).toBeUndefined();
+        });
+    });
+
+    it('0538 AC2/R4/R6: reference hit renders on cover_ref_provider with extra, no fallback, and stamps coverReference', () => {
+        withTempDir((dir) => {
+            const cover = join(dir, '23-cover');
+            mkdirSync(cover, { recursive: true });
+            const refImg = join(dir, 'override-ref.jpg');
+            writeFileSync(refImg, JPEG_BYTES);
+            writeFileSync(
+                join(cover, '20260101_07_cover-brief.json'),
+                JSON.stringify({
+                    subject: briefSubject,
+                    headline: '头条标题',
+                    referenceImages: [refImg],
+                }),
+            );
+            const env = fakeImageGen(dir);
+            const envLog = join(dir, 'envs.log');
+            const result = runDailyCover(
+                dir,
+                { ...env, KK_TEST_ENV_LOG: envLog },
+                'minimax',
+                'image-01',
+                'google, zai',
+                'seedream',
+                'doubao-seedream-4-5-251128',
+            );
+
+            expect(result.status).toBe(0);
+            expect(result.stderr).toContain(`cover ref: override ${refImg}`);
+            const envs = imageGens(readFileSync(envLog, 'utf-8'));
+            expect(envs).toHaveLength(1);
+            const [env0] = envs;
+            expect(env0).toEqual({
+                job: 'cover',
+                format: 'daily-news-podcast-cover',
+                style: 'quasi-news-podcast',
+                vars: { subject: briefSubject },
+                maxImages: 1,
+                provider: 'seedream',
+                model: 'doubao-seedream-4-5-251128',
+                referenceImages: [refImg],
+                extra: 'Use the reference image only for subject, composition and colour mood; re-render as an original editorial image; no text, logos, watermarks or faces; keep the upper-centre focal band and the empty dark lower third.',
+            });
+            expect(env0?.fallback).toBeUndefined();
+            const content = JSON.parse(readFileSync(join(cover, 'content.json'), 'utf-8')) as {
+                metadata?: { coverReference?: Record<string, unknown> };
+            };
+            expect(content.metadata?.coverReference).toEqual({
+                path: refImg,
+                provider: 'seedream',
+                model: 'doubao-seedream-4-5-251128',
+            });
+        });
+    });
+
+    it('0538 AC2: omits model key on reference attempt when cover_ref_model is empty', () => {
+        withTempDir((dir) => {
+            const cover = join(dir, '23-cover');
+            mkdirSync(cover, { recursive: true });
+            const refImg = join(dir, 'override-ref.jpg');
+            writeFileSync(refImg, JPEG_BYTES);
+            writeFileSync(
+                join(cover, '20260101_07_cover-brief.json'),
+                JSON.stringify({ subject: briefSubject, referenceImages: [refImg] }),
+            );
+            const env = fakeImageGen(dir);
+            const envLog = join(dir, 'envs.log');
+            const result = runDailyCover(
+                dir,
+                { ...env, KK_TEST_ENV_LOG: envLog },
+                'minimax',
+                'image-01',
+                '',
+                'codex-cli',
+                '',
+            );
+
+            expect(result.status).toBe(0);
+            const [env0] = imageGens(readFileSync(envLog, 'utf-8'));
+            expect(env0?.provider).toBe('codex-cli');
+            expect(env0?.model).toBeUndefined();
+            expect(env0?.referenceImages).toEqual([refImg]);
+        });
+    });
+
+    it('0538 AC3: reference miss renders pinned text-only envelope with fallback intact and exits 0', () => {
+        withTempDir((dir) => {
+            const cover = join(dir, '23-cover');
+            mkdirSync(cover, { recursive: true });
+            writeFileSync(
+                join(cover, '20260101_07_cover-brief.json'),
+                JSON.stringify({
+                    subject: briefSubject,
+                    leadSourceUri: 'https://news.google.com/rss/articles/CBMi',
+                }),
+            );
+            const env = fakeImageGen(dir);
+            const envLog = join(dir, 'envs.log');
+            const result = runDailyCover(
+                dir,
+                { ...env, KK_TEST_ENV_LOG: envLog },
+                'minimax',
+                'image-01',
+                'google',
+                'seedream',
+                'doubao-seedream-4-5-251128',
+            );
+
+            expect(result.status).toBe(0);
+            expect(result.stderr).toContain('cover ref: miss (skip-host)');
+            const envs = imageGens(readFileSync(envLog, 'utf-8'));
+            expect(envs).toEqual([
+                {
+                    job: 'cover',
+                    format: 'daily-news-podcast-cover',
+                    style: 'quasi-news-podcast',
+                    vars: { subject: briefSubject },
+                    maxImages: 1,
+                    provider: 'minimax',
+                    model: 'image-01',
+                    fallback: ['google'],
+                },
+            ]);
+            const content = JSON.parse(readFileSync(join(cover, 'content.json'), 'utf-8')) as {
+                metadata?: Record<string, unknown>;
+            };
+            expect(content.metadata?.coverReference).toBeUndefined();
+        });
+    });
+
+    it('0538 AC4: reference provider error falls back once to pinned provider/model/fallback and records no coverReference', () => {
+        withTempDir((dir) => {
+            const cover = join(dir, '23-cover');
+            mkdirSync(cover, { recursive: true });
+            const refImg = join(dir, 'override-ref.jpg');
+            writeFileSync(refImg, JPEG_BYTES);
+            writeFileSync(
+                join(cover, '20260101_07_cover-brief.json'),
+                JSON.stringify({ subject: briefSubject, referenceImages: [refImg] }),
+            );
+            const bin = join(dir, 'bin');
+            mkdirSync(bin, { recursive: true });
+            writeFileSync(
+                join(bin, 'kk'),
+                [
+                    '#!/usr/bin/env bun',
+                    "const fs = require('node:fs');",
+                    'const args = process.argv.slice(2);',
+                    "const doc = JSON.parse(fs.readFileSync(args[args.indexOf('--in') + 1], 'utf8'));",
+                    "if (process.env.KK_TEST_ENV_LOG) fs.appendFileSync(process.env.KK_TEST_ENV_LOG, JSON.stringify(doc) + '\\n');",
+                    'if (Array.isArray(doc[0]?.metadata?.imageGen?.referenceImages)) process.exit(4);',
+                    "fs.writeFileSync(args[args.indexOf('--out') + 1], JSON.stringify({ metadata: { images: [{ path: 'unused.png' }] } }));",
+                    '',
+                ].join('\n'),
+            );
+            chmodSync(join(bin, 'kk'), 0o755);
+            const envLog = join(dir, 'envs.log');
+            const result = runDailyCover(
+                dir,
+                { PATH: `${bin}:${process.env.PATH ?? ''}`, KK_TEST_ENV_LOG: envLog },
+                'minimax',
+                'image-01',
+                'google, zai',
+                'seedream',
+                'doubao-seedream-4-5-251128',
+            );
+
+            expect(result.status).toBe(0);
+            expect(result.stderr).toContain('cover ref fallback: retrying text-only on minimax/image-01');
+            // The provider's own reason rides on the same line — a bare "retrying" would hide auth/quota causes.
+            expect(result.stderr).toMatch(/retrying text-only on minimax\/image-01 \(.+\)/);
+            const envs = imageGens(readFileSync(envLog, 'utf-8'));
+            expect(envs).toHaveLength(2);
+            expect(envs[0]?.provider).toBe('seedream');
+            expect(envs[0]?.referenceImages).toEqual([refImg]);
+            expect(envs[0]?.fallback).toBeUndefined();
+            expect(envs[1]).toEqual({
+                job: 'cover',
+                format: 'daily-news-podcast-cover',
+                style: 'quasi-news-podcast',
+                vars: { subject: briefSubject },
+                maxImages: 1,
+                provider: 'minimax',
+                model: 'image-01',
+                fallback: ['google', 'zai'],
+            });
+            const content = JSON.parse(readFileSync(join(cover, 'content.json'), 'utf-8')) as {
+                metadata?: Record<string, unknown>;
+            };
+            expect(content.metadata?.coverReference).toBeUndefined();
+        });
+    });
+
+    it('0538 R2: old-shape brief ({subject, headline} only) works identically for daily-cover and daily-cover-normalize', () => {
+        withTempDir((dir) => {
+            const cover = join(dir, '23-cover');
+            mkdirSync(cover, { recursive: true });
+            writeFileSync(
+                join(cover, '20260101_07_cover-brief.json'),
+                JSON.stringify({ subject: briefSubject, headline: '旧版头条' }),
+            );
+            const env = fakeImageGen(dir);
+            const envLog = join(dir, 'envs.log');
+            const res = runDailyCover(dir, { ...env, KK_TEST_ENV_LOG: envLog });
+            expect(res.status).toBe(0);
+            expect(res.stderr).not.toContain('cover brief: fallback');
+            const [env0] = imageGens(readFileSync(envLog, 'utf-8'));
+            expect(env0?.vars).toEqual({ subject: briefSubject });
         });
     });
 });
@@ -3246,6 +3541,7 @@ describe('F613 (0162) — script-write stage wiring', () => {
             copyFileSync(sourceCitation, join(dir, 'source-citation.ts'));
             copyFileSync(episodeIdentity, join(dir, 'episode-identity.ts'));
             copyFileSync(cnLeadGate, join(dir, 'cn-lead-gate.ts'));
+            copyFileSync(coverReference, join(dir, 'cover-reference.ts'));
             const result = run(
                 ['daily-script-style', dir, '20260925'],
                 { HOME: dir, KK_WORKFLOWS_DIR: '' },

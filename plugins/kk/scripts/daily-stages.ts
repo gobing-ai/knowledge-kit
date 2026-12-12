@@ -68,6 +68,7 @@ import {
 } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { checkCnLeadPlan, enforceCnLead } from './cn-lead-gate.ts';
+import { acquireLeadReference, COVER_REF_INSTRUCTION } from './cover-reference.ts';
 import {
     EPISODE_IDENTITY_KEY,
     type EpisodeIdentity,
@@ -1274,85 +1275,33 @@ function imageFallback(fallback: string): true | string[] {
  * check is the fallback reason; `reason: null` carries the trimmed subject.
  */
 /**
- * F614 R3: build the image-gen envelope from the day's cover brief and render it. The subject is
- * the only model-authored input (the workflow's brief agent.run wrote it); format, style,
- * provider and model are pinned by this stage so no caller can drift the look. A missing or
+ * F614 R3 / 0538 R5-R6: build the image-gen envelope from the day's cover brief and render it. The
+ * subject is the only model-authored input (the workflow's brief agent.run wrote it); format,
+ * style, provider and model are pinned by this stage so no caller can drift the look. A missing or
  * invalid brief degrades to the format's default subject (R4) — a plugin failure still fails
  * the stage, matching the pre-F614 cover behavior.
+ *
+ * When positional arg 7 (`cover_ref_provider`) is non-empty, the stage opportunistically attaches
+ * a lead reference image via `acquireLeadReference` and renders on `refProvider`/`refModel` with
+ * `COVER_REF_INSTRUCTION` and no fallback; any acquisition miss or render failure logs one line
+ * and falls back to the pinned text-only envelope. When `refProvider` is empty (default), no
+ * acquisition or I/O occurs and the envelope is identical to pre-0538.
  */
-const MAX_OG_REF_BYTES = 5 * 1024 * 1024;
-const SCENE_REF_UNSUPPORTED_PROVIDERS = new Set(['minimax']);
-
-/** Extract a safe `https://` `og:image` or `twitter:image` URL from article HTML. */
-export function extractOgImageUrl(html: string, baseUrl: string): string | null {
-    const patterns = [
-        /<meta[^>]+(?:property|name)=["'](?:og:image|og:image:secure_url|twitter:image)["'][^>]+content=["']([^"']+)["']/i,
-        /<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og:image|og:image:secure_url|twitter:image)["']/i,
-    ];
-    for (const re of patterns) {
-        const match = re.exec(html);
-        const raw = match?.[1]?.trim();
-        if (!raw) continue;
-        try {
-            const resolved = new URL(raw, baseUrl);
-            if (resolved.protocol === 'https:') return resolved.toString();
-        } catch {
-            // Invalid URL — try next candidate.
-        }
-    }
-    return null;
-}
-
-function resolveLeadReferenceImage(workDir: string, runDate: string, briefPath: string): string | undefined {
-    if (process.env.NODE_ENV === 'test' || process.env.KK_COVER_DISABLE_OG_REF === '1') return undefined;
-    const briefJson = readJson(briefPath);
-    if (briefJson === null || typeof briefJson !== 'object' || Array.isArray(briefJson)) return undefined;
-    const record = briefJson as Record<string, unknown>;
-    const explicitRefs = Array.isArray(record.referenceImages)
-        ? record.referenceImages.filter((item): item is string => typeof item === 'string' && isFile(item))
-        : [];
-    if (explicitRefs[0]) return explicitRefs[0];
-
-    const coverDir = join(workDir, '23-cover');
-    for (const ext of ['jpg', 'png']) {
-        const cached = join(coverDir, `${runDate}_07_cover_source-ref.${ext}`);
-        if (isFile(cached)) return cached;
-    }
-    const leadSourceUri = typeof record.leadSourceUri === 'string' ? record.leadSourceUri.trim() : '';
-    if (!leadSourceUri.startsWith('https://')) return undefined;
-    try {
-        const pageRes = spawnSync('curl', ['-fsSL', '--max-time', '5', '--max-filesize', '1048576', leadSourceUri], {
-            encoding: 'utf-8',
-        });
-        if (pageRes.status !== 0 || !pageRes.stdout) return undefined;
-        const ogUrl = extractOgImageUrl(pageRes.stdout, leadSourceUri);
-        if (!ogUrl) return undefined;
-        const ext = /\.png(?:\?|$)/i.test(ogUrl) ? 'png' : 'jpg';
-        const refOut = join(coverDir, `${runDate}_07_cover_source-ref.${ext}`);
-        const imgRes = spawnSync(
-            'curl',
-            ['-fsSL', '--max-time', '5', '--max-filesize', String(MAX_OG_REF_BYTES), '-o', refOut, ogUrl],
-            { stdio: 'ignore' },
-        );
-        if (imgRes.status !== 0 || !isFile(refOut)) {
-            try {
-                rmSync(refOut, { force: true });
-            } catch {
-                // ignore cleanup error
-            }
-            return undefined;
-        }
-        return refOut;
-    } catch {
-        return undefined;
-    }
-}
-
 export function dailyCover(args: string[]): void {
-    const [workDir = '', runDate = '', pluginsPath = '', provider = '', model = '', fallback = ''] = args;
-    const briefPath = join(workDir, '23-cover', `${runDate}_07_cover-brief.json`);
-    const envPath = join(workDir, '23-cover', `${runDate}_07_cover_image-gen-in.json`);
-    const contentOut = join(workDir, '23-cover', 'content.json');
+    const [
+        workDir = '',
+        runDate = '',
+        pluginsPath = '',
+        provider = '',
+        model = '',
+        fallback = '',
+        refProvider = '',
+        refModel = '',
+    ] = args;
+    const coverDir = join(workDir, '23-cover');
+    const briefPath = join(coverDir, `${runDate}_07_cover-brief.json`);
+    const envPath = join(coverDir, `${runDate}_07_cover_image-gen-in.json`);
+    const contentOut = join(coverDir, 'content.json');
     timed(workDir, 'cover', () => {
         const brief = coverBrief(briefPath);
         const vars: Record<string, string> = {};
@@ -1374,27 +1323,75 @@ export function dailyCover(args: string[]): void {
         // F614's pinned look stays the default; 'true' = retry down AUTO_ORDER; anything else is a
         // comma-split, trimmed candidate list. Unknown names are rejected by image-gen, not here.
         if (fallback !== '') imageGen.fallback = imageFallback(fallback);
-        const refPath = resolveLeadReferenceImage(workDir, runDate, briefPath);
-        const canUseSceneRef =
-            refPath !== undefined &&
-            (!SCENE_REF_UNSUPPORTED_PROVIDERS.has(provider.trim().toLowerCase()) ||
-                process.env.KK_COVER_FORCE_REF === '1');
-        if (canUseSceneRef && refPath !== undefined) {
-            imageGen.referenceImages = [refPath];
-        }
-        sted('write', envPath, () =>
-            writeJsonText(envPath, [{ id: 'daily-cover', title: runDate, body: '', metadata: { imageGen } }]),
-        );
-        try {
-            kk(['executor', 'run', 'image-gen', '--in', envPath, '--out', contentOut, ...pluginsArgs(pluginsPath)]);
-        } catch (error) {
-            if (!Array.isArray(imageGen.referenceImages)) throw error;
-            console.error(`cover ref fallback: retrying text-only after reference-image error`);
-            delete imageGen.referenceImages;
+
+        const runPinned = (): void => {
             sted('write', envPath, () =>
                 writeJsonText(envPath, [{ id: 'daily-cover', title: runDate, body: '', metadata: { imageGen } }]),
             );
             kk(['executor', 'run', 'image-gen', '--in', envPath, '--out', contentOut, ...pluginsArgs(pluginsPath)]);
+        };
+
+        if (refProvider === '') {
+            runPinned();
+            return;
+        }
+
+        const rawBrief = readJson(briefPath);
+        const briefObj =
+            rawBrief !== null && typeof rawBrief === 'object' && !Array.isArray(rawBrief)
+                ? (rawBrief as Record<string, unknown>)
+                : undefined;
+        const sourceUri = typeof briefObj?.leadSourceUri === 'string' ? briefObj.leadSourceUri : undefined;
+        const overrides = Array.isArray(briefObj?.referenceImages)
+            ? briefObj.referenceImages.filter((item): item is string => typeof item === 'string')
+            : undefined;
+        const ref = acquireLeadReference({ coverDir, runDate, sourceUri, overrides });
+        if (ref.path === null) {
+            runPinned();
+            return;
+        }
+
+        const refGen: Record<string, unknown> = {
+            ...imageGen,
+            provider: refProvider,
+            referenceImages: [ref.path],
+            extra: COVER_REF_INSTRUCTION,
+        };
+        delete refGen.fallback;
+        if (refModel !== '') {
+            refGen.model = refModel;
+        } else {
+            delete refGen.model;
+        }
+
+        sted('write', envPath, () =>
+            writeJsonText(envPath, [{ id: 'daily-cover', title: runDate, body: '', metadata: { imageGen: refGen } }]),
+        );
+        try {
+            kk(['executor', 'run', 'image-gen', '--in', envPath, '--out', contentOut, ...pluginsArgs(pluginsPath)]);
+        } catch (error) {
+            // Surface the provider's own reason: a bare "retrying" line would hide auth/quota/
+            // unsupported-model causes and make the fallback undiagnosable from the cron log.
+            console.error(`cover ref fallback: retrying text-only on ${provider}/${model} (${error})`);
+            runPinned();
+            return;
+        }
+
+        const content = readJson(contentOut);
+        if (content !== null && typeof content === 'object' && !Array.isArray(content)) {
+            const record = content as Record<string, unknown>;
+            const meta =
+                record.metadata !== null && typeof record.metadata === 'object' && !Array.isArray(record.metadata)
+                    ? (record.metadata as Record<string, unknown>)
+                    : {};
+            const coverReference: Record<string, string> = {
+                path: ref.path,
+                provider: refProvider,
+                model: refModel,
+            };
+            if (ref.url !== undefined) coverReference.url = ref.url;
+            record.metadata = { ...meta, coverReference };
+            sted('write', contentOut, () => writeJsonText(contentOut, record));
         }
     });
 }

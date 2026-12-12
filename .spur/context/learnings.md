@@ -2,6 +2,17 @@
 
 Conventions / decisions discovered the hard way. Newest first.
 
+## Learning: MiniMax `subject_reference` is character-consistency only and `supportsReferenceImages` still returns true (2026-12-12, task 0538)
+
+- **Convention/quirk:** `plugins/generations/image-gen/src/providers/minimax.ts` returns
+  `supportsReferenceImages: () => true` because its API accepts `subject_reference: [{ type: 'character', ... }]`,
+  which is a character-consistency feature, not scene/composition image-to-image. Never infer scene
+  img2img capability from `provider.supportsReferenceImages()`; gate scene-reference rendering on an
+  explicit operator setting (`workflows.kk-news-generate.cover_ref_provider`, default `''`).
+- **Why it matters:** probing `supportsReferenceImages` on the shipped `minimax/image-01` cover pin
+  silently enables a broken reference path (and fetches third-party `og:image` files on the default
+  run) instead of staying off by default.
+
 ## Learning: an in-process decision hub needs the subprocess transport beside it
 
 - **Convention/quirk:** `@gobing-ai/ts-ai-decision` constructs its makers from the consumer's module
