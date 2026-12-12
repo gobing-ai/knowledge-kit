@@ -10,6 +10,7 @@ import {
     useVideoConfig,
 } from 'remotion';
 import type { EditorialReelProps } from '../props';
+import { AiLabel } from './AiLabel';
 import { KineticCaptions } from './KineticCaptions';
 import { SafeZoneFrame } from './SafeZoneFrame';
 import { WaveformBar } from './WaveformBar';
@@ -105,6 +106,8 @@ export const EditorialReel = (props: EditorialReelProps) => {
                     {props.cta}
                 </AbsoluteFill>
             </Sequence>
+            {/* 0532: last, so the disclosure sits above the CTA tail it would otherwise hide under. */}
+            {props.aiLabel ? <AiLabel /> : null}
         </SafeZoneFrame>
     );
 };

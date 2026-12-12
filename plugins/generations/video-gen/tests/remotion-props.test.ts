@@ -207,6 +207,49 @@ describe('presenter windows (0529 R1/R2)', () => {
     });
 });
 
+describe('AI disclosure label (0532)', () => {
+    const shared = {
+        captions: chunkCaptions(WORDS),
+        headline: 'AI 日报',
+        audioName: 'teaser.wav',
+        durationSec: 52,
+        width: 1080,
+        height: 1920,
+        fps: 30,
+    };
+
+    it('maps the resolved presentation value onto the editorial flag', () => {
+        const labeled = buildEditorialProps({
+            layer: { kind: 'stills', images: ['still-0.png'] },
+            presentation: { captionStyle: 'kinetic', aiLabel: 'always' },
+            ...shared,
+        });
+        expect(labeled.aiLabel).toBe(true);
+        // A request that predates the key keeps the old, label-free frame.
+        const bare = buildEditorialProps({ layer: { kind: 'stills', images: ['still-0.png'] }, ...shared });
+        expect(bare.aiLabel).toBe(false);
+        const off = buildEditorialProps({
+            layer: { kind: 'stills', images: ['still-0.png'] },
+            presentation: { captionStyle: 'kinetic', aiLabel: 'off' },
+            ...shared,
+        });
+        expect(off.aiLabel).toBe(false);
+    });
+
+    it('carries the flag into the PiP props, which the reel then disables for its inner canvas', () => {
+        const props = buildHybridPipProps({
+            layer: { kind: 'stills', images: ['still-0.png'] },
+            presenterLayer: { kind: 'clips', clips: ['presenter.mp4'] },
+            presentation: { captionStyle: 'kinetic', aiLabel: 'always' },
+            ...shared,
+        });
+        expect(props.aiLabel).toBe(true);
+        // The avatar shell owns its chip unconditionally, so it takes no flag.
+        const avatar = buildAvatarProps({ layer: { kind: 'clips', clips: ['presenter.mp4'] }, ...shared });
+        expect('aiLabel' in avatar).toBe(false);
+    });
+});
+
 describe('hook window', () => {
     it('derives the 45–60s head of the episode', () => {
         expect(deriveHookWindow(52.5)).toEqual({ startSec: 0, endSec: 52.5 });

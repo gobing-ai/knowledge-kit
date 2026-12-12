@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { aiLabelBox, chunkCaptions, pipBox, VIDEO, type WordTimestamp } from '../src/layout';
 import { runtimeRunProcess } from '../src/process';
-import { buildAvatarProps, buildHybridPipProps } from '../src/props';
+import { buildAvatarProps, buildEditorialProps, buildHybridPipProps } from '../src/props';
 import { remotionRender } from '../src/remotion/engine';
 import { renderReel, stageAssets } from '../src/render';
 
@@ -19,14 +19,13 @@ const CLIP_SEC = 3;
 const WINDOW_A_COLOR = 0x203040;
 const WINDOW_B_COLOR = 0x802040;
 
-/**
- * Sample one pixel of the rendered MP4 at `timeSec` by decoding a single frame to raw RGB. The bubble
- * sits at `pipBox()`, so a pixel at its centre is either the presenter clip or the editorial canvas.
- */
-async function bubblePixel(path: string, timeSec: number): Promise<{ r: number; g: number; b: number }> {
-    const box = pipBox();
-    const x = Math.round(box.x + box.width / 2);
-    const y = Math.round(box.y + box.height / 2);
+/** Decode one frame of the rendered MP4 and return the pixel at (`x`, `y`). */
+async function framePixel(
+    path: string,
+    timeSec: number,
+    x: number,
+    y: number,
+): Promise<{ r: number; g: number; b: number }> {
     const proc = Bun.spawn(
         [
             'ffmpeg',
@@ -52,6 +51,29 @@ async function bubblePixel(path: string, timeSec: number): Promise<{ r: number; 
     const offset = (y * VIDEO.width + x) * 3;
     return { r: bytes[offset] as number, g: bytes[offset + 1] as number, b: bytes[offset + 2] as number };
 }
+
+/** A pixel at `pipBox()`'s centre: either the presenter clip or the editorial canvas. */
+async function bubblePixel(path: string, timeSec: number): Promise<{ r: number; g: number; b: number }> {
+    const box = pipBox();
+    return framePixel(path, timeSec, Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2));
+}
+
+/**
+ * The disclosure chip's signature at `timeSec`, sampled inside `aiLabelBox()`: the top border ring and
+ * a fill pixel clear of the `AI生成` glyphs. The border is a 0.55-alpha white, so one draw reads ~145
+ * over a dark canvas and a doubled draw (the duplicate the PiP reel must avoid) reads ~200.
+ */
+async function chipAt(path: string, timeSec: number): Promise<{ borderBrightness: number; fillBrightness: number }> {
+    const box = aiLabelBox();
+    const border = await framePixel(path, timeSec, Math.round(box.x + box.width / 2), box.y + 1);
+    const fill = await framePixel(path, timeSec, box.x + 12, Math.round(box.y + box.height / 2));
+    const brightness = (pixel: { r: number; g: number; b: number }) => (pixel.r + pixel.g + pixel.b) / 3;
+    return { borderBrightness: brightness(border), fillBrightness: brightness(fill) };
+}
+
+/** A uniform mid-grey frame under either reel, so the chip's blend is the only thing that varies. */
+const LABEL_GROUND = 0x606060;
+const LAST_FRAME_SEC = CLIP_SEC - 1 / VIDEO.fps;
 
 /** True when a sampled pixel matches `value` (0xRRGGBB) within H.264's rounding slack. */
 function matches(pixel: { r: number; g: number; b: number }, value: number, tolerance = 28): boolean {
@@ -292,4 +314,146 @@ describe('avatar reels (heavy)', () => {
         expect(matches(gap, WINDOW_A_COLOR)).toBe(false);
         expect(matches(gap, WINDOW_B_COLOR)).toBe(false);
     }, 600_000);
+
+    it('draws the AI生成 chip on the first and last frame of every mode (0532 AC1/R4)', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'kk-video-label-'));
+        const audioPath = join(dir, 'teaser.wav');
+        const clipPath = join(dir, 'presenter.mp4');
+        const stillPath = join(dir, 'cover.png');
+        for (const argv of [
+            [
+                'ffmpeg',
+                '-y',
+                '-loglevel',
+                'error',
+                '-f',
+                'lavfi',
+                '-i',
+                `sine=frequency=440:duration=${CLIP_SEC}`,
+                '-ar',
+                '44100',
+                '-ac',
+                '2',
+                audioPath,
+            ],
+            [
+                'ffmpeg',
+                '-y',
+                '-loglevel',
+                'error',
+                '-f',
+                'lavfi',
+                '-i',
+                `color=c=${hex(LABEL_GROUND)}:s=1080x1920:d=1.5:r=30`,
+                '-c:v',
+                'libx264',
+                '-pix_fmt',
+                'yuv420p',
+                clipPath,
+            ],
+            [
+                'ffmpeg',
+                '-y',
+                '-loglevel',
+                'error',
+                '-f',
+                'lavfi',
+                '-i',
+                `color=c=${hex(LABEL_GROUND)}:s=1080x1920:d=1:r=30`,
+                '-frames:v',
+                '1',
+                stillPath,
+            ],
+        ]) {
+            expect((await runtimeRunProcess(argv)).code).toBe(0);
+        }
+
+        const publicDir = join(dir, 'public');
+        const stagedClip = await stageAssets({ images: [clipPath], audioPath, publicDir });
+        const stagedStill = await stageAssets({ images: [stillPath], audioPath, publicDir });
+        const shared = {
+            captions: chunkCaptions(WORDS),
+            headline: '每日 AI 日报',
+            audioName: stagedStill.audioName,
+            durationSec: CLIP_SEC,
+            width: VIDEO.width,
+            height: VIDEO.height,
+            fps: VIDEO.fps,
+        };
+        const labeled = { captionStyle: 'kinetic' as const, aiLabel: 'always' as const };
+        const unlabeled = { captionStyle: 'kinetic' as const, aiLabel: 'off' as const };
+
+        /** Render, then assert the chip on both the first and the last frame. */
+        const renderAndChip = async (
+            name: string,
+            compositionId: string,
+            props: Parameters<typeof renderReel>[0]['props'],
+        ): Promise<void> => {
+            const outputPath = join(dir, `${name}.mp4`);
+            await renderReel({
+                compositionId,
+                props,
+                publicDir,
+                outputPath,
+                entryPoint: join(import.meta.dir, '..', 'src', 'remotion', 'index.tsx'),
+                render: remotionRender,
+            });
+            for (const at of [0, LAST_FRAME_SEC]) {
+                const chip = await chipAt(outputPath, at);
+                // One alpha-0.55 white border over this grey reads ~140–160; no chip reads ~25.
+                // The *count* (no duplicate in the PiP) is asserted in `remotion-markup.test.ts`,
+                // where the component tree is countable — two identical chips at the same
+                // coordinates differ by too few grey levels to tell apart after H.264.
+                expect(chip.borderBrightness).toBeGreaterThan(100);
+                expect(chip.fillBrightness).toBeLessThan(70);
+            }
+        };
+
+        await renderAndChip(
+            'editorial-labeled',
+            'EditorialReel',
+            buildEditorialProps({
+                layer: { kind: 'stills', images: stagedStill.imageNames },
+                presentation: labeled,
+                ...shared,
+            }),
+        );
+        await renderAndChip(
+            'hybrid-labeled',
+            'HybridPipReel',
+            buildHybridPipProps({
+                layer: { kind: 'stills', images: stagedStill.imageNames },
+                presenterLayer: { kind: 'clips', clips: stagedClip.imageNames },
+                presentation: labeled,
+                ...shared,
+            }),
+        );
+        await renderAndChip(
+            'avatar-labeled',
+            'AvatarReel',
+            buildAvatarProps({
+                layer: { kind: 'clips', clips: stagedClip.imageNames },
+                presentation: labeled,
+                ...shared,
+            }),
+        );
+
+        // Control: an unlabelled editorial reel shows no chip at all.
+        const plainPath = join(dir, 'editorial-plain.mp4');
+        await renderReel({
+            compositionId: 'EditorialReel',
+            props: buildEditorialProps({
+                layer: { kind: 'stills', images: stagedStill.imageNames },
+                presentation: unlabeled,
+                ...shared,
+            }),
+            publicDir,
+            outputPath: plainPath,
+            entryPoint: join(import.meta.dir, '..', 'src', 'remotion', 'index.tsx'),
+            render: remotionRender,
+        });
+        for (const at of [0, LAST_FRAME_SEC]) {
+            expect((await chipAt(plainPath, at)).borderBrightness).toBeLessThan(60);
+        }
+    }, 900_000);
 });

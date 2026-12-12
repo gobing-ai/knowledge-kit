@@ -15,7 +15,8 @@ export const HybridPipReel = (props: HybridPipReelProps) => {
     const { fps } = useVideoConfig();
     return (
         <AbsoluteFill>
-            <EditorialReel {...props} />
+            {/* `aiLabel={false}`: this reel owns the one chip, so the inner canvas must not draw it. */}
+            <EditorialReel {...props} aiLabel={false} />
             <AbsoluteFill style={{ pointerEvents: 'none' }}>
                 {props.presenterClips.map((entry) => (
                     <Sequence

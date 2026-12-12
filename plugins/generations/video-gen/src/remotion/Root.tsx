@@ -16,6 +16,7 @@ const DEFAULT_PROPS: EditorialReelProps = {
     headline: '',
     cta: '',
     captionStyle: 'kinetic',
+    aiLabel: false,
     audioSrc: 'teaser.wav',
     durationSec: 50,
     waveform: DEFAULT_WAVEFORM,

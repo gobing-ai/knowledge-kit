@@ -101,13 +101,16 @@ style: daily-ai                                 # neutral | daily-ai (default ne
 description: 一句话说明                        # optional; becomes the Content body
 portrait: media/host.png                        # required by avatar and hybrid-pip
 clip: { startSec: 2, endSec: 22 }               # optional; must sit inside the probed audio
-presentation: { captionStyle: off }             # optional; kinetic | off, brandLabel, cta
+presentation: { captionStyle: off }             # optional; kinetic | off, brandLabel, cta, aiLabel
 ```
 
 The schema is strict: an unknown key fails the run. Resolution order:
 
 1. **Presentation** — brief → style → format → built-ins (`captionStyle: kinetic`, the shell's own
-   podcast CTA). `resolveVideoBrief().sources.presentation` names the winning layer per field.
+   podcast CTA, `aiLabel: off`). `resolveVideoBrief().sources.presentation` names the winning layer
+   per field. `aiLabel: always` forces the `AI生成` disclosure chip onto an editorial frame (the
+   cloned-voice waveform video); `avatar` and `hybrid-pip` always carry exactly one chip, so an
+   `aiLabel: "off"` there is refused by name rather than hiding a legal notice.
 2. **Format/style** — shipped portable presets only: `presets/formats/{editorial,avatar,hybrid-pip}.yaml`
    and `presets/styles/{neutral,daily-ai}.yaml`. An unknown name is refused by name, and a name that
    is not one lowercase path segment (separators, `..`, dots) is refused before any read.
@@ -221,7 +224,7 @@ reserved for platform UI, so nothing readable renders there:
 | --- | --- |
 | `EditorialReel` | Ken-Burns stills (or `wan21-i2v` clips) in equal slices, headline card, kinetic word-highlighted captions, waveform strip, 3.5s podcast CTA tail. |
 | `AvatarReel` | The synthesized presenter clip fills the frame, with the same captions, waveform and CTA, plus the always-on `AI生成` label. |
-| `HybridPipReel` | `EditorialReel` canvas plus a 320px circular MuseTalk bubble at bottom-left, clear of the overlay margins by construction; one `Sequence` per `presenterWindows` entry, so the bubble only shows inside them. |
+| `HybridPipReel` | `EditorialReel` canvas plus a 320px circular MuseTalk bubble at bottom-left, clear of the overlay margins by construction; one `Sequence` per `presenterWindows` entry, so the bubble only shows inside them, and the reel owns the frame's single `AI生成` chip (the inner canvas is rendered with `aiLabel={false}`). |
 
 ## 5. Colab GPU runner
 

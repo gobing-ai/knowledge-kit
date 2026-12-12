@@ -92,6 +92,8 @@ export const VideoPresentationSchema = z.strictObject({
     captionStyle: z.enum(['kinetic', 'off']),
     brandLabel: z.string().min(1).optional(),
     cta: z.string().min(1).optional(),
+    /** Synthetic-media disclosure chip; optional so a pre-0532 standalone request still parses. */
+    aiLabel: z.enum(['always', 'off']).optional(),
 });
 
 /** Parsed {@link VideoPresentationSchema} payload. */

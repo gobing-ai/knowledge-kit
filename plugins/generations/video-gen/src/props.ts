@@ -39,6 +39,8 @@ export interface EditorialReelProps {
     cta: string;
     /** Kinetic word highlighting, or `off` for a caption-free frame. */
     captionStyle: 'kinetic' | 'off';
+    /** Draw the `AI生成` disclosure chip: `always` on a presenter mode or a brief that asked for it. */
+    aiLabel: boolean;
     /** Optional brand chip printed under the headline. */
     brandLabel?: string;
     /** Public-dir-relative teaser audio name. */
@@ -89,6 +91,7 @@ export function buildEditorialProps(args: {
         headline: args.headline,
         cta: args.presentation?.cta ?? PODCAST_CTA,
         captionStyle: args.presentation?.captionStyle ?? 'kinetic',
+        aiLabel: args.presentation?.aiLabel === 'always',
         ...(args.presentation?.brandLabel === undefined ? {} : { brandLabel: args.presentation.brandLabel }),
         audioSrc: args.audioName,
         durationSec: args.durationSec,

@@ -1,6 +1,6 @@
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Doc } from '@gobing-ai/kk-core';
+import type { Doc, VideoVisualMode } from '@gobing-ai/kk-core';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { z } from 'zod';
 import { nodeFileSystem } from './fs';
@@ -53,6 +53,8 @@ export const VideoPresentationOverrideSchema = z.strictObject({
     captionStyle: z.enum(['kinetic', 'off']).optional(),
     brandLabel: z.string().min(1).optional(),
     cta: z.string().min(1).optional(),
+    /** `always` draws the AI生成 chip on an editorial reel; `off` is refused on a presenter mode. */
+    aiLabel: z.enum(['always', 'off']).optional(),
 });
 
 /** A layer that declares presentation overrides (format, style or the brief itself). */
@@ -112,6 +114,8 @@ export interface PresentationSources {
     captionStyle: 'brief' | 'style' | 'format' | 'builtin';
     brandLabel?: 'brief' | 'style' | 'format';
     cta?: 'brief' | 'style' | 'format';
+    /** `mode` = forced on because the mode synthesizes a presenter. */
+    aiLabel: 'brief' | 'style' | 'format' | 'builtin' | 'mode';
 }
 
 /** Everything a caller needs after resolution: the request, the executor envelope and provenance. */
@@ -230,7 +234,7 @@ export async function findShippedStyle(
 }
 
 /** Resolve one presentation field across the layers (brief wins over style over format over builtin). */
-function resolvePresentationField<K extends 'captionStyle' | 'brandLabel' | 'cta'>(
+function resolvePresentationField<K extends 'captionStyle' | 'brandLabel' | 'cta' | 'aiLabel'>(
     key: K,
     layers: {
         brief?: VideoPresentationOverride;
@@ -248,19 +252,32 @@ function resolvePresentationField<K extends 'captionStyle' | 'brandLabel' | 'cta
  * Merge presentation with the documented precedence and record which layer won each field, so an
  * operator can see why a CTA or a brand label appeared without re-reading three files.
  */
-export function mergePresentation(layers: {
-    brief?: VideoPresentationOverride;
-    style?: VideoPresentationOverride;
-    format?: VideoPresentationOverride;
-}): { presentation: z.infer<typeof VideoPresentationSchema>; sources: PresentationSources } {
+export function mergePresentation(
+    layers: {
+        brief?: VideoPresentationOverride;
+        style?: VideoPresentationOverride;
+        format?: VideoPresentationOverride;
+    },
+    visualMode: VideoVisualMode,
+): { presentation: z.infer<typeof VideoPresentationSchema>; sources: PresentationSources } {
     const captionStyle = resolvePresentationField('captionStyle', layers);
     const brandLabel = resolvePresentationField('brandLabel', layers);
     const cta = resolvePresentationField('cta', layers);
+    const aiLabel = resolvePresentationField('aiLabel', layers);
+    // A presenter mode is synthesized media: the disclosure chip is not the operator's choice, so a
+    // layer asking for `off` fails the run by name instead of quietly dropping a legal notice.
+    const presenterMode = visualMode !== 'editorial';
+    if (presenterMode && aiLabel.value === 'off') {
+        throw new Error(
+            `video-gen: presentation.aiLabel "off" cannot hide the AI生成 label on visualMode "${visualMode}" (synthetic media must be labelled)`,
+        );
+    }
     const presentation = VideoPresentationSchema.parse({
         // Built-in: kinetic captions, the shell's own default; `cta` falls through to PODCAST_CTA.
         captionStyle: captionStyle.value ?? 'kinetic',
         ...(brandLabel.value === undefined ? {} : { brandLabel: brandLabel.value }),
         ...(cta.value === undefined ? {} : { cta: cta.value }),
+        aiLabel: presenterMode ? 'always' : (aiLabel.value ?? 'off'),
     });
     return {
         presentation,
@@ -268,6 +285,7 @@ export function mergePresentation(layers: {
             captionStyle: captionStyle.source ?? 'builtin',
             ...(brandLabel.source === undefined ? {} : { brandLabel: brandLabel.source }),
             ...(cta.source === undefined ? {} : { cta: cta.source }),
+            aiLabel: presenterMode ? 'mode' : (aiLabel.source ?? 'builtin'),
         },
     };
 }
@@ -400,11 +418,14 @@ export async function resolveVideoBrief(
     const styleName = brief.style ?? DEFAULT_VIDEO_STYLE;
     const format = await findShippedFormat(formatName, presetRoot, fs);
     const style = await findShippedStyle(styleName, presetRoot, fs);
-    const { presentation, sources: presentationSources } = mergePresentation({
-        format: format.presentation,
-        style: style.presentation,
-        brief: brief.presentation,
-    });
+    const { presentation, sources: presentationSources } = mergePresentation(
+        {
+            format: format.presentation,
+            style: style.presentation,
+            brief: brief.presentation,
+        },
+        format.visualMode,
+    );
 
     // Media: brief-relative, absolute on output, readable before anything else happens.
     const absolute = (path: string): string => (isAbsolute(path) ? path : resolve(briefDir, path));

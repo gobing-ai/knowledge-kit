@@ -163,6 +163,20 @@ describe('video-gen standalone brief (D91 R1)', () => {
         expect(content.metadata.durationSec).toBe(10);
     });
 
+    it('forces the AI生成 chip onto an editorial reel when the brief asks for it (0532)', async () => {
+        const brief = makeStandaloneBrief();
+        const labeled = { ...brief, presentation: { ...brief.presentation, aiLabel: 'always' as const } };
+        const { argv } = argvFor(labeled);
+        const h = harness({ duration: '90' });
+        expect(await main(argv, { runProcess: h.runProcess, render: h.render })).toBe(0);
+        expect(h.renderCalls[0]?.props.aiLabel).toBe(true);
+        // Without the key the editorial frame is unchanged: no chip.
+        const plain = argvFor(makeStandaloneBrief());
+        const plainHarness = harness({ duration: '90' });
+        expect(await main(plain.argv, { runProcess: plainHarness.runProcess, render: plainHarness.render })).toBe(0);
+        expect(plainHarness.renderCalls[0]?.props.aiLabel).toBe(false);
+    });
+
     it('refuses an out-of-bounds brief window with zero spawns', async () => {
         const brief = makeStandaloneBrief({ hook: { startSec: 0, endSec: 300 } });
         const { argv, outPath } = argvFor(brief);

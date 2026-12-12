@@ -68,7 +68,7 @@ describe('resolveVideoBrief — merged fields (AC1)', () => {
         expect(resolved.request.imagePaths).toEqual([dir.image]);
         expect(resolved.request.outputDir).toBe(join(dir.root, 'output'));
         expect(resolved.request.durationTargetSec).toBe(60);
-        expect(resolved.request.presentation).toEqual({ captionStyle: 'kinetic' });
+        expect(resolved.request.presentation).toEqual({ captionStyle: 'kinetic', aiLabel: 'off' });
         expect(resolved.request.allowEditorialFallback).toBe(false);
     });
 
@@ -92,11 +92,13 @@ describe('resolveVideoBrief — merged fields (AC1)', () => {
             captionStyle: 'off',
             brandLabel: 'AI 日报',
             cta: '完整节目见播客 · 搜索「AI 日报」',
+            aiLabel: 'off',
         });
         expect(resolved.sources.presentation).toEqual({
             captionStyle: 'brief',
             brandLabel: 'style',
             cta: 'style',
+            aiLabel: 'builtin',
         });
     });
 
@@ -427,6 +429,98 @@ describe('resolveVideoBrief — presenter windows (0529)', () => {
         await expect(
             resolveVideoBrief(writeBrief(empty.root, pipBrief(['presenterWindows: []'])), pipOptions()),
         ).rejects.toThrow(/invalid brief .*presenterWindows/);
+    });
+});
+
+describe('resolveVideoBrief — AI disclosure label (0532)', () => {
+    /** A temp preset root that overrides one shipped name per layer. */
+    function presetRoot(files: Record<string, string>): string {
+        const root = mkdtempSync(join(tmpdir(), 'kk-video-presets-'));
+        for (const [rel, body] of Object.entries(files)) {
+            const path = join(root, rel);
+            mkdirSync(join(path, '..'), { recursive: true });
+            writeFileSync(path, body);
+        }
+        return root;
+    }
+    const EDITORIAL_FORMAT = 'visualMode: editorial\n';
+    const editorialBrief = (dir: { root: string }, extra: string[] = []): string =>
+        writeBrief(
+            dir.root,
+            ['title: t', 'audio: media/episode.wav', 'images: [media/cover.png]', ...extra].join('\n'),
+        );
+
+    it('defaults the editorial label off, so existing reels are unchanged', async () => {
+        const dir = briefDir();
+        const resolved = await resolveVideoBrief(editorialBrief(dir), options());
+        expect(resolved.request.presentation.aiLabel).toBe('off');
+        expect(resolved.sources.presentation.aiLabel).toBe('builtin');
+    });
+
+    it('resolves the label through brief > style > format', async () => {
+        const dir = briefDir();
+        const presets = presetRoot({
+            'formats/editorial.yaml': `${EDITORIAL_FORMAT}presentation:\n  aiLabel: always\n`,
+            'styles/neutral.yaml': 'presentation:\n  aiLabel: always\n',
+        });
+        const fromFormat = await resolveVideoBrief(editorialBrief(dir), options({ presetsDir: presets }));
+        expect(fromFormat.request.presentation.aiLabel).toBe('always');
+        expect(fromFormat.sources.presentation.aiLabel).toBe('style');
+
+        const fromBrief = await resolveVideoBrief(
+            editorialBrief(dir, ['presentation:', '  aiLabel: "off"']),
+            options({ presetsDir: presets }),
+        );
+        // The brief is the operator's own instruction; it beats the style that asked for the chip.
+        expect(fromBrief.request.presentation.aiLabel).toBe('off');
+        expect(fromBrief.sources.presentation.aiLabel).toBe('brief');
+    });
+
+    it('forces the label on for a presenter mode and refuses an explicit "off"', async () => {
+        const dir = briefDir();
+        const presets = presetRoot({
+            'formats/editorial.yaml': EDITORIAL_FORMAT,
+            // The PiP format and the neutral style only need to exist; their own defaults are
+            // covered elsewhere.
+            'formats/hybrid-pip.yaml': 'visualMode: hybrid-pip\n',
+            'styles/neutral.yaml': 'presentation: {}\n',
+        });
+        const pipOptions = {
+            presetsDir: presets,
+            runtimeFile: writeRuntime('provider: musetalk\ncolab:\n  gpu: T4\n'),
+        };
+        const pip = writeBrief(
+            dir.root,
+            [
+                'title: 主播口播',
+                'audio: media/episode.wav',
+                'images: [media/cover.png]',
+                'format: hybrid-pip',
+                'portrait: media/host.png',
+            ].join('\n'),
+        );
+        const resolved = await resolveVideoBrief(pip, options(pipOptions));
+        expect(resolved.request.presentation.aiLabel).toBe('always');
+        expect(resolved.sources.presentation.aiLabel).toBe('mode');
+
+        const refusing = briefDir();
+        await expect(
+            resolveVideoBrief(
+                writeBrief(
+                    refusing.root,
+                    [
+                        'title: 主播口播',
+                        'audio: media/episode.wav',
+                        'images: [media/cover.png]',
+                        'format: hybrid-pip',
+                        'portrait: media/host.png',
+                        'presentation:',
+                        '  aiLabel: "off"',
+                    ].join('\n'),
+                ),
+                options(pipOptions),
+            ),
+        ).rejects.toThrow(/aiLabel "off" cannot hide the AI生成 label on visualMode "hybrid-pip"/);
     });
 });
 
