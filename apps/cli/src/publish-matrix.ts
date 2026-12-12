@@ -858,6 +858,12 @@ async function composePlan(
             ...parsedContent.data,
             metadata: {
                 ...inherited,
+                // The frozen window date, so a channel never derives its slug from the wall clock:
+                // surfdash-pub's slug prefix falls back to `new Date()` (UTC) when metadata carries
+                // neither runDate nor date, which minted a 20261212 en post for a 2026-12-11 run once
+                // the run crossed 16:00 PST. Publish exactly what was frozen. Compact YYYYMMDD: that
+                // is the form surfdash-pub validates (`/^\d{8}$/`); podcast-pub tolerates it too.
+                runDate: runDate.replaceAll('-', ''),
                 ...(target.operation !== undefined ? { operation: target.operation } : {}),
                 ...(nativeMode[target.plugin] ?? {}),
                 ...(wechatmpMeta !== undefined ? { wechatmp: wechatmpMeta } : {}),

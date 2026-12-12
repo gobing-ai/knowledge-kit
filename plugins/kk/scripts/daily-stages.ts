@@ -6040,9 +6040,10 @@ export function newsLocalizeValidate(args: string[]): void {
             // any unrewritable retired brand or wrong-language show name that check:seo rejects.
             // ja uses 咸話咸説, so either English show name fails there (current or retired, any
             // capitalization, closed or split by space, hyphen, or underscore, including Markdown
-            // `_emphasis_`). en may use the current show name and rejects the retired one the same
-            // way, plus the zh/ja names. Both checks read prose only — a URL destination may keep
-            // an old slug.
+            // `_emphasis_`). en rewrites the retired "Salty Talk" to "Salty Club" (2026-12-12: a
+            // stale translate pass kept re-emitting it and every Deploy run stayed red until the
+            // body was repaired by hand) and rejects the zh/ja names. Both checks read prose only —
+            // a URL destination may keep an old slug.
             const normalized = normalizeSeriesNames(raw, locale);
             const activeText = normalized.markdown;
             if (activeText !== raw) {

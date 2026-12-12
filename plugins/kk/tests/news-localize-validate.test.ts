@@ -178,7 +178,7 @@ describe('news-localize-validate (0409 R1)', () => {
         }
     });
 
-    it('ignores a show-name slug inside a URL and still rejects Markdown emphasis', () => {
+    it('ignores a show-name slug inside a URL and repairs the Markdown-emphasis show name', () => {
         const linked = workDir({
             en: '# Daily AI Stew · 2026-11-21\n\nThis is Robin with Salty Club. [Previous episode](https://pod.example/salty-talk/episode-1).\n',
             ja: '# デイリーAIシチュー · 2026-11-21\n\n咸話咸説のデイリーAIシチューです。[前回](https://pod.example/salty-club/episode-1)。\n',
@@ -191,17 +191,19 @@ describe('news-localize-validate (0409 R1)', () => {
             const linkedRes = run(linked);
             expect(linkedRes.status).toBe(0);
 
+            // en was repaired by normalizeSeriesNames (retired show name -> Salty Club); ja still
+            // carries the English show name, which the gate refuses.
             const emphasizedRes = run(emphasized);
             expect(emphasizedRes.status).toBe(1);
-            expect(emphasizedRes.stderr).toContain('en');
             expect(emphasizedRes.stderr).toContain('ja');
+            expect(emphasizedRes.stderr).not.toContain('en:');
         } finally {
             rmSync(linked, { recursive: true, force: true });
             rmSync(emphasized, { recursive: true, force: true });
         }
     });
 
-    it('rejects the retired English show name in en and keeps the current one', () => {
+    it('repairs the retired English show name in en and keeps the current one', () => {
         const retired = workDir({
             en: '# Daily AI Stew · 2026-11-21\n\nThis is Robin with Salty Talk, your Daily AI Stew.\n',
             ja: JA,
@@ -211,10 +213,14 @@ describe('news-localize-validate (0409 R1)', () => {
             ja: JA,
         });
         try {
+            // 2026-12-12: a retired English show name is a factual error, so the pipeline rewrites it
+            // to the canonical name instead of failing the run (the surfdash deploy stayed red for two
+            // days while every new en body still said "Salty Talk").
             const retiredRes = run(retired);
-            expect(retiredRes.status).toBe(1);
-            expect(retiredRes.stderr).toContain('en');
-            expect(retiredRes.stderr).toContain('retired or wrong-language show name');
+            expect(retiredRes.status).toBe(0);
+            expect(readFileSync(join(retired, '22-article', 'locales', 'en.md'), 'utf-8')).toContain(
+                'This is Robin with Salty Club, your Daily AI Stew.',
+            );
 
             const currentRes = run(current);
             expect(currentRes.status).toBe(0);
