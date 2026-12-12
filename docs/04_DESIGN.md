@@ -857,7 +857,8 @@ instead of the hardcoded `article`.
   preset/key, unreadable media, presenter/GPU mismatch, clip outside the source, `presenterWindows`
   that are unordered, overlapping, zero-length, on a non-`hybrid-pip` format or past the resolved reel
   length) happens before a renderer or GPU exists. Presentation overrides (`captionStyle`, `brandLabel`,
-  `cta`, `aiLabel`) resolve brief → style → format → built-in: `aiLabel: always` draws the `AI生成` chip
+  `cta`, `aiLabel`) resolve brief → style → format → built-in. Shipped styles are `neutral`, `daily-ai`
+  and `salty-pilot` (the 咸话咸说 pilot's show CTA, brand chip and always-on editorial chip); `aiLabel: always` draws the `AI生成` chip
   on an editorial (cloned-voice) reel, while `avatar`/`hybrid-pip` force exactly one chip and refuse
   `aiLabel: "off"` by name.
 - `kk stage run video-verify <run_dir> <run_id>`: proves the MP4 is *this run's* deliverable — the

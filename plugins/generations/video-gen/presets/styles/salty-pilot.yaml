@@ -1,0 +1,8 @@
+# 咸话咸说 pilot style: the T4-safe digital-human half. Kinetic captions (the pilot reads on mute),
+# the show's own brand chip, its own outro copy, and the AI生成 disclosure forced onto editorial
+# (cloned-voice) reels too — the pilot publishes those, so the chip is not optional there.
+presentation:
+  captionStyle: kinetic
+  brandLabel: "咸话咸说"
+  cta: "完整节目见播客 · 搜索「咸话咸说」"
+  aiLabel: always

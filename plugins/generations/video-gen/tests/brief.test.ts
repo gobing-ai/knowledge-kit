@@ -197,7 +197,7 @@ describe('resolveVideoBrief — preflight refusals (AC2)', () => {
         );
         await refuse(
             'title: t\naudio: media/episode.wav\nimages: [media/cover.png]\nstyle: neon',
-            /unknown style preset "neon" .*shipped: daily-ai, neutral/s,
+            /unknown style preset "neon" .*shipped: daily-ai, neutral, salty-pilot/s,
         );
     });
 
@@ -331,6 +331,13 @@ describe('resolveVideoBrief — preflight refusals (AC2)', () => {
         expect((await findShippedFormat('editorial', presets)).visualMode).toBe('editorial');
         expect((await findShippedFormat('hybrid-pip', presets)).visualMode).toBe('hybrid-pip');
         expect((await findShippedStyle('neutral', presets)).presentation).toEqual({ captionStyle: 'kinetic' });
+        // 0533: the pilot style names the show, not the daily podcast.
+        expect((await findShippedStyle('salty-pilot', presets)).presentation).toEqual({
+            captionStyle: 'kinetic',
+            brandLabel: '咸话咸说',
+            cta: '完整节目见播客 · 搜索「咸话咸说」',
+            aiLabel: 'always',
+        });
         // `constructor` is a name a naive object lookup would resolve.
         await expect(findShippedFormat('constructor', presets)).rejects.toThrow(/unknown format preset/);
     });
@@ -521,6 +528,59 @@ describe('resolveVideoBrief — AI disclosure label (0532)', () => {
                 options(pipOptions),
             ),
         ).rejects.toThrow(/aiLabel "off" cannot hide the AI生成 label on visualMode "hybrid-pip"/);
+    });
+});
+
+const dailyBrief = ['title: t', 'audio: media/episode.wav', 'images: [media/cover.png]', 'style: daily-ai'].join('\n');
+
+describe('resolveVideoBrief — salty-pilot style (0533)', () => {
+    const styleBrief = (dir: { root: string }, extra: string[] = []): string =>
+        writeBrief(
+            dir.root,
+            [
+                'title: 咸话咸说 试播',
+                'audio: media/episode.wav',
+                'images: [media/cover.png]',
+                'style: salty-pilot',
+                ...extra,
+            ].join('\n'),
+        );
+
+    it('supplies the show CTA from the style layer and keeps the chip on', async () => {
+        const dir = briefDir();
+        const resolved = await resolveVideoBrief(styleBrief(dir), options());
+        expect(resolved.request.presentation).toEqual({
+            captionStyle: 'kinetic',
+            brandLabel: '咸话咸说',
+            cta: '完整节目见播客 · 搜索「咸话咸说」',
+            aiLabel: 'always',
+        });
+        expect(resolved.sources.presentation).toEqual({
+            captionStyle: 'style',
+            brandLabel: 'style',
+            cta: 'style',
+            aiLabel: 'style',
+        });
+    });
+
+    it('lets the brief override the style CTA and keeps the daily styles untouched', async () => {
+        const dir = briefDir();
+        const overridden = await resolveVideoBrief(
+            styleBrief(dir, ['presentation:', '  cta: "本集完整版见播客"']),
+            options(),
+        );
+        expect(overridden.request.presentation.cta).toBe('本集完整版见播客');
+        expect(overridden.sources.presentation.cta).toBe('brief');
+
+        const daily = briefDir();
+        const asBefore = await resolveVideoBrief(writeBrief(daily.root, dailyBrief), options());
+        expect(asBefore.request.presentation).toEqual({
+            captionStyle: 'kinetic',
+            brandLabel: 'AI 日报',
+            cta: '完整节目见播客 · 搜索「AI 日报」',
+            aiLabel: 'off',
+        });
+        expect(asBefore.sources.presentation.cta).toBe('style');
     });
 });
 

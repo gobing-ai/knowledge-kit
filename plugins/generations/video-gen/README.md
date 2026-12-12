@@ -97,7 +97,7 @@ title: 一个短视频
 audio: media/episode.wav
 images: [media/cover.png, media/diagram.png]   # optional for `avatar` only
 format: editorial                               # editorial | avatar | hybrid-pip (default editorial)
-style: daily-ai                                 # neutral | daily-ai (default neutral)
+style: daily-ai                                 # neutral | daily-ai | salty-pilot (default neutral)
 description: 一句话说明                        # optional; becomes the Content body
 portrait: media/host.png                        # required by avatar and hybrid-pip
 clip: { startSec: 2, endSec: 22 }               # optional; must sit inside the probed audio
@@ -112,7 +112,8 @@ The schema is strict: an unknown key fails the run. Resolution order:
    cloned-voice waveform video); `avatar` and `hybrid-pip` always carry exactly one chip, so an
    `aiLabel: "off"` there is refused by name rather than hiding a legal notice.
 2. **Format/style** — shipped portable presets only: `presets/formats/{editorial,avatar,hybrid-pip}.yaml`
-   and `presets/styles/{neutral,daily-ai}.yaml`. An unknown name is refused by name, and a name that
+   and `presets/styles/{neutral,daily-ai,salty-pilot}.yaml` (`salty-pilot` is the 咸话咸说 pilot's
+   show-branded CTA + brand chip, editorial chip on). An unknown name is refused by name, and a name that
    is not one lowercase path segment (separators, `..`, dots) is refused before any read.
 3. **Runtime** — explicit `runtime_file` > the operator config's `video:` key (`KK_CONFIG`, else
    `~/.config/kk/config.yaml`) > safe defaults. Runtime fields: `provider`,

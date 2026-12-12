@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Add a per-platform CTA that names 咸话咸说 to standalone brief presentation
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-11T20:03:21.380Z
-updated_at: "2026-12-11T22:36:28.304Z"
+updated_at: "2026-12-12T01:51:25.918Z"
 feature_id: D92
 
 ac_altitude: task-local
@@ -12,6 +12,8 @@ ac_numbering: task-local
 priority: P2
 dependencies: ["0532"]
 estimate_hours: 1
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0533. Add a per-platform CTA that names 咸话咸说 to standalone brief presentation
@@ -29,9 +31,9 @@ The standalone brief already lets `presentation.cta` override the outro copy (`p
 
 ### Requirements
 
-- [ ] R1. A new shipped style `plugins/generations/video-gen/presets/styles/salty-pilot.yaml` carries a platform-neutral CTA that names 咸话咸说 (placeholder wording 「完整节目见播客 · 搜索「咸话咸说」」, final text from the operator), `brandLabel: 咸话咸说`, `captionStyle: kinetic` and `aiLabel: always` (0532); `SHIPPED_STYLES` (`plugins/generations/video-gen/src/brief.ts:35`) gains `salty-pilot`.
-- [ ] R2. A brief with `style: salty-pilot` resolves its CTA from the style layer and `resolveVideoBrief().sources.presentation.cta` records `style`, reusing `PresentationSources` (`plugins/generations/video-gen/src/brief.ts:108`); a brief `presentation.cta` still wins over it.
-- [ ] R3. The daily path, `PODCAST_CTA`, the `daily-ai` and `neutral` styles and every brief without `style: salty-pilot` resolve exactly as before. No `ctaByPlatform`, no `platform` input, no workflow / `video-stages.ts` / `brief-cli.ts` change.
+- [x] R1. A new shipped style `plugins/generations/video-gen/presets/styles/salty-pilot.yaml` carries a platform-neutral CTA that names 咸话咸说 (placeholder wording 「完整节目见播客 · 搜索「咸话咸说」」, final text from the operator), `brandLabel: 咸话咸说`, `captionStyle: kinetic` and `aiLabel: always` (0532); `SHIPPED_STYLES` (`plugins/generations/video-gen/src/brief.ts:35`) gains `salty-pilot`.
+- [x] R2. A brief with `style: salty-pilot` resolves its CTA from the style layer and `resolveVideoBrief().sources.presentation.cta` records `style`, reusing `PresentationSources` (`plugins/generations/video-gen/src/brief.ts:108`); a brief `presentation.cta` still wins over it.
+- [x] R3. The daily path, `PODCAST_CTA`, the `daily-ai` and `neutral` styles and every brief without `style: salty-pilot` resolve exactly as before. No `ctaByPlatform`, no `platform` input, no workflow / `video-stages.ts` / `brief-cli.ts` change.
 
 ### Acceptance Criteria
 
@@ -67,15 +69,42 @@ Scenario: AC1 — The standalone pilot brief carries a CTA that names 咸话咸�
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**Change map (0533).** Data-only, as designed: one preset file, one constant, the docs that name the shipped styles.
+
+- `plugins/generations/video-gen/presets/styles/salty-pilot.yaml` — the pilot's presentation layer: `captionStyle: kinetic` (the pilot reads on mute), `brandLabel: 咸话咸说`, `cta: 完整节目见播客 · 搜索「咸话咸说」`, `aiLabel: always` (0532's key, so the cloned-voice editorial half of the pilot carries the disclosure too). Only a `presentation:` block — the style schema is strict.
+- `plugins/generations/video-gen/src/brief.ts:36` — `SHIPPED_STYLES` gains `salty-pilot`. That one constant is what makes the name loadable: `findShippedStyle` refuses an unshipped name by name before any read, and `scripts/bundle-plugins.ts` copies all of `plugins/`, so the preset ships with no bundling change.
+- No composition, props, workflow, `video-stages.ts` or `brief-cli.ts` change (R3): `cta`, `brandLabel` and `aiLabel` already reach the outro card and the chip through `mergePresentation`/`buildEditorialProps`.
+
+**Tests.** `tests/brief.test.ts:435`'s shipped-preset case now asserts the `salty-pilot` document, and the new `resolveVideoBrief — salty-pilot style (0533)` block asserts the resolved presentation and `sources.presentation` all read `style`, that a brief `presentation.cta` still wins with source `brief`, and that a `daily-ai` brief resolves `AI 日报` + `aiLabel: off` exactly as before. The unknown-style refusal test now names the three shipped styles.
+
+**Surface (T3)** — README brief example and the shipped-preset list, `docs/04_DESIGN.md` §video-prepare (shipped styles named beside the `aiLabel` rule).
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `plugins/generations/video-gen/presets/styles/salty-pilot.yaml` (platform-neutral `完整节目见播客 · 搜索「咸话咸说」`, `brandLabel: 咸话咸说`, `captionStyle: kinetic`, `aiLabel: always`); `plugins/generations/video-gen/src/brief.ts:36` adds `salty-pilot` to `SHIPPED_STYLES`. Observed: `plugins/generations/video-gen/tests/brief.test.ts` loaded-presets case asserts the document through `findShippedStyle`, and the unknown-style refusal now names all three shipped styles. |
+| R2 | MET | `plugins/generations/video-gen/tests/brief.test.ts` — `resolveVideoBrief — salty-pilot style (0533)` asserts the resolved presentation (`brandLabel 咸话咸说`, the show CTA, `aiLabel: always`) **and** `sources.presentation` with every field `style`; a second case sets `presentation.cta: 本集完整版见播客` and asserts the brief text plus source `brief`. Merge logic itself is unchanged (`plugins/generations/video-gen/src/brief.ts:266-289`). |
+| R3 | MET | Diff is one YAML file, one constant and docs — no `ctaByPlatform`, no `platform` input, no workflow / `video-stages.ts` / `brief-cli.ts` change (verified by `git diff --stat` for this task's commits). Observed: the same describe block resolves a `daily-ai` brief to `AI 日报` + `aiLabel: off` with source `style`, i.e. the daily style is untouched; `bun run test` 7161 pass / 0 fail covers the daily request path unchanged. |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `plugins/generations/video-gen/tests/brief.test.ts` — `salty-pilot` resolves the show CTA (not `搜索「AI 日报」`), `sources.presentation.cta === 'style'`, the brief `cta` override wins with source `brief`, and a `daily-ai` brief + the daily request path resolve as before; `plugins/generations/video-gen/tests/remotion-props.test.ts` builds the outro from a `presentation.cta` unchanged, so the resolved text reaches the card |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -85,4 +114,7 @@ Scenario: AC1 — The standalone pilot brief carries a CTA that names 咸话咸�
 ### History
 
 - 2026-12-11T22:36:28.304Z backlog → todo (system)
+- 2026-12-12T01:50:39.178Z todo → wip (system)
+- 2026-12-12T01:51:23.840Z wip → testing (system)
+- 2026-12-12T01:51:25.911Z testing → done (system)
 

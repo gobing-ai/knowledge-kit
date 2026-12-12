@@ -33,7 +33,7 @@ const DEFAULT_PLUGIN_ROOT = fileURLToPath(new URL('..', import.meta.url));
 /** Shipped format presets (one file each under `presets/formats/`). */
 export const SHIPPED_FORMATS = ['editorial', 'avatar', 'hybrid-pip'] as const;
 /** Shipped style presets (one file each under `presets/styles/`). */
-export const SHIPPED_STYLES = ['neutral', 'daily-ai'] as const;
+export const SHIPPED_STYLES = ['neutral', 'daily-ai', 'salty-pilot'] as const;
 export const DEFAULT_VIDEO_FORMAT = 'editorial';
 export const DEFAULT_VIDEO_STYLE = 'neutral';
 /** Format default when the preset names no duration: a 60s short, clamped to the source at render. */
