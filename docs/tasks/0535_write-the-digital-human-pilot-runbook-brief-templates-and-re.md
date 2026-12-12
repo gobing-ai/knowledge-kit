@@ -4,7 +4,7 @@ name: Write the digital-human pilot runbook, brief templates and render QA check
 status: done
 template: feature-impl
 created_at: 2026-12-11T20:03:22.868Z
-updated_at: "2026-12-12T03:51:47.293Z"
+updated_at: "2026-12-12T07:39:17.531Z"
 feature_id: D92
 
 ac_altitude: task-local
@@ -86,14 +86,14 @@ Scenario: AC1 — A pilot runbook and render QA checklist match the shipped beha
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `plugins/generations/video-gen/docs/pilot-runbook.md` §1 input bounds (45 s PiP, 15–18 s full screen, windows 8–15 s on the video clock, portrait crop, stills, per-platform copy kept out of the brief), §2 brief rules, §3 both render paths (`kk stage run video-prepare` / `kk executor run video-gen` / `kk stage run video-verify`, and `spur workflow run kk-video-generate.yaml` with `brief_file`/`run_dir`/`runtime_file`/`works_root`), §4 field-by-field `presenter-timing.jsonl` guide with the 600 s rule (540 s refusal) and four escalation triggers. |
-| R2 | MET | `plugins/generations/video-gen/examples/pilot/{editorial,hybrid-pip,avatar}.brief.yaml` — all `style: salty-pilot` + a `clipId`; PiP has a still and windows 0–12/33–45; avatar carries `clip: {0,18}`. Observed: `plugins/generations/video-gen/tests/brief.test.ts` — `pilot brief templates (0535 R2)` resolves each template through the real resolver against fixture media and asserts format, style, clip id, CTA/brand chip, the window list, the still requirement and the ≤18 s avatar clip. |
-| R3 | MET | `plugins/generations/video-gen/docs/pilot-runbook.md` §5 — machine-checkable list (duration vs hook window, 1080×1920 H.264/AAC, exactly one `AI生成` on first and last frame, bubble only inside the windows, safe zones, 咸话咸说 CTA, lip sync, per-job `totalSec` < 600) and a separately marked operator-only list (per-platform copy, platform AI-label switch, portrait consent/real-name state, ledger upkeep). |
-| R4 | MET | Recorded grep in the task's Solution: all 13 brief keys named in the runbook resolve in `src/brief.ts` / `src/request.ts`; all four commands exist in `docs/04_DESIGN.md:852,867` and `plugins/kk/workflows/kk-video-generate.yaml`; the four workflow vars are declared in that workflow. No prose-only claim entered the runbook without that check. |
+| R1 | MET | `plugins/generations/video-gen/docs/pilot-runbook.md:64`-`plugins/generations/video-gen/docs/pilot-runbook.md:70` (prepare / executor / verify commands) |
+| R2 | MET | `plugins/generations/video-gen/examples/pilot/hybrid-pip.brief.yaml:1`, `plugins/generations/video-gen/examples/pilot/editorial.brief.yaml:1`, `plugins/generations/video-gen/examples/pilot/avatar.brief.yaml:1`; `plugins/generations/video-gen/tests/brief.test.ts:614` |
+| R3 | MET | `plugins/generations/video-gen/docs/pilot-runbook.md:121` (§5 render QA checklist), `plugins/generations/video-gen/docs/pilot-runbook.md:18` (§1 input prep) |
+| R4 | MET | `plugins/generations/video-gen/tests/brief.test.ts:614` (templates resolve through shipped resolver); runbook commands kk stage run / kk executor run exist (docs/04_DESIGN.md §1.8) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `plugins/generations/video-gen/tests/brief.test.ts` (three templates resolve through the shipped resolver, so every key they use is a real key) + the recorded key/command grep in the task's Solution (R4) + `plugins/generations/video-gen/docs/pilot-runbook.md` §5 checklist covering lip sync, label, safe zones, CTA, timing and the 600 s budget |
+| AC1 | MET | test | `plugins/generations/video-gen/tests/brief.test.ts:614` + static grep of runbook commands |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

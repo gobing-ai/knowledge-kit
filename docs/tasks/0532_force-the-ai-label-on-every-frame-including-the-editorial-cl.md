@@ -4,7 +4,7 @@ name: Force the AI生成 label on every frame, including the editorial cloned-vo
 status: done
 template: feature-impl
 created_at: 2026-12-11T20:03:20.624Z
-updated_at: "2026-12-12T01:45:09.346Z"
+updated_at: "2026-12-12T07:39:16.219Z"
 feature_id: D92
 
 ac_altitude: task-local
@@ -101,15 +101,15 @@ Scenario: AC2 — The PiP reel shows exactly one label (req: R3, R4)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `plugins/generations/video-gen/src/request.ts:96` (`VideoPresentationSchema.aiLabel`, optional so a pre-0532 request still parses); `plugins/generations/video-gen/src/brief.ts:57` (shared `VideoPresentationOverrideSchema`, hence both preset schemas); `:237` (resolver key) and `:266-289` (`mergePresentation(layers, visualMode)`); `plugins/generations/video-gen/src/brief.ts:118` (`PresentationSources.aiLabel`, incl. `mode`). Observed: `plugins/generations/video-gen/tests/brief.test.ts:435` — default `off`/`builtin`, brief > style > format precedence, forced `always`/`mode` on hybrid-pip, and `presentation.aiLabel "off" cannot hide the AI生成 label on visualMode "hybrid-pip"`. |
-| R2 | MET | `plugins/generations/video-gen/src/props.ts:43` (`EditorialReelProps.aiLabel`) + `:94` (`presentation?.aiLabel === 'always'`); `plugins/generations/video-gen/src/remotion/EditorialReel.tsx:110` mounts the existing `AiLabel` (unchanged geometry: `aiLabelBox()` is inside the safe area, `plugins/generations/video-gen/src/layout.ts:103`). Observed: `plugins/generations/video-gen/tests/remotion-markup.test.ts:79` (1 chip labelled, 0 unlabelled) and `plugins/generations/video-gen/tests/render-avatar-e2e.test.ts:318` (chip present on the first and last frame, absent in the `off` control). |
-| R3 | MET | `plugins/generations/video-gen/src/remotion/HybridPipReel.tsx:19` renders the canvas with `aiLabel={false}` and keeps its own `<AiLabel/>` at `:29`. Observed: `plugins/generations/video-gen/tests/remotion-markup.test.ts:79` counts `AI生成` in the rendered markup — 1 for hybrid-pip; removing that prop makes the same test report 2 (verified by reverting the prop locally), so the assertion is failure-sensitive. |
-| R4 | MET | `plugins/generations/video-gen/tests/render-avatar-e2e.test.ts:318` renders editorial (label on), hybrid-pip and avatar fixtures and samples `aiLabelBox()` on the first frame (t=0) and the last (t = duration − 1/fps), asserting a one-alpha-draw border brightness in all three, plus a no-chip control for `aiLabel: off`. Runs under `bun run test:heavy` (registered in `scripts/test-suites.ts`). |
+| R1 | MET | `plugins/generations/video-gen/src/brief.ts:58`, `plugins/generations/video-gen/src/request.ts:99`, `plugins/generations/video-gen/src/brief.ts:273`-`plugins/generations/video-gen/src/brief.ts:291`; `plugins/generations/video-gen/tests/brief.test.ts:467`, `plugins/generations/video-gen/tests/brief.test.ts:486` |
+| R2 | MET | `plugins/generations/video-gen/src/remotion/EditorialReel.tsx:110`, `plugins/generations/video-gen/src/props.ts:94`; `plugins/generations/video-gen/tests/remotion-markup.test.ts:80`, `plugins/generations/video-gen/tests/video-gen.test.ts:166` |
+| R3 | MET | `plugins/generations/video-gen/src/remotion/HybridPipReel.tsx:19`, `plugins/generations/video-gen/src/remotion/HybridPipReel.tsx:31`; `plugins/generations/video-gen/tests/remotion-markup.test.ts:96`, `plugins/generations/video-gen/tests/remotion-props.test.ts:210` |
+| R4 | MET | `plugins/generations/video-gen/tests/render-avatar-e2e.test.ts:318` (first+last frame, editorial/hybrid-pip/avatar, heavy suite) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `plugins/generations/video-gen/tests/render-avatar-e2e.test.ts:318` (three modes, first + last frame, chip inside `aiLabelBox()`, no-chip control), `plugins/generations/video-gen/tests/brief.test.ts:435` (presenter-mode `off` refused by name; editorial without the key stays unlabelled; merge sources), `plugins/generations/video-gen/tests/video-gen.test.ts` (a standalone brief asking for the label hands `aiLabel: true` to the renderer) |
-| AC2 | MET | test | `plugins/generations/video-gen/tests/remotion-markup.test.ts:79` (hybrid-pip markup contains exactly one `AI生成`; 2 without the inner-reel override), `plugins/generations/video-gen/tests/remotion-props.test.ts:210` (PiP props carry the flag the reel then disables for the canvas), `plugins/generations/video-gen/tests/render-avatar-e2e.test.ts:318` (single-draw border signature on the PiP first/last frames) |
+| AC1 | MET | test | `plugins/generations/video-gen/tests/brief.test.ts:460`, `plugins/generations/video-gen/tests/brief.test.ts:486`, `plugins/generations/video-gen/tests/render-avatar-e2e.test.ts:318` (frame check lives here, not render-e2e.test.ts as the AC text names) |
+| AC2 | MET | test | `plugins/generations/video-gen/tests/remotion-props.test.ts:210`, `plugins/generations/video-gen/tests/remotion-markup.test.ts:96`, `plugins/generations/video-gen/tests/render-avatar-e2e.test.ts:318` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

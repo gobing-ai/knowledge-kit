@@ -4,7 +4,7 @@ name: Run one MuseTalk job per presenter window and refuse windows that cannot f
 status: done
 template: feature-impl
 created_at: 2026-12-11T20:03:19.013Z
-updated_at: "2026-12-12T03:28:49.355Z"
+updated_at: "2026-12-12T07:39:14.889Z"
 feature_id: D92
 
 ac_altitude: task-local
@@ -125,19 +125,19 @@ Scenario: AC5 — Window audio is cut without the teaser fades; the hook keeps t
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `plugins/generations/video-gen/src/index.ts` — `slicePresenterWindows` cuts `presenter-audio-<n>.wav` from `artifacts.hookPath` with `fades: false` (`src/hook-slicer.ts`, `buildSliceArgv(..., { fades })`) and the avatar block runs one `avatarFor(slice).prepare()` per window, sequentially, with `<runDate>_presenter_<n>.mp4` and `logSuffix -n`. Observed: `plugins/generations/video-gen/tests/avatar-provider.test.ts` — two windows → two `colab exec` calls at `--timeout 600` on T4, each window's slice reaching a distinct `colab upload`, `-ss 0` for window 1 and `-ss 12` for window 2, no `afade` on either slice. `plugins/generations/video-gen/tests/hook-slicer.test.ts` asserts `fades: false` emits no `-af` while the hook slice keeps both fades. |
-| R2 | MET | `plugins/generations/video-gen/src/visual-provider.ts` — `MUSETALK_FIXED_SEC = 183`, `MUSETALK_SEC_PER_AUDIO_SEC = 18.75`, `MUSETALK_BUDGET_RATIO = 0.9`, `estimateMusetalkJobSec`, `assertMusetalkBudget` (T4-only, ms→s conversion); `plugins/generations/video-gen/src/index.ts` — `assertAvatarBudget(input, window.durationSec)` after `assertPresenterWindows` and before the hook slice, judging every window or the single clip against `colab.timeoutMs ?? MUSETALK_DEFAULT_TIMEOUT_MS`. Observed: `tests/avatar-provider.test.ts` (0493 anchors 12→≈408 within 5 s, 19 < 540, 20 > 540; refusal names window / audio length / estimate / limit; A100 and a tightened timeout behave), `tests/video-gen.test.ts` (20 s avatar and 45 s no-window PiP refused with zero spawns; A100 not refused). |
-| R3 | MET | Clips are collected and only staged after every window succeeded (`src/index.ts`), and a failed job throws out of `main` — no editorial fallback for avatar modes (0452 untouched). Observed: `tests/avatar-provider.test.ts` — second window fails → exit 1, no `content.json`, no `public/still-*.mp4`, renderer never called; `colab-musetalk-worker-2.log` present. |
-| R4 | MET | `plugins/generations/video-gen/src/colab-runner.ts` — `workerLogPath(outputDir, jobType, suffix = '')` + `ColabJob.logSuffix`. Observed: `tests/colab-runner.test.ts` (legacy name unchanged; `-1`/`-2` distinct) and the two-window failure case above. |
-| R5 | MET | `src/index.ts` passes the collected clips to `buildHybridPipProps` in window order (0529 matches clips to windows positionally, so a count mismatch fails closed), and `MUSETALK_DEFAULT_TIMEOUT_MS` is unmodified (`600_000`). Observed: `tests/avatar-provider.test.ts` renders the two-window brief end to end (`HybridPipReel`, Content emitted) and asserts the unchanged `--timeout 600`. |
+| R1 | MET | `plugins/generations/video-gen/src/index.ts:181` (slicePresenterWindows, fades: false), `plugins/generations/video-gen/src/hook-slicer.ts:65`; `plugins/generations/video-gen/tests/hook-slicer.test.ts:74`, `plugins/generations/video-gen/tests/avatar-provider.test.ts:127` |
+| R2 | MET | `plugins/generations/video-gen/src/visual-provider.ts:334`, `plugins/generations/video-gen/src/visual-provider.ts:340`, `plugins/generations/video-gen/src/visual-provider.ts:349`, `plugins/generations/video-gen/src/index.ts:156`; `plugins/generations/video-gen/tests/avatar-provider.test.ts:97`, `plugins/generations/video-gen/tests/video-gen.test.ts:298` |
+| R3 | MET | `plugins/generations/video-gen/tests/avatar-provider.test.ts:170` (one window fails → nonzero, no Content, no staged clip) |
+| R4 | MET | `plugins/generations/video-gen/src/colab-runner.ts:291` (workerLogPath suffix); `plugins/generations/video-gen/tests/colab-runner.test.ts:196` |
+| R5 | MET | `plugins/generations/video-gen/src/visual-provider.ts:323` (MUSETALK_DEFAULT_TIMEOUT_MS 600_000 unchanged); `plugins/generations/video-gen/tests/avatar-provider.test.ts:127` (window order) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `plugins/generations/video-gen/tests/avatar-provider.test.ts` — two 12 s windows: two jobs in order, musetalk, 600 s, distinct slices/names; a window over budget refused before `runJob`; second-window failure → nonzero, no Content, no staged clip |
-| AC2 | MET | test | `plugins/generations/video-gen/tests/video-gen.test.ts` — 20 s avatar and 45 s no-window PiP refused naming `single clip`, no spawn; 18 s avatar submitted (the spawn is attempted); 45 s avatar on A100 not refused by the guard |
-| AC3 | MET | test | `plugins/generations/video-gen/tests/avatar-provider.test.ts` — `estimateMusetalkJobSec(12)` within 5 s of 408.9, `(19) < 540`, `(20) > 540` |
-| AC4 | MET | test | `plugins/generations/video-gen/tests/colab-runner.test.ts` — `workerLogPath` suffix contract; `tests/avatar-provider.test.ts` — the failed second window leaves `colab-musetalk-worker-2.log` |
-| AC5 | MET | test | `plugins/generations/video-gen/tests/hook-slicer.test.ts` — a 12–24 s window seeks to 12 for 12 with no `afade`; the hook slice still carries the 0.4 s fade-in and 0.5 s fade-out |
+| AC1 | MET | test | `plugins/generations/video-gen/tests/avatar-provider.test.ts:127`, `plugins/generations/video-gen/tests/avatar-provider.test.ts:170`, `plugins/generations/video-gen/tests/avatar-provider.test.ts:198` |
+| AC2 | MET | test | `plugins/generations/video-gen/tests/video-gen.test.ts:275`, `plugins/generations/video-gen/tests/video-gen.test.ts:298`, `plugins/generations/video-gen/tests/avatar-provider.test.ts:97` |
+| AC3 | MET | test | `plugins/generations/video-gen/tests/avatar-provider.test.ts:90` (estimate(12)=408 vs measured 408.9; 19/20 s boundary) |
+| AC4 | MET | test | `plugins/generations/video-gen/tests/colab-runner.test.ts:196` |
+| AC5 | MET | test | `plugins/generations/video-gen/tests/hook-slicer.test.ts:60` (hook keeps fades), `plugins/generations/video-gen/tests/hook-slicer.test.ts:74` (window un-faded) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

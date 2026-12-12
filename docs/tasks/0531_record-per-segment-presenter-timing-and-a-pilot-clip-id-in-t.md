@@ -4,7 +4,7 @@ name: Record per-segment presenter timing and a pilot clip id in the run log and
 status: done
 template: feature-impl
 created_at: 2026-12-11T20:03:19.819Z
-updated_at: "2026-12-12T03:44:15.623Z"
+updated_at: "2026-12-12T07:39:15.555Z"
 feature_id: D92
 
 ac_altitude: task-local
@@ -104,17 +104,17 @@ Scenario: AC3 — A malformed clip id is refused by name (req: R1)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `plugins/generations/video-gen/src/request.ts` (`CLIP_ID_PATTERN`, `ExplicitVideoRequestSchema.clipId`), `plugins/generations/video-gen/src/brief.ts` (`VideoBriefSchema.clipId` + threading into the resolved request), `plugins/generations/video-gen/src/inputs.ts` (`RenderInput.clipId`), `plugins/generations/video-gen/src/index.ts` (jsonl `clipId` or `null`, Content `metadata.clipId`). Observed: `plugins/generations/video-gen/tests/brief.test.ts` — `C0012-02` copied through, `C12 02` / `pilot` / `C0012-2` refused by name (`invalid brief … clipId`); `tests/video-gen.test.ts` — the id appears on both timing lines and in the Content. |
-| R2 | MET | `plugins/generations/video-gen/src/colab-runner.ts` — `ColabStageSec`, `ColabJobResult.stageSec`, and `timed()` / `addTime()` around `allocate`, `upload` (accumulated), `exec`, `download`, `stop` using the injected `deps.now`. Observed: `tests/colab-runner.test.ts` — a scripted clock yields exactly `{allocate:1, upload:2, exec:30, download:4, stop:0.5}` on success, and a failed job reports `allocate`/`upload`/`exec`/`stop` with no `download` key. |
-| R3 | MET | `plugins/generations/video-gen/src/colab-runner.ts` — bounded `workerLog` on success + pure `parseMusetalkTiming` (`inference = Y − X`, `null` on a missing line or a backwards clock). Observed: `tests/colab-runner.test.ts` — 145.2/225.2 from the worker lines, `null` inference for a bootstrap-only log, `null`/`null` for garbage and for a clock that went backwards; `tests/video-gen.test.ts` — the JSONL carries 145.2 / 225.2. |
-| R4 | MET | `plugins/generations/video-gen/src/index.ts` — `appendPresenterTiming` writes `<outputDir>/presenter-timing.jsonl`; both the window loop and the single-clip path feed it through `onJobResult`, and the writes are awaited (`Promise.allSettled`) before the render continues, so a failed job's line survives. Observed: `tests/video-gen.test.ts` — two lines, windows 1 and 2, `startSec`/`endSec` 0–12 and 12–24, audio 12 s, estimate 408, `totalSec` equal to the sum of the measured stage seconds. |
-| R5 | MET | `emitContent` adds `clipId` and `presenterTiming: { window, totalSec, estimateSec }[]` through the loose metadata object; no `@gobing-ai/kk-core` edit in the diff. Observed: `tests/video-gen.test.ts` parses the emitted Content through the unchanged `videoGenContentSchema` and asserts both fields. |
+| R1 | MET | `plugins/generations/video-gen/src/brief.ts:80`, `plugins/generations/video-gen/src/request.ts:131`, `plugins/generations/video-gen/src/index.ts:99`; `plugins/generations/video-gen/tests/brief.test.ts:588` |
+| R2 | MET | `plugins/generations/video-gen/src/colab-runner.ts:583`-`plugins/generations/video-gen/src/colab-runner.ts:594` (monotonic per-stage timing; accumulate unit bug fixed in this pass at :593); `plugins/generations/video-gen/tests/colab-runner.test.ts:152`, `plugins/generations/video-gen/tests/colab-runner.test.ts:177` |
+| R3 | MET | `plugins/generations/video-gen/src/colab-runner.ts:91`, `plugins/generations/video-gen/src/colab-runner.ts:99` (parseMusetalkTiming); `plugins/generations/video-gen/tests/colab-runner.test.ts:134` |
+| R4 | MET | `plugins/generations/video-gen/src/index.ts:135`-`plugins/generations/video-gen/src/index.ts:146`, `plugins/generations/video-gen/src/index.ts:355`; `plugins/generations/video-gen/tests/video-gen.test.ts:193` |
+| R5 | MET | `plugins/generations/video-gen/src/index.ts:100` (presenterTiming in loose metadata); `plugins/generations/video-gen/tests/video-gen.test.ts:193` |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `plugins/generations/video-gen/tests/video-gen.test.ts` — `C0012-02` + two windows → two timing lines with window/audio/estimate/stageSec/bootstrap 145.2/inference 225.2/total/clipId, and the Content carries `clipId` + per-window totals while still passing `videoGenContentSchema` |
-| AC2 | MET | test | `plugins/generations/video-gen/tests/colab-runner.test.ts` — parser (missing line, garbage, backwards clock) and the stage keys on both a successful and a failed scripted job |
-| AC3 | MET | test | `plugins/generations/video-gen/tests/brief.test.ts` — `C12 02`, `pilot`, `C0012-2` each fail naming `clipId`; nothing is rendered because the brief never resolves |
+| AC1 | MET | test | `plugins/generations/video-gen/tests/video-gen.test.ts:193` |
+| AC2 | MET | test | `plugins/generations/video-gen/tests/colab-runner.test.ts:147` (garbage → nulls), `plugins/generations/video-gen/tests/colab-runner.test.ts:152`, `plugins/generations/video-gen/tests/colab-runner.test.ts:177` |
+| AC3 | MET | test | `plugins/generations/video-gen/tests/brief.test.ts:588` (C12 02 / pilot / C0012-2 refused by name) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

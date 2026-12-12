@@ -4,7 +4,7 @@ name: Add presenter windows to hybrid-pip briefs so the host bubble shows only i
 status: done
 template: feature-impl
 created_at: 2026-12-11T20:03:09.855Z
-updated_at: "2026-12-12T01:21:11.969Z"
+updated_at: "2026-12-12T07:39:14.241Z"
 feature_id: D92
 
 ac_altitude: task-local
@@ -116,17 +116,17 @@ Scenario: AC3 — A hybrid-pip brief without windows is unchanged (req: R4)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 optional `presenterWindows` on the video clock, refused by name | MET | `plugins/generations/video-gen/src/request.ts:46` (`PresenterWindowSchema`), `:124` (`.min(1)`, strict array), `:238` (non-`hybrid-pip` refusal), `plugins/generations/video-gen/src/brief.ts:75` + `:449` (brief key threaded onto the request); `plugins/generations/video-gen/src/layout.ts:200` refuses unordered / overlapping / zero-length by window index. Observed: `plugins/generations/video-gen/tests/brief.test.ts:337`, `plugins/generations/video-gen/tests/request-inputs.test.ts:216`, `plugins/generations/video-gen/tests/remotion-props.test.ts:160`. Strictness: an unknown key inside a window fails the brief parse (`brief.test.ts:337` last case). |
-| R2 window end checked against the rendered length in `index.ts` before any slice | MET | `plugins/generations/video-gen/src/index.ts:139` — `assertPresenterWindows(input.presenterWindows ?? [], window.durationSec)` sits immediately after `resolveWindow()` and before `sliceHookAudio`; message names `presenterWindows[i]`, the window and `ends after the video ends (Ns)`. Observed: `plugins/generations/video-gen/tests/video-gen.test.ts:177` (window ending at 50 s of a 20 s reel, zero expensive spawns, no render call). |
-| R3 one presenter clip per window in the props; `Sequence` per window; hard cut | MET | `plugins/generations/video-gen/src/props.ts:125` (`PresenterClip`), `:137` (`presenterClips`), `:215` (`buildPresenterClips`); `plugins/generations/video-gen/src/remotion/HybridPipReel.tsx:21-27` (one `Sequence` per entry, `from=round(startSec*fps)`, `durationInFrames=round(durationSec*fps)`), bubble markup unchanged (`pipBox()`, border, shadow) and still `muted` (`:54`). Observed by a real render: `plugins/generations/video-gen/tests/render-avatar-e2e.test.ts:202` samples `pipBox()`'s centre at 0.5 s / 1.5 s / 2.5 s and asserts clip A inside window 1, clip B inside window 2, neither between them. |
-| R4 no windows → one full-length clip, daily path untouched | MET | `plugins/generations/video-gen/src/props.ts:215-221` (one entry `{ clip, startSec: 0, durationSec: videoDurationSec }`); `VideoGenRequestSchema` and `presets/formats/hybrid-pip.yaml` are unchanged in the diff. Observed: `plugins/generations/video-gen/tests/remotion-props.test.ts:107` (exact single-entry snapshot), `plugins/generations/video-gen/tests/video-gen.test.ts` daily cases unchanged and green. |
-| R5 audio track and reel length untouched | MET | No diff in `src/hook-slicer.ts`, `src/render.ts` audio staging or `emitContent` duration; `durationSec` reaches the props from `window.durationSec` only (`src/index.ts:210`). Observed: `plugins/generations/video-gen/tests/remotion-props.test.ts:183` asserts the props duration stays the reel length while two windows are set; the heavy render's audio stream is still AAC over `teaser.wav`. |
+| R1 | MET | `plugins/generations/video-gen/src/brief.ts:78`, `plugins/generations/video-gen/src/request.ts:129`, `plugins/generations/video-gen/src/request.ts:244`; `plugins/generations/video-gen/tests/brief.test.ts:383`, `plugins/generations/video-gen/tests/remotion-props.test.ts:176` |
+| R2 | MET | `plugins/generations/video-gen/src/index.ts:250` (assertPresenterWindows after resolveWindow, before any spawn); `plugins/generations/video-gen/tests/video-gen.test.ts:320`, `plugins/generations/video-gen/tests/video-gen.test.ts:336` |
+| R3 | MET | `plugins/generations/video-gen/src/remotion/HybridPipReel.tsx:19`, `plugins/generations/video-gen/src/props.ts:94`; `plugins/generations/video-gen/tests/remotion-props.test.ts:119`, `plugins/generations/video-gen/tests/render-avatar-e2e.test.ts:224` |
+| R4 | MET | `plugins/generations/video-gen/tests/brief.test.ts:377` (no-window brief unchanged), `plugins/generations/video-gen/tests/remotion-props.test.ts:88` |
+| R5 | MET | `plugins/generations/video-gen/tests/brief.test.ts:360` (video length = audio/hook window, windows on video clock) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 bubble only inside the named windows | MET | test | `plugins/generations/video-gen/tests/brief.test.ts:337` (45 s reel, windows 0–12 / 33–45 resolved onto the request), `plugins/generations/video-gen/tests/remotion-props.test.ts:160` (two entries with start + duration), `plugins/generations/video-gen/tests/render-avatar-e2e.test.ts:202` (frame check: bubble present in both windows, absent between them) |
-| AC2 invalid windows refused by name before any render | MET | test | `plugins/generations/video-gen/tests/remotion-props.test.ts:160` (unordered / overlapping / zero-length / past the reel, message names the window), `plugins/generations/video-gen/tests/brief.test.ts:337` (editorial + avatar refusal, strict shape), `plugins/generations/video-gen/tests/video-gen.test.ts:177` (render-start refusal: `expensiveSpawns` empty, zero render calls) |
-| AC3 no-window brief unchanged | MET | test | `plugins/generations/video-gen/tests/remotion-props.test.ts:107` (single full-length entry, images/cta/duration asserts), `plugins/generations/video-gen/tests/render-avatar-e2e.test.ts` first case renders the legacy one-clip bubble to 1080x1920 H.264/AAC |
+| AC1 | MET | test | `plugins/generations/video-gen/tests/brief.test.ts:360`, `plugins/generations/video-gen/tests/remotion-props.test.ts:119`, heavy frame check `plugins/generations/video-gen/tests/render-avatar-e2e.test.ts:224` (bun run test:heavy via spur feature check --verify) |
+| AC2 | MET | test | `plugins/generations/video-gen/tests/brief.test.ts:383`, `plugins/generations/video-gen/tests/video-gen.test.ts:320`, `plugins/generations/video-gen/tests/video-gen.test.ts:336` (recording runProcess, zero spawns) |
+| AC3 | MET | test | `plugins/generations/video-gen/tests/brief.test.ts:377`, `plugins/generations/video-gen/tests/remotion-props.test.ts:88` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
