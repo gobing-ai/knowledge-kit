@@ -590,7 +590,7 @@ async function runReservedJob(
         }
     };
     const addTime = (stage: keyof ColabStageSec, from: number): void => {
-        stageSec[stage] = Number((((stageSec[stage] ?? 0) + (now() - from)) / 1000).toFixed(2));
+        stageSec[stage] = Number(((stageSec[stage] ?? 0) + (now() - from) / 1000).toFixed(2));
     };
     let workerLog: string | undefined;
     const remaining = (): number => {
