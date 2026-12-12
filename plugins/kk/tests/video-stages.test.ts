@@ -122,8 +122,9 @@ describe('video-prepare', () => {
             outputDir: paths.root,
         });
         // Local editorial is the default: no provider is named, and the shell's CTA is the default.
+        // The disclosure chip is always resolved (502f7384); editorial is real footage, so it is off.
         expect(metadata.provider).toBeUndefined();
-        expect(metadata.presentation).toEqual({ captionStyle: 'kinetic' });
+        expect(metadata.presentation).toEqual({ captionStyle: 'kinetic', aiLabel: 'off' });
     });
 
     it('refuses to prepare over an existing run, and refuses a bad brief or run id', () => {
