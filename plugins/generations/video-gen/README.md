@@ -150,6 +150,12 @@ measured `stageSec` for allocate/upload/exec/download/stop, the worker's own boo
 seconds, and the ledger total), and the Content metadata carries `clipId` plus the per-window
 `presenterTiming` totals so a render can be joined to the operator's tracking ledger.
 
+**Pilot material (D92).** `docs/pilot-runbook.md` is the operator's runbook for the 咸话咸说
+digital-human pilot: input bounds per format, the render commands, how to read
+`presenter-timing.jsonl`, the 600 s job budget, and the pre-publish QA checklist. Copy a template from
+`examples/pilot/{editorial,hybrid-pip,avatar}.brief.yaml` to start a run; each one resolves through
+`resolveVideoBrief` as written (test: `tests/brief.test.ts`).
+
 ### The standalone workflow (`kk-video-generate`)
 
 `plugins/kk/workflows/kk-video-generate.yaml` runs a brief end to end: `prepare` resolves it into

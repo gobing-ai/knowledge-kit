@@ -1,0 +1,9 @@
+# 咸话咸说 pilot — waveform (editorial) short: the voice-cloned commentary over stills.
+# Paths resolve against this file's directory; replace media/ with your own export.
+title: 咸话咸说 试播 · 波形
+audio: media/episode.wav            # 45 s of VoxCPM2 audio
+images: [media/cover.png]           # 16:9 or 9:16 stills; the first one is the cover
+format: editorial
+style: salty-pilot                  # 咸话咸说 CTA + brand chip, AI生成 always on
+clipId: C0000-01                    # operator ledger id, copied into the Content
+presentation: { captionStyle: kinetic }

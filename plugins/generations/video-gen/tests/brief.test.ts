@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findShippedFormat, findShippedStyle, resolveVideoBrief } from '../src/brief';
@@ -607,6 +607,51 @@ describe('resolveVideoBrief — clip id (0531 R1)', () => {
                     options(),
                 ),
             ).rejects.toThrow(/invalid brief .*clipId/);
+        }
+    });
+});
+
+describe('pilot brief templates (0535 R2)', () => {
+    const TEMPLATES = ['editorial', 'hybrid-pip', 'avatar'] as const;
+    const templatePath = (name: string): string =>
+        join(import.meta.dir, '..', 'examples', 'pilot', `${name}.brief.yaml`);
+    // The templates name media the repo does not ship; the fixture directory already holds
+    // `media/episode.wav`, `media/cover.png` and `media/host.png`, so the template resolves as written.
+    const pipRuntime = () => writeRuntime('provider: musetalk\ncolab:\n  gpu: T4\n');
+
+    it.each(TEMPLATES.map((name) => [name]))('resolves the %s template through the shipped resolver', async (name) => {
+        const dir = briefDir();
+        writeFileSync(join(dir.root, 'brief.yaml'), readFileSync(templatePath(name)));
+        const resolved = await resolveVideoBrief(
+            join(dir.root, 'brief.yaml'),
+            options(name === 'editorial' ? {} : { runtimeFile: pipRuntime() }),
+        );
+
+        expect(resolved.style).toBe('salty-pilot');
+        expect(resolved.request.clipId).toMatch(/^C\d{4}-\d{2}$/);
+        expect(resolved.request.presentation).toMatchObject({
+            brandLabel: '咸话咸说',
+            cta: '完整节目见播客 · 搜索「咸话咸说」',
+        });
+        if (name === 'editorial') {
+            expect(resolved.request.visualMode).toBe('editorial');
+            // The style still forces the disclosure onto the cloned-voice waveform video.
+            expect(resolved.request.presentation.aiLabel).toBe('always');
+        }
+        if (name === 'hybrid-pip') {
+            expect(resolved.request.visualMode).toBe('hybrid-pip');
+            expect(resolved.request.presenterWindows).toEqual([
+                { startSec: 0, endSec: 12 },
+                { startSec: 33, endSec: 45 },
+            ]);
+            expect(resolved.request.imagePaths.length).toBeGreaterThan(0);
+        }
+        if (name === 'avatar') {
+            expect(resolved.request.visualMode).toBe('avatar');
+            // One MuseTalk job over the whole clip: the template's window has to stay ≤ 18 s.
+            const clip = resolved.request.hook;
+            expect(clip).toBeDefined();
+            expect((clip?.endSec ?? 0) - (clip?.startSec ?? 0)).toBeLessThanOrEqual(18);
         }
     });
 });
