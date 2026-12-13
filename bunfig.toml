@@ -30,6 +30,10 @@ coveragePathIgnorePatterns = ["vendors/**", "build/**", "dist/**", "node_modules
 	# to these fixture runners (task 0430 unifies all 11 runners under one pattern without ignoring
 	# any production `src/` file).
 	"**/tests/fixtures/*-runner.ts",
+	# apps/cli/tests/daily-h3-replay.ts is the 0546 replay driver, i.e. test-side code, and its only
+	# test is darwin-gated; per-file coverage of it therefore measures the runner's platform (0% on
+	# the Linux CI job), not the product.
+	"apps/cli/tests/daily-h3-replay.ts",
 	# kk stage bodies run as spawned `bun <script>` processes (dag/e2e fixtures pass the
 	# script path to a child bun), so bun's coverage cannot attribute them to these files;
 	# the narrow direct-import tests (daily-*-freeze, kk-workflow-stages.test) pin the
