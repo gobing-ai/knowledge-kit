@@ -1492,10 +1492,17 @@ export async function setCover(
                 rawIdentify = String(await page.evaluate(IDENTIFY));
             }
             if (rawIdentify === 'missing') {
-                const pickerUpload = await trySelectors(page, [
-                    '.weui-desktop-dialog_img-picker input[type="file"]',
-                    '.weui-desktop-dialog:visible input[type="file"]',
-                ]);
+                const pickerUpload = await trySelectors(
+                    page,
+                    [
+                        '.weui-desktop-dialog_img-picker input[type="file"]',
+                        '.weui-desktop-dialog:visible input[type="file"]',
+                    ],
+                    // The picker's upload input is display:none behind the styled 上传文件 label (measured
+                    // live 2026-12-12, task 0529): `setInputFiles` drives hidden inputs, so the visibility
+                    // gate — not the asset — was what kept an uploaded cover out of 图片库.
+                    { visible: false },
+                );
                 if (pickerUpload.found && pickerUpload.selector) {
                     await uploadFile(asPlaywrightPage(page), pickerUpload.selector, identity.requested, {
                         timeoutMs: deps.stepTimeoutMs,

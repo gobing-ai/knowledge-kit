@@ -46,6 +46,8 @@ interface ScenarioConfig {
     coverDerived?: boolean;
     coverWrongCropSource?: boolean;
     coverStaleCommit?: boolean;
+    /** 0529: the 图片库 dialog offers NO named tile until its HIDDEN file input receives the upload. */
+    coverHiddenUpload?: boolean;
 }
 
 export interface Facts {
@@ -118,19 +120,38 @@ const WIRE = `
     }
     document.querySelector('#cover-menu a').onclick = () => {
       const chooser = document.createElement('div');
-      chooser.className = 'weui-desktop-dialog';
-      chooser.innerHTML = '<h3>选择图片</h3><div class="weui-desktop-img-picker__item"><i title="图片描述" style="background-image:url(https://mmbiz.qpic.cn/mmbiz_png/fixture-cover/300?from=appmsg)"></i><strong class="weui-desktop-img-picker__img-title">cover.png</strong></div><button class="next">下一步</button><button class="finish" hidden>完成</button><button class="cancel">取消</button>';
+      chooser.className = cfg.coverHiddenUpload
+        ? 'weui-desktop-dialog weui-desktop-dialog_img-picker'
+        : 'weui-desktop-dialog';
+      chooser.innerHTML = cfg.coverHiddenUpload
+        ? '<h3>选择图片</h3><input type="file" accept="image/png" data-name="library-upload" style="display:none"><button class="next">下一步</button><button class="finish" hidden>完成</button><button class="cancel">取消</button>'
+        : '<h3>选择图片</h3><div class="weui-desktop-img-picker__item"><i title="图片描述" style="background-image:url(https://mmbiz.qpic.cn/mmbiz_png/fixture-cover/300?from=appmsg)"></i><strong class="weui-desktop-img-picker__img-title">cover.png</strong></div><button class="next">下一步</button><button class="finish" hidden>完成</button><button class="cancel">取消</button>';
       document.body.appendChild(chooser);
+      if (cfg.coverHiddenUpload) {
+        // 2026-12-12 measured on the live console: the dialog owns a hidden input[type=file] and only a
+        // real upload makes a named tile appear (there is no tile to click before that).
+        chooser.querySelector('input[type=file]').addEventListener('change', (event) => {
+          const input = event.currentTarget;
+          window.__ops.uploads.push(input.dataset.name ?? 'unnamed');
+          const tile = document.createElement('div');
+          tile.className = 'weui-desktop-img-picker__item';
+          tile.innerHTML = '<i style="background-image:url(https://mmbiz.qpic.cn/mmbiz_png/fixture-cover/300?from=appmsg)"></i><strong class="weui-desktop-img-picker__img-title">cover.png</strong>';
+          tile.onclick = () => tile.classList.add('selected');
+          chooser.insertBefore(tile, chooser.querySelector('.next'));
+        });
+      }
       const coverTitle = chooser.querySelector('.weui-desktop-img-picker__img-title');
-      coverTitle.textContent = 'loading.png';
-      if (cfg.coverSecondPage) {
+      if (coverTitle) coverTitle.textContent = 'loading.png';
+      if (cfg.coverHiddenUpload) {
+        // only the upload produces a tile (see the change handler above)
+      } else if (cfg.coverSecondPage) {
         chooser.insertAdjacentHTML('beforeend', '<label class="weui-desktop-pagination__num">1</label><label class="weui-desktop-pagination__num">2</label><a class="page-next">下一页</a>');
         chooser.querySelector('.page-next').onclick = () => {
           chooser.querySelector('.weui-desktop-pagination__num').textContent = '2';
           coverTitle.textContent = 'cover.png';
         };
-      } else setTimeout(() => coverTitle.textContent = cfg.coverNearMatch ? 'my-cover.png' : 'cover.png', 600);
-      chooser.querySelector('.weui-desktop-img-picker__item').onclick = event => event.currentTarget.classList.add('selected');
+      } else if (!cfg.coverHiddenUpload) setTimeout(() => { if (coverTitle) coverTitle.textContent = cfg.coverNearMatch ? 'my-cover.png' : 'cover.png'; }, 600);
+      if (!cfg.coverHiddenUpload) chooser.querySelector('.weui-desktop-img-picker__item').onclick = event => event.currentTarget.classList.add('selected');
       chooser.querySelector('.next').onclick = () => {
         chooser.querySelector('h3').textContent = '编辑封面';
         chooser.querySelector('.finish').hidden = false;
@@ -373,6 +394,7 @@ export async function runScenario(scenario: string): Promise<Facts> {
         'cover-derived': { run: 'cover', coverDerived: true },
         'cover-wrong-crop-source': { run: 'cover', coverDerived: true, coverWrongCropSource: true },
         'cover-stale-commit': { run: 'cover', coverDerived: true, coverStaleCommit: true },
+        'cover-hidden-upload-input': { run: 'cover', coverHiddenUpload: true },
         '0318-url-commit': {
             run: 'enrich',
             url: { delayCommitMs: 350 },

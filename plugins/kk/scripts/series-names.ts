@@ -132,8 +132,16 @@ export function normalizeSeriesNames(
     remaining: string[];
 } {
     const canonical = DAILY_SERIES_NAMES[locale].series;
+    const canonicalShow = DAILY_SERIES_NAMES[locale].show;
     const next = mapOutsideUrls(markdown, (text) => {
         let out = text;
+        // The show was renamed too (2026-12-10: "Salty Talk" -> "Salty Club"). A translate pass that
+        // re-emits the retired English name is a factual error, not prose, so rewrite it here rather
+        // than leaving it for the pre-freeze gate to reject — that gate failed every news run after
+        // the rename, and the surfdash deploy stayed red until the body was repaired by hand.
+        // Same boundary guard the pre-freeze gate uses: `_` is a word char, so `\b` would miss
+        // the Markdown-emphasis form `_Salty Talk_`.
+        if (locale === 'en') out = out.replace(/(?<![A-Za-z0-9])Salty[ _-]*Talk(?![A-Za-z0-9])/gi, canonicalShow);
         if (locale === 'en') {
             // The observed en intro phrase — rewritten as a phrase first so the bare word never
             // produces "daily AI Daily AI Stew".

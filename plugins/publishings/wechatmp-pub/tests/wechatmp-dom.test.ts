@@ -67,6 +67,12 @@ describe('wechatmp DOM fixtures (real Chromium, offline)', () => {
         expect(warnings?.some((warning) => warning.includes('未标出与请求文件同名的素材'))).toBe(true);
     }, 90_000);
 
+    test("0529: cover uploads through the picker's hidden file input instead of refusing", () => {
+        const { warnings, ops } = run('cover-hidden-upload-input');
+        expect(warnings).toEqual([]);
+        expect(ops?.uploads).toContain('library-upload');
+    }, 90_000);
+
     test('cover accepts a cropped derivative only after observing the selected source in the crop dialog', () => {
         expect(run('cover-derived').warnings).toEqual([]);
         expect(run('cover-wrong-crop-source').warnings?.length).toBeGreaterThan(0);

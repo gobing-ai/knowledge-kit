@@ -682,6 +682,31 @@ async function composePlan(
     const seen = new Set<string>();
 
     /**
+     * Repo-wide single-cover convention: the PRIMARY variant (`content.json`) carries
+     * `metadata.coverImage`; the per-locale / per-channel variants (`content.<variant>.json`) do not.
+     * A payload built from a variant therefore had no cover at all, and surfdash published the en
+     * article without an `image:` while zh/ja had one (2026-12-12). Resolve the bundle's own cover
+     * once and let every payload inherit it unless it names its own.
+     */
+    const resolveBundleCover = async (): Promise<string | undefined> => {
+        const seenPaths = new Set<string>();
+        for (const entry of Object.values(bundle.variants)) {
+            const absolute = resolve(bundleDir, entry.path);
+            if (seenPaths.has(absolute)) continue;
+            seenPaths.add(absolute);
+            try {
+                const parsed = ContentSchema.safeParse(JSON.parse(await fs.readFile(absolute)));
+                const cover = parsed.success ? parsed.data.metadata?.coverImage : undefined;
+                if (typeof cover === 'string' && cover.trim() !== '') return cover.trim();
+            } catch {
+                // An unreadable variant is reported by loadVariant; the cover lookup just continues.
+            }
+        }
+        return undefined;
+    };
+    const bundleCover = await resolveBundleCover();
+
+    /**
      * Resolve one bundle variant to validated Content, enforcing the frozen digest and — for every
      * non-dummy row — the reviewed safety digest, so the row cannot ride a stale review.
      */
@@ -854,10 +879,21 @@ async function composePlan(
             };
         }
 
+        const inheritedCover =
+            typeof inherited.coverImage === 'string' && inherited.coverImage.trim() !== ''
+                ? inherited.coverImage
+                : bundleCover;
         const payload: Content = {
             ...parsedContent.data,
             metadata: {
                 ...inherited,
+                ...(inheritedCover !== undefined ? { coverImage: inheritedCover } : {}),
+                // The frozen window date, so a channel never derives its slug from the wall clock:
+                // surfdash-pub's slug prefix falls back to `new Date()` (UTC) when metadata carries
+                // neither runDate nor date, which minted a 20261212 en post for a 2026-12-11 run once
+                // the run crossed 16:00 PST. Publish exactly what was frozen. Compact YYYYMMDD: that
+                // is the form surfdash-pub validates (`/^\d{8}$/`); podcast-pub tolerates it too.
+                runDate: runDate.replaceAll('-', ''),
                 ...(target.operation !== undefined ? { operation: target.operation } : {}),
                 ...(nativeMode[target.plugin] ?? {}),
                 ...(wechatmpMeta !== undefined ? { wechatmp: wechatmpMeta } : {}),

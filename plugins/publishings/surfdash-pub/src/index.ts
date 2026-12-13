@@ -985,9 +985,15 @@ async function syncPost(options: SurfdashPubOptions): Promise<Result> {
     const outsideRoot = postPathOutsideRoot(postPath.postPath, surfdashRoot);
     if (outsideRoot) return fail(outsideRoot);
 
-    // Normalize en/ja siblings (draft flag + stale canonical) before the orchestrator syncs them.
-    for (const locale of ['en', 'ja'] as const) {
-        const sibling = deriveLocaleDraftPath(postPath.postPath, locale);
+    // Normalize EVERY language sibling (draft flag + stale canonical) before the orchestrator syncs
+    // them. zh belongs in the set: for a zh-source article it is a sibling like any other, and leaving
+    // its `draft: true` behind published en/ja while the zh URL 404'd — which broke the site's
+    // language switcher, since `buildAlternates` derives hreflang from *published* siblings only
+    // (surfdash/src/lib/seo.ts buildAlternates). Measured on the 2026-12-11 ITC article: ja 200,
+    // zh 404, en absent (kit/publish-presets/itc-main also planned no article-en target).
+    for (const locale of ['zh', 'en', 'ja'] as const) {
+        // zh IS the path handed in (the source article), so it normalizes in place.
+        const sibling = locale === 'zh' ? postPath.postPath : deriveLocaleDraftPath(postPath.postPath, locale);
         if (!sibling || !existsSync(sibling)) continue;
         const normalized = normalizeLocaleFrontmatter(readFileSync(sibling, 'utf-8'));
         if (normalized !== readFileSync(sibling, 'utf-8')) {
