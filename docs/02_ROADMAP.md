@@ -3,9 +3,9 @@ name: Roadmap
 doc: 02_ROADMAP
 owns: WHEN — phases, current vs deferred, sequencing
 authority: derived
-version: 3.21.0
+version: 3.22.0
 created_at: 2026-07-22
-updated_at: 2026-12-12
+updated_at: 2026-12-13
 derived_from: [00_ADR, 01_PRD]
 edit_rules: 99 §6.3
 sync: [T5]
@@ -87,9 +87,9 @@ and the operator setup/restart/shutdown steps.
 See [workflow-board-modules.md](design/workflow-board-modules.md).
 
 
-## Daily H3 visuals (L5, Phase 3 — active)
+## Daily H3 visuals (L5, Phase 3 — rollout on hold)
 
-Build on L4 and K2. Validate local routing and visual consistency before enabling reviewed daily delivery. See the [L5 replay protocol](design/daily-h3-visual-review.md).
+Local routing and offline replay are implemented. Review complete H3 decks and measure the scheduled execution window before activation. See the [L5 replay protocol](design/daily-h3-visual-review.md).
 
 ## Daily AI news visual skills (L4, Phase 3 — planned)
 

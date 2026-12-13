@@ -2,11 +2,11 @@
 schema_version: 1
 id: "L5"
 name: "Local H3 daily news artwork and visual review"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-13T05:41:40.620Z"
-updated_at: "2026-12-13T08:03:32.547Z"
+updated_at: "2026-12-13T08:45:30.005Z"
 ---
 
 # L5: Local H3 daily news artwork and visual review
@@ -96,4 +96,6 @@ See the [daily H3 design and replay protocol](../design/daily-h3-visual-review.m
 ## History
 
 - 2026-12-13T05:52:57.445Z backlog → active (system)
+- 2026-12-13T08:25:39.315Z active → verifying (system)
+- 2026-12-13T08:45:30.005Z verifying → done (system)
 

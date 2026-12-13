@@ -3,9 +3,9 @@ name: Architecture Decision Record
 doc: 00_ADR
 owns: WHY — which cross-cutting decision was made, and the one-line reason
 authority: authoritative
-version: 1.58.0
+version: 1.59.0
 created_at: 2026-05-28
-updated_at: 2026-12-12
+updated_at: 2026-12-13
 edit_rules: 99 §6.1
 sync: [T1, T2]
 ---
@@ -2389,7 +2389,7 @@ lifecycle, and the `desk_` prefix keeps the two object families provably separat
 
 ## ADR-070: Daily visual acceptance precedes reuse and publication
 
-**Status:** Accepted (design) · **Date:** 2026-12-12 · **Feature:** L5 · **Complements:** ADR-057
+**Status:** Accepted · **Date:** 2026-12-12 · **Feature:** L5 · **Complements:** ADR-057
 
 **Decision.** The daily pipeline owns image acceptance and bounded repair for local H3 artwork. Only an accepted output matching the current inputs may enter a daily bundle.
 
