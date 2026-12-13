@@ -409,6 +409,24 @@ describe('bundle-plugins declared check staging (0249 — real staged tree)', ()
         }
     });
 
+    it('ships the video brief CLI bundled, so an installed kk-video-generate can prepare a brief', () => {
+        // 0534: `video-prepare` spawned the raw staged src/brief-cli.ts, which dies on @gobing-ai/kk-core.
+        const cli = join(stagedPlugins, 'generations', 'video-gen', 'dist', 'brief-cli.js');
+        expect(existsSync(cli), cli).toBe(true);
+        const probeCwd = makeScratch('0534-brief-cli-');
+        try {
+            expect(nodeModulesAncestors(probeCwd)).toEqual([]);
+            const result = spawnSync('bun', [cli], { cwd: probeCwd, encoding: 'utf-8' });
+            const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
+            expect(output).not.toContain('Cannot find module');
+            // Reached main(): the usage refusal, not a module-load crash.
+            expect(output).toContain('missing --brief');
+            expect(result.status).not.toBe(0);
+        } finally {
+            rmSync(probeCwd, { recursive: true, force: true });
+        }
+    });
+
     // The list above is hand-kept; 0328 shipped linkedin-pub without it, so derive the truth here.
     it('lists every publish plugin whose source manifest declares a check', () => {
         const publishings = join(REPO_ROOT, 'plugins', 'publishings');

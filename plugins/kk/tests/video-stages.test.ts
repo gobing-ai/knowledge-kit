@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import {
     assertProbeMatches,
     assertRunId,
+    briefCliPath,
     buildProbeArgv,
     type ProbeFacts,
     parseProbeFacts,
@@ -103,6 +104,18 @@ describe('run identity and paths', () => {
         expect(dir).toContain(join('plugins', 'generations', 'video-gen'));
         // A tree without the sibling plugin is a refusal, not a silent skip.
         expect(videoPluginDir(scratch())).toBeNull();
+    });
+
+    it('spawns the bundled brief CLI when the installed layout ships one, else the checkout source', () => {
+        const plugin = scratch();
+        mkdirSync(join(plugin, 'src'), { recursive: true });
+        writeFileSync(join(plugin, 'src', 'brief-cli.ts'), '');
+        expect(briefCliPath(plugin)).toBe(join(plugin, 'src', 'brief-cli.ts'));
+        mkdirSync(join(plugin, 'dist'), { recursive: true });
+        writeFileSync(join(plugin, 'dist', 'brief-cli.js'), '');
+        // 0534: the raw src/ cannot load @gobing-ai/kk-core outside the checkout.
+        expect(briefCliPath(plugin)).toBe(join(plugin, 'dist', 'brief-cli.js'));
+        expect(briefCliPath(scratch())).toBeNull();
     });
 });
 
