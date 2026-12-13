@@ -23,7 +23,7 @@
    | --- | --- | --- |
    | `editorial` | 45 s 左右 | 模板默认 45 s，`durationTargetSec` 默认 60 s，取短者 |
    | `hybrid-pip`（分屏） | 45 s | 气泡只出现在两个窗口里，整段音频仍是 45 s |
-   | `avatar`（全屏） | **15–18 s** | 一次 MuseTalk 任务；19 s 是硬上限（约 539 s，见 §4） |
+   | `avatar`（全屏） | **15–18 s** | 一次 MuseTalk 任务；模型上限 25 s（约 533 s，见 §4），但实测只覆盖到 15 s |
 
 2. **主播肖像**（`portrait`，`hybrid-pip` / `avatar` 必填）：正脸、纯色背景、方形裁切，`.png`/`.jpg`/`.webp`。
    只用本人的或已获得同意的肖像。
@@ -98,12 +98,12 @@ colab:
 每个主播任务一行 JSON：
 
 ```json
-{"window":1,"startSec":0,"endSec":12,"audioSec":12,"estimateSec":408,"totalSec":431.2,
+{"window":1,"startSec":0,"endSec":12,"audioSec":12,"estimateSec":370,"totalSec":431.2,
  "stageSec":{"allocate":38.4,"upload":6.1,"exec":371.5,"download":9.8,"stop":5.4},
  "bootstrapSec":145.2,"inferenceSec":225.2,"clipId":"C0000-02"}
 ```
 
-- `estimateSec`：提交前的估算，`183 + 18.75 × audioSec`（T4 实测模型）。
+- `estimateSec`：提交前的估算，`220 + 12.5 × audioSec`（T4 实测模型，0534 按五次真实任务重标，估算比实测高 1–7%）。
 - `stageSec`：runner 自己量的分段耗时；没执行到的阶段不会有键。
 - `bootstrapSec` / `inferenceSec`：worker 自己报的（`env ready after`、`inference done after`），推理 = 后者 − 前者；读不到就是 `null`，不是猜的。
 - `totalSec`：这一任务的台账总时长（CCU 记账用的就是它）。
@@ -113,7 +113,7 @@ colab:
 
 何时停下来上报：
 
-1. 窗口估算被拒（≈19 s 以上）：先按 §2 改窗口；仍不合格就上报，不要拆分音频硬凑。
+1. 窗口估算被拒（≈25 s 以上）：先按 §2 改窗口；仍不合格就上报，不要拆分音频硬凑。
 2. `durationSec` 接近 600 s（例如 ≥ 540 s）：记下该行 JSON，作为下一轮实测标定。
 3. `inferenceSec` 明显偏离估算（> 30%）：记下来，这一集不再追加窗口。
 4. 任何一次任务失败：`colab-musetalk-worker-<n>.log` 有完整 worker 输出，连同窗口编号一起上报。

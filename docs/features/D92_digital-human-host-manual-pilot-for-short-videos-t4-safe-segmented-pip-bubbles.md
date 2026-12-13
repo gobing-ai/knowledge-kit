@@ -6,7 +6,7 @@ status: active
 priority: P2
 tags: []
 created_at: "2026-12-11T20:02:03.745Z"
-updated_at: "2026-12-12T16:43:59.731Z"
+updated_at: "2026-12-12T17:26:42.688Z"
 ---
 
 # D92: Digital-human host manual pilot for 咸话咸说 short videos: T4-safe segmented PiP bubbles
@@ -57,7 +57,7 @@ Feature: Digital-human host manual pilot for 咸话咸说 short videos: T4-safe 
 
   @core
   Scenario: R2 — Every MuseTalk job fits the job timeout or is refused before GPU spend
-    Given presenter windows whose predicted job time (about 183 s + 18.75 s per audio second) is below 90% of the effective job timeout on a T4
+    Given presenter windows whose predicted job time (about 220 s + 12.5 s per audio second, retuned from the 0534 live jobs) is below 90% of the effective job timeout on a T4
     When the brief is rendered
     Then one MuseTalk job is submitted per window, each with its own audio slice
     And any MuseTalk job (a window, a full-screen avatar clip or a no-window hybrid-pip clip) whose predicted time exceeds 90% of the effective timeout is refused by name before any job is submitted
@@ -118,7 +118,7 @@ Feature: Digital-human host manual pilot for 咸话咸说 short videos: T4-safe 
 - **Origin.** Operator instruction 2026-12-11 (Chat with Grok Bot): generate the feature and tasks with `spur feature` / `spur task`, then wait for review before any implementation. These files are the proposal; no code is changed.
 - **Analysis Page (feasibility, competitors, platform rules, trial design):** https://cursor.com/canvas/store-b89d1054-08dd-4437-9988-04f32778b6cd/741bb571-c42f-4c6e-999e-d5f7914091ac
 - **Parent / siblings.** D9 (ADR-060) owns the video-gen contract; D91 owns standalone briefs. This feature reuses both. New brief keys are additive and a brief without them behaves as today; the shared `videoGenContentSchema` (`packages/kk-core/src/schemas.ts:124`, a loose metadata object) is not edited — new metadata fields ride it untyped, following the `syntheticPresenter` precedent. No ADR amendment is needed.
-- **Timing basis.** 0493 live T4 run: 408.9 s total for 12 s of audio (about 145 s bootstrap, about 38 s allocation and upload, about 225 s inference; the inference split is inferred, see 0493 Solution). The 183 s + 18.75 s/s formula is a linear extrapolation from that single point. Because the 225 s inference includes a fixed model-load share that the per-second slope absorbs, the formula overestimates above 12 s (safe near the limit) and slightly underestimates below it (harmless far from the limit). R6 exists to confirm or correct it, and the guard constants in R2 are retuned from the R6 measurements.
+- **Timing basis.** 0493 live T4 run: 408.9 s total for 12 s of audio (about 145 s bootstrap, about 38 s allocation and upload, about 225 s inference; the inference split is inferred, see 0493 Solution). The 183 s + 18.75 s/s formula is a linear extrapolation from that single point. Because the 225 s inference includes a fixed model-load share that the per-second slope absorbs, the formula overestimates above 12 s (safe near the limit) and slightly underestimates below it (harmless far from the limit). R6 exists to confirm or correct it, and the guard constants in R2 are retuned from the R6 measurements. **Retuned 2026-12-12 (0534):** five live T4 jobs took 347.38–365.96 s for 12 s of audio (four PiP windows over two runs) and 385.92 s for a 15 s avatar clip (ledger `durationSec`), 10–17% under the old formula; the model is now 220 s + 12.5 s/s, fitted 1–7% above every measurement, which moves the 540 s boundary from 19 s to 25 s of audio. Live evidence covers only 12–15 s; the slope stays above the measured ~10.7 s/s so longer clips err high.
 - **Runner deadline.** The runner kills a job at `timeoutMs` + 60 s grace (`plugins/generations/video-gen/src/colab-runner.ts:534`), so "within budget" is judged by the ledger `durationSec` < 600, never by the job merely ending ok.
 - **Trial shape (operator decisions 2026-12-11):** non-daily; 6 trial videos (2 waveform, 3 PiP, 1 full-screen); platforms 视频号, 小红书, B站, YouTube Shorts; 抖音 deferred; all four platform real-name checks confirmed by the operator.
 - **Manual steps kept out of the task list:** publishing, screenshots, recording a short real clip, platform label settings, per-platform post captions, ledger upkeep and UTM links.

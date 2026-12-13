@@ -327,12 +327,14 @@ export const ECHOMIMIC_DEFAULT_TIMEOUT_MS = 900_000;
 export const ECHOMIMIC_REFUSED_GPUS: readonly ColabGpu[] = ['T4'];
 
 /**
- * MuseTalk T4 cost model (0530), measured once on a live run (0493: 408.9 s for 12 s of audio) and
- * retuned from the 0534 measurements. Each job pays a fresh VM bootstrap, so the fixed part matters:
- * two 12 s windows cost about twice one 24 s job.
+ * MuseTalk T4 cost model (0530), retuned from the 0534 live jobs (ledger `durationSec` 347.38-365.96
+ * over four 12 s windows, 385.92 for a 15 s clip; the 0530 model over-estimated them by 10-17%). Fitted
+ * to sit 1-7% ABOVE every measurement, never below: an under-estimate lets a job run into the hard kill.
+ * The slope (12.5 s/s) stays above the measured ~10.7 s/s so extrapolating past 15 s errs high.
+ * Each job pays a fresh VM bootstrap (~160 s), so two 12 s windows cost about twice one 24 s job.
  */
-export const MUSETALK_FIXED_SEC = 183;
-export const MUSETALK_SEC_PER_AUDIO_SEC = 18.75;
+export const MUSETALK_FIXED_SEC = 220;
+export const MUSETALK_SEC_PER_AUDIO_SEC = 12.5;
 /** Submit only while the estimate stays under this share of the job timeout. */
 export const MUSETALK_BUDGET_RATIO = 0.9;
 

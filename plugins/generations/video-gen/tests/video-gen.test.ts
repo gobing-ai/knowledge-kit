@@ -245,7 +245,7 @@ describe('presenter timing record (0531 R4/R5)', () => {
             startSec: 0,
             endSec: 12,
             audioSec: 12,
-            estimateSec: 408,
+            estimateSec: 370,
             bootstrapSec: 145.2,
             inferenceSec: 225.2,
         });
@@ -266,8 +266,8 @@ describe('presenter timing record (0531 R4/R5)', () => {
         const content = videoGenContentSchema.parse(JSON.parse(readFileSync(outPath, 'utf-8')));
         expect(content.metadata.clipId).toBe('C0012-02');
         expect(content.metadata.presenterTiming).toEqual([
-            { window: 1, totalSec: 180, estimateSec: 408 },
-            { window: 2, totalSec: 180, estimateSec: 408 },
+            { window: 1, totalSec: 180, estimateSec: 370 },
+            { window: 2, totalSec: 180, estimateSec: 370 },
         ]);
     });
 });
@@ -279,17 +279,17 @@ describe('single-clip MuseTalk budget (0530 R2)', () => {
     });
 
     it('refuses an avatar clip that cannot fit and submits one that can', async () => {
-        // 20 s of audio estimates 558 s on a T4, over the 540 s budget of the 600 s timeout.
-        const refused = argvFor(avatarBrief(20));
-        const h = harness({ duration: '20' });
+        // 26 s of audio estimates 545 s on a T4, over the 540 s budget of the 600 s timeout.
+        const refused = argvFor(avatarBrief(26));
+        const h = harness({ duration: '26' });
         expect(await main(refused.argv, { runProcess: h.runProcess, render: h.render })).toBe(1);
         expect(existsSync(refused.outPath)).toBe(false);
         expect(h.calls.some((call) => call[0] !== 'ffprobe')).toBe(false);
         expect(h.renderCalls).toHaveLength(0);
 
-        // 18 s estimates 521 s: submitted (the presenter job itself is covered in avatar-provider).
-        const submitted = argvFor(avatarBrief(18));
-        const ok = harness({ duration: '18' });
+        // 25 s estimates 532.5 s: submitted (the presenter job itself is covered in avatar-provider).
+        const submitted = argvFor(avatarBrief(25));
+        const ok = harness({ duration: '25' });
         expect(await main(submitted.argv, { runProcess: ok.runProcess, render: ok.render })).toBe(1);
         // The fake runner has no `colab`, so the job fails — the point is that the guard let it run.
         expect(ok.calls.some((call) => call[0] !== 'ffprobe')).toBe(true);

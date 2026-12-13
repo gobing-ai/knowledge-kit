@@ -87,20 +87,32 @@ function argvFor(payload: Record<string, unknown>): { argv: string[]; outPath: s
 const colabCalls = (calls: string[][]): string[][] => calls.filter((argv) => (argv[0] as string).startsWith('colab'));
 
 describe('MuseTalk job budget (0530 R2)', () => {
-    it('matches the measured 0493 run and the 19/20 s boundary (AC3)', () => {
-        expect(estimateMusetalkJobSec(12)).toBeCloseTo(408, 5);
-        expect(Math.abs(estimateMusetalkJobSec(12) - 408.9)).toBeLessThan(5);
-        expect(estimateMusetalkJobSec(19)).toBeLessThan(540);
-        expect(estimateMusetalkJobSec(20)).toBeGreaterThan(540);
+    it('stays within 0-10% above every measured 0534 T4 job and keeps the 25/26 s boundary (0534 R3)', () => {
+        // Ledger `durationSec` of the 0534 live jobs: four 12 s PiP windows (two runs) and one 15 s avatar
+        // clip. The model may over-estimate (refuse a little early) but never under-estimate a real run.
+        for (const [audioSec, measured] of [
+            [12, 350.85],
+            [12, 357.49],
+            [12, 365.96],
+            [12, 347.38],
+            [15, 385.92],
+        ] as const) {
+            const ratio = estimateMusetalkJobSec(audioSec) / measured;
+            expect(ratio).toBeGreaterThanOrEqual(1);
+            expect(ratio).toBeLessThanOrEqual(1.1);
+        }
+        expect(estimateMusetalkJobSec(12)).toBe(370);
+        expect(estimateMusetalkJobSec(25)).toBeLessThan(540);
+        expect(estimateMusetalkJobSec(26)).toBeGreaterThan(540);
     });
 
     it('refuses an over-budget job by name and skips the guard off a T4', () => {
         expect(() =>
-            assertMusetalkBudget({ label: 'presenter window 1 (0s–22s)', audioSec: 22, gpu: 'T4', timeoutMs: 600_000 }),
-        ).toThrow(/presenter window 1 \(0s–22s\) \(22\.0s of audio\).*59[56]s on a T4.*540s budget/);
+            assertMusetalkBudget({ label: 'presenter window 1 (0s–27s)', audioSec: 27, gpu: 'T4', timeoutMs: 600_000 }),
+        ).toThrow(/presenter window 1 \(0s–27s\) \(27\.0s of audio\).*558s on a T4.*540s budget/);
         expect(() =>
-            assertMusetalkBudget({ label: 'single clip', audioSec: 20, gpu: 'T4', timeoutMs: 600_000 }),
-        ).toThrow(/single clip \(20\.0s of audio\)/);
+            assertMusetalkBudget({ label: 'single clip', audioSec: 26, gpu: 'T4', timeoutMs: 600_000 }),
+        ).toThrow(/single clip \(26\.0s of audio\)/);
         // The T4 model describes no other card.
         expect(() =>
             assertMusetalkBudget({ label: 'single clip', audioSec: 45, gpu: 'A100', timeoutMs: 600_000 }),
@@ -114,7 +126,7 @@ describe('MuseTalk job budget (0530 R2)', () => {
 });
 
 describe('one MuseTalk job per presenter window (0530 R1/R3/R5)', () => {
-    /** Two 12 s windows on a 24 s reel: each estimate (408 s) fits the 540 s budget. */
+    /** Two 12 s windows on a 24 s reel: each estimate (370 s) fits the 540 s budget. */
     const windowsBrief = (overrides: Record<string, unknown> = {}) => ({
         ...makeStandaloneBrief({ visualMode: 'hybrid-pip', durationTargetSec: 24 }),
         presenterWindows: [
@@ -196,7 +208,7 @@ describe('one MuseTalk job per presenter window (0530 R1/R3/R5)', () => {
     });
 
     it('refuses a window that cannot fit before any slice or job', async () => {
-        // 28 s of audio estimates 708 s on a T4: refused before the first slice or job.
+        // 28 s of audio estimates 570 s on a T4: refused before the first slice or job.
         const brief = windowsBrief({
             durationTargetSec: 45,
             presenterWindows: [
@@ -291,7 +303,7 @@ describe('avatar request ladder (R4/R5)', () => {
 
 describe('avatar render (AC1)', () => {
     /**
-     * 0530 R2 changed what renders here: a MuseTalk job over more than ~19 s of audio cannot finish
+     * 0530 R2 changed what renders here: a MuseTalk job over more than ~25 s of audio (0534 retune) cannot finish
      * inside the 600 s T4 timeout, so the pilot renders short standalone briefs. The daily 45–60s
      * countdown is exactly the clip the budget guard now refuses (see
      * `video-gen.test.ts` — single-clip guard).

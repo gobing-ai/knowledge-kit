@@ -264,9 +264,11 @@ the env's interpreter, `MPLBACKEND=Agg` and no inherited `PYTHONPATH`, its outpu
 Any failed step exits 1 with `musetalk: bootstrap failed: <step>: …`. Live T4 run (2026-12-05): 408.9 s
 end-to-end for a 12 s hook against the 600 s timeout; the env is ready about 145 s after the worker starts.
 
-**The T4 job budget (0530).** That measurement is a cost model, not an anecdote: one job costs
-`estimateMusetalkJobSec(audioSec) = 183 s + 18.75 s × audioSec`, so 12 s ≈ 408 s, 18 s ≈ 521 s and
-19 s ≈ 539 s — the largest clip that clears the 540 s budget (90 % of the 600 s timeout). Every
+**The T4 job budget (0530, retuned 0534).** That measurement is a cost model, not an anecdote: one job
+costs `estimateMusetalkJobSec(audioSec) = 220 s + 12.5 s × audioSec`, fitted 1–7 % above the 0534 live
+jobs (347.38–365.96 s over four 12 s windows, 385.92 s for 15 s), so 12 s ≈ 370 s, 15 s ≈ 408 s and 25 s ≈ 533 s
+— the largest clip that clears the 540 s budget (90 % of the 600 s timeout). Live runs cover only
+12–15 s; past that the model's steeper-than-measured slope is the safety margin. Every
 MuseTalk job on a `T4` (each `presenterWindows` entry, the full-screen `avatar` clip and the
 no-window `hybrid-pip` clip) is refused before its slice or session when the estimate exceeds that
 budget, naming the window, its audio length, the estimate and the limit. On `L4`/`A100` the guard
