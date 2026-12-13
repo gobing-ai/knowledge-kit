@@ -29,6 +29,7 @@ Deferred upgrade, **not scheduled**. The single-photo MuseTalk host may read as 
 - **Upstream hook corroborated locally, cost still unmeasured.** `plugins/generations/video-gen/python/colab_musetalk.py:197` takes `--portrait` (required image) and passes it to MuseTalk's own API as **`"video_path": str(portrait)`** (`:219`) — so MuseTalk's entry point is already video-shaped and a driving video is a real input, not a rewrite. What is *not* known, and must not be invented here, is the video-driven mode's VRAM/time on a T4 against the 600 s budget (0534's numbers are photo-driven).
 - **Not already fixed, not owned elsewhere.** `grep -rn "drivingVideo|driving video"` over `plugins/generations/video-gen` returns nothing; no `wip` task touches `video-gen`; 0530/0531 are `done`, so the guard (`estimateMusetalkJobSec`) and the timing record this task must reuse already exist.
 - **Scope unchanged:** one input, one provider path, the photo path stays the default. No requirement was dropped, so the estimate stands at 4 h and priority at P2.
+- **Second pass (2026-12-13) — status contradiction reconciled:** Background's "stays in `backlog` and must not be refined into code" is the 2026-12-11 decision; the operator's re-invocation of this refine promoted the task to `todo` (`2000f93b`). The *status* sentence is superseded, the *gating* is not: the trigger count in Plan 1 / AC1 remains the only start condition. Premises re-checked at `edb2fb68` — 0530/0531/0534 still `done`, D93 still `backlog`, `request.ts:117` / `:186-201` and `colab_musetalk.py:197` / `:219` unchanged.
 
 ### Requirements
 
@@ -74,7 +75,7 @@ Scenario: AC4 — The refusal ladder names the input it got (req: R1, R2)
 
 #### Q&A entry — 2026-12-13T08:06:38.852Z
 
-- **Q: Does `--depth ready` promote this task to `todo`?** A: No. The task's own operator decision (2026-12-11) forbids refinement into code before the trigger, and the trigger cannot have fired: 0534 delivered T4 renders, not a published episode, so there are no comments to count. Promotion is withheld deliberately; the unblock condition is a recorded ledger count ≥ 10%.
+- **Q: Does `--depth ready` promote this task to `todo`?** A: It did, on the operator's second invocation (2026-12-12) — the CLI flipped `backlog → todo` as `2000f93b` after the first pass was refined and held. Promoting is a *queue* decision, not a start signal: the 2026-12-11 deferral still binds, so Plan step 1 (AC1) requires the pilot ledger count before any code, and an executor that reaches this task without that count stops and reports it rather than implementing.
 - **Q: Is the `dependencies: ["0534"]` edge still meaningful?** A: It is satisfied, not blocking — 0534 is `done`. What remains is the comment trigger, which is not a task dependency and must not be modelled as one (no WBS to point at).
 - **Q: Where does the trigger count live?** A: In the operator's own pilot ledger, outside the repository (feature D93 words it that way). No comment-ledger artifact exists here; `.works/colab-ccu-ledger.jsonl` is the GPU/CCU ledger and is not it.
 - **Q: Photo and driving video both supplied — which wins?** A: Deferred to implementation (Plan 3), decided against upstream's own default rather than invented now. The frozen constraint is only that the photo path stays the default when no clip is given.
