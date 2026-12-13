@@ -154,6 +154,34 @@ bun apps/cli/src/index.ts stage run video-verify /abs/runs <run-id>
 default is local editorial; a GPU provider needs `provider` plus `colab.gpu` in the runtime file or
 the operator config, and the brief resolver refuses it otherwise before anything is allocated.
 
+### Narration-led editorial shorts
+
+Start with an original explainer script or a reviewed Media Desk draft. Record or synthesize a
+narration take, then place it and the reviewed stills next to this brief:
+
+```yaml
+title: When to use a dialog
+audio: narration.wav
+images: [opening.png, dialog.png, summary.png]
+imageCues: ["open the dialog", "here is the rule"]
+presentation:
+  cta: "Try it in your next design"
+```
+
+The first still starts immediately. Each phrase starts the next still at the onset of its first
+recognized word. Both phrases must occur once in the selected audio, in the listed order. Matching
+ignores punctuation and case. Chinese and Japanese writing can match across transcriber token
+boundaries, with timing limited to the containing recognized word. If transcription differs from
+the script, inspect the run's `words.json` and pick distinctive recognized phrases. Replace the
+narration and run again with a fresh run ID to retime the cuts. Omit `imageCues` for equal-time
+slides. Cue-driven briefs require the `editorial` format and `local-ken-burns` provider. If your
+operator config selects a GPU provider, pass a per-run runtime file with `provider: local-ken-burns`.
+
+Use the standalone workflow above, then check the video and its `verification.json`. In the preview,
+check pronunciation, cuts, captions, readability on a phone, and the factual claims before using the
+frozen bundle for publishing. See [the design](../../../docs/design/reusable-video-generation.md#narration-anchored-editorial-cuts-d911)
+for the tool comparison and how browser demos and publishing fit.
+
 ## 2. Inputs read from the daily run
 
 The plugin reads what earlier stages already wrote — no second source of truth, no re-encode:

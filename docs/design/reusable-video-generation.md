@@ -15,7 +15,16 @@ Status: Accepted design for D91 and ADR-061. Extends the [Daily AI short-form de
 
 Support local Ken Burns, Wan2.1 and H3 for editorial, MuseTalk and EchoMimicV2 for avatar, and MuseTalk for PiP. Local editorial is the standalone default. GPU invocation is explicit, including for avatar/PiP. Standalone failures propagate unless editorial fallback was explicitly enabled. Daily retains Wan fallback and best-effort workflow behavior. Resolve the same configured works root for all GPU jobs and serialize shared budget admission and settlement so concurrent workflows cannot both spend the same headroom.
 
+## Narration-anchored editorial cuts (D911)
+
+Oil's [video production case study](https://book.oiloil.org/blog/ai-video-automation-framework) motivates anchoring visual changes in the narration and reusing a constrained visual template. Keep the existing Remotion editorial composition and workflow. [HyperFrames](https://github.com/heygen-com/hyperframes) is an Apache-2.0 option for seekable HTML demos if those become a requirement. Remotion reuse depends on the operator's [license eligibility](https://www.remotion.dev/pricing).
+
+An optional `imageCues` list carries one spoken phrase for each image after the first. The first image starts at frame zero. The renderer owns timing. After the existing word transcription step, it resolves each cue uniquely over the selected clip, then quantizes the onset to the render frame grid. Each cut must advance by at least one frame and leave at least one frame for the final image. Missing, repeated, and out-of-order phrases are actionable render failures. No cues means the existing equal-time behavior. Cue-driven briefs are supported only by the local editorial still-image mode. No GPU reservation or browser demo is needed to establish the timing feature.
+
+The existing stage validation and bundle handover continue to prove the local deliverable. A fixture should confirm an actual visual cut moves with a retake. Operator review covers facts, caption accuracy, pacing, and legibility before handover to publishing. Browser demos can later enter as supplied clips or a tested local capture stage. Scheduled distribution and analytics need channel-specific permissions and a separate operating decision.
+
 ## ComfyUI and cache
+
 
 - A plugin-owned worker executes one pinned MiniMax H3 FL2VA first-frame graph. Pin the ComfyUI revision and graph, validate required nodes before rendering, substitute only the typed input fields, and resolve output by prompt ID. The worker starts ComfyUI on loopback inside the GPU session. Return motion clips on the existing visual provider seam. Remotion uses the supplied narration as the final audio track.
 - Provision models using a checked-in manifest of revision, relative path, bytes and SHA-256. Restore to a temporary local path, validate before installation and replace atomically. Reuse the gist's resumable upload and quota preflight for population using scoped Drive credentials. Separate cache population from inference so a warm job can restore only; a cache miss or invalid object must identify the missing weight and recovery path. Keep model state and credentials outside render artifacts.

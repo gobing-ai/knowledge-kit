@@ -46,6 +46,42 @@ export interface WordTimestamp {
     endSec: number;
 }
 
+function cueTokens(text: string): string[] {
+    return (
+        text
+            .normalize('NFKC')
+            .toLowerCase()
+            .replace(/([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])/gu, ' $1 ')
+            .match(/[\p{L}\p{N}\p{M}]+/gu) ?? []
+    );
+}
+
+export function resolveImageCutFrames(
+    cues: readonly string[],
+    words: readonly WordTimestamp[],
+    durationInFrames: number,
+    fps: number,
+): number[] {
+    const transcript = words.flatMap(({ word, startSec }) => cueTokens(word).map((token) => ({ token, startSec })));
+    const frames = [0];
+    for (const [index, phrase] of cues.entries()) {
+        const label = `video-gen: imageCues[${index}] "${phrase}"`;
+        const tokens = cueTokens(phrase);
+        if (tokens.length === 0) throw new Error(`${label} contains no words`);
+        const matches = transcript.filter((_, start) =>
+            tokens.every((token, offset) => token === transcript[start + offset]?.token),
+        );
+        const [match] = matches;
+        if (match === undefined) throw new Error(`${label} was not found in the narration clip`);
+        if (matches.length > 1) throw new Error(`${label} is ambiguous in the narration clip`);
+        const frame = Math.round(match.startSec * fps);
+        if (frame >= durationInFrames) throw new Error(`${label} starts outside the video`);
+        if (frame <= (frames.at(-1) ?? 0)) throw new Error(`${label} must advance beyond the previous image`);
+        frames.push(frame);
+    }
+    return frames;
+}
+
 /** One on-screen caption burst: the words that appear together. */
 export interface CaptionChunk {
     text: string;

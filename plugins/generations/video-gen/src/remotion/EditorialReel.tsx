@@ -18,8 +18,7 @@ const CTA_TAIL_SEC = 3.5;
 
 /**
  * The 9:16 editorial shell: Ken-Burns stills under a headline card, kinetic captions, a waveform
- * strip, and a podcast CTA tail. Every still gets an equal slice of the teaser; the pan/zoom is a
- * frame interpolation of the slice, not a video decode.
+ * strip, and a podcast CTA tail. Stills use narration cuts when supplied, or equal slices by default.
  */
 export const EditorialReel = (props: EditorialReelProps) => {
     const frame = useCurrentFrame();
@@ -34,10 +33,13 @@ export const EditorialReel = (props: EditorialReelProps) => {
         <SafeZoneFrame>
             <Audio src={staticFile(props.audioSrc)} />
             {slides.map((name, index) => {
-                const from = index * framesPerSlide;
+                const from = props.imageCutFrames?.[index] ?? index * framesPerSlide;
+                const end =
+                    props.imageCutFrames?.[index + 1] ??
+                    (props.imageCutFrames ? durationInFrames : from + framesPerSlide);
                 const isClip = props.clips.length > 0;
                 return (
-                    <Sequence key={name} from={from} durationInFrames={framesPerSlide}>
+                    <Sequence key={name} from={from} durationInFrames={end - from}>
                         {isClip ? (
                             <AbsoluteFill style={{ overflow: 'hidden' }}>
                                 <OffthreadVideo

@@ -16,6 +16,7 @@ import {
     chunkCaptions,
     HYBRID_PIP_COMPOSITION_ID,
     resolveHookWindow,
+    resolveImageCutFrames,
     resolveStandaloneWindow,
     VIDEO,
 } from './layout';
@@ -150,6 +151,10 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
             runProcess,
         });
         const captions = chunkCaptions(words);
+        const imageCutFrames =
+            input.imageCues === undefined
+                ? undefined
+                : resolveImageCutFrames(input.imageCues, words, Math.round(window.durationSec * VIDEO.fps), VIDEO.fps);
 
         // Loaded after the fail-closed checks: a rejected request never pays the Remotion import.
         const render = deps?.render ?? (await import('./remotion/engine')).remotionRender;
@@ -307,6 +312,7 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
             waveform,
             headline: input.title,
             audioName: staged.audioName,
+            imageCutFrames,
             durationSec: window.durationSec,
             width: VIDEO.width,
             height: VIDEO.height,

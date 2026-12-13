@@ -65,6 +65,7 @@ export interface RenderInput {
     audioPath: string;
     /** Absolute stills in play order; the first one is the Content cover when there is one. */
     imagePaths: string[];
+    imageCues?: string[];
     /** The Content cover; absent for an avatar reel rendered from a portrait alone. */
     coverPath?: string;
     title: string;
@@ -273,6 +274,7 @@ async function resolveExplicitRenderInput(request: ExplicitVideoRequest, fs: Fil
         inputKind: 'explicit',
         audioPath: request.audioPath,
         imagePaths: request.imagePaths,
+        ...(request.imageCues === undefined ? {} : { imageCues: request.imageCues }),
         ...(coverPath === undefined ? {} : { coverPath }),
         title: request.title,
         body: request.description ?? request.title,

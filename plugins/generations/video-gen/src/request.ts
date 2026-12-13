@@ -101,6 +101,7 @@ export const ExplicitVideoRequestSchema = z.strictObject({
     audioPath: z.string().min(1),
     /** Empty is legal only for `avatar`, which needs a portrait instead of stills (0455). */
     imagePaths: z.array(z.string().min(1)),
+    imageCues: z.array(z.string().trim().min(1)).optional(),
     hostPortraitPath: z.string().min(1).optional(),
     outputDir: z.string().min(1),
     visualMode: VideoVisualModeSchema,
@@ -223,6 +224,14 @@ export function parseExplicitVideoRequest(raw: unknown, baseDir: string = proces
         provider: request.provider,
         hostPortraitPath: request.hostPortraitPath,
     });
+    if (request.imageCues !== undefined) {
+        if (request.visualMode !== 'editorial' || (provider !== undefined && provider !== 'local-ken-burns')) {
+            throw new Error('video-gen: imageCues require local editorial rendering');
+        }
+        if (request.imageCues.length !== request.imagePaths.length - 1) {
+            throw new Error('video-gen: imageCues needs one phrase per image after the first');
+        }
+    }
     return provider === request.provider ? request : { ...request, provider };
 }
 

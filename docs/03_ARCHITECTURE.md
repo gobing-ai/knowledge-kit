@@ -339,9 +339,13 @@ sources*"), which is the most useful of the three. The planned dispatcher checks
 keys against the plugin's accepted forms before spawn. Today `kk executor run` validates only
 the shipped kind contract, so a brief object is rejected as invalid `Doc[]`.
 
-### Reusable video generation (accepted design — ADR-061; not yet built)
+### Reusable video generation (ADR-061)
 
 The Daily AI request adapter and explicit YAML brief resolver converge on the same validated render input. The generator owns media preparation, visual provider selection, Remotion composition and Content emission. The standalone Spur workflow sequences resolution, execution and output verification. Provider workers return media to the generator. The Colab runner owns session lifecycle and uses one configured works-root ledger across callers. See [reusable video generation](design/reusable-video-generation.md).
+
+Local editorial briefs can anchor still-image cuts to the existing narration transcription. The
+generator resolves cues before invoking Remotion. The composition receives frame offsets and the
+workflow continues to verify and freeze the same video Content.
 
 ### Fan-in / fan-out
 

@@ -851,6 +851,10 @@ resolution, and the delegated stage names, are in §7.
 instead of the hardcoded `article`.
 
 **Standalone video stages and the `kk-video-generate` workflow (D91, task 0457):**
+
+- The local editorial brief accepts optional `imageCues`, one unique spoken phrase per still
+  after the first. Cuts follow the selected clip's word timestamps. See
+  [the narration-led short example](../plugins/generations/video-gen/README.md#narration-led-editorial-shorts).
 - `kk stage run video-prepare <brief_file> <run_dir> <run_id> [runtime_file]`: resolves an authored
   `brief.yaml` (format → style → brief presentation precedence, `runtime_file` > operator `video:`
   config) into the generator's request at `<run_dir>/<run_id>/request.json`. The run id must be one

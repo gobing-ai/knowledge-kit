@@ -29,6 +29,7 @@ export interface EditorialReelProps {
     [key: string]: unknown;
     /** Public-dir-relative still names, in play order (cover first); empty for a clip reel. */
     images: string[];
+    imageCutFrames?: number[];
     /** Public-dir-relative motion-loop clip names; empty for a stills reel (0451). */
     clips: string[];
     /** Caption bursts covering the teaser. */
@@ -63,6 +64,7 @@ export function buildEditorialProps(args: {
     waveform?: number[] | undefined;
     headline: string;
     audioName: string;
+    imageCutFrames?: number[] | undefined;
     durationSec: number;
     width: number;
     height: number;
@@ -82,6 +84,7 @@ export function buildEditorialProps(args: {
     }
     return {
         images,
+        ...(args.imageCutFrames === undefined ? {} : { imageCutFrames: args.imageCutFrames }),
         clips,
         // The track always ships: `captionStyle: off` hides it in the shell without losing the
         // transcript the Content metadata points at.
