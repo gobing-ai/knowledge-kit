@@ -19,10 +19,13 @@ import { type PublishTransport, type PublishTransportPayload, trySelectors } fro
 import {
     type ChannelBrowserConfig,
     checkChannelSession,
+    DEFAULT_CHANNEL_STATE_SETTLE_MS,
     expectOutcome,
     kkBrowserLauncher,
+    persistChannelSessionState,
     resolveChannelProfileDir,
     resolveSelector,
+    stateRestoringLauncher,
     uploadFile,
 } from '@gobing-ai/publish-harness/browser';
 import type { BrowserLauncher, IsAuthenticatedPredicate } from '@gobing-ai/ts-browser-automation';
@@ -135,6 +138,22 @@ export const THREADS_CONFIG: ChannelBrowserConfig = {
     isAuthenticated: isThreadsAuthenticated,
     loginTimeoutMs: LOGIN_TIMEOUT_MS,
     checkHeadedOnly: true,
+    // 2026-12-12: the sign-in lands (`?login_success=1` through Instagram OAuth) and the next launch
+    // reads a logged-out profile — the cookie store never reached disk, measured as an untouched
+    // `Default/Cookies` at the login and a sign-in wall 30 min later. Capture the session as the
+    // storageState artifact every open replays (same rail as shipinhao-pub 2026-11-26).
+    sessionState: {
+        onAuthenticated: async ({ context, page, profileDir }) => {
+            // Let the site finish its post-auth Set-Cookie burst before the snapshot.
+            await page.waitForTimeout(DEFAULT_CHANNEL_STATE_SETTLE_MS);
+            try {
+                await persistChannelSessionState(context, profileDir);
+            } catch {
+                // Storage-state errors can carry cookie values: never relay the exception.
+                throw new Error('threads authenticated session snapshot failed');
+            }
+        },
+    },
 };
 
 /** Opt-in failure evidence (`KK_THREADS_DEBUG_DIR`): a screenshot + state dump per step, off by default. */
@@ -199,7 +218,7 @@ export class ThreadsPostBrowserTransport implements PublishTransport {
     constructor(deps: { launcher?: BrowserLauncher; stepTimeoutMs?: number; operation?: ThreadsOperation } = {}) {
         // The harness launcher honours KK_BROWSER_CHANNEL; Playwright's bundled chromium-1187 cannot
         // launch on this machine, so never fall back to withProfilePage's plain-chromium default.
-        this.launcher = deps.launcher ?? kkBrowserLauncher;
+        this.launcher = stateRestoringLauncher(deps.launcher ?? kkBrowserLauncher);
         this.stepTimeoutMs = deps.stepTimeoutMs ?? STEP_TIMEOUT_MS;
         this.operation = deps.operation ?? 'post';
     }

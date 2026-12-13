@@ -253,6 +253,11 @@ function makeFakeLauncher(options: FakePageOptions = {}, jar: StoredCookie[] = [
                 newPage: async () => page,
                 // 0436 R4: `login` asserts the profile stored the auth cookie before it reports verified.
                 cookies: async () => jar,
+                // 2026-12-12: the verified login also captures the session snapshot the next open
+                // replays, so the fake context has to answer `storageState` like a real one.
+                storageState: async ({ path }: { path: string }) => {
+                    await writeFile(path, JSON.stringify({ cookies: jar, origins: [] }));
+                },
                 close: async () => {
                     closes += 1;
                 },
@@ -904,10 +909,14 @@ describe('linkedin-pub fake transport and --in/--out IO', () => {
 describe('linkedin-pub profile-check entry (0328 R2)', () => {
     test('profile-check.ts source-text-only asserts (not imported, prevents coverage drops)', async () => {
         const content = await Bun.file(join(import.meta.dir, '..', 'src', 'profile-check.ts')).text();
-        expect(content).toContain("import { runProfileCli } from '@gobing-ai/publish-harness/browser'");
+        expect(content).toContain(
+            "import { kkBrowserLauncher, runProfileCli, stateRestoringLauncher } from '@gobing-ai/publish-harness/browser'",
+        );
         expect(content).toContain("import { LINKEDIN_CONFIG } from './index'");
         expect(content).toContain('if (import.meta.main)');
-        expect(content).toContain('runProfileCli(LINKEDIN_CONFIG, Bun.argv.slice(2))');
+        // 2026-12-12: the entry opens through the state-restoring launcher so every check and publish
+        // replays the snapshot the login captured.
+        expect(content).toContain('stateRestoringLauncher(kkBrowserLauncher)');
     });
 });
 
@@ -961,12 +970,17 @@ describe('linkedin-pub login asserts the stored auth cookie (0436 R4)', () => {
     test('a sign-in that stored the auth cookie reports the verified login', async () => {
         const fake = makeFakeLauncher({}, [liveTicket]);
         const lines: string[] = [];
-        const code = await runProfileCli(LINKEDIN_CONFIG, ['login'], {
+        // A real profile directory: the verified login now also writes the session snapshot every
+        // later open replays (2026-12-12), so the capture needs somewhere to land.
+        const profileDir = join(TMP_DIR, 'login-snapshot');
+        await mkdir(profileDir, { recursive: true });
+        const code = await runProfileCli(LINKEDIN_CONFIG, ['login', '--profile', profileDir], {
             launcher: fake.launcher,
             stdout: (line) => lines.push(line),
         });
         expect(code).toBe(0);
         expect(lines.join('\n')).toContain('profile login verified');
+        expect(await Bun.file(join(profileDir, 'storage-state.json')).exists()).toBe(true);
         // The ticket value never reaches the operator surface.
         expect(lines.join('\n')).not.toContain('AQED-session-ticket');
     });
