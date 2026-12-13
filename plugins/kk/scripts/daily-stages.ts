@@ -67,6 +67,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
+import { ensureDeliveryMaster } from './audio-master.ts';
 import { checkCnLeadPlan, enforceCnLead } from './cn-lead-gate.ts';
 import { acquireLeadReference, COVER_REF_INSTRUCTION } from './cover-reference.ts';
 import {
@@ -3892,9 +3893,23 @@ export function dailyQualityReport(args: string[]): void {
     const [workDir = '', runDate = ''] = args;
     const content = join(workDir, '30-audio', `${runDate}_11_generate_content.json`);
     timed(workDir, 'quality-control', () => {
-        const qc = metadataOf(readJson(content)).qc as Record<string, unknown> | undefined;
+        const merged = readJson(content);
+        const qc = metadataOf(merged).qc as Record<string, unknown> | undefined;
         console.log('=== Voice Quality Control Report ===');
         console.log(`Overall Score: ${qc ? qc.overallScore : 100}/100 | Passed: ${qc ? qc.passed : true}`);
+        // The delivery master, enforced on the file that ships (2026-12-12). One seam every path
+        // passes through — intro merged or not, whichever engine spoke — because the intermediate
+        // encoders used to decide it themselves and the same show shipped 64.0 / 73.9 / 101.6 kbps
+        // at -20 LUFS and a +0.02 dBTP peak. A miss is re-encoded here, re-measured, then refused.
+        const mp3Path = metadataOf(merged).mp3Path;
+        if (typeof mp3Path === 'string' && mp3Path !== '' && existsSync(mp3Path)) {
+            const master = ensureDeliveryMaster(mp3Path);
+            if (!master.ok) failWith(1, `quality-control: delivery master refused — ${master.error}`);
+            const facts = master.facts;
+            console.log(
+                `Delivery master: ${facts.bitrateKbps.toFixed(0)} kbps CBR ${facts.channels === 1 ? 'mono' : `${facts.channels} ch`} ${facts.sampleRate} Hz | ${facts.integratedLufs.toFixed(2)} LUFS | true peak ${facts.truePeakDbtp.toFixed(2)} dBTP${master.rewritten ? ' (re-encoded to the pinned envelope)' : ''}`,
+            );
+        }
         const issues = qc?.criticalIssues;
         if (Array.isArray(issues) && issues.length > 0) {
             console.warn(`QC Issues:\n${issues.map((issue) => `  - ${issue}`).join('\n')}`);
