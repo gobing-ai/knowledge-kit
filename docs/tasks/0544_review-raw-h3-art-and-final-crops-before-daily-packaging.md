@@ -4,7 +4,7 @@ name: Review raw H3 art and final crops before daily packaging
 status: done
 template: feature-impl
 created_at: 2026-12-13T05:45:23.836Z
-updated_at: "2026-12-13T07:21:14.518Z"
+updated_at: "2026-12-13T17:28:10.494Z"
 feature_id: L5
 priority: P0
 estimate_hours: 6
@@ -82,13 +82,13 @@ AC1: offline stage replay with defective, clean, stale and inconclusive verdicts
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | plugins/kk/scripts/daily-visual-review.ts:59 separates raw and composed checklists. plugins/kk/scripts/daily-stages.ts:1469 includes crops and the daily card stage supplies full deck context. |
-| R2 | MET | plugins/kk/scripts/daily-visual-review.ts:63 validates regions and named checks. plugins/kk/scripts/daily-visual-review.ts:130 binds decisions to unchanged bytes and records pending outcomes. plugins/kk/tests/daily-visual-review.test.ts:54 covers unavailable and malformed reviews. |
-| R3 | MET | plugins/kk/scripts/daily-stages.ts:3356 validates rendered video, path order and input hashes. plugins/kk/scripts/daily-stages.ts:3577 withholds all dependent video variants. plugins/kk/scripts/daily-stages.ts:3611 includes the receipt and MP4 in freeze evidence checked at apps/cli/src/publish-matrix.ts:2579. plugins/kk/tests/daily-visual-review.test.ts:95 checks older card manifests. |
+| R1 | MET | `plugins/kk/scripts/daily-visual-review.ts:92` selects separate raw vs final checklists; `plugins/kk/scripts/daily-stages.ts:1496` local review inventory gating. |
+| R2 | MET | `plugins/kk/scripts/daily-visual-review.ts:64-69` rejects decisions without matching digest/reviewer/version; `plugins/kk/scripts/daily-visual-review.ts:131-132` binds acceptance to unchanged bytes. |
+| R3 | MET | `apps/cli/src/publish-matrix.ts:2579-2582` rechecks accepted image/decision bytes at freeze; `plugins/kk/tests/daily-visual-review.test.ts:95` older manifests. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | plugins/kk/tests/daily-visual-review.test.ts:80 exercises approved, defective and changed bytes. plugins/kk/tests/daily-visual-review.test.ts:129 verifies all four video variants and retained text and audio. plugins/generations/video-gen/tests/video-gen.test.ts:421 validates render provenance. .spur/run/0544-freeze.log:1 confirms eight variants retained audio without a pending cover. |
+| AC1 | MET | test | `plugins/kk/tests/daily-visual-review.test.ts:54`, `plugins/kk/tests/daily-visual-review.test.ts:80`, `plugins/kk/tests/daily-visual-review.test.ts:129`; full suite re-run 2026-12-13. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

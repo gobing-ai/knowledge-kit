@@ -4,7 +4,7 @@ name: Resume accepted artwork and limit visual repair to one attempt
 status: done
 template: feature-impl
 created_at: 2026-12-13T05:45:23.837Z
-updated_at: "2026-12-13T07:35:54.219Z"
+updated_at: "2026-12-13T17:28:11.702Z"
 feature_id: L5
 priority: P1
 estimate_hours: 6
@@ -79,13 +79,13 @@ AC1. RED logs .spur/run/0545-{red,plugin-red,terminal-red,cover-red,real-red}.lo
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | plugins/kk/scripts/daily-stages.ts:1375 and plugins/kk/scripts/daily-stages.ts:6814 key the source, role and rendering inputs separately from the copy and presentation index. plugins/kk/scripts/daily-artwork-cache.ts:49 includes recipe, fonts, badge, compositor and reviewer versions. |
-| R2 | MET | plugins/kk/scripts/daily-artwork-cache.ts:37 serializes resumes. plugins/kk/scripts/daily-artwork-cache.ts:100 archives failed checks. plugins/kk/scripts/daily-artwork-cache.ts:140 derives the key before correction, reserves an exclusive launch and reconciles completed responses. plugins/kk/tests/daily-artwork-resume.test.ts:140 exercises interruptions and concurrent resumes. |
-| R3 | MET | plugins/kk/scripts/daily-artwork-cache.ts:172 reuses the verified raw layer for copy changes. plugins/generations/image-gen/src/index.ts:480 checks its digest before composition. plugins/kk/scripts/daily-visual-review.ts:208 withholds previously rejected attempts. plugins/kk/scripts/daily-stages.ts:6900 gates current card manifests. |
+| R1 | MET | `plugins/kk/scripts/daily-artwork-cache.ts:140-142` separate raw key and derived digest; `plugins/kk/scripts/daily-stages.ts:1375` and `plugins/kk/scripts/daily-stages.ts:6814` key art independent of order. |
+| R2 | MET | `plugins/kk/scripts/daily-artwork-cache.ts:100` records first failed check; `plugins/kk/scripts/daily-artwork-cache.ts:140` reserves one correction before spend; `plugins/kk/tests/daily-artwork-resume.test.ts:140` interruptions. |
+| R3 | MET | `plugins/kk/scripts/daily-artwork-cache.ts:172-175` recomposes copy-only edits from verified raw; `plugins/kk/tests/daily-artwork-resume.test.ts:117` second rejection stops. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | plugins/kk/tests/daily-artwork-resume.test.ts:88 covers reorder, removal, unkeyed input and copy changes. plugins/kk/tests/daily-artwork-resume.test.ts:117 checks second refusal. plugins/kk/tests/daily-artwork-resume.test.ts:158 and plugins/kk/tests/daily-artwork-resume.test.ts:181 cover one correction under contention and changed cover references. The 0545 focused suites recorded 105 and 38 passes with zero failures. The 0545 light gate passed. |
+| AC1 | MET | test | `plugins/kk/tests/daily-artwork-resume.test.ts:88`, `plugins/kk/tests/daily-artwork-resume.test.ts:158`, `plugins/kk/tests/daily-artwork-resume.test.ts:181`; full suite re-run 2026-12-13. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

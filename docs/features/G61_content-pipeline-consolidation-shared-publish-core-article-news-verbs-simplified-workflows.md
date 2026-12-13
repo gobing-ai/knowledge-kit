@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G61"
 name: "Content pipeline consolidation: shared publish core, article/news verbs, simplified workflows"
-status: active
+status: done
 priority: P1
 tags: []
 created_at: "2026-11-13T17:30:35.983Z"
-updated_at: "2026-11-22T22:31:01.351Z"
+updated_at: "2026-12-13T19:03:17.027Z"
 ---
 
 # G61: Content pipeline consolidation: shared publish core, article/news verbs, simplified workflows
@@ -102,6 +102,7 @@ Feature: Content pipeline consolidation: shared publish core, article/news verbs
 | WBS | Task | Status |
 | --- | ---- | ------ |
 | 0423 | a2ui-intro publish follow-up: wechatmp empty body, medium headed rail, lease release, honest run status | done |
+| 0548 | wechatmp2-pub 文章 cover never reaches the MP image library, so the draft saves incomplete | done |
 | 0369 | Scheduler cut-over and retirement of launcher scripts and old workflows | done |
 | 0362 | Design freeze: article/news verb set, content_types config, and the simplified workflow node maps | done |
 | 0360 | Launch safety: single executor var, traffic probe first, single-flight lock, hard-fail writer | done |
@@ -131,4 +132,6 @@ executor on 11-11 and 11-12 and failed 7/7 while a second machine ran the real s
 - 2026-11-13T21:35:41.126Z backlog → active (system)
 - 2026-11-14T21:54:01.624Z active → blocked (system)
 - 2026-11-22T22:31:01.351Z blocked → active (system)
+- 2026-12-13T19:03:14.729Z active → verifying (system)
+- 2026-12-13T19:03:17.027Z verifying → done (system)
 

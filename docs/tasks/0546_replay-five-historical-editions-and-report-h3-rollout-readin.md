@@ -4,7 +4,7 @@ name: Replay five historical editions and report H3 rollout readiness
 status: done
 template: feature-impl
 created_at: 2026-12-13T05:45:23.838Z
-updated_at: "2026-12-13T08:03:29.861Z"
+updated_at: "2026-12-13T17:28:12.909Z"
 feature_id: L5
 priority: P1
 estimate_hours: 5
@@ -81,13 +81,13 @@ Integration remediation. L5-integrated3.log showed EPERM while probing a dying H
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | apps/cli/tests/daily-h3-replay.ts:15 defines five consecutive redacted cases including GPT-6.3 Astra. apps/cli/tests/daily-h3-replay.ts:155 builds a private package, verifies installed skills and checks exit 5 for drift from a separate directory. apps/cli/tests/daily-h3-replay.ts:395 checks adjacent repetition. |
-| R2 | MET | apps/cli/tests/daily-h3-replay.ts:251 runs the installed stages twice and records calls, timing, decisions, hashes and dimensions. apps/cli/tests/daily-h3-replay.ts:335 produces three comparison sheets. docs/design/daily-h3-visual-review.md:173 gives rerun instructions. Independent SHA-256 recomputation matched all 55 images in replay-99RnDb. |
-| R3 | MET | docs/design/daily-h3-visual-review.md:187 distinguishes archived images, missing pairs, layout controls and live evidence. apps/cli/tests/daily-h3-replay.ts:422 records hold, zero live requests and no forbidden commands. The sampled December 12 comparison and open gaps are explicit at docs/design/daily-h3-visual-review.md:208. |
+| R1 | MET | `apps/cli/tests/daily-h3-replay.ts:15` five redacted cases; `apps/cli/tests/daily-h3-replay.ts:155` private pack, installed skill discovery, drift exit 5. |
+| R2 | MET | `apps/cli/tests/daily-h3-replay.ts:251` replay + resume with calls/timing/hashes; `docs/design/daily-h3-visual-review.md:173` rerun instructions. |
+| R3 | MET | `docs/design/daily-h3-visual-review.md:187` comparison inventory; `apps/cli/tests/daily-h3-replay.ts:422` summary records HOLD and zero live requests. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | apps/cli/tests/daily-h3-replay-0546.test.ts:9 and .spur/run/0546-isolated.log:9 confirm 74 assertions. The retained report shows 20 initial fixture calls, zero resume calls, zero withheld leaks, two pending controls and 27.705 s elapsed. plugins/kk/tests/cover-compositor.test.ts:438 verifies orphan avoidance, and plugins/generations/image-gen/tests/providers/h3-local.test.ts:305 verifies the denied GPU probe deadline. Integrated bun run gate passed 7266 tests and the pre/post rules in .spur/run/L5-integrated4.log:82 and .spur/run/L5-integrated4.log:680. |
+| AC1 | MET | test | `apps/cli/tests/daily-h3-replay-0546.test.ts:6` (darwin; runs in the 2026-12-13 full-suite re-run). |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

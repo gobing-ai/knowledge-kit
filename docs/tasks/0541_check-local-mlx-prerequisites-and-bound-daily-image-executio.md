@@ -4,7 +4,7 @@ name: Check local MLX prerequisites and bound daily image execution
 status: done
 template: feature-impl
 created_at: 2026-12-13T05:45:23.833Z
-updated_at: "2026-12-13T06:20:35.558Z"
+updated_at: "2026-12-13T17:28:06.912Z"
 feature_id: L5
 priority: P0
 estimate_hours: 5
@@ -84,13 +84,13 @@ AC1 implementation and evidence
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | plugins/generations/image-gen/src/providers/h3-local.ts:78-130 and plugins/generations/image-gen/src/providers/h3-local.ts:299-308 probe wrapper, runtime, model files, staging and destination storage before rendering. |
-| R2 | MET | plugins/generations/image-gen/src/providers/h3-local.ts:141-257 bounds queue and render time and guards orphan recovery. Focused 0541 provider tests passed all four cases, including SIGTERM and SIGKILL. |
-| R3 | MET | apps/cli/src/commands/content-launch.ts:380-394 estimates enabled local jobs with a repair allowance against the launch window. apps/cli/tests/content-launch.e2e.test.ts:82 checks refusal before dispatch. |
+| R1 | MET | `plugins/generations/image-gen/src/providers/h3-local.ts:78-82` distinct missing/non-executable remediation messages; readiness probes for runtime, weights and output space precede render; no download path. |
+| R2 | MET | `plugins/generations/image-gen/src/providers/h3-local.ts:141-182` SQLite BEGIN IMMEDIATE lease + process-group marker with bounded queue deadline; EPERM treated as busy; `plugins/generations/image-gen/src/providers/h3-local.ts:198-258` positional argv, group SIGKILL on timeout/SIGTERM/SIGINT. |
+| R3 | MET | `apps/cli/src/commands/content-launch.ts:380-394` budget estimate refuses launch (exit 5) before dispatch. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | plugins/generations/image-gen/tests/providers/h3-local.test.ts:273 exercises offline readiness. apps/cli/tests/content-launch.e2e.test.ts:103-117 checks local routing with fallback disabled. |
+| AC1 | MET | test | `plugins/generations/image-gen/tests/providers/h3-local.test.ts:273` (admission, race, cancel, recovery) and `apps/cli/tests/content-launch.e2e.test.ts:82`; full suite re-run 2026-12-13. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

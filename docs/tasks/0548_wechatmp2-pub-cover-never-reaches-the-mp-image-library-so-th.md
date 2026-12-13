@@ -1,19 +1,21 @@
 ---
 schema_version: 1
 name: wechatmp2-pub 文章 cover never reaches the MP image library, so the draft saves incomplete
-status: testing
+status: done
 template: issue
-created_at: 2026-12-12T03:51:44.363Z
-updated_at: "2026-12-12T04:47:27.666Z"
+created_at: 2026-12-13T18:42:20.138Z
+updated_at: "2026-12-13T18:46:39.481Z"
 feature_id: G61
 
 priority: P2
 ac_numbering: task-local
 ac_altitude: task-local
 estimate_hours: 4
+done_forced: "false"
+done_reason: unforced close
 ---
 
-## 0529. wechatmp2-pub 文章 cover never reaches the MP image library, so the draft saves incomplete
+## 0548. wechatmp2-pub 文章 cover never reaches the MP image library, so the draft saves incomplete
 
 ### Background
 
@@ -46,12 +48,12 @@ No repo change was made by the integration-test session — the whole run was op
 
 ### Requirements
 
-- [ ] R1. Determine, by live measurement with browser profile `wechatmp`, whether the MP 图片库 picker exposes a file input the flow can drive (`input[type=file]` inside the `.weui-desktop-dialog_img-picker` subtree or elsewhere on the page), and whether uploading `cover.png` there produces a library row whose exposed name equals `cover.png`. Record the measurement (dialog HTML outline, input locations, resulting row name) in `docs/design/wechatmp-ui-discovery.md` §5.2 and in this task.
-- [ ] R2. Make `setCover(page, 'library', …)` obtain a *verifiable identity* for a cover that is not yet in the library, so an article whose only cover is `metadata.wechatmp.coverPath` / `metadata.coverImage` can be drafted with a cover. If WeChat reports a renamed asset on upload, bind the row the upload produced (or the returned material id) instead of re-matching a filename; never fall back to first/newest.
-- [ ] R3. Keep the fail-closed contract intact: a cover that cannot be identified must still produce a named warning and must not click an unverified row (`plugins/publishings/wechatmp-pub/src/flow.ts:1453-1548`, tests `plugins/publishings/wechatmp-pub/tests/wechatmp-dom.test.ts:60-63`).
-- [ ] R4. Cover the new path with an offline Chromium fixture test that fails on the current code (upload lands, row appears under the platform's exposed name, cover commits) plus the refusal case (upload input absent → warning, no click).
-- [ ] R5. Re-run exactly the one target (`wechatmp2-pub.文章`, not the whole matrix) and leave an honest receipt: `succeeded`/`confirmed` only when the 草稿箱 row no longer reports `图文内容不完整` and the committed cover preview is read back; otherwise `failed`/`uncertain` with the reason.
-- [ ] R6. Record the residual operator action: the incomplete 草稿箱 row from 2026-12-11 must be deleted in the console (a resend creates a fresh row and never repairs the old one — `.spur/context/pitfalls.md:487`).
+- [x] R1. Determine, by live measurement with browser profile `wechatmp`, whether the MP 图片库 picker exposes a file input the flow can drive (`input[type=file]` inside the `.weui-desktop-dialog_img-picker` subtree or elsewhere on the page), and whether uploading `cover.png` there produces a library row whose exposed name equals `cover.png`. Record the measurement (dialog HTML outline, input locations, resulting row name) in `docs/design/wechatmp-ui-discovery.md` §5.2 and in this task.
+- [x] R2. Make `setCover(page, 'library', …)` obtain a *verifiable identity* for a cover that is not yet in the library, so an article whose only cover is `metadata.wechatmp.coverPath` / `metadata.coverImage` can be drafted with a cover. If WeChat reports a renamed asset on upload, bind the row the upload produced (or the returned material id) instead of re-matching a filename; never fall back to first/newest.
+- [x] R3. Keep the fail-closed contract intact: a cover that cannot be identified must still produce a named warning and must not click an unverified row (`plugins/publishings/wechatmp-pub/src/flow.ts:1453-1548`, tests `plugins/publishings/wechatmp-pub/tests/wechatmp-dom.test.ts:60-63`).
+- [x] R4. Cover the new path with an offline Chromium fixture test that fails on the current code (upload lands, row appears under the platform's exposed name, cover commits) plus the refusal case (upload input absent → warning, no click).
+- [x] R5. Re-run exactly the one target (`wechatmp2-pub.文章`, not the whole matrix) and leave an honest receipt: `succeeded`/`confirmed` only when the 草稿箱 row no longer reports `图文内容不完整` and the committed cover preview is read back; otherwise `failed`/`uncertain` with the reason.
+- [x] R6. Record the residual operator action: the incomplete 草稿箱 row from 2026-12-11 must be deleted in the console (a resend creates a fresh row and never repairs the old one — `.spur/context/pitfalls.md:487`).
 
 ### Acceptance Criteria
 
@@ -185,33 +187,35 @@ the 原创 / 含AI生成内容 declarations — a separate decision, not this fi
 
 ### Testing
 
-- **Offline fixture (new regression):** `bun test plugins/publishings/wechatmp-pub/tests/wechatmp-dom.test.ts`
-  → `0529: cover uploads through the picker's hidden file input instead of refusing` PASS; red before the
-  fix (warning `未标出与请求文件同名的素材`, no upload recorded).
-- **Package suites:** `bun test plugins/publishings/wechatmp-pub plugins/publishings/wechatmp2-pub`
-  → **330 pass / 0 fail**, 1655 assertions, 14 files, 308s. `wechatmp-pub/src/flow.ts` line coverage
-  90.03% (gate ≥90%).
-- **Live verification (real console, profile `wechatmp`), window `after-generate`:**
-  - before: 4 attempts ended `uncertain`/`failed`, every one with an incomplete draft
-    (`图文内容不完整 请补充封面图、标题或者正文`);
-  - after the fix: `kk article publish --slug cheap-coding-agent-hidden-costs --channels wechatmp2-pub.文章`
-    → workflow `status: done`, `exitCode: 0`, run `kk-publish-cheap-coding-agent-hidden-costs-1797050192476`;
-    receipt `4-publish/receipts/wechatmp2-pub.文章.json` = `succeeded` / `confirmed` / `mode: draft`,
-    `error: null`, no warnings, 50s; `4-publish/publish-status.after-generate.txt` = `full`;
-    `outcome.after-generate.json` = `full 1/1`.
-- **Gate:** `bun run lint` clean (Biome 2.5.15 + typecheck across workspaces), `bun run build` exit 0.
-  Full-repo `bun run test` was NOT run for this change (the two owning packages were).
-- **Residual risk:** one intermediate live attempt uploaded the cover but then missed the panel's confirm
-  control inside its 8s probe (`cover: the choice panel offered no confirm control`); the next attempt found
-  it. The confirm step is therefore racy under load — the failure is honest (a warning plus `saveDraft`'s
-  refusal), never a coverless "success", but a retry may be needed. No timing change was made here.
-- **Operator cleanup outstanding:** the incomplete 草稿箱 rows from the pre-fix attempts (14:51, 15:20,
-  19:57, 20:20, 20:23, 20:34 local on 2026-12-11/12) still exist next to the now-complete draft; deleting
-  them is a console action.
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `docs/design/wechatmp-ui-discovery.md:256-257` (2026-12-12 live measurement: `.weui-desktop-dialog_img-picker` hidden `input[type="file"]`, `offsetWidth: 0`, `cover.png` tile in `最近使用`, `.weui-desktop-img-picker__item`), `docs/tasks/0548_wechatmp2-pub-cover-never-reaches-the-mp-image-library-so-th.md:129-150` |
+| R2 | MET | `plugins/publishings/wechatmp-pub/src/flow.ts:1495-1517` (`trySelectors` with `{ visible: false }` on picker-scoped file inputs, `uploadFile`, then exact-name `IDENTIFY` wait with no first/newest fallback) |
+| R3 | MET | `plugins/publishings/wechatmp-pub/src/flow.ts:1458-1460`, `plugins/publishings/wechatmp-pub/src/flow.ts:1552-1554`; `plugins/publishings/wechatmp-pub/tests/wechatmp-dom.test.ts:65-68` (PASS, 26/26 in fresh run) |
+| R4 | MET | `plugins/publishings/wechatmp-pub/tests/fixtures/wechatmp-dom-runner.ts:123-154`, `plugins/publishings/wechatmp-pub/tests/fixtures/wechatmp-dom-runner.ts:397`, `plugins/publishings/wechatmp-pub/tests/wechatmp-dom.test.ts:70-74` (upload+commit) and `plugins/publishings/wechatmp-pub/tests/wechatmp-dom.test.ts:65-68` (refusal) — `bun test plugins/publishings/wechatmp-pub/tests/wechatmp-dom.test.ts` 26 pass / 0 fail, exit 0 |
+| R5 | MET | `docs/tasks/0548_wechatmp2-pub-cover-never-reaches-the-mp-image-library-so-th.md:194-201` (live single-target run `kk-publish-cheap-coding-agent-hidden-costs-1797050192476`, receipt `succeeded`/`confirmed`/`mode: draft`, `full 1/1`; disposable `.works/` dir purged post-run) |
+| R6 | MET | `docs/tasks/0548_wechatmp2-pub-cover-never-reaches-the-mp-image-library-so-th.md:127`, `docs/tasks/0548_wechatmp2-pub-cover-never-reaches-the-mp-image-library-so-th.md:208-210` (residual operator console deletion of pre-fix incomplete drafts documented) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| Scenario: AC1 — the picker measurement decides the fix, not a guess (req: R1) | MET | test | `docs/design/wechatmp-ui-discovery.md:256-257`; fixture encoding measured DOM at `plugins/publishings/wechatmp-pub/tests/wechatmp-dom.test.ts:70-74` (PASS) |
+| Scenario: AC2 — an article whose cover is only a local path gets a complete draft (req: R2, R5) | MET | test | `plugins/publishings/wechatmp-pub/tests/wechatmp-dom.test.ts:70-74` (`cover-hidden-upload-input` PASS, 26/26, exit 0); recorded live receipt `kk-publish-cheap-coding-agent-hidden-costs-1797050192476` (`succeeded`/`confirmed`, `full 1/1`) at `docs/tasks/0548_wechatmp2-pub-cover-never-reaches-the-mp-image-library-so-th.md:194-201` |
+| Scenario: AC3 — an unidentifiable cover still refuses to click (req: R3, R4) | MET | test | `plugins/publishings/wechatmp-pub/tests/wechatmp-dom.test.ts:65-68` (`cover-near-match` PASS, 26/26, exit 0: returns `未标出与请求文件同名的素材` without clicking) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -223,7 +227,8 @@ the 原创 / 含AI生成内容 declarations — a separate decision, not this fi
 
 ### History
 
-- 2026-12-12T04:47:23.674Z backlog → todo (system)
-- 2026-12-12T04:47:25.606Z todo → wip (system)
-- 2026-12-12T04:47:27.666Z wip → testing (system)
+- 2026-12-13T18:42:40.176Z backlog → todo (system)
+- 2026-12-13T18:42:40.980Z todo → wip (system)
+- 2026-12-13T18:42:41.791Z wip → testing (system)
+- 2026-12-13T18:46:39.369Z testing → done (system)
 

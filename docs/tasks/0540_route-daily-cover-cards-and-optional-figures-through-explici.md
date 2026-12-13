@@ -4,7 +4,7 @@ name: Route daily cover cards and optional figures through explicit local H3
 status: done
 template: feature-impl
 created_at: 2026-12-13T05:45:23.828Z
-updated_at: "2026-12-13T06:06:19.807Z"
+updated_at: "2026-12-13T17:28:05.440Z"
 feature_id: L5
 priority: P0
 estimate_hours: 5
@@ -83,13 +83,13 @@ AC1 implementation and evidence
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | apps/cli/src/commands/content-generate.ts:312-323,735-744,775-784 pins cover/XHS settings independently; apps/cli/src/commands/content-launch.ts:369-384 forwards the cover pin only to opted-in inline generation; plugins/kk/scripts/daily-stages.ts:1308-1311,3687-3689,6361-6368 applies the same route to direct stages. |
-| R2 | MET | plugins/kk/scripts/daily-stages.ts:1262-1265 clears fallback and pins h3; :1308-1311 constrains reference attempts and :1365-1372 removes fallback from reference envelopes; apps/cli/tests/kk-workflow-stages.test.ts:3133-3150 verifies local reference failure retry stays h3-local/h3 with no fallback, and :4363-4374 verifies direct inline routing. |
-| R3 | MET | Portable defaults remain minimax/generic image settings in apps/cli/src/commands/content-generate.ts:141-163; nonlocal fallback behavior remains covered at apps/cli/tests/kk-workflow-stages.test.ts:2768-2787; opt-in/conflict/rollback guidance is documented at docs/04_DESIGN.md:3258-3268 and docs/design/daily-h3-visual-review.md:8-14. |
+| R1 | MET | `apps/cli/src/commands/content-generate.ts:312` pins cover model/fallback for h3-local; `apps/cli/src/commands/content-launch.ts:380` resolves one settings profile; `plugins/kk/scripts/daily-stages.ts:1267` applies the same route at direct stage calls (re-anchored 2026-12-13 force re-verify). |
+| R2 | MET | `plugins/kk/scripts/daily-stages.ts:1267-1271` forces h3 + empty fallback and logs `h3-local/h3 fallback=off` (no env values); `plugins/kk/scripts/daily-stages.ts:1318-1320` keeps reference attempts on the local provider; `apps/cli/tests/kk-workflow-stages.test.ts:4415` direct inline pin. |
+| R3 | MET | `docs/design/daily-h3-visual-review.md:8` and `docs/04_DESIGN.md` L5 section document opt-in/conflict/rollback; generic routes return early at `plugins/kk/scripts/daily-stages.ts:1268`. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | apps/cli/tests/commands/content-generate-rows.test.ts:212-235, apps/cli/tests/content-launch.e2e.test.ts:82-100, apps/cli/tests/kk-workflow-stages.test.ts:3133-3150,4363-4374; bun test apps/cli/tests/commands/content-generate-rows.test.ts apps/cli/tests/content-launch.e2e.test.ts apps/cli/tests/kk-workflow-stages.test.ts --test-name-pattern 0540 → 3 pass / 0 fail (12 assertions); bun test apps/cli/tests/kk-workflow-stages.test.ts --test-name-pattern '0538 AC4' → 1 pass / 0 fail (17 assertions); bunx tsc --noEmit -p apps/cli/tsconfig.json and scoped git diff --check → PASS. |
+| AC1 | MET | test | `apps/cli/tests/commands/content-generate-rows.test.ts:212`, `apps/cli/tests/content-launch.e2e.test.ts:100`, `apps/cli/tests/kk-workflow-stages.test.ts:4415`; full `bun run test` + `bun run lint` re-run 2026-12-13 (see batch log). |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

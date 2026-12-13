@@ -4,7 +4,7 @@ name: Plan sourced episode scenes and detect repeated artwork across days
 status: done
 template: feature-impl
 created_at: 2026-12-13T05:45:23.835Z
-updated_at: "2026-12-13T06:51:07.484Z"
+updated_at: "2026-12-13T17:28:09.298Z"
 feature_id: L5
 priority: P1
 estimate_hours: 6
@@ -83,13 +83,13 @@ AC1 implementation and evidence
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | plugins/kk/scripts/daily-scenes.ts:46 intersects documents with admitted items and removes exclusions. plugins/kk/scripts/daily-scenes.ts:157 records role, evidence, change, relation and uncertainty. plugins/kk/scripts/daily-stages.ts:1320 checks the frozen headline and source IDs before generation. |
-| R2 | MET | plugins/kk/scripts/daily-stages.ts:1310 pins H3 locally. plugins/kk/scripts/daily-stages.ts:1369 checks the source URI and retains text on a miss or provider failure. plugins/kk/scripts/cover-reference.ts:200 bounds and fingerprints the image. plugins/kk/tests/daily-scenes.test.ts:107 exercises disabled, accepted and mismatched references. |
-| R3 | MET | plugins/kk/scripts/daily-scenes.ts:67 searches seven previous dates newest first. plugins/kk/scripts/daily-scenes.ts:125 compares signatures and normalized subjects. docs/04_DESIGN.md:3278 documents tie order, cold start, reprisals and sourced follow-ups. |
+| R1 | MET | `plugins/kk/scripts/daily-scenes.ts:46` admitted-ID intersection; scene records role/evidence/relation; `plugins/kk/scripts/daily-stages.ts:1329` requireScene before cover generation. |
+| R2 | MET | `plugins/kk/scripts/daily-stages.ts:1318-1320` local reference pin; `plugins/kk/scripts/daily-stages.ts:1370` text-scene retention path; `plugins/kk/scripts/cover-reference.ts:199` bounded type/size/hash check. |
+| R3 | MET | `plugins/kk/scripts/daily-scenes.ts:67` seven-day lookback newest first; `plugins/kk/scripts/daily-scenes.ts:125` normalized signature comparison. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | plugins/kk/tests/daily-scenes.test.ts:65 exercises adjacent dates, missing history, repeated scenes, a changed excerpt and removed sources. plugins/kk/tests/daily-scenes.test.ts:129 rejects an unsupported change and paraphrased duplicate. The offline fixture at .works/tmp/test-0543/story-wU4Jtk/20260201/23-cover/approved-reference.json:1 records alpha, h3-local and SHA-256 10d34787f7144b84914086dafe7cf88029aeb654e96235b7785ee5a95f616139. |
+| AC1 | MET | test | `plugins/kk/tests/daily-scenes.test.ts:65`, `plugins/kk/tests/daily-scenes.test.ts:92`, `plugins/kk/tests/daily-scenes.test.ts:129`; full suite re-run 2026-12-13. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

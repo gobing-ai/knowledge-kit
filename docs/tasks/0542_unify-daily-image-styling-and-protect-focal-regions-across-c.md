@@ -4,7 +4,7 @@ name: Unify daily image styling and protect focal regions across crops
 status: done
 template: feature-impl
 created_at: 2026-12-13T05:45:23.834Z
-updated_at: "2026-12-13T06:39:13.689Z"
+updated_at: "2026-12-13T17:28:08.091Z"
 feature_id: L5
 priority: P0
 estimate_hours: 6
@@ -84,14 +84,14 @@ Replay with bun .spur/run/0542-replay.ts. The local 0539 samples were recomposed
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | plugins/kk/scripts/daily-stages.ts:6399 selects the episode format and podcast style. plugins/generations/image-gen/presets/formats/daily-news-card.yaml:7 configures the separate panel and art direction. plugins/generations/image-gen/tests/presets.test.ts:653 checks the lighting and exclusions. |
-| R2 | MET | plugins/kk/scripts/cover-compositor.ts:460 projects the focal rectangle, clears the label and rejects crop loss. plugins/generations/image-gen/src/compose/card.ts:137 constrains the 1080×880 band. The 0542 replay recorded masks and rejected an oversize comparison. |
-| R3 | MET | apps/cli/tests/kk-workflow-stages.test.ts:1844 covers frozen copy on overflow. plugins/kk/tests/cover-compositor.test.ts:406 checks headline and crop safety. plugins/generations/image-gen/tests/presets.test.ts:653 checks prompt isolation. The 0542 replay reported identical generic PNG bytes. |
+| R1 | MET | `plugins/kk/scripts/daily-stages.ts:6726` selects daily-news-card for episodes; `plugins/generations/image-gen/presets/internal/daily-news-card.yaml:1` owns panel/art direction; `plugins/generations/image-gen/tests/presets.test.ts:653`. |
+| R2 | MET | `plugins/kk/scripts/cover-compositor.ts:520` and `plugins/kk/scripts/cover-compositor.ts:828` route focalBounds through coverFrame; `plugins/generations/image-gen/src/compose/card.ts:137` constrains the 1080x880 band. |
+| R3 | MET | `plugins/kk/tests/cover-compositor.test.ts:406` headline/crop safety; `plugins/generations/image-gen/tests/compose-pure.test.ts:291`; generic XHS path unchanged (XHS_FORMAT at `plugins/kk/scripts/daily-stages.ts:6726`). |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | apps/cli/tests/kk-workflow-stages.test.ts:1586 verifies episode routing. The 0542 Chromium replay compared generic output and rendered the 1080×1440 daily card with white copy, dark panel, cyan rule, amber bullets and show emblem. |
-| AC2 | MET | test | plugins/kk/tests/cover-compositor.test.ts:406 covers wide, square, 2.35 and social constraints. plugins/generations/image-gen/tests/compose-pure.test.ts:291 covers portrait positioning and impossible bounds. The 0542 sips previews preserve GPT-6.3 Astra and the bubble tip. |
+| AC1 | MET | test | `plugins/generations/image-gen/tests/presets.test.ts:653`; episode routing in `apps/cli/tests/kk-workflow-stages.test.ts`; full suite re-run 2026-12-13. |
+| AC2 | MET | test | `plugins/kk/tests/cover-compositor.test.ts:406`, `plugins/generations/image-gen/tests/compose-pure.test.ts:291`. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
