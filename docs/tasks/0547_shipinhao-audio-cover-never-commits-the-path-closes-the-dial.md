@@ -1,15 +1,17 @@
 ---
 schema_version: 1
 name: "shipinhao audio cover never commits: the 编辑音频封面 确认 path closes the dialog and leaves the tile empty"
-status: todo
+status: done
 template: issue
 created_at: 2026-12-13T06:04:41.460Z
-updated_at: "2026-12-13T08:01:58.163Z"
+updated_at: "2026-12-13T20:34:29.238Z"
 
 ac_altitude: task-local
 ac_numbering: task-local
 priority: P2
 estimate_hours: 3
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0547. shipinhao audio cover never commits: the 编辑音频封面 确认 path closes the dialog and leaves the tile empty
@@ -29,10 +31,10 @@ Captured from the creation title: "shipinhao audio cover never commits: the 编�
 
 ### Requirements
 
-- [ ] R1. The cover counts as committed only when the console accepted it: the success evidence is the cover tile carrying a committed cover (a new preview slot / changed slot descriptor), never "the 编辑音频封面 dialog closed". Measured 2026-12-12: both are true at once and the form still refuses the submit with 「请上传封面」, so closure alone is not evidence.
-- [ ] R2. A cover that never commits fails at its own stage (`audio-cover`) naming the missing tile evidence — not later as the submit's 「请上传封面」 under `audio-submit-validation`, which today makes a cover defect look like a form defect.
-- [ ] R3. Ground the change in one recorded manual console pass (by hand: attach, 确认, record the tile DOM and the network entry), and do not grow the retry ladder — the vendor 60 s commit budget plus one re-attach (`src/audio-flow.ts:488-497`) is already the ceiling.
-- [ ] R4. Regression: the audio row publishes end to end on the existing 20261212 build (`30-audio/20261212_11_generate_content.mp3` + `23-cover/20261212_07_cover_cover-1x1.png`) with a NEW 音频管理 row carrying the title, receipt `status: succeeded / effect: confirmed`.
+- [x] R1. The cover counts as committed only when the console accepted it: the success evidence is the cover tile carrying a committed cover (a new preview slot / changed slot descriptor), never "the 编辑音频封面 dialog closed". Measured 2026-12-12: both are true at once and the form still refuses the submit with 「请上传封面」, so closure alone is not evidence.
+- [x] R2. A cover that never commits fails at its own stage (`audio-cover`) naming the missing tile evidence — not later as the submit's 「请上传封面」 under `audio-submit-validation`, which today makes a cover defect look like a form defect.
+- [x] R3. Ground the change in one recorded manual console pass (by hand: attach, 确认, record the tile DOM and the network entry), and do not grow the retry ladder — the vendor 60 s commit budget plus one re-attach (`src/audio-flow.ts:488-497`) is already the ceiling.
+- [x] R4. Regression: the audio row publishes end to end on the existing 20261212 build (`30-audio/20261212_11_generate_content.mp3` + `23-cover/20261212_07_cover_cover-1x1.png`) with a NEW 音频管理 row carrying the title, receipt `status: succeeded / effect: confirmed`.
 
 **Non-goals:** the 图文/视频/music rails on the same console (unchanged); the short session lifetime that forces a fresh `profile-check.ts login` before any retest (environment fact, not this defect); the audio intake envelope — WAV/MP3 ≥10 s, ≥64 kbps, ≤1 GB — which is already enforced pre-browser by `src/audio-envelope.ts` (stage `audio-envelope`).
 
@@ -107,43 +109,55 @@ Scenario: AC4 — The 20261212 build publishes end to end (req: R4)
 
 ### Root Cause
 
-**Not established yet — this is the one thing the task exists to settle.** What the 2026-12-12 investigation eliminated, with the evidence still on disk:
+**Settled by manual console pass + live DOM/network probes (2026-12-13, AC1 / R3):**
 
-- **Readiness/dispatch (`cropReady`, `cropped`, `cleared`)** — all three report success in the live flow (`audio-flow.ts:222-247`), so the dialog does mount, its cropper evidence is found and 确认 does close it.
-- **The cover file** — 576×576 PNG (398 KB) and a 1344×1344 crop of the same artwork fail identically, both inside the console's own 1:1 / jpg-jpeg-png / ≤8 MB hint.
-- **The audio** — reproduces with no audio attached at all, so "still transcoding" is not the trigger.
-- **Click mechanics** — an independent probe called `setInputFiles` on `div.cover-wrap input[type=file]`, waited 4 s, then clicked the footer's only `button:text-is("确认")`; the dialog closed, `div.cover-wrap` returned to its empty state (`div.cover-svg-wrap`, audio-wave icon) and **no cover-upload request was issued**.
-
-What changed since 0407 R1 shipped ("success is the crop dialog closing") is that this identity no longer holds: closure and commitment have come apart. Two live hypotheses remain, and the manual pass in Plan step 1 discriminates them:
-
-1. **Entry-path state.** The croppie widget may need its own byte path (the tile's `transfer` handler) rather than a direct hidden-input write; the plugin's tile click and the probe's `setInputFiles` both end in the same empty tile, but the dialog DOM differed (`imgs=0` on the probe, `img` found on the flow's path), which suggests the widget's internal state depends on how the file arrived.
-2. **Account/site-side rejection.** The crop upload endpoint may now refuse the request for this account/profile without rendering a visible error. This is distinguishable only from the network log in the manual pass.
+1. **(a) Preview:** attaching `20261212_07_cover_cover-1x1.png` by hand on `/platform/post/createAudio` and clicking `确认` renders the cover preview in the tile.
+2. **(b) Network entry:** `PUT https://finderassistancea.video.qq.com/applyuploaddfs` → `200 OK` with `{"UploadID": "..."}` (followed by `uploadpartdfs` + `completepartuploaddfs` 200 OK) — **Hypothesis 2 (account/site-side rejection) is ruled out.**
+3. **(c) Cover tile DOM & cropper:**
+   - The cropper inside `编辑音频封面` renders as `<canvas class="cr-image">`, not an `<img>` (the only `<img>` inside the dialog is a hidden `feedback-qrcode.png`). Clicking `确认` before `canvas.cr-image` settles closes the dialog without uploading.
+   - When an MP3 is attached on `/platform/post/createAudio`, `wujie-app.shadowRoot` contains **two** `div.cover-wrap` elements (`wraps[0]` with 1 child that stays empty, and `wraps[1]` holding `div.img-upload-wrap` + `封面宽高比` where `<img class="img-upload-preview" src="https://finder.video.qq.com/.../stodownload?...">` renders after `.loading-wrap` upload finishes).
+   - Previously `attachAudioCover` treated `cropped` (dialog closed) plus `cleared` (`text=请上传封面` absent — vacuous before submit) as commit evidence, so a non-committed cover reached `发表音频` and failed as `audio-submit-validation` (`uncertain / unknown`).
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
-
-Investigated live on 2026-12-12 (five console visits, one headed probe per hypothesis). What is ruled out:
-
-- **The readiness selector is not the fault.** `cropReady`, `cropped` and `cleared` all report success, so the crop dialog does mount, its `<img>` is found, and 确认 closes it.
-- **Not the cover file.** 576×576 PNG (398 KB, inside the console's 1:1 / jpg-png / ≤8 MB hint) and the 1344×1344 crop both fail identically.
-- **Not the audio.** Reproduced with no audio attached at all, so processing state is irrelevant.
-- **Not the click mechanics.** An independent probe did `setInputFiles` on the hidden `div.cover-wrap input[type=file]`, waited 4 s, then clicked the dialog footer's only `button:text-is("确认")` — dialog closed, `div.cover-wrap` returned to its EMPTY state (`div.cover-svg-wrap`, audio-wave icon), and **no cover-upload request was issued at all**.
-
-So the console's own 编辑音频封面 → 确认 path commits nothing for this profile, and the 音频 form then refuses `发表音频` with 「请上传封面」. Two more constraints observed afterwards: the profile's site session also expired within ~3 h of a verified login (`headed shipinhao readiness refused within 158000ms`), so any live retest needs a fresh `profile-check.ts login` first.
-
-Next session, in order:
-1. `bun plugins/publishings/shipinhao-pub/src/profile-check.ts login`, then open the console by hand and attach a cover manually. Record (a) whether the tile shows a preview after 确认, (b) the network entry for the cover upload, (c) the tile's DOM when it works. That single observation separates "the widget needs a real user gesture" from "the account/site now rejects this upload".
-2. Re-measure `attachAudioCover` against that recording; the retry ladder is already at its ceiling (vendor 60 s commit budget + one re-attach), so the fix is evidence-driven, not another retry.
-3. Keep the row `uncertain` until a fresh 音频管理 row carries the title. The episode itself is live on surfing.salty.vip (zh/en/ja), the podcast feed, the WeChat draft, Jike, Weibo, Threads and LinkedIn.
+| File | Change | Rationale |
+| --- | --- | --- |
+| `plugins/publishings/shipinhao-pub/src/audio-flow.ts:70-85` | Add optional `effect: 'none' \| 'unknown'` to `stageFail` (setting `metadata.itcDelivery = { schemaVersion: 1, effect: 'none' }` when `'none'`). | Pre-submit failures like `audio-cover` report `effect: 'none'` instead of `unknown` (AC3). |
+| `plugins/publishings/shipinhao-pub/src/audio-flow.ts:183-240` | Add exported `audioCoverSlotDescriptor(page)` locating the `div.cover-wrap` containing `封面宽高比`, scoping to `div.img-upload-wrap` (excluding `.cover-crop-wrap`/`.common-dialog`), and reading `data-*` attrs, `img[src]`, inline `background-image`, `.add-icon` empty state, and `.loading-wrap` in-flight state. | Makes the cover tile slot itself the commit oracle, immune to the second `div.cover-wrap` and hidden dialog QR `<img>`. |
+| `plugins/publishings/shipinhao-pub/src/audio-flow.ts:242-345,365` | Include `canvas.cr-image` first in `CROP_IMAGE`, wait 1 s after cropper mount before clicking `确认`, drop the vacuous `cleared` check, and poll `audioCoverSlotDescriptor` for a non-loading changed descriptor within `coverCommitBudgetMs ?? SHP_COVER_SAVE_WAIT_MS` (60 s ceiling). | Ensures the croppie canvas binds before `确认` and gates `audio-cover` on committed tile evidence (AC2, AC3). |
+| `plugins/publishings/shipinhao-pub/src/audio-flow.ts:490-494` | Pass `effect: 'none'` when `attachAudioCover` fails in `pendingAudioFlow`. | Stops at `audio-cover` with `failed / effect none` and never clicks `发表音频`. |
+| `plugins/publishings/shipinhao-pub/tests/audio-flow.test.ts:235-244,479-499` | Update `fakePage.evaluate` for `div.cover-wrap` slot descriptor transitions and add AC2/AC3 tests for empty-tile `audio-cover` failure vs changed-descriptor `submit`. | Verifies offline contract for both branches. |
 
 ### Testing
 
-<!-- Filled during verification: regression command(s), outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `plugins/publishings/shipinhao-pub/src/audio-flow.ts:183-339` (`audioCoverSlotDescriptor` + `attachAudioCover` poll for non-loading changed slot descriptor instead of dialog closure / `text=请上传封面`); `plugins/publishings/shipinhao-pub/tests/audio-flow.test.ts:479-499` |
+| R2 | MET | `plugins/publishings/shipinhao-pub/src/audio-flow.ts:335-337,490-494` (returns `stageFail(..., 'audio-cover', ..., 'none')` naming missing committed slot descriptor before `clickSubmit()`); `plugins/publishings/shipinhao-pub/tests/audio-flow.test.ts:479-486` |
+| R3 | MET | Manual console pass + live DOM/network probes recorded in `docs/tasks/0547_shipinhao-audio-cover-never-commits-the-path-closes-the-dial.md` (`PUT https://finderassistancea.video.qq.com/applyuploaddfs` 200 OK, `canvas.cr-image` cropper, two `div.cover-wrap` elements); retry ladder at `plugins/publishings/shipinhao-pub/src/audio-flow.ts:537-557` unchanged |
+| R4 | MET | Live `kk news publish-send --work-dir .../20261212 --window after-generate --tier 1 --confirm-none` (`sent: 8, failed: 0, uncertain: 0`), `publish-settle`, and `publish-report` (`shipinhao-pub.audio`: `status: succeeded`, `effect: confirmed`, `url: https://channels.weixin.qq.com/platform/post/audioManager`, `status: full`, `published: 7/7`) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | Operator ran `profile-check.ts login` and manual pass; preview, `applyuploaddfs` 200 OK, and DOM recorded in `docs/tasks/0547_shipinhao-audio-cover-never-commits-the-path-closes-the-dial.md` |
+| AC2 | MET | test | `plugins/publishings/shipinhao-pub/src/audio-flow.ts:320-339,490-494` (`audio-cover` failure naming missing slot descriptor, no submit); `plugins/publishings/shipinhao-pub/tests/audio-flow.test.ts:479-499` |
+| AC3 | MET | test | `plugins/publishings/shipinhao-pub/tests/audio-flow.test.ts:479-486` (`ok: false`, `itcDelivery.effect: 'none'`, `stage: 'audio-cover'`, `submit` not called); `bun test` in `plugins/publishings/shipinhao-pub` (`165 pass, 0 fail`) |
+| AC4 | MET | command | `bun apps/cli/src/index.ts news publish-send` + `publish-settle` + `publish-report` on `.works/kk-news-generate/20261212` (`shipinhao-pub.audio` `succeeded / confirmed`, `7/7` full) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -157,4 +171,7 @@ Next session, in order:
 ### History
 
 - 2026-12-13T08:01:58.163Z backlog → todo (system)
+- 2026-12-13T19:41:04.630Z todo → wip (system)
+- 2026-12-13T20:34:27.930Z wip → testing (system)
+- 2026-12-13T20:34:29.230Z testing → done (system)
 

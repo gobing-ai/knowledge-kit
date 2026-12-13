@@ -67,13 +67,24 @@ export interface AudioFlowInput {
 }
 
 /** A typed failure Result, matching the flow's `stageFail` shape without importing the video flow. */
-function stageFail(message: string, stage: string, metadata: Record<string, unknown>, evidence?: string): Result {
+function stageFail(
+    message: string,
+    stage: string,
+    metadata: Record<string, unknown>,
+    evidence?: string,
+    effect: 'none' | 'unknown' = 'unknown',
+): Result {
     return ResultSchema.parse({
         ok: false,
         target: SHP_TARGET,
         error: message,
-        effect: 'unknown',
-        metadata: { ...metadata, stage, ...(evidence === undefined ? {} : { evidence }) },
+        effect,
+        metadata: {
+            ...metadata,
+            stage,
+            ...(evidence === undefined ? {} : { evidence }),
+            ...(effect === 'none' ? { itcDelivery: { schemaVersion: 1, effect: 'none' } } : {}),
+        },
     });
 }
 
@@ -175,10 +186,71 @@ async function attachAudio(page: Page, file: string, stepTimeoutMs: number): Pro
     return null;
 }
 
+/** Snapshot of the 音频 cover tile slot (`div.cover-wrap`), modelled on `coverSlotEvidenceScript`. */
+export interface AudioCoverSlotDescriptor {
+    found: boolean;
+    descriptor: string;
+}
+
+const EMPTY_COVER_SLOT_SUFFIX = '|img=|bg=|add=1|loading=0';
+
 /**
- * Attach the 封面: click the tile above the 封面宽高比 hint, hand the file to the chooser, then
- * confirm the 编辑音频封面 crop dialog (确认). Success = the form's 「请上传封面」 validation text is
- * gone and a preview is rendered — a cover the form rejected must never reach the submit click.
+ * Read the 音频 cover tile's committed-slot descriptor inside `wujie-app`'s shadow root or direct
+ * document. Targets `div.img-upload-wrap` inside `div.cover-wrap` (or `div.cover-wrap` excluding
+ * `.cover-crop-wrap`/`.common-dialog` so the hidden crop dialog's QR `<img>` is never read).
+ * Captures `data-*` upload/cover attrs, `img[src]`, inline `background-image`, empty `.add-icon`
+ * state, and in-flight `.loading-wrap` state.
+ */
+export async function audioCoverSlotDescriptor(page: Page): Promise<AudioCoverSlotDescriptor> {
+    try {
+        const raw = await page.evaluate(`(() => {
+            const wujie = document.querySelector('wujie-app');
+            const root = wujie && wujie.shadowRoot ? wujie.shadowRoot : document;
+            const wraps = Array.from(root.querySelectorAll('div.cover-wrap'));
+            const wrap = wraps.find((el) => (el.textContent || '').includes('封面宽高比')) || wraps[0] || null;
+            const slot = (wrap && wrap.querySelector('div.img-upload-wrap'))
+                || wrap
+                || root.querySelector('div.cover-preview-wrap > div');
+            if (slot === null) return { found: false, descriptor: '' };
+            const scope = slot === wrap ? (() => {
+                const clone = wrap.cloneNode(true);
+                clone.querySelectorAll('.cover-crop-wrap, .common-dialog').forEach((el) => el.remove());
+                return clone;
+            })() : slot;
+            const attrs = (slot.getAttributeNames ? slot.getAttributeNames() : [])
+                .filter((name) => /^(?:data-(?:src|url))$/i.test(name) || /^data-(?:cover|upload)[-_]/i.test(name))
+                .sort()
+                .map((name) => name + '=' + (slot.getAttribute(name) || ''))
+                .join(';');
+            const img = scope.querySelector('img[src]');
+            const imgSrc = img === null ? '' : String(img.getAttribute('src') || '');
+            const bgCandidates = [scope, ...Array.from(scope.querySelectorAll('[style]'))];
+            const bg = bgCandidates
+                .map((el) => (el instanceof HTMLElement ? el.style.backgroundImage : ''))
+                .find((value) => value && value !== 'none') || '';
+            const addIcon = scope.querySelector('.add-icon, div.cover-svg-wrap') !== null ? '1' : '0';
+            const loading = scope.querySelector('.loading-wrap, .upload-progress-text') !== null ? '1' : '0';
+            return {
+                found: true,
+                descriptor: attrs + '|img=' + imgSrc + '|bg=' + bg + '|add=' + addIcon + '|loading=' + loading,
+            };
+        })()`);
+        if (typeof raw === 'object' && raw !== null && 'found' in raw && 'descriptor' in raw) {
+            const record = raw as { found: unknown; descriptor: unknown };
+            if (typeof record.found === 'boolean' && typeof record.descriptor === 'string') {
+                return { found: record.found, descriptor: record.descriptor };
+            }
+        }
+    } catch {
+        // Navigation or shadow-root replacement races read as not-found; callers poll to deadline.
+    }
+    return { found: false, descriptor: '' };
+}
+
+/**
+ * Attach the 封面: snapshot the tile slot, click the tile above the 封面宽高比 hint, hand the
+ * file to the chooser, confirm the 编辑音频封面 crop dialog (确认), then require the tile's
+ * slot descriptor to change — never treating dialog closure alone as commit evidence.
  */
 export async function attachAudioCover(page: Page, coverPath: string, stepTimeoutMs: number): Promise<string | null> {
     const hint = page.locator('text=封面宽高比').first();
@@ -186,6 +258,7 @@ export async function attachAudioCover(page: Page, coverPath: string, stepTimeou
     await hint.scrollIntoViewIfNeeded();
     const box = await hint.boundingBox();
     if (box === null) return '音频 封面 tile has no layout box';
+    const before = await audioCoverSlotDescriptor(page);
     const chooserPromise = page.waitForEvent('filechooser', { timeout: stepTimeoutMs }).catch(() => null);
     // The tile is the dashed “+” square directly above the hint text.
     await page.mouse.click(box.x + 40, box.y - 70);
@@ -228,6 +301,8 @@ export async function attachAudioCover(page: Page, coverPath: string, stepTimeou
         '编辑音频封面 crop dialog',
     );
     if (!cropReady.ok) return `the 封面 crop dialog never appeared or its cropper never mounted: ${cropReady.error}`;
+    // Give the croppie canvas a brief settle after mounting before clicking 确认.
+    await page.waitForTimeout(1_000);
     const cropped = await expectOutcome(
         async () => {
             const dialog = page.locator(CROP_DIALOG).first();
@@ -246,12 +321,21 @@ export async function attachAudioCover(page: Page, coverPath: string, stepTimeou
         '编辑音频封面 crop confirm',
     );
     if (!cropped.ok) return `the 封面 crop dialog never closed: ${cropped.error}`;
-    const cleared = await expectOutcome(
-        async () => ((await page.locator('text=请上传封面').count()) === 0 ? 'cover accepted' : null),
-        stepTimeoutMs,
-        '音频 封面 validation',
+    const committed = await expectOutcome(
+        async () => {
+            const after = await audioCoverSlotDescriptor(page);
+            if (!after.found) return null;
+            if (after.descriptor.endsWith('|loading=1')) return null;
+            if (before.found && after.descriptor === before.descriptor) return null;
+            if (!before.found && after.descriptor.endsWith(EMPTY_COVER_SLOT_SUFFIX)) return null;
+            return after.descriptor;
+        },
+        coverCommitBudgetMs ?? SHP_COVER_SAVE_WAIT_MS,
+        '音频 封面 tile commit',
     );
-    if (!cleared.ok) return `the 封面 was uploaded but the form still reports 「请上传封面」: ${cleared.error}`;
+    if (!committed.ok) {
+        return `the 封面 crop dialog closed but the 封面 tile never committed a cover (missing committed slot descriptor: ${committed.error})`;
+    }
     return null;
 }
 
@@ -279,7 +363,7 @@ async function readSubmitRefusal(page: Page): Promise<string | null> {
  */
 const CROP_DIALOG = '.weui-desktop-dialog:has(.cropper-wrap), .weui-desktop-dialog:has-text("编辑音频封面")';
 /** The cropper's own image: present only once the dialog has finished mounting (measured 2026-11-18). */
-const CROP_IMAGE = `${CROP_DIALOG} .cropper-wrap img, ${CROP_DIALOG} .croppie-container img, ${CROP_DIALOG} img`;
+const CROP_IMAGE = `${CROP_DIALOG} canvas.cr-image, ${CROP_DIALOG} .cropper-wrap img, ${CROP_DIALOG} .croppie-container img, ${CROP_DIALOG} img`;
 
 /**
  * Whether the 封面 tile still shows an upload percentage ("25%"), i.e. the file is in flight and the
@@ -424,7 +508,7 @@ export async function pendingAudioFlow(input: AudioFlowInput, metadata: Record<s
     const coverPath = input.coverPath;
     if (coverPath !== undefined) {
         const cover = await attachAudioCover(page, coverPath, stepTimeoutMs);
-        if (cover !== null) return stageFail(cover, 'audio-cover', metadata);
+        if (cover !== null) return stageFail(cover, 'audio-cover', metadata, undefined, 'none');
     }
 
     if (collection !== undefined) {

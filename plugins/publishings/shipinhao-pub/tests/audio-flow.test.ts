@@ -232,8 +232,14 @@ function fakePage(options: FakeOptions = {}): { page: Page; calls: string[] } {
         waitForTimeout: async (ms: number) => {
             calls.push(`wait ${ms}`);
         },
-        evaluate: async () => {
+        evaluate: async (script?: unknown) => {
             calls.push('evaluate');
+            if (typeof script === 'string' && script.includes('cover-wrap')) {
+                const committed = cropConfirmed && options.coverAccepted !== false;
+                return committed
+                    ? { found: true, descriptor: '|img=blob:https://channels.weixin.qq.com/cover|bg=|add=0|loading=0' }
+                    : { found: true, descriptor: '|img=|bg=|add=1|loading=0' };
+            }
             return true;
         },
         locator: (selector: string) => api(selector),
@@ -470,9 +476,26 @@ describe('pendingAudioFlow (recon-grounded steps)', () => {
         expect(result).toContain('crop dialog never appeared');
     });
 
-    it('refuses while the form still reports 「请上传封面」 after the crop', async () => {
+    it('fails at stage audio-cover with effect none when the crop dialog closes but the tile stays empty', async () => {
+        const { run, calls } = pending({}, { coverAccepted: false });
+        const result = await run();
+        expect(result.ok).toBe(false);
+        expect(result.metadata?.itcDelivery).toEqual({ schemaVersion: 1, effect: 'none' });
+        expect(result.metadata?.stage).toBe('audio-cover');
+        expect(result.error).toContain('never committed a cover');
+        expect(calls).not.toContain('submit');
+    });
+
+    it('proceeds to submit when the tile slot descriptor changes after 确认', async () => {
+        const { run, calls } = pending({}, { coverAccepted: true, rows: [0, 1] });
+        const result = await run();
+        expect(result.ok, calls.join(' | ')).toBe(true);
+        expect(calls).toContain('submit');
+    });
+
+    it('refuses when the crop dialog closes without committing a cover on the tile', async () => {
         const result = await attachAudioCover(fakePage({ coverAccepted: false }).page, COVER, 5);
-        expect(result).toContain('still reports');
+        expect(result).toContain('never committed a cover');
     });
 
     it('refuses a 封面 tile with no layout box', async () => {
