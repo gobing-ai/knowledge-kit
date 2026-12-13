@@ -46,7 +46,7 @@ interface ScenarioConfig {
     coverDerived?: boolean;
     coverWrongCropSource?: boolean;
     coverStaleCommit?: boolean;
-    /** 0529: the 图片库 dialog offers NO named tile until its HIDDEN file input receives the upload. */
+    /** 0548: the 图片库 dialog offers NO named tile until its HIDDEN file input receives the upload. */
     coverHiddenUpload?: boolean;
 }
 

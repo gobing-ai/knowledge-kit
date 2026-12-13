@@ -102,6 +102,7 @@ Feature: Content pipeline consolidation: shared publish core, article/news verbs
 | WBS | Task | Status |
 | --- | ---- | ------ |
 | 0423 | a2ui-intro publish follow-up: wechatmp empty body, medium headed rail, lease release, honest run status | done |
+| 0548 | wechatmp2-pub 文章 cover never reaches the MP image library, so the draft saves incomplete | done |
 | 0369 | Scheduler cut-over and retirement of launcher scripts and old workflows | done |
 | 0362 | Design freeze: article/news verb set, content_types config, and the simplified workflow node maps | done |
 | 0360 | Launch safety: single executor var, traffic probe first, single-flight lock, hard-fail writer | done |

@@ -1499,7 +1499,7 @@ export async function setCover(
                         '.weui-desktop-dialog:visible input[type="file"]',
                     ],
                     // The picker's upload input is display:none behind the styled 上传文件 label (measured
-                    // live 2026-12-12, task 0529): `setInputFiles` drives hidden inputs, so the visibility
+                    // live 2026-12-12, task 0548): `setInputFiles` drives hidden inputs, so the visibility
                     // gate — not the asset — was what kept an uploaded cover out of 图片库.
                     { visible: false },
                 );

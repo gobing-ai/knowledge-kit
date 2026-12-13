@@ -67,7 +67,7 @@ describe('wechatmp DOM fixtures (real Chromium, offline)', () => {
         expect(warnings?.some((warning) => warning.includes('未标出与请求文件同名的素材'))).toBe(true);
     }, 90_000);
 
-    test("0529: cover uploads through the picker's hidden file input instead of refusing", () => {
+    test("0548: cover uploads through the picker's hidden file input instead of refusing", () => {
         const { warnings, ops } = run('cover-hidden-upload-input');
         expect(warnings).toEqual([]);
         expect(ops?.uploads).toContain('library-upload');
