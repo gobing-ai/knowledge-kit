@@ -13,8 +13,7 @@
  * — a missing dev tool must not block a publish — but a tool that ran and failed is a refusal: an
  * unmeasured file is not a compliant file.
  */
-import { stat } from 'node:fs/promises';
-import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
+import { createNodeFileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 
 /** The form's limits, verbatim from the console hint. */
 export const SHP_AUDIO_ENVELOPE = {
@@ -123,7 +122,13 @@ export function audioEnvelopeProblems(facts: AudioEnvelopeFacts): string[] {
  * a refusal, because "could not measure" must never read as "compliant".
  */
 export async function probeAudioEnvelope(path: string, deps: EnvelopeDeps = {}): Promise<EnvelopeOutcome> {
-    const statBytes = deps.statBytes ?? (async (target: string) => (await stat(target)).size);
+    const statBytes =
+        deps.statBytes ??
+        (async (target: string) => {
+            const info = await createNodeFileSystem().stat(target);
+            if (info === null) throw new Error('file unavailable');
+            return info.size;
+        });
     const runProbe = deps.runProbe ?? defaultRunProbe;
 
     // A media file this process cannot stat is not an envelope question: the upload step already

@@ -22,6 +22,7 @@
  */
 
 import { type Result, ResultSchema } from '@gobing-ai/kk-core';
+import { echoError } from '@gobing-ai/ts-utils';
 import type { Page } from 'playwright';
 import { probeAudioEnvelope } from './audio-envelope';
 import { SHP_COVER_SAVE_WAIT_MS, SHP_TARGET, type ShipinhaoOperationName } from './selectors';
@@ -375,7 +376,7 @@ export async function runAudioPostFlow(input: AudioFlowInput): Promise<Result> {
     // `probeAudioEnvelope`); a file that could not be measured is never treated as compliant.
     const envelope = await probeAudioEnvelope(input.media[0] ?? '');
     if (!envelope.ok) return stageFail(envelope.error, 'audio-envelope', metadata);
-    if (envelope.warning !== undefined) console.error(`[shipinhao] ${envelope.warning}`);
+    if (envelope.warning !== undefined) echoError(`[shipinhao] ${envelope.warning}`);
     return pendingAudioFlow(input, metadata);
 }
 

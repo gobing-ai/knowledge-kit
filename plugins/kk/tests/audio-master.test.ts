@@ -1,5 +1,7 @@
-import { describe, expect, test } from 'bun:test';
-import { writeFileSync } from 'node:fs';
+import { afterAll, describe, expect, test } from 'bun:test';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
     ensureDeliveryMaster,
     MASTER_ENVELOPE,
@@ -129,6 +131,22 @@ describe('loudnorm report parsing', () => {
 });
 
 describe('measureMaster / ensureDeliveryMaster', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'kk-master-'));
+    const episode = join(folder, 'episode.mp3');
+    afterAll(() => rmSync(folder, { recursive: true, force: true }));
+    test('a failed normalization pass leaves the original episode intact', () => {
+        writeFileSync(episode, 'original');
+        let calls = 0;
+        const result = ensureDeliveryMaster(episode, {
+            run: (args) => {
+                if (args[0] === 'ffprobe') return { exitCode: 0, stdout: probeJson, stderr: '' };
+                if (++calls === 1) return { exitCode: 0, stdout: '', stderr: loudnormReport({ i: '-21' }) };
+                return { exitCode: 1, stdout: '', stderr: 'decode failed' };
+            },
+        });
+        expect(result.ok === false && result.error).toContain('decode failed');
+        expect(readFileSync(episode, 'utf8')).toBe('original');
+    });
     const probeJson = JSON.stringify({ streams: [{ channels: 1, sample_rate: '48000', bit_rate: '96000' }] });
 
     /** One injected runner: ffprobe answers with facts, loudnorm answers with a report. */
@@ -142,7 +160,7 @@ describe('measureMaster / ensureDeliveryMaster', () => {
 
     test('a compliant file is reported as measured and left alone', () => {
         const calls: string[][] = [];
-        const outcome = ensureDeliveryMaster('/tmp/episode.mp3', { run: runner({ i: '-16.10', tp: '-1.80' }, calls) });
+        const outcome = ensureDeliveryMaster(episode, { run: runner({ i: '-16.10', tp: '-1.80' }, calls) });
         expect(outcome.ok).toBe(true);
         expect(outcome.ok && outcome.rewritten).toBe(false);
         // ffprobe once, loudnorm once, and no encode pass (which would have been an ffmpeg -i).
@@ -167,7 +185,7 @@ describe('measureMaster / ensureDeliveryMaster', () => {
             pass += 1;
             return { exitCode: 0, stdout: '', stderr: loudnormReport(report) };
         };
-        const outcome = ensureDeliveryMaster('/tmp/episode.mp3', { run });
+        const outcome = ensureDeliveryMaster(episode, { run });
         expect(outcome.ok).toBe(true);
         expect(outcome.ok && outcome.rewritten).toBe(true);
         expect(outcome.ok && outcome.facts.integratedLufs).toBeCloseTo(-16.3, 1);
@@ -183,7 +201,7 @@ describe('measureMaster / ensureDeliveryMaster', () => {
             }
             return { exitCode: 0, stdout: '', stderr: loudnormReport(report) };
         };
-        const outcome = ensureDeliveryMaster('/tmp/episode.mp3', { run });
+        const outcome = ensureDeliveryMaster(episode, { run });
         expect(outcome.ok).toBe(false);
         expect(outcome.ok === false && outcome.error).toContain('still breaks');
     });

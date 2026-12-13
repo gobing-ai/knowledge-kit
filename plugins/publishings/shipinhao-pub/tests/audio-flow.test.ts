@@ -36,7 +36,8 @@ setAudioReceiptBudgetForTests(200);
 setAudioCoverCommitBudgetForTests(200);
 
 const TITLE = '每日AI乱炖 · 2026-11-15';
-const AUDIO = '/tmp/episode.mp3';
+// The fake upload has no file. A shared /tmp/episode.mp3 can trigger a real ffprobe on another test's bytes.
+const AUDIO = `/tmp/shipinhao-${crypto.randomUUID()}/episode.mp3`;
 const COVER = '/tmp/cover.png';
 const MANAGER = 'https://channels.weixin.qq.com/platform/post/audioManager';
 const CREATE = 'https://channels.weixin.qq.com/platform/post/createAudio';
