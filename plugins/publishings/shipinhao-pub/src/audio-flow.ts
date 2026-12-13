@@ -326,8 +326,9 @@ export async function attachAudioCover(page: Page, coverPath: string, stepTimeou
             const after = await audioCoverSlotDescriptor(page);
             if (!after.found) return null;
             if (after.descriptor.endsWith('|loading=1')) return null;
+            // An empty tile is never a commit, even when an upload attr flipped on it.
+            if (after.descriptor.endsWith(EMPTY_COVER_SLOT_SUFFIX)) return null;
             if (before.found && after.descriptor === before.descriptor) return null;
-            if (!before.found && after.descriptor.endsWith(EMPTY_COVER_SLOT_SUFFIX)) return null;
             return after.descriptor;
         },
         coverCommitBudgetMs ?? SHP_COVER_SAVE_WAIT_MS,

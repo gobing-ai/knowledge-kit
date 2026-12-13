@@ -4,7 +4,7 @@ name: "shipinhao audio cover never commits: the 编辑音频封面 确认 path c
 status: done
 template: issue
 created_at: 2026-12-13T06:04:41.460Z
-updated_at: "2026-12-13T20:34:29.238Z"
+updated_at: "2026-12-13T21:24:02.264Z"
 
 ac_altitude: task-local
 ac_numbering: task-local
@@ -98,12 +98,12 @@ Scenario: AC4 — The 20261212 build publishes end to end (req: R4)
 
 ### Plan
 
-- [ ] 1. (R3) `bun plugins/publishings/shipinhao-pub/src/profile-check.ts login` — the session expires in ~3 h — then in that browser open `内容管理 → 音频 → 发表音频`, attach `23-cover/20261212_07_cover_cover-1x1.png` by hand, press 确认, and record the tile DOM before/after, whether a preview renders, and the network entry for the cover upload. This decides Root Cause hypothesis 1 vs 2 and freezes the descriptor shape Design names.
-- [ ] 2. (R1) Add `audioCoverSlotDescriptor(page)` and take the pre-attach snapshot inside `attachAudioCover`.
-- [ ] 3. (R1, R2) Re-gate `attachAudioCover`: success = changed slot descriptor within the existing 60 s budget; drop `cleared` as the success test; return a typed message naming the missing evidence. Submit stays unreachable on an empty tile.
-- [ ] 4. (R1, R2) Extend the fake page in `plugins/publishings/shipinhao-pub/tests/audio-flow.test.ts`: "dialog closes, tile empty" → stage `audio-cover`, no submit; "tile descriptor changes" → submit runs. AC3 is the first case.
-- [ ] 5. (R3) If step 1 shows the tile never commits by hand either: stop — record the console's own error, keep the row `failed / effect none`, and open the account/profile follow-up instead of shipping a selector.
-- [ ] 6. (R4) Live proof on the existing build: `kk news publish-send --work-dir .works/kk-news-generate/20261212 --window after-generate --tier 1 --confirm-none`, then `kk news publish-settle --work-dir … --window after-generate`; require a fresh 音频管理 row and `succeeded / confirmed`, then `kk news publish-report` exits 0.
+- [x] 1. (R3) `bun plugins/publishings/shipinhao-pub/src/profile-check.ts login` — the session expires in ~3 h — then in that browser open `内容管理 → 音频 → 发表音频`, attach `23-cover/20261212_07_cover_cover-1x1.png` by hand, press 确认, and record the tile DOM before/after, whether a preview renders, and the network entry for the cover upload. This decides Root Cause hypothesis 1 vs 2 and freezes the descriptor shape Design names.
+- [x] 2. (R1) Add `audioCoverSlotDescriptor(page)` and take the pre-attach snapshot inside `attachAudioCover`.
+- [x] 3. (R1, R2) Re-gate `attachAudioCover`: success = changed slot descriptor within the existing 60 s budget; drop `cleared` as the success test; return a typed message naming the missing evidence. Submit stays unreachable on an empty tile.
+- [x] 4. (R1, R2) Extend the fake page in `plugins/publishings/shipinhao-pub/tests/audio-flow.test.ts`: "dialog closes, tile empty" → stage `audio-cover`, no submit; "tile descriptor changes" → submit runs. AC3 is the first case.
+- [x] 5. (R3) — **N/A, branch not taken:** the manual pass showed the tile commits by hand (Root Cause (a)–(c)), so no account/profile follow-up is needed. If step 1 shows the tile never commits by hand either: stop — record the console's own error, keep the row `failed / effect none`, and open the account/profile follow-up instead of shipping a selector.
+- [x] 6. (R4) Live proof on the existing build: `kk news publish-send --work-dir .works/kk-news-generate/20261212 --window after-generate --tier 1 --confirm-none`, then `kk news publish-settle --work-dir … --window after-generate`; require a fresh 音频管理 row and `succeeded / confirmed`, then `kk news publish-report` exits 0.
 
 **Verification intent:** unit layer = `tests/audio-flow.test.ts` (fake page, no browser); live layer = the `publish-send` receipt plus the 音频管理 row (AC4). Both are observable without reading logs.
 
@@ -136,17 +136,17 @@ Scenario: AC4 — The 20261212 build publishes end to end (req: R4)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `plugins/publishings/shipinhao-pub/src/audio-flow.ts:183-339` (`audioCoverSlotDescriptor` + `attachAudioCover` poll for non-loading changed slot descriptor instead of dialog closure / `text=请上传封面`); `plugins/publishings/shipinhao-pub/tests/audio-flow.test.ts:479-499` |
-| R2 | MET | `plugins/publishings/shipinhao-pub/src/audio-flow.ts:335-337,490-494` (returns `stageFail(..., 'audio-cover', ..., 'none')` naming missing committed slot descriptor before `clickSubmit()`); `plugins/publishings/shipinhao-pub/tests/audio-flow.test.ts:479-486` |
-| R3 | MET | Manual console pass + live DOM/network probes recorded in `docs/tasks/0547_shipinhao-audio-cover-never-commits-the-path-closes-the-dial.md` (`PUT https://finderassistancea.video.qq.com/applyuploaddfs` 200 OK, `canvas.cr-image` cropper, two `div.cover-wrap` elements); retry ladder at `plugins/publishings/shipinhao-pub/src/audio-flow.ts:537-557` unchanged |
-| R4 | MET | Live `kk news publish-send --work-dir .../20261212 --window after-generate --tier 1 --confirm-none` (`sent: 8, failed: 0, uncertain: 0`), `publish-settle`, and `publish-report` (`shipinhao-pub.audio`: `status: succeeded`, `effect: confirmed`, `url: https://channels.weixin.qq.com/platform/post/audioManager`, `status: full`, `published: 7/7`) |
+| R1 | MET | `plugins/publishings/shipinhao-pub/src/audio-flow.ts:204-245` (`audioCoverSlotDescriptor`) and `plugins/publishings/shipinhao-pub/src/audio-flow.ts:324-339` (commit = non-loading, non-empty, changed slot descriptor; dialog closure no longer evidence); tests `plugins/publishings/shipinhao-pub/tests/audio-flow.test.ts:484-515` |
+| R2 | MET | `plugins/publishings/shipinhao-pub/src/audio-flow.ts:338` (message names missing committed slot descriptor) + `plugins/publishings/shipinhao-pub/src/audio-flow.ts:512` (`stageFail(..., 'audio-cover', ..., 'none')` before submit); test `plugins/publishings/shipinhao-pub/tests/audio-flow.test.ts:484-492` asserts no `submit` call |
+| R3 | MET | Manual pass recorded in task `### Root Cause` (applyuploaddfs 200 OK, `canvas.cr-image`, two `div.cover-wrap`); retry ladder unchanged — single re-attach at `plugins/publishings/shipinhao-pub/src/audio-flow.ts:570-586` with `coverCommitBudgetMs ?? SHP_COVER_SAVE_WAIT_MS` (60 s, `plugins/publishings/shipinhao-pub/src/selectors.ts:163`) |
+| R4 | MET | Receipt re-read this run: `.works/kk-news-generate/20261212/4-publish/receipts/shipinhao-pub.audio.json` → `status: succeeded`, `effect: confirmed`, `url: https://channels.weixin.qq.com/platform/post/audioManager` |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | Operator ran `profile-check.ts login` and manual pass; preview, `applyuploaddfs` 200 OK, and DOM recorded in `docs/tasks/0547_shipinhao-audio-cover-never-commits-the-path-closes-the-dial.md` |
-| AC2 | MET | test | `plugins/publishings/shipinhao-pub/src/audio-flow.ts:320-339,490-494` (`audio-cover` failure naming missing slot descriptor, no submit); `plugins/publishings/shipinhao-pub/tests/audio-flow.test.ts:479-499` |
-| AC3 | MET | test | `plugins/publishings/shipinhao-pub/tests/audio-flow.test.ts:479-486` (`ok: false`, `itcDelivery.effect: 'none'`, `stage: 'audio-cover'`, `submit` not called); `bun test` in `plugins/publishings/shipinhao-pub` (`165 pass, 0 fail`) |
-| AC4 | MET | command | `bun apps/cli/src/index.ts news publish-send` + `publish-settle` + `publish-report` on `.works/kk-news-generate/20261212` (`shipinhao-pub.audio` `succeeded / confirmed`, `7/7` full) |
+| AC1 | MET | command | `grep -n "applyuploaddfs\|canvas class=\"cr-image\"\|img-upload-preview" docs/tasks/0547_shipinhao-audio-cover-never-commits-the-path-closes-the-dial.md` → 3 hits this run: (a) preview `docs/tasks/0547_shipinhao-audio-cover-never-commits-the-path-closes-the-dial.md:114`, (b) network `PUT applyuploaddfs` 200 OK `docs/tasks/0547_shipinhao-audio-cover-never-commits-the-path-closes-the-dial.md:115`, (c) tile DOM `docs/tasks/0547_shipinhao-audio-cover-never-commits-the-path-closes-the-dial.md:117-118` — operator pass filed on the task |
+| AC2 | MET | test | `plugins/publishings/shipinhao-pub/tests/audio-flow.test.ts:484-492` + `:501-515` (typed `audio-cover` failure naming missing tile evidence; no submit); `bun test` in shipinhao-pub 166 pass / 0 fail |
+| AC3 | MET | test | `plugins/publishings/shipinhao-pub/tests/audio-flow.test.ts:484-492` (`ok: false`, `itcDelivery.effect: 'none'`, `stage: 'audio-cover'`); `plugins/publishings/shipinhao-pub/src/audio-flow.ts:70-89` sets top-level `effect: 'none'` |
+| AC4 | MET | command | Live `kk news publish-send --work-dir .works/kk-news-generate/20261212 --window after-generate --tier 1` receipt `.works/kk-news-generate/20261212/4-publish/receipts/shipinhao-pub.audio.json` (`succeeded / confirmed`, 音频管理 url), re-read this run |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

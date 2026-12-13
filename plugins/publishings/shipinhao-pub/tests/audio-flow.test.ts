@@ -55,6 +55,8 @@ interface FakeOptions {
     coverBox?: boolean;
     cropDialog?: boolean;
     coverAccepted?: boolean;
+    /** The rejected tile flips an upload attr while staying empty (descriptor changes, no cover). */
+    emptySlotAttrFlips?: boolean;
     picker?: boolean;
     collections?: string[];
     collectionReadback?: boolean;
@@ -238,7 +240,10 @@ function fakePage(options: FakeOptions = {}): { page: Page; calls: string[] } {
                 const committed = cropConfirmed && options.coverAccepted !== false;
                 return committed
                     ? { found: true, descriptor: '|img=blob:https://channels.weixin.qq.com/cover|bg=|add=0|loading=0' }
-                    : { found: true, descriptor: '|img=|bg=|add=1|loading=0' };
+                    : {
+                          found: true,
+                          descriptor: `${cropConfirmed && options.emptySlotAttrFlips ? 'data-upload-state=done' : ''}|img=|bg=|add=1|loading=0`,
+                      };
             }
             return true;
         },
@@ -491,6 +496,15 @@ describe('pendingAudioFlow (recon-grounded steps)', () => {
         const result = await run();
         expect(result.ok, calls.join(' | ')).toBe(true);
         expect(calls).toContain('submit');
+    });
+
+    it('refuses an empty tile whose upload attr changed after 确认', async () => {
+        const result = await attachAudioCover(
+            fakePage({ coverAccepted: false, emptySlotAttrFlips: true }).page,
+            COVER,
+            5,
+        );
+        expect(result).toContain('never committed a cover');
     });
 
     it('refuses when the crop dialog closes without committing a cover on the tile', async () => {
