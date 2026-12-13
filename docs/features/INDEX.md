@@ -37,6 +37,7 @@
     ├── [active] **D8**: Music generation: music-gen plugin, kk-music workflow and quality gates over the homelab Lyria 3 instance ([D8_music-generation-music-gen-plugin-kk-music-workflow-and-quality-gates-over-the-homelab-lyria-3-instance.md](./D8_music-generation-music-gen-plugin-kk-music-workflow-and-quality-gates-over-the-homelab-lyria-3-instance.md))
     └── [active] **D9**: Short-form vertical video generation and three-channel podcast promotion ([D9_short-form-vertical-video-generation-and-three-channel-podcast-promotion.md](./D9_short-form-vertical-video-generation-and-three-channel-podcast-promotion.md))
         ├── [active] **D91**: Reusable video-gen briefs, workflow, and ComfyUI H3 provider ([D91_reusable-video-gen-briefs-workflow-and-comfyui-h3-provider.md](./D91_reusable-video-gen-briefs-workflow-and-comfyui-h3-provider.md))
+            └── [active] **D911**: Narration-anchored editorial short videos ([D911_narration-anchored-editorial-short-videos.md](./D911_narration-anchored-editorial-short-videos.md))
         └── [backlog] **D92**: Digital-human host manual pilot for 咸话咸说 short videos: T4-safe segmented PiP bubbles ([D92_digital-human-host-manual-pilot-for-short-videos-t4-safe-segmented-pip-bubbles.md](./D92_digital-human-host-manual-pilot-for-short-videos-t4-safe-segmented-pip-bubbles.md))
 [done] **E**: Multi-channel publish ([E_publishplugin-surfdash.md](./E_publishplugin-surfdash.md))
     ├── [done] **E1**: wt-publish audit ([E1_wt-publish-audit.md](./E1_wt-publish-audit.md))
