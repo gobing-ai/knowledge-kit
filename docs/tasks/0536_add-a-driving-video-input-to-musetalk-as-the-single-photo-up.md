@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Add a driving-video input to MuseTalk as the single-photo upgrade (deferred until triggered)
-status: backlog
+status: todo
 template: feature-impl
 created_at: 2026-12-11T20:03:23.668Z
-updated_at: "2026-12-13T08:06:55.491Z"
+updated_at: "2026-12-13T08:07:37.296Z"
 feature_id: D93
 
 ac_altitude: task-local
@@ -135,3 +135,6 @@ Scenario: AC4 — The refusal ladder names the input it got (req: R1, R2)
 - Trigger rationale and the risk framing: feature D93 above; operator decision 2026-12-11.
 
 ### History
+
+- 2026-12-13T08:07:37.296Z backlog → todo (system)
+
