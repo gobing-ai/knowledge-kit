@@ -62,6 +62,9 @@ generation, and no automatic query expansion or judge gate.
    silently add external claims to `content.md` or fabricate Doc IDs. If the budget or tools
    are exhausted, deliver verified findings and explicitly name what remains unresolved.
 
+Use [sixteen-rules.md](references/sixteen-rules.md) when designing a consequential comparison
+or auditing a disputed conclusion. Look up the rules relevant to the question and evidence gap.
+
 For maintenance only, read [review.md](references/review.md) for the comparison, primary
 research sources, retained limitations, and evaluation cases. Do not load it for routine runs.
 
