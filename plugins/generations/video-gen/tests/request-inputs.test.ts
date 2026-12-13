@@ -217,6 +217,51 @@ describe('explicit brief (D91 R1)', () => {
         );
     });
 
+    it('accepts presenter windows only on a hybrid-pip brief (0529 R1)', () => {
+        const parsed = parseExplicitVideoRequest(
+            { ...makeStandaloneBrief({ visualMode: 'hybrid-pip', presenterWindows: [{ startSec: 0, endSec: 12 }] }) },
+            '/b',
+        );
+        expect(parsed.presenterWindows).toEqual([{ startSec: 0, endSec: 12 }]);
+        // The window shape itself is strict and bounded; order/overlap/length are judged at render.
+        expect(() =>
+            parseExplicitVideoRequest(
+                {
+                    ...makeStandaloneBrief({
+                        visualMode: 'hybrid-pip',
+                        presenterWindows: [{ startSec: -1, endSec: 12 }],
+                    }),
+                },
+                '/b',
+            ),
+        ).toThrow(/invalid explicit request.*presenterWindows\.0\.startSec/);
+        // An empty window list would read as "no bubble" but render a full-length one: refuse it.
+        expect(() =>
+            parseExplicitVideoRequest(
+                { ...makeStandaloneBrief({ visualMode: 'hybrid-pip', presenterWindows: [] }) },
+                '/b',
+            ),
+        ).toThrow(/invalid explicit request.*presenterWindows/);
+    });
+
+    it('refuses presenter windows on an editorial or avatar request by name', () => {
+        expect(() =>
+            parseExplicitVideoRequest(
+                { ...makeStandaloneBrief({ presenterWindows: [{ startSec: 0, endSec: 12 }] }) },
+                '/b',
+            ),
+        ).toThrow(/presenterWindows need visualMode "hybrid-pip", got "editorial"/);
+        expect(() =>
+            parseExplicitVideoRequest(
+                {
+                    ...makeStandaloneBrief({ visualMode: 'avatar' }),
+                    presenterWindows: [{ startSec: 0, endSec: 12 }],
+                },
+                '/b',
+            ),
+        ).toThrow(/presenterWindows need visualMode "hybrid-pip", got "avatar"/);
+    });
+
     it('normalizes a standalone brief into the shared render input', async () => {
         const brief = makeStandaloneBrief();
         const input = await resolveRenderInput({ inputKind: 'explicit', request: brief });

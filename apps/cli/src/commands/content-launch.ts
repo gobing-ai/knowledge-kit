@@ -27,7 +27,13 @@ import {
     resolveContentType,
     resolveRun,
 } from '../content-types';
-import { type LaunchReceipt, launchWorkflow, type PlannedLaunch, PUBLISH_WORKFLOW } from '../launch';
+import {
+    DEFAULT_TIMEOUT_MS,
+    type LaunchReceipt,
+    launchWorkflow,
+    type PlannedLaunch,
+    PUBLISH_WORKFLOW,
+} from '../launch';
 import { consoleOutput } from '../output';
 import { resolvePackageRoot } from '../package-root';
 import { PublishWindowSchema } from '../publish-core';
@@ -35,6 +41,7 @@ import { resolveFrozenRunDate } from '../publish-dispatch';
 import { resolveBundlePath } from '../publish-matrix';
 import { resolveAbsoluteWorksDir } from '../works-dir';
 import { type ContentConfigDocument, configPath, expandHome, readConfig, resolveWorksDir } from './content';
+import { resolveNewsSettings } from './content-generate';
 import { DEFAULT_MAX_REVISIONS, runArticleBundle } from './content-generate-article';
 
 /** Windows `publish` accepts (design §1.1; the matrix's own enum from 0364). */
@@ -368,7 +375,34 @@ async function generateAction(noun: string, defaultType: string, options: Genera
     const vars: Record<string, string> = { skill_dir: resolved.skillDir, preset: resolved.publish_preset };
     // 0424 R2: the daily visual skills ship inside the package, so the news cover nodes read them in
     // place from this root — a scheduled run then never depends on the agent's skill discovery.
-    if (type === 'news') vars.visual_skill_root = join(packageRoot, 'plugins', 'kk', 'skills');
+    if (type === 'news') {
+        vars.visual_skill_root = join(packageRoot, 'plugins', 'kk', 'skills');
+        const settings = resolveNewsSettings(config);
+        // L5 rehearsal in docs/design/daily-h3-visual-review.md. Reserve one repair
+        // per asset, up to two inline figures and a text-only retry after a reference.
+        const localCover = settings.cover_provider === 'h3-local';
+        const coverSeconds = localCover && settings.cover_enabled ? 287 + (settings.cover_ref_provider ? 1666 : 0) : 0;
+        const cards = settings.cards_enabled && settings.xhs_provider === 'h3-local' ? settings.cards : 0;
+        const figures = localCover && options.inlineIllustrations ? 2 : 0;
+        const seconds = 2 * (coverSeconds + 319 * (cards + figures));
+        if (seconds > 0) {
+            const windowMs = timeoutMs ?? DEFAULT_TIMEOUT_MS;
+            const budget = `H3 budget: ${seconds}s with one repair per image, workflow window ${windowMs / 1000}s`;
+            if (seconds * 1000 > windowMs)
+                fail(5, 'kk.content.generate', `${budget}. Reduce images or extend --timeout-ms.`);
+            consoleOutput.error(budget);
+        }
+        // Only the optional inline stage takes provider arguments from the workflow.
+        // Keep arbitrary config strings out of its interpolated shell command.
+        if (settings.cover_provider === 'h3-local') {
+            consoleOutput.error('news cover: h3-local/h3 fallback=off');
+            if (options.inlineIllustrations === true) {
+                vars.cover_provider = settings.cover_provider;
+                vars.cover_model = settings.cover_model;
+            }
+        }
+        if (settings.xhs_provider === 'h3-local') consoleOutput.error('news cards: h3-local/h3 fallback=off');
+    }
     // 0464 R4: the video node submits a Spur external job whose root must be ABSOLUTE and identical
     // for submit/status/cancel — the daemon polling it runs from a different cwd than this launch.
     if (type === 'news') vars.works_root = resolveAbsoluteWorksDir();

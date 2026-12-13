@@ -74,6 +74,10 @@ docs/design/      # per-kind authoring specs (ingestion, generator, publish, fan
 ```
 
 Command surface: `docs/04_DESIGN.md` §1.
+Daily art direction lives in `daily-news-cover` and `daily-news-illustrations`. Short editorial
+XHS plans carry `requestedCards` and omit filler. See `docs/design/daily-news-visual-skills.md` §2.
+For local H3 settings, review decisions, selective resume and rollout checks see
+`docs/design/daily-h3-visual-review.md`. Preserve the internal daily recipe when bundling image-gen.
 
 - **Runtime / package manager / test runner:** Bun `1.4.3`. Prefer `bun:*` APIs over `node:*`
   unless Bun lacks the API.

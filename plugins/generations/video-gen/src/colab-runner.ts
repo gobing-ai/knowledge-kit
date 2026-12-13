@@ -51,12 +51,23 @@ export interface ColabJob {
     env?: Record<string, string>;
     /** H3 only: native frames at 24 fps for the generated clip. */
     frames?: number;
+    /** Appended to the worker log name so per-window jobs keep their own log (0530). */
+    logSuffix?: string;
 }
 
 /** Worker-reported provenance beyond the cache mode (H3 today); every field is optional. */
 export type WorkerProvenance = Omit<RenderProvenance, 'cache'>;
 
 /** Outcome of one job; `ok:false` never throws — the caller falls back (R5). */
+/** Per-stage wall-clock seconds, measured with the runner's own clock (0531 R2). */
+export interface ColabStageSec {
+    allocate: number;
+    upload: number;
+    exec: number;
+    download: number;
+    stop: number;
+}
+
 export interface ColabJobResult {
     ok: boolean;
     outputs: string[];
@@ -65,6 +76,39 @@ export interface ColabJobResult {
     estimatedCcu: number;
     provenance?: WorkerProvenance;
     error?: string;
+    /** Measured stage seconds; a stage that never ran is absent (0531 R2). */
+    stageSec?: Partial<ColabStageSec>;
+    /** Bounded worker stderr of a successful run, where the worker prints its own timings (0531 R3). */
+    workerLog?: string;
+}
+
+/** Worker self-timings parsed out of its stderr; a line that is missing or unusable is `null`. */
+export interface MusetalkTiming {
+    bootstrapSec: number | null;
+    inferenceSec: number | null;
+}
+
+const ENV_READY = /env ready after ([\d.]+)s/;
+const INFERENCE_DONE = /inference done after ([\d.]+)s/;
+
+/**
+ * Read the MuseTalk worker's own timings (0531 R3). Both numbers are measured from worker start
+ * (`python/colab_musetalk.py` takes one `time.monotonic()` before the bootstrap), so inference is the
+ * second minus the first. A missing or unreadable line yields `null` — the timing record never guesses.
+ */
+export function parseMusetalkTiming(log: string): MusetalkTiming {
+    const bootstrap = ENV_READY.exec(log);
+    const inference = INFERENCE_DONE.exec(log);
+    const bootstrapSec = bootstrap === null ? null : Number.parseFloat(bootstrap[1] as string);
+    const inferenceAt = inference === null ? null : Number.parseFloat(inference[1] as string);
+    const usable = (value: number | null): value is number => value !== null && Number.isFinite(value);
+    return {
+        bootstrapSec: usable(bootstrapSec) ? bootstrapSec : null,
+        inferenceSec:
+            usable(bootstrapSec) && usable(inferenceAt) && inferenceAt >= bootstrapSec
+                ? Number((inferenceAt - bootstrapSec).toFixed(2))
+                : null,
+    };
 }
 
 /** Everything the runner touches that a test can replace. */
@@ -240,9 +284,12 @@ export function parseWorkerResult(
     return null;
 }
 
-/** Where a failed run keeps the worker's complete output (0453 R3); named in the returned error. */
-export function workerLogPath(outputDir: string, jobType: ColabJobType): string {
-    return join(outputDir, `colab-${jobType}-worker.log`);
+/**
+ * Where a failed run keeps the worker's complete output (0453 R3); named in the returned error.
+ * `suffix` keeps one job's log from overwriting another's (0530 runs one MuseTalk job per window).
+ */
+export function workerLogPath(outputDir: string, jobType: ColabJobType, suffix = ''): string {
+    return join(outputDir, `colab-${jobType}-worker${suffix}.log`);
 }
 
 /** Keep the tail: a Python traceback states its cause on its last line, after the frames. */
@@ -268,7 +315,7 @@ function tailBytes(text: string, maxBytes: number): string {
  * logger, so a log that could not be written rides on the returned error instead (0453 R3).
  */
 async function logSuffix(deps: ColabDeps, job: ColabJob, result: ProcessResult): Promise<string> {
-    const path = workerLogPath(deps.outputDir, job.jobType);
+    const path = workerLogPath(deps.outputDir, job.jobType, job.logSuffix ?? '');
     // Unbounded, unlike the inline excerpt (this file is what an operator reads to find the frame), but
     // proxy-token queries are stripped all the same: the log lands in the shareable output dir.
     const body =
@@ -532,6 +579,20 @@ async function runReservedJob(
     const session = claim.session;
     const startedAt = now();
     const deadline = startedAt + job.timeoutMs + claim.killGraceMs;
+    // 0531 R2: measured, never derived. A stage that never runs leaves no key.
+    const stageSec: Partial<ColabStageSec> = {};
+    const timed = async <T>(stage: keyof ColabStageSec, fn: () => Promise<T>): Promise<T> => {
+        const from = now();
+        try {
+            return await fn();
+        } finally {
+            stageSec[stage] = Number(((now() - from) / 1000).toFixed(2));
+        }
+    };
+    const addTime = (stage: keyof ColabStageSec, from: number): void => {
+        stageSec[stage] = Number(((stageSec[stage] ?? 0) + (now() - from) / 1000).toFixed(2));
+    };
+    let workerLog: string | undefined;
     const remaining = (): number => {
         const timeoutMs = deadline - now();
         if (timeoutMs <= 0) throw new Error('colab job timed out');
@@ -555,7 +616,11 @@ async function runReservedJob(
         };
         // No `drivemount` (0453 R2): the CLI's mount needs a per-VM browser consent, which no cron run
         // can give. Weights arrive through the Drive REST cache (Wan, H3) or a VM-local download.
-        await stage([cli, 'new', '--session', session, '--gpu', job.gpu], COLAB_ALLOCATE_TIMEOUT_MS);
+        await timed('allocate', () =>
+            stage([cli, 'new', '--session', session, '--gpu', job.gpu], COLAB_ALLOCATE_TIMEOUT_MS),
+        );
+        // Every upload is one `upload` stage: the VM is paid for while they run.
+        const uploadFrom = now();
         for (const [index, path] of job.inputPaths.entries()) {
             await stage([cli, 'upload', path, `/content/kk-input-${index}${extname(path)}`, '--session', session]);
         }
@@ -565,9 +630,11 @@ async function runReservedJob(
         if (job.driveTokenPath !== undefined) {
             await stage([cli, 'upload', job.driveTokenPath, COLAB_DRIVE_TOKEN_PATH, '--session', session]);
         }
-        const result = await deps.runProcess(buildColabArgv(job, session, cacheDir), {
-            timeoutMs: remaining(),
-        });
+        addTime('upload', uploadFrom);
+        const result = await timed('exec', () =>
+            deps.runProcess(buildColabArgv(job, session, cacheDir), { timeoutMs: remaining() }),
+        );
+        if (result.code === 0) workerLog = tailBytes(stripUrlQueries(result.stderr), WORKER_LOG_MAX_BYTES);
         if (result.code !== 0) {
             error = `colab run failed (exit ${result.code}): ${failureDetail(result)}`;
             error += await logSuffix(deps, job, result);
@@ -581,6 +648,7 @@ async function runReservedJob(
                 provenance = worker.provenance;
                 const downloaded: string[] = [];
                 const seenRemote = new Set<string>();
+                const downloadFrom = now();
                 for (const [index, name] of job.outputNames.entries()) {
                     const localPath = join(deps.outputDir, name);
                     const remoteName = assertTransferableArtifact(remoteArtifactName(job.jobType, index));
@@ -599,6 +667,7 @@ async function runReservedJob(
                     }
                     downloaded.push(localPath);
                 }
+                addTime('download', downloadFrom);
                 if (error === undefined && downloaded.length !== job.outputNames.length) {
                     error = `colab produced ${downloaded.length}/${job.outputNames.length} outputs`;
                 }
@@ -613,7 +682,9 @@ async function runReservedJob(
         status = /timeout/i.test(error) ? 'timeout' : 'failed';
     } finally {
         try {
+            const stopFrom = now();
             const stopped = await deps.runProcess(buildStopArgv(session), { timeoutMs: 60_000 });
+            addTime('stop', stopFrom);
             if (stopped.code !== 0) stopError = bounded(stopped.stderr) || `exit ${stopped.code}`;
         } catch (thrown: unknown) {
             stopError = thrown instanceof Error ? thrown.message : String(thrown);
@@ -638,6 +709,8 @@ async function runReservedJob(
             estimatedCcu,
             ...(provenance === undefined ? {} : { provenance }),
             ...(error === undefined ? {} : { error }),
+            ...(Object.keys(stageSec).length === 0 ? {} : { stageSec }),
+            ...(workerLog === undefined ? {} : { workerLog }),
         },
     };
 }

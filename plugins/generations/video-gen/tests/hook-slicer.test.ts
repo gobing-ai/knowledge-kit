@@ -71,6 +71,27 @@ describe('teaser slice', () => {
         expect(argv[argv.length - 1]).toBe('/tmp/hook.wav');
     });
 
+    it('cuts a presenter window without the teaser fades (0530 R1)', () => {
+        const argv = buildSliceArgv(
+            '/tmp/hook.wav',
+            '/tmp/presenter-audio-1.wav',
+            { startSec: 12, endSec: 24 },
+            {
+                fades: false,
+            },
+        );
+        expect(argv[argv.indexOf('-ss') + 1]).toBe('12');
+        expect(argv[argv.indexOf('-t') + 1]).toBe('12');
+        // A lip-sync input must not fade at the window edges: the mouth would close mid-sentence.
+        expect(argv).not.toContain('-af');
+        expect(argv.join(' ')).not.toContain('afade');
+        expect(argv[argv.length - 1]).toBe('/tmp/presenter-audio-1.wav');
+        // The hook slice keeps them.
+        const hook = buildSliceArgv('/tmp/a.wav', '/tmp/hook.wav', { startSec: 12, endSec: 24 });
+        expect(hook[hook.indexOf('-af') + 1]).toContain('afade=t=in:st=0:d=0.4');
+        expect(hook[hook.indexOf('-af') + 1]).toContain('afade=t=out:st=11.500:d=0.5');
+    });
+
     it('spawns exactly one ffmpeg and reports an encode failure with stderr', async () => {
         const good = recorder(() => ok());
         await sliceHookAudio({

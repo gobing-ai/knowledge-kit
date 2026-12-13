@@ -1,4 +1,4 @@
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { type RenderProvenance, videoGenContentSchema } from '@gobing-ai/kk-core';
@@ -6,15 +6,23 @@ import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { echoError } from '@gobing-ai/ts-utils';
 import { transcribeWords } from './captions';
 import { type BudgetLock, resolveLedgerPath } from './ccu-ledger';
-import { type ColabJob, runColabJob } from './colab-runner';
+import {
+    type ColabJob,
+    type ColabJobResult,
+    type ColabStageSec,
+    parseMusetalkTiming,
+    runColabJob,
+} from './colab-runner';
 import { nodeFileSystem } from './fs';
 import { probeAudioDuration, sliceHookAudio } from './hook-slicer';
 import { OUTPUT_DIR_NAME, type RenderInput, resolveRenderInput } from './inputs';
 import {
     AVATAR_COMPOSITION_ID,
+    assertPresenterWindows,
     COMPOSITION_ID,
     chunkCaptions,
     HYBRID_PIP_COMPOSITION_ID,
+    type PresenterWindow,
     resolveHookWindow,
     resolveImageCutFrames,
     resolveStandaloneWindow,
@@ -24,7 +32,14 @@ import { type RunProcess, runtimeRunProcess } from './process';
 import { buildAvatarProps, buildEditorialProps, buildHybridPipProps } from './props';
 import { type RenderVideo, renderReel, stageAssets, stageAudio } from './render';
 import { parseVideoGenRequestInput } from './request';
-import { prepareVisualLayer, resolveAvatarProvider } from './visual-provider';
+import {
+    assertMusetalkBudget,
+    estimateMusetalkJobSec,
+    MUSETALK_DEFAULT_GPU,
+    MUSETALK_DEFAULT_TIMEOUT_MS,
+    prepareVisualLayer,
+    resolveAvatarProvider,
+} from './visual-provider';
 
 export { OUTPUT_DIR_NAME };
 
@@ -48,17 +63,28 @@ function resolveOutputOutPath(values: { out?: string | undefined }): string {
     return values.out;
 }
 
+// Bind the pixels before rendering. An old MP4 next to a newly approved cover is not proof of its inputs.
+async function snapshotArtwork(input: RenderInput) {
+    const images = [];
+    for (const path of input.imagePaths)
+        images.push({ path: resolve(path), sha256: Bun.SHA256.hash(await Bun.file(path).bytes(), 'hex') });
+    return images;
+}
+
 /** Write the video Content (shared by the daily and standalone paths). */
 async function emitContent(args: {
     fs: FileSystem;
     outPath: string;
     input: RenderInput;
+    artwork: Awaited<ReturnType<typeof snapshotArtwork>> | undefined;
     durationSec: number;
     providerId: string;
     renderProvenance?: RenderProvenance;
     fallbackUsed?: boolean;
     warnings?: string[];
     syntheticPresenter?: boolean;
+    /** 0531 R5: per-presenter-job totals, so the pilot can compare estimate against reality. */
+    presenterTiming?: PresenterTimingEntry[];
 }): Promise<number> {
     const content = videoGenContentSchema.parse({
         title: args.input.title,
@@ -80,12 +106,117 @@ async function emitContent(args: {
             // Captions ship under every layout, including `captionStyle: off`.
             captionsPath: args.input.artifacts.wordsPath,
             ...(args.syntheticPresenter === true ? { syntheticPresenter: true } : {}),
+            ...(args.input.clipId === undefined ? {} : { clipId: args.input.clipId }),
+            ...(args.presenterTiming === undefined || args.presenterTiming.length === 0
+                ? {}
+                : {
+                      presenterTiming: args.presenterTiming.map((entry) => ({
+                          window: entry.window,
+                          totalSec: entry.totalSec,
+                          estimateSec: entry.estimateSec,
+                      })),
+                  }),
             ...(args.input.tags.length > 0 ? { tags: args.input.tags } : {}),
         },
     });
+    if (args.artwork) {
+        if (JSON.stringify(await snapshotArtwork(args.input)) !== JSON.stringify(args.artwork))
+            throw new Error('video-gen: artwork changed during rendering');
+        const videoPath = args.input.artifacts.videoPath;
+        const videoSha256 = Bun.SHA256.hash(await Bun.file(videoPath).bytes(), 'hex');
+        await args.fs.writeFile(
+            `${videoPath}.artwork.json`,
+            JSON.stringify({ version: 1, videoSha256, images: args.artwork }),
+        );
+    }
     await args.fs.ensureDir(dirname(args.outPath));
     await args.fs.writeFile(args.outPath, `${JSON.stringify(content, null, 4)}\n`);
     return 0;
+}
+
+/** One presenter job's timing, as written to `presenter-timing.jsonl` and the Content (0531). */
+export interface PresenterTimingEntry {
+    /** 1-based presenter window; 0 for the legacy single clip. */
+    window: number;
+    startSec: number;
+    endSec: number;
+    /** Audio seconds the job was given. */
+    audioSec: number;
+    /** 0530's pre-flight estimate for those audio seconds (null when the provider has no model). */
+    estimateSec: number | null;
+    /** The ledger's own total for the job. */
+    totalSec: number;
+    stageSec: Partial<ColabStageSec>;
+    bootstrapSec: number | null;
+    inferenceSec: number | null;
+}
+
+/**
+ * 0531 R4: append one JSON line per presenter job to `<outputDir>/presenter-timing.jsonl`. A run
+ * artifact beside `video.mp4`, never inside the daily `<date>_*` names; a failed job still records
+ * what was measured, which is what makes an over-budget window diagnosable.
+ */
+async function appendPresenterTiming(args: {
+    fs: FileSystem;
+    outputDir: string;
+    clipId: string | undefined;
+    entry: PresenterTimingEntry;
+}): Promise<void> {
+    const path = join(args.outputDir, 'presenter-timing.jsonl');
+    const line = JSON.stringify({ ...args.entry, clipId: args.clipId ?? null });
+    await args.fs.ensureDir(args.outputDir);
+    await args.fs.appendFile(path, `${line}\n`);
+}
+
+/**
+ * 0530 R2: refuse a MuseTalk job that cannot fit its timeout, before ffmpeg or a GPU session. The
+ * guard covers every presenter window and the single clip an avatar (or no-window PiP) brief renders.
+ * A non-T4 card is not judged by the T4 cost model, and an EchoMimic job is not modelled at all.
+ */
+function assertAvatarBudget(input: RenderInput, videoDurationSec: number): void {
+    if (input.visualMode === 'editorial') return;
+    if ((input.provider ?? 'musetalk') !== 'musetalk') return;
+    const gpu = input.colab?.gpu ?? MUSETALK_DEFAULT_GPU;
+    const timeoutMs = input.colab?.timeoutMs ?? MUSETALK_DEFAULT_TIMEOUT_MS;
+    const windows = input.presenterWindows;
+    if (windows === undefined || windows.length === 0) {
+        assertMusetalkBudget({ label: 'single clip', audioSec: videoDurationSec, gpu, timeoutMs });
+        return;
+    }
+    for (const [index, window] of windows.entries()) {
+        assertMusetalkBudget({
+            label: `presenter window ${index + 1} (${window.startSec}s–${window.endSec}s)`,
+            audioSec: window.endSec - window.startSec,
+            gpu,
+            timeoutMs,
+        });
+    }
+}
+
+/**
+ * 0530 R1: cut each presenter window out of the already-sliced hook audio (video clock), without the
+ * teaser fades. An empty window list is the legacy single-clip path: no slice, the hook audio is the
+ * job input.
+ */
+async function slicePresenterWindows(args: {
+    windows: readonly PresenterWindow[];
+    hookPath: string;
+    outputDir: string;
+    runProcess: RunProcess;
+}): Promise<string[]> {
+    const audios: string[] = [];
+    for (const [index, window] of args.windows.entries()) {
+        const outputPath = join(args.outputDir, `presenter-audio-${index + 1}.wav`);
+        await sliceHookAudio({
+            audioPath: args.hookPath,
+            outputPath,
+            window,
+            runProcess: args.runProcess,
+            fades: false,
+        });
+        audios.push(outputPath);
+    }
+    return audios;
 }
 
 /**
@@ -131,10 +262,20 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
             dirname(values.in),
         );
         const input = await resolveRenderInput(requestInput, fs);
+        const localArtwork =
+            input.inputKind === 'daily' &&
+            ((await fs.exists(join(input.ledgerWorkDir, '23-cover/review/inventory.json'))) ||
+                (await fs.exists(join(input.ledgerWorkDir, '25-xhs/review/inventory.json'))));
+        const artwork = localArtwork ? await snapshotArtwork(input) : undefined;
         const portraitPath = input.visualMode === 'editorial' ? undefined : input.hostPortraitPath;
 
         const audioDurationSec = await probeAudioDuration(input.audioPath, runProcess);
         const window = resolveWindow(input, audioDurationSec);
+        // 0529 R2: the video length is known only now, and it is what bounds every presenter window.
+        assertPresenterWindows(input.presenterWindows ?? [], window.durationSec);
+        // 0530 R2: a MuseTalk job that cannot fit the job timeout is refused before any GPU spend —
+        // every presenter window, plus the single clip of an avatar or no-window PiP brief.
+        assertAvatarBudget(input, window.durationSec);
 
         const { artifacts } = input;
         await fs.ensureDir(artifacts.publicDir);
@@ -181,26 +322,101 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
         if (portraitPath !== undefined) {
             // 0452: avatar modes have NO fallback — a missing presenter is a broken video, so a
             // failure exits nonzero (the daily node's `onError: continue` keeps the episode alive).
-            const avatar = resolveAvatarProvider(input.provider ?? 'musetalk', {
-                runJob,
+            const providerId = input.provider ?? 'musetalk';
+            const avatarFor = (
+                audioPath: string,
+                extra: { outputName?: string; logSuffix?: string; onJobResult?: (result: ColabJobResult) => void },
+            ) =>
+                resolveAvatarProvider(providerId, {
+                    runJob,
+                    outputDir: input.outputDir,
+                    runDate: input.providerNameBase,
+                    script: join(
+                        pluginRoot,
+                        'python',
+                        providerId === 'echomimic-v2' ? 'colab_echomimic_v2.py' : 'colab_musetalk.py',
+                    ),
+                    remoteDir: '/content/kk-video',
+                    portraitPath,
+                    audioPath,
+                    exists: async (path: string) => (await fs.exists(path)) === true,
+                    ...(input.colab?.gpu === undefined ? {} : { gpu: input.colab.gpu }),
+                    ...(input.colab?.timeoutMs === undefined ? {} : { timeoutMs: input.colab.timeoutMs }),
+                    ...extra,
+                    env: { KK_COLAB_CACHE_DIR: input.colab?.cacheDir ?? '/content/drive/MyDrive/kk-video-cache' },
+                });
+            // 0530 R1: one job per presenter window, sequentially — the CCU lock serialises Colab jobs
+            // anyway, and concurrent T4 sessions are not safe. Each window is sliced un-faded from the
+            // already-cut hook audio on the video clock, so a brief `clip` offset is never applied
+            // twice and no fade closes the mouth mid-sentence.
+            const windowAudios = await slicePresenterWindows({
+                windows: input.presenterWindows ?? [],
+                hookPath: artifacts.hookPath,
                 outputDir: input.outputDir,
-                runDate: input.providerNameBase,
-                script: join(
-                    pluginRoot,
-                    'python',
-                    input.provider === 'echomimic-v2' ? 'colab_echomimic_v2.py' : 'colab_musetalk.py',
-                ),
-                remoteDir: '/content/kk-video',
-                portraitPath,
-                audioPath: artifacts.hookPath,
-                exists: async (path: string) => (await fs.exists(path)) === true,
-                ...(input.colab?.gpu === undefined ? {} : { gpu: input.colab.gpu }),
-                ...(input.colab?.timeoutMs === undefined ? {} : { timeoutMs: input.colab.timeoutMs }),
-                env: { KK_COLAB_CACHE_DIR: input.colab?.cacheDir ?? '/content/drive/MyDrive/kk-video-cache' },
+                runProcess,
             });
-            const presenterLayer = await avatar.prepare({ images: [] });
+            const presenterClips: string[] = [];
+            const presenterTiming: PresenterTimingEntry[] = [];
+            const timingWrites: Promise<void>[] = [];
+            const providedWindows = input.presenterWindows ?? [];
+            /** 0531 R4/R5: one record per job, written as soon as the job settles. */
+            const recordTiming = async (
+                job: { window: number; startSec: number; endSec: number },
+                result: ColabJobResult,
+            ) => {
+                const audioSec = job.endSec - job.startSec;
+                const timing =
+                    result.workerLog === undefined
+                        ? { bootstrapSec: null, inferenceSec: null }
+                        : parseMusetalkTiming(result.workerLog);
+                const entry: PresenterTimingEntry = {
+                    window: job.window,
+                    startSec: job.startSec,
+                    endSec: job.endSec,
+                    audioSec: Number(audioSec.toFixed(2)),
+                    estimateSec: providerId === 'musetalk' ? Number(estimateMusetalkJobSec(audioSec).toFixed(0)) : null,
+                    totalSec: result.durationSec,
+                    stageSec: result.stageSec ?? {},
+                    bootstrapSec: timing.bootstrapSec,
+                    inferenceSec: timing.inferenceSec,
+                };
+                presenterTiming.push(entry);
+                await appendPresenterTiming({ fs, outputDir: input.outputDir, clipId: input.clipId, entry });
+            };
+            for (const [position, audioPath] of windowAudios.entries()) {
+                const window = providedWindows[position] as PresenterWindow;
+                const job = { window: position + 1, startSec: window.startSec, endSec: window.endSec };
+                const layer = await avatarFor(audioPath, {
+                    outputName: `${input.providerNameBase}_presenter_${position + 1}.mp4`,
+                    logSuffix: `-${position + 1}`,
+                    onJobResult: (result) => {
+                        // Fire-and-forget would lose the line on a failed job; the promise is awaited
+                        // below through `timingWrites`.
+                        timingWrites.push(recordTiming(job, result));
+                    },
+                }).prepare({ images: [] });
+                const produced = layer.kind === 'clips' ? layer.clips : [];
+                if (produced.length !== 1) {
+                    throw new Error(
+                        `video-gen: presenter window ${position + 1} produced ${produced.length} clips, expected 1`,
+                    );
+                }
+                presenterClips.push(...produced);
+            }
+            if (presenterClips.length === 0) {
+                const job = { window: 0, startSec: 0, endSec: window.durationSec };
+                const single = await avatarFor(artifacts.hookPath, {
+                    onJobResult: (result) => {
+                        timingWrites.push(recordTiming(job, result));
+                    },
+                }).prepare({ images: [] });
+                presenterClips.push(...(single.kind === 'clips' ? single.clips : []));
+            }
+            await Promise.allSettled(timingWrites);
+            // R3: nothing reaches `public/` until every window has succeeded, so a failed window
+            // leaves no partial clip for the renderer to read.
             const stagedPresenter = await stageAssets({
-                images: presenterLayer.kind === 'clips' ? presenterLayer.clips : [],
+                images: presenterClips,
                 audioPath: artifacts.hookPath,
                 publicDir: artifacts.publicDir,
                 fs,
@@ -242,6 +458,7 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
                 : buildHybridPipProps({
                       layer: { kind: 'stills', images: stagedEditorial.imageNames },
                       presenterLayer: { kind: 'clips', clips: stagedPresenter.imageNames },
+                      ...(input.presenterWindows === undefined ? {} : { presenterWindows: input.presenterWindows }),
                       ...shared,
                   });
             await renderReel({
@@ -257,9 +474,11 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
                 fs,
                 outPath,
                 input,
+                artwork,
                 durationSec: window.durationSec,
                 providerId: input.provider ?? 'musetalk',
                 syntheticPresenter: true,
+                presenterTiming,
             });
         }
 
@@ -334,6 +553,7 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
             fs,
             outPath,
             input,
+            artwork,
             durationSec: window.durationSec,
             providerId: prepared.providerId,
             ...(layer.kind === 'clips' && layer.provenance !== undefined ? { renderProvenance: layer.provenance } : {}),

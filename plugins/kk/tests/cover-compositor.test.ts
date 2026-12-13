@@ -10,6 +10,7 @@ import {
     COVER_WIDTH,
     compositeCover,
     compositeSocialCover,
+    coverFrame,
     deriveSocialCoverFromImage,
     layoutHeadline,
     logoBadgeSvg,
@@ -121,7 +122,8 @@ describe('buildCoverSvg', () => {
         expect(svg).not.toContain('<filter');
         expect(svg).not.toContain('filter=');
         expect(svg).toContain('fill-opacity="0.72"');
-        expect(svg).toContain('DAILY AI PODCAST');
+        expect(svg).toContain('fill="url(#bottomScrim)"');
+        expect(svg).not.toContain('DAILY AI PODCAST');
     });
 
     it('draws each headline row twice — dark offset behind the visible line — without a filter', () => {
@@ -134,7 +136,7 @@ describe('buildCoverSvg', () => {
             expect(svg).toContain(`y="${row.y}" text-anchor="middle"`);
             expect(svg).toContain(`y="${row.y + 3}" text-anchor="middle"`);
         }
-        expect(svg.match(/DAILY AI PODCAST/g) ?? []).toHaveLength(1);
+        expect(svg.match(/fill="url\(#bottomScrim\)"/g) ?? []).toHaveLength(1);
     });
 
     // 2026-11-11 regression: `sips` cannot fetch an SVG `<image href="file://…">`, so the real
@@ -150,18 +152,49 @@ describe('buildCoverSvg', () => {
         expect(svg).not.toContain('file://');
     });
 
-    it('styles the first row white/heavy and every later row signal yellow', () => {
-        const single = buildCoverSvg(base);
-        const singleLayout = layoutHeadline(HEADLINE);
+    for (const lead of ['OpenAI 放出 ', 'OpenAI放出']) {
+        it(`keeps the complete release name after ${lead} in both formats`, () => {
+            for (const [w, h] of [
+                [1344, 576],
+                [1200, 630],
+            ]) {
+                const headline = `${lead}GPT-6.3 Astra`;
+                const { rows } = layoutHeadline(headline, w, h);
+                expect(rows.map((row) => row.text)).toEqual([lead.trim(), 'GPT-6.3 Astra']);
+                expect(new Set(rows.map((row) => row.size)).size).toBe(1);
+                expect(buildCoverSvg({ ...base, headline, theme: 'product', width: w, height: h })).toContain(
+                    'fill="#FFFFFF">GPT-6.3 Astra</text>',
+                );
+            }
+        });
+    }
+
+    it('keeps every headline line white and equally heavy', () => {
+        const short = '量子芯片算力暴涨';
+        const single = buildCoverSvg({ ...base, headline: short });
+        const singleLayout = layoutHeadline(short);
         expect(singleLayout.rows).toHaveLength(1);
-        expect(single).toContain(`font-size="${singleLayout.rows[0].size}" font-weight="800" fill="#FFFFFF"`);
-        expect(single).not.toContain('#FFB800');
+        expect(single).toContain(`font-size="${singleLayout.rows[0].size}" font-weight="900" fill="#FFFFFF"`);
+        expect(single).not.toContain(`font-size="${singleLayout.rows[0].size}" font-weight="800" fill="#FFB800"`);
 
         const headline = `${HEADLINE}\n全球科技巨头底层暗战打响！`;
         const two = buildCoverSvg({ ...base, headline });
         for (const row of layoutHeadline(headline).rows.slice(1)) {
-            expect(two).toContain(`font-size="${row.size}" font-weight="700" fill="#FFB800"`);
+            expect(two).toContain(`font-size="${row.size}" font-weight="900" fill="#FFFFFF"`);
         }
+    });
+
+    it('renders crop-safe masthead, issue badge, and topic-adaptive theme/category', () => {
+        const svg = buildCoverSvg({
+            ...base,
+            headline: 'orjson 严重漏洞无补丁',
+            theme: 'security',
+            category: '安全警报',
+            issue: '261211',
+        });
+        expect(svg).not.toContain('每日AI乱炖');
+        expect(svg).toContain('EP.261211 · 安全警报');
+        expect(svg).toContain('#F43F5E');
     });
 
     it('XML-escapes model-authored headline text', () => {
@@ -368,4 +401,60 @@ describe('compositeCover', () => {
             }
         });
     });
+});
+
+describe('0542: protect focal bounds across editorial crops', () => {
+    const headline = 'OpenAI 放出 GPT-6.3 Astra';
+    // Filmstrip includes the bubble tail down to y=434 on the raw 576px layer.
+    const focus = { x: 0.36, y: 0.22, width: 0.28, height: 0.54 };
+    it('shifts the measured filmstrip above the label and keeps the model intact', () => {
+        for (const [width, height] of [
+            [1344, 576],
+            [1200, 630],
+        ] as const) {
+            const frame = coverFrame(headline, width, height, focus);
+            expect(frame.offsetY).toBeLessThan(0);
+            expect(coverFrame(headline, width, height).offsetY).toBe(frame.offsetY);
+            expect(frame.focal.y + frame.focal.height).toBeLessThanOrEqual(frame.labelTop - 12);
+            expect(frame.focal.x).toBeGreaterThanOrEqual(frame.safe.x);
+            expect(frame.focal.x + frame.focal.width).toBeLessThanOrEqual(frame.safe.x + frame.safe.width);
+            const svg = buildCoverSvg({ backgroundImagePath: 'art.png', headline, width, height, focalBounds: focus });
+            expect(svg).toContain('GPT-6.3 Astra');
+            expect(svg).toContain(`y="${frame.offsetY}"`);
+        }
+    });
+    it('blocks a comparison that loses both edges and invalid normalized rectangles', () => {
+        for (const bounds of [
+            { x: 0.09, y: 0.1, width: 0.82, height: 0.51 },
+            { x: -0.1, y: 0, width: 0.1, height: 0.1 },
+            { x: 0.38, y: 0, width: 0.2, height: 0.9 },
+        ]) {
+            expect(() => coverFrame(headline, 1344, 576, bounds)).toThrow(/focal/);
+        }
+    });
+});
+
+it('0546: keeps the research headline whole without overriding intentional breaks or splitting model versions', () => {
+    const headline = '五类信号共用编码器';
+    for (const [width, height] of [
+        [1344, 576],
+        [1200, 630],
+    ]) {
+        const fit = layoutHeadline(headline, width, height);
+        expect(fit.rows.map((row) => row.text)).toEqual([headline]);
+        expect(fit.block.width).toBeLessThanOrEqual(fit.safe.width);
+        expect(fit.size).toBeGreaterThanOrEqual(28);
+        expect(layoutHeadline('五类信号\n共用编码器', width, height).rows.map((row) => row.text)).toEqual([
+            '五类信号',
+            '共用编码器',
+        ]);
+        expect(layoutHeadline('GPT-6.3 Astra\n新', width, height).rows.map((row) => row.text)).toEqual([
+            'GPT-6.3 Astra',
+            '新',
+        ]);
+    }
+    const longer = '一个编码器接入多种信号并输出统计数据';
+    const rows = layoutHeadline(longer).rows.map((row) => row.text);
+    expect(rows.join('')).toBe(longer);
+    expect(rows.at(-1)?.length).toBeGreaterThan(1);
 });

@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import {
     assertProbeMatches,
     assertRunId,
+    briefCliPath,
     buildProbeArgv,
     type ProbeFacts,
     parseProbeFacts,
@@ -104,6 +105,18 @@ describe('run identity and paths', () => {
         // A tree without the sibling plugin is a refusal, not a silent skip.
         expect(videoPluginDir(scratch())).toBeNull();
     });
+
+    it('spawns the bundled brief CLI when the installed layout ships one, else the checkout source', () => {
+        const plugin = scratch();
+        mkdirSync(join(plugin, 'src'), { recursive: true });
+        writeFileSync(join(plugin, 'src', 'brief-cli.ts'), '');
+        expect(briefCliPath(plugin)).toBe(join(plugin, 'src', 'brief-cli.ts'));
+        mkdirSync(join(plugin, 'dist'), { recursive: true });
+        writeFileSync(join(plugin, 'dist', 'brief-cli.js'), '');
+        // 0534: the raw src/ cannot load @gobing-ai/kk-core outside the checkout.
+        expect(briefCliPath(plugin)).toBe(join(plugin, 'dist', 'brief-cli.js'));
+        expect(briefCliPath(scratch())).toBeNull();
+    });
 });
 
 describe('video-prepare', () => {
@@ -122,8 +135,9 @@ describe('video-prepare', () => {
             outputDir: paths.root,
         });
         // Local editorial is the default: no provider is named, and the shell's CTA is the default.
+        // The disclosure chip is always resolved (502f7384); editorial is real footage, so it is off.
         expect(metadata.provider).toBeUndefined();
-        expect(metadata.presentation).toEqual({ captionStyle: 'kinetic' });
+        expect(metadata.presentation).toEqual({ captionStyle: 'kinetic', aiLabel: 'off' });
     });
 
     it('refuses to prepare over an existing run, and refuses a bad brief or run id', () => {

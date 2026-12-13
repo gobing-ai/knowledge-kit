@@ -17,7 +17,7 @@ import {
     readPositions,
 } from './job';
 import { artifactPath, outStemFor } from './paths';
-import { composePrompt, type FormatPreset, loadPresets, type StylePreset } from './presets';
+import { composePrompt, type FormatPreset, loadDailyCardRecipe, loadPresets, type StylePreset } from './presets';
 import {
     classifyProviderError,
     type ImageProvider,
@@ -96,8 +96,14 @@ export function resolveMaxImages(spec: ImageJobSpec): number {
  * and fails loud before any spend.
  */
 function resolvePresets(spec: ImageJobSpec): { format: FormatPreset; style: StylePreset } {
-    const { formats, styles } = loadPresets();
     const formatName = spec.format ?? spec.job;
+    if (formatName === 'daily-news-card') {
+        const recipe = loadDailyCardRecipe();
+        if (spec.job !== recipe.format.job || (spec.style !== undefined && spec.style !== recipe.style.name))
+            throw new Error(`Daily card recipe requires job '${recipe.format.job}' and style '${recipe.style.name}'`);
+        return recipe;
+    }
+    const { formats, styles } = loadPresets();
     const format = formats.get(formatName);
     if (format === undefined) {
         throw new Error(
@@ -252,6 +258,15 @@ export async function processGeneratorIO(
             return _chromiumComposer;
         };
 
+        const dailyCard =
+            format.name === 'daily-news-card'
+                ? {
+                      daily: {
+                          focalBounds:
+                              spec.vars?.focalBounds === undefined ? undefined : JSON.parse(spec.vars.focalBounds),
+                      },
+                  }
+                : {};
         if (format.compose !== undefined) {
             const cfg = format.compose;
             if (spec.job !== 'free') {
@@ -304,6 +319,7 @@ export async function processGeneratorIO(
             const cardInput = {
                 headline,
                 points,
+                ...dailyCard,
                 role: vars.role ?? format.variables.role?.default ?? 'content',
                 compose: cfg,
                 width: format.width,
@@ -318,9 +334,14 @@ export async function processGeneratorIO(
             await composer.compose(cardInput);
         }
 
-        // Selection must succeed (or fail loud naming the provider) even when nothing is spent.
+        // A local recomposition still runs all font and geometry checks but needs no MLX runtime.
+        const reuse =
+            format.name === 'daily-news-card' && spec.provider === 'h3-local'
+                ? process.env.KK_DAILY_CARD_REUSE
+                : undefined;
+
         const resolveProvider: ProviderResolver = options.providerResolver ?? defaultProviderResolver;
-        const primary = resolveProvider(spec);
+        const primary = reuse ? registeredProvider('h3-local') : resolveProvider(spec);
 
         // D6 (0166): the fallback order is resolved once, before the dry-run branch, so a typo'd
         // name fails with no spend on both branches. Candidates are created once through the
@@ -413,6 +434,7 @@ export async function processGeneratorIO(
                     format.height !== undefined &&
                     provider.exactSize?.(model, format.width, format.height) === true;
                 const request: ImageRequest = {
+                    ...(name === 'h3-local' ? { outputDir: dirname(outputPath) } : {}),
                     prompt,
                     model,
                     ...(exact ? { width: format.width, height: format.height } : { aspectRatio: format.aspectRatio }),
@@ -453,7 +475,16 @@ export async function processGeneratorIO(
         };
         let body = doc?.body ?? '';
         for (const [index, prompt] of prompts.entries()) {
-            const { result, sizeRequest } = await generateWithFallback(index + 1, prompt);
+            let result: ImageResult;
+            let sizeRequest: 'aspect' | 'exact';
+            if (reuse) {
+                const { path, sha256 } = JSON.parse(reuse);
+                const bytes = await readBytes(path);
+                if (Bun.SHA256.hash(bytes, 'hex') !== sha256 || !imageDimensions(bytes))
+                    throw new Error('daily card: raw digest mismatch or unreadable image');
+                result = { bytes, extension: 'png', provider: 'h3-local', model: spec.model ?? 'h3' };
+                sizeRequest = 'aspect';
+            } else ({ result, sizeRequest } = await generateWithFallback(index + 1, prompt));
             // 0182 R3: measure the raw provider delivery once — both branches read it. A declared
             // canvas that came back different (or unparseable) warns and never fails: the bytes
             // are already paid for, and failing would delete them through the cleanup path.
@@ -516,6 +547,7 @@ export async function processGeneratorIO(
                 const cardInput = {
                     headline,
                     points,
+                    ...dailyCard,
                     role: vars.role ?? format.variables.role?.default ?? 'content',
                     compose: format.compose,
                     width: format.width,

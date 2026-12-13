@@ -216,7 +216,7 @@ describe('withheld headline (0385 `coverHeadline: null`)', () => {
         expect(layout.truncated).toBe(false);
         const svg = buildCoverSvg({ backgroundImagePath: '/tmp/bg.png', headline: '' });
         expect(svg).not.toContain('fill-opacity="0.72"'); // no shadow → no headline rows
-        expect(svg).toContain('DAILY AI PODCAST');
+        expect(svg).not.toContain('DAILY AI PODCAST');
     });
 });
 
@@ -431,7 +431,10 @@ describe('preview artifacts (R8 verification products)', () => {
                 height: layout.block.height,
             };
             const cropText = meanColor(squareCrop.path, inCrop, dir);
-            const cropBackdrop = meanColor(squareCrop.path, { x: 0, y: 0, width: 120, height: 90 }, dir);
+            // sips treats offset (0, 0) as a center crop. Inset the backdrop probe one pixel
+            // to measure the intended bare corner, away from the headline and the zoomed badge.
+            const bareCorner = { x: 1, y: 1, width: 120, height: 90 };
+            const cropBackdrop = meanColor(squareCrop.path, bareCorner, dir);
             expect(colorDistance(cropText, cropBackdrop)).toBeGreaterThan(30);
 
             // the emblem only exists on the full cover, top-right, and its alpha blends with the bg
@@ -452,12 +455,18 @@ describe('preview artifacts (R8 verification products)', () => {
             expect(colorDistance(fullEmblem, referenceEmblem)).toBeGreaterThan(0);
             // …and the zoomed blend preview shows it fused over the background
             const window = referenceBlendRect();
-            const blend = meanColor(
-                manifest.referenceBlendPath,
-                { x: badge.x - window.x, y: badge.y - window.y, width: badge.width, height: badge.height },
-                dir,
-            );
-            const blendBackdrop = meanColor(manifest.referenceBlendPath, { x: 0, y: 0, width: 120, height: 90 }, dir);
+            // The 1095 × 760 fixture uses xMidYMid meet inside a square. Compare its full
+            // rendered viewport (excluding the top/bottom letterbox) with a bare area on
+            // the same gradient band so the scrim itself cannot satisfy the contrast check.
+            const height = Math.round((badge.width * 760) / 1095);
+            const viewport = {
+                x: badge.x - window.x,
+                y: badge.y - window.y + Math.round((badge.height - height) / 2),
+                width: badge.width,
+                height,
+            };
+            const blend = meanColor(manifest.referenceBlendPath, viewport, dir);
+            const blendBackdrop = meanColor(manifest.referenceBlendPath, { ...viewport, x: 1 }, dir);
             expect(colorDistance(blend, blendBackdrop)).toBeGreaterThan(30);
 
             // nothing of the emblem leaks into the 1:1 crop's left edge (it is full-cover chrome)
@@ -504,6 +513,7 @@ describe('0387 P2 — the shipped badge never depends on the process CWD', () =>
         expect(existsSync(DEFAULT_LOGO_PATH)).toBe(true);
 
         const svg = buildCoverSvg({ backgroundImagePath: 'unused.png', headline: '回归守卫' });
-        expect(svg).toContain('<title>XHS icon</title>');
+        expect(svg).toContain('<title>Salty Club emblem</title>');
+        expect(svg).not.toContain('M0.25 0.25');
     });
 });

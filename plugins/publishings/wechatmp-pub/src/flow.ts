@@ -3569,6 +3569,26 @@ export async function insertAudioMaterial(
     const upload = async (): Promise<{ warning: string; coverSeeded: boolean; sawLiveUpload: boolean }> => {
         let sawLiveUpload = false;
         const failUpload = (warning: string) => ({ ...result(warning), sawLiveUpload });
+        const failCoverPicker = async (warning: string) => {
+            try {
+                // Close any lingering cover img-picker overlay so later steps (e.g. 一键排版) are not intercepted.
+                await evalOrFallback(
+                    page,
+                    `(() => {
+                        const picker = [...document.querySelectorAll('.weui-desktop-dialog_img-picker')].find((el) => el.offsetWidth > 0);
+                        if (!picker) return '0';
+                        const btn = picker.querySelector('.weui-desktop-dialog__close-btn')
+                            ?? [...picker.querySelectorAll('button')].find((b) => (b.textContent ?? '').trim() === '取消' && b.offsetWidth > 0);
+                        if (btn) { btn.click(); return '1'; }
+                        return '0';
+                    })()`,
+                    '0',
+                );
+            } catch {
+                // Page already gone — nothing left to dismiss.
+            }
+            return failUpload(warning);
+        };
         const uploadDialog = '.weui-desktop-dialog:visible:has(h3.weui-desktop-dialog__title:text-is("上传音频"))';
         const isLiveUploadForm = async (): Promise<boolean> => {
             if ((await page.locator(uploadDialog).count()) === 0) return false;
@@ -3647,13 +3667,13 @@ export async function insertAudioMaterial(
                             ),
                         5_000,
                     );
-                    if (!libraryReady) return failUpload('音频: 封面素材库加载未完成，未上传重复封面');
+                    if (!libraryReady) return failCoverPicker('音频: 封面素材库加载未完成，未上传重复封面');
                     existing = Number(
                         await page.evaluate(
                             `([...document.querySelectorAll('.weui-desktop-img-picker__item')].filter(row => row.offsetWidth > 0 && row.querySelector('.weui-desktop-img-picker__img-title')?.textContent?.trim() === ${JSON.stringify(coverName)})).length`,
                         ),
                     );
-                    if (existing > 1) return failUpload('音频: 内容绑定封面存在多个同名素材，未猜测选择');
+                    if (existing > 1) return failCoverPicker('音频: 内容绑定封面存在多个同名素材，未猜测选择');
                 }
                 let uploadPath = coverPath;
                 let temporaryDir: string | undefined;
@@ -3690,7 +3710,7 @@ export async function insertAudioMaterial(
                                 ),
                             30_000,
                         );
-                        if (!selected) return failUpload('音频: 上传封面未出现唯一已选中的同名图片，未提交封面');
+                        if (!selected) return failCoverPicker('音频: 上传封面未出现唯一已选中的同名图片，未提交封面');
                         // The picker just proved the library holds the unique same-name cover; every
                         // failure past this point leaves the cover in the 图片库 (cover rescue valid).
                         libraryHasCover = true;

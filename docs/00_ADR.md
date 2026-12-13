@@ -3,9 +3,9 @@ name: Architecture Decision Record
 doc: 00_ADR
 owns: WHY — which cross-cutting decision was made, and the one-line reason
 authority: authoritative
-version: 1.57.0
+version: 1.59.0
 created_at: 2026-05-28
-updated_at: 2026-12-08
+updated_at: 2026-12-13
 edit_rules: 99 §6.1
 sync: [T1, T2]
 ---
@@ -2384,3 +2384,20 @@ lifecycle, and the `desk_` prefix keeps the two object families provably separat
 1. **Durable Markdown SSOT (`desk.root` in `~/.config/kk/config.yaml`, ADR-042 aligned).** User ideas and working drafts are canonicalized as frontmatter Markdown snippets (`desk-idea/v1`) stored outside disposable `.works/` at `desk.root` (resolution order: `--desk-root` CLI flag > `KK_DESK_ROOT` env > `desk.root` in `~/.config/kk/config.yaml` > default `~/kk-desk/ideas`). Atomic `.md` write-through and `source_hash` reconciliation (`kk desk sync`) make `<works_dir>/kk-desk/desk.db` a rebuildable index/runtime store rather than the sole owner of creative ideas. `.works/kk.db` remains the daily news/collect pool and is linked only via `refs[]` as optional source material.
 2. **Collision-free `desk_*` namespace prior to `kk.db` merge.** All 7 workbench tables and their indexes in `packages/kk-store/src/desk/` are prefixed `desk_*` (`desk_items`, `desk_productions`, `desk_chat_messages`, `desk_metrics`, `desk_undo_log`, `desk_accounts`, `desk_account_posts`) under a separate migration journal (`__kk_desk_migrations`), eliminating the `items` and `__kk_store_migrations` collisions with `.works/kk.db` while stabilizing durable Markdown sync before the planned `0005_desk_merge` fold into `kk.db` (`G869`).
 3. **Six extensible `output_type` templates (`article`, `image`, `storyboard`, `song`, `podcast`, `video`).** Adding `image` (`cover`, `illustration`, `cards`, `free` over `plugins/generations/image-gen` + `~/.config/kk/image-presets/`) alongside text, storyboard, audio, and video gives every major `knowledge-kit` generation surface a unified capture template, `ContentSchema`-valid `4-publish/bundle.json` freeze path, and `kk-publish.yaml` preset routing (`desk-article.json`, `desk-image.json`, and downstream multi-format workflows `G866`, `kk bot` readiness/readback `G867`, and full UI overhaul `G868`). **Detail:** [Media Desk 2.0 Multi-Format Media Desktop](design/kk-desk-v2-media-desktop.md).
+
+---
+
+## ADR-070: Daily visual acceptance precedes reuse and publication
+
+**Status:** Accepted · **Date:** 2026-12-12 · **Feature:** L5 · **Complements:** ADR-057
+
+**Decision.** The daily pipeline owns image acceptance and bounded repair for local H3 artwork. Only an accepted output matching the current inputs may enter a daily bundle.
+
+**Why.** A successful image render can still misstate a quantity, cover the subject with type or include spurious lettering.
+
+**Detail:** [Daily H3 visual review](design/daily-h3-visual-review.md).
+
+**Implementation note (2026-12-12).** Local review binds a decision to the image bytes and
+editorial inputs. Pending groups stay out of packaging, including dependent video variants.
+An operator can supply decisions offline. The daily runner reserves one correction before
+rendering. Unresolved interruptions require reconciliation before further spending.

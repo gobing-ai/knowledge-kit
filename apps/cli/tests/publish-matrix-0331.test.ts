@@ -556,3 +556,29 @@ describe('publish-matrix freeze admission (0331 R2, R3)', () => {
         }
     });
 });
+
+it('0544: a changed H3 layer between variant construction and freeze invalidates the artwork evidence', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kk-review-freeze-'));
+    try {
+        const folder = join(dir, '30-variants');
+        mkdirSync(folder);
+        const image = join(dir, 'candidate.png');
+        writeFileSync(image, 'verified');
+        const article = contentJson('正文', { coverImage: image });
+        writeFileSync(join(folder, 'article.content.json'), article);
+        writeFileSync(
+            join(folder, 'artwork.json'),
+            JSON.stringify({
+                version: 1,
+                files: { [image]: sha256('verified') },
+                variants: { article: sha256(article) },
+            }),
+        );
+        const args = [dir, '--run-date', '20260101', '--run-id', 'check'];
+        expect(await runPublishMatrixBundle(args)).toBe(0);
+        writeFileSync(image, 'swapped');
+        expect(await runPublishMatrixBundle(args)).toBe(1);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});

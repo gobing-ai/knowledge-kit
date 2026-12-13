@@ -14,7 +14,7 @@ requires: [cli:kk, local-fs]
 ## Purpose
 
 One ordered card series, one scene per card. This skill turns the episode's card plan into the
-text-free English scenes the pinned `xhs-card` format renders, so every card in a day reads as one
+text-free English scenes the pinned `daily-news-card` format renders, so every card in a day reads as one
 series while still illustrating its own story. Everything deterministic stays in code and is **out of
 scope**: `copy`, `points`, `role`, `layout`, card order, `title`/`body`, `sourcePoint`, `itemId`
 (`news-editorial` mode `write`, `plugins/kk/scripts/daily-stages.ts` `dailyEditorialRender`), the
@@ -23,9 +23,8 @@ format/style/provider/model pins, the Chinese compositor, the published manifest
 
 The composition knowledge is shared, not restated here: read
 `../news-editorial/references/daily-visual-composition.md` first. It owns the ten patterns, the
-protected regions and the eight worked examples. Card art differs from the cover only in what it
-must survive: a card is composed with deterministic Chinese text, so the scene carries no lettering
-and keeps its focal detail clear of the copy band.
+protected regions and the nine worked examples. Daily card art has its own geometry and storytelling rules below. The general
+`xhs-images` skill is for independent decks. Do not run it during the daily workflow.
 
 ## Invocation contract
 
@@ -42,23 +41,56 @@ byte-identical.
 
 ## Rules
 
-1. **One card, one story.** Derive each content card's scene from the item it illustrates — the
-   approved `Doc`/lead and the fact that card's `sourcePoint` (or `points`) states. Never borrow a
-   neighbouring item's subject, and never invent a fact the plan does not carry.
-2. **Keep the derived cards derived.** The `cover` and `closing` cards take their scene from the
-   existing episode fallback (`dailyEditorialRender` uses the cover scene, else the first content
-   card's subject, else its neutral default). Do not ask for new episode-level fields and do not
-   override that derivation.
-3. **Choose one pattern** from the shared reference — a clear object, or a simple two-part comparison
-   when the card's own fact is an A/B. Never stack patterns, never illustrate the copy literally.
-4. **Compose for the text.** The compositor writes Chinese copy over the artwork: keep the focal
-   detail out of the copy band, and keep it inside the middle column so a square crop still shows it.
-5. **Scene only.** English, ≤240 characters, objects/settings/metaphor only. No text, letters,
-   numbers, logos, flags or recognizable people; no style, colour, lighting or composition
-   instruction — the pinned style owns those.
-6. **Series coherence without repetition.** Cards of one episode share a world (materials, palette
-   family, light) through the pinned style, not through copied scenes: two cards of the same episode
-   must not carry the same scene.
+1. **Map the series before drafting.** Read each item beside its own copy, points and source.
+   Privately map each to one change, its affected object and a visible consequence. Use an
+   explanatory sequence for mechanisms, paired states for comparisons and one observed moment for
+   reports. Preserve source order. Never turn an interview prediction into a witnessed event.
+2. **Use one visual relation per card.** Select a row below. Keep the same material or object
+   across related cards only when supported. Vary the action and view. The first card establishes
+   visual vocabulary, never evidence for another item. The pinned style keeps the palette stable.
+3. **Compose for the actual crop.** The 1080 × 1440 source fills a 1080 × 880 panel with
+   `object-fit: cover`. At that aspect the top and bottom 280 px disappear. Put the entire
+   action in the middle half vertically, including both ends of a comparison. Copy is typeset
+   below it. Never request a dark lower third, blank copy band, embedded caption or panel grid.
+4. **Keep derived roles derived.** The cover and closing share the lead fallback. The stage gives
+   the opener a sparse hero view and the closer a detail view. Author only content subjects for
+   the master plan. Do not duplicate cards to hit a count.
+5. **Audit the deck.** Apply the shared swap test to each neighboring pair and to the lead.
+   If two pictures would be interchangeable, change the weaker one using its own points.
+   Check English, ≤240 characters, no lettering, logos, digits, flags, faces or style commands.
+   Keep prompt analysis out of JSON.
+
+| Evidence | Visual relation | Example scene, only when supported |
+| --- | --- | --- |
+| A tool removes recording noise | input to output | `a microphone feeding a jagged audio ribbon through a mesh that catches the stray spikes` |
+| The same workload needs fewer machines | matched comparison | `identical trays of parts leaving a long row of machines and a shorter row side by side` |
+| An export licence delays delivery | action and obstacle | `a wafer carrier halted at a closed customs inspection hatch` |
+| An interview raises uncertainty about automated hiring | physical analogy | `an opaque sorting chute separating identical blank applicant folders into separate trays` |
+
+### Match the episode cover
+
+Carry the lead object or material into the opener and give each content card its own action.
+Use a single compact silhouette and a visible interaction. Reserve the closing shot for a detail
+of the result. Leave palette, lighting, type and branding to the renderer. A separate card panel
+needs its own framing even when the cover and card share an object.
+
+Prefer physical forms over mock interfaces, empty labels, stacked windows or decorative panels.
+For an audio and video story, integrate the waveform into the filmstrip rather than scattering
+separate panels. Inspect every corner for pseudo-lettering, including the edge above the copy.
+Flag invented symbols and incorrect quantities even when the headline is correct.
+
+Read each entry in `23-cover/<date>_07_scenes.json` against its admitted source. Preserve its
+`change` excerpt and attribution. The opener can reprise the lead and the close can isolate a
+detail of its outcome. Two content cards cannot share the same interaction. For a repeated topic,
+choose a new relation or document the changed source and most recent match in `visual.followUpOf`.
+
+### Review and repair
+
+Check the actual cropped artwork, copy completeness and sequence against the saved plan and
+`25-xhs/cards/card-NN.prompt.txt`. Flag ambiguous counts, accidental writing, clipped actions,
+repeated shots or unsupported details by card index. Correct the source subject first. Existing
+artifacts are reused on resume, so verify changes in a fresh work directory before replacing a
+prior run. Never claim a provider render passed from a prompt check alone.
 
 ## Mode: inline
 
@@ -95,7 +127,7 @@ stamp and the WeChat article target before the first provider call, then renders
 
 ## Mode: card
 
-Emit the plan with **only** the `subject` fields filled in:
+For a standalone plan edit only `subject`. For the master plan keep the existing `items[].card` nesting. Standalone fragment:
 
 ```json
 { "cards": [ { "role": "cover", "subject": "…" }, { "role": "content", "subject": "…" } ] }

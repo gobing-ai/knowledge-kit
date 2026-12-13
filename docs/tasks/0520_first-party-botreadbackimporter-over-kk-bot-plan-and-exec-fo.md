@@ -4,7 +4,7 @@ name: First-party botReadbackImporter over kk bot plan and exec for real post me
 status: done
 template: feature-impl
 created_at: 2026-12-08T00:07:32.546Z
-updated_at: "2026-12-08T07:14:15.417Z"
+updated_at: "2026-12-12T03:32:34.762Z"
 feature_id: G867
 priority: P2
 tags:
@@ -111,7 +111,7 @@ The first-party readback is real: it collects through `kk bot`, not just an in-p
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| R3 First-party botReadbackImporter over kk bot plan and exec for real metrics | MET | test | `apps/cli/tests/desk/importers.test.ts` (`first-party bot readback over kk bot plan / kk bot exec (G867 R3)` block) under `.spur/run/0520-check-receipt.json` |
+| R3 First-party botReadbackImporter over kk bot plan and exec for real metrics | MET | test | `apps/cli/tests/desk/importers.test.ts` (`first-party bot readback over kk bot plan / kk bot exec (G867 R3)` block) under `.spur/run/0520-check-receipt.json (receipt LOST with its gitignored .spur/run plane, ADR-131)` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
@@ -126,7 +126,7 @@ The first-party readback is real: it collects through `kk bot`, not just an in-p
 
 | AC | Status | Evidence Type | Evidence |
 | --- | --- | --- | --- |
-| R3 First-party botReadbackImporter over kk bot plan and exec for real metrics | MET | test | `apps/cli/tests/desk/importers.test.ts` (`first-party bot readback over kk bot plan / kk bot exec (G867 R3)` block) under `.spur/run/0520-check-receipt.json` |
+| R3 First-party botReadbackImporter over kk bot plan and exec for real metrics | MET | test | `apps/cli/tests/desk/importers.test.ts` (`first-party bot readback over kk bot plan / kk bot exec (G867 R3)` block) under `.spur/run/0520-check-receipt.json (receipt LOST with its gitignored .spur/run plane, ADR-131)` |
 
 **SECUA**
 

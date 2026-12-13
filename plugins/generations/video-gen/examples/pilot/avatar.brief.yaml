@@ -1,0 +1,9 @@
+# 咸话咸说 pilot — full-screen presenter short: the synthesized host fills the frame.
+# The whole clip is one MuseTalk job, so it must stay inside 15–18 s (≈19 s is the hard line).
+title: 咸话咸说 试播 · 口播
+audio: media/episode.wav            # 15–18 s
+format: avatar
+style: salty-pilot
+portrait: media/host.png
+clip: { startSec: 0, endSec: 18 }   # the audio window actually rendered; ≤ 18 s on a T4
+clipId: C0000-03

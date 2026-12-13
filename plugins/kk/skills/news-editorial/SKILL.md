@@ -92,7 +92,7 @@ Read the curated plan `Doc[]` (`--in`) and the curate exclusions (`--excluded`).
 
 - `lead`: one spoken bridge into the item (≤80 chars). It is not the title and not a rhetorical question.
 - `insight` (optional; omitting it and writing `""` are the same thing — both validate, and the builder and the
-  renderer skip only the comment sentence, never the item): 2–4 sentences (≤380 chars) anchored to the doc's named actors, saying why it matters or what to watch. At most one sentence of commentary is required for a short item — leave the field as a single sentence, or omit the comment entirely when the item needs no judgement. Never restate the doc's facts, numbers or phrasing (the listener has just heard them), give no generic advice or methodology, and add no new facts. The cap is a ceiling, not a target.
+  renderer skip only the comment sentence, never the item): 2–4 sentences (≤380 chars) anchored to the doc's named actors, saying why it matters or what to watch. At most one sentence of commentary is required for a short item — leave the field as a single sentence, or omit the comment entirely when the item needs no judgement. Never restate the doc's facts, numbers, caveats, or phrasing (the listener has just heard them), give no generic advice or methodology, avoid mechanical "为了反思而反思" / template contrasts ("不是……而是……", "……动的其实是……"), and add no new facts. The cap is a ceiling, not a target.
   - **Duration floor (13 min):** the rendered VoiceScript (`intro` + `items[].lead` + `body` + `items[].insight` + `outro`) must total at least **4,500 chars** (~13.4 min at 5.6 chars/s) or the pre-TTS gate refuses the run. When `--in` has ≤9 items, write substantive 150–260 char `insight`s (within the 380-char cap) and full `intro`/`outro` (within 150 chars) rather than one-line stubs.
 - `card`: optional per-item card slot `{ "copy": "≤12字标题", "points": ["要点1", "要点2"], "subject": "English visual scene" }` (2–4 points). `subject` is composed per `../daily-news-illustrations/SKILL.md` mode `card` — the card series' artwork direction is that skill's, while `copy`/`points` and the episode `cards.title`/`body` stay here.
 
@@ -119,6 +119,12 @@ At the episode level, write:
   - `sourceIds` (optional): the plan item id(s) the point rests on — normally the lead. Name them so that when
     admission drops every one of them the point is withheld instead of being published unsupported. Omitting
     `sourceIds` means "the admitted lead", which is the usual case.
+- For new object covers and each `items[].card`, include `visual` with short English `object`, `action`
+  and `relation` fields and a verbatim `change` excerpt from the supporting document title or body.
+  Preserve uncertainty and attribution. Before repeating an interaction, inspect the last seven daily
+  scene plans. Use `followUpOf` (YYYYMMDD) only for the most recent match when a different excerpt
+  records a genuine development. Otherwise choose a new visible relation. Never add a reference URL
+  or a local file path to the master plan.
 - `cards`: `{ "title": "≤20字总标题", "body": "中文导语段落 + 3-5个话题标签" }` for the episode card series.
 - `social`: `{ "short": "≤100字 X/Threads/微博推广短帖钩子（bundle-variants 会统一前置节目标题、末尾注入 {{podcast_url}}；微博/X/Threads/LinkedIn 均不附上传图片，以链接展示 1200×630 OG 卡片；Jike 保留首张卡片图）", "long": "≤300字 LinkedIn 精选要点推广（禁止长文 Digest，bundle-variants 会前置标题与 {{podcast_url}} 并仅发链接以展示 OG 卡片）" }` (plain text, no markdown headings, no emoji spam, grounded in the plan).
 
@@ -153,7 +159,8 @@ validator). Change only what the errors name and copy everything else unchanged.
 
 | Rule | Fix |
 |---|---|
-| `cap:<field>` | Shorten that field (`intro`, `outro`, `lead`, `insight`, `cover`, `coverHeadline`, `cardCopy`, `cardTitle`, `socialShort`, `socialLong`) below its cap in the contract. Cut opinion, not the actor |
+| `cap:<field>` | Shorten that field (`intro`, `outro`, `lead`, `insight`, `cover`, `coverHeadline`, `cardCopy`, `cardSubject`, `cardTitle`, `socialShort`, `socialLong`) below its cap in the contract. Cut opinion, not the actor |
+| `duplicate-card-subject` / `empty-card-subject` | Re-read the flagged item and compose a distinct subject from its own action and affected object using `../daily-news-illustrations/SKILL.md`. Keep the other cards intact. |
 | `banned:<phrase>` | Rephrase without the phrase (applies to spoken, card and social fields alike) |
 | `redundant-insight` | Rewrite the insight as commentary; drop the restated facts |
 | `duplicate-insight` | Make each insight specific to its own item |
@@ -224,6 +231,6 @@ Rules the deterministic commit enforces (a violation is a failed run, not a sile
 ## References
 
 - `references/style-contract.zh.md`: the column's style contract and machine block (caps, banned).
-- `references/daily-visual-composition.md`: the shared cover-scene direction — the ten patterns, the protected headline/logo zones, eight worked examples and the refusal list. Read it before authoring `cover`, or follow `../daily-news-cover/SKILL.md` mode `scene`, which owns the scene contract.
+- `references/daily-visual-composition.md`: the shared cover-scene direction — the ten patterns, the protected headline/logo zones, nine worked examples and the refusal list. Read it before authoring `cover`, or follow `../daily-news-cover/SKILL.md` mode `scene`, which owns the scene contract.
 - `../daily-news-illustrations/SKILL.md`: the card series' artwork direction (mode `card`) — one sourced scene per card, cover/closing from the existing fallback, never a new episode-level field.
 - `references/selection.md`: curate policy (boundary, ordering, depth budget, translation).

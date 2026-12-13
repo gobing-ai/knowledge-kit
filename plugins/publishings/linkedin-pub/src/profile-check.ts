@@ -9,9 +9,13 @@
  * preflight (`kk plugin check linkedin-pub` and the publish-matrix probe) and this CLI apply one
  * gate.
  */
-import { runProfileCli } from '@gobing-ai/publish-harness/browser';
+import { kkBrowserLauncher, runProfileCli, stateRestoringLauncher } from '@gobing-ai/publish-harness/browser';
 import { LINKEDIN_CONFIG } from './index';
 
 if (import.meta.main) {
-    process.exit(await runProfileCli(LINKEDIN_CONFIG, Bun.argv.slice(2)));
+    process.exit(
+        await runProfileCli(LINKEDIN_CONFIG, Bun.argv.slice(2), {
+            launcher: stateRestoringLauncher(kkBrowserLauncher),
+        }),
+    );
 }

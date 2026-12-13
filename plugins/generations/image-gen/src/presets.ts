@@ -286,6 +286,16 @@ const fs = createNodeFileSystem() as unknown as {
     stat(path: string): { isDirectory(): boolean } | null;
 };
 
+// Daily cards have one shipped art direction. They do not participate in the user-overridable format × style gallery.
+export function loadDailyCardRecipe(): { format: FormatPreset; style: StylePreset } {
+    const root = join(import.meta.dir, '..', 'presets');
+    const format = FormatPresetSchema.parse(
+        Bun.YAML.parse(fs.readFile(join(root, 'internal', 'daily-news-card.yaml'))),
+    );
+    const style = StylePresetSchema.parse(Bun.YAML.parse(fs.readFile(join(root, 'styles', 'quasi-news-podcast.yaml'))));
+    return { format, style };
+}
+
 function isDirectory(path: string): boolean {
     return fs.stat(path)?.isDirectory() ?? false;
 }

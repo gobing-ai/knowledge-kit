@@ -686,12 +686,15 @@ describe('0345 R10 / AC7a — master script plan optional fields, caps and banne
                 short: '今日AI动态：算力中心液冷与跨国安全通报机制同步推进，底层工程投入持续升温。',
                 long: '今日两项关键动态值得开发者留意：一是跨国AI安全通报机制进入技术磋商阶段，二是超大规模数据中心液冷与供电改造加速落地。算力与治理正在同步走向工程化深水区。',
             },
-            items: twoDocPlan().items.map((item) => ({
+            items: twoDocPlan().items.map((item, index) => ({
                 ...item,
                 card: {
                     copy: '安全与算力新进展',
                     points: ['通报机制建立常态化沟通渠道', '基础设施功耗成为核心指标'],
-                    subject: 'Minimalist glass prism refracting two laser beams over a dark circuit board',
+                    subject:
+                        index === 0
+                            ? 'A sealed report changing hands across a table'
+                            : 'A coolant loop feeding a server rack',
                 },
             })),
         };
@@ -706,6 +709,24 @@ describe('0345 R10 / AC7a — master script plan optional fields, caps and banne
             excluded: [{ id: 'curate-dropped-1', reason: '低价值公关通稿' }],
         };
         expect(validateScriptPlan(curatedPlan, [FIXTURE_DOC], style, new Set(['curate-dropped-1'])).ok).toBe(true);
+    });
+
+    it('routes repeated, blank and overlong card scenes to editorial repair', () => {
+        for (const [subject, rule] of [
+            [' a  WAFER on a conveyor. ', 'duplicate-card-subject'],
+            ['   ', 'empty-card-subject'],
+            ['a'.repeat(241), 'cap:cardSubject'],
+        ] as const) {
+            const plan = twoDocPlan();
+            plan.items = plan.items.map((item, index) => ({
+                ...item,
+                card: { copy: '产线', points: ['晶圆', '生产'], subject: index ? subject : 'A wafer on a conveyor' },
+            }));
+            expect(validateScriptPlan(plan, docs, style)).toEqual({
+                ok: false,
+                errors: [{ itemId: 'energy-doc-1', rule }],
+            });
+        }
     });
 
     it('enforces cap:cover, cap:cardCopy, cap:cardTitle, cap:socialShort, cap:socialLong', () => {
@@ -861,6 +882,24 @@ describe('0385 R3/R4 — optional insight and the object cover', () => {
             cover: 'A dimly lit server rack cooled by glowing liquid pipes beside a conference table',
         };
         expect(validateScriptPlan(legacy, docs, style)).toEqual({ ok: true, plan: legacy });
+    });
+
+    it('declares the optional visual theme and category on the object cover (0538 R1.4)', () => {
+        const themed: ScriptPlan = {
+            ...twoDocPlan(),
+            cover: {
+                scene: 'a cracked steel padlock',
+                headline: '开源模型许可收紧',
+                theme: 'security',
+                category: '安全警报',
+            },
+        };
+        const res = validateScriptPlan(themed, docs, style);
+        expect(res.ok).toBe(true);
+        if (res.ok) expect(res.plan.cover).toEqual(themed.cover);
+        expect(
+            validateScriptPlan({ ...twoDocPlan(), cover: { headline: '开源模型许可收紧', theme: '' } }, docs, style),
+        ).toEqual(schemaError);
     });
 
     it('rejects a cover that is neither a string nor an object with a headline (schema)', () => {

@@ -51,14 +51,25 @@ export async function probeAudioDuration(audioPath: string, runProcess: RunProce
     return parseProbeDuration(result.stdout);
 }
 
-/** `ffmpeg` argv that writes the teaser window as 44.1kHz stereo PCM WAV with fades. */
-export function buildSliceArgv(audioPath: string, outputPath: string, window: HookWindow): string[] {
+/**
+ * `ffmpeg` argv that writes the teaser window as 44.1kHz stereo PCM WAV.
+ *
+ * `fades` defaults to on: the teaser opens and closes the short, so a hard transient would click.
+ * A presenter window (0530) slices the *already faded* hook audio for lip-sync, where a fade would
+ * close the speaker's mouth mid-sentence — it passes `fades: false`.
+ */
+export function buildSliceArgv(
+    audioPath: string,
+    outputPath: string,
+    window: HookWindow,
+    options: { fades?: boolean } = {},
+): string[] {
     const durationSec = window.endSec - window.startSec;
     const fadeOutStart = Math.max(durationSec - FADE_OUT_SEC, 0);
-    const filters = [
-        `afade=t=in:st=0:d=${FADE_IN_SEC}`,
-        `afade=t=out:st=${fadeOutStart.toFixed(3)}:d=${FADE_OUT_SEC}`,
-    ].join(',');
+    const filters =
+        options.fades === false
+            ? []
+            : [`afade=t=in:st=0:d=${FADE_IN_SEC}`, `afade=t=out:st=${fadeOutStart.toFixed(3)}:d=${FADE_OUT_SEC}`];
     return [
         'ffmpeg',
         '-y',
@@ -73,8 +84,7 @@ export function buildSliceArgv(audioPath: string, outputPath: string, window: Ho
         'file,pipe',
         '-i',
         audioPath,
-        '-af',
-        filters,
+        ...(filters.length === 0 ? [] : ['-af', filters.join(',')]),
         '-ar',
         '44100',
         '-ac',
@@ -94,13 +104,16 @@ export async function sliceHookAudio(args: {
     outputPath: string;
     window: HookWindow;
     runProcess: RunProcess;
+    /** `false` keeps the lip-sync input un-faded (0530); the teaser slice keeps its fades. */
+    fades?: boolean;
 }): Promise<void> {
-    const result = await args.runProcess(buildSliceArgv(args.audioPath, args.outputPath, args.window), {
-        timeoutMs: SLICE_TIMEOUT_MS,
+    const argv = buildSliceArgv(args.audioPath, args.outputPath, args.window, {
+        ...(args.fades === undefined ? {} : { fades: args.fades }),
     });
+    const result = await args.runProcess(argv, { timeoutMs: SLICE_TIMEOUT_MS });
     if (result.code !== 0) {
         throw new Error(
-            `video-gen: ffmpeg failed to slice the teaser from ${args.audioPath}: ${result.stderr.trim() || `exit ${result.code}`}`,
+            `video-gen: ffmpeg failed to slice ${args.outputPath} from ${args.audioPath}: ${result.stderr.trim() || `exit ${result.code}`}`,
         );
     }
 }

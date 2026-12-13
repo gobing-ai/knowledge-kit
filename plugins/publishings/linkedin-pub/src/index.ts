@@ -25,8 +25,10 @@ import {
     checkChannelSession,
     expectOutcome,
     kkBrowserLauncher,
+    persistChannelSessionState,
     resolveChannelProfileDir,
     resolveSelector,
+    stateRestoringLauncher,
     uploadFile,
 } from '@gobing-ai/publish-harness/browser';
 import {
@@ -404,20 +406,32 @@ export const LINKEDIN_CONFIG: ChannelBrowserConfig = {
     // guaranteed burn, and the post flow is headed anyway — so the preflight probes headed, the
     // same shape medium-pub carries for its Cloudflare interstitial.
     checkHeadedOnly: true,
-    // This channel has no `storageState` artifact — the profile's own cookie store is the session —
-    // so the hook is used as the post-login ASSERTION instead of a capture: a sign-in the page
-    // predicate accepted but that stored no auth ticket fails here, at the login that produced it,
-    // rather than silently leaving a profile every later `check` refuses (0436 R4). A hook throw
-    // already fails the verb and suppresses the `verified` verdict, so the bot parent promotes
-    // nothing. No cookie name/value pair is ever logged: the message names the cookie only.
+    // 2026-12-12: the hook both ASSERTS the ticket (0436 R4: a sign-in the page predicate accepted
+    // but that stored no auth ticket fails here, at the login that produced it, rather than leaving a
+    // profile every later `check` refuses) and CAPTURES the storageState artifact, because the
+    // verified ticket was gone by the next launch. A hook throw already fails the verb and suppresses
+    // the `verified` verdict, so the bot parent promotes nothing. No cookie name/value pair is ever
+    // logged: the message names the cookie only.
     sessionState: {
-        onAuthenticated: async ({ context }) => {
+        onAuthenticated: async ({ context, profileDir }) => {
             const cookies = await context.cookies(LINKEDIN_HOME_URL).catch(() => [] as StoredCookie[]);
-            if (hasLinkedinAuthCookie(cookies)) return;
-            throw new Error(
-                `the sign-in stored no ${LINKEDIN_AUTH_COOKIE} session cookie in this profile, so no session was ` +
-                    `saved — confirm the browser shows your own feed after signing in, then run ${LINKEDIN_LOGIN_INSTRUCTION} again`,
-            );
+            if (!hasLinkedinAuthCookie(cookies)) {
+                throw new Error(
+                    `the sign-in stored no ${LINKEDIN_AUTH_COOKIE} session cookie in this profile, so no session was ` +
+                        `saved — confirm the browser shows your own feed after signing in, then run ${LINKEDIN_LOGIN_INSTRUCTION} again`,
+                );
+            }
+            // 2026-12-12: the ticket passes the assertion above and is gone by the next launch — the
+            // 20:34 sign-in stored it in the context, and the 21:05 preflight read a profile with no
+            // li_at row at all, so the cookie store never reached disk. Capture the session as the
+            // storageState artifact every open replays (same rail as shipinhao-pub 2026-11-26). The
+            // assertion above already proved the ticket is live in this context, so no settle delay.
+            try {
+                await persistChannelSessionState(context, profileDir);
+            } catch {
+                // Storage-state errors can carry cookie values: never relay the exception.
+                throw new Error('linkedin authenticated session snapshot failed');
+            }
         },
     },
 };
@@ -483,7 +497,7 @@ export class LinkedinBrowserTransport implements PublishTransport {
     ) {
         this.operation = operation;
         this.driver = driver;
-        this.launcher = deps.launcher ?? kkBrowserLauncher;
+        this.launcher = stateRestoringLauncher(deps.launcher ?? kkBrowserLauncher);
         this.stepTimeoutMs = deps.stepTimeoutMs ?? STEP_TIMEOUT_MS;
         this.preflightTimeoutMs = deps.stepTimeoutMs ?? PREFLIGHT_TIMEOUT_MS;
     }

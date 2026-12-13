@@ -9,9 +9,11 @@
  * `~/.config/kk/browser-profiles/threads`) and the exit codes all live in the shared
  * `runProfileCli`, so the publish preflight and this CLI apply one gate.
  */
-import { runProfileCli } from '@gobing-ai/publish-harness/browser';
+import { kkBrowserLauncher, runProfileCli, stateRestoringLauncher } from '@gobing-ai/publish-harness/browser';
 import { THREADS_CONFIG } from './post-rail';
 
 if (import.meta.main) {
-    process.exit(await runProfileCli(THREADS_CONFIG, Bun.argv.slice(2)));
+    process.exit(
+        await runProfileCli(THREADS_CONFIG, Bun.argv.slice(2), { launcher: stateRestoringLauncher(kkBrowserLauncher) }),
+    );
 }

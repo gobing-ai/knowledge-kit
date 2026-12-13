@@ -2,11 +2,11 @@
 schema_version: 1
 id: "D92"
 name: "Digital-human host manual pilot for 咸话咸说 short videos: T4-safe segmented PiP bubbles"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-11T20:02:03.745Z"
-updated_at: "2026-12-11T20:02:59.882Z"
+updated_at: "2026-12-12T17:26:42.688Z"
 ---
 
 # D92: Digital-human host manual pilot for 咸话咸说 short videos: T4-safe segmented PiP bubbles
@@ -15,7 +15,7 @@ updated_at: "2026-12-11T20:02:59.882Z"
 
 Give the operator a **manual, non-daily pilot** for 咸话咸说 short videos (Shipinhao, Xiaohongshu, Bilibili, YouTube Shorts; Douyin deferred) whose host is a digital human built from one photo of the operator plus the VoxCPM2 clone of his own voice, rendered with the existing MuseTalk provider on a Colab T4 inside the unchanged 600 s job timeout.
 
-The bound that shapes the design is measured, not assumed: task 0493's live T4 run took 408.9 s end to end for 12 s of audio (about 145 s bootstrap, about 38 s allocation and upload, about 225 s inference, so roughly 183 s + 18.75 s per audio second). A single presenter clip for a 45 s video would take about 1 030 s and fail. The pilot therefore renders a 45 s `hybrid-pip` video with the avatar bubble shown only in a short opening window and a short closing window (8–15 s each), each window being its own MuseTalk job, and keeps an optional 15–20 s full-screen `avatar` comparison clip.
+The bound that shapes the design is measured, not assumed: task 0493's live T4 run took 408.9 s end to end for 12 s of audio (about 145 s bootstrap, about 38 s allocation and upload, about 225 s inference, so roughly 183 s + 18.75 s per audio second). A single presenter clip for a 45 s video would take about 1 030 s and fail; even one job rendering both windows back to back (24 s of audio) would take about 633 s and fail. The pilot therefore renders a 45 s `hybrid-pip` video with the avatar bubble shown only in a short opening window and a short closing window (8–15 s each), each window being its own MuseTalk job, and keeps an optional 15–18 s full-screen `avatar` comparison clip (the pre-flight guard caps a single T4 job at about 19 s of audio).
 
 This feature is a child of D9 and adds the pilot path on top of what D9 / ADR-060 and D91 already ship: the `hybrid-pip` and `avatar` modes (0452), the MuseTalk bootstrap (0493), the standalone `brief.yaml` workflow `kk-video-generate` (D91, 0455/0457), the CCU ledger and the always-on `AI生成` label. It does not re-open any of them. Platform strategy, competitor analysis and the pilot trial design (6 videos: 2 waveform, 3 PiP, 1 full-screen) live in the analysis Page referenced under Notes; this file owns only the repo-scope work.
 
@@ -23,21 +23,23 @@ This feature is a child of D9 and adds the pilot path on top of what D9 / ADR-06
 
 ### In scope
 
-- `hybrid-pip` presenter windows for a standalone brief: a brief names one or more `{ startSec, endSec }` windows; each window becomes one MuseTalk job and the PiP bubble is visible only inside its window. A `hybrid-pip` brief that names no windows keeps today's single full-length clip.
-- A pre-flight budget guard (from the measured 0493 timing) that refuses a window too long for the job timeout before any GPU spend, instead of failing at 600 s.
-- Per-job timing records (allocation/upload, bootstrap, inference, total) and a pilot `clipId` carried into the Content metadata so each render can be joined to the operator's tracking ledger.
-- Pilot presentation fixes on the standalone path: a per-platform CTA that names 咸话咸说, and an option to force the `AI生成` label on every frame, including the editorial (waveform) cloned-voice video.
-- One operator-gated live proof on a T4: the 45 s segmented PiP video and the 15–20 s full-screen `avatar` clip, each within the unchanged timeout.
+- `hybrid-pip` presenter windows for a standalone brief: a brief names one or more `{ startSec, endSec }` windows on the **video clock** (t = 0 is the first frame of the rendered video, i.e. of the sliced hook audio); each window becomes one MuseTalk job and the PiP bubble is visible only inside its window. A `hybrid-pip` brief that names no windows keeps today's single full-length clip.
+- A pre-flight budget guard (from the measured 0493 timing) on **every** MuseTalk job on a T4 — each presenter window and the single-clip `avatar` / no-window `hybrid-pip` path alike — that refuses a job too long for the effective job timeout before any GPU spend, instead of failing at 600 s.
+- Per-job timing records (runner-measured stage times plus the worker's bootstrap/inference split) and a pilot `clipId` carried into the Content metadata so each render can be joined to the operator's tracking ledger.
+- Pilot presentation fixes on the standalone path: one shipped `salty-pilot` style whose outro CTA names 咸话咸说, and an option to force the `AI生成` label on every frame, including the editorial (waveform) cloned-voice video.
+- One operator-gated live proof on a T4: the 45 s segmented PiP video and the 15–18 s full-screen `avatar` clip, each within the unchanged timeout.
 - A pilot runbook and render QA checklist next to the plugin README, plus a brief template for the three pilot formats.
-- A deferred (backlog) task for a driving-video input to MuseTalk, to be started only when its trigger fires.
 
 ### Out of scope
 
-- Daily publishing, any change to the 45–60 s daily teaser path (`HOOK_MIN_SEC` / `HOOK_MAX_SEC`), the daily workflow, or its schedule. The pilot is manual and non-daily.
+- Daily publishing, any change to the 45–60 s daily teaser path (`HOOK_MIN_SEC` / `HOOK_MAX_SEC`), the daily workflow, or its schedule. The pilot is manual and non-daily. (The budget guard does reach a daily avatar render, but only to refuse early a job that would time out anyway; no daily outcome changes.)
 - Raising `MUSETALK_DEFAULT_TIMEOUT_MS`, adding a Drive env tarball, or a second avatar provider; any miss of the budget is escalated to the operator, never absorbed.
+- Per-platform burned-in CTAs and presenter-clip reuse across renders: a per-platform outro would re-run every MuseTalk job per platform (about 0.5 CU each). Platform-specific wording goes in the post caption, written by the operator. Revisit only with a clip-reuse task if the pilot shows a burned-in per-platform CTA matters.
+- Changes to the shared `videoGenContentSchema` in `@gobing-ai/kk-core`: new metadata rides the existing loose metadata object, as `syntheticPresenter` already does.
 - Publishing, account actions and real-name checks on the four platforms (manual operator steps, tracked outside this repo). Douyin.
 - The tracking ledger itself (`clips.csv`, UTM links, 小宇宙 subscriber deltas) lives in the operator's SEO/GEO workspace, not in this repo; this feature only makes each render joinable to it through `clipId`.
 - Voice cloning (VoxCPM2) and the portrait asset: both are operator inputs, never discovered or generated by this feature.
+- The deferred driving-video upgrade (task 0536, scenario formerly R8): moved to feature D93 on 2026-12-12 so this pilot can ship without waiting for its trigger.
 
 ## Acceptance Criteria
 
@@ -46,46 +48,47 @@ Feature: Digital-human host manual pilot for 咸话咸说 short videos: T4-safe 
 
   @core
   Scenario: R1 — A hybrid-pip brief shows the host bubble only inside its named presenter windows
-    Given a standalone hybrid-pip brief with a 45 s audio file, a portrait, and presenter windows 0–12 s and 33–45 s
+    Given a standalone hybrid-pip brief with a 45 s audio file, at least one still, a portrait, and presenter windows 0–12 s and 33–45 s on the video clock
     When the brief is rendered
     Then the video is 1080x1920 and 45 s long with the audio unchanged end to end
     And the circular host bubble is visible only inside the two windows and absent between them
+    And a window that falls outside the rendered video is refused by name before any audio slice or job
     And a brief with no presenter windows renders exactly as before (one full-length bubble)
 
   @core
-  Scenario: R2 — Each presenter window is one MuseTalk job that fits the job timeout or is refused before GPU spend
-    Given presenter windows whose predicted job time (about 183 s + 18.75 s per audio second) is below 600 000 ms for a 12 s window
+  Scenario: R2 — Every MuseTalk job fits the job timeout or is refused before GPU spend
+    Given presenter windows whose predicted job time (about 220 s + 12.5 s per audio second, retuned from the 0534 live jobs) is below 90% of the effective job timeout on a T4
     When the brief is rendered
     Then one MuseTalk job is submitted per window, each with its own audio slice
-    And a window whose predicted time exceeds the job timeout is refused by name before any job is submitted
+    And any MuseTalk job (a window, a full-screen avatar clip or a no-window hybrid-pip clip) whose predicted time exceeds 90% of the effective timeout is refused by name before any job is submitted
     And a failed or timed-out window exits nonzero and writes no Content (no fallback for avatar modes)
 
   @core
   Scenario: R3 — Every presenter job leaves a per-segment timing record tied to a clip id
     Given a brief that carries a pilot clip id such as C0012-02
     When its presenter windows are rendered
-    Then each job appends a record with window, audio seconds, allocation, bootstrap, inference and total seconds to a run log
+    Then each job appends a record with window, audio seconds, estimate, allocation, upload, bootstrap, inference and total seconds to a run log
     And the Content metadata carries the clip id and the per-window totals
 
   @core
   Scenario: R4 — The AI生成 label can be forced on every frame, including the editorial cloned-voice video
     Given a brief in editorial, hybrid-pip or avatar format with the label option on
     When the video is rendered
-    Then the AI生成 label is present in the first frame and in the last frame
+    Then exactly one AI生成 label is present in the first frame and in the last frame
     And the label stays inside the safe-zone shell
 
   @core
-  Scenario: R5 — The standalone brief carries a per-platform CTA that names 咸话咸说
-    Given a brief whose presentation sets a platform CTA
+  Scenario: R5 — The standalone pilot brief carries a CTA that names 咸话咸说
+    Given a brief that uses the shipped salty-pilot style
     When the brief is resolved
-    Then the outro card shows that CTA and not the daily default 搜索「AI 日报」
-    And the resolved sources record which layer supplied the CTA
+    Then the outro card shows the 咸话咸说 CTA and not the daily default 搜索「AI 日报」
+    And the resolved sources record that the style layer supplied the CTA
 
   @core
-  Scenario: R6 — The 45 s segmented PiP video and the 15–20 s full-screen clip are proven on a T4 within budget
+  Scenario: R6 — The 45 s segmented PiP video and the 15–18 s full-screen clip are proven on a T4 within budget
     Given the operator-supplied portrait and a VoxCPM2 audio file
     When the segmented PiP video and the full-screen avatar clip are rendered on a T4 through the runner
-    Then every MuseTalk job ends ok within 600 000 ms and the CCU ledger lines are cited
+    Then every MuseTalk job ends ok with a ledger durationSec below 600 and the CCU ledger lines are cited
     And the measured per-window times are recorded and compared with the pre-flight estimate
 
   @core
@@ -94,12 +97,6 @@ Feature: Digital-human host manual pilot for 咸话咸说 short videos: T4-safe 
     When an operator follows them for a sample render
     Then the checklist covers lip sync, label, safe zones, CTA, timing and the 600 s budget
     And every command and brief key it names exists in the shipped code
-
-  @edge
-  Scenario: R8 — A driving-video input upgrades the host from a single photo when the AI-flavour trigger fires
-    Given the trigger that 10% or more of pilot comments call the host fake or AI-flavoured
-    When the operator supplies a short real driving video
-    Then MuseTalk renders the host from the driving video instead of the single photo
 ```
 
 ## Tasks
@@ -107,23 +104,28 @@ Feature: Digital-human host manual pilot for 咸话咸说 short videos: T4-safe 
 <!-- AUTO-GENERATED by spur feature refresh -->
 | WBS | Task | Status |
 | --- | ---- | ------ |
-| 0554 | Prove the 45 s segmented PiP video and the 15-20 s full-screen avatar clip on a T4 within budget | todo |
-| 0556 | Add a driving-video input to MuseTalk as the single-photo upgrade (deferred until triggered) | backlog |
-| 0555 | Write the digital-human pilot runbook, brief templates and render QA checklist | todo |
-| 0550 | Run one MuseTalk job per presenter window and refuse windows that cannot fit the 600 s T4 budget | todo |
-| 0549 | Add presenter windows to hybrid-pip briefs so the host bubble shows only inside them | todo |
-| 0552 | Force the AI生成 label on every frame, including the editorial cloned-voice video | todo |
-| 0553 | Add a per-platform CTA that names 咸话咸说 to standalone brief presentation | todo |
-| 0551 | Record per-segment presenter timing and a pilot clip id in the run log and Content metadata | todo |
+| 0529 | Add presenter windows to hybrid-pip briefs so the host bubble shows only inside them | done |
+| 0531 | Record per-segment presenter timing and a pilot clip id in the run log and Content metadata | done |
+| 0533 | Add a per-platform CTA that names 咸话咸说 to standalone brief presentation | done |
+| 0532 | Force the AI生成 label on every frame, including the editorial cloned-voice video | done |
+| 0534 | Prove the 45 s segmented PiP video and the 15-20 s full-screen avatar clip on a T4 within budget | done |
+| 0530 | Run one MuseTalk job per presenter window and refuse windows that cannot fit the 600 s T4 budget | done |
+| 0535 | Write the digital-human pilot runbook, brief templates and render QA checklist | done |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
 
 - **Origin.** Operator instruction 2026-12-11 (Chat with Grok Bot): generate the feature and tasks with `spur feature` / `spur task`, then wait for review before any implementation. These files are the proposal; no code is changed.
 - **Analysis Page (feasibility, competitors, platform rules, trial design):** https://cursor.com/canvas/store-b89d1054-08dd-4437-9988-04f32778b6cd/741bb571-c42f-4c6e-999e-d5f7914091ac
-- **Parent / siblings.** D9 (ADR-060) owns the video-gen contract; D91 owns standalone briefs. This feature reuses both and changes neither contract: new brief keys are additive, and a brief without them behaves as today.
-- **Timing basis.** 0493 live T4 run: 408.9 s total for 12 s of audio (about 145 s bootstrap, about 38 s allocation and upload, about 225 s inference; the inference split is inferred, see 0493 Solution). The 183 s + 18.75 s/s formula is a linear extrapolation from that single point. R6 exists to confirm or correct it, and the guard constants in R2 are set from the R6 measurements.
+- **Parent / siblings.** D9 (ADR-060) owns the video-gen contract; D91 owns standalone briefs. This feature reuses both. New brief keys are additive and a brief without them behaves as today; the shared `videoGenContentSchema` (`packages/kk-core/src/schemas.ts:124`, a loose metadata object) is not edited — new metadata fields ride it untyped, following the `syntheticPresenter` precedent. No ADR amendment is needed.
+- **Timing basis.** 0493 live T4 run: 408.9 s total for 12 s of audio (about 145 s bootstrap, about 38 s allocation and upload, about 225 s inference; the inference split is inferred, see 0493 Solution). The 183 s + 18.75 s/s formula is a linear extrapolation from that single point. Because the 225 s inference includes a fixed model-load share that the per-second slope absorbs, the formula overestimates above 12 s (safe near the limit) and slightly underestimates below it (harmless far from the limit). R6 exists to confirm or correct it, and the guard constants in R2 are retuned from the R6 measurements. **Retuned 2026-12-12 (0534):** five live T4 jobs took 347.38–365.96 s for 12 s of audio (four PiP windows over two runs) and 385.92 s for a 15 s avatar clip (ledger `durationSec`), 10–17% under the old formula; the model is now 220 s + 12.5 s/s, fitted 1–7% above every measurement, which moves the 540 s boundary from 19 s to 25 s of audio. Live evidence covers only 12–15 s; the slope stays above the measured ~10.7 s/s so longer clips err high.
+- **Runner deadline.** The runner kills a job at `timeoutMs` + 60 s grace (`plugins/generations/video-gen/src/colab-runner.ts:534`), so "within budget" is judged by the ledger `durationSec` < 600, never by the job merely ending ok.
 - **Trial shape (operator decisions 2026-12-11):** non-daily; 6 trial videos (2 waveform, 3 PiP, 1 full-screen); platforms 视频号, 小红书, B站, YouTube Shorts; 抖音 deferred; all four platform real-name checks confirmed by the operator.
-- **Manual steps kept out of the task list:** publishing, screenshots, recording a short real clip, platform label settings, ledger upkeep and UTM links.
+- **Manual steps kept out of the task list:** publishing, screenshots, recording a short real clip, platform label settings, per-platform post captions, ledger upkeep and UTM links.
+- **Review 2026-12-11 (operator accepted all recommendations).** (1) One 咸话咸说 CTA in a shipped `salty-pilot` style; per-platform wording in post captions; no `ctaByPlatform` / `platform` selector (re-rendering per platform would repeat GPU spend). (2) The budget guard applies to every MuseTalk job on a T4, so the full-screen clip is 15–18 s. (3) `clipId` and timing ride the loose Content metadata; no kk-core change. (4) Presenter windows are on the video clock; bounds are checked in `index.ts` after the hook window resolves. (5) The PiP reel must show exactly one `AI生成` label. (6) Heavy render tests (`bun run test:heavy`) are part of the gate for 0529 and 0532.
+- **Execution order.** 0529, 0532, 0533, 0530 and 0531 all edit `brief.ts` / `request.ts` / the presentation schemas: run them serially in that order (0529 → 0532 → 0533 → 0530 → 0531), not in parallel worktrees. Then 0535, then 0534 (operator-gated).
 
 ## History
+
+- 2026-12-12T01:20:12.776Z backlog → active (system)
+

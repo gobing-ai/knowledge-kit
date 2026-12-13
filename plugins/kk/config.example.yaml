@@ -16,6 +16,18 @@ defaults:
 # the preset they own, so a shipped preset can publish for real. `--live-channels` still promotes a
 # single row for an ad-hoc window, and `live_confirm` keeps the send-confirm pause available.
 workflows:
+  # Optional local H3 profile for daily covers and XHS. Merge into kk-news-generate.
+  # Configure H3_IMAGE_MLX_BIN below first. Empty strings disable provider fallback.
+  # Check the separate optional inline figure route before enabling it.
+  # kk-news-generate:
+  #   cover_provider: "h3-local"
+  #   cover_model: "h3"
+  #   cover_fallback: ""
+  #   cover_ref_provider: ""
+  #   cover_ref_model: ""
+  #   xhs_provider: "h3-local"
+  #   xhs_model: "h3"
+  #   xhs_fallback: ""
   kk-daily-ai-voice3:
     publish_preset: "daily-ai-voice"
 
@@ -102,8 +114,9 @@ plugins:
         BAOYU_CODEX_IMAGEGEN_TIMEOUT_MS: ""    # optional — per-call timeout (ms)
         BAOYU_CODEX_IMAGEGEN_RETRIES: ""       # optional — retry count
         # -- h3-local (local Apple Silicon MLX runtime; NEVER auto-selected — pin explicitly) --
-        H3_IMAGE_MLX_BIN: ""                   # absolute path to ../gitops/apps/h3-image-mlx/h3gen.sh — its presence IS readiness (0379)
+        H3_IMAGE_MLX_BIN: ""                   # absolute path to ../gitops/apps/h3-image-mlx/h3gen.sh — also verify the runtime and mounted weights
         H3_LOCAL_TIMEOUT_MS: ""                # optional — per-render bound in ms; default 1800000 (30 min: a 2-reference edit measured 27m46s)
+        H3_LOCAL_QUEUE_MS: ""                  # optional — wait for the local GPU in ms, default 120000
         # -- 0104 R6 runtime seams (behavior, not credentials; placeholder values only) --
         KK_IMAGE_MAX_IMAGES: ""                # optional — per-run budget cap; default 4 (OPEN for the operator to set)
         KK_IMAGE_DRY_RUN: ""                   # optional — "1" composes every prompt, selects the provider, spends nothing

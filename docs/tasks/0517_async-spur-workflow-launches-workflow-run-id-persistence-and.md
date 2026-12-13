@@ -4,7 +4,7 @@ name: Async Spur workflow launches, workflow_run_id persistence, and guarded HIT
 status: done
 template: feature-impl
 created_at: 2026-12-07T23:49:15.296Z
-updated_at: "2026-12-08T05:46:16.712Z"
+updated_at: "2026-12-12T03:32:31.197Z"
 feature_id: G866
 priority: P1
 tags:
@@ -136,7 +136,7 @@ durable run link and the guarded resume.
 
 | AC | Status | Evidence Type | Evidence |
 | --- | --- | --- | --- |
-| R4 Async workflow launch and workflow_run_id persistence in desk.db | MET | test | `.spur/run/0517-check-receipt.json` (`test:apps/cli` PASS) over `apps/cli/tests/board/desk.test.ts` + `packages/kk-store/tests/desk/store.test.ts` |
+| R4 Async workflow launch and workflow_run_id persistence in desk.db | MET | test | `.spur/run/0517-check-receipt.json (receipt LOST with its gitignored .spur/run plane, ADR-131)` (`test:apps/cli` PASS) over `apps/cli/tests/board/desk.test.ts` + `packages/kk-store/tests/desk/store.test.ts` |
 | R5 Guarded HITL pause resume via POST /api/desk/runs/:runId/continue | MET | test | `apps/cli/tests/board/desk.test.ts:600-700` (200/400/403/404 matrix) |
 
 **SECUA**
@@ -154,7 +154,7 @@ durable run link and the guarded resume.
 - P3 · fixed in this pass · `decodeURIComponent` on both desk path segments threw on a malformed escape, surfacing as an unhandled handler rejection; `decodeSegment` now turns it into a 400 `desk.path.invalid` (the pre-existing item route included).
 - P3 · deferred · the resume route forwards `answerText` as CLI text, while `task-pipeline`'s escalate hop reads `--answer-text <receipt-file>`; a long free-text answer is accepted today, but a file-backed answer (the pipeline's own receipt shape) would need a temp-file hop if operators start pasting receipts. No caller does that yet.
 
-**Review surface** — host-inline run: reviewer and implementer are the same session; the P3 fix was re-gated afterwards (`spur task gate 0517 light`, receipt `.spur/run/0517-check-receipt.json`, 44 changed files).
+**Review surface** — host-inline run: reviewer and implementer are the same session; the P3 fix was re-gated afterwards (`spur task gate 0517 light`, receipt `.spur/run/0517-check-receipt.json (receipt LOST with its gitignored .spur/run plane, ADR-131)`, 44 changed files).
 
 ### References
 

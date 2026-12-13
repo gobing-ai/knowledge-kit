@@ -1,6 +1,6 @@
 name: quasi-news-podcast
-description: House style for quasi-news podcast cover — editorial documentary photography, dramatic contrast, deep navy/slate shadows
-modifiers: editorial documentary photography, cinematic dramatic lighting, high contrast, deep navy and slate shadows, crisp focal subject, clean composition, uncluttered lower third
+description: House style for AI tech-news podcast covers and episode cards — Wired/The Verge inspired editorial tech photography, luminous cyan/amber accents on deep indigo slate
+modifiers: editorial documentary photography, modern AI technology journalism visual, dramatic rim lighting, luminous cyan and warm amber optical highlights on deep indigo and slate shadows, tactile materials, crisp focal subject and distinct silhouettes
 palette:
     - { role: background, name: deep navy slate, hex: '#0A1424' }
     - { role: primary, name: signal white, hex: '#FFFFFF' }

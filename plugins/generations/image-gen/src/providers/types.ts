@@ -29,6 +29,8 @@ export type ImageQuality = 'normal' | '2k';
 
 /** One generation request; a non-empty `referenceImages` means image-to-image (0105). */
 export interface ImageRequest {
+    /** Destination volume to probe before expensive local rendering. */
+    outputDir?: string;
     prompt: string;
     model: string;
     /** e.g. '21:9' — from FormatPreset.aspectRatio (0102). */

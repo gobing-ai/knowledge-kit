@@ -565,12 +565,12 @@ function createItemIdempotencyKey(body: MicrofeedItemInput, mediaIdentity: strin
     return deterministicUuid(canonicalJson({ mediaIdentity, payload: body }));
 }
 
-/** First createItem carries the slug. A 409 retries once as `{slug}-2`, then publishes with no slug. */
+/** First createItem carries the slug. A 409 on a patterned/explicit slug refuses instead of minting a duplicate episode. */
 async function createEpisodeItem(
     client: MicrofeedClient,
     body: MicrofeedItemInput,
     slug: string | undefined,
-    warnings: string[],
+    _warnings: string[],
     mediaIdentity: string,
 ): Promise<string> {
     const create = (input: MicrofeedItemInput): Promise<string> =>
@@ -583,15 +583,10 @@ async function createEpisodeItem(
     try {
         return await create(withSlug(slug));
     } catch (error: unknown) {
-        if (!(error instanceof MicrofeedRequestError) || error.status !== 409) throw error;
-        const retry = `${slug}-2`;
-        try {
-            return await create(withSlug(retry));
-        } catch (retryError: unknown) {
-            if (!(retryError instanceof MicrofeedRequestError) || retryError.status !== 409) throw retryError;
-            warn(`slug "${slug}" conflicted (HTTP 409); publishing without a custom slug`, warnings);
-            return create(body);
+        if (error instanceof MicrofeedRequestError && error.status === 409) {
+            throw new Error(`Refusing duplicate episode: slug "${slug}" already exists on microfeed (HTTP 409)`);
         }
+        throw error;
     }
 }
 

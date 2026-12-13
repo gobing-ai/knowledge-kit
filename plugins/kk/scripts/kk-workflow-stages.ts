@@ -116,6 +116,7 @@ export interface XhsCard {
     layout: string;
     subject: string;
     sourcePoint: string;
+    focalBounds?: unknown;
     /** 0235: the plan item a voice2 content card covers (absent on the hook/closing cards and in voice1). */
     itemId?: string;
 }
@@ -928,21 +929,37 @@ export function coverBrief(briefPath: string): { reason: string | null; subject:
     return { reason: null, subject: trimmed };
 }
 
-/** The 0347 cover brief's Hook headline, or '' when the brief is absent, malformed, or headline-less. */
-function briefHeadline(briefPath: string): string {
-    if (!existsSync(briefPath)) return '';
+/** The 0347 cover brief's Hook headline + optional editorial theme/category/issue. */
+function briefCoverMeta(
+    briefPath: string,
+    runDate: string,
+): {
+    headline: string;
+    theme?: string;
+    category?: string;
+    issue?: string;
+    focalBounds?: unknown;
+} {
+    if (!existsSync(briefPath)) return { headline: '' };
     let parsed: unknown;
     try {
         parsed = JSON.parse(readFileSync(briefPath, 'utf-8'));
     } catch {
-        return '';
+        return { headline: '' };
     }
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return '';
-    const headline = (parsed as Record<string, unknown>).headline;
-    return typeof headline === 'string' ? headline.trim() : '';
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return { headline: '' };
+    const record = parsed as Record<string, unknown>;
+    const headline = typeof record.headline === 'string' ? record.headline.trim() : '';
+    const theme = typeof record.theme === 'string' && record.theme.trim() !== '' ? record.theme.trim() : undefined;
+    const category =
+        typeof record.category === 'string' && record.category.trim() !== '' ? record.category.trim() : undefined;
+    const identity = record.episodeIdentity as Record<string, unknown> | undefined;
+    const issueFromIdentity = typeof identity?.issue === 'string' ? identity.issue.trim() : '';
+    const issue = issueFromIdentity || (/^\d{8}$/.test(runDate) ? runDate.slice(2) : undefined);
+    return { headline, theme, category, issue, focalBounds: record.focalBounds };
 }
 
-export function coverNormalizeBody(workDir: string, runDate: string): void {
+export function coverNormalizeBody(workDir: string, runDate: string, retainRaw = false): void {
     // F614 R5: the artifact name follows the format preset (`<stem>-<format>-NN.<ext>`,
     // paths.ts), so normalize reads the path the plugin itself recorded in the manifest instead
     // of a hard-coded name. The legacy content-cover-01.{png,jpg} paths stay as stale cleanup.
@@ -973,9 +990,11 @@ export function coverNormalizeBody(workDir: string, runDate: string): void {
             failWith(1, `cover normalize: sips failed (status ${sips.status}); jpg -> png did not run`);
         }
     } else {
-        sted('mv', source, () => renameSync(source, out));
+        if (retainRaw) sted('cp', source, () => copyFileSync(source, out));
+        else sted('mv', source, () => renameSync(source, out));
     }
     for (const stale of new Set([legacyJpg, legacyPng, source])) {
+        if (retainRaw && stale === source) continue;
         try {
             unlinkSync(stale);
         } catch {
@@ -987,17 +1006,33 @@ export function coverNormalizeBody(workDir: string, runDate: string): void {
     // normalized cover. Missing/invalid brief or empty headline keeps the raw background —
     // downstream stages read the same `${runDate}_07_cover_cover.png` either way.
     const briefPath = join(workDir, '23-cover', `${runDate}_07_cover-brief.json`);
-    const headline = briefHeadline(briefPath);
-    if (headline !== '') {
+    const coverMeta = briefCoverMeta(briefPath, runDate);
+    if (coverMeta.headline !== '') {
         const socialOut = join(workDir, '23-cover', `${runDate}_07_cover_social.jpg`);
         try {
             // Render the 1200×630 OG card FIRST from the raw AI background before overwriting `out`.
-            compositeSocialCover({ backgroundImagePath: out, headline, outputPath: socialOut });
-            compositeCover({ backgroundImagePath: out, headline, outputPath: out });
+            compositeSocialCover({
+                backgroundImagePath: out,
+                headline: coverMeta.headline,
+                theme: coverMeta.theme,
+                category: coverMeta.category,
+                issue: coverMeta.issue,
+                focalBounds: coverMeta.focalBounds,
+                outputPath: socialOut,
+            });
+            compositeCover({
+                backgroundImagePath: out,
+                headline: coverMeta.headline,
+                theme: coverMeta.theme,
+                category: coverMeta.category,
+                issue: coverMeta.issue,
+                focalBounds: coverMeta.focalBounds,
+                outputPath: out,
+            });
         } catch (error) {
             failWith(1, `cover composite: ${(error as Error).message}`);
         }
-        console.error(`cover composited: headline=${headline.replaceAll('\n', ' ')}`);
+        console.error(`cover composited: headline=${coverMeta.headline.replaceAll('\n', ' ')}`);
     }
     console.error(`cover normalized: ${runDate}_07_cover_cover.png`);
 }
@@ -1026,7 +1061,15 @@ export function xhsPlan(planPath: string, count: number): { title: string; body:
         failWith(1, `xhs plan: body must be 1..${XHS_BODY_CAP} chars, got ${body.length}`);
     }
     const raw = parsed.cards;
-    if (!Array.isArray(raw) || raw.length !== count) {
+    // Only a short editorial edition may omit filler. Legacy plans retain exact counts.
+    const shortEdition =
+        parsed.requestedCards === count &&
+        Array.isArray(raw) &&
+        raw.length >= 3 &&
+        raw.length < count &&
+        raw.at(-1)?.role === 'closing' &&
+        raw.slice(1, -1).every((card) => card?.role === 'content');
+    if (!Array.isArray(raw) || (raw.length !== count && !shortEdition)) {
         failWith(1, `xhs plan: expected ${count} cards (xhs_cards), got ${Array.isArray(raw) ? raw.length : 0}`);
     }
     const cards = raw.map((entry, position): XhsCard => {
@@ -1058,6 +1101,7 @@ export function xhsPlan(planPath: string, count: number): { title: string; body:
             layout: text('layout'),
             subject: text('subject'),
             sourcePoint: text('sourcePoint'),
+            focalBounds: card.focalBounds,
             ...(typeof card.itemId === 'string' && card.itemId.trim() !== '' ? { itemId: card.itemId.trim() } : {}),
         };
     });

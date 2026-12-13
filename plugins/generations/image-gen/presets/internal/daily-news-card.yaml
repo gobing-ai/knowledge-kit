@@ -1,0 +1,50 @@
+name: daily-news-card
+description: Daily AI episode artwork with a separate high contrast copy panel
+job: free
+aspectRatio: '3:4'
+width: 1080
+height: 1440
+defaultStyle: quasi-news-podcast
+keywords: [text-free editorial photograph, blank surfaces, cyan and amber rim lighting]
+outputFilename: 'card-{{index | 01}}.png'
+compose:
+    engine: text-card
+    safeArea: 72
+    headlineMinPx: 48
+    bodyMinPx: 36
+    illustrationHeight: 880
+    palette:
+        background: '#0A1424'
+        text: '#FFFFFF'
+        accent: '#FFB800'
+    fonts:
+        headline: NotoSansSC-Bold.otf
+        body: NotoSansSC-Regular.otf
+variables:
+    role:
+        description: Card role in the series (cover, content, closing)
+        default: content
+    layout:
+        description: Editorial composition
+        default: definition
+    headline:
+        description: Short on-card headline (Chinese, ≤ 12 chars recommended)
+        default: 核心概念
+    points:
+        description: 2–4 short on-card bullet points, one per line
+        default: ''
+    subject:
+        description: Visual scene or metaphor illustrated on the card
+        default: a single tactile editorial object
+    index:
+        description: Card number in the series (zero-padded)
+        default: '01'
+    content:
+        description: Additional context (use --content)
+        default: ''
+template: |-
+    One portrait editorial scene. {{subject | a single tactile editorial object}}.
+    Keep the action and both ends of every comparison in the middle half vertically.
+    Extend the lighting and materials to every edge. Leave the upper right quiet.
+    Empty surfaces only. No writing, letters, numerals, captions, logos or UI.
+    {{content}}

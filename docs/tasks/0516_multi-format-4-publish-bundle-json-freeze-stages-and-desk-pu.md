@@ -4,7 +4,7 @@ name: Multi-format 4-publish/bundle.json freeze stages and desk publish presets
 status: done
 template: feature-impl
 created_at: 2026-12-07T23:49:15.296Z
-updated_at: "2026-12-08T05:46:15.946Z"
+updated_at: "2026-12-12T03:32:30.530Z"
 feature_id: G866
 priority: P1
 tags:
@@ -117,7 +117,7 @@ Every non-article format now hands off through the same frozen `4-publish/bundle
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| R2 Immutable 4-publish/bundle.json freeze stages and publish presets across formats | MET | test | `.spur/run/0516-check-receipt.json` (`test:apps/cli` PASS) over `apps/cli/tests/multi-format-bundle.test.ts` + `apps/cli/tests/desk/freeze.test.ts` |
+| R2 Immutable 4-publish/bundle.json freeze stages and publish presets across formats | MET | test | `.spur/run/0516-check-receipt.json (receipt LOST with its gitignored .spur/run plane, ADR-131)` (`test:apps/cli` PASS) over `apps/cli/tests/multi-format-bundle.test.ts` + `apps/cli/tests/desk/freeze.test.ts` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
@@ -132,7 +132,7 @@ Every non-article format now hands off through the same frozen `4-publish/bundle
 
 | AC | Status | Evidence Type | Evidence |
 | --- | --- | --- | --- |
-| R2 Immutable 4-publish/bundle.json freeze stages and publish presets across formats | MET | test | `.spur/run/0516-check-receipt.json` (`test:apps/cli` PASS) over `apps/cli/tests/multi-format-bundle.test.ts` + `apps/cli/tests/desk/freeze.test.ts` |
+| R2 Immutable 4-publish/bundle.json freeze stages and publish presets across formats | MET | test | `.spur/run/0516-check-receipt.json (receipt LOST with its gitignored .spur/run plane, ADR-131)` (`test:apps/cli` PASS) over `apps/cli/tests/multi-format-bundle.test.ts` + `apps/cli/tests/desk/freeze.test.ts` |
 
 **SECUA**
 

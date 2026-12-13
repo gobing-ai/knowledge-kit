@@ -1,8 +1,10 @@
+import { Database } from 'bun:sqlite';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdir, rm } from 'node:fs/promises';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { access, constants, mkdir, readdir, readFile, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { readBytes } from '../bytes';
 import type { ImageProvider, ImageRequest, ImageResult, ProviderFactory, ProviderOptions } from './types';
 
@@ -74,34 +76,184 @@ interface SpawnResult {
     timedOut: boolean;
 }
 
-function spawnWrapper(command: string, args: string[], timeoutMs: number): Promise<SpawnResult> {
+async function executable(path: string, label: string): Promise<void> {
+    const info = await stat(path).catch(() => null);
+    if (!info?.isFile()) throw new Error(`h3-local ${label} missing. Check H3_IMAGE_MLX_BIN and H3_VENV.`);
+    await access(path, constants.X_OK).catch(() => {
+        throw new Error(`h3-local ${label} needs execute permission.`);
+    });
+}
+
+async function checkStorage(dir: string): Promise<void> {
+    const probe = resolve(dir, `.kk-h3-${randomBytes(8).toString('hex')}`);
+    try {
+        await writeFile(probe, 'probe', { flag: 'wx' });
+        await rm(probe);
+    } catch {
+        throw new Error('h3-local needs writable staging and output directories. Check permissions and free space.');
+    }
+    const volume = await statfs(dir);
+    if (volume.bavail * volume.bsize < 64 * 1024 * 1024)
+        throw new Error('h3-local needs at least 64 MiB free on staging and output volumes.');
+}
+
+// Mirror h3gen.sh's two path overrides without sourcing shell code or exporting
+// any other setting from the operator's adjacent file.
+async function checkH3(wrapper: string, readEnv: (key: string) => string): Promise<void> {
+    await executable(wrapper, 'wrapper');
+    const root = dirname(resolve(wrapper));
+    const config = await readFile(resolve(root, '.env'), 'utf8').catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return '';
+        throw new Error('h3-local cannot read wrapper settings. Check .env permissions.');
+    });
+    const location = (key: string, fallback: string) =>
+        readEnv(key) ||
+        config
+            .split('\n')
+            .find((line) => line.startsWith(`${key}=`))
+            ?.slice(key.length + 1) ||
+        resolve(root, fallback);
+    await executable(resolve(location('H3_VENV', '.venv'), 'bin/h3-image-mlx'), 'runtime');
+    const models = location('H3_MODELS_DIR', 'models');
+    const readable = async (path: string) => {
+        await access(path, constants.R_OK);
+        const info = await stat(path);
+        if (!info.isFile() || !info.size) throw new Error('empty model');
+    };
+    await readable(resolve(models, 'tokenizer.json')).catch(() => {
+        throw new Error('h3-local model mount unavailable. Mount H3_MODELS_DIR with readable tokenizer.json.');
+    });
+    for (const component of ['diffusion_models', 'text_encoders', 'vae']) {
+        const path = resolve(models, component);
+        try {
+            const weights = (await readdir(path)).filter((file) => file.endsWith('.safetensors'));
+            if (!weights.length) throw new Error('empty model directory');
+            for (const file of weights) await readable(resolve(path, file));
+        } catch {
+            throw new Error(`h3-local needs readable ${component} weights. Check the model mount.`);
+        }
+    }
+}
+
+// The OS releases the SQLite writer when the caller crashes. The detached
+// process group may outlive it briefly. Never signal a reused PGID or admit
+// a replacement until the kernel confirms the previous group is gone.
+function groupActive(marker: string): boolean {
+    try {
+        const group = Number(readFileSync(marker, 'utf8'));
+        if (!Number.isSafeInteger(group) || group <= 1) return false;
+        process.kill(-group, 0);
+        return true;
+    } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === 'ENOENT' || code === 'ESRCH') return false;
+        // macOS may deny the probe while a group is exiting. Only ESRCH confirms it is gone.
+        if (code === 'EPERM') return true;
+        throw error;
+    }
+}
+
+async function withGpu<T>(dir: string, queueMs: number, render: (marker: string) => Promise<T>): Promise<T> {
+    const db = new Database(resolve(dir, 'gpu.sqlite'), { create: true });
+    const marker = resolve(dir, 'active.pgid');
+    try {
+        db.exec('PRAGMA busy_timeout = 0');
+        const deadline = performance.now() + queueMs;
+        for (;;) {
+            try {
+                db.exec('BEGIN IMMEDIATE');
+                if (!groupActive(marker)) break;
+                db.exec('ROLLBACK');
+            } catch (error) {
+                if (!(error instanceof Error && 'code' in error && error.code === 'SQLITE_BUSY')) throw error;
+            }
+            const left = deadline - performance.now();
+            if (left <= 0)
+                throw new Error(
+                    `h3-local GPU queue timed out after ${queueMs}ms. Retry when the active render finishes.`,
+                );
+            await Bun.sleep(Math.min(100, left));
+        }
+        const result = await render(marker);
+        if (!groupActive(marker)) await rm(marker, { force: true });
+        return result;
+    } finally {
+        db.close();
+    }
+}
+
+// Start only after the caller has recorded our group under its SQLite lease.
+// The control pipe closes even on SIGKILL. Bash's $$ in the watcher subshell
+// is the group leader's PID. All wrapper arguments stay positional.
+const H3_GUARD = `
+read -r start || exit 1
+exec 3<&0
+( read -r stop <&3 || kill -KILL -- "-$$" ) &
+watcher=$!
+"$@" </dev/null 3<&-
+status=$?
+kill "$watcher" 2>/dev/null
+wait "$watcher" 2>/dev/null
+exit "$status"
+`;
+
+function spawnWrapper(command: string, args: string[], timeoutMs: number, marker: string): Promise<SpawnResult> {
     return new Promise((resolveSpawn, rejectSpawn) => {
         // Detached: a timeout must kill the wrapper AND the python runtime it spawned, or a
         // timed-out render keeps burning the GPU after the caller has moved on.
-        const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+        const child = spawn('/bin/bash', ['-c', H3_GUARD, 'h3-guard', command, ...args], {
+            stdio: 'pipe',
+            detached: true,
+        });
+        if (child.pid !== undefined) {
+            try {
+                writeFileSync(marker, String(child.pid));
+                child.stdin.write('start\n');
+            } catch (error) {
+                child.stdin.end();
+                rejectSpawn(error);
+                return;
+            }
+        }
         let stdout = '';
         let stderr = '';
         let timedOut = false;
-        const timer = setTimeout(() => {
-            timedOut = true;
+        let cancelled = false;
+        const killGroup = () => {
             try {
                 if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
             } catch {
                 // The group is already gone (ESRCH) — nothing left to kill.
             }
+        };
+        const cancel = () => {
+            cancelled = true;
+            killGroup();
+        };
+        process.once('SIGTERM', cancel);
+        process.once('SIGINT', cancel);
+        const timer = setTimeout(() => {
+            timedOut = true;
+            killGroup();
         }, timeoutMs);
+        const cleanup = () => {
+            clearTimeout(timer);
+            process.off('SIGTERM', cancel);
+            process.off('SIGINT', cancel);
+        };
         child.stdout.on('data', (chunk: Buffer) => {
             stdout += chunk.toString('utf8');
         });
         child.stderr.on('data', (chunk: Buffer) => {
             stderr += chunk.toString('utf8');
         });
-        child.on('error', (err) => {
-            clearTimeout(timer);
-            rejectSpawn(err);
+        child.on('error', (error) => {
+            cleanup();
+            rejectSpawn(error);
         });
         child.on('close', (code) => {
-            clearTimeout(timer);
+            cleanup();
+            if (cancelled) return rejectSpawn(new Error('h3-local render cancelled'));
             resolveSpawn({ stdout, stderr, code: code ?? 1, timedOut });
         });
     });
@@ -116,8 +268,8 @@ function stderrTail(text: string): string {
 
 function positiveInt(value: string): number | null {
     if (value === '') return null;
-    const parsed = Number.parseInt(value, 10);
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+    const parsed = Number(value);
+    return Number.isInteger(parsed) && parsed > 0 && parsed <= 2_147_483_647 ? parsed : null;
 }
 
 export const createH3Local: ProviderFactory = (options?: ProviderOptions): ImageProvider => {
@@ -146,6 +298,7 @@ export const createH3Local: ProviderFactory = (options?: ProviderOptions): Image
                 );
             }
 
+            await checkH3(wrapper, readEnv);
             const canvas =
                 req.width !== undefined && req.height !== undefined && h3ExactSize(req.width, req.height)
                     ? { width: req.width, height: req.height }
@@ -153,6 +306,8 @@ export const createH3Local: ProviderFactory = (options?: ProviderOptions): Image
 
             const sessionDir = resolve(tmpdir(), 'kk-image-gen-h3-local');
             await mkdir(sessionDir, { recursive: true });
+            await checkStorage(sessionDir);
+            if (req.outputDir) await checkStorage(req.outputDir);
             const tmpOutput = resolve(sessionDir, `out-${randomBytes(8).toString('hex')}.png`);
 
             const args: string[] = [
@@ -170,7 +325,10 @@ export const createH3Local: ProviderFactory = (options?: ProviderOptions): Image
             }
 
             try {
-                const spawnResult = await spawnWrapper(wrapper, args, timeoutMs);
+                const queueMs = positiveInt(readEnv('H3_LOCAL_QUEUE_MS')) ?? 120_000;
+                const spawnResult = await withGpu(sessionDir, queueMs, (marker) =>
+                    spawnWrapper(wrapper, args, timeoutMs, marker),
+                );
                 if (spawnResult.timedOut) {
                     throw new Error(
                         `h3-local wrapper timed out after ${timeoutMs}ms (${canvas.width}x${canvas.height})${stderrTail(spawnResult.stderr)}`,

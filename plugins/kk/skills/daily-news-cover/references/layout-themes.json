@@ -1,0 +1,67 @@
+{
+    "version": 2,
+    "masthead": {
+        "issuePrefix": "EP."
+    },
+    "layout": {
+        "topScrimRatio": 0.2,
+        "topScrimOpacity": 0.55,
+        "bottomScrimStartRatio": 0.34,
+        "bottomScrimMidOpacity": 0.65,
+        "bottomScrimEndOpacity": 0.95,
+        "headlineBottomPadding": 2,
+        "eyebrowFontSize": 14
+    },
+    "defaultTheme": "news",
+    "defaultCategory": "AI 快讯",
+    "themes": {
+        "news": {
+            "label": "AI 快讯",
+            "scrim": "#070D1A",
+            "primaryText": "#FFFFFF",
+            "accent": "#FFB800",
+            "badgeBg": "#FFB800",
+            "badgeText": "#070D1A"
+        },
+        "product": {
+            "label": "产品动态",
+            "scrim": "#060E1E",
+            "primaryText": "#FFFFFF",
+            "accent": "#38BDF8",
+            "badgeBg": "#38BDF8",
+            "badgeText": "#060E1E"
+        },
+        "security": {
+            "label": "安全警报",
+            "scrim": "#140810",
+            "primaryText": "#FFFFFF",
+            "accent": "#F43F5E",
+            "badgeBg": "#F43F5E",
+            "badgeText": "#FFFFFF"
+        },
+        "market": {
+            "label": "资本市场",
+            "scrim": "#09101C",
+            "primaryText": "#FFFFFF",
+            "accent": "#F59E0B",
+            "badgeBg": "#F59E0B",
+            "badgeText": "#09101C"
+        },
+        "policy": {
+            "label": "行业政策",
+            "scrim": "#070E1C",
+            "primaryText": "#FFFFFF",
+            "accent": "#60A5FA",
+            "badgeBg": "#60A5FA",
+            "badgeText": "#070E1C"
+        },
+        "research": {
+            "label": "技术研究",
+            "scrim": "#061418",
+            "primaryText": "#FFFFFF",
+            "accent": "#2DD4BF",
+            "badgeBg": "#2DD4BF",
+            "badgeText": "#061418"
+        }
+    }
+}

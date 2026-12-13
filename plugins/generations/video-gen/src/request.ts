@@ -33,9 +33,21 @@ export const AVATAR_PROVIDERS = ['musetalk', 'echomimic-v2'] as const;
 /** Image extensions an accepted host portrait may carry. */
 export const PORTRAIT_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp'] as const;
 
+/** The operator's tracking-ledger id shape: `C<episode>-<seq>` (0531). */
+export const CLIP_ID_PATTERN = /^C\d{4}-\d{2}$/;
+
 /** Explicit teaser window; both bounds are seconds into the episode audio. */
 export const HookWindowSchema = z.strictObject({
     startSec: z.number().min(0),
+    endSec: z.number().positive(),
+});
+
+/**
+ * A window on the **video** clock (t = 0 is the first rendered frame) where the host bubble shows
+ * (0529). Order, overlap and the render-length bound are judged by `assertPresenterWindows`.
+ */
+export const PresenterWindowSchema = z.strictObject({
+    startSec: z.number().nonnegative(),
     endSec: z.number().positive(),
 });
 
@@ -83,6 +95,8 @@ export const VideoPresentationSchema = z.strictObject({
     captionStyle: z.enum(['kinetic', 'off']),
     brandLabel: z.string().min(1).optional(),
     cta: z.string().min(1).optional(),
+    /** Synthetic-media disclosure chip; optional so a pre-0532 standalone request still parses. */
+    aiLabel: z.enum(['always', 'off']).optional(),
 });
 
 /** Parsed {@link VideoPresentationSchema} payload. */
@@ -108,6 +122,14 @@ export const ExplicitVideoRequestSchema = z.strictObject({
     /** Reel length when the brief names no hook window. */
     durationTargetSec: z.number().positive(),
     hook: HookWindowSchema.optional(),
+    /**
+     * `hybrid-pip` only: the bubble's windows on the video clock; one presenter clip per window.
+     * `.min(1)` because an empty list reads as "no bubble" while the renderer would show one on every
+     * frame — dropping the key is how a brief keeps the legacy full-length bubble.
+     */
+    presenterWindows: z.array(PresenterWindowSchema).min(1).optional(),
+    /** Operator tracking-ledger id (`C0012-02`), copied into the Content metadata (0531). */
+    clipId: z.string().regex(CLIP_ID_PATTERN, 'clipId must look like C0012-02').optional(),
     presentation: VideoPresentationSchema,
     provider: VideoRenderProviderSchema.optional(),
     /** Standalone editorial GPU failures propagate unless this is explicitly `true`. */
@@ -218,6 +240,10 @@ export function parseExplicitVideoRequest(raw: unknown, baseDir: string = proces
         throw new Error(
             `video-gen: visualMode "${request.visualMode}" needs at least one image (avatar is the only mode without stills)`,
         );
+    }
+    // 0529: only the PiP shell has a bubble to place, so windows on any other mode are a brief bug.
+    if (request.presenterWindows !== undefined && request.visualMode !== 'hybrid-pip') {
+        throw new Error(`video-gen: presenterWindows need visualMode "hybrid-pip", got "${request.visualMode}"`);
     }
     const provider = resolveModeProvider({
         visualMode: request.visualMode,

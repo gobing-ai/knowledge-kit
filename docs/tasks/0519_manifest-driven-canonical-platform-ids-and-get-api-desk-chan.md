@@ -4,7 +4,7 @@ name: Manifest-driven canonical platform IDs and GET /api/desk/channels + bot re
 status: done
 template: feature-impl
 created_at: 2026-12-08T00:07:32.541Z
-updated_at: "2026-12-08T07:14:14.299Z"
+updated_at: "2026-12-12T03:32:33.587Z"
 feature_id: G867
 priority: P2
 tags:
@@ -121,11 +121,11 @@ Platform ids now come from the plugin manifests, and the desk can answer "is thi
 |-------------|--------|----------|
 | R1 | MET | `apps/cli/src/desk/channels.ts:32` `canonicalPlatformId` (`wechatmp-pub`→`wechatmp`, `xhs-pub`→`xhs`, legacy `wechat`→`wechatmp`) and `:53` `discoverPlatformIds` (publish manifests + `manual`, sorted/deduped); `apps/cli/src/desk/schemas.ts:20` `DeskPlatformIdSchema` replaces the hardcoded enum at `:125` (`metric.upsert`) and `:252` (`accounts/connect`), normalizing on parse; `apps/cli/src/desk/importers/index.ts:71,120` default to `wechatmp`. Proven by `apps/cli/tests/desk/channels.test.ts:66` (canonicalization incl. the alias and slug refusal) and `apps/cli/tests/board/desk.test.ts` (a `wechat` connect stores `wechatmp`; a non-slug is 400). Fix pass (2026-12-07): `kk desk insights sync --platform` now canonicalizes through `canonicalPlatformId` (`wechat` → `wechatmp`) and refuses a non-slug with `kk.desk.platform.invalid` (`apps/cli/src/commands/desk.ts:705`; `apps/cli/tests/commands/desk.test.ts:231`). Imported posts are canonicalized at the `ImportedPostSchema` boundary (`apps/cli/src/desk/importers/index.ts:36`), so a `wechat` post never splits the `(platform, external_id)` dedupe key; a non-slug is a validation issue, never a thrown sync (`apps/cli/tests/desk/importers.test.ts:31`, `:72`). |
 | R2 | MET | `apps/cli/src/desk/channels.ts:122` `createChannelProbeCache` (TTL + per-plugin invalidation, rejections uncached) and `:191` `collectChannelReadiness` (bot binding from `browserSession.profileName`, readiness precedence, bounded 4-way probe concurrency); `apps/cli/src/board/desk.ts:460` `GET /api/desk/channels`, `:1042` `POST /api/desk/bots/:name/refresh` (name validated as one segment, unbound bot 404, cache invalidated, re-probe), `CHANNEL_PROBE_TTL_MS` at `:166`; `apps/board/src/desk/client.ts:177,186` `channels()`/`refreshBot()`. Proven by `apps/cli/tests/desk/channels.test.ts` (ready / needs-login / unavailable / unknown, inventory degradation, cache reuse + invalidation, concurrency cap) and `apps/cli/tests/board/desk.test.ts` (catalog shape, cache across two reads, refresh re-probes, 404/400, 403 ×3), `apps/board/tests/desk/client.test.ts` (path, header, refusal). Fix pass (2026-12-07): `POST /api/desk/bots/:name/refresh` invalidates every channel bound to the bot, not only the first, and answers 404 `desk.bot.unknown` when none binds it (`apps/cli/src/board/desk.ts:1080-1082`), proven by `apps/cli/tests/board/desk.test.ts:908` with a second xhs-bound fixture plugin via `KK_PLUGIN_PATH` (a first-only mutant fails it). |
-| R3 | MET | `docs/04_DESIGN.md` documents the canonical-id rule, both routes, the readiness precedence, the 30 s cache and the client methods in this commit; `bun run lint` (Biome + typecheck) clean; light gate receipt `.spur/run/0519-check-receipt.json` PASS (6 checks, 10 files). |
+| R3 | MET | `docs/04_DESIGN.md` documents the canonical-id rule, both routes, the readiness precedence, the 30 s cache and the client methods in this commit; `bun run lint` (Biome + typecheck) clean; light gate receipt `.spur/run/0519-check-receipt.json (receipt LOST with its gitignored .spur/run plane, ADR-131)` PASS (6 checks, 10 files). |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| R1 Manifest-driven canonical platform IDs replacing hardcoded 6-platform enum | MET | test | `apps/cli/tests/desk/channels.test.ts` + `apps/cli/tests/board/desk.test.ts` under `.spur/run/0519-check-receipt.json` |
+| R1 Manifest-driven canonical platform IDs replacing hardcoded 6-platform enum | MET | test | `apps/cli/tests/desk/channels.test.ts` + `apps/cli/tests/board/desk.test.ts` under `.spur/run/0519-check-receipt.json (receipt LOST with its gitignored .spur/run plane, ADR-131)` |
 | R2 Channel readiness API GET /api/desk/channels and guarded bot refresh | MET | test | `apps/cli/tests/board/desk.test.ts` (channel readiness routes block) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
@@ -137,11 +137,11 @@ Platform ids now come from the plugin manifests, and the desk can answer "is thi
 | --- | --- | --- |
 | R1 | MET | `apps/cli/src/desk/channels.ts:32` `canonicalPlatformId` (`wechatmp-pub`→`wechatmp`, `xhs-pub`→`xhs`, legacy `wechat`→`wechatmp`) and `:53` `discoverPlatformIds` (publish manifests + `manual`, sorted/deduped); `apps/cli/src/desk/schemas.ts:20` `DeskPlatformIdSchema` replaces the hardcoded enum at `:125` (`metric.upsert`) and `:252` (`accounts/connect`), normalizing on parse; `apps/cli/src/desk/importers/index.ts:71,120` default to `wechatmp`. Proven by `apps/cli/tests/desk/channels.test.ts:66` (canonicalization incl. the alias and slug refusal) and `apps/cli/tests/board/desk.test.ts` (a `wechat` connect stores `wechatmp`; a non-slug is 400). |
 | R2 | MET | `apps/cli/src/desk/channels.ts:122` `createChannelProbeCache` (TTL + per-plugin invalidation, rejections uncached) and `:191` `collectChannelReadiness` (bot binding from `browserSession.profileName`, readiness precedence, bounded 4-way probe concurrency); `apps/cli/src/board/desk.ts:460` `GET /api/desk/channels`, `:1042` `POST /api/desk/bots/:name/refresh` (name validated as one segment, unbound bot 404, cache invalidated, re-probe), `CHANNEL_PROBE_TTL_MS` at `:166`; `apps/board/src/desk/client.ts:177,186` `channels()`/`refreshBot()`. Proven by `apps/cli/tests/desk/channels.test.ts` (ready / needs-login / unavailable / unknown, inventory degradation, cache reuse + invalidation, concurrency cap) and `apps/cli/tests/board/desk.test.ts` (catalog shape, cache across two reads, refresh re-probes, 404/400, 403 ×3), `apps/board/tests/desk/client.test.ts` (path, header, refusal). |
-| R3 | MET | `docs/04_DESIGN.md` documents the canonical-id rule, both routes, the readiness precedence, the 30 s cache and the client methods in this commit; `bun run lint` (Biome + typecheck) clean; light gate receipt `.spur/run/0519-check-receipt.json` PASS (6 checks, 10 files). |
+| R3 | MET | `docs/04_DESIGN.md` documents the canonical-id rule, both routes, the readiness precedence, the 30 s cache and the client methods in this commit; `bun run lint` (Biome + typecheck) clean; light gate receipt `.spur/run/0519-check-receipt.json (receipt LOST with its gitignored .spur/run plane, ADR-131)` PASS (6 checks, 10 files). |
 
 | AC | Status | Evidence Type | Evidence |
 | --- | --- | --- | --- |
-| R1 Manifest-driven canonical platform IDs replacing hardcoded 6-platform enum | MET | test | `apps/cli/tests/desk/channels.test.ts` + `apps/cli/tests/board/desk.test.ts` under `.spur/run/0519-check-receipt.json` |
+| R1 Manifest-driven canonical platform IDs replacing hardcoded 6-platform enum | MET | test | `apps/cli/tests/desk/channels.test.ts` + `apps/cli/tests/board/desk.test.ts` under `.spur/run/0519-check-receipt.json (receipt LOST with its gitignored .spur/run plane, ADR-131)` |
 | R2 Channel readiness API GET /api/desk/channels and guarded bot refresh | MET | test | `apps/cli/tests/board/desk.test.ts` (channel readiness routes block) |
 
 **SECUA**
@@ -160,7 +160,7 @@ Platform ids now come from the plugin manifests, and the desk can answer "is thi
 - P3 · deferred to 0521 · `apps/board/src/desk/voice-insights.tsx:179` still renders a hardcoded six-platform `<select>`; the API now publishes `platforms` for it, but the UI change belongs to 0521's dynamic-selector work (its task title names it).
 - P3 · noted, no change · every catalog read re-runs `discoverAllPlugins()`, which re-reads the manifests from disk. That is milliseconds against the probe cost and keeps the catalog honest about a plugin added mid-session; caching it would be premature.
 
-**Review surface** — host-inline run: reviewer and implementer are the same session; the P3 concurrency fix was re-gated afterwards (`spur task gate 0519 light`, receipt `.spur/run/0519-check-receipt.json`).
+**Review surface** — host-inline run: reviewer and implementer are the same session; the P3 concurrency fix was re-gated afterwards (`spur task gate 0519 light`, receipt `.spur/run/0519-check-receipt.json (receipt LOST with its gitignored .spur/run plane, ADR-131)`).
 
 ### References
 

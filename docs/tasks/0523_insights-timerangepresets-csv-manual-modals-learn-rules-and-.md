@@ -4,7 +4,7 @@ name: Insights TimeRangePresets, CSV/manual modals, Learn rules, and Channels & 
 status: done
 template: feature-impl
 created_at: 2026-12-08T00:21:57.908Z
-updated_at: "2026-12-08T08:41:23.610Z"
+updated_at: "2026-12-12T03:32:38.440Z"
 feature_id: G868
 priority: P2
 tags:
@@ -108,7 +108,7 @@ Insights is now windowed, writable from the panel, and shows live channel readin
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| R4 Insights TimeRangePresets, CSV/manual modals, Learn rules, Channels and Bots cards | MET | test | `apps/board/tests/desk/view.test.ts` (G868 R4 block) + `apps/board/src/desk/insights-panel.tsx` under `.spur/run/0523-check-receipt.json` |
+| R4 Insights TimeRangePresets, CSV/manual modals, Learn rules, Channels and Bots cards | MET | test | `apps/board/tests/desk/view.test.ts` (G868 R4 block) + `apps/board/src/desk/insights-panel.tsx` under `.spur/run/0523-check-receipt.json (receipt LOST with its gitignored .spur/run plane, ADR-131)` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
@@ -123,7 +123,7 @@ Insights is now windowed, writable from the panel, and shows live channel readin
 
 | AC | Status | Evidence Type | Evidence |
 | --- | --- | --- | --- |
-| R4 Insights TimeRangePresets, CSV/manual modals, Learn rules, Channels and Bots cards | MET | test + static-ref | `apps/board/tests/desk/view.test.ts` (G868 R4 block) + `apps/board/src/desk/insights-panel.tsx` under `.spur/run/0523-check-receipt.json` |
+| R4 Insights TimeRangePresets, CSV/manual modals, Learn rules, Channels and Bots cards | MET | test + static-ref | `apps/board/tests/desk/view.test.ts` (G868 R4 block) + `apps/board/src/desk/insights-panel.tsx` under `.spur/run/0523-check-receipt.json (receipt LOST with its gitignored .spur/run plane, ADR-131)` |
 
 **SECUA**
 

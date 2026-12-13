@@ -97,19 +97,24 @@ title: 一个短视频
 audio: media/episode.wav
 images: [media/cover.png, media/diagram.png]   # optional for `avatar` only
 format: editorial                               # editorial | avatar | hybrid-pip (default editorial)
-style: daily-ai                                 # neutral | daily-ai (default neutral)
+style: daily-ai                                 # neutral | daily-ai | salty-pilot (default neutral)
 description: 一句话说明                        # optional; becomes the Content body
 portrait: media/host.png                        # required by avatar and hybrid-pip
+clipId: C0012-02                                # optional; operator ledger id, copied into the Content
 clip: { startSec: 2, endSec: 22 }               # optional; must sit inside the probed audio
-presentation: { captionStyle: off }             # optional; kinetic | off, brandLabel, cta
+presentation: { captionStyle: off }             # optional; kinetic | off, brandLabel, cta, aiLabel
 ```
 
 The schema is strict: an unknown key fails the run. Resolution order:
 
 1. **Presentation** — brief → style → format → built-ins (`captionStyle: kinetic`, the shell's own
-   podcast CTA). `resolveVideoBrief().sources.presentation` names the winning layer per field.
+   podcast CTA, `aiLabel: off`). `resolveVideoBrief().sources.presentation` names the winning layer
+   per field. `aiLabel: always` forces the `AI生成` disclosure chip onto an editorial frame (the
+   cloned-voice waveform video); `avatar` and `hybrid-pip` always carry exactly one chip, so an
+   `aiLabel: "off"` there is refused by name rather than hiding a legal notice.
 2. **Format/style** — shipped portable presets only: `presets/formats/{editorial,avatar,hybrid-pip}.yaml`
-   and `presets/styles/{neutral,daily-ai}.yaml`. An unknown name is refused by name, and a name that
+   and `presets/styles/{neutral,daily-ai,salty-pilot}.yaml` (`salty-pilot` is the 咸话咸说 pilot's
+   show-branded CTA + brand chip, editorial chip on). An unknown name is refused by name, and a name that
    is not one lowercase path segment (separators, `..`, dots) is refused before any read.
 3. **Runtime** — explicit `runtime_file` > the operator config's `video:` key (`KK_CONFIG`, else
    `~/.config/kk/config.yaml`) > safe defaults. Runtime fields: `provider`,
@@ -118,12 +123,38 @@ The schema is strict: an unknown key fails the run. Resolution order:
 
 Preflight refusals (all before a renderer or GPU exists): missing/empty audio, image or portrait;
 `editorial`/`hybrid-pip` without a still; `avatar`/`hybrid-pip` without a portrait or without a named
-presenter provider; any GPU provider without `colab.gpu`; a clip outside the probed source; an
-unknown format/style/preset key. Standalone editorial GPU failures propagate unless the runtime sets
+presenter provider; any GPU provider without `colab.gpu`; a clip outside the probed source;
+`presenterWindows` on anything but `hybrid-pip`, an empty window list, or windows that are
+unordered, overlapping, zero-length or end after the resolved reel; an unknown format/style/preset
+key.
+
+`presenterWindows` are seconds on the **rendered video** (t = 0 is the first frame, i.e. the start of
+the sliced hook audio), not on the source audio, and one presenter clip is required per window. The
+bubble hard cuts in and out — there is no fade — and the windows never change the reel's length or
+audio.
+
+```yaml
+# a hybrid-pip half: the host bubble shows only in the opening and closing windows
+format: hybrid-pip
+portrait: media/host.png
+presenterWindows:
+  - { startSec: 0, endSec: 8 }      # 0–8s of the rendered video
+  - { startSec: 37, endSec: 45 }    # last 8s; the checked reel here is 45s long
+``` Standalone editorial GPU failures propagate unless the runtime sets
 `allowEditorialFallback: true` — the daily path keeps its unconditional Wan→Ken-Burns fallback.
 
 Artifacts land in the brief's `outputDir` (default `<brief dir>/output`) as `hook.wav`, `words.json`,
-`video.mp4`, `public/` and the `--out` Content — never the daily `<date>_*` names.
+`video.mp4`, `public/` and the `--out` Content — never the daily `<date>_*` names. A presenter render
+also writes `presenter-timing.jsonl`: one JSON line per MuseTalk job (window, audio seconds, estimate,
+measured `stageSec` for allocate/upload/exec/download/stop, the worker's own bootstrap and inference
+seconds, and the ledger total), and the Content metadata carries `clipId` plus the per-window
+`presenterTiming` totals so a render can be joined to the operator's tracking ledger.
+
+**Pilot material (D92).** `docs/pilot-runbook.md` is the operator's runbook for the 咸话咸说
+digital-human pilot: input bounds per format, the render commands, how to read
+`presenter-timing.jsonl`, the 600 s job budget, and the pre-publish QA checklist. Copy a template from
+`examples/pilot/{editorial,hybrid-pip,avatar}.brief.yaml` to start a run; each one resolves through
+`resolveVideoBrief` as written (test: `tests/brief.test.ts`).
 
 ### The standalone workflow (`kk-video-generate`)
 
@@ -233,7 +264,7 @@ reserved for platform UI, so nothing readable renders there:
 | --- | --- |
 | `EditorialReel` | Ken-Burns stills (or `wan21-i2v` clips) in equal slices, headline card, kinetic word-highlighted captions, waveform strip, 3.5s podcast CTA tail. |
 | `AvatarReel` | The synthesized presenter clip fills the frame, with the same captions, waveform and CTA, plus the always-on `AI生成` label. |
-| `HybridPipReel` | `EditorialReel` canvas plus a 320px circular MuseTalk bubble at bottom-left, clear of the overlay margins by construction. |
+| `HybridPipReel` | `EditorialReel` canvas plus a 320px circular MuseTalk bubble at bottom-left, clear of the overlay margins by construction; one `Sequence` per `presenterWindows` entry, so the bubble only shows inside them, and the reel owns the frame's single `AI生成` chip (the inner canvas is rendered with `aiLabel={false}`). |
 
 ## 5. Colab GPU runner
 
@@ -260,6 +291,23 @@ openmmlab cu118/torch2.0 wheel index), and ten sha256-verified weights from pinn
 the env's interpreter, `MPLBACKEND=Agg` and no inherited `PYTHONPATH`, its output streamed into the worker log.
 Any failed step exits 1 with `musetalk: bootstrap failed: <step>: …`. Live T4 run (2026-12-05): 408.9 s
 end-to-end for a 12 s hook against the 600 s timeout; the env is ready about 145 s after the worker starts.
+
+**The T4 job budget (0530, retuned 0534).** That measurement is a cost model, not an anecdote: one job
+costs `estimateMusetalkJobSec(audioSec) = 220 s + 12.5 s × audioSec`, fitted 1–7 % above the 0534 live
+jobs (347.38–365.96 s over four 12 s windows, 385.92 s for 15 s), so 12 s ≈ 370 s, 15 s ≈ 408 s and 25 s ≈ 533 s
+— the largest clip that clears the 540 s budget (90 % of the 600 s timeout). Live runs cover only
+12–15 s; past that the model's steeper-than-measured slope is the safety margin. Every
+MuseTalk job on a `T4` (each `presenterWindows` entry, the full-screen `avatar` clip and the
+no-window `hybrid-pip` clip) is refused before its slice or session when the estimate exceeds that
+budget, naming the window, its audio length, the estimate and the limit. On `L4`/`A100` the guard
+does not run — the constants describe a T4 only. The timeout itself never moves: a job that cannot
+fit is a shorter window, not a longer deadline.
+
+A brief with `presenterWindows` therefore runs **one job per window**, sequentially, each slicing
+the already-cut hook audio without the teaser fades (`presenter-audio-<n>.wav`), writing
+`<runDate>_presenter_<n>.mp4` and keeping its own failure log
+(`colab-musetalk-worker-<n>.log`). Each window pays the fixed bootstrap again, which is why the
+pilot uses two short windows rather than one long clip.
 
 **Wan2.1 weight source (0453 R2).** `createWan21Provider` stages `python/wan21-i2v-models.json` (the
 pinned `Wan-AI/Wan2.1-I2V-14B-480P-Diffusers` snapshot, 34 files / 90.1 GB) beside the worker, and

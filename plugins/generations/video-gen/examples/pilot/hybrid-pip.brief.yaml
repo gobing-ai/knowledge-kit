@@ -1,0 +1,13 @@
+# 咸话咸说 pilot — segmented PiP short: editorial canvas plus the host bubble in two windows.
+# Each window is its own MuseTalk job; keep both under the T4 budget (≈19 s of audio each).
+title: 咸话咸说 试播 · 画中画
+audio: media/episode.wav
+images: [media/cover.png]
+format: hybrid-pip
+style: salty-pilot
+portrait: media/host.png            # operator's own or consented portrait, cropped square
+clipId: C0000-02
+# Seconds on the rendered video (t = 0 is the first frame), not on the source audio.
+presenterWindows:
+  - { startSec: 0, endSec: 12 }     # opening hook
+  - { startSec: 33, endSec: 45 }    # closing call to action

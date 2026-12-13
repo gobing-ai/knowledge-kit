@@ -24,12 +24,15 @@ import {
     type ColabJob,
     DEFAULT_COLAB_CACHE_DIR,
     LOCAL_KILL_GRACE_MS,
+    parseMusetalkTiming,
     parseWorkerResult,
     runColabJob,
     sessionName,
     WORKER_LOG_MAX_BYTES,
     WORKER_RESULT_MARKER,
+    workerLogPath,
 } from '../src/colab-runner';
+
 import type { RunProcess } from '../src/process';
 import { WAN21_SUPPORT_FILES } from '../src/visual-provider';
 import { fakeBudgetLock } from './fixtures';
@@ -125,6 +128,75 @@ describe('frozen argv (step-0 spike)', () => {
         ]);
         expect(buildStopArgv('s1')).toContain('stop');
         expect(buildStopArgv('s1')).toContain('s1');
+    });
+});
+
+describe('per-stage timing and worker timings (0531 R2/R3)', () => {
+    it('parses the worker bootstrap and inference lines, and never guesses', () => {
+        const timing = parseMusetalkTiming(
+            'musetalk: bootstrap ok\nenv ready after 145.2s\ninference done after 370.4s\n',
+        );
+        expect(timing).toEqual({ bootstrapSec: 145.2, inferenceSec: 225.2 });
+        // Inference is measured from worker start, so Y alone is not the inference time.
+        expect(parseMusetalkTiming('env ready after 100s\n').inferenceSec).toBeNull();
+        expect(parseMusetalkTiming('env ready after 100s\n').bootstrapSec).toBe(100);
+        expect(parseMusetalkTiming('inference done after 300s\n')).toEqual({
+            bootstrapSec: null,
+            inferenceSec: null,
+        });
+        expect(parseMusetalkTiming('no metrics here\n')).toEqual({ bootstrapSec: null, inferenceSec: null });
+        // A clock that went backwards is unreadable, not a negative duration.
+        expect(parseMusetalkTiming('env ready after 300s\ninference done after 200s\n').inferenceSec).toBeNull();
+    });
+
+    it('returns measured stage seconds and the worker log on success', async () => {
+        const harness = scratch();
+        let clock = 1_000;
+        const runProcess: RunProcess = async (argv) => {
+            harness.calls.push({ argv });
+            // Each verb advances the fake clock by a distinct amount.
+            clock += { new: 1_000, upload: 2_000, exec: 30_000, download: 4_000, stop: 500 }[argv[1] as string] ?? 0;
+            if (argv[1] === 'exec') {
+                return {
+                    code: 0,
+                    stdout: `${WORKER_RESULT_MARKER}{"cache":"drive","outputs":["/content/kk-video/clip-0.mp4"]}\n`,
+                    stderr: 'env ready after 145.2s\ninference done after 370.4s\n',
+                };
+            }
+            // The runner reads the downloaded file back; a missing one fails the job.
+            if (argv[1] === 'download') writeFileSync(argv[3] as string, 'mp4');
+            return { code: 0, stdout: '', stderr: '' };
+        };
+        const result = await runColabJob(job(), { ...deps(harness), runProcess, now: () => clock });
+        expect(result.error ?? '').toBe('');
+        expect(result.ok).toBe(true);
+        expect(result.stageSec).toEqual({ allocate: 1, upload: 2, exec: 30, download: 4, stop: 0.5 });
+        expect(parseMusetalkTiming(result.workerLog ?? '')).toEqual({ bootstrapSec: 145.2, inferenceSec: 225.2 });
+    });
+
+    it('measures the stages it reached on a failed job too', async () => {
+        const harness = scratch();
+        let clock = 1_000;
+        const runProcess: RunProcess = async (argv) => {
+            harness.calls.push({ argv });
+            clock += { new: 1_000, upload: 1_000, exec: 5_000, stop: 500 }[argv[1] as string] ?? 0;
+            return argv[1] === 'exec'
+                ? { code: 1, stdout: '', stderr: 'CUDA out of memory' }
+                : { code: 0, stdout: '', stderr: '' };
+        };
+        const result = await runColabJob(job(), { ...deps(harness), runProcess, now: () => clock });
+        expect(result.ok).toBe(false);
+        expect(Object.keys(result.stageSec ?? {}).sort()).toEqual(['allocate', 'exec', 'stop', 'upload']);
+        expect(result.stageSec?.download).toBeUndefined();
+        expect(result.workerLog).toBeUndefined();
+    });
+});
+
+describe('worker log naming (0530 R4)', () => {
+    it('keeps one log per presenter window and the legacy name for a single job', () => {
+        expect(workerLogPath('/out', 'musetalk')).toBe(join('/out', 'colab-musetalk-worker.log'));
+        expect(workerLogPath('/out', 'musetalk', '-1')).toBe(join('/out', 'colab-musetalk-worker-1.log'));
+        expect(workerLogPath('/out', 'musetalk', '-2')).toBe(join('/out', 'colab-musetalk-worker-2.log'));
     });
 });
 

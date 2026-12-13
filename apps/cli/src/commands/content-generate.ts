@@ -117,6 +117,8 @@ export interface NewsStageSettings {
     cover_provider: string;
     cover_model: string;
     cover_fallback: string;
+    cover_ref_provider: string;
+    cover_ref_model: string;
     cards_enabled: boolean;
     cards: number;
     xhs_style: string;
@@ -150,6 +152,8 @@ export const NEWS_STAGE_DEFAULTS: NewsStageSettings = {
     cover_provider: 'minimax',
     cover_model: 'image-01',
     cover_fallback: '',
+    cover_ref_provider: '',
+    cover_ref_model: '',
     cards_enabled: true,
     cards: 6,
     xhs_style: 'xhs-knowledge',
@@ -302,6 +306,20 @@ export function resolveNewsSettings(config: ContentConfigDocument): NewsStageSet
             fail(2, 'kk.content.generate', `config key 'workflows.kk-news-generate.${key}' must be a string`);
         }
         Object.assign(settings, { [key]: value });
+    }
+    // A local pin is strict even if an older profile still carries MiniMax's model
+    // and fallback. Cover and XHS remain independent for intentionally mixed runs.
+    if (settings.cover_provider === 'h3-local') {
+        settings.cover_model = 'h3';
+        settings.cover_fallback = '';
+        if (settings.cover_ref_provider) {
+            settings.cover_ref_provider = 'h3-local';
+            settings.cover_ref_model = 'h3';
+        }
+    }
+    if (settings.xhs_provider === 'h3-local') {
+        settings.xhs_model = 'h3';
+        settings.xhs_fallback = '';
     }
     return settings;
 }
@@ -721,6 +739,8 @@ const ARGS = {
         ctx.settings.cover_provider,
         ctx.settings.cover_model,
         ctx.settings.cover_fallback,
+        ctx.settings.cover_ref_provider,
+        ctx.settings.cover_ref_model,
     ],
     coverNormalize: (ctx: GenerateContext): string[] => [ctx.workDir, ctx.runDate],
     wrapDocs: (ctx: GenerateContext): string[] => [ctx.workDir, ctx.runDate, ctx.settings.voice_profile],

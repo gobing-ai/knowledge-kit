@@ -218,6 +218,7 @@ describe('bundle-plugins staging flow (in-process fixtures)', () => {
             const pluginSource = join(root, 'source-plugins');
             const marketplaceSource = join(root, 'source-marketplace');
             const fixturePlugin = writePluginSource(pluginSource, 'generations', 'fixture-gen');
+            mkdirSync(join(pluginSource, 'kk'));
             // Ship-shaped junk the prune filter must drop from the staged copy.
             mkdirSync(join(fixturePlugin, 'node_modules', '@gobing-ai'), { recursive: true });
             writeFileSync(join(fixturePlugin, 'node_modules', '@gobing-ai', 'kk-core'), 'workspace stub');
@@ -228,6 +229,9 @@ describe('bundle-plugins staging flow (in-process fixtures)', () => {
             const marketplaceTarget = join(root, 'staged-marketplace');
             const result = await bundlePlugins(pluginTarget, marketplaceTarget, pluginSource, marketplaceSource);
             expect(result).toEqual({ pluginTarget, marketplaceTarget });
+            expect(readFileSync(join(pluginTarget, 'kk/assets/xhxs-transparent.svg'))).toEqual(
+                readFileSync(join(REPO_ROOT, 'assets/general/xhxs-transparent.svg')),
+            );
             expect(existsSync(join(pluginTarget, 'generations', 'fixture-gen', 'dist', 'index.js'))).toBe(true);
             const stagedManifest = JSON.parse(
                 readFileSync(join(pluginTarget, 'generations', 'fixture-gen', 'plugin.json'), 'utf-8'),
@@ -404,6 +408,24 @@ describe('bundle-plugins declared check staging (0249 — real staged tree)', ()
             const verdict = lastJsonLine(result.stdout ?? '');
             expect(verdict.status).toBe('error');
             expect(String(verdict.detail)).toContain('SUBSTACK_PUBLICATION_URL');
+        } finally {
+            rmSync(probeCwd, { recursive: true, force: true });
+        }
+    });
+
+    it('ships the video brief CLI bundled, so an installed kk-video-generate can prepare a brief', () => {
+        // 0534: `video-prepare` spawned the raw staged src/brief-cli.ts, which dies on @gobing-ai/kk-core.
+        const cli = join(stagedPlugins, 'generations', 'video-gen', 'dist', 'brief-cli.js');
+        expect(existsSync(cli), cli).toBe(true);
+        const probeCwd = makeScratch('0534-brief-cli-');
+        try {
+            expect(nodeModulesAncestors(probeCwd)).toEqual([]);
+            const result = spawnSync('bun', [cli], { cwd: probeCwd, encoding: 'utf-8' });
+            const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
+            expect(output).not.toContain('Cannot find module');
+            // Reached main(): the usage refusal, not a module-load crash.
+            expect(output).toContain('missing --brief');
+            expect(result.status).not.toBe(0);
         } finally {
             rmSync(probeCwd, { recursive: true, force: true });
         }

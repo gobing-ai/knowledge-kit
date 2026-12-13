@@ -4,7 +4,7 @@ name: Render editorial image cuts at narration cues
 status: done
 template: feature-impl
 created_at: 2026-12-13T19:24:25.518Z
-updated_at: "2026-12-13T20:05:26.333Z"
+updated_at: "2026-12-13T23:11:22.579Z"
 feature_id: D911
 estimate_hours: 1
 
@@ -90,7 +90,7 @@ The explicit request validates cue count and limits this feature to the local ed
 
 - Project gate: `bun run gate` passed, including 7140 tests, build, typecheck, lint, and both rule presets.
 - Managed workflow run: `1d8527e2-35f9-41d1-9a81-e09782c2843d` reached done.
-- Findings: no open P1–P3 findings for this scoped change. A duplicate WBS blocked planning roster refresh during this run. The follow-up resolved the G61 and D92 records as 0548 and 0549.
+- Findings: no open P1–P3 findings for this scoped change. A duplicate WBS blocked planning roster refresh during this run. The merged corpus identifies the G61 WeChat cover issue as 0548 and the D92 presenter-window task as 0529.
 
 | Req | Status | Evidence |
 | --- | --- | --- |

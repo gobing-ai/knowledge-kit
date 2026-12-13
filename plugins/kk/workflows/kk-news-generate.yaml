@@ -206,9 +206,36 @@ nodes:
         expectFile: ${vars.work_dir}/24-script/${vars.run_date}_08_script-write_plan.json
         allowAppend: false
 
+  - id: script-humanize
+    description: "Polish the Chinese prose in the script plan and item bodies using kk:humanizer-zh while strictly preserving structure and core facts"
+    dependsOn: [script-write]
+    condition:
+      kind: shell
+      options:
+        command: >-
+          test -s "${vars.work_dir}/24-script/${vars.run_date}_08_script-write_plan.json"
+          && grep -q "status.*PASS" "${vars.work_dir}/pool-gate.json" 2>/dev/null
+    action:
+      kind: agent.run
+      onError: continue
+      options:
+        role: scribe
+        agent: ${vars.agent}
+        timeoutMs: 600000
+        # ADR-115 error tier: keep this prompt <= 1000 chars.
+        input: |
+          Follow ${vars.visual_skill_root}/humanizer-zh/SKILL.md to polish the Chinese prose for natural spoken rhythm and human voice, removing AI clichés and mechanical reflection while strictly keeping the JSON structure, IDs, titles, URLs, caps, and all core facts, numbers, dates, quotes, and attributions unchanged.
+          Edit ONLY prose fields:
+          1) ${vars.work_dir}/24-script/${vars.run_date}_08_script-write_plan.json (`intro`, `outro`, `items[].lead`, `items[].insight`, `social.short`, `social.long`; keep `cover`, `cards`, `excluded`, `version`, and all `id`s intact).
+          2) ${vars.work_dir}/21-plan/${vars.run_date}_03_plan_plan.json (`items[].body` only; keep `id`, `title`, `sourceUri`, `mediaType`, `metadata` intact).
+          Respect the caps and banned list in ${vars.skill_dir}/references/style-contract.zh.md.
+          Write both JSON files with your file-write tool.
+        expectFile: ${vars.work_dir}/24-script/${vars.run_date}_08_script-write_plan.json
+        allowAppend: false
+
   - id: script-check
     description: "`generate-check --step script`: dry-run the script validator; a fix verdict writes _08_script-write_errors.json beside the plan"
-    dependsOn: [script-write]
+    dependsOn: [script-humanize]
     condition:
       kind: shell
       options:

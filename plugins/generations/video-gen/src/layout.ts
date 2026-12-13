@@ -39,6 +39,12 @@ export interface HookWindow {
     endSec: number;
 }
 
+/** Window on the **video** clock (t = 0 is the first rendered frame) where the host bubble shows. */
+export interface PresenterWindow {
+    startSec: number;
+    endSec: number;
+}
+
 /** One aligned word from the whisper worker. */
 export interface WordTimestamp {
     word: string;
@@ -219,6 +225,33 @@ export function resolveStandaloneWindow(args: {
         );
     }
     return { startSec: hook.startSec, endSec: hook.endSec, durationSec: hook.endSec - hook.startSec };
+}
+
+/**
+ * Presenter-window policy (0529 R2): windows are listed in order on the rendered video's clock, so a
+ * backwards, overlapping or zero-length entry is a brief bug and a window past the last frame would
+ * ask 0530 for a clip the reel can never show. Pure, so it runs before any slice, transcription or
+ * job.
+ */
+export function assertPresenterWindows(windows: readonly PresenterWindow[], videoDurationSec: number): void {
+    for (const [index, window] of windows.entries()) {
+        const label = `presenterWindows[${index}] (${window.startSec}s–${window.endSec}s)`;
+        if (!(window.endSec > window.startSec)) {
+            throw new Error(`video-gen: ${label} must end after it starts`);
+        }
+        const previous = windows[index - 1];
+        if (previous !== undefined && window.startSec < previous.startSec) {
+            throw new Error(
+                `video-gen: ${label} starts before presenterWindows[${index - 1}] (${previous.startSec}s); list the windows in order`,
+            );
+        }
+        if (previous !== undefined && window.startSec < previous.endSec) {
+            throw new Error(`video-gen: ${label} overlaps presenterWindows[${index - 1}] (ends ${previous.endSec}s)`);
+        }
+        if (window.endSec > videoDurationSec) {
+            throw new Error(`video-gen: ${label} ends after the video ends (${videoDurationSec.toFixed(1)}s)`);
+        }
+    }
 }
 
 /**

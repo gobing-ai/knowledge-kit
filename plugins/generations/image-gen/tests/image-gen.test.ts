@@ -516,6 +516,61 @@ describe('0182 — the preset canvas reaches the provider, or the delivery is re
         expect(prompt.match(/avoid:/g)).toHaveLength(1);
     });
 
+    test('0544: the private daily card recipe resolves only with its fixed cover style', async () => {
+        const stubby = recordingStub('minimax', { model: 'image-01', bytes: pngBytes(864, 1152) });
+        const daily = (style: string) => ({
+            ...xhsCardDoc(),
+            metadata: {
+                imageGen: {
+                    job: 'free',
+                    format: 'daily-news-card',
+                    style,
+                    provider: 'minimax',
+                    model: 'image-01',
+                    vars: { subject: 'filmstrip and waveform', headline: '同一标题', points: '一条要点' },
+                },
+            },
+        });
+        await expect(runOut('daily-wrong', [daily('cute')], stubby.provider, cardComposer())).rejects.toThrow(
+            /quasi-news-podcast/,
+        );
+        expect(stubby.requests).toHaveLength(0);
+        const content = await runOut('daily-card', [daily('quasi-news-podcast')], stubby.provider, cardComposer());
+        expect(imagesOf(content)).toHaveLength(1);
+        expect(stubby.requests[0]?.prompt).toContain('filmstrip and waveform');
+    });
+
+    test('0545: daily copy-only recomposition verifies raw bytes and never invokes a provider', async () => {
+        const stubby = recordingStub('minimax', { model: 'image-01', bytes: pngBytes(864, 1152) });
+        const bytes = pngBytes(768, 1024);
+        const path = join(TMP, 'raw.png');
+        writeFileSync(path, bytes);
+        const doc = {
+            ...xhsCardDoc(),
+            metadata: {
+                imageGen: {
+                    job: 'free',
+                    format: 'daily-news-card',
+                    provider: 'h3-local',
+                    model: 'h3',
+                    vars: { subject: 'a filmstrip', headline: '标题', points: '短句' },
+                },
+            },
+        };
+        const old = process.env.KK_DAILY_CARD_REUSE;
+        try {
+            process.env.KK_DAILY_CARD_REUSE = JSON.stringify({ path, sha256: Bun.SHA256.hash(bytes, 'hex') });
+            const content = await runOut('daily-recompose', [doc], stubby.provider, cardComposer());
+            expect(imagesOf(content)[0]?.provider).toBe('h3-local');
+            writeFileSync(path, 'changed');
+            await expect(runOut('bad-recompose', [doc], stubby.provider, cardComposer())).rejects.toThrow(/raw digest/);
+            expect(stubby.requests).toHaveLength(0);
+        } finally {
+            if (old === undefined) delete process.env.KK_DAILY_CARD_REUSE;
+            else process.env.KK_DAILY_CARD_REUSE = old;
+        }
+    });
+
     test('an aspect-only provider on xhs-card keeps the aspect request and records sizeRequest aspect (R2)', async () => {
         const stubby = recordingStub('minimax', { model: 'image-01', bytes: pngBytes(864, 1152) });
         const content = await runOut('out-0182-aspect', [xhsCardDoc()], stubby.provider, cardComposer());

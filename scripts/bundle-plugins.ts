@@ -14,7 +14,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { treeDiffs } from './check-tool-freshness';
 
 const REPO_ROOT = new URL('../', import.meta.url).pathname;
@@ -90,14 +90,17 @@ async function bundleDeclared(
     pluginDir: string,
     sourceDir: string,
     pluginName: string,
-    kind: 'entry' | 'check',
+    kind: 'entry' | 'check' | 'cli',
     declared: string,
 ): Promise<string> {
-    // A declared probe gets its own artifact, distinct from the entry's index.js.
+    // A declared probe gets its own artifact, distinct from the entry's index.js; a stage CLI keeps its name.
+    const cliName = `${basename(declared).replace(/\.ts$/, '')}.js`;
     const output =
         kind === 'check'
             ? { naming: 'profile-check.js', staged: './dist/profile-check.js' }
-            : { staged: './dist/index.js' };
+            : kind === 'cli'
+              ? { naming: cliName, staged: `./dist/${cliName}` }
+              : { staged: './dist/index.js' };
     // Resolve from the source plugin so Bun.build can follow workspace packages.
     // The staged copy has no node_modules (0111) — bundling the staged src would
     // fail with "Bundle failed" / missing @gobing-ai/*.
@@ -162,6 +165,14 @@ async function bundleStagedEntry(pluginDir: string, sourceDir: string): Promise<
     if (manifest.check !== undefined) {
         manifest.check = await bundleDeclared(pluginDir, sourceDir, pluginName, 'check', manifest.check);
     }
+    // Stage-facing CLIs (`src/*-cli.ts`) are spawned by `kk stage` scripts, not declared in the manifest,
+    // and import workspace packages just like the entry — ship them bundled too (0534: video-prepare
+    // spawned the raw `video-gen/src/brief-cli.ts`, which an installed kk cannot load).
+    const srcDir = join(sourceDir, 'src');
+    const clis = existsSync(srcDir) ? readdirSync(srcDir).filter((file) => file.endsWith('-cli.ts')) : [];
+    for (const file of clis.sort()) {
+        await bundleDeclared(pluginDir, sourceDir, pluginName, 'cli', `./src/${file}`);
+    }
     // Only the staged copy is rewritten; source manifests keep their source paths.
     await writeFile(manifestPath, `${JSON.stringify(manifest, null, 4)}\n`);
 }
@@ -214,6 +225,14 @@ export async function bundlePlugins(
         filter: (src) => !EXCLUDE.test(src.slice(pluginSource.length)),
     });
     await cp(marketplaceSource, marketplaceTarget, { recursive: true });
+    // The npm tarball ships plugins/ while the checkout owns the shared show
+    // emblem in assets/. Both installed compositors resolve this staged copy.
+    if (existsSync(join(pluginTarget, 'kk'))) {
+        await cp(
+            join(REPO_ROOT, 'assets/general/xhxs-transparent.svg'),
+            join(pluginTarget, 'kk/assets/xhxs-transparent.svg'),
+        );
+    }
 
     const bundled = await bundleStagedEntries(pluginTarget, pluginSource);
     if (bundled === 0) {

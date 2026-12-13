@@ -4,9 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import {
+    GENERATE_ROWS,
     type GenerateContext,
     type GenerateVerbRow,
     NEWS_STAGE_DEFAULTS,
+    resolveNewsSettings,
     runGenerateRow,
     setGenerateDeps,
 } from '../../src/commands/content-generate';
@@ -202,6 +204,52 @@ describe('runGenerateRow — plain stage rows and the pool gate', () => {
             expect(await gate(undefined, undefined)).toBe('EMPTY');
         } finally {
             deps();
+        }
+    });
+});
+
+describe('daily-cover argv (0538 AC5)', () => {
+    test('0540: local argv overrides inherited fallback and conflicting references while preserving mixed routes', async () => {
+        const dir = scratch();
+        try {
+            const block = {
+                cover_provider: 'h3-local',
+                cover_ref_provider: 'seedream',
+                cover_ref_model: 'remote',
+                cover_fallback: 'true',
+                xhs_provider: 'h3-local',
+                xhs_fallback: 'true',
+            };
+            const settings = resolveNewsSettings({ workflows: { 'kk-news-generate': block } });
+            const stages = GENERATE_ROWS.flatMap((row) => row.stages);
+            const argv = async (name: string) =>
+                stages.find((stage) => stage.name === name)?.args(context(dir, { settings }));
+            expect((await argv('daily-cover'))?.slice(3)).toEqual(['h3-local', 'h3', '', 'h3-local', 'h3']);
+            expect((await argv('daily-xhs-render'))?.slice(5)).toEqual(['h3-local', 'h3', '', 'episode']);
+            expect(
+                resolveNewsSettings({ workflows: { 'kk-news-generate': { ...block, xhs_provider: 'minimax' } } }),
+            ).toMatchObject({ xhs_provider: 'minimax', xhs_model: 'image-01', xhs_fallback: 'true' });
+            expect(
+                resolveNewsSettings({ workflows: { 'kk-news-generate': { cover_provider: 'h3-local' } } })
+                    .cover_ref_provider,
+            ).toBe('');
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('the reference provider is off by default and the cover stage passes all eight positional args', async () => {
+        expect(NEWS_STAGE_DEFAULTS.cover_ref_provider).toBe('');
+        expect(NEWS_STAGE_DEFAULTS.cover_ref_model).toBe('');
+        const cover = GENERATE_ROWS.flatMap((row) => row.stages).find((stage) => stage.name === 'daily-cover');
+        const workDir = scratch();
+        try {
+            const settings = { ...NEWS_STAGE_DEFAULTS, cover_ref_provider: 'seedream', cover_ref_model: 'm-ref' };
+            const argv = await cover?.args(context(workDir, { settings }));
+            expect(argv).toHaveLength(8);
+            expect(argv?.slice(6)).toEqual(['seedream', 'm-ref']);
+        } finally {
+            rmSync(workDir, { recursive: true, force: true });
         }
     });
 });

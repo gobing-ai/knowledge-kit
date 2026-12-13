@@ -93,7 +93,19 @@ export function runPaths(runDir: string, runId: string): RunPaths {
  */
 export function videoPluginDir(scriptDir: string = import.meta.dir): string | null {
     const candidate = resolve(scriptDir, '..', '..', 'generations', 'video-gen');
-    return existsSync(join(candidate, 'src', 'brief-cli.ts')) ? candidate : null;
+    return briefCliPath(candidate) === null ? null : candidate;
+}
+
+/**
+ * The brief CLI to spawn: the bundled `dist/brief-cli.js` in an installed package (its raw `src/`
+ * imports workspace-only `@gobing-ai/*` packages the tarball does not ship — 0534), else the source
+ * in a checkout, where `dist/` does not exist.
+ */
+export function briefCliPath(pluginDir: string): string | null {
+    for (const path of [join(pluginDir, 'dist', 'brief-cli.js'), join(pluginDir, 'src', 'brief-cli.ts')]) {
+        if (existsSync(path)) return path;
+    }
+    return null;
 }
 
 function requireFile(path: string, label: string): void {
@@ -151,7 +163,7 @@ export function videoPrepare(args: string[]): void {
     const request = run(
         [
             process.execPath,
-            join(pluginDir, 'src', 'brief-cli.ts'),
+            briefCliPath(pluginDir) ?? join(pluginDir, 'src', 'brief-cli.ts'),
             '--brief',
             briefPath,
             '--out',
