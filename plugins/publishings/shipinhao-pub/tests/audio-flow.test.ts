@@ -24,12 +24,16 @@ import {
     pendingAudioFlow,
     runAudioPostFlow,
     selectAudioCollection,
+    setAudioCoverCommitBudgetForTests,
     setAudioReceiptBudgetForTests,
 } from '../src/audio-flow';
 
 // The receipt clock is a fixed 30 s in production; the scripted no-growth case shortens it. The
 // 200 ms assertion budget only shortens the scripted fake's silent waits, never a branch wait.
 setAudioReceiptBudgetForTests(200);
+// The post-refusal 封面 commit clock is the vendor's 60 s ceiling in production; a form that never
+// clears its 「请上传封面」 line has to reach that verdict in the scripted suite too.
+setAudioCoverCommitBudgetForTests(200);
 
 const TITLE = '每日AI乱炖 · 2026-11-15';
 const AUDIO = '/tmp/episode.mp3';

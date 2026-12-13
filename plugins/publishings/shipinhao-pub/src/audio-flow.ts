@@ -23,7 +23,7 @@
 
 import { type Result, ResultSchema } from '@gobing-ai/kk-core';
 import type { Page } from 'playwright';
-import { SHP_TARGET, type ShipinhaoOperationName } from './selectors';
+import { SHP_COVER_SAVE_WAIT_MS, SHP_TARGET, type ShipinhaoOperationName } from './selectors';
 
 /** The 音频 manager and create routes (recon-Grounded 2026-11-16). */
 export const SHP_AUDIO_MANAGER_PATH = '/platform/post/audioManager';
@@ -40,6 +40,12 @@ export const SHP_AUDIO_RECEIPT_MS = 30_000;
 let receiptBudgetMs: number | null = null;
 export function setAudioReceiptBudgetForTests(ms: number | null): void {
     receiptBudgetMs = ms;
+}
+
+/** Test seam for the post-refusal 封面 commit clock (the vendor's 60 s ceiling makes a refusal slow). */
+let coverCommitBudgetMs: number | null = null;
+export function setAudioCoverCommitBudgetForTests(ms: number | null): void {
+    coverCommitBudgetMs = ms;
 }
 
 /** Everything the audio flow needs; the caller owns the pre-browser ladder and the session check. */
@@ -459,12 +465,33 @@ export async function pendingAudioFlow(input: AudioFlowInput, metadata: Record<s
     // for that and submit once more. A client-side refusal publishes nothing, so the fresh-row
     // baseline taken above still guards against a double post.
     if (refusal === '请上传封面') {
-        const committed = await expectOutcome(
-            async () => ((await page.locator('text=请上传封面').count()) === 0 ? 'cover committed' : null),
-            stepTimeoutMs,
-            '音频 封面 commit after a refused submit',
-        );
-        if (committed.ok) {
+        // 2026-12-06 (intermittent since 11/30): the crop dialog had closed and the collection was
+        // selected, yet the submit was refused with 「请上传封面」. The cropped image is its own upload,
+        // and the form's validation line only renders once a submit asks for the cover — so no check
+        // before this click could see it in flight. The line clears when the form re-validates on
+        // commit: wait for that and submit once more.
+        // 2026-12-12: twice in a row the line never cleared — the vendor's own ceiling for a cover
+        // commit is COVER_SAVE_WAIT_MS (60 s), not the generic 30 s step budget, and even 60 s is not
+        // enough when the crop closed without committing at all (the mount race this file documents
+        // twice). So the pass now re-attaches the cover from scratch, which is cheap once the cropper
+        // is warm, and submits again. A client-side refusal publishes nothing, so the fresh-row
+        // baseline taken above still guards against a double post.
+        for (let attempt = 0; attempt < 2 && refusal === '请上传封面'; attempt++) {
+            const committed = await expectOutcome(
+                async () => ((await page.locator('text=请上传封面').count()) === 0 ? 'cover committed' : null),
+                coverCommitBudgetMs ?? SHP_COVER_SAVE_WAIT_MS,
+                '音频 封面 commit after a refused submit',
+            );
+            if (!committed.ok) {
+                if (input.coverPath === undefined) break;
+                if ((await attachAudioCover(page, input.coverPath, stepTimeoutMs)) !== null) break;
+            }
+            const retried = await expectOutcome(
+                async () => ((await page.locator('text=请上传封面').count()) === 0 ? 'cover committed' : null),
+                stepTimeoutMs,
+                '音频 封面 commit after the re-attach',
+            );
+            if (!retried.ok) break;
             await clickSubmit();
             refusal = await refusalNow();
         }
