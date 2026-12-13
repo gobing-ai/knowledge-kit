@@ -6,6 +6,7 @@ import {
     composePrompt,
     type FormatPreset,
     FormatPresetSchema,
+    loadDailyCardRecipe,
     loadPresets,
     renderTemplate,
     resolvePresetRoots,
@@ -646,4 +647,24 @@ describe('PresetSource.confidence verification', () => {
         const parsed = StylePresetSchema.parse(testStyle());
         expect(parsed.source).toBeUndefined();
     });
+});
+
+test('0542: episode cards share cover lighting and keep copy out of a dedicated art prompt', () => {
+    const { formats, styles } = loadShipped();
+    const { format, style } = loadDailyCardRecipe();
+    expect(formats.has('daily-news-card')).toBe(false);
+    expect(format.name).toBe('daily-news-card');
+    expect(format.defaultStyle).toBe(style.name);
+    expect(style).toEqual(styles.get('quasi-news-podcast'));
+    expect(format.compose?.palette).toEqual({ background: '#0A1424', text: '#FFFFFF', accent: '#FFB800' });
+    expect(format.compose?.illustrationHeight).toBe(880);
+    const prompt = composePrompt(format, style, {
+        headline: 'OpenAI 放出 GPT-6.3 Astra',
+        points: '冻结文案',
+        subject: 'filmstrip entering a speech bubble',
+    });
+    expect(prompt).toContain('filmstrip entering a speech bubble');
+    expect(prompt).toMatch(/cyan.*amber/);
+    expect(prompt).not.toMatch(/pastel|flat geometric|lower third|GPT|冻结|negative space/i);
+    expect(formats.get('xhs-card')?.compose?.palette.background).toBe('#FFFFFF');
 });

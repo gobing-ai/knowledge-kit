@@ -225,6 +225,14 @@ export async function bundlePlugins(
         filter: (src) => !EXCLUDE.test(src.slice(pluginSource.length)),
     });
     await cp(marketplaceSource, marketplaceTarget, { recursive: true });
+    // The npm tarball ships plugins/ while the checkout owns the shared show
+    // emblem in assets/. Both installed compositors resolve this staged copy.
+    if (existsSync(join(pluginTarget, 'kk'))) {
+        await cp(
+            join(REPO_ROOT, 'assets/general/xhxs-transparent.svg'),
+            join(pluginTarget, 'kk/assets/xhxs-transparent.svg'),
+        );
+    }
 
     const bundled = await bundleStagedEntries(pluginTarget, pluginSource);
     if (bundled === 0) {

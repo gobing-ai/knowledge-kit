@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { access, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rename, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { h3Canvas, h3ExactSize } from '../../src/providers/h3-local';
@@ -22,6 +22,15 @@ async function fakeWrapper(
     dir: string,
     options?: { body?: string; exitCode?: number; stderr?: string; noOutput?: boolean },
 ): Promise<FakeWrapper> {
+    await mkdir(join(dir, '.venv/bin'), { recursive: true });
+    await writeFile(join(dir, '.venv/bin/h3-image-mlx'), '#!/bin/sh\nexit 0', { mode: 0o755 });
+    await mkdir(join(dir, 'weights'), { recursive: true });
+    await writeFile(join(dir, '.env'), `H3_MODELS_DIR=${join(dir, 'weights')}`);
+    await writeFile(join(dir, 'weights/tokenizer.json'), '{}');
+    for (const folder of ['diffusion_models', 'text_encoders', 'vae']) {
+        await mkdir(join(dir, 'weights', folder), { recursive: true });
+        await writeFile(join(dir, 'weights', folder, 'model.safetensors'), 'weights');
+    }
     const argsFile = join(dir, 'args.txt');
     const path = join(dir, 'h3gen.sh');
     const script = [
@@ -259,4 +268,106 @@ describe('h3-local failure and cleanup (AC2/AC3)', () => {
         const message = await provider.generate({ prompt: 'p', model: 'h3' }).catch((e: Error) => e.message);
         expect(message).toContain('no output');
     });
+});
+
+describe('0541: H3 admission and ownership', () => {
+    const req = { prompt: 'p', model: 'h3' };
+    test('missing runtime, weights and invalid output fail before any spawn', async () => {
+        const dir = await mkdtemp(join(tmpdir(), 'h3-local-'));
+        const wrapper = await fakeWrapper(dir);
+        const generate = (extra: Record<string, string> = {}) =>
+            PROVIDERS['h3-local']
+                .create({ env: { H3_IMAGE_MLX_BIN: wrapper.path, ...extra } })
+                .generate({ ...req, outputDir: wrapper.path });
+        await expect(generate({ H3_IMAGE_MLX_BIN: join(dir, 'missing') })).rejects.toThrow('wrapper missing');
+        await expect(generate({ H3_VENV: join(dir, 'missing') })).rejects.toThrow('runtime');
+        await expect(generate({ H3_MODELS_DIR: join(dir, 'missing') })).rejects.toThrow('mount');
+        await expect(generate()).rejects.toThrow('writable');
+        await rename(join(dir, 'weights/vae'), join(dir, 'weights/absent'));
+        await expect(generate()).rejects.toThrow('vae');
+        expect(await wrapper.args()).toBeNull();
+    });
+    test('concurrent renders serialize and a queued caller times out without spending', async () => {
+        const dir = await mkdtemp(join(tmpdir(), 'h3-local-'));
+        const path = join(dir, 'sequence');
+        const wrapper = await fakeWrapper(dir, { body: `echo start >> '${path}'; sleep 0.25; echo end >> '${path}'` });
+        const env = { H3_IMAGE_MLX_BIN: wrapper.path };
+        const provider = PROVIDERS['h3-local'].create({ env });
+        const first = provider.generate(req);
+        for (let i = 0; i < 100 && !(await wrapper.args()); i++) await Bun.sleep(10);
+        const impatient = PROVIDERS['h3-local'].create({ env: { ...env, H3_LOCAL_QUEUE_MS: '20' } });
+        const start = Date.now();
+        await expect(impatient.generate(req)).rejects.toThrow('queue');
+        expect(Date.now() - start).toBeLessThan(200);
+        await Promise.all([first, provider.generate(req)]);
+        expect(await readFile(path, 'utf8')).toBe('start\nend\nstart\nend\n');
+    });
+    test('a process group with EPERM keeps the GPU busy until the queue deadline', async () => {
+        const dir = await mkdtemp(join(tmpdir(), 'h3-local-'));
+        const wrapper = await fakeWrapper(dir);
+        const session = join(dir, 'kk-image-gen-h3-local');
+        await mkdir(session);
+        await writeFile(join(session, 'active.pgid'), '12345');
+        const run = Bun.spawnSync(
+            [
+                process.execPath,
+                '-e',
+                `
+            import {createH3Local} from '${import.meta.dir}/../../src/providers/h3-local.ts';
+            process.kill = (pid, signal) => {
+                if (pid !== -12345 || signal !== 0) throw Error('unexpected signal');
+                throw Object.assign(Error('busy'), {code:'EPERM'});
+            };
+            await createH3Local().generate({prompt:'test',model:'h3'});
+        `,
+            ],
+            {
+                env: { ...process.env, TMPDIR: dir, H3_IMAGE_MLX_BIN: wrapper.path, H3_LOCAL_QUEUE_MS: '20' },
+            },
+        );
+        expect(run.stderr.toString()).toContain('GPU queue timed out after 20ms');
+        expect(await wrapper.args()).toBeNull();
+    });
+    test.each(['SIGTERM', 'SIGKILL'] as const)(
+        '%s of the caller cannot leave a concurrent worker on rerun',
+        async (signal) => {
+            const dir = await mkdtemp(join(tmpdir(), 'h3-local-'));
+            const wrapper = await fakeWrapper(dir, { body: `echo $$ > '${dir}/pid'; sleep 10` });
+            const child = Bun.spawn(
+                [
+                    process.execPath,
+                    '-e',
+                    `import {createH3Local} from '${import.meta.dir}/../../src/providers/h3-local.ts'; await createH3Local().generate({prompt:'test',model:'h3'})`,
+                ],
+                { env: { ...process.env, H3_IMAGE_MLX_BIN: wrapper.path }, stderr: 'ignore' },
+            );
+            const pidFile = Bun.file(join(dir, 'pid'));
+            for (let i = 0; i < 150 && !(await pidFile.exists()); i++) await Bun.sleep(10);
+            process.kill(child.pid, signal);
+            expect(await child.exited).not.toBe(0);
+            const pid = Number(await readFile(join(dir, 'pid'), 'utf8'));
+            expect(pid).toBeGreaterThan(1);
+            const otherDir = await mkdtemp(join(tmpdir(), 'h3-local-'));
+            const ready = await fakeWrapper(otherDir, {
+                body: `if kill -0 ${pid} 2>/dev/null; then echo overlap >&2; exit 3; fi`,
+            });
+            expect(
+                (
+                    await PROVIDERS['h3-local']
+                        .create({ env: { H3_IMAGE_MLX_BIN: ready.path, H3_LOCAL_QUEUE_MS: '1000' } })
+                        .generate(req)
+                ).provider,
+            ).toBe('h3-local');
+            // macOS may still expose a terminated process until the kernel reaps it.
+            for (let i = 0; i < 40; i++) {
+                try {
+                    process.kill(pid, 0);
+                } catch {
+                    break;
+                }
+                await Bun.sleep(10);
+            }
+            expect(() => process.kill(pid, 0)).toThrow();
+        },
+    );
 });

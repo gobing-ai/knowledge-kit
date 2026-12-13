@@ -7,7 +7,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { assertCoverage, type CardInput, type ComposeBlock, cardHtml } from '../src/compose/card';
+import { assertCoverage, type CardInput, type ComposeBlock, cardHtml, dailyCardFrame } from '../src/compose/card';
 import { glyphCoverage } from '../src/compose/cmap';
 
 const FONTS_DIR = join(import.meta.dir, '../assets/fonts');
@@ -286,4 +286,18 @@ describe('glyphCoverage', () => {
         const emptyCmap = sfnt(new Uint8Array(4), []);
         expect(() => glyphCoverage(emptyCmap)).toThrow(/no usable cmap subtable/);
     });
+});
+
+test('0542: daily illustration aligns the measured art away from the emblem and refuses lost edges', () => {
+    const focus = { x: 0.06, y: 0.15, width: 0.88, height: 0.42 };
+    const frame = dailyCardFrame(768, 1024, focus);
+    expect(frame.y).toBeGreaterThanOrEqual(112);
+    expect(frame.y + frame.height).toBeLessThanOrEqual(864);
+    expect(frame.position).toBeLessThan(50);
+    expect(() => dailyCardFrame(768, 1024, { ...focus, height: 0.75 })).toThrow(/focal/);
+    expect(() => dailyCardFrame(768, 1024, { ...focus, width: -1 })).toThrow(/focal/);
+    const daily = cardHtml(input({ daily: {}, headline: 'OpenAI 放出 GPT-6.3 Astra' }), urls());
+    expect(daily).toContain('GPT-6.3 Astra');
+    expect(daily).toContain('word-break: keep-all');
+    expect(cardHtml(input(), urls())).not.toContain('word-break: keep-all');
 });

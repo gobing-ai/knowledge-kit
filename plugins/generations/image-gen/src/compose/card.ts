@@ -7,6 +7,8 @@
  * measure overflow. No external requests, no system fonts.
  */
 
+import { imageDimensions } from '../bytes';
+
 /** The compose block declared in a format preset's YAML. */
 export interface ComposeBlock {
     engine: 'text-card';
@@ -28,6 +30,7 @@ export interface CardInput {
     height: number;
     /** Raw provider illustration, if available; absent on the pre-spend probe. */
     illustration?: { bytes: Uint8Array; mime: string };
+    daily?: { focalBounds?: unknown; emblem?: string };
 }
 
 /** Injectable seam: compose one card PNG from the input. */
@@ -129,6 +132,45 @@ export function assertTextFreePrompt(
     if (what !== null) fail('the composed prompt', what);
 }
 
+// A daily portrait is object-fit:cover in a 1080x880 band. Shift the
+// vertical crop to clear the emblem and lower edge without stretching it.
+export function dailyCardFrame(width: number, height: number, bounds?: unknown) {
+    const box = (bounds === undefined ? { x: 0.08, y: 0.25, width: 0.84, height: 0.5 } : bounds) as {
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+    };
+    if (
+        !box ||
+        ![box.x, box.y, box.width, box.height].every(Number.isFinite) ||
+        box.x < 0 ||
+        box.y < 0 ||
+        box.width <= 0 ||
+        box.height <= 0 ||
+        box.x + box.width > 1 ||
+        box.y + box.height > 1
+    )
+        throw new Error('daily card focal bounds must be a normalized rectangle');
+    const scale = Math.max(1080 / width, 880 / height);
+    const w = width * scale;
+    const h = height * scale;
+    const x = (1080 - w) / 2 + box.x * w;
+    const top = box.y * h;
+    const min = Math.max(0, top + box.height * h - 864);
+    const max = Math.min(h - 880, top - 112);
+    if (min > max || x < 0 || x + box.width * w > 1080)
+        throw new Error('daily card focal region blocked by crop or emblem. Reframe the subject in the middle half.');
+    const cut = Math.min(max, Math.max(min, (h - 880) / 2));
+    return {
+        x,
+        y: top - cut,
+        width: box.width * w,
+        height: box.height * h,
+        position: h > 880 ? (100 * cut) / (h - 880) : 50,
+    };
+}
+
 /**
  * Build the self-contained HTML card document.
  *
@@ -159,6 +201,18 @@ export function cardHtml(input: CardInput, fontUrls: Map<string, string>): strin
         ? `data:${illustration.mime};base64,${Buffer.from(illustration.bytes).toString('base64')}`
         : '';
 
+    const raw = illustration && input.daily ? imageDimensions(illustration.bytes) : undefined;
+    if (raw === null) throw new Error('daily card needs a measurable illustration');
+    const frame = input.daily
+        ? dailyCardFrame(raw?.width ?? 1080, raw?.height ?? 1440, input.daily.focalBounds)
+        : undefined;
+    const dailyCss = frame
+        ? `
+.illustration-band img { object-position: 50% ${frame.position}%; }
+.headline { word-break: keep-all; white-space: nowrap !important; border-bottom-color: #38BDF8; }
+.show-emblem { position:absolute; right:24px; top:16px; width:80px; height:80px; padding:8px; background: #0A1424; border-radius:18px; }
+`
+        : '';
     const pointsHtml = input.points
         .map(
             (pt, i) =>
@@ -268,14 +322,14 @@ html, body {
   height: ${textPanelHeight - safeArea * 2}px;
   pointer-events: none;
 }
-</style>
+${dailyCss}</style>
 </head>
 <body>
 <div class="card">
   <div class="illustration-band">
     ${illustrationSrc ? `<img src="${illustrationSrc}" alt="">` : `<div style="width:100%;height:100%;background:${palette.background};"></div>`}
   </div>
-  <div class="text-panel" id="text-panel">
+  ${input.daily?.emblem ? `<img class="show-emblem" src="data:image/svg+xml;base64,${input.daily.emblem}" alt="">` : ''}<div class="text-panel" id="text-panel">
     <div class="headline" data-field="headline" id="headline">${escHtml(input.headline)}</div>
     <div class="points-container">
       ${pointsHtml}

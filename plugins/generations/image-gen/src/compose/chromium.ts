@@ -18,11 +18,18 @@
  * install command.
  */
 
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
+import { readBytes } from '../bytes';
 import type { CardComposer, CardInput } from './card';
 import { cardHtml } from './card';
 
-const FONTS_DIR = join(import.meta.dir, '..', '..', 'assets', 'fonts');
+// Bundling moves this module from src/compose/ to dist/index.js.
+const bundled = basename(import.meta.dir) === 'dist';
+const FONTS_DIR = join(import.meta.dir, bundled ? '..' : '../..', 'assets', 'fonts');
+const SHOW_EMBLEM = join(
+    import.meta.dir,
+    bundled ? '../../../kk/assets/xhxs-transparent.svg' : '../../../../../assets/general/xhxs-transparent.svg',
+);
 
 /** A healthy compose takes seconds; two minutes only trips on a stalled Chromium cycle. */
 const COMPOSE_TIMEOUT_MS = 120_000;
@@ -48,7 +55,12 @@ function serveCard(input: CardInput): { url: string; stop: () => void } {
         },
     });
     const url = `http://127.0.0.1:${server.port}/`;
-    html = cardHtml(input, new Map(fontNames.map((name) => [name, `${url}fonts/${encodeURIComponent(name)}`])));
+    try {
+        html = cardHtml(input, new Map(fontNames.map((name) => [name, `${url}fonts/${encodeURIComponent(name)}`])));
+    } catch (error) {
+        server.stop(true);
+        throw error;
+    }
     return { url, stop: () => server.stop(true) };
 }
 
@@ -95,6 +107,10 @@ export class ChromiumComposer implements CardComposer {
             );
         }
 
+        if (input.daily) {
+            const emblem = await readBytes(SHOW_EMBLEM);
+            input = { ...input, daily: { ...input.daily, emblem: Buffer.from(emblem).toString('base64') } };
+        }
         const card = serveCard(input);
         let browser: import('playwright').Browser | undefined;
         try {
@@ -130,7 +146,7 @@ export class ChromiumComposer implements CardComposer {
                         var el = els[i];
                         var field = el.dataset.field || '';
                         var rect = el.getBoundingClientRect();
-                        if (rect.left < safeLeft || rect.top < safeTop || rect.right > safeRight || rect.bottom > safeBottom) {
+                        if (rect.left < safeLeft || rect.top < safeTop || rect.right > safeRight || rect.bottom > safeBottom || (${Boolean(input.daily)} && el.scrollWidth > el.clientWidth)) {
                             results.push({ field: field, rect: { top: rect.top, left: rect.left, bottom: rect.bottom, right: rect.right } });
                         }
                     }
