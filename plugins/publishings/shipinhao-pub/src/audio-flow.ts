@@ -23,6 +23,7 @@
 
 import { type Result, ResultSchema } from '@gobing-ai/kk-core';
 import type { Page } from 'playwright';
+import { probeAudioEnvelope } from './audio-envelope';
 import { SHP_COVER_SAVE_WAIT_MS, SHP_TARGET, type ShipinhaoOperationName } from './selectors';
 
 /** The 音频 manager and create routes (recon-Grounded 2026-11-16). */
@@ -368,6 +369,13 @@ export async function runAudioPostFlow(input: AudioFlowInput): Promise<Result> {
             metadata,
         );
     }
+    // The form's intake contract (`WAV/MP3, >=10 s, >=64 kbps, <=1 GB`, console hint read 2026-12-12)
+    // is measurable offline, so a file that breaks it is refused HERE with both numbers instead of
+    // after a 90-160 s headed run. A host without ffprobe warns instead of blocking (see
+    // `probeAudioEnvelope`); a file that could not be measured is never treated as compliant.
+    const envelope = await probeAudioEnvelope(input.media[0] ?? '');
+    if (!envelope.ok) return stageFail(envelope.error, 'audio-envelope', metadata);
+    if (envelope.warning !== undefined) console.error(`[shipinhao] ${envelope.warning}`);
     return pendingAudioFlow(input, metadata);
 }
 
