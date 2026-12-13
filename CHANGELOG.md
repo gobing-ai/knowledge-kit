@@ -1,5 +1,160 @@
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-13
+
+### Added
+
+- feat(cover): centralize news editorial cover system in daily-news-cover skill (92d2692e)
+<!-- src: plugins/kk/scripts/kk-workflow-stages.ts:932 · confidence: HIGH -->
+
+- feat(cover): use transparent emblem, minimal news eyebrow, and AI tech-journalism presets (92827c05)
+<!-- src: plugins/kk/scripts/cover-compositor.ts:514 · confidence: HIGH -->
+
+- feat(cover): include SALTY CLUB in transparent emblem and bold news-broadcast typography (69c767c0)
+<!-- src: plugins/kk/scripts/cover-compositor.ts:144 · confidence: HIGH -->
+
+- feat(news): extend daily stages and update daily news cover skill (1dee91af)
+<!-- src: plugins/kk/skills/daily-news-cover/SKILL.md:40 · confidence: HIGH -->
+
+- feat(news): add lead og:image reference for the daily cover (0538) (7cbf1178)
+<!-- src: plugins/kk/scripts/cover-reference.ts:186 · confidence: HIGH -->
+
+- feat(video-gen): show the host bubble only inside presenter windows (149df06b)
+<!-- src: plugins/generations/video-gen/src/props.ts:210 · confidence: HIGH -->
+
+- feat(video-gen): force the AI生成 chip on every frame of every mode (502f7384)
+<!-- src: plugins/generations/video-gen/src/brief.ts:58 · confidence: HIGH -->
+
+- feat(video-gen): ship the salty-pilot style preset (ee2c7744)
+<!-- src: plugins/generations/video-gen/presets/styles/salty-pilot.yaml:6 · confidence: HIGH -->
+
+- feat(video-gen): one MuseTalk job per presenter window under a T4 budget (8de39ed4)
+<!-- src: plugins/generations/video-gen/src/index.ts:385 · confidence: HIGH -->
+
+- feat(video-gen): record per-segment presenter timing and a clip id (058c0140)
+<!-- src: plugins/generations/video-gen/src/index.ts:410 · confidence: HIGH -->
+
+- feat(news): refine daily cover visual direction and plan schema (0538) (4720bcbb)
+<!-- src: plugins/generations/dailynews-gen/src/script-plan.ts:41 · confidence: HIGH -->
+
+- feat(video-gen): retune the MuseTalk T4 cost model from the 0534 live jobs (7300c818)
+<!-- src: plugins/generations/video-gen/src/visual-provider.ts:334 · confidence: HIGH -->
+
+- feat(image-gen): add a local H3 provider and ship the daily card recipe (d5cd4681)
+<!-- src: plugins/generations/image-gen/src/providers/h3-local.ts:272 · confidence: HIGH -->
+
+- feat(news): keep only reviewed local artwork in the daily bundle (a1cf5b02)
+<!-- src: apps/cli/src/publish-matrix.ts:2579 · confidence: HIGH -->
+
+### Fixed
+
+- fix(news): add humanizer-zh step, lead diversity, duplicate slug guard, and wechatmp picker cleanup (49f5ace9)
+<!-- src: plugins/publishings/wechatmp-pub/src/flow.ts:3572 · confidence: HIGH -->
+
+- fix(wechatmp-pub): upload a cover through the picker's hidden file input (0529) (afeb5a0e)
+<!-- src: plugins/publishings/wechatmp-pub/src/flow.ts:1495 · confidence: HIGH -->
+
+- fix(publish): freeze the run date into payloads and publish every Surfing locale (d2b5eac0)
+<!-- src: plugins/publishings/surfdash-pub/src/index.ts:991 · confidence: HIGH -->
+
+- fix(publish): inherit the bundle cover into every payload (0c115ef2)
+<!-- src: apps/cli/src/publish-matrix.ts:694 · confidence: HIGH -->
+
+- fix(video-gen): keep stage seconds additive for a stage timed twice (c632d078)
+<!-- src: plugins/generations/video-gen/src/colab-runner.ts:593 · confidence: HIGH -->
+
+- fix(video-gen): ship the video brief CLI bundled so an installed prepare can start (f75b6df9)
+<!-- src: scripts/bundle-plugins.ts:172 · confidence: HIGH -->
+
+- fix(publish): capture and replay the threads/linkedin session snapshot (8f8711a0)
+<!-- src: plugins/publishings/linkedin-pub/src/index.ts:409 · confidence: HIGH -->
+
+- fix(shipinhao): give the audio cover the vendor's commit budget and one re-attach (c2ea575b)
+<!-- src: plugins/publishings/shipinhao-pub/src/audio-flow.ts:48 · confidence: HIGH -->
+
+- fix(shipinhao): refuse an audio file that breaks the form's intake contract (21f576ce)
+<!-- src: plugins/publishings/shipinhao-pub/src/audio-envelope.ts:135 · confidence: HIGH -->
+
+- fix(audio): pin one delivery master and gate it before publish (2c5c429c)
+<!-- src: plugins/kk/scripts/audio-master.ts:19 · confidence: HIGH -->
+
+- fix(audio): use the sanctioned fs and output seams, and pin the envelope tests (fe882285)
+<!-- src: plugins/publishings/shipinhao-pub/src/audio-envelope.ts:16 · confidence: HIGH -->
+
+### Changed
+
+- refactor(commands): make --fix an option on /kk:article and /kk:news (b44c9670)
+<!-- src: plugins/kk/commands/article.md:4 · confidence: HIGH -->
+
+### Other
+
+- docs(context): record the 2026-12-10 session-death recovery, tier-scoped retries and draft verification (ced83e1f)
+
+- test(smart-seo): align test timeout with 60s close deadline under parallel load (f07df520)
+<!-- src: plugins/kk/tests/smart-seo-workflow.test.ts:782 · confidence: HIGH -->
+
+- chore: merge f07df520 into main (c0b3fdbe)
+
+- chore(project): bump the locked workspace versions to 0.2.5 (5a7a0c5f)
+<!-- src: bun.lock:28 · confidence: HIGH -->
+
+- docs(spur): propose D92 digital-human short-video pilot feature and tasks 0529-0536 (b369f356)
+
+- Merge pull request #19 from gobing-ai/docs/digital-human-shortvideo-pilot (97194d86)
+
+- chore: merge 97194d86 into main (9578078b)
+
+- docs(spur): add F614 daily cover imagery tasks 0537-0538 (6d9b5073)
+
+- docs(spur): refine D92 digital-human pilot feature and tasks 0529-0536 (15722da3)
+
+- docs(tasks): mark 37 dead run-scoped check receipts LOST (0515-0527) (6822db60)
+
+- docs: sync 04_DESIGN and daily-voice satellite for 0538 cover reference (951fe698)
+
+- docs(video-gen): add the digital-human pilot runbook and brief templates (ece4339b)
+
+- docs(spur): record D92 batch learnings and the parked pilot proof (6ffeb92f)
+
+- docs(spur): note the retired D92 worktree and where the park evidence went (ff1dcfdb)
+
+- test(video-gen): expect resolved aiLabel on editorial video-prepare (66ae2c49)
+<!-- src: plugins/kk/tests/video-stages.test.ts:140 · confidence: HIGH -->
+
+- docs(spur): sync D92 task statuses and anchor verification evidence (068ab251)
+
+- docs(spur): move the deferred driving-video upgrade out of D92 into D93 (c8dc2ea7)
+
+- chore: merge 97194d86 into main (5e2a2bd7)
+
+- docs(storm-research): add sixteen research practices reference (35ff1e97)
+
+- docs(spur): record the 0534 live T4 pilot proof and close the task (4e1cffb5)
+
+- chore: merge 35ff1e97 into main (9f39575f)
+
+- docs(spur): record the 2026-12-12 daily-publish pitfalls (b10ea372)
+
+- docs(spur): correct the video号 cover finding to the measured evidence (4d740775)
+
+- docs(spur): record the bitrate-owner, pathspec-commit and install-sync pitfalls (e5ab2521)
+
+- docs(design): record the pinned audio envelope and the 视频号 cover recon (cc4866ad)
+
+- docs(task): make 0547 implement-ready (187014e1)
+
+- docs(task): refine 0536 premises and hold it in backlog (0c7ca657)
+
+- docs(task): move 0536 to todo (2000f93b)
+
+- docs(task): record 0539 on headline preservation and grounded artwork (edb2fb68)
+
+- docs(adr): accept ADR-070 and close L5 after the completed replay (acb5bcb5)
+
+- docs(task): reconcile 0536's todo status with its trigger gate (04503796)
+
+- docs(task): re-anchor L5 task evidence and close G61 (fe456968)
+
 ## [0.2.5] - 2026-12-10
 
 ### Added
