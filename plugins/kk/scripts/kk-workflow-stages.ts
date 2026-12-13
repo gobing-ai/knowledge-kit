@@ -116,6 +116,7 @@ export interface XhsCard {
     layout: string;
     subject: string;
     sourcePoint: string;
+    focalBounds?: unknown;
     /** 0235: the plan item a voice2 content card covers (absent on the hook/closing cards and in voice1). */
     itemId?: string;
 }
@@ -937,6 +938,7 @@ function briefCoverMeta(
     theme?: string;
     category?: string;
     issue?: string;
+    focalBounds?: unknown;
 } {
     if (!existsSync(briefPath)) return { headline: '' };
     let parsed: unknown;
@@ -954,10 +956,10 @@ function briefCoverMeta(
     const identity = record.episodeIdentity as Record<string, unknown> | undefined;
     const issueFromIdentity = typeof identity?.issue === 'string' ? identity.issue.trim() : '';
     const issue = issueFromIdentity || (/^\d{8}$/.test(runDate) ? runDate.slice(2) : undefined);
-    return { headline, theme, category, issue };
+    return { headline, theme, category, issue, focalBounds: record.focalBounds };
 }
 
-export function coverNormalizeBody(workDir: string, runDate: string): void {
+export function coverNormalizeBody(workDir: string, runDate: string, retainRaw = false): void {
     // F614 R5: the artifact name follows the format preset (`<stem>-<format>-NN.<ext>`,
     // paths.ts), so normalize reads the path the plugin itself recorded in the manifest instead
     // of a hard-coded name. The legacy content-cover-01.{png,jpg} paths stay as stale cleanup.
@@ -988,9 +990,11 @@ export function coverNormalizeBody(workDir: string, runDate: string): void {
             failWith(1, `cover normalize: sips failed (status ${sips.status}); jpg -> png did not run`);
         }
     } else {
-        sted('mv', source, () => renameSync(source, out));
+        if (retainRaw) sted('cp', source, () => copyFileSync(source, out));
+        else sted('mv', source, () => renameSync(source, out));
     }
     for (const stale of new Set([legacyJpg, legacyPng, source])) {
+        if (retainRaw && stale === source) continue;
         try {
             unlinkSync(stale);
         } catch {
@@ -1013,6 +1017,7 @@ export function coverNormalizeBody(workDir: string, runDate: string): void {
                 theme: coverMeta.theme,
                 category: coverMeta.category,
                 issue: coverMeta.issue,
+                focalBounds: coverMeta.focalBounds,
                 outputPath: socialOut,
             });
             compositeCover({
@@ -1021,6 +1026,7 @@ export function coverNormalizeBody(workDir: string, runDate: string): void {
                 theme: coverMeta.theme,
                 category: coverMeta.category,
                 issue: coverMeta.issue,
+                focalBounds: coverMeta.focalBounds,
                 outputPath: out,
             });
         } catch (error) {
@@ -1055,7 +1061,15 @@ export function xhsPlan(planPath: string, count: number): { title: string; body:
         failWith(1, `xhs plan: body must be 1..${XHS_BODY_CAP} chars, got ${body.length}`);
     }
     const raw = parsed.cards;
-    if (!Array.isArray(raw) || raw.length !== count) {
+    // Only a short editorial edition may omit filler. Legacy plans retain exact counts.
+    const shortEdition =
+        parsed.requestedCards === count &&
+        Array.isArray(raw) &&
+        raw.length >= 3 &&
+        raw.length < count &&
+        raw.at(-1)?.role === 'closing' &&
+        raw.slice(1, -1).every((card) => card?.role === 'content');
+    if (!Array.isArray(raw) || (raw.length !== count && !shortEdition)) {
         failWith(1, `xhs plan: expected ${count} cards (xhs_cards), got ${Array.isArray(raw) ? raw.length : 0}`);
     }
     const cards = raw.map((entry, position): XhsCard => {
@@ -1087,6 +1101,7 @@ export function xhsPlan(planPath: string, count: number): { title: string; body:
             layout: text('layout'),
             subject: text('subject'),
             sourcePoint: text('sourcePoint'),
+            focalBounds: card.focalBounds,
             ...(typeof card.itemId === 'string' && card.itemId.trim() !== '' ? { itemId: card.itemId.trim() } : {}),
         };
     });

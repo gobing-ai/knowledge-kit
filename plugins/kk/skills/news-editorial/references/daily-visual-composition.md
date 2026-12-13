@@ -16,14 +16,24 @@ inside the package and reads the same on any machine.
 | Safe region | the intersection of every target crop, inset 32 px — the only area the headline may occupy | `cover-compositor.ts` (`SAFE_MARGIN`) |
 | Tightest crop | the 1:1 feed crop keeps only x 384..960 of the 1344-wide frame | `cover-compositor.ts` |
 
-The model authors a **scene**, never a layout: the format template already asks for "focal subject in
-upper-center or right-third, generous dark negative space in the lower third". Your job is to choose a
-focal subject that belongs in that band and to keep the middle column (`x 384..960`) meaningful,
-because that column is all the 1:1 feed crop will ever show.
+For the cover keep the action in the upper centre, x 416..928 and y 15%..55%. Peripheral context
+may extend beyond it. For XHS use the middle half vertically instead, with no headline space.
+The card compositor crops the centre of the source into a separate illustration band.
+
+## Evidence and swap test
+
+Privately complete “the source says ___ changed, so the viewer can see ___ happening to ___”.
+Remove colour, mood, vendor cues and decoration. If the remaining scene fits another news item
+unchanged, rewrite around a more specific action, constraint or result. Reject blank tablet props,
+floating chips, network threads, generic courthouse steps or price arrows used only to signal a topic.
+For an opinion show the concrete relationship under discussion without staging a forecast as fact.
+A physical analogy may translate a relationship, never introduce a measurement or event.
+If no specific relation survives, return the missing fact to editorial before generation.
 
 ## Choosing a pattern
 
-Pick the first rule that applies, and say which one you picked in one clause of the scene:
+Use a comparison when the change itself is the point, otherwise pick the most literal supported
+action. Write only the scene into the field. Never include the analysis or pattern name.
 
 1. **Product-led** — the story names a product, device, model card, dataset, robot or facility you can
    point at. Show that object doing its thing. This is the default for release, benchmark, hardware and
@@ -47,7 +57,7 @@ Each row is a layout you may describe. "Focal band" is where the subject sits on
 | # | Pattern | Use when | Focal band | Crop-safe requirement |
 | --- | --- | --- | --- | --- |
 | 1 | Product hero, right third | A released product or device is the news | right third, mid-height | the product's silhouette reaches into the middle column |
-| 2 | Product hero, upper centre | A model, chip or dataset is shown as an object | upper centre | the object's core detail sits inside the middle column |
+| 2 | Product hero, upper centre | A concrete new model task or physical chip is the news | upper centre | the object's core detail sits inside the middle column |
 | 3 | Cleanroom / lab bench | Manufacturing, yield, process or hardware claims | upper centre, bench line low | the bench edge and the handled object both survive |
 | 4 | Screen-in-room | Software, API, agent or UI release | right third screen, room left | the screen's frame is inside the middle column |
 | 5 | Two-object comparison | A sourced A/B fact (price, speed, size) | left and right thirds, equal weight | both objects enter the middle column by at least a third |
@@ -76,11 +86,11 @@ and the **crop-safe region** it protects. The quoted string is what you hand the
 
 ### E2 — product-led, model release (pattern 2)
 
-- Source: the item naming the model and what it does, not its benchmark numbers.
-- Focal subject: a glowing compute module as the model's stand-in object.
-- Placement: upper centre, small and dense.
-- Crop-safe: the module's core stays inside the middle column at every crop.
-- Scene: `a compact illuminated compute module floating above a dark plinth, thin light filaments rising from its surface, deep shadows, empty dark lower third`
+- Source: a model update that turns recorded meetings into separate speaker tracks.
+- Focal subject: a single recording separating into speaker tracks.
+- Placement: upper centre, one connected action.
+- Crop-safe: the microphone and the split both fit the middle column.
+- Scene: `a single conference microphone feeding an intertwined waveform that separates into parallel individual waveforms, empty dark lower third`
 
 ### E3 — product-led, robot or embodied release (pattern 1)
 
@@ -116,11 +126,11 @@ and the **crop-safe region** it protects. The quoted string is what you hand the
 
 ### E7 — institutional, regulation or litigation (pattern 8)
 
-- Source: the item naming the regulator, court or standard, and the actor it acts on.
-- Focal subject: the institution's steps and doorway, no crest, no flag, no readable sign.
-- Placement: upper centre facade, steps low in frame.
-- Crop-safe: doorway and steps both stay inside the middle column.
-- Scene: `the stone steps and open doorway of a neoclassical institutional building at dusk, unmarked facade, cold blue light, empty dark lower third`
+- Source: a regulator suspending driverless taxi trials.
+- Focal subject: the regulated object at the point of enforcement.
+- Placement: upper centre, barrier crossing the bonnet.
+- Crop-safe: taxi and barrier both stay inside the middle column.
+- Scene: `a driverless taxi held behind a lowered vehicle inspection barrier at the test track entrance, empty dark lower third`
 
 ### E8 — metaphor, a withheld or broken claim (pattern 10)
 
@@ -163,6 +173,6 @@ Allowed, and not a refusal (0538):
 
 - Composition and typography pixels: `plugins/kk/scripts/cover-compositor.ts`.
 - The pinned look: `daily-news-podcast-cover` × `quasi-news-podcast` (format preset above).
-- Card series: `kk:xhs-images` reuses this reference for its card artwork direction.
+- Daily card series: `kk:daily-news-illustrations` owns the portrait adaptation.
 - Editorial ownership of `cover.headline`, `sourceIds` and the plan shape:
   `plugins/kk/skills/news-editorial/SKILL.md` (mode `write`).

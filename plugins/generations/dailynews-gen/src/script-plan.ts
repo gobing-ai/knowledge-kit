@@ -7,7 +7,19 @@ import { z } from 'zod';
  * (`docs/design/daily-voice-script-plan.md` §3). `version` is pinned so a future shape change
  * fails loud as `schema` instead of mis-substituting.
  */
+const SceneEvidenceSchema = z.object({
+    object: z.string().trim().min(1),
+    action: z.string().trim().min(1),
+    relation: z.string().trim().min(1),
+    change: z.string().trim().min(1),
+    followUpOf: z
+        .string()
+        .regex(/^\d{8}$/)
+        .optional(),
+});
+
 export interface ScriptPlanItemCard {
+    visual?: z.infer<typeof SceneEvidenceSchema>;
     copy: string;
     points: string[];
     subject: string;
@@ -31,6 +43,7 @@ export interface ScriptPlanSocial {
  *    so admission dropping them can withhold the point instead of publishing it unsupported.
  */
 export interface ScriptPlanCoverObject {
+    visual?: z.infer<typeof SceneEvidenceSchema>;
     /** English visual scene for image generation (≤ `caps.cover`); optional so a point-only cover validates. */
     scene?: string;
     /** The frozen 当日要点 — the one point the title and the cover share (≤ `caps.coverHeadline`). */
@@ -95,6 +108,7 @@ export interface ScriptPlanError {
 export type ScriptPlanValidation = { ok: true; plan: ScriptPlan } | { ok: false; errors: ScriptPlanError[] };
 
 const ScriptPlanItemCardSchema = z.object({
+    visual: SceneEvidenceSchema.optional(),
     copy: z.string().min(1),
     points: z.array(z.string().min(1)).min(2).max(4),
     subject: z.string().min(1),
@@ -117,6 +131,7 @@ const ScriptPlanItemSchema = z.object({
  * a string-only cover made the canonical `第<issue>期 · <headline>` title unreachable.
  */
 const ScriptPlanCoverObjectSchema = z.object({
+    visual: SceneEvidenceSchema.optional(),
     scene: z.string().min(1).optional(),
     headline: z.string().min(1),
     // 0538 R1.4: the visual fields `kk:daily-news-cover` authors; `dailyEditorialRender` copies them
@@ -285,6 +300,7 @@ export function validateScriptPlan(
             errors.push({ itemId: 'episode', rule: 'cap:socialLong' });
         }
     }
+    const cardScenes = new Set<string>();
     for (const item of valid.items) {
         if (item.lead.length > style.caps.lead) errors.push({ itemId: item.id, rule: 'cap:lead' });
         // 0385 R3: an omitted/blank insight is legal (the item still renders), so it has no cap,
@@ -293,6 +309,17 @@ export function validateScriptPlan(
         if (insight.length > style.caps.insight) errors.push({ itemId: item.id, rule: 'cap:insight' });
         if (item.card !== undefined && item.card.copy.length > (style.caps.cardCopy ?? 12)) {
             errors.push({ itemId: item.id, rule: 'cap:cardCopy' });
+        }
+        if (item.card) {
+            const subject = item.card.subject.trim();
+            const key = subject
+                .toLowerCase()
+                .replace(/\s+/g, ' ')
+                .replace(/[.!]+$/, '');
+            if (!key) errors.push({ itemId: item.id, rule: 'empty-card-subject' });
+            else if (subject.length > 240) errors.push({ itemId: item.id, rule: 'cap:cardSubject' });
+            else if (cardScenes.has(key)) errors.push({ itemId: item.id, rule: 'duplicate-card-subject' });
+            cardScenes.add(key);
         }
         const doc = docs.find((entry) => entry.id === item.id);
         // unknown-id is already reported above; skip the redundancy check rather than double-report.

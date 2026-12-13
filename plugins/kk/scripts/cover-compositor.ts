@@ -19,6 +19,8 @@ export interface CoverCompositorOptions {
      * The field is optional only so the pure template probes can exercise the legacy form.
      */
     backgroundUri?: string;
+    /** Normalized raw-art focal rectangle, supplied by the episode brief. */
+    focalBounds?: unknown;
     headline: string;
     leadStoryTitle?: string;
     /** Defaults to the repo `assets/general/xhxs.svg`; a missing asset omits the badge. */
@@ -40,7 +42,6 @@ export interface CoverThemeStyle {
     label: string;
     scrim: string;
     primaryText: string;
-    secondaryText: string;
     accent: string;
     badgeBg: string;
     badgeText: string;
@@ -70,7 +71,7 @@ const DEFAULT_LAYOUT_TOKENS: CoverLayoutTokens = {
         bottomScrimStartRatio: 0.34,
         bottomScrimMidOpacity: 0.65,
         bottomScrimEndOpacity: 0.95,
-        headlineBottomPadding: 18,
+        headlineBottomPadding: 2,
         eyebrowFontSize: 14,
     },
     defaultTheme: 'news',
@@ -80,7 +81,6 @@ const DEFAULT_LAYOUT_TOKENS: CoverLayoutTokens = {
             label: 'AI 快讯',
             scrim: '#070D1A',
             primaryText: '#FFFFFF',
-            secondaryText: '#FFB800',
             accent: '#FFB800',
             badgeBg: '#FFB800',
             badgeText: '#070D1A',
@@ -255,29 +255,39 @@ export interface HeadlineLayout {
     truncated: boolean;
 }
 
-/** Greedy code-point wrap to `maxWidth`, at most `maxRows` rows; the tail is ellipsized on overflow. */
+/** Greedy token wrap to `maxWidth`, at most `maxRows` rows; the tail is ellipsized on overflow. */
 function wrapToRows(
     text: string,
     maxWidth: number,
     size: number,
     maxRows: number,
 ): { rows: string[]; truncated: boolean } {
-    const chars = Array.from(text.replaceAll(/\s+/g, ' ').trim());
+    // Keep Latin names, decimal versions and their suffixes together. Relax the phrase
+    // boundary only when it cannot fit even on an empty line.
+    const words =
+        text
+            .replaceAll(/\s+/g, ' ')
+            .trim()
+            .match(/[a-z0-9]+(?:[.+_:/-][a-z0-9]+)*(?: [a-z0-9]+(?:[.+_:/-][a-z0-9]+)*)*|./giu) ?? [];
+    const tokens = words.flatMap((word) => {
+        if (estimateWidth(word, size) <= maxWidth) return [word];
+        return word.split(/( )/).flatMap((part) => (estimateWidth(part, size) <= maxWidth ? [part] : Array.from(part)));
+    });
     const rows: string[] = [];
     let current = '';
     let index = 0;
-    while (index < chars.length) {
-        const candidate = current + chars[index];
+    while (index < tokens.length) {
+        const candidate = current + tokens[index];
         if (current === '' || estimateWidth(candidate, size) <= maxWidth) {
             current = candidate;
             index += 1;
             continue;
         }
-        rows.push(current);
-        current = chars[index] === ' ' ? '' : chars[index];
+        rows.push(current.trimEnd());
+        current = tokens[index] === ' ' ? '' : tokens[index];
         index += 1;
         if (rows.length === maxRows) {
-            const rest = (current + chars.slice(index).join('')).trim();
+            const rest = (current + tokens.slice(index).join('')).trim();
             let base = rows[maxRows - 1];
             while (base !== '' && estimateWidth(`${base}…`, size) > maxWidth)
                 base = Array.from(base).slice(0, -1).join('');
@@ -290,7 +300,7 @@ function wrapToRows(
             return { rows, truncated: rest !== '' };
         }
     }
-    if (current.trim() !== '') rows.push(current);
+    if (current.trim() !== '') rows.push(current.trimEnd());
     return { rows, truncated: false };
 }
 
@@ -301,9 +311,15 @@ function wrapToRows(
  * this adds the geometric fit on top of it.
  */
 export function layoutHeadline(headline: string, width = COVER_WIDTH, height = COVER_HEIGHT): HeadlineLayout {
-    const safe = safeAreaRect(width, height);
-    const source = wrapHeadline(headline).join(' ').trim();
-    if (source === '') {
+    const shared = safeAreaRect(width, height);
+    // The social derivative is a final canvas. WeChat never crops it vertically.
+    const safe =
+        width === SOCIAL_COVER_WIDTH && height === SOCIAL_COVER_HEIGHT
+            ? { ...shared, y: SAFE_MARGIN, height: height - 2 * SAFE_MARGIN }
+            : shared;
+    const parts = wrapHeadline(headline);
+    const explicit = headline.includes('\n') && parts.length > 1;
+    if (parts.join('').trim() === '') {
         return {
             rows: [],
             block: { x: safe.x, y: safe.y, width: 0, height: 0 },
@@ -312,17 +328,33 @@ export function layoutHeadline(headline: string, width = COVER_WIDTH, height = C
             truncated: false,
         };
     }
+    const fit = (size: number) => {
+        if (!explicit) return wrapToRows(parts.join(''), safe.width, size, HEADLINE_MAX_ROWS);
+        // Reserve a row for the author's second line even if the first line needs wrapping.
+        const first = wrapToRows(parts[0], safe.width, size, HEADLINE_MAX_ROWS - 1);
+        const second = wrapToRows(parts[1], safe.width, size, HEADLINE_MAX_ROWS - first.rows.length);
+        return { rows: [...first.rows, ...second.rows], truncated: first.truncated || second.truncated };
+    };
     let size = HEADLINE_FIRST_SIZE;
-    let wrapped = wrapToRows(source, safe.width, size, HEADLINE_MAX_ROWS);
+    let wrapped = fit(size);
     while (wrapped.truncated && size > HEADLINE_MIN_SIZE) {
         size -= 2;
-        wrapped = wrapToRows(source, safe.width, size, HEADLINE_MAX_ROWS);
+        wrapped = fit(size);
+    }
+    // A single trailing glyph is easy to miss at thumbnail size. Use the largest
+    // smaller setting that removes it while preserving the same token boundaries.
+    if (!explicit && wrapped.rows.length > 1 && Array.from(wrapped.rows.at(-1) ?? '').length === 1) {
+        for (let candidate = size - 2; candidate >= HEADLINE_MIN_SIZE; candidate -= 2) {
+            const next = fit(candidate);
+            if (!next.truncated && next.rows.length < wrapped.rows.length) {
+                wrapped = next;
+                size = candidate;
+                break;
+            }
+        }
     }
     const texts = wrapped.rows.filter((row) => row.trim() !== '');
-    const sizes = texts.map((_row, index) =>
-        index === 0 ? size : Math.max(HEADLINE_MIN_SIZE, Math.round(size * 0.86)),
-    );
-    const lineHeights = sizes.map((lineSize) => Math.round(lineSize * 1.24));
+    const lineHeights = texts.map(() => Math.round(size * 1.24));
     const blockHeight = lineHeights.reduce((sum, lineHeight) => sum + lineHeight, 0);
     const tokens = loadCoverLayoutTokens();
     const bottomPad = Math.min(
@@ -333,14 +365,14 @@ export function layoutHeadline(headline: string, width = COVER_WIDTH, height = C
     const centerX = Math.round(width / 2);
     let cursor = top;
     const rows: HeadlineRow[] = texts.map((text, index) => {
-        const lineSize = sizes[index];
+        const lineSize = size;
         const row: HeadlineRow = {
             text,
             x: centerX,
             y: cursor + Math.round(lineSize * 0.82),
             size: lineSize,
-            weight: index === 0 ? 900 : 800,
-            fill: index === 0 ? '#FFFFFF' : '#FFB800',
+            weight: 900,
+            fill: '#FFFFFF',
             width: Math.round(estimateWidth(text, lineSize)),
         };
         cursor += lineHeights[index];
@@ -435,15 +467,49 @@ export function logoBadgeSvg(logoPath: string, x: number, y: number, width: numb
  * so the badge renders no matter the process CWD. `existsSync` treats a relative path as CWD-relative,
  * which is exactly how the badge went missing from shipped covers.
  */
-export const DEFAULT_LOGO_PATH = resolve(
-    import.meta.dir,
-    '..',
-    '..',
-    '..',
-    'assets',
-    'general',
-    'xhxs-transparent.svg',
-);
+const installedEmblem = resolve(import.meta.dir, '../assets/xhxs-transparent.svg');
+export const DEFAULT_LOGO_PATH = existsSync(installedEmblem)
+    ? installedEmblem
+    : resolve(import.meta.dir, '../../../assets/general/xhxs-transparent.svg');
+
+// Project the 21:9 raw layer exactly as SVG xMidYMid slice does. The
+// rectangular safe area is the intersection of both downstream crops. The
+// top-right emblem sits entirely outside that intersection.
+export function coverFrame(headline: string, width: number, height: number, bounds?: unknown) {
+    const layout = layoutHeadline(headline, width, height);
+    const { safe } = layout;
+    const labelTop = layout.rows.length ? layout.block.y - 36 : height;
+    // Legacy briefs have no measured box. Use the promised central silhouette,
+    // keeping a tighter vertical envelope when copy takes three rows.
+    const box = (
+        bounds === undefined ? { x: 0.34, y: 0.22, width: 0.32, height: layout.rows.length > 2 ? 0.3 : 0.54 } : bounds
+    ) as Rect;
+    if (
+        !box ||
+        ![box.x, box.y, box.width, box.height].every(Number.isFinite) ||
+        box.x < 0 ||
+        box.y < 0 ||
+        box.width <= 0 ||
+        box.height <= 0 ||
+        box.x + box.width > 1 ||
+        box.y + box.height > 1
+    )
+        throw new Error('cover focal bounds must be a normalized rectangle');
+    const scale = Math.max(width / COVER_WIDTH, height / COVER_HEIGHT);
+    const w = scale * COVER_WIDTH;
+    const h = scale * COVER_HEIGHT;
+    const focal = {
+        x: (width - w) / 2 + box.x * w,
+        y: (height - h) / 2 + box.y * h,
+        width: box.width * w,
+        height: box.height * h,
+    };
+    const offsetY = Math.min(0, Math.floor(labelTop - 12 - focal.y - focal.height));
+    focal.y += offsetY;
+    if (focal.x < safe.x || focal.x + focal.width > safe.x + safe.width || focal.y < safe.y || offsetY < -height * 0.2)
+        throw new Error('cover focal region blocked by crop or label. Reframe the source within the central third.');
+    return { focal, safe, labelTop, offsetY, layout };
+}
 
 /** Deterministic SVG overlay: background image, top/bottom news scrims, transparent blended emblem, minimal eyebrow + accent rule, and bottom-anchored headline. */
 export function buildCoverSvg(options: CoverCompositorOptions): string {
@@ -451,7 +517,7 @@ export function buildCoverSvg(options: CoverCompositorOptions): string {
     const height = options.height ?? COVER_HEIGHT;
     const tokens = loadCoverLayoutTokens();
     const { style: theme } = resolveCoverTheme(options.theme, tokens);
-    const layout = layoutHeadline(options.headline, width, height);
+    const { layout, offsetY } = coverFrame(options.headline, width, height, options.focalBounds);
     const badge = logoRect(width);
     // Resolve the default emblem from this module, never the CWD: the production caller passes no
     // path, so a CWD-relative default silently omitted the badge from every shipped cover (0387 R1).
@@ -461,8 +527,8 @@ export function buildCoverSvg(options: CoverCompositorOptions): string {
     // headline never rasterized (both the 11-11 and 11-12 covers shipped chrome with no headline).
     // Contrast comes from the scrim plus a geometric shadow — the same text drawn once in dark
     // behind the visible line — because that is plain geometry, not a filter.
-    const row = (line: HeadlineRow, index: number): string => {
-        const fill = index === 0 ? theme.primaryText : theme.secondaryText;
+    const row = (line: HeadlineRow): string => {
+        const fill = theme.primaryText;
         return `<text x="${line.x}" y="${line.y + 3}" text-anchor="middle" font-family="${FONT_STACK}" font-size="${line.size}" font-weight="${line.weight}" fill="#000000" fill-opacity="0.72">${esc(line.text)}</text>
   <text x="${line.x}" y="${line.y}" text-anchor="middle" font-family="${FONT_STACK}" font-size="${line.size}" font-weight="${line.weight}" stroke="#050A14" stroke-width="6" stroke-linejoin="round" fill="#050A14">${esc(line.text)}</text>
   <text x="${line.x}" y="${line.y}" text-anchor="middle" font-family="${FONT_STACK}" font-size="${line.size}" font-weight="${line.weight}" fill="${fill}">${esc(line.text)}</text>`;
@@ -498,7 +564,8 @@ export function buildCoverSvg(options: CoverCompositorOptions): string {
     const scrimTop = Math.round(height * tokens.layout.bottomScrimStartRatio);
 
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
-  <image href="${options.backgroundUri ?? encodeURI(`file://${resolve(options.backgroundImagePath)}`)}" x="0" y="0" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice" />
+  <rect width="${width}" height="${height}" fill="#0A1424" />
+  <image href="${options.backgroundUri ?? encodeURI(`file://${resolve(options.backgroundImagePath)}`)}" x="0" y="${offsetY}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice" />
   <defs>
     <radialGradient id="emblemHalo" cx="50%" cy="50%" r="50%">
       <stop offset="0" stop-color="${theme.scrim}" stop-opacity="0.52" />
@@ -660,6 +727,8 @@ export interface CoverPreviewManifest {
     height: number;
     safeArea: Rect;
     headlineBlock: Rect;
+    focal: Rect;
+    offsetY: number;
     rows: number;
     truncated: boolean;
     crops: CoverCropPreview[];
@@ -684,7 +753,7 @@ export interface CoverPreviewOptions extends CoverCompositorOptions {
 }
 
 /** Center-crop a rendered PNG to `rect` via `sips` (macOS-only, same tool as the render itself). */
-function cropPng(source: string, rect: Rect, outputPath: string): void {
+export function cropPng(source: string, rect: Rect, outputPath: string): void {
     runSips(
         [
             '-c',
@@ -756,13 +825,15 @@ export function writeCoverPreviews(options: CoverPreviewOptions): CoverPreviewMa
         cropPng(referenceCoverPath, referenceBlendRect(width, height), referenceBlendPath);
     }
 
-    const layout = layoutHeadline(options.headline, width, height);
+    const { layout, offsetY, focal } = coverFrame(options.headline, width, height, options.focalBounds);
     const manifest: CoverPreviewManifest = {
         coverPath,
         width,
         height,
         safeArea: layout.safe,
         headlineBlock: layout.block,
+        focal,
+        offsetY,
         rows: layout.rows.length,
         truncated: layout.truncated,
         crops,

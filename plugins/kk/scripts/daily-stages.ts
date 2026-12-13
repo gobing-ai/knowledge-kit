@@ -69,7 +69,11 @@ import {
 import { basename, join, resolve } from 'node:path';
 import { ensureDeliveryMaster } from './audio-master.ts';
 import { checkCnLeadPlan, enforceCnLead } from './cn-lead-gate.ts';
+import { COVER_HEIGHT, COVER_WIDTH, centerCropRect, cropPng, TARGET_CROPS } from './cover-compositor.ts';
 import { acquireLeadReference, COVER_REF_INSTRUCTION } from './cover-reference.ts';
+import { artVersions, normalizedCover, renderArtwork, withArtLock } from './daily-artwork-cache.ts';
+import { planScenes, requireScene } from './daily-scenes.ts';
+import { inspectArtwork, type ReviewLayer, reviewArtwork } from './daily-visual-review.ts';
 import {
     EPISODE_IDENTITY_KEY,
     type EpisodeIdentity,
@@ -1259,6 +1263,13 @@ export function dailyArticle(args: string[]): void {
     });
 }
 
+// Direct stage calls and resumed workflows can bypass the CLI settings resolver.
+function dailyImageRoute(provider: string, model: string, fallback = '') {
+    if (provider !== 'h3-local') return { model, fallback };
+    console.log('daily artwork: h3-local/h3 fallback=off');
+    return { model: 'h3', fallback: '' };
+}
+
 // Shared opt-in fallback parse (D6 0166 R7; 0219 R1): '' keeps strict fail-fast (the caller
 // omits the key), 'true' retries down image-gen's AUTO_ORDER, anything else is a comma-split,
 // trimmed candidate list. Unknown names are rejected by image-gen, not here.
@@ -1288,23 +1299,41 @@ function imageFallback(fallback: string): true | string[] {
  * and falls back to the pinned text-only envelope. When `refProvider` is empty (default), no
  * acquisition or I/O occurs and the envelope is identical to pre-0538.
  */
+function timedArt(workDir: string, step: string, dir: string | undefined, body: () => void) {
+    timed(workDir, step, () => withArtLock(dir, body));
+}
+
 export function dailyCover(args: string[]): void {
     const [
         workDir = '',
         runDate = '',
         pluginsPath = '',
         provider = '',
-        model = '',
-        fallback = '',
-        refProvider = '',
-        refModel = '',
+        requestedModel = '',
+        requestedFallback = '',
+        requestedRef = '',
+        requestedRefModel = '',
     ] = args;
+    const { model, fallback } = dailyImageRoute(provider, requestedModel, requestedFallback);
+    const localRef = provider === 'h3-local' && requestedRef !== '';
+    const refProvider = localRef ? provider : requestedRef;
+    const refModel = localRef ? model : requestedRefModel;
     const coverDir = join(workDir, '23-cover');
     const briefPath = join(coverDir, `${runDate}_07_cover-brief.json`);
     const envPath = join(coverDir, `${runDate}_07_cover_image-gen-in.json`);
     const contentOut = join(coverDir, 'content.json');
-    timed(workDir, 'cover', () => {
+    timedArt(workDir, 'cover', provider === 'h3-local' ? coverDir : undefined, () => {
+        if (provider === 'h3-local') reviewArtwork(workDir, runDate, 'cover', []);
         const brief = coverBrief(briefPath);
+        const rawBrief = readJson(briefPath);
+        const evidence = requireScene(workDir, runDate, 'cover', brief.subject, rawBrief?.scenePlanVersion === 1);
+        if (
+            evidence &&
+            (rawBrief?.headline !== evidence.headline ||
+                JSON.stringify(rawBrief?.sourceIds) !== JSON.stringify(evidence.scene.sourceIds))
+        ) {
+            failWith(1, 'scene evidence changed: frozen headline or source IDs');
+        }
         const vars: Record<string, string> = {};
         if (brief.reason !== null) {
             console.error(`cover brief: fallback (${brief.reason})`);
@@ -1325,19 +1354,60 @@ export function dailyCover(args: string[]): void {
         // comma-split, trimmed candidate list. Unknown names are rejected by image-gen, not here.
         if (fallback !== '') imageGen.fallback = imageFallback(fallback);
 
-        const runPinned = (): void => {
-            sted('write', envPath, () =>
-                writeJsonText(envPath, [{ id: 'daily-cover', title: runDate, body: '', metadata: { imageGen } }]),
-            );
-            kk(['executor', 'run', 'image-gen', '--in', envPath, '--out', contentOut, ...pluginsArgs(pluginsPath)]);
+        let repairing = false;
+        const runCandidate = (spec: Record<string, unknown>) => {
+            const render = (out: string, correction = '') => {
+                const request = correction
+                    ? { ...spec, extra: [spec.extra, correction].filter(Boolean).join(' ') }
+                    : spec;
+                sted('write', envPath, () =>
+                    writeJsonText(envPath, [
+                        { id: 'daily-cover', title: runDate, body: '', metadata: { imageGen: request } },
+                    ]),
+                );
+                kk(['executor', 'run', 'image-gen', '--in', envPath, '--out', out, ...pluginsArgs(pluginsPath)]);
+            };
+            if (provider !== 'h3-local') return render(contentOut);
+            const scene = evidence?.scene;
+            const reference = Array.isArray(spec.referenceImages)
+                ? spec.referenceImages.map((path) => sha256File(path))
+                : [];
+            return renderArtwork({
+                dir: coverDir,
+                versions: artVersions(false),
+                card: false,
+                alias: contentOut,
+                raw: {
+                    date: runDate,
+                    subject: brief.subject,
+                    role: 'lead',
+                    provider,
+                    model,
+                    format: COVER_FORMAT,
+                    style: COVER_STYLE,
+                    reference,
+                    source: scene?.sourceIds ?? rawBrief?.sourceIds,
+                    sourceUri: rawBrief?.leadSourceUri,
+                    evidence: scene?.evidenceDigest,
+                    framing: scene?.framing,
+                    signature: scene?.signature,
+                    extra: spec.extra,
+                },
+                derived: { brief: rawBrief, crops: TARGET_CROPS },
+                render,
+                onCorrection: () => {
+                    repairing = true;
+                },
+            });
         };
+        const runPinned = () => runCandidate(imageGen);
 
         if (refProvider === '') {
+            evidence?.reference({ reason: 'not-requested' });
             runPinned();
             return;
         }
 
-        const rawBrief = readJson(briefPath);
         const briefObj =
             rawBrief !== null && typeof rawBrief === 'object' && !Array.isArray(rawBrief)
                 ? (rawBrief as Record<string, unknown>)
@@ -1346,7 +1416,26 @@ export function dailyCover(args: string[]): void {
         const overrides = Array.isArray(briefObj?.referenceImages)
             ? briefObj.referenceImages.filter((item): item is string => typeof item === 'string')
             : undefined;
-        const ref = acquireLeadReference({ coverDir, runDate, sourceUri, overrides });
+        if (evidence && (!sourceUri || sourceUri !== evidence.scene.sourceUri)) {
+            evidence.reference({ reason: 'source-mismatch' });
+            runPinned();
+            return;
+        }
+        const ref = acquireLeadReference({
+            coverDir,
+            runDate,
+            sourceUri,
+            overrides,
+            ...(evidence ? { expectedDigest: String(evidence.scene.reference?.sha256 ?? '') } : {}),
+        });
+        const provenance = {
+            reason: ref.reason,
+            sha256: ref.sha256,
+            url: ref.url,
+            provider: refProvider,
+            model: refModel,
+        };
+        evidence?.reference(provenance);
         if (ref.path === null) {
             runPinned();
             return;
@@ -1365,14 +1454,13 @@ export function dailyCover(args: string[]): void {
             delete refGen.model;
         }
 
-        sted('write', envPath, () =>
-            writeJsonText(envPath, [{ id: 'daily-cover', title: runDate, body: '', metadata: { imageGen: refGen } }]),
-        );
         try {
-            kk(['executor', 'run', 'image-gen', '--in', envPath, '--out', contentOut, ...pluginsArgs(pluginsPath)]);
+            runCandidate(refGen);
         } catch (error) {
+            if (repairing) throw error;
             // Surface the provider's own reason: a bare "retrying" line would hide auth/quota/
             // unsupported-model causes and make the fallback undiagnosable from the cron log.
+            evidence?.reference({ ...provenance, reason: 'provider-failed' });
             console.error(`cover ref fallback: retrying text-only on ${provider}/${model} (${error})`);
             runPinned();
             return;
@@ -1391,6 +1479,7 @@ export function dailyCover(args: string[]): void {
                 model: refModel,
             };
             if (ref.url !== undefined) coverReference.url = ref.url;
+            if (ref.sha256) coverReference.sha256 = ref.sha256;
             record.metadata = { ...meta, coverReference };
             sted('write', contentOut, () => writeJsonText(contentOut, record));
         }
@@ -1402,7 +1491,57 @@ export function dailyCoverNormalize(args: string[]): void {
     // The pre-0133 shell had no timing trap, so this stage is not `timed`; it still fails through
     // `failWith`, which needs the named-failure handling `timed` gives the other stages.
     try {
-        coverNormalizeBody(workDir, runDate);
+        const dir = join(workDir, '23-cover');
+        const localProvider = firstArtifact(readJson(join(dir, 'content.json')))?.provider;
+        const local = localProvider === 'h3-local' || (!localProvider && isFile(join(dir, 'review/inventory.json')));
+        withArtLock(local ? dir : undefined, () => {
+            const content = readJson(join(dir, 'content.json'));
+            const source = firstArtifact(content);
+            const artwork = metadataOf(content).artwork;
+            const brief = readJson(join(dir, `${runDate}_07_cover-brief.json`));
+            const raw = join(dir, 'review', 'cover-raw.png');
+            if (local && typeof source?.path === 'string' && isFile(source.path)) {
+                mkdirSync(join(dir, 'review'), { recursive: true });
+                copyFileSync(source.path, raw);
+            }
+            const wide = join(dir, `${runDate}_07_cover_cover.png`);
+            const social = join(dir, `${runDate}_07_cover_social.jpg`);
+            normalizedCover(
+                dir,
+                local ? artwork : undefined,
+                raw,
+                [wide, social],
+                { brief, crops: TARGET_CROPS },
+                () => {
+                    if (local) rmSync(social, { force: true });
+                    coverNormalizeBody(workDir, runDate, local);
+                },
+            );
+            if (!local && source?.provider) rmSync(join(dir, 'review/inventory.json'), { force: true });
+            if (local) {
+                const context = {
+                    brief,
+                    artwork,
+                    rawSha256: isFile(raw) ? sha256File(raw) : null,
+                    scene: readJson(join(dir, `${runDate}_07_scenes.json`)),
+                    prompt: source?.prompt,
+                };
+
+                const layers: ReviewLayer[] = [
+                    { key: 'raw', path: raw, context },
+                    { key: 'wide', path: wide, context },
+                    { key: 'social', path: join(dir, `${runDate}_07_cover_social.jpg`), context },
+                ];
+                for (const crop of TARGET_CROPS) {
+                    const key = crop.aspect === 1 ? 'square' : 'wechat';
+                    const path = join(dir, 'review', `${key}.png`);
+                    const rect = centerCropRect(COVER_WIDTH, COVER_HEIGHT, crop.aspect);
+                    cropPng(wide, rect, path);
+                    layers.push({ key, path, context: { ...context, rect } });
+                }
+                reviewArtwork(workDir, runDate, 'cover', layers);
+            }
+        });
     } catch (error) {
         if (error instanceof StageFailure) {
             if (error.named) console.error(error.message);
@@ -3250,6 +3389,71 @@ function cardsForPodcast(
     return out;
 }
 
+// Rebuild image-bearing metadata from reviewed paths. An earlier publish-prep
+// or article payload may still carry the previous attempt's paths.
+function clearArtwork(content: Record<string, unknown> | null) {
+    if (!content) return;
+    for (const value of [content.metadata, content.options]) {
+        if (!value || typeof value !== 'object') continue;
+        const record = value as Record<string, unknown>;
+        for (const field of ['coverImage', 'coverPath', 'images', 'socialImage', 'cards']) delete record[field];
+        for (const scope of ['podcast', 'wechatmp']) {
+            const nested = record[scope] as Record<string, unknown> | undefined;
+            if (nested && typeof nested === 'object')
+                for (const key of [
+                    'coverPath',
+                    'coverImage',
+                    'socialImage',
+                    'socialImageEnabled',
+                    'cards',
+                    'inlineFigures',
+                ])
+                    delete nested[key];
+        }
+    }
+}
+
+// Video embeds the input pixels, so stripping coverPath alone cannot make an old render safe.
+function videoArtworkEvidence(
+    videoFile: string,
+    content: Record<string, unknown>,
+    cover: string | undefined,
+    cards: Record<string, unknown> | null,
+): Record<string, string> | null {
+    const metadata = metadataOf(content);
+    if (
+        !cover ||
+        typeof metadata.coverPath !== 'string' ||
+        resolve(metadata.coverPath) !== cover ||
+        typeof metadata.videoPath !== 'string' ||
+        resolve(metadata.videoPath) !== resolve(videoFile)
+    )
+        return null;
+    const receiptPath = `${videoFile}.artwork.json`;
+    const receipt = readJson(receiptPath);
+    if (receipt?.version !== 1 || !Array.isArray(receipt.images) || receipt.videoSha256 !== sha256File(videoFile))
+        return null;
+    const images = metadataOf(cards).images;
+    const expected = [cover, ...(Array.isArray(images) ? images.map((image) => image?.path) : [])];
+    if (receipt.images.length !== expected.length) return null;
+    const files: Record<string, string> = {
+        [resolve(videoFile)]: receipt.videoSha256,
+        [resolve(receiptPath)]: sha256File(receiptPath),
+    };
+    for (const [i, path] of expected.entries()) {
+        const entry = receipt.images[i];
+        if (
+            typeof path !== 'string' ||
+            entry?.path !== resolve(path) ||
+            !isFile(path) ||
+            entry.sha256 !== sha256File(path)
+        )
+            return null;
+        files[resolve(path)] = entry.sha256;
+    }
+    return files;
+}
+
 export function dailyBundleVariants(args: string[]): void {
     const [workDir = '', runDate = '', _pluginsPath = '', cardsEnabledArg = '', coverEnabledArg = ''] = args;
     timed(workDir, 'bundle-variants', () => {
@@ -3266,17 +3470,41 @@ export function dailyBundleVariants(args: string[]): void {
         const coverPath = join(workDir, '23-cover', `${runDate}_07_cover_cover.png`);
         const socialCoverPath = join(workDir, '23-cover', `${runDate}_07_cover_social.jpg`);
         const socialDir = join(workDir, '26-social');
-        const cover = coverEnabledArg !== 'false' && isFile(coverPath) ? resolve(coverPath) : undefined;
+        const coverReview = inspectArtwork(workDir, runDate, 'cover');
+        const cardReview = inspectArtwork(workDir, runDate, 'cards');
+        const inlineReview = inspectArtwork(workDir, runDate, 'inline');
+        const reports = [coverReview, cardReview, inlineReview].filter((r) => r.required);
+        const reviewedCover = (path: string) =>
+            coverReview.accepted && (!coverReview.required || coverReview.paths.includes(resolve(path)));
+        const cover =
+            coverEnabledArg !== 'false' && isFile(coverPath) && reviewedCover(coverPath)
+                ? resolve(coverPath)
+                : undefined;
         const socialCover =
-            coverEnabledArg !== 'false' && isFile(socialCoverPath) ? resolve(socialCoverPath) : undefined;
+            coverEnabledArg !== 'false' && isFile(socialCoverPath) && reviewedCover(socialCoverPath)
+                ? resolve(socialCoverPath)
+                : undefined;
         const links = PLACEHOLDER_LINKS;
         const written: string[] = [];
         const skipped: string[] = [];
 
         const article = readJson(articlePath);
         // 0426 R2: [] when the run never opted in, so a default run's variants stay byte-identical.
-        const inlineFigures = inlineFigureMaterials(workDir, runDate);
+        const inlineFigures = inlineReview.accepted
+            ? inlineFigureMaterials(workDir, runDate).filter(
+                  (m) => !inlineReview.required || inlineReview.paths.includes(resolve(m.path)),
+              )
+            : [];
         const prep = readJson(prepPath);
+        if (reports.length) {
+            clearArtwork(article);
+            clearArtwork(prep);
+            if (prep && cover) {
+                prep.metadata = { ...metadataOf(prep), coverImage: cover };
+                prep.options = { ...(prep.options as Record<string, unknown>), coverPath: cover };
+            }
+            for (const report of reports) if (!report.accepted) skipped.push(`${report.group} (${report.reason})`);
+        }
         const planItems = planItemsForPodcast(workDir, runDate);
         const write = (key: string, content: Record<string, unknown>): void => {
             const file = join(outDir, variantFileName(key));
@@ -3331,7 +3559,9 @@ export function dailyBundleVariants(args: string[]): void {
         if (prep === null) skipped.push('episode (no publish-prep content)');
         else {
             const showNotes = isFile(notesPath) ? readFileSync(notesPath, 'utf-8') : '';
-            const podcastCards = cardsForPodcast(workDir, cardsEnabledArg !== 'false');
+            const podcastCards = cardsForPodcast(workDir, cardsEnabledArg !== 'false' && cardReview.accepted).filter(
+                (card) => !cardReview.required || (card.imagePath && cardReview.paths.includes(card.imagePath)),
+            );
             const podcastMeta: Record<string, unknown> = {
                 ...(planItems.length > 0 ? { planItems } : {}),
                 ...(podcastCards.length > 0 ? { cards: podcastCards } : {}),
@@ -3359,7 +3589,29 @@ export function dailyBundleVariants(args: string[]): void {
             );
         }
 
-        const cards = cardsEnabledArg !== 'false' ? readJson(cardsPath) : null;
+        let cards = cardsEnabledArg !== 'false' && cardReview.accepted ? readJson(cardsPath) : null;
+        if (cards && (cardReview.required || coverReview.required)) {
+            const images = metadataOf(cards).images;
+            if (!Array.isArray(images)) cards = null;
+            else {
+                const hasClosingCover = images.at(-1)?.path === resolve(coverPath);
+                const deck = hasClosingCover ? images.slice(0, -1) : images;
+                if (
+                    cardReview.required &&
+                    (deck.length !== cardReview.paths.length ||
+                        deck.some((img, i) => img?.path !== cardReview.paths[i]))
+                )
+                    cards = null;
+                else if (hasClosingCover && !cover) {
+                    cards.metadata = { ...metadataOf(cards), images: deck };
+                    if (typeof cards.body === 'string')
+                        cards.body = cards.body
+                            .split('\n')
+                            .filter((line) => line !== `${markerFor(deck.length)} 每日AI乱炖 ${runDate} 本期封面`)
+                            .join('\n');
+                }
+            }
+        }
         let cardImage: string | undefined;
         if (cards !== null && Array.isArray((cards.metadata as Record<string, unknown> | undefined)?.images)) {
             const rawImages = (cards.metadata as Record<string, unknown>).images as Array<{ path?: string }>;
@@ -3382,7 +3634,12 @@ export function dailyBundleVariants(args: string[]): void {
         const videoFile = join(workDir, '32-video', `${runDate}_video.mp4`);
         const videoContentPath = join(workDir, '32-video', `${runDate}_video_content.json`);
         const videoContent = isFile(videoFile) && isFile(videoContentPath) ? readJson(videoContentPath) : null;
+        const videoFiles =
+            videoContent && (coverReview.required || cardReview.required)
+                ? videoArtworkEvidence(videoFile, videoContent, cover, cards)
+                : {};
         if (videoContent === null) skipped.push('video (no 32-video render)');
+        else if (videoFiles === null) skipped.push('video (unreviewed or stale artwork)');
         else {
             write('video', videoContent);
             write('video@shipinhao-pub', buildVideoVariant(videoContent, 'shipinhao-pub'));
@@ -3410,6 +3667,22 @@ export function dailyBundleVariants(args: string[]): void {
             );
         }
 
+        const gatePath = join(outDir, 'artwork.json');
+        if (reports.length) {
+            const files = Object.assign({}, videoFiles, ...reports.filter((r) => r.accepted).map((r) => r.files));
+            const variants = Object.fromEntries(
+                written.map((key) => [key, sha256File(join(outDir, variantFileName(key)))]),
+            );
+            writeJsonText(gatePath, {
+                version: 1,
+                files,
+                variants,
+                withheld: [
+                    ...reports.filter((r) => !r.accepted).map((r) => ({ group: r.group, reason: r.reason })),
+                    ...(videoFiles === null ? [{ group: 'video', reason: 'unreviewed-or-stale-artwork' }] : []),
+                ],
+            });
+        } else rmSync(gatePath, { force: true });
         console.log(`bundle-variants: ${written.length} variant(s) in ${outDir}: ${written.join(', ')}`);
         if (skipped.length > 0) console.log(`bundle-variants: skipped ${skipped.join('; ')}`);
     });
@@ -3675,7 +3948,8 @@ function sha256File(path: string): string {
  * figure lands, so a partial provider failure keeps the completed figures for the resume run.
  */
 export function dailyInlineIllustrations(args: string[]): void {
-    const [workDir = '', runDate = '', pluginsPath = '', provider = '', model = '', presetPath = ''] = args;
+    const [workDir = '', runDate = '', pluginsPath = '', provider = '', requestedModel = '', presetPath = ''] = args;
+    const { model } = dailyImageRoute(provider, requestedModel);
     const dir = join(workDir, '22-article', 'illustrations');
     const articlePath = join(workDir, '22-article', `${runDate}_06_article_content.json`);
     const planDocsPath = join(workDir, '21-plan', `${runDate}_03_plan_plan.json`);
@@ -3765,6 +4039,14 @@ export function dailyInlineIllustrations(args: string[]): void {
                 }),
             );
         }
+        if (provider === 'h3-local') {
+            const layers = plan.figures.map((figure, i) => {
+                const id = `figure-${i + 1}`;
+                const artifact = firstArtifact(readJson(join(dir, `${id}.json`)));
+                return { key: `${id}-raw`, path: String(artifact?.path), context: { figure, settings } };
+            });
+            reviewArtwork(workDir, runDate, 'inline', layers);
+        } else if (provider) rmSync(join(dir, 'review/inventory.json'), { force: true });
         console.log(`inline illustrations: ${plan.figures.length} figure(s) ready in ${dir}`);
     });
 }
@@ -3808,7 +4090,10 @@ export function dailyPublishPrep(args: string[]): void {
         }
         stampId3Tags(audioFile, episodeTitle, runDate, artist, album);
         const resolvedCover = resolve(coverPath);
-        const hasCover = existsSync(resolvedCover);
+        const review = inspectArtwork(workDir, runDate, 'cover');
+        if (review.required) clearArtwork(article);
+        const hasCover =
+            existsSync(resolvedCover) && review.accepted && (!review.required || review.paths.includes(resolvedCover));
         // Daily-show itunes convention: season = year, episode = day-of-year. run_date arrives
         // dashed (`$(date +%F)`) or digits-only (formatRunDate); map.ts forwards numbers only,
         // so a malformed run_date omits both tags instead of failing the publish.
@@ -5757,7 +6042,6 @@ export function dailyEditorialRender(args: string[]): void {
     const leadId = orderedIds[0];
     const leadDoc = leadId !== undefined ? docById.get(leadId) : undefined;
     const leadStoryTitle = typeof leadDoc?.title === 'string' ? leadDoc.title.trim() : '';
-    const leadSourceUri = typeof leadDoc?.sourceUri === 'string' ? leadDoc.sourceUri.trim() : '';
     // 0385 R4: freeze ONE episode identity (run date + one point + the source ids the point rests
     // on) for every publishing surface. The point is the script plan's cover headline and the cover
     // reuses it verbatim, never a second wording. Two non-frozen outcomes are explicit: an existing
@@ -5823,6 +6107,9 @@ export function dailyEditorialRender(args: string[]): void {
     // yet (this stage precedes `daily-article`) and the stamp is a no-op — `daily-article` re-applies
     // it after it derives, so both orders converge on one title.
     stampEpisodeIdentity(join(workDir, '22-article', `${runDate}_06_article_content.json`), identity);
+    const sceneIds = identity.supportingSourceIds.length ? identity.supportingSourceIds : supportIds;
+    const sceneSource = sceneIds[0] ? docById.get(sceneIds[0])?.sourceUri : undefined;
+    const renderedCards: Record<string, unknown>[] = [];
     if (coverSubject !== '') {
         if (coverHeadline === '' && leadStoryTitle !== '' && identity.status !== 'support-removed') {
             coverHeadline = leadStoryTitle;
@@ -5839,7 +6126,9 @@ export function dailyEditorialRender(args: string[]): void {
                 ...(coverTheme !== '' ? { theme: coverTheme } : {}),
                 ...(coverCategory !== '' ? { category: coverCategory } : {}),
                 leadStoryTitle,
-                ...(leadSourceUri !== '' ? { leadSourceUri } : {}),
+                ...(typeof sceneSource === 'string' && sceneSource.trim() ? { leadSourceUri: sceneSource.trim() } : {}),
+                scenePlanVersion: 1,
+                sourceIds: sceneIds,
                 episodeIdentity: identity,
             }),
         );
@@ -5857,6 +6146,7 @@ export function dailyEditorialRender(args: string[]): void {
         const cardTitle = typeof cardsMeta?.title === 'string' ? cardsMeta.title.trim() : '';
         const cardBody = typeof cardsMeta?.body === 'string' ? cardsMeta.body.trim() : '';
         const contentItems = orderedIds
+            .filter((id) => admittedSourceIds.includes(id))
             .map((id) => ({ id, item: itemById.get(id), doc: docById.get(id) }))
             .filter(({ item }) => {
                 const c = item?.card as Record<string, unknown> | undefined;
@@ -5884,10 +6174,12 @@ export function dailyEditorialRender(args: string[]): void {
                 .slice(0, 4)
                 .map(({ item }) => ((item?.card as { copy?: string } | undefined)?.copy || '').trim())
                 .filter(Boolean);
-            const renderedCards: Record<string, unknown>[] = [
+            const opening = cardTitle.split(/[，。！？：、,!?]/u)[0]?.trim();
+            renderedCards.push(
                 {
                     role: 'cover',
-                    copy: cardTitle.slice(0, 12),
+                    copy:
+                        cardTitle.length <= 12 ? cardTitle : opening && opening.length <= 12 ? opening : coverPoints[0],
                     points: coverPoints.length >= 2 ? coverPoints : [cardTitle, introText.slice(0, 36)],
                     layout: 'hero',
                     subject: firstSubject,
@@ -5910,12 +6202,7 @@ export function dailyEditorialRender(args: string[]): void {
                         itemId: id,
                     };
                 }),
-            ];
-            // Pad content cards if chosenContent.length < maxContent so total length equals cardsCount
-            while (renderedCards.length < cardsCount - 1) {
-                const seed = renderedCards[renderedCards.length - 1] as Record<string, unknown>;
-                renderedCards.push({ ...seed });
-            }
+            );
             const closingPoints = [outro || introText, cardTitle].filter(Boolean);
             renderedCards.push({
                 role: 'closing',
@@ -5932,6 +6219,8 @@ export function dailyEditorialRender(args: string[]): void {
                 writeJsonText(xhsOut, {
                     title: cardTitle,
                     body: cardBody,
+                    ...(renderedCards.length < cardsCount ? { requestedCards: cardsCount } : {}),
+                    scenePlanVersion: 1,
                     cards: renderedCards,
                 }),
             );
@@ -5941,6 +6230,7 @@ export function dailyEditorialRender(args: string[]): void {
         }
     }
 
+    planScenes(workDir, runDate, identity.coverHeadline ?? coverHeadline, coverSubject, sceneIds, renderedCards);
     // 4 & 5. Social posts: unified short notice for 26-social/{x,threads,weibo}.md; linkedin.md (and weibo fallback) long
     const social =
         master.social !== null && typeof master.social === 'object' ? (master.social as Record<string, unknown>) : null;
@@ -6335,6 +6625,17 @@ export function shortenOverflowedPoint(point: string): string {
     return point;
 }
 
+// The 3:4 provider image is center-cropped into a 1080 × 880 band. Copy lives outside it.
+function dailyCardDirection(role: string): string {
+    const focus =
+        role === 'cover'
+            ? 'One bold hero silhouette with sparse surroundings.'
+            : role === 'closing'
+              ? 'Tight detail view of the outcome, with secondary objects removed.'
+              : 'Show the action and its result together, with only essential context.';
+    return `${focus} Keep all key details in the middle half vertically. Fill the illustration band edge to edge.`;
+}
+
 /**
  * E8: build one `image-gen` envelope per planned card, render them sequentially, and package the
  * ordered card manifest + `Content` that `xhs-pub` consumes. Format, style, provider and model
@@ -6355,10 +6656,11 @@ export function dailyXhsRender(args: string[]): void {
         countArg = '',
         style = '',
         provider = '',
-        model = '',
-        fallback = '',
+        requestedModel = '',
+        requestedFallback = '',
         noteScope = '',
     ] = args;
+    const { model, fallback } = dailyImageRoute(provider, requestedModel, requestedFallback);
     const count = Number.parseInt(countArg, 10);
     const episode = noteScope === XHS_NOTE_SCOPE_EPISODE;
     const planPath = join(workDir, '25-xhs', `${runDate}_18_xhs_plan.json`);
@@ -6366,37 +6668,76 @@ export function dailyXhsRender(args: string[]): void {
     const cardsDir = join(workDir, '25-xhs', 'cards');
     const manifestPath = join(workDir, '25-xhs', 'cards.json');
     const contentPath = join(workDir, '25-xhs', 'content.json');
-    timed(workDir, 'xhs-render', () => {
+    const local = episode && provider === 'h3-local';
+    const dir = join(workDir, '25-xhs');
+    timedArt(workDir, 'xhs-render', local ? dir : undefined, () => {
         if (!Number.isInteger(count) || count < 1 || count > XHS_MAX_CARDS) {
             failWith(1, `xhs render: xhs_cards must be 1..${XHS_MAX_CARDS}, got '${countArg}'`);
         }
+        if (episode && provider === 'h3-local') {
+            reviewArtwork(workDir, runDate, 'cards', []);
+            rmSync(manifestPath, { force: true });
+            rmSync(contentPath, { force: true });
+        }
+        const versions = local ? artVersions(true) : undefined;
         const plan = xhsPlan(planPath, count);
+        const needsEvidence = episode && readJson(planPath)?.scenePlanVersion === 1;
+        // Validate the entire series before spending on card 01 or reusing a cached image.
+        const scenes = new Map(
+            plan.cards.map((card) => [
+                card.index,
+                episode
+                    ? requireScene(workDir, runDate, `card-${card.index}`, card.subject, needsEvidence, card.itemId)
+                          ?.scene
+                    : undefined,
+            ]),
+        );
         sted('mkdir', cardsDir, () => mkdirSync(cardsDir, { recursive: true }));
         const images: Record<string, unknown>[] = [];
         const cards: Record<string, unknown>[] = [];
         // 0235 R2: the numbered lines are a pure function of the plan and the cover, in attach order
         // (cards in plan order, the cover last), so the note — and its cap — is settled before the
         // first card is billed: an over-cap tail fails here with nothing rendered.
-        const withCover = episode && isFile(coverPath);
+        const coverGate = inspectArtwork(workDir, runDate, 'cover');
+        const withCover =
+            episode &&
+            isFile(coverPath) &&
+            coverGate.accepted &&
+            (!coverGate.required || coverGate.paths.includes(resolve(coverPath)));
         const lines = plan.cards.map((card, i) => `${markerFor(i)} ${card.copy}：${card.points[0] ?? ''}`);
         if (withCover) lines.push(`${markerFor(lines.length)} 每日AI乱炖 ${runDate} 本期封面`);
         const body = episode ? episodeNoteBody(plan.body, lines, XHS_BODY_CAP) : plan.body;
         for (const card of plan.cards) {
             const out = join(cardsDir, `card-${card.index}.json`);
             const promptPath = join(cardsDir, `card-${card.index}.prompt.txt`);
-            let artifact = firstArtifact(readJson(out));
+            const scene = scenes.get(card.index);
+            const sceneDigest = scene
+                ? createHash('sha256')
+                      .update(JSON.stringify([scene.evidenceDigest, scene.subject, scene.role, scene.signature]))
+                      .digest('hex')
+                : undefined;
+            const cached = readJson(out);
+            let artifact = sceneDigest && metadataOf(cached).sceneDigest !== sceneDigest ? null : firstArtifact(cached);
+            if (local || (episode && provider && artifact?.provider && artifact.provider !== provider)) artifact = null;
             if (artifact === null || !isFile(typeof artifact.path === 'string' ? artifact.path : '')) {
                 const envPath = join(cardsDir, `card-${card.index}.in.json`);
                 const imageGen: Record<string, unknown> = {
                     job: 'free',
-                    format: XHS_FORMAT,
-                    style,
+                    format: episode ? 'daily-news-card' : XHS_FORMAT,
+                    style: episode ? COVER_STYLE : style,
                     vars: {
+                        ...(episode && card.focalBounds !== undefined
+                            ? { focalBounds: JSON.stringify(card.focalBounds) }
+                            : {}),
                         role: card.role,
                         layout: card.layout,
                         headline: card.copy,
                         points: card.points.join('\n'),
-                        subject: card.subject,
+                        subject: card.subject.replace(
+                            /,?\s*empty (?:dark lower third|copy band at the bottom)\.?$/i,
+                            '',
+                        ),
+                        content: dailyCardDirection(card.role),
                         index: card.index,
                     },
                     maxImages: 1,
@@ -6405,64 +6746,99 @@ export function dailyXhsRender(args: string[]): void {
                 if (model !== '') imageGen.model = model;
                 // 0219 R1: same opt-in as the cover stage — '' keeps strict fail-fast.
                 if (fallback !== '') imageGen.fallback = imageFallback(fallback);
-                sted('write', envPath, () =>
-                    writeJsonText(envPath, [
-                        { id: `xhs-card-${card.index}`, title: runDate, body: '', metadata: { imageGen } },
-                    ]),
-                );
-                // Sequential on purpose: one provider call per card (illustration only —
-                // card copy is typeset by image-gen's composer, never prompted), and the
-                // first failure stops the spend — later cards stay unrendered for a resume
-                // run to pick up. 0251: the one captured call — the overflow retry branches
-                // on the composer's stderr, which kk()'s inherit stdio cannot return.
-                const imageGenArgs = [
-                    'executor',
-                    'run',
-                    'image-gen',
-                    '--in',
-                    envPath,
-                    '--out',
-                    out,
-                    ...pluginsArgs(pluginsPath),
-                ];
-                // 0219 R2: name the failed card so a hand re-run resumes without re-billing.
-                const resumeLine = (status: number): string =>
-                    `xhs render: card ${card.index} failed (image-gen exit ${status}); cards before it are kept — re-run daily-xhs-render to resume from card ${card.index}`;
-                let result = kkCaptured(imageGenArgs, { soft: true });
-                // 0269: a failure the composer's overflow sentence does NOT explain is retried once with
-                // the SAME envelope, because the observed cause of those is the provider, not the input:
-                // on 2026-10-12 card 02 was rewritten for a points[3] overflow and the second call then
-                // failed with only a vendor-fallback warning (minimax flaked); re-running that exact
-                // saved envelope by hand rendered on the first try. 0251 R2 read "not an overflow ⇒ do not
-                // retry" as fail-fast, which is what lost the whole series that day (and every day since
-                // 10-08). The budget stays bounded: overflow rewrites keep their 3, a provider failure
-                // gets exactly 1, so a permanently broken card costs one extra illustration and not four.
-                let transientRetryUsed = false;
-                for (let attempt = 0; result.status !== 0 && attempt < XHS_OVERFLOW_ATTEMPTS; attempt += 1) {
-                    // 0251 R1 (+ the block-level rule 2): a points[n] safe-area overflow is rewritable —
-                    // shorten the named points, then drop the trailing one. The envelope is rewritten in
-                    // the same shape and image-gen is called again.
-                    const named = xhsOverflowPoints(result.stderr, card);
-                    if (named === null) {
-                        if (transientRetryUsed) break;
-                        transientRetryUsed = true;
-                        console.log(
-                            `xhs render: card ${card.index} failed without a safe-area overflow — retrying the same envelope once (exit ${result.status})`,
-                        );
-                        result = kkCaptured(imageGenArgs, { soft: true });
-                        continue;
-                    }
-                    if (!reduceOverflowingPoints(card.points, named)) break;
-                    (imageGen.vars as Record<string, unknown>).points = card.points.join('\n');
+                const render = (target: string, correction = '', reuse?: { path: string; sha256: string }) => {
+                    if (correction) imageGen.extra = correction;
+                    const options = { soft: true, env: { KK_DAILY_CARD_REUSE: reuse ? JSON.stringify(reuse) : '' } };
                     sted('write', envPath, () =>
                         writeJsonText(envPath, [
                             { id: `xhs-card-${card.index}`, title: runDate, body: '', metadata: { imageGen } },
                         ]),
                     );
-                    result = kkCaptured(imageGenArgs, { soft: true });
-                }
-                if (result.status !== 0) failWith(result.status, resumeLine(result.status));
-                artifact = firstArtifact(requireJson(out, 'xhs render'));
+                    // Sequential on purpose: one provider call per card (illustration only —
+                    // card copy is typeset by image-gen's composer, never prompted), and the
+                    // first failure stops the spend — later cards stay unrendered for a resume
+                    // run to pick up. 0251: the one captured call — the overflow retry branches
+                    // on the composer's stderr, which kk()'s inherit stdio cannot return.
+                    const imageGenArgs = [
+                        'executor',
+                        'run',
+                        'image-gen',
+                        '--in',
+                        envPath,
+                        '--out',
+                        target,
+                        ...pluginsArgs(pluginsPath),
+                    ];
+                    // 0219 R2: name the failed card so a hand re-run resumes without re-billing.
+                    const resumeLine = (status: number): string =>
+                        `xhs render: card ${card.index} failed (image-gen exit ${status}); cards before it are kept — re-run daily-xhs-render to resume from card ${card.index}`;
+                    let result = kkCaptured(imageGenArgs, options);
+                    // 0269: a failure the composer's overflow sentence does NOT explain is retried once with
+                    // the SAME envelope, because the observed cause of those is the provider, not the input:
+                    // on 2026-10-12 card 02 was rewritten for a points[3] overflow and the second call then
+                    // failed with only a vendor-fallback warning (minimax flaked); re-running that exact
+                    // saved envelope by hand rendered on the first try. 0251 R2 read "not an overflow ⇒ do not
+                    // retry" as fail-fast, which is what lost the whole series that day (and every day since
+                    // 10-08). The budget stays bounded: overflow rewrites keep their 3, a provider failure
+                    // gets exactly 1, so a permanently broken card costs one extra illustration and not four.
+                    let transientRetryUsed = false;
+                    for (let attempt = 0; result.status !== 0 && attempt < XHS_OVERFLOW_ATTEMPTS; attempt += 1) {
+                        // 0251 R1 (+ the block-level rule 2): a points[n] safe-area overflow is rewritable —
+                        // shorten the named points, then drop the trailing one. The envelope is rewritten in
+                        // the same shape and image-gen is called again.
+                        // Episode copy is frozen. Repeating a deterministic layout failure
+                        // would spend again or silently rewrite the approved points.
+                        if (episode && /text overflows the safe area|daily card focal/.test(result.stderr)) break;
+                        const named = xhsOverflowPoints(result.stderr, card);
+                        if (named === null) {
+                            if (transientRetryUsed || correction || reuse) break;
+                            transientRetryUsed = true;
+                            console.log(
+                                `xhs render: card ${card.index} failed without a safe-area overflow — retrying the same envelope once (exit ${result.status})`,
+                            );
+                            result = kkCaptured(imageGenArgs, options);
+                            continue;
+                        }
+                        if (!reduceOverflowingPoints(card.points, named)) break;
+                        (imageGen.vars as Record<string, unknown>).points = card.points.join('\n');
+                        sted('write', envPath, () =>
+                            writeJsonText(envPath, [
+                                { id: `xhs-card-${card.index}`, title: runDate, body: '', metadata: { imageGen } },
+                            ]),
+                        );
+                        result = kkCaptured(imageGenArgs, options);
+                    }
+                    if (result.status !== 0) failWith(result.status, resumeLine(result.status));
+                };
+                if (versions) {
+                    renderArtwork({
+                        dir,
+                        card: true,
+                        versions,
+                        alias: out,
+                        render,
+                        raw: {
+                            date: runDate,
+                            source: scene?.sourceIds ?? card.itemId ?? card.sourcePoint,
+                            role: card.role,
+                            subject: card.subject,
+                            layout: card.layout,
+                            sceneDigest,
+                            framing: scene?.framing,
+                            reference: scene?.reference?.sha256,
+                            provider,
+                            model,
+                            format: imageGen.format,
+                            style: imageGen.style,
+                            direction: dailyCardDirection(card.role),
+                        },
+                        derived: { headline: card.copy, points: card.points, focalBounds: card.focalBounds },
+                    });
+                } else render(out);
+                const generated = requireJson(out, 'xhs render');
+                if (sceneDigest)
+                    writeJsonText(out, { ...generated, metadata: { ...metadataOf(generated), sceneDigest } });
+                artifact = firstArtifact(generated);
             }
             if (artifact === null) failWith(1, `xhs render: card ${card.index} recorded no image artifact (${out})`);
             const recorded = artifact.path;
@@ -6486,8 +6862,10 @@ export function dailyXhsRender(args: string[]): void {
             images.push({ ...artifact, path: imagePath });
             cards.push({
                 index: card.index,
+                ...(local ? { artwork: metadataOf(readJson(out)).artwork } : {}),
                 role: card.role,
                 sourcePoint: card.sourcePoint,
+                ...(scene ? { sourceIds: scene.sourceIds, sceneDigest } : {}),
                 copy: card.copy,
                 layout: card.layout,
                 promptPath,
@@ -6497,6 +6875,29 @@ export function dailyXhsRender(args: string[]): void {
                 status: 'rendered',
             });
         }
+        if (episode && provider === 'h3-local') {
+            const layers: ReviewLayer[] = [];
+            const deck = cards.map((card) => ({ path: card.imagePath, sha256: sha256File(String(card.imagePath)) }));
+            for (const card of cards) {
+                const key = `card-${card.index}`;
+                const scene = scenes.get(String(card.index));
+                const context = {
+                    scene,
+                    artwork: card.artwork,
+                    card: plan.cards.find((c) => c.index === card.index),
+                    deck,
+                    rawSha256:
+                        card.illustrationPath && isFile(String(card.illustrationPath))
+                            ? sha256File(String(card.illustrationPath))
+                            : null,
+                };
+                layers.push(
+                    { key: `${key}-raw`, path: String(card.illustrationPath ?? ''), context },
+                    { key: `${key}-final`, path: String(card.imagePath), context },
+                );
+            }
+            if (!reviewArtwork(workDir, runDate, 'cards', layers).accepted) return;
+        } else if (episode && provider) rmSync(join(workDir, '25-xhs/review/inventory.json'), { force: true });
         // 0235 R1: the episode cover closes the set — it is ultrawide, and image 1 (card 01) is what
         // sets the note's grid ratio. It is `daily-cover`'s own artifact (no new image kind), and
         // the set is ≤ XHS_MAX_CARDS + 1 = 11, inside `xhs-pub`'s XHS_IMAGE_MAX (18).

@@ -290,6 +290,18 @@ describe('kk workflow stage runner (0132)', () => {
             copyFileSync(runner, loneRunner);
             copyFileSync(coverCompositor, join(dir, 'cover-compositor.ts'));
             copyFileSync(coverReference, join(dir, 'cover-reference.ts'));
+            copyFileSync(
+                join(import.meta.dir, '../../../plugins/kk/scripts/daily-artwork-cache.ts'),
+                join(dir, 'daily-artwork-cache.ts'),
+            );
+            copyFileSync(
+                join(import.meta.dir, '../../../plugins/kk/scripts/daily-visual-review.ts'),
+                join(dir, 'daily-visual-review.ts'),
+            );
+            copyFileSync(
+                join(import.meta.dir, '../../../plugins/kk/scripts/daily-scenes.ts'),
+                join(dir, 'daily-scenes.ts'),
+            );
             const scriptPath = join(dir, '3-script-voicescript.yaml');
             writeFileSync(scriptPath, 'title: "Episode 1"\n');
             const env = { HOME: dir, KK_WORKFLOWS_DIR: '' };
@@ -1490,6 +1502,8 @@ describe('kk workflow stage runner — kk-daily-ai-voice verbs (0133)', () => {
                 expect(spec.vars.language).toBeUndefined();
             }
             expect(specs[1]?.vars.role).toBe('content');
+            expect(specs[0]?.vars.content).toContain('hero');
+            expect(specs[1]?.vars.content).toContain('middle half');
 
             const content = JSON.parse(readFileSync(join(xhs, 'content.json'), 'utf-8')) as {
                 title: string;
@@ -1554,7 +1568,7 @@ describe('kk workflow stage runner — kk-daily-ai-voice verbs (0133)', () => {
     /** The card artifacts the fake `image-gen` writes, in attach order. */
     const cardImagePaths = (dir: string, count: number): string[] =>
         Array.from({ length: count }, (_, i) =>
-            join(dir, `25-xhs/cards/card-${`${i + 1}`.padStart(2, '0')}-xhs-card-01.png`),
+            join(dir, `25-xhs/cards/card-${`${i + 1}`.padStart(2, '0')}-daily-news-card-01.png`),
         );
 
     /** 0235 R4: the 9-arg voice2 call — `note_scope` trails the 0219 `fallback` slot. */
@@ -1579,6 +1593,9 @@ describe('kk workflow stage runner — kk-daily-ai-voice verbs (0133)', () => {
             const cover = writeEpisodeCover(dir);
 
             const result = run(episodeArgs(dir, 6, 'true'), env);
+            const spec = JSON.parse(readFileSync(join(dir, '25-xhs/cards/card-01.in.json'), 'utf8'))[0].metadata
+                .imageGen;
+            expect(spec).toMatchObject({ format: 'daily-news-card', style: 'quasi-news-podcast' });
             expect(result.stderr).toBe('');
             expect(result.status).toBe(0);
 
@@ -1758,13 +1775,13 @@ describe('kk workflow stage runner — kk-daily-ai-voice verbs (0133)', () => {
     });
 
     it('daily-xhs-render threads the opt-in fallback into every envelope, strictly when absent (0219 AC1)', () => {
-        const envelope = (fallbackArg?: string) => {
+        const envelope = (fallbackArg?: string, provider = '') => {
             let imageGen: Record<string, unknown> = {};
             withTempDir((dir) => {
                 writeXhsPlan(dir);
                 const record = join(dir, 'kk-argv.jsonl');
                 const env = fakeXhsKk(dir, record, 'image-gen');
-                const args = ['daily-xhs-render', dir, '20260101', '', '2', 'xhs-knowledge', '', ''];
+                const args = ['daily-xhs-render', dir, '20260101', '', '2', 'xhs-knowledge', provider, ''];
                 if (fallbackArg !== undefined) args.push(fallbackArg);
                 const result = run(args, env);
                 expect(result.status).toBe(0);
@@ -1775,6 +1792,9 @@ describe('kk workflow stage runner — kk-daily-ai-voice verbs (0133)', () => {
             });
             return imageGen;
         };
+        const local = envelope('true', 'h3-local');
+        expect(local).toMatchObject({ provider: 'h3-local', model: 'h3' });
+        expect(local.fallback).toBeUndefined();
         expect(envelope('true').fallback).toBe(true);
         expect(envelope('google, openai').fallback).toStrictEqual(['google', 'openai']);
         expect(envelope().fallback).toBeUndefined();
@@ -1832,6 +1852,24 @@ describe('kk workflow stage runner — kk-daily-ai-voice verbs (0133)', () => {
             ].join('\n'),
         );
     }
+
+    it('0542: daily-xhs-render refuses to shorten frozen episode copy on overflow', () => {
+        withTempDir((dir) => {
+            const record = join(dir, 'kk-argv.jsonl');
+            const env = fakeXhsKkFailFirst(
+                dir,
+                record,
+                'image-gen failed: compose: text overflows the safe area for field(s): points[1] (safe area: 72px inset)',
+                1,
+            );
+            const cards = writeEpisodePlan(dir, '本期三件事');
+            const result = run(episodeArgs(dir, 6), env);
+            expect(result.status).not.toBe(0);
+            const request = JSON.parse(readFileSync(join(dir, '25-xhs/cards/card-01.in.json'), 'utf8'));
+            expect(request[0].metadata.imageGen.vars.points).toBe(cards[0]?.points.join('\n'));
+            expect(readFileSync(record, 'utf8').trim().split('\n')).toHaveLength(1);
+        });
+    });
 
     it('daily-xhs-render shortens overflowing points and retries the card once (0251 AC1)', () => {
         withTempDir((dir) => {
@@ -2188,6 +2226,22 @@ describe('kk workflow stage runner — kk-daily-ai-voice verbs (0133)', () => {
             const short = run(['daily-xhs-render', dir, '20260101', '', '4', 'xhs-knowledge', '', '']);
             expect(short.status).toBe(1);
             expect(short.stderr).toContain('xhs plan: expected 4 cards (xhs_cards), got 1');
+
+            const env = fakeXhsKk(dir, join(dir, 'calls'), 'image-gen');
+            writeFileSync(
+                plan,
+                JSON.stringify({
+                    title: 't',
+                    body: 'b',
+                    requestedCards: 4,
+                    cards: [
+                        xhsCard('cover', 'c', 'sp'),
+                        xhsCard('content', 'a', 'detail'),
+                        xhsCard('closing', 'b', 'end'),
+                    ],
+                }),
+            );
+            expect(run(['daily-xhs-render', dir, '20260101', '', '4', 'xhs-knowledge'], env).status).toBe(0);
 
             // A content card in first position would publish a series with no cover.
             writeFileSync(plan, JSON.stringify({ title: 't', body: 'b', cards: [xhsCard('content', 'c', 'sp')] }));
@@ -3073,7 +3127,10 @@ describe('F614 (0163) — daily-cover stage', () => {
                     "const doc = JSON.parse(fs.readFileSync(args[args.indexOf('--in') + 1], 'utf8'));",
                     "if (process.env.KK_TEST_ENV_LOG) fs.appendFileSync(process.env.KK_TEST_ENV_LOG, JSON.stringify(doc) + '\\n');",
                     'if (Array.isArray(doc[0]?.metadata?.imageGen?.referenceImages)) process.exit(4);',
-                    "fs.writeFileSync(args[args.indexOf('--out') + 1], JSON.stringify({ metadata: { images: [{ path: 'unused.png' }] } }));",
+                    "const out=args[args.indexOf('--out') + 1];",
+                    "const path=out+'.jpg';",
+                    `fs.writeFileSync(path, Buffer.from('${Buffer.from(JPEG_BYTES).toString('base64')}', 'base64'));`,
+                    'fs.writeFileSync(out, JSON.stringify({ metadata: { images: [{path}] } }));',
                     '',
                 ].join('\n'),
             );
@@ -3108,6 +3165,25 @@ describe('F614 (0163) — daily-cover stage', () => {
                 model: 'image-01',
                 fallback: ['google', 'zai'],
             });
+            const retryLog = join(dir, 'local-envs.log');
+            const local = runDailyCover(
+                dir,
+                { PATH: `${bin}:${process.env.PATH ?? ''}`, KK_TEST_ENV_LOG: retryLog },
+                'h3-local',
+                'image-01',
+                'true',
+                'seedream',
+                'remote',
+            );
+            expect(local.status).toBe(0);
+            const attempts = imageGens(readFileSync(retryLog, 'utf-8'));
+            expect(attempts).toHaveLength(2);
+            expect(attempts[0]?.referenceImages).toEqual([refImg]);
+            expect(attempts[1]?.referenceImages).toBeUndefined();
+            for (const attempt of attempts) {
+                expect(attempt).toMatchObject({ provider: 'h3-local', model: 'h3' });
+                expect(attempt.fallback).toBeUndefined();
+            }
             const content = JSON.parse(readFileSync(join(cover, 'content.json'), 'utf-8')) as {
                 metadata?: Record<string, unknown>;
             };
@@ -3530,6 +3606,10 @@ describe('F613 (0162) — script-write stage wiring', () => {
             const loneRunner = join(dir, 'kk-workflow-stages.ts');
             copyFileSync(runner, loneRunner);
             copyFileSync(dailyStages, join(dir, 'daily-stages.ts'));
+            copyFileSync(
+                join(import.meta.dir, '../../../plugins/kk/scripts/audio-master.ts'),
+                join(dir, 'audio-master.ts'),
+            );
             copyFileSync(coverCompositor, join(dir, 'cover-compositor.ts'));
             copyFileSync(seriesNames, join(dir, 'series-names.ts'));
             copyFileSync(sentences, join(dir, 'sentences.ts'));
@@ -3542,6 +3622,18 @@ describe('F613 (0162) — script-write stage wiring', () => {
             copyFileSync(episodeIdentity, join(dir, 'episode-identity.ts'));
             copyFileSync(cnLeadGate, join(dir, 'cn-lead-gate.ts'));
             copyFileSync(coverReference, join(dir, 'cover-reference.ts'));
+            copyFileSync(
+                join(import.meta.dir, '../../../plugins/kk/scripts/daily-artwork-cache.ts'),
+                join(dir, 'daily-artwork-cache.ts'),
+            );
+            copyFileSync(
+                join(import.meta.dir, '../../../plugins/kk/scripts/daily-visual-review.ts'),
+                join(dir, 'daily-visual-review.ts'),
+            );
+            copyFileSync(
+                join(import.meta.dir, '../../../plugins/kk/scripts/daily-scenes.ts'),
+                join(dir, 'daily-scenes.ts'),
+            );
             const result = run(
                 ['daily-script-style', dir, '20260925'],
                 { HOME: dir, KK_WORKFLOWS_DIR: '' },
@@ -3888,6 +3980,17 @@ describe('F613 (0162) — script-write stage wiring', () => {
             };
             writeFileSync(join(dir, `24-script/${stamp}_08_script-write_plan.json`), JSON.stringify(master, null, 2));
         }
+
+        it('renders a short edition without duplicate filler or a sliced cover title', () => {
+            withTempDir((dir) => {
+                seedMaster(dir, { cards: { title: '新模型上线，六条访谈谈担心', body: '今日新闻' } });
+                expect(run(['daily-editorial-render', dir, stamp, 'true', '6']).status).toBe(0);
+                const plan = JSON.parse(readFileSync(join(dir, `25-xhs/${stamp}_18_xhs_plan.json`), 'utf-8'));
+                expect(plan.cards).toHaveLength(4);
+                expect(plan.cards[0].copy).toBe('新模型上线');
+                expect(plan.requestedCards).toBe(6);
+            });
+        });
 
         it('produces all five artifacts byte-stable across two runs and xhs_plan.json matches dailyXhsRender contract', () => {
             withTempDir((dir) => {
@@ -4308,6 +4411,21 @@ describe('news-inline-illustrations (0426 R1/R2)', () => {
             return [];
         }
     }
+
+    it('0540: pins the local model on direct inline invocations', () => {
+        withTempDir((dir) => {
+            const presetPath = seed(dir, [figure(PARA_ONE, 'doc-1')]);
+            const result = run(
+                ['news-inline-illustrations', dir, DATE, '', 'h3-local', 'image-01', presetPath],
+                fakeImageGen(dir, join(dir, 'calls')),
+            );
+            expect(result.status).toBe(0);
+            const spec = JSON.parse(readFileSync(join(dir, '22-article/illustrations/figure-1.in.json'), 'utf-8'))[0]
+                .metadata.imageGen;
+            expect(spec).toMatchObject({ provider: 'h3-local', model: 'h3' });
+            expect(spec.fallback).toBeUndefined();
+        });
+    });
 
     it('renders one pinned illustration request per figure and binds each to its receipt', () => {
         withTempDir((dir) => {

@@ -417,3 +417,17 @@ describe('video-gen fails closed', () => {
         expect(h.calls).toHaveLength(0);
     });
 });
+
+it('0544: a daily H3 render records the ordered input image hashes and the actual output digest', async () => {
+    const run = makeFixtureRun({ withCards: true });
+    await Bun.write(join(run.workDir, '23-cover/review/inventory.json'), '{}');
+    const { argv } = argvFor(fixtureRequest(run));
+    const h = harness();
+    expect(await main(argv, { runProcess: h.runProcess, render: h.render })).toBe(0);
+    const receipt = await Bun.file(join(run.workDir, '32-video', `${run.runDate}_video.mp4.artwork.json`)).json();
+    expect(receipt).toEqual({
+        version: 1,
+        videoSha256: Bun.SHA256.hash('MP4DATA', 'hex'),
+        images: [run.coverPath, run.cardPath].map((path) => ({ path, sha256: Bun.SHA256.hash('PNG', 'hex') })),
+    });
+});

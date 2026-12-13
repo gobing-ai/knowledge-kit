@@ -23,10 +23,9 @@ daily AI news cover's visual system:
    nature to a deterministic editorial theme (`product`, `security`, `market`, `policy`, `research`,
    `news`) and Chinese category badge (`产品动态`, `安全警报`, `资本市场`, `行业政策`, `技术研究`,
    `AI 快讯`), which `plugins/kk/scripts/cover-compositor.ts` reads at render time.
-3. **Crop-safe editorial chrome** (`plugins/kk/scripts/cover-compositor.ts`): composites the top
-   masthead (`每日AI乱炖` + `EP.<YYMMDD>`), bottom dark scrim, category pill, accent bar, and
-   high-contrast headline **strictly inside the 1:1 / 2.35:1 safe intersection** (`x 416..928` of
-   `1344 × 576`), plus the `1200 × 630` social OG card.
+3. **Typography** is deterministic. All headline rows use the same white, size and weight.
+   Colour identifies the category badge. Keep model versions and names intact, including the
+   suffix in `GPT-6.3 Astra`. Never add manual breaks or shorten the frozen text to fit.
 
 ## Invocation contract
 
@@ -40,38 +39,55 @@ never edit the input plan.
 
 ## Topic-adaptive theme & concrete news-visual selection
 
-Pick the single `theme` (and optional `category` override) from `references/layout-themes.json` that
-matches the lead story, and author a **concrete, news-specific visual scene** — never a generic
-abstract wallpaper or dark-desk still life:
+### Decide from the evidence before choosing a theme
 
-| Theme | Default `category` | Use when the lead story is | Concrete news-visual direction for `scene` |
-| --- | --- | --- | --- |
-| `product` | `产品动态` | Model/product/app/hardware launch or major upgrade | Show the concrete product/interface silhouette (tablet workspace with glowing structured note cards & neural threads, robot arm, hardware chassis) + subtle brand-signature color glow |
-| `security` | `安全警报` | Vulnerability, exploit, data leak, prompt injection, outage | Cracked steel padlock, severed network cable, red warning beacon over server blades |
-| `market` | `资本市场` | Stock selloff, funding round, M&A, valuation, capex | Dark trading-floor display showing steep red downward candlestick chart (no readable numbers) + silicon wafer |
-| `policy` | `行业政策` | Regulation, lawsuit, export control, government order | Neoclassical courthouse/capitol facade with searchlights, sealed legal dossier, or shipping crates |
-| `research` | `技术研究` | Benchmark, alignment study, paper, open-source architecture | Cleanroom optical bench, neural-signal sensor array, or split A/B hardware rig |
-| `news` | `AI 快讯` | General industry news that does not fit the five above | Concrete physical object directly named in the lead story |
+1. Read the frozen headline and resolve its supporting IDs to the admitted lead. Read its title,
+   brief and attributed claims. A supporting item outranks a more photogenic unrelated story.
+   If support is missing, report the mismatch to editorial. Never substitute another story.
+2. Identify **what changed for whom** and the **visible evidence** of that change. Compare two
+   candidates privately. Prefer a sourced action on a specific object, then a sourced comparison,
+   then a physical analogy preserving exactly the reported relation. Break ties by legibility in
+   the square crop. A software launch gets its new task or changed constraint, never a chip proxy.
+   Keep uncertain claims attributed in editorial copy. Avoid imagery implying independent proof.
+3. Apply the swap test in the shared reference. Pick one theme for the event, using
+   `references/layout-themes.json` for its badge and palette. The theme never supplies the subject.
+   Use restrained emphasis for a claim, direct action for a confirmed event. The preset owns style.
 
-Worked scenes, one per theme — the shape to copy, not text to reuse (each obeys Rule 5 and the
-shared reference's **Refusals**):
+| Theme | News trigger | Required visual evidence |
+| --- | --- | --- |
+| product | release | the newly possible task or changed limit |
+| security | incident | the affected resource and failure |
+| market | transaction | the actual transfer or measured direction |
+| policy | ruling | the exact activity permitted or blocked |
+| research | experiment | the tested input and observed output |
+| news | other | a named object undergoing the reported change |
 
-- `product` — `a tablet workspace on a dark desk showing glowing unlabeled note cards linked by thin light threads, a soft brand colour glow behind it, focal subject upper centre, empty dark lower third`
-- `security` — `a cracked steel padlock hanging from a severed network cable in front of dark server blades, one red warning beacon above, focal subject upper centre, empty dark lower third`
-- `market` — `a dark trading floor wall display showing a steep red downward candlestick chart with no numbers or labels, empty desks in shadow, focal subject upper centre, empty dark lower third`
-- `policy` — `the stone steps of a neoclassical courthouse at night, searchlights crossing an unmarked facade, a sealed legal dossier on the top step, focal subject upper centre, empty dark lower third`
-- `research` — `a split hardware test rig on a dark optical bench, the left board dim and the right board brightly lit, thin cables between them, focal subject upper centre, empty dark lower third`
-- `news` — `a new unmarked server hall at dusk beside a cooling tower venting white steam, wet tarmac reflecting cold light, focal subject upper centre, empty dark lower third`
+### Local H3 composition check
+
+Prefer a single compact silhouette in the upper centre. Keep the action and its lowest edge
+above the badge. Give the subject open space on both sides. If a measured ratio matters,
+put the exact quantity in verified editorial copy. A generated stack can gain an extra layer.
+For a release with verified audio and video changes, a filmstrip enclosing an audio waveform
+can carry both facts. Inspect the actual square crop for overlap before accepting the result.
+
+### Conditional examples
+
+Use these only for the corresponding facts, respectively a release with audio and video support, exposed backups,
+a chip division changing owners, a blocked shipment, robotic sorting by ripeness and a data centre
+switch to water cooling. Never reuse an example based on its theme alone.
+
+- `product` — `a compact loop of filmstrip enclosing an audio waveform high in the centre, wide open space on both sides, empty dark lower third`
+- `security` — `backup cartridges sliding out of an open archive drawer past the edge of its enclosure, empty dark lower third`
+- `market` — `a single tray of processors passing between two pairs of gloved hands, empty dark lower third`
+- `policy` — `a shipment of wafer carriers stopped at a lowered freight barrier, empty dark lower third`
+- `research` — `a gripper lifting one ripe tomato away from a cluster of unripe fruit on a conveyor, empty dark lower third`
+- `news` — `paired coolant hoses being fitted to a server rack beside its removed fan assembly, empty dark lower third`
 
 ## Rules
 
-1. **Pick the lead, once.** Use the episode's selected lead — the item whose `sourceIds` the frozen
-   headline rests on. When the lead's mainline is a political figure, an armed conflict or a non-AI
-   event, take the first in-scope item instead; an AI-subject public-policy story is in scope.
-2. **Concrete news subject over abstract metaphor.** Always depict the specific news event's
-   tangible subject (an app workspace, a crashing stock chart screen, a cracked padlock on a server,
-   a courthouse facade), not generic glass prisms or empty dark desks. Pick one pattern from
-   `../news-editorial/references/daily-visual-composition.md` and never stack two.
+1. Work only from the selected lead. An AI policy decision can be shown through its affected object.
+2. Pick one pattern from `../news-editorial/references/daily-visual-composition.md`. Test the
+   silhouette at thumbnail size. Both sides of a comparison must remain visible together.
 3. **Place the subject in the upper-center band for the crop.** Focal subject in `y 15%..55%`,
    centered inside `x 384..960` so it survives the 1:1 feed crop; avoid placing bright white screens
    or glare in the lower half (`y > 55%`), which stays dark and uncluttered for the composited news
@@ -95,11 +111,15 @@ Return the plan's `cover` field, keeping whatever the editorial layer already fr
   "headline": "…",
   "theme": "product",
   "category": "产品动态",
-  "sourceIds": ["…"]
+  "sourceIds": ["…"],
+  "visual": { "object": "…", "action": "…", "relation": "…", "change": "…" }
 }
 ```
 
-`scene`, `theme`, and `category` are the visual fields this skill authors. `headline` and
+Use the editorial `visual.change` excerpt verbatim. Describe a visible object, its action and the
+resulting relationship. Keep the reporter's uncertainty. Use the seven-day scene history under
+`23-cover/<date>_07_scenes.json` to avoid recycled imagery. Reference material guides appearance
+only. When unavailable, retain the sourced text scene. `headline` and
 `sourceIds` are copied through unchanged when present.
 
 ## Mode: brief
@@ -119,7 +139,7 @@ binding list.
 
 ## References
 
-- `references/layout-themes.json`: declarative masthead, scrim, accent palette, category badges, and
+- `references/layout-themes.json`: declarative emblem, scrim, accent palette, category badges, and
   typography layout parameters read by `cover-compositor.ts`.
 - `../news-editorial/references/daily-visual-composition.md`: the ten patterns, protected regions,
   nine worked examples, refusals.

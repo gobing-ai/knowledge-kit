@@ -24,6 +24,33 @@ Place each skill and its focused examples under `plugins/kk/skills/`. Put shared
 - Keep cover generation on the existing pinned daily path. Keep both existing cover outputs, conditional headline/logo composition, template fallback and cached behavior. Compare the wider podcast crop and the OG crop in the same review.
 - Illustration guidance grounds each card scene in the existing card source point. It preserves copy, source IDs, card roles/order and deterministic card typesetting. Use the existing card retry and resume behavior. Keep the generic `kk:xhs-images` and `kk:image-authoring` paths available for non-news use.
 
+### Daily rendering contract
+
+The title is one typographic unit. Use one white face, size and weight across rows. Keep a Latin
+name and its version together when they fit a row. Category colour belongs on the badge.
+For a reported tripling of a chat allowance, a single token opposite three matching tokens
+expresses the change. A generic tablet would also fit unrelated launches and fails the swap test.
+
+Content subjects are checked for blanks, duplicates after case, whitespace and trailing period or
+exclamation normalization, and the 240-character cap. Short editorial plans record the original
+`requestedCards` and contain only the available stories between cover and closing. Other plans
+retain exact count validation. The card cover uses a complete opening clause or the first content
+headline if the episode title exceeds 12 characters. The 1080 × 880 illustration sits above the
+text panel. Keep the action inside the middle half of the portrait source.
+
+### Comparison with the Baoyu skills
+
+| Vendor practice | Daily adaptation | Boundary |
+| --- | --- | --- |
+| Cover type, palette, rendering, text, mood and font selected independently | Pick an action or comparison first, map the event to a theme, retain the preset and composite the frozen title | Extra style choices would make scheduled output vary |
+| Cover references and negative space | Use the configured lead reference path when available, keep evidence inside the square crop and reserve the lower band | A reference supplies appearance only. The source supplies facts |
+| XHS narrative, information and visual strategies | Use a sourced moment, input and result, or a matched pair. Alternate sparse opener, explanatory cards and detail ending | Daily editorial owns order and copy |
+| Style and layout compatibility, reference chaining | One pinned style and role-specific framing across the deck | Chaining actual news images could transfer one story's objects to another |
+| Preferences, confirmation and edits | Resolve presets unattended, review saved prompts against crops and regenerate in a fresh directory | No interactive setup, extra model calls or generated lettering |
+
+Vendor sources are `vendors/baoyu-skills/skills/baoyu-cover-image/SKILL.md` and
+`vendors/baoyu-skills/skills/baoyu-xhs-images/SKILL.md`. The shipped skills run independently.
+
 ## 3. Optional inline figures
 
 - Freeze an explicit opt-in in the existing news run options, default off. Reuse the run's approved identifiers. Start with the original-language reviewed article and no more than two figures. Choose one exact unique paragraph per concept, outside code blocks, headings, quotations and existing images. Keep caption and alt text in the article locale. Record the source story ID alongside the concept for review.

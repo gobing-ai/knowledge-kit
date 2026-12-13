@@ -8,7 +8,18 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readSync, renameSync, statSync, unlinkSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+    closeSync,
+    existsSync,
+    mkdirSync,
+    openSync,
+    readFileSync,
+    readSync,
+    renameSync,
+    statSync,
+    unlinkSync,
+} from 'node:fs';
 import { join } from 'node:path';
 
 export const COVER_REF_INSTRUCTION =
@@ -55,11 +66,13 @@ export type LeadReferenceReason =
     | 'image-fetch'
     | 'content-type'
     | 'too-large'
+    | 'stale-reference'
     | 'bad-magic'
     | 'write-failed';
 
 export interface LeadReference {
     path: string | null;
+    sha256?: string;
     url?: string;
     reason: LeadReferenceReason;
 }
@@ -68,6 +81,8 @@ export interface AcquireLeadRefOptions {
     coverDir: string;
     runDate: string;
     sourceUri?: string;
+    /** Presence activates source-bound cache and local file validation for planned scenes. */
+    expectedDigest?: string;
     overrides?: string[];
     env?: NodeJS.ProcessEnv;
     curl?: CurlRunner;
@@ -180,7 +195,13 @@ export function extractOgImageUrl(html: string, baseUrl: string): string | null 
  */
 export function acquireLeadReference(options: AcquireLeadRefOptions): LeadReference {
     try {
-        return acquireLeadReferenceUnguarded(options);
+        const ref = acquireLeadReferenceUnguarded(options);
+        if (options.expectedDigest === undefined || !ref.path) return ref;
+        if (statSync(ref.path).size > MAX_IMAGE_BYTES) return miss('too-large');
+        if (!sniffImageMagic(ref.path)) return miss('bad-magic');
+        const sha256 = createHash('sha256').update(readFileSync(ref.path)).digest('hex');
+        if (ref.reason === 'cached' && sha256 !== options.expectedDigest) return miss('stale-reference');
+        return { ...ref, sha256 };
     } catch {
         safeUnlink(join(options.coverDir, `.${options.runDate}_07_cover_source-ref.tmp`));
         return miss('write-failed');

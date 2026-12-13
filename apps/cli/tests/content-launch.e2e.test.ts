@@ -79,6 +79,47 @@ describe('content launch — AC1 the lock refuses a second launch (0365 R2)', ()
 });
 
 describe('content launch — inline illustrations are news-only and target-gated (0426 R1)', () => {
+    it('0541: refuses insufficient H3 budget before workflow launch and excludes disabled images', async () => {
+        const sandbox = project({
+            contentTypes:
+                'workflows:\n  kk-news-generate:\n    cover_provider: h3-local\n    cards_enabled: false\n    xhs_provider: h3-local',
+        });
+        try {
+            const args = ['news', 'generate', '--run-date', '20260121', '--allow-dirty', '--timeout-ms', '600000'];
+            const refused = await runCli([...args, '--inline-illustrations']);
+            expect(refused.code).toBe(5);
+            expect(refused.stderr).toContain('H3 budget');
+            expect(sandbox.workflowRuns()).toHaveLength(0);
+            const ok = await runCli(args);
+            expect(ok.code).toBe(0);
+            expect(ok.stderr).toContain('574s');
+        } finally {
+            sandbox.restore();
+        }
+    });
+    it('0540: projects an explicit local cover into inline figures without leaking the inherited provider', async () => {
+        const sandbox = project({
+            contentTypes:
+                'workflows:\n  kk-news-generate:\n    cover_provider: h3-local\n    xhs_provider: h3-local\n    xhs_fallback: "true"',
+        });
+        try {
+            const result = await runCli([
+                'news',
+                'generate',
+                '--run-date',
+                '20260121',
+                '--allow-dirty',
+                '--inline-illustrations',
+            ]);
+            expect(result.code).toBe(0);
+            expect(sandbox.workflowRuns()[0]).toContain('"cover_provider":"h3-local"');
+            expect(sandbox.workflowRuns()[0]).toContain('"cover_model":"h3"');
+            expect(result.stderr).toContain('h3-local/h3 fallback=off');
+        } finally {
+            sandbox.restore();
+        }
+    });
+
     it('forwards inline_illustrations for an opted-in news run, and nothing for the default run', async () => {
         const on = project();
         try {

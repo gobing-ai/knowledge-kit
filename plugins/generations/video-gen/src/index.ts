@@ -1,4 +1,4 @@
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { type RenderProvenance, videoGenContentSchema } from '@gobing-ai/kk-core';
@@ -62,11 +62,20 @@ function resolveOutputOutPath(values: { out?: string | undefined }): string {
     return values.out;
 }
 
+// Bind the pixels before rendering. An old MP4 next to a newly approved cover is not proof of its inputs.
+async function snapshotArtwork(input: RenderInput) {
+    const images = [];
+    for (const path of input.imagePaths)
+        images.push({ path: resolve(path), sha256: Bun.SHA256.hash(await Bun.file(path).bytes(), 'hex') });
+    return images;
+}
+
 /** Write the video Content (shared by the daily and standalone paths). */
 async function emitContent(args: {
     fs: FileSystem;
     outPath: string;
     input: RenderInput;
+    artwork: Awaited<ReturnType<typeof snapshotArtwork>> | undefined;
     durationSec: number;
     providerId: string;
     renderProvenance?: RenderProvenance;
@@ -109,6 +118,16 @@ async function emitContent(args: {
             ...(args.input.tags.length > 0 ? { tags: args.input.tags } : {}),
         },
     });
+    if (args.artwork) {
+        if (JSON.stringify(await snapshotArtwork(args.input)) !== JSON.stringify(args.artwork))
+            throw new Error('video-gen: artwork changed during rendering');
+        const videoPath = args.input.artifacts.videoPath;
+        const videoSha256 = Bun.SHA256.hash(await Bun.file(videoPath).bytes(), 'hex');
+        await args.fs.writeFile(
+            `${videoPath}.artwork.json`,
+            JSON.stringify({ version: 1, videoSha256, images: args.artwork }),
+        );
+    }
     await args.fs.ensureDir(dirname(args.outPath));
     await args.fs.writeFile(args.outPath, `${JSON.stringify(content, null, 4)}\n`);
     return 0;
@@ -242,6 +261,11 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
             dirname(values.in),
         );
         const input = await resolveRenderInput(requestInput, fs);
+        const localArtwork =
+            input.inputKind === 'daily' &&
+            ((await fs.exists(join(input.ledgerWorkDir, '23-cover/review/inventory.json'))) ||
+                (await fs.exists(join(input.ledgerWorkDir, '25-xhs/review/inventory.json'))));
+        const artwork = localArtwork ? await snapshotArtwork(input) : undefined;
         const portraitPath = input.visualMode === 'editorial' ? undefined : input.hostPortraitPath;
 
         const audioDurationSec = await probeAudioDuration(input.audioPath, runProcess);
@@ -445,6 +469,7 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
                 fs,
                 outPath,
                 input,
+                artwork,
                 durationSec: window.durationSec,
                 providerId: input.provider ?? 'musetalk',
                 syntheticPresenter: true,
@@ -522,6 +547,7 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
             fs,
             outPath,
             input,
+            artwork,
             durationSec: window.durationSec,
             providerId: prepared.providerId,
             ...(layer.kind === 'clips' && layer.provenance !== undefined ? { renderProvenance: layer.provenance } : {}),

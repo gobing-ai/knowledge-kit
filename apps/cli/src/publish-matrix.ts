@@ -2576,6 +2576,35 @@ export async function runPublishMatrixBundle(args: string[], deps: PublishMatrix
             };
         }
 
+        // The ordinary variant digest covers paths only. Recheck the image and
+        // decision bytes that were accepted when those paths were attached.
+        const artworkPath = join(variantsDir, 'artwork.json');
+        if (!(await fs.exists(artworkPath))) {
+            for (const folder of ['23-cover', '25-xhs', '22-article/illustrations']) {
+                if (await fs.exists(join(workDir, folder, 'review/inventory.json')))
+                    throw new Error('daily artwork evidence missing. Rebuild variants.');
+            }
+        } else {
+            const evidence = JSON.parse(await fs.readFile(artworkPath)) as {
+                version: number;
+                files: Record<string, string>;
+                variants: Record<string, string>;
+            };
+            if (
+                evidence.version !== 1 ||
+                Object.keys(evidence.variants).length !== entries.length ||
+                Object.entries(variants).some(([key, entry]) => entry.sha256 !== evidence.variants[key])
+            )
+                throw new Error('daily artwork variants changed. Rebuild variants and review again.');
+            for (const [path, hash] of Object.entries(evidence.files)) {
+                if (
+                    createHash('sha256')
+                        .update(await Bun.file(path).bytes())
+                        .digest('hex') !== hash
+                )
+                    throw new Error('daily artwork changed after review. Rebuild variants and review again.');
+            }
+        }
         // The publication contract needs at least the shared article or episode variant: they are what
         // the tier-0 owned channels publish and what every later tier's link placeholders resolve to.
         const hasOwnedVariant = Object.keys(variants).some((key) => key === 'article' || key === 'episode');

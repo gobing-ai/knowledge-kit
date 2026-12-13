@@ -307,6 +307,20 @@ export function resolveNewsSettings(config: ContentConfigDocument): NewsStageSet
         }
         Object.assign(settings, { [key]: value });
     }
+    // A local pin is strict even if an older profile still carries MiniMax's model
+    // and fallback. Cover and XHS remain independent for intentionally mixed runs.
+    if (settings.cover_provider === 'h3-local') {
+        settings.cover_model = 'h3';
+        settings.cover_fallback = '';
+        if (settings.cover_ref_provider) {
+            settings.cover_ref_provider = 'h3-local';
+            settings.cover_ref_model = 'h3';
+        }
+    }
+    if (settings.xhs_provider === 'h3-local') {
+        settings.xhs_model = 'h3';
+        settings.xhs_fallback = '';
+    }
     return settings;
 }
 
