@@ -50,11 +50,31 @@ const PRESET_NAME_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 /** Providers whose work is a Colab GPU job, and therefore need a GPU class. */
 const GPU_PROVIDERS = ['wan21-i2v', 'comfyui-minimax-h3', 'musetalk', 'echomimic-v2'] as const;
 
+/**
+ * Pilot distribution platforms (0553). A platform key only SELECTS outro copy — it never authorises
+ * publishing, infers a target channel, or reaches a publisher.
+ */
+export const CTA_PLATFORMS = ['shipinhao', 'xhs', 'bilibili', 'youtube'] as const;
+/** One platform key as a brief may name it. */
+export type CtaPlatform = (typeof CTA_PLATFORMS)[number];
+/** The map key selected when no platform entry matches. */
+export const CTA_PLATFORM_DEFAULT = 'default';
+
 /** Presentation overrides as any single layer may declare them: every field optional. */
 export const VideoPresentationOverrideSchema = z.strictObject({
     captionStyle: z.enum(['kinetic', 'off']).optional(),
     brandLabel: z.string().min(1).optional(),
     cta: z.string().min(1).optional(),
+    /** Platform-keyed outro copy (0553 R1): exact key → `default` → the layer's plain `cta`. */
+    ctaByPlatform: z
+        .strictObject({
+            shipinhao: z.string().min(1).optional(),
+            xhs: z.string().min(1).optional(),
+            bilibili: z.string().min(1).optional(),
+            youtube: z.string().min(1).optional(),
+            default: z.string().min(1).optional(),
+        })
+        .optional(),
     /** `always` draws the AI生成 chip on an editorial reel; `off` is refused on a presenter mode. */
     aiLabel: z.enum(['always', 'off']).optional(),
 });
@@ -103,6 +123,8 @@ export const VideoStylePresetSchema = z.strictObject({
  * fallback policy and GPU class are operator decisions, not portable preset data.
  */
 export const VideoRuntimeSchema = z.strictObject({
+    /** Which platform's outro copy this run targets (0553 R1); text selection only. */
+    platform: z.enum(CTA_PLATFORMS).optional(),
     provider: z.enum(['local-ken-burns', 'wan21-i2v', 'comfyui-minimax-h3', 'musetalk', 'echomimic-v2']).optional(),
     allowEditorialFallback: z.boolean().optional(),
     colab: ColabRequestSchema.optional(),
@@ -121,6 +143,8 @@ export interface PresentationSources {
     cta?: 'brief' | 'style' | 'format';
     /** `mode` = forced on because the mode synthesizes a presenter. */
     aiLabel: 'brief' | 'style' | 'format' | 'builtin' | 'mode';
+    /** 0553 R2: which platform key supplied `cta`; omitted when the layer's plain `cta` won. */
+    ctaPlatform?: CtaPlatform | typeof CTA_PLATFORM_DEFAULT;
 }
 
 /** Everything a caller needs after resolution: the request, the executor envelope and provenance. */
@@ -254,8 +278,55 @@ function resolvePresentationField<K extends 'captionStyle' | 'brandLabel' | 'cta
 }
 
 /**
+ * One layer's CTA for a platform (0553 R1): the exact key, then the map's `default`, then the layer's
+ * plain `cta`. The winning key travels with the text so an operator can see which selector fired.
+ */
+function resolveLayerCta(
+    layer: VideoPresentationOverride | undefined,
+    platform: CtaPlatform | undefined,
+): { value: string; ctaPlatform: CtaPlatform | typeof CTA_PLATFORM_DEFAULT } | undefined {
+    const map = layer?.ctaByPlatform;
+    if (map !== undefined) {
+        if (platform !== undefined && map[platform] !== undefined) {
+            return { value: map[platform] as string, ctaPlatform: platform };
+        }
+        if (map.default !== undefined) return { value: map.default, ctaPlatform: CTA_PLATFORM_DEFAULT };
+    }
+    if (layer?.cta !== undefined) return { value: layer.cta, ctaPlatform: CTA_PLATFORM_DEFAULT };
+    return undefined;
+}
+
+/** The CTA across layers, brief → style → format, preserving an explicit brief CTA over any preset. */
+function resolveCta(
+    layers: {
+        brief?: VideoPresentationOverride;
+        style?: VideoPresentationOverride;
+        format?: VideoPresentationOverride;
+    },
+    platform: CtaPlatform | undefined,
+): {
+    value: string | undefined;
+    source: 'brief' | 'style' | 'format' | undefined;
+    platform: PresentationSources['ctaPlatform'];
+} {
+    for (const name of ['brief', 'style', 'format'] as const) {
+        const resolved = resolveLayerCta(layers[name], platform);
+        if (resolved !== undefined) {
+            return {
+                value: resolved.value,
+                source: name,
+                platform: resolved.ctaPlatform === CTA_PLATFORM_DEFAULT ? undefined : resolved.ctaPlatform,
+            };
+        }
+    }
+    return { value: undefined, source: undefined, platform: undefined };
+}
+
+/**
  * Merge presentation with the documented precedence and record which layer won each field, so an
  * operator can see why a CTA or a brand label appeared without re-reading three files.
+ *
+ * `platform` (0553) selects a platform-keyed CTA and changes no other field.
  */
 export function mergePresentation(
     layers: {
@@ -264,10 +335,11 @@ export function mergePresentation(
         format?: VideoPresentationOverride;
     },
     visualMode: VideoVisualMode,
+    platform?: CtaPlatform | undefined,
 ): { presentation: z.infer<typeof VideoPresentationSchema>; sources: PresentationSources } {
     const captionStyle = resolvePresentationField('captionStyle', layers);
     const brandLabel = resolvePresentationField('brandLabel', layers);
-    const cta = resolvePresentationField('cta', layers);
+    const cta = resolveCta(layers, platform);
     const aiLabel = resolvePresentationField('aiLabel', layers);
     // A presenter mode is synthesized media: the disclosure chip is not the operator's choice, so a
     // layer asking for `off` fails the run by name instead of quietly dropping a legal notice.
@@ -290,6 +362,8 @@ export function mergePresentation(
             captionStyle: captionStyle.source ?? 'builtin',
             ...(brandLabel.source === undefined ? {} : { brandLabel: brandLabel.source }),
             ...(cta.source === undefined ? {} : { cta: cta.source }),
+            // 0553 R2: which selector supplied the text; absent for a plain layered CTA.
+            ...(cta.platform === undefined ? {} : { ctaPlatform: cta.platform }),
             aiLabel: presenterMode ? 'mode' : (aiLabel.source ?? 'builtin'),
         },
     };
@@ -423,6 +497,9 @@ export async function resolveVideoBrief(
     const styleName = brief.style ?? DEFAULT_VIDEO_STYLE;
     const format = await findShippedFormat(formatName, presetRoot, fs);
     const style = await findShippedStyle(styleName, presetRoot, fs);
+    // 0553 R1: the runtime layer is resolved before presentation so its `platform` selector can pick
+    // the CTA. It reads one operator file and depends on no media, so the order changes nothing else.
+    const { runtime, source: runtimeSource } = await resolveRuntime(fs, env, options.runtimeFile);
     const { presentation, sources: presentationSources } = mergePresentation(
         {
             format: format.presentation,
@@ -430,6 +507,7 @@ export async function resolveVideoBrief(
             brief: brief.presentation,
         },
         format.visualMode,
+        runtime.platform,
     );
 
     // Media: brief-relative, absolute on output, readable before anything else happens.
@@ -454,7 +532,6 @@ export async function resolveVideoBrief(
         throw new Error(`video-gen: format "${formatName}" needs a portrait (the operator's own or consented image)`);
     }
 
-    const { runtime, source: runtimeSource } = await resolveRuntime(fs, env, options.runtimeFile);
     assertRuntimeForMode(format.visualMode, runtime);
     const hook = await resolveClip(brief.clip, audioPath, runProcess);
 

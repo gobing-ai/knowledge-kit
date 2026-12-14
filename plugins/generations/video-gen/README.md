@@ -112,6 +112,20 @@ The schema is strict: an unknown key fails the run. Resolution order:
    per field. `aiLabel: always` forces the `AI生成` disclosure chip onto an editorial frame (the
    cloned-voice waveform video); `avatar` and `hybrid-pip` always carry exactly one chip, so an
    `aiLabel: "off"` there is refused by name rather than hiding a legal notice.
+   `ctaByPlatform` (0553) carries platform-keyed outro copy: keys `shipinhao`, `xhs`, `bilibili`,
+   `youtube`, `default`. The per-run `runtime_file` selects one with `platform: <key>`; each
+   presentation layer resolves exact key → map `default` → its plain `cta`, and
+   `sources.presentation.ctaPlatform` names the key that fired (omitted for a plain CTA). A platform
+   key only selects TEXT — it authorises no publishing and infers no target channel. `salty-pilot`
+   already ships the show's own CTA, so a pilot brief declares only the platform variants it wants:
+
+   ```yaml
+   style: salty-pilot
+   presentation:
+     ctaByPlatform:
+       shipinhao: 视频号搜「咸话咸说」看全集
+       default: 完整节目见播客 · 搜索「咸话咸说」
+   ```
 2. **Format/style** — shipped portable presets only: `presets/formats/{editorial,avatar,hybrid-pip}.yaml`
    and `presets/styles/{neutral,daily-ai,salty-pilot}.yaml` (`salty-pilot` is the 咸话咸说 pilot's
    show-branded CTA + brand chip, editorial chip on). An unknown name is refused by name, and a name that

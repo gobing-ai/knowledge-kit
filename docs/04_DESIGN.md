@@ -866,7 +866,11 @@ instead of the hardcoded `article`.
   `cta`, `aiLabel`) resolve brief → style → format → built-in. Shipped styles are `neutral`, `daily-ai`
   and `salty-pilot` (the 咸话咸说 pilot's show CTA, brand chip and always-on editorial chip); `aiLabel: always` draws the `AI生成` chip
   on an editorial (cloned-voice) reel, while `avatar`/`hybrid-pip` force exactly one chip and refuse
-  `aiLabel: "off"` by name. A brief may carry `clipId` (`C<episode>-<seq>`), which the Content metadata and
+  `aiLabel: "off"` by name. `presentation.ctaByPlatform` (0553) holds platform-keyed outro copy
+  (`shipinhao`, `xhs`, `bilibili`, `youtube`, `default`); the runtime file's `platform:` selects one and
+  each layer resolves exact key → `default` → plain `cta`, with `sources.presentation.ctaPlatform`
+  recording the winning selector. The request carries only the rendered text, and a platform key never
+  authorises publishing or infers a channel. A brief may carry `clipId` (`C<episode>-<seq>`), which the Content metadata and
   every presenter timing record copy, and a presenter render writes `presenter-timing.jsonl`
   (per-window audio seconds, estimate, measured stage seconds, worker bootstrap/inference) beside its
   `video.mp4`.
