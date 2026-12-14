@@ -32,6 +32,8 @@ export interface SelectBotAdapterOptions {
     url?: string;
     /** `pluginName` persisted in the bot metadata; the strongest binding (rule 1). */
     savedPluginName?: string;
+    /** Operator's explicit channel choice (`kk bot login --plugin`), for names/origins several plugins share. */
+    pluginName?: string;
 }
 
 /** Plugins that can drive a session: a descriptor with the probe entry that owns the routines. */
@@ -64,6 +66,19 @@ function urlOrigin(value: string): string | null {
  */
 export function selectBotAdapter(plugins: readonly PluginRecord[], options: SelectBotAdapterOptions): AdapterSelection {
     const candidates = sessionCandidates(plugins);
+
+    // Rule 0: an operator naming the channel settles the ambiguity profileName/homeUrl cannot.
+    if (options.pluginName !== undefined) {
+        const chosen = candidates.filter((candidate) => candidate.pluginName === options.pluginName);
+        if (chosen.length === 1) return { adapter: chosen[0] ?? null };
+        return {
+            adapter: null,
+            error:
+                chosen.length === 0
+                    ? `--plugin '${options.pluginName}' is not a discoverable session plugin`
+                    : `--plugin '${options.pluginName}' matched several session plugins`,
+        };
+    }
 
     if (options.savedPluginName !== undefined) {
         const saved = candidates.filter((candidate) => candidate.pluginName === options.savedPluginName);

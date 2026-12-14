@@ -84,6 +84,28 @@ describe('selectBotAdapter (0277 R2)', () => {
         expect(ambiguous.error).toContain('xhs-pub, weibo-pub');
     });
 
+    it('rule 0 — an explicit --plugin settles a profileName+origin collision; unknown names are refused', () => {
+        // wechatmp-pub and wechatmp2-pub share both keys, so only the operator can pick one.
+        const twins = [
+            sessionPlugin('wechatmp-pub', { profileName: 'wechatmp', homeUrl: 'https://mp.weixin.qq.com/' }),
+            sessionPlugin('wechatmp2-pub', { profileName: 'wechatmp', homeUrl: 'https://mp.weixin.qq.com/' }),
+        ];
+        const chosen = selectBotAdapter(twins, {
+            botName: 'wechatmp',
+            url: 'https://mp.weixin.qq.com/',
+            pluginName: 'wechatmp2-pub',
+        });
+        expect(chosen.adapter?.pluginName).toBe('wechatmp2-pub');
+        expect(chosen.error).toBeUndefined();
+
+        const unknown = selectBotAdapter(twins, { botName: 'wechatmp', pluginName: 'nope-pub' });
+        expect(unknown.adapter).toBeNull();
+        expect(unknown.error).toContain('is not a discoverable session plugin');
+
+        const nonSession = selectBotAdapter(CHANNELS, { botName: 'b', pluginName: 'podcast-pub' });
+        expect(nonSession.adapter).toBeNull();
+    });
+
     it('rule 3 — a unique homeUrl origin match binds, even with extra query on the input URL', () => {
         const match = selectBotAdapter(CHANNELS, {
             botName: 'custom-domain',

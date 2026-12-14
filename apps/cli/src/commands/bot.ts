@@ -132,11 +132,21 @@ async function botListAction(load: () => Promise<BotHarness>, options: { json?: 
  * operator confirms at the terminal. Prints only the bot name and outcome: the supplied URL can
  * carry a grant, so it never reaches stdout/stderr.
  */
-async function botLoginAction(load: () => Promise<BotHarness>, url: string, options: { save: string }): Promise<void> {
+async function botLoginAction(
+    load: () => Promise<BotHarness>,
+    url: string,
+    options: { save: string; plugin?: string },
+): Promise<void> {
     await runBotAction(load, async (harness) => {
         // 0277 R2: bind a known adapter when the bot/URL matches a declared descriptor; an
         // ambiguous or unavailable saved adapter is refused instead of silently going generic.
-        const selection = selectBotAdapter(discoverAllPlugins().plugins, { botName: options.save, url });
+        // `--plugin` names the channel when a bot name and homeUrl are shared (wechatmp-pub and
+        // wechatmp2-pub both declare `wechatmp`), which profileName/origin alone cannot settle.
+        const selection = selectBotAdapter(discoverAllPlugins().plugins, {
+            botName: options.save,
+            url,
+            ...(options.plugin === undefined ? {} : { pluginName: options.plugin }),
+        });
         if (selection.error !== undefined) {
             throw new harness.BotError('persistence', selection.error);
         }
@@ -605,7 +615,8 @@ export function registerBotCommand(program: Command, deps: BotCommandDeps = {}):
         .description('Open a site headed and save it as a named bot session after terminal confirmation')
         .argument('<url>', 'Login URL to open (http/https; its query is never saved)')
         .requiredOption('--save <name>', 'Bot name matching [A-Za-z0-9][A-Za-z0-9_-]{0,63}')
-        .action((url: string, options: { save: string }) => botLoginAction(load, url, options));
+        .option('--plugin <name>', 'Channel plugin owning the session when several share the name or URL')
+        .action((url: string, options: { save: string; plugin?: string }) => botLoginAction(load, url, options));
 
     bot.command('logout')
         .description("Remove a named bot's local profile and credentials (no server-side revocation)")
