@@ -323,6 +323,15 @@ async function prepareTargetPayloads(
         const baseContent = JSON.parse(await fs.readFile(basePath)) as Content;
         const cleanedMetadata: Record<string, unknown> = { ...(baseContent.metadata ?? {}) };
 
+        // Locale variants written by the adapt step carry title/body + the delivery metadata the
+        // skill copied; the cover and the excerpt live only on the source Content. Without this
+        // fallback the wechatmp payload lost its coverPath (no 封面) and derived its 摘要 from the
+        // body's first markdown heading (2026-12-14, the incomplete WeChat draft).
+        const sourceContent = JSON.parse(await fs.readFile(join(publishDir, 'content.json'))) as Content;
+        if (cleanedMetadata.coverImage === undefined && typeof sourceContent.metadata?.coverImage === 'string') {
+            cleanedMetadata.coverImage = sourceContent.metadata.coverImage;
+        }
+
         // Clear every mode switch any planned profile declares, so no target inherits another's.
         for (const k of modeKeys) {
             delete cleanedMetadata[k];
@@ -359,6 +368,22 @@ async function prepareTargetPayloads(
                 typeof cleanedMetadata.coverImage === 'string' && cleanedMetadata.coverImage.trim() !== ''
                     ? cleanedMetadata.coverImage
                     : undefined;
+            // 摘要: the operator's own digest, else the excerpt — never the body's first line, which
+            // for a Markdown ITC article is a `##` heading.
+            const excerptSource =
+                typeof cleanedMetadata.description === 'string' && cleanedMetadata.description.trim() !== ''
+                    ? cleanedMetadata.description.trim()
+                    : typeof sourceContent.metadata?.description === 'string'
+                      ? sourceContent.metadata.description.trim()
+                      : '';
+            const rawDigest =
+                typeof cleanedMetadata.digest === 'string' && cleanedMetadata.digest.trim() !== ''
+                    ? cleanedMetadata.digest.trim()
+                    : excerptSource;
+            const digest = rawDigest === '' ? undefined : Array.from(rawDigest).slice(0, 120).join('');
+            // `metadata.digest` (top level) is what wechatmp-pub's deriveDigest reads; the
+            // wechatmp block is the plugin's own options bag and is ignored for 摘要.
+            if (digest !== undefined) targetMeta.digest = digest;
             targetMeta.wechatmp = {
                 original: true,
                 reward: false,

@@ -137,6 +137,42 @@ describe('itcMaterializePlan & Target Payloads (0302 / G21 R2)', () => {
         });
     });
 
+    it("carries the 摘要 and a variant's missing cover into the wechatmp payload from the source Content", async () => {
+        await withTempDir(async (workDir) => {
+            writeFileSync(
+                join(workDir, '3-draft-draft-article.md'),
+                '# 标题\n\n## 一页 Google 文档，七个名字\n\n正文。',
+            );
+            writeFileSync(
+                join(workDir, 'request.json'),
+                JSON.stringify({
+                    locale: 'zh',
+                    slug: 'demo-slug',
+                    description: '一句话摘要，来自 description。',
+                }),
+            );
+            mkdirSync(join(workDir, '4-illustrations'), { recursive: true });
+            writeFileSync(join(workDir, '4-illustrations/cover.png'), 'png');
+
+            // The adapted locale variant carries title/body but no coverImage (the adapt step does
+            // not copy it) — the payload must still get coverPath, and 摘要 must come from the
+            // description, never the `##` heading the body starts with (2026-12-14 draft).
+            mkdirSync(join(workDir, '4-publish'), { recursive: true });
+            writeFileSync(
+                join(workDir, '4-publish/content.zh-wechat-article.json'),
+                JSON.stringify({ title: '标题', format: 'markdown', body: '## 一页。\n\n正文。', metadata: {} }),
+            );
+
+            const code = await itcMaterializePlan([workDir, 'wechatmp2-pub', 'zh', 'false', 'itc-main']);
+            expect(code).toBe(0);
+
+            const payload = JSON.parse(readFileSync(join(workDir, '4-publish/content.wechatmp2-pub.json'), 'utf-8'));
+            expect(payload.metadata.wechatmp.coverPath).toBe(join(workDir, '4-illustrations/cover.png'));
+            expect(payload.metadata.digest).toBe('一句话摘要，来自 description。');
+            expect(payload.metadata.wechatmp.digest).toBeUndefined();
+        });
+    });
+
     it('skips a cover-requiring target, warns, and still writes the plan', async () => {
         await withTempDir(async (workDir) => {
             writeFileSync(join(workDir, '3-draft-draft-article.md'), '# Test Draft\n\nFull substantive markdown body.');
