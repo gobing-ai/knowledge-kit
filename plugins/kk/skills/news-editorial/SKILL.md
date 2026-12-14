@@ -121,6 +121,10 @@ At the episode level, write:
     `sourceIds` means "the admitted lead", which is the usual case.
 - For new object covers and each `items[].card`, include `visual` with short English `object`, `action`
   and `relation` fields and a verbatim `change` excerpt from the supporting document title or body.
+  `change` is Chinese because the plan item is: paste the span character-for-character from that item's
+  `title` or `body` — no paraphrase, and no word added or dropped inside it ("声称给出" where the body
+  says "声称给出了" is a refusal). The cover stage rejects any `change` that is not a literal substring
+  of the item, so a reworded excerpt costs the run its cover.
   Preserve uncertainty and attribution. Before repeating an interaction, inspect the last seven daily
   scene plans. Use `followUpOf` (YYYYMMDD) only for the most recent match when a different excerpt
   records a genuine development. Otherwise choose a new visible relation. Never add a reference URL
