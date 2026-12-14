@@ -256,7 +256,8 @@ describe('kk bot registration and argv shape (A22 R1)', () => {
             // G867 R2: `--json` lets the desk channel catalog read the inventory without importing
             // the browser harness.
             list: ['--json'],
-            login: ['--save'],
+            // --plugin: the operator's channel choice when a bot name/homeUrl is shared.
+            login: ['--plugin', '--save'],
             logout: [],
             open: ['--login'],
             // 0465: the refresh probe's deadline and headed switch, nothing else.
