@@ -98,7 +98,7 @@ describe('zenn-pub plugin', () => {
         expect(markdown).toContain('emoji: "🚀"');
         expect(markdown).toContain('topics: ["web-dev", "typescript"]');
         expect(markdown).toContain('published: true');
-        expect(markdown).toContain('slug: "zenn-publish-channel-2026"');
+        expect(markdown).not.toContain('slug:');
         expect(markdown).toContain('# My Zenn Article');
         expect(markdown.startsWith('---')).toBe(true);
     });
@@ -147,6 +147,12 @@ describe('zenn-pub plugin', () => {
         const binDir = join(tmpDir, 'bin');
         const repoDir = join(tmpDir, 'repo');
         await writeMockBin(binDir, 'npx', 'process.exit(0);');
+        // A draft is committed and pushed too (Zenn deploys only from main), so git is mocked.
+        await writeMockBin(
+            binDir,
+            'git',
+            "const a = process.argv.slice(2); if (a[0] === 'rev-parse') process.stdout.write('main'); process.exit(0);",
+        );
 
         const origPath = process.env.PATH;
         const origRepo = process.env.ZENN_REPO;
@@ -227,6 +233,12 @@ describe('zenn-pub plugin', () => {
             'npx',
             `const args = process.argv.slice(2);\nconst i = args.indexOf('--slug');\nrequire('node:fs').writeFileSync(${JSON.stringify(slugPassedPath)}, args[i + 1] ?? '');\nprocess.exit(0);`,
         );
+        // Drafts push too, so git is mocked here.
+        await writeMockBin(
+            binDir,
+            'git',
+            "const a = process.argv.slice(2); if (a[0] === 'rev-parse') process.stdout.write('main'); process.exit(0);",
+        );
 
         const origPath = process.env.PATH;
         const origRepo = process.env.ZENN_REPO;
@@ -257,7 +269,7 @@ describe('zenn-pub plugin', () => {
 
             const articlePath = join(repoDir, 'articles', `${slugPassed}.md`);
             const article = await readFile(articlePath, 'utf-8');
-            expect(article).toContain(`slug: "${slugPassed}"`);
+            expect(article).not.toContain('slug:');
 
             // No stray template file: the CLI-created article is the one we wrote.
             const articleFiles = await readdir(join(repoDir, 'articles'));

@@ -120,9 +120,11 @@ function resolveArticleFields(content: Content): ZennArticleFields {
  * so the slug stays stable across the CLI invocation and the article file write.
  */
 function renderZennMarkdown(content: Content, fields: ZennArticleFields): string {
-    const { title, type, emoji, topics, published, slug } = fields;
+    const { title, type, emoji, topics, published } = fields;
 
-    const frontmatter: Record<string, unknown> = { title, type, emoji, topics, published, slug };
+    // Zenn reads the slug from the filename; a `slug:` key is not part of its frontmatter schema
+    // (it was stripped by hand once, 2026-12-10) and zenn-cli rejects the article when present.
+    const frontmatter: Record<string, unknown> = { title, type, emoji, topics, published };
     const yamlLines = [
         '---',
         ...Object.entries(frontmatter).map(([key, value]) => {
@@ -206,7 +208,11 @@ export class ZennCliFileCliTransport implements PublishTransport {
             const articlePath = join(articleDir, `${slug}.md`);
             await createNodeFileSystem().writeFile(articlePath, markdown);
 
-            if (published) {
+            // Zenn deploys only from GitHub main, so a local-only file is invisible in the Zenn
+            // dashboard. `published: false` is already an unpublished draft, so committing and
+            // pushing it is what makes the draft exist on the platform (same as the Contents API
+            // transport, which commits drafts too).
+            {
                 const articleRel = `articles/${slug}.md`;
                 const gitSteps: string[][] = [
                     ['rev-parse', '--abbrev-ref', 'HEAD'],
@@ -238,11 +244,11 @@ export class ZennCliFileCliTransport implements PublishTransport {
                 target: 'zenn',
                 url: zennUsername ? `https://zenn.dev/${zennUsername}/articles/${slug}` : undefined,
                 id: slug,
-                message: `${
-                    published
+                message:
+                    (published
                         ? 'Published to Zenn via Zenn CLI (article committed and pushed to GitHub)'
-                        : 'Zenn draft article created (published: false; commit and push to deploy)'
-                }${zennUsername ? '' : ' (set ZENN_USERNAME to report the article URL)'}`,
+                        : 'Zenn draft article created (committed and pushed to GitHub as an unpublished draft)') +
+                    (zennUsername ? '' : ' (set ZENN_USERNAME to report the article URL)'),
             });
         } catch (err: unknown) {
             return ResultSchema.parse({
