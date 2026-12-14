@@ -577,7 +577,7 @@ describe('composeArticleV2 and runModeV2', () => {
         });
     });
 
-    it('attaches cover when body has 0 uploaded images and runs applyLayout when skipLayout is unset', async () => {
+    it('attaches cover when body has 0 uploaded images and skips 一键排版 unless applyLayout is requested', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'wechatmp2-cover-attach-'));
         try {
             const cover = join(dir, 'cover.jpg');
@@ -625,7 +625,27 @@ describe('composeArticleV2 and runModeV2', () => {
                 },
             );
             expect(attachedFiles).toBe(1);
-            expect(report.warnings).toContain('layout warning');
+            // 一键排版 replaces the 文档导入 body with flat paragraphs (2026-12-14), so the default
+            // is to keep the import's own layout.
+            expect(report.warnings).not.toContain('layout warning');
+            const opted = await composeArticleV2(
+                { operation: '文章', images: [cover] },
+                makeDeps({ ...content, metadata: { ...content.metadata, wechatmp: { applyLayout: true } } }, page),
+                { editor: page, path: 'route', createType: 0 },
+                {
+                    uploadResources: async () => ({
+                        markdown: '# Heading only',
+                        uploadedCount: 0,
+                        scratchImagesAttached: false,
+                        warnings: [],
+                    }),
+                    importMarkdown: async () => {},
+                    attachCoverImage: async () => {},
+                    setCover: async () => null,
+                    applyLayout: async () => 'layout warning',
+                },
+            );
+            expect(opted.warnings).toContain('layout warning');
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }

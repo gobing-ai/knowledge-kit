@@ -54,10 +54,16 @@ export interface ComposeV2Deps {
     ) => Promise<Result>;
 }
 
-function shouldSkipLayout(content: ModeRunDeps['content']): boolean {
+/**
+ * `文档导入` already lays the imported Markdown out (headings, tables, code blocks); running the
+ * legacy `一键排版` afterwards replaces that body with the layout engine's flat paragraphs — measured
+ * 2026-12-14: h2 8→0, table 1→0, pre 1→0 on the same editor build. So the v2 path keeps the import's
+ * own layout and runs `一键排版` only when the operator explicitly asks for it.
+ */
+function shouldApplyLayout(content: ModeRunDeps['content']): boolean {
     const meta = content.metadata?.wechatmp;
     if (meta === null || typeof meta !== 'object' || Array.isArray(meta)) return false;
-    return (meta as Record<string, unknown>).skipLayout === true;
+    return (meta as Record<string, unknown>).applyLayout === true;
 }
 
 /**
@@ -66,7 +72,8 @@ function shouldSkipLayout(content: ModeRunDeps['content']): boolean {
  * 2. Upload external/local images one by one to WeChat CDN and rewrite Markdown URLs.
  * 3. Clear any scratch-uploaded images and import the rewritten `.md` via `#js_import_file`.
  * 4. Fill the real title AFTER `文档导入` (since `文档导入` overwrites `textarea#title` with the filename).
- * 5. Set cover, run `enrichArticleDraft` (原创/赞赏/付费/合集/原文链接/创作来源/音频), and run `applyLayout`.
+ * 5. Set cover and run `enrichArticleDraft` (原创/赞赏/付费/合集/原文链接/创作来源/音频); `一键排版`
+ *    runs only with an explicit `metadata.wechatmp.applyLayout` (it flattens the imported body).
  */
 export async function composeArticleV2(
     input: { operation: '文章'; images: string[]; digest?: string },
@@ -133,7 +140,7 @@ export async function composeArticleV2(
     );
     warnings.push(...coverWarnings);
 
-    if (!shouldSkipLayout(deps.content)) {
+    if (shouldApplyLayout(deps.content)) {
         const layout = await applyLayoutFn(page, deps);
         if (layout !== null) warnings.push(layout);
     }
