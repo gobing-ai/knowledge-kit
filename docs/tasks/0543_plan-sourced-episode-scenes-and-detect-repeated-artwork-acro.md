@@ -4,7 +4,7 @@ name: Plan sourced episode scenes and detect repeated artwork across days
 status: done
 template: feature-impl
 created_at: 2026-12-13T05:45:23.835Z
-updated_at: "2026-12-13T17:28:09.298Z"
+updated_at: "2026-12-14T00:24:43.466Z"
 feature_id: L5
 priority: P1
 estimate_hours: 6
@@ -83,13 +83,13 @@ AC1 implementation and evidence
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `plugins/kk/scripts/daily-scenes.ts:46` admitted-ID intersection; scene records role/evidence/relation; `plugins/kk/scripts/daily-stages.ts:1329` requireScene before cover generation. |
-| R2 | MET | `plugins/kk/scripts/daily-stages.ts:1318-1320` local reference pin; `plugins/kk/scripts/daily-stages.ts:1370` text-scene retention path; `plugins/kk/scripts/cover-reference.ts:199` bounded type/size/hash check. |
-| R3 | MET | `plugins/kk/scripts/daily-scenes.ts:67` seven-day lookback newest first; `plugins/kk/scripts/daily-scenes.ts:125` normalized signature comparison. |
+| R1 | MET | `plugins/kk/scripts/daily-scenes.ts:46-64` intersects planned and eligible sources. `plugins/kk/scripts/daily-scenes.ts:118-193` binds change, uncertainty, framing, role and source digest. |
+| R2 | MET | `plugins/kk/scripts/daily-stages.ts:1419-1466` validates source match and retains text on acquisition or provider failure. `plugins/kk/scripts/cover-reference.ts:243-295` bounds acquisition and validates image type and size. |
+| R3 | MET | `plugins/kk/scripts/daily-scenes.ts:67-83` walks seven dates, live before archive. `plugins/kk/scripts/daily-scenes.ts:125-156` distinguishes reprises, duplicate scenes and sourced follow-ups. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `plugins/kk/tests/daily-scenes.test.ts:65`, `plugins/kk/tests/daily-scenes.test.ts:92`, `plugins/kk/tests/daily-scenes.test.ts:129`; full suite re-run 2026-12-13. |
+| R4 — Episode scenes stay grounded and distinguish related stories across days | MET | test | `plugins/kk/tests/daily-scenes.test.ts:65-143` verifies cold start, adjacent days, follow-ups, paraphrases, invalid sources and reference provenance. The installed replay also blocks a repeated scene. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

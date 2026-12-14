@@ -4,7 +4,7 @@ name: Replay five historical editions and report H3 rollout readiness
 status: done
 template: feature-impl
 created_at: 2026-12-13T05:45:23.838Z
-updated_at: "2026-12-13T17:28:12.909Z"
+updated_at: "2026-12-14T00:24:46.404Z"
 feature_id: L5
 priority: P1
 estimate_hours: 5
@@ -81,13 +81,13 @@ Integration remediation. L5-integrated3.log showed EPERM while probing a dying H
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `apps/cli/tests/daily-h3-replay.ts:15` five redacted cases; `apps/cli/tests/daily-h3-replay.ts:155` private pack, installed skill discovery, drift exit 5. |
-| R2 | MET | `apps/cli/tests/daily-h3-replay.ts:251` replay + resume with calls/timing/hashes; `docs/design/daily-h3-visual-review.md:173` rerun instructions. |
-| R3 | MET | `docs/design/daily-h3-visual-review.md:187` comparison inventory; `apps/cli/tests/daily-h3-replay.ts:422` summary records HOLD and zero live requests. |
+| R1 | MET | `apps/cli/tests/daily-h3-replay.ts:15-65` defines five redacted editions. `apps/cli/tests/daily-h3-replay.ts:139-215` builds the private installed candidate and checks clean-cwd discovery and drift refusal. |
+| R2 | MET | `apps/cli/tests/daily-h3-replay.ts:251-317` records both passes, timings, routes, outcomes and hashes. `apps/cli/tests/daily-h3-replay.ts:335-386` creates comparison sheets. `docs/design/daily-h3-visual-review.md:173-179` gives the rerun command. |
+| R3 | MET | `docs/design/daily-h3-visual-review.md:167-170` records the scheduled activation hold and the missing live GPU and review evidence. `apps/cli/tests/daily-h3-replay.ts:388-438` distinguishes saved real assets from synthetic runs and reports prohibited calls. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `apps/cli/tests/daily-h3-replay-0546.test.ts:6` (darwin; runs in the 2026-12-13 full-suite re-run). |
+| R7 — Historical replay demonstrates readiness without publishing | MET | test | `apps/cli/tests/daily-h3-replay-0546.test.ts:6-46` checks two passes per edition, provider provenance, withholding, hashes, timings, dimensions and zero live or publish calls. @knowledge-kit `.works/tmp/test-0546/replay-IZ1o3Y/report.json` line 1 records 20 initial offline calls, 0 resume calls, 55 unchanged hashes and rollout hold. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

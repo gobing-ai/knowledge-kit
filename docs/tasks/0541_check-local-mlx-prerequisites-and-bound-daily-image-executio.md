@@ -4,7 +4,7 @@ name: Check local MLX prerequisites and bound daily image execution
 status: done
 template: feature-impl
 created_at: 2026-12-13T05:45:23.833Z
-updated_at: "2026-12-13T17:28:06.912Z"
+updated_at: "2026-12-14T00:24:41.762Z"
 feature_id: L5
 priority: P0
 estimate_hours: 5
@@ -84,13 +84,13 @@ AC1 implementation and evidence
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `plugins/generations/image-gen/src/providers/h3-local.ts:78-82` distinct missing/non-executable remediation messages; readiness probes for runtime, weights and output space precede render; no download path. |
-| R2 | MET | `plugins/generations/image-gen/src/providers/h3-local.ts:141-182` SQLite BEGIN IMMEDIATE lease + process-group marker with bounded queue deadline; EPERM treated as busy; `plugins/generations/image-gen/src/providers/h3-local.ts:198-258` positional argv, group SIGKILL on timeout/SIGTERM/SIGINT. |
-| R3 | MET | `apps/cli/src/commands/content-launch.ts:380-394` budget estimate refuses launch (exit 5) before dispatch. |
+| R1 | MET | `plugins/generations/image-gen/src/providers/h3-local.ts:79-135` checks executable, runtime, mount and writable storage before rendering. |
+| R2 | MET | `plugins/generations/image-gen/src/providers/h3-local.ts:141-182` holds a bounded SQLite GPU lease and reconciles process groups. `plugins/generations/image-gen/src/providers/h3-local.ts:200-258` handles timeout and cancellation. |
+| R3 | MET | `apps/cli/src/commands/content-launch.ts:383-396` budgets enabled covers, references, cards, figures and a retry, and refuses insufficient workflow time before dispatch. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `plugins/generations/image-gen/tests/providers/h3-local.test.ts:273` (admission, race, cancel, recovery) and `apps/cli/tests/content-launch.e2e.test.ts:82`; full suite re-run 2026-12-13. |
+| R1 — Local daily rendering checks readiness and never silently falls back | MET | test | `plugins/generations/image-gen/tests/providers/h3-local.test.ts:275-305` covers prerequisite refusal, concurrent admission and EPERM. The same suite exercises SIGTERM and SIGKILL recovery. `apps/cli/tests/content-launch.e2e.test.ts:82` verifies early budget refusal. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

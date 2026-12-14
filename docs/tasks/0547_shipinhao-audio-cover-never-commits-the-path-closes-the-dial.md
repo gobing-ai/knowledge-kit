@@ -4,7 +4,7 @@ name: "shipinhao audio cover never commits: the 编辑音频封面 确认 path c
 status: done
 template: issue
 created_at: 2026-12-13T06:04:41.460Z
-updated_at: "2026-12-13T21:24:02.264Z"
+updated_at: "2026-12-14T01:00:45.633Z"
 
 ac_altitude: task-local
 ac_numbering: task-local
@@ -136,17 +136,17 @@ Scenario: AC4 — The 20261212 build publishes end to end (req: R4)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `plugins/publishings/shipinhao-pub/src/audio-flow.ts:204-245` (`audioCoverSlotDescriptor`) and `plugins/publishings/shipinhao-pub/src/audio-flow.ts:324-339` (commit = non-loading, non-empty, changed slot descriptor; dialog closure no longer evidence); tests `plugins/publishings/shipinhao-pub/tests/audio-flow.test.ts:484-515` |
-| R2 | MET | `plugins/publishings/shipinhao-pub/src/audio-flow.ts:338` (message names missing committed slot descriptor) + `plugins/publishings/shipinhao-pub/src/audio-flow.ts:512` (`stageFail(..., 'audio-cover', ..., 'none')` before submit); test `plugins/publishings/shipinhao-pub/tests/audio-flow.test.ts:484-492` asserts no `submit` call |
-| R3 | MET | Manual pass recorded in task `### Root Cause` (applyuploaddfs 200 OK, `canvas.cr-image`, two `div.cover-wrap`); retry ladder unchanged — single re-attach at `plugins/publishings/shipinhao-pub/src/audio-flow.ts:570-586` with `coverCommitBudgetMs ?? SHP_COVER_SAVE_WAIT_MS` (60 s, `plugins/publishings/shipinhao-pub/src/selectors.ts:163`) |
-| R4 | MET | Receipt re-read this run: `.works/kk-news-generate/20261212/4-publish/receipts/shipinhao-pub.audio.json` → `status: succeeded`, `effect: confirmed`, `url: https://channels.weixin.qq.com/platform/post/audioManager` |
+| R1 | MET | `plugins/publishings/shipinhao-pub/src/audio-flow.ts:204-245` measures the actual tile. `plugins/publishings/shipinhao-pub/src/audio-flow.ts:324-339` requires a changed, non-loading and non-empty descriptor, including the `af7fde15` attribute-flip fix. |
+| R2 | MET | `plugins/publishings/shipinhao-pub/src/audio-flow.ts:338` names the missing commit and `plugins/publishings/shipinhao-pub/src/audio-flow.ts:512` returns effect none before submission. `plugins/publishings/shipinhao-pub/tests/audio-flow.test.ts:484-492` checks that submit never runs. |
+| R3 | MET | `docs/tasks/0547_shipinhao-audio-cover-never-commits-the-path-closes-the-dial.md:112-119` records the manual preview, 200 OK upload and scoped DOM. `plugins/publishings/shipinhao-pub/src/audio-flow.ts:570-586` retains the single re-attach under the existing timeout. |
+| R4 | MET | Historical live close in commit `01402a01` records the 20261212 send, settle and report with the Shipinhao audio receipt succeeded/confirmed and 7/7 completions. Commit `af7fde15` records that the original receipt was re-read at closure. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | `grep -n "applyuploaddfs\|canvas class=\"cr-image\"\|img-upload-preview" docs/tasks/0547_shipinhao-audio-cover-never-commits-the-path-closes-the-dial.md` → 3 hits this run: (a) preview `docs/tasks/0547_shipinhao-audio-cover-never-commits-the-path-closes-the-dial.md:114`, (b) network `PUT applyuploaddfs` 200 OK `docs/tasks/0547_shipinhao-audio-cover-never-commits-the-path-closes-the-dial.md:115`, (c) tile DOM `docs/tasks/0547_shipinhao-audio-cover-never-commits-the-path-closes-the-dial.md:117-118` — operator pass filed on the task |
-| AC2 | MET | test | `plugins/publishings/shipinhao-pub/tests/audio-flow.test.ts:484-492` + `:501-515` (typed `audio-cover` failure naming missing tile evidence; no submit); `bun test` in shipinhao-pub 166 pass / 0 fail |
-| AC3 | MET | test | `plugins/publishings/shipinhao-pub/tests/audio-flow.test.ts:484-492` (`ok: false`, `itcDelivery.effect: 'none'`, `stage: 'audio-cover'`); `plugins/publishings/shipinhao-pub/src/audio-flow.ts:70-89` sets top-level `effect: 'none'` |
-| AC4 | MET | command | Live `kk news publish-send --work-dir .works/kk-news-generate/20261212 --window after-generate --tier 1` receipt `.works/kk-news-generate/20261212/4-publish/receipts/shipinhao-pub.audio.json` (`succeeded / confirmed`, 音频管理 url), re-read this run |
+| AC1 | MET | command | Read the preserved manual cover investigation in `docs/tasks/0547_shipinhao-audio-cover-never-commits-the-path-closes-the-dial.md:112-119` for the preview, upload response and tile DOM. |
+| AC2 | MET | test | `plugins/publishings/shipinhao-pub/tests/audio-flow.test.ts:484-507` exercises the refusal, new commit and flipped empty attribute. |
+| AC3 | MET | test | `plugins/publishings/shipinhao-pub/tests/audio-flow.test.ts:484-492` asserts stage audio-cover, effect none, and no submit call. |
+| AC4 | MET | command | `git show 01402a01` and `git show af7fde15` retain the historical live 20261212 send, settle and successful receipt. The current pre-commit check uses that recorded live result and the offline regression. A later 20261213 attempt refused at session preflight before reaching cover handling. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

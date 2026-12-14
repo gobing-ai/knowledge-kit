@@ -4,7 +4,7 @@ name: Route daily cover cards and optional figures through explicit local H3
 status: done
 template: feature-impl
 created_at: 2026-12-13T05:45:23.828Z
-updated_at: "2026-12-13T17:28:05.440Z"
+updated_at: "2026-12-14T00:24:40.962Z"
 feature_id: L5
 priority: P0
 estimate_hours: 5
@@ -83,13 +83,13 @@ AC1 implementation and evidence
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `apps/cli/src/commands/content-generate.ts:312` pins cover model/fallback for h3-local; `apps/cli/src/commands/content-launch.ts:380` resolves one settings profile; `plugins/kk/scripts/daily-stages.ts:1267` applies the same route at direct stage calls (re-anchored 2026-12-13 force re-verify). |
-| R2 | MET | `plugins/kk/scripts/daily-stages.ts:1267-1271` forces h3 + empty fallback and logs `h3-local/h3 fallback=off` (no env values); `plugins/kk/scripts/daily-stages.ts:1318-1320` keeps reference attempts on the local provider; `apps/cli/tests/kk-workflow-stages.test.ts:4415` direct inline pin. |
-| R3 | MET | `docs/design/daily-h3-visual-review.md:8` and `docs/04_DESIGN.md` L5 section document opt-in/conflict/rollback; generic routes return early at `plugins/kk/scripts/daily-stages.ts:1268`. |
+| R1 | MET | `apps/cli/src/commands/content-generate.ts:312` pins cover, references and card settings independently. `apps/cli/src/commands/content-launch.ts:397` projects the same local cover profile into opted-in figures. |
+| R2 | MET | `plugins/kk/scripts/daily-stages.ts:1267` pins h3 and clears fallback. `plugins/kk/scripts/daily-stages.ts:1460` retries a failed reference on the same pinned route. `apps/cli/tests/kk-workflow-stages.test.ts:3172` verifies both envelopes. |
+| R3 | MET | `docs/design/daily-h3-visual-review.md:8` explains opt-in, reference conflicts and rollback. `apps/cli/tests/commands/content-generate-rows.test.ts:212` exercises mixed local and nonlocal routes. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `apps/cli/tests/commands/content-generate-rows.test.ts:212`, `apps/cli/tests/content-launch.e2e.test.ts:100`, `apps/cli/tests/kk-workflow-stages.test.ts:4415`; full `bun run test` + `bun run lint` re-run 2026-12-13 (see batch log). |
+| R1 — Local daily rendering checks readiness and never silently falls back | MET | test | `apps/cli/tests/commands/content-generate-rows.test.ts:212`, `apps/cli/tests/content-launch.e2e.test.ts:100` and `apps/cli/tests/kk-workflow-stages.test.ts:1777`, `apps/cli/tests/kk-workflow-stages.test.ts:3109`, `apps/cli/tests/kk-workflow-stages.test.ts:4415` exercise launch, cards, reference failure and inline route envelopes. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

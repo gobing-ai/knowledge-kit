@@ -4,7 +4,7 @@ name: wechatmp2-pub 文章 cover never reaches the MP image library, so the draf
 status: done
 template: issue
 created_at: 2026-12-13T18:42:20.138Z
-updated_at: "2026-12-13T20:04:49.803Z"
+updated_at: "2026-12-14T01:00:47.289Z"
 feature_id: G61
 
 priority: P2
@@ -120,13 +120,14 @@ so with the measurement attached.
 
 ### Plan
 
-- [ ] 1. **Discriminating probe** (single run): instrument the post-`uploadFile` point in `setCover` to dump matched-row counts, every visible tile's exposed name/title/data attributes, whether a nested 上传文件 modal opened, and the dialog's tile count. Run only `wechatmp2-pub.文章`. Revert the instrumentation afterwards.
-- [ ] 2. Record the outcome in `docs/design/wechatmp-ui-discovery.md` §5.2 and pick H1 / H2 / H3 from the numbers (see Root Cause) — no fix before this.
-- [ ] 3. Write the fixture scenarios first (AC3 refusal, AC2 upload+commit, plus the H-specific scenario) in `plugins/publishings/wechatmp-pub/tests/` and watch them fail on current code.
-- [ ] 4. Implement the identified fix in `setCover` (and any chooser seam in `page.ts`) so a freshly uploaded cover has a verifiable identity.
-- [ ] 5. Package tests: `bun test plugins/publishings/wechatmp-pub/tests/` (per-file coverage ≥90%), then `bun run lint` and `bun run build`.
-- [ ] 6. Re-run only `wechatmp2-pub.文章`; verify the 草稿箱 row is complete and the receipt is honest.
-- [ ] 7. Operator cleanup of the three 2026-12-11/12 incomplete `便宜编码 Agent 的隐性成本…` drafts (14:51, 15:20, 19:57) — a deletion in the console, irreversible, so it stays with the operator.
+- [x] 1. Probe the live picker scoped to `wechatmp2-pub.文章`. The run recorded the hidden file input and the visibility gate in Root Cause.
+- [x] 2. Record the probe, picker input location and exposed `cover.png` basename in `docs/design/wechatmp-ui-discovery.md` §5.2.
+- [x] 3. Cover hidden-input upload and exact-name selection with offline Chromium fixtures. Keep the near-match refusal fixture.
+- [x] 4. Permit the picker-scoped hidden input in `setCover` and retain identity matching and committed preview readback.
+- [x] 5. Verify the two WeChat publisher paths through the repository build, lint, coverage and browser suites.
+- [x] 6. Re-run the single `wechatmp2-pub.文章` draft target. The saved workflow record reports a complete 1/1 window and the original close recorded the confirmed draft.
+
+**Operator cleanup:** the three pre-fix incomplete drafts (14:51, 15:20 and 19:57) remain a separate console deletion. The retry created a fresh complete draft.
 
 ### Root Cause
 
@@ -193,18 +194,18 @@ the 原创 / 含AI生成内容 declarations — a separate decision, not this fi
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `docs/design/wechatmp-ui-discovery.md:256-257` (2026-12-12 live measurement: `.weui-desktop-dialog_img-picker` hidden `input[type="file"]`, `offsetWidth: 0`, `cover.png` tile in `最近使用`, `.weui-desktop-img-picker__item`), `docs/tasks/0548_wechatmp2-pub-cover-never-reaches-the-mp-image-library-so-th.md:129-150` |
-| R2 | MET | `plugins/publishings/wechatmp-pub/src/flow.ts:1495-1517` (`trySelectors` with `{ visible: false }` on picker-scoped file inputs, `uploadFile`, then exact-name `IDENTIFY` wait with no first/newest fallback) |
-| R3 | MET | `plugins/publishings/wechatmp-pub/src/flow.ts:1458-1460`, `plugins/publishings/wechatmp-pub/src/flow.ts:1552-1554`; `plugins/publishings/wechatmp-pub/tests/wechatmp-dom.test.ts:65-68` (PASS, 26/26 in fresh run) |
-| R4 | MET | `plugins/publishings/wechatmp-pub/tests/fixtures/wechatmp-dom-runner.ts:123-154`, `plugins/publishings/wechatmp-pub/tests/fixtures/wechatmp-dom-runner.ts:397`, `plugins/publishings/wechatmp-pub/tests/wechatmp-dom.test.ts:70-74` (upload+commit) and `plugins/publishings/wechatmp-pub/tests/wechatmp-dom.test.ts:65-68` (refusal) — `bun test plugins/publishings/wechatmp-pub/tests/wechatmp-dom.test.ts` 26 pass / 0 fail, exit 0 |
-| R5 | MET | `docs/tasks/0548_wechatmp2-pub-cover-never-reaches-the-mp-image-library-so-th.md:194-201` (live single-target run `kk-publish-cheap-coding-agent-hidden-costs-1797050192476`, receipt `succeeded`/`confirmed`/`mode: draft`, `full 1/1`; disposable `.works/` dir purged post-run) |
-| R6 | MET | `docs/tasks/0548_wechatmp2-pub-cover-never-reaches-the-mp-image-library-so-th.md:127`, `docs/tasks/0548_wechatmp2-pub-cover-never-reaches-the-mp-image-library-so-th.md:208-210` (residual operator console deletion of pre-fix incomplete drafts documented) |
+| R1 | MET | `docs/design/wechatmp-ui-discovery.md:256-257` records the hidden picker input, zero width, accepted PNG type and the resulting cover.png row. |
+| R2 | MET | `plugins/publishings/wechatmp-pub/src/flow.ts:1495-1517` finds the hidden upload input and waits for an exact identity after the upload. `plugins/publishings/wechatmp-pub/src/flow.ts:1552-1608` requires a verified selection and a committed preview. |
+| R3 | MET | `plugins/publishings/wechatmp-pub/src/flow.ts:1552-1554` refuses a missing or ambiguous asset. `plugins/publishings/wechatmp-pub/tests/wechatmp-dom.test.ts:65-68` covers the refusal. |
+| R4 | MET | `plugins/publishings/wechatmp-pub/tests/wechatmp-dom.test.ts:65-74` verifies refusal and hidden-input upload via Chromium. `plugins/publishings/wechatmp-pub/tests/fixtures/wechatmp-dom-runner.ts:123-154` models the hidden input and named tile. |
+| R5 | MET | The historical close in `afeb5a0e` records the single-target draft as succeeded/confirmed. @knowledge-kit `.spur/memory/runs/kk-publish-cheap-coding-agent-hidden-costs-1797050192476.md` line 25 independently reports status full, published 1, targets 1. |
+| R6 | MET | `docs/tasks/0548_wechatmp2-pub-cover-never-reaches-the-mp-image-library-so-th.md:130` records the separate console removal of pre-fix drafts. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| Scenario: AC1 — the picker measurement decides the fix, not a guess (req: R1) | MET | test | `docs/design/wechatmp-ui-discovery.md:256-257`; fixture encoding measured DOM at `plugins/publishings/wechatmp-pub/tests/wechatmp-dom.test.ts:70-74` (PASS) |
-| Scenario: AC2 — an article whose cover is only a local path gets a complete draft (req: R2, R5) | MET | test | `plugins/publishings/wechatmp-pub/tests/wechatmp-dom.test.ts:70-74` (`cover-hidden-upload-input` PASS, 26/26, exit 0); recorded live receipt `kk-publish-cheap-coding-agent-hidden-costs-1797050192476` (`succeeded`/`confirmed`, `full 1/1`) at `docs/tasks/0548_wechatmp2-pub-cover-never-reaches-the-mp-image-library-so-th.md:194-201` |
-| Scenario: AC3 — an unidentifiable cover still refuses to click (req: R3, R4) | MET | test | `plugins/publishings/wechatmp-pub/tests/wechatmp-dom.test.ts:65-68` (`cover-near-match` PASS, 26/26, exit 0: returns `未标出与请求文件同名的素材` without clicking) |
+| AC1 | MET | command | Read the actual input attributes and exposed row name in `docs/design/wechatmp-ui-discovery.md:256-257`; reproduced the hidden-input behavior in `plugins/publishings/wechatmp-pub/tests/wechatmp-dom.test.ts:70-74`. |
+| AC2 | MET | test | `plugins/publishings/wechatmp-pub/tests/wechatmp-dom.test.ts:70-74` passes upload and committed cover readback. Historical live verification in `afeb5a0e` and @knowledge-kit `.spur/memory/runs/kk-publish-cheap-coding-agent-hidden-costs-1797050192476.md` line 25 records the confirmed single-target draft and full 1/1 window. |
+| AC3 | MET | test | `plugins/publishings/wechatmp-pub/tests/wechatmp-dom.test.ts:65-68` confirms the warning and refusal for the closest non-identical library tile. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
