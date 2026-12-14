@@ -1,8 +1,19 @@
-import { expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { dailyBundleVariants } from '../scripts/daily-stages';
 import { inspectArtwork, refreshReviews, reviewArtwork } from '../scripts/daily-visual-review';
+
+let stageLog: { mockRestore(): void };
+let stageError: { mockRestore(): void };
+beforeEach(() => {
+    stageLog = spyOn(console, 'log').mockImplementation(() => {});
+    stageError = spyOn(console, 'error').mockImplementation(() => {});
+});
+afterEach(() => {
+    stageLog.mockRestore();
+    stageError.mockRestore();
+});
 
 const date = '20260101';
 const root = resolve(import.meta.dir, '../../../.works/tmp/test-0544');

@@ -1,10 +1,21 @@
-import { expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { requireScene } from '../scripts/daily-scenes';
 import { dailyEditorialRender } from '../scripts/daily-stages';
+
+let stageLog: { mockRestore(): void };
+let stageError: { mockRestore(): void };
+beforeEach(() => {
+    stageLog = spyOn(console, 'log').mockImplementation(() => {});
+    stageError = spyOn(console, 'error').mockImplementation(() => {});
+});
+afterEach(() => {
+    stageLog.mockRestore();
+    stageError.mockRestore();
+});
 
 const scratch = resolve(import.meta.dir, '../../../.works/tmp/test-0543');
 mkdirSync(scratch, { recursive: true });
