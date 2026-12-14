@@ -1,5 +1,33 @@
 ## [Unreleased]
 
+## [0.2.8] - 2026-12-14
+
+### Fixed
+
+- fix(news): require the visual change excerpt to be a literal substring (7bac2bd8)
+<!-- src: plugins/kk/skills/news-editorial/SKILL.md:126 · confidence: HIGH -->
+
+- fix(cli): let kk bot login --plugin pick the channel when a bot name or origin is shared (1f4e5da1)
+<!-- src: apps/cli/src/bot-adapter.ts:71 · confidence: HIGH -->
+
+- fix(cli): give the wechatmp ITC payload its 摘要 and a variant cover fallback (89d768c2)
+<!-- src: apps/cli/src/itc-publish.ts:386 · confidence: HIGH -->
+
+- fix(wechatmp2-pub): keep the 文档导入 body; 一键排版 becomes opt-in (874fedc9)
+<!-- src: plugins/publishings/wechatmp2-pub/src/flow.ts:63 · confidence: HIGH -->
+
+- fix(zenn-pub): push drafts so Zenn shows them and drop the non-schema slug key (73d21743)
+<!-- src: plugins/publishings/zenn-pub/src/index.ts:211 · confidence: HIGH -->
+
+### Other
+
+- docs(design): record wechatmp2-pub 文档导入, zenn draft push and login --plugin (43f80a1d)
+
+- chore: merge 7bac2bd8 into main (6db6aa47)
+
+- test(cli): expect --plugin on kk bot login in the argv-shape fixture (e953aca3)
+<!-- src: apps/cli/tests/commands/bot.test.ts:260 · confidence: HIGH -->
+
 ## [0.2.6] - 2026-12-13
 
 ### Added
