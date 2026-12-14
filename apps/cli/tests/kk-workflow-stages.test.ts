@@ -4427,6 +4427,32 @@ describe('news-inline-illustrations (0426 R1/R2)', () => {
         });
     });
 
+    it('L5: re-renders only the inline figure whose admitted source changed', () => {
+        withTempDir((dir) => {
+            const first = figure(PARA_ONE, 'doc-1');
+            const second = figure(PARA_TWO, 'doc-2');
+            const record = join(dir, 'calls');
+            const presetPath = seed(dir, [first, second]);
+            const args = ['news-inline-illustrations', dir, DATE, '', 'h3-local', 'h3', presetPath];
+            const env = fakeImageGen(dir, record);
+            expect(run(args, env).status).toBe(0);
+
+            const figuresDir = join(dir, '22-article/illustrations');
+            const planPath = join(figuresDir, 'plan.json');
+            writeFileSync(planPath, JSON.stringify({ version: 1, figures: [{ ...first, sourceId: 'doc-2' }, second] }));
+            const materials = `import { inlineFigureMaterials } from ${JSON.stringify(dailyStages)}; inlineFigureMaterials(${JSON.stringify(dir)}, ${JSON.stringify(DATE)});`;
+            const stale = spawnSync('bun', ['-e', materials], { encoding: 'utf-8' });
+            expect(stale.status).toBe(1);
+            expect(stale.stderr).toContain('receipt names a different source');
+
+            expect(run(args, env).status).toBe(0);
+            expect(calls(record)).toHaveLength(3);
+            const receipt = JSON.parse(readFileSync(join(figuresDir, 'figure-1.receipt.json'), 'utf-8'));
+            expect(receipt.sourceId).toBe('doc-2');
+            expect(spawnSync('bun', ['-e', materials]).status).toBe(0);
+        });
+    });
+
     it('renders one pinned illustration request per figure and binds each to its receipt', () => {
         withTempDir((dir) => {
             const record = join(dir, 'kk-argv.jsonl');

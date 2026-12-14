@@ -4,7 +4,7 @@ name: Resume accepted artwork and limit visual repair to one attempt
 status: done
 template: feature-impl
 created_at: 2026-12-13T05:45:23.837Z
-updated_at: "2026-12-13T17:28:11.702Z"
+updated_at: "2026-12-14T00:24:45.484Z"
 feature_id: L5
 priority: P1
 estimate_hours: 6
@@ -79,13 +79,13 @@ AC1. RED logs .spur/run/0545-{red,plugin-red,terminal-red,cover-red,real-red}.lo
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `plugins/kk/scripts/daily-artwork-cache.ts:140-142` separate raw key and derived digest; `plugins/kk/scripts/daily-stages.ts:1375` and `plugins/kk/scripts/daily-stages.ts:6814` key art independent of order. |
-| R2 | MET | `plugins/kk/scripts/daily-artwork-cache.ts:100` records first failed check; `plugins/kk/scripts/daily-artwork-cache.ts:140` reserves one correction before spend; `plugins/kk/tests/daily-artwork-resume.test.ts:140` interruptions. |
-| R3 | MET | `plugins/kk/scripts/daily-artwork-cache.ts:172-175` recomposes copy-only edits from verified raw; `plugins/kk/tests/daily-artwork-resume.test.ts:117` second rejection stops. |
+| R1 | MET | `plugins/kk/scripts/daily-artwork-cache.ts:49-73` versions recipe and compositor inputs. `plugins/kk/scripts/daily-artwork-cache.ts:140-175` separates scene key from composition digest. |
+| R2 | MET | `plugins/kk/scripts/daily-artwork-cache.ts:37-47` serializes resumes and `plugins/kk/scripts/daily-artwork-cache.ts:144-163` persists a correction reservation before calling the renderer. |
+| R3 | MET | `plugins/kk/scripts/daily-artwork-cache.ts:172-185` recomposes from checked raw bytes. `plugins/kk/tests/daily-artwork-resume.test.ts:117` exercises terminal rejection. `plugins/kk/scripts/daily-stages.ts:3997` prevents stale inline source reuse. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `plugins/kk/tests/daily-artwork-resume.test.ts:88`, `plugins/kk/tests/daily-artwork-resume.test.ts:158`, `plugins/kk/tests/daily-artwork-resume.test.ts:181`; full suite re-run 2026-12-13. |
+| R6 — Recovery repairs only affected images and stops after one visual retry | MET | test | `plugins/kk/tests/daily-artwork-resume.test.ts:88-181` exercises reorder, shorter decks, copy edits, interruptions, concurrent resumes, reference changes and the retry ceiling. `apps/cli/tests/kk-workflow-stages.test.ts:4430` redraws only the changed inline figure. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

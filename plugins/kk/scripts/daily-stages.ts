@@ -2865,7 +2865,7 @@ export interface InlineFigureMaterial {
  * `22-article/illustrations/plan.json` produces byte-identical variants to before this task.
  *
  * Every figure is proved against its own receipt before a marker exists: the receipt must name the
- * same anchor and concept, its `bodySha256` must still match the reviewed article, and the image's
+ * same source, anchor and concept, its `bodySha256` must still match the reviewed article, and the image's
  * bytes must still hash to `imageSha256`. A missing receipt, an edited article or a swapped binary
  * refuses here rather than materializing a marker nothing verified.
  */
@@ -2895,6 +2895,9 @@ export function inlineFigureMaterials(workDir: string, runDate: string): InlineF
         }
         if (receipt.anchor !== entry.anchor || receipt.concept !== entry.concept) {
             failWith(1, `bundle-variants: inline figure ${id} receipt names a different anchor/concept than the plan`);
+        }
+        if (receipt.sourceId !== entry.sourceId) {
+            failWith(1, `bundle-variants: inline figure ${id} receipt names a different source than the plan`);
         }
         const artifact = firstArtifact(readJson(join(dir, `${id}.json`)));
         const path = typeof artifact?.path === 'string' ? artifact.path : '';
@@ -3991,6 +3994,7 @@ export function dailyInlineIllustrations(args: string[]): void {
                 receipt.id === id &&
                 receipt.bodySha256 === bodySha256 &&
                 receipt.anchor === figure.anchor &&
+                receipt.sourceId === figure.sourceId &&
                 receipt.concept === figure.concept &&
                 JSON.stringify(receipt.settings) === JSON.stringify(settings) &&
                 previousPath !== '' &&
