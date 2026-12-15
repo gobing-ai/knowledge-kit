@@ -4,7 +4,7 @@ name: Three-channel video publish fixes for shipinhao-pub, xhs-pub, and youtube-
 status: done
 template: feature-impl
 created_at: 2026-12-15T01:34:49.961Z
-updated_at: "2026-12-15T16:17:27.377Z"
+updated_at: "2026-12-15T21:29:24.751Z"
 feature_id: D94
 priority: P1
 tags:
@@ -132,15 +132,15 @@ Change map:
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R6 | MET | `plugins/publishings/xhs-pub/src/modes.ts:77-117` (`graphemePrefix` + `adaptVideoGenDraft` copies Content/metadata, fills `metadata.video` from `videoPath` only when absent, emoji-safe ≤20 UTF-16-unit title, refuses empty title, leaves non-video/native Content untouched); `plugins/publishings/xhs-pub/src/index.ts:158-168,313-329` uses the adapted copy for validation, `planVisit` and composer while preserving the original; `plugins/publishings/xhs-pub/tests/xhs-pub.test.ts:896-1012` passes (178 pass, 0 fail). |
-| R7 | MET | `plugins/publishings/shipinhao-pub/src/cover-crop.ts:48-86` (`portrait3x4Path`, exact 3:4 pass-through, `k=floor(min(w/3,h/4))` centre crop, dimension verification, error on unreadable/failed/mismatch); `src/selectors.ts:324-341` fixture-backed manager/detail selectors; `src/flow.ts:447-530,1104,1152-1166,1260-1266,1596-1736,1742-1785` normalization after every pre-browser refusal, baseline stable ids before save, exactly one fresh matching list+detail (title/description/cover/original), cleanup in `finally`, manager page closed in `finally`; `tests/cover-crop.test.ts:80-186`, `tests/shipinhao-pub-dom.test.ts:138-318`, `tests/shipinhao-pub.test.ts:1429-1500` pass (180 pass, 0 fail). |
-| R8 | MET | `plugins/publishings/youtube-pub/src/index.ts:16-39,82-105` (`preflightYouTube` reuses unchanged `loadYouTubeCredentials`, redacts env secrets and prints only readiness/guidance, `--preflight` rejects mixed `--in/--out` before normal handling); `plugins/publishings/youtube-pub/README.md:31-41` documents the offline readiness check; `plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:399-580` asserts complete env, 0600 JSON, absent/malformed/incomplete/644 failures, partial-env fallback, isolated-HOME subprocess, zero fetches and no secrets on stdout/stderr (26 pass, 0 fail); standalone CLI preflight exits 1 with guidance when unconfigured and 1 on mixed modes. |
+| R6 | MET | `plugins/publishings/xhs-pub/src/modes.ts:94-120` Draft adaptation preserves explicit media and grapheme boundaries. Public requests retain native validation. See `plugins/publishings/xhs-pub/tests/xhs-pub.test.ts:896-1020`. |
+| R7 | MET | `plugins/publishings/shipinhao-pub/src/flow.ts:1652-1694` Fresh draft ID, same-origin saved record, matching detail and positive cover confirmation required. See `plugins/publishings/shipinhao-pub/tests/shipinhao-pub-dom.test.ts:213-283`. |
+| R8 | MET | `plugins/publishings/youtube-pub/src/index.ts:16-39` Standalone configuration check reuses credential resolution and keeps tokens out of diagnostics. See `plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:399-580`. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC6 — R6: Xiaohongshu video bridge adapts video-gen Content cleanly | MET | test | `plugins/publishings/xhs-pub/tests/xhs-pub.test.ts:896-1012` — primary + follow-up keep the same validator/composer path and intact emoji-safe ≤20 UTF-16-unit title, explicit video preserved, original untouched, missing media refuses before browser open; command 178 pass / 0 fail. |
-| AC7 — R7: Shipinhao shortVideo draft cover-attach and draft-receipt confirmation | MET | test | `plugins/publishings/shipinhao-pub/tests/cover-crop.test.ts:80-186` (1344×576→432×576, 3:4 pass-through, 9:16 k formula, distinct temp PNG, errors) and `tests/shipinhao-pub-dom.test.ts:138-318` (create page without receipt id, committed cover, one fresh matching manager entry; stale/absent/duplicate/mismatched/cover-missing/unreadable-baseline fail without another save; fixture-backed selectors) plus `tests/shipinhao-pub.test.ts:1429-1500` (crop refusal pre-browser, finally cleanup, post-crop validation refusal leaks nothing); command 180 pass / 0 fail. |
-| AC8 — R8: YouTube Shorts OAuth2 preflight readiness and operator guidance | MET | test | `plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:399-580` (complete env and 0600 JSON succeed; absent/malformed/incomplete/group-readable fail with setup guidance; zero HTTP fetches; no secrets on stdout/stderr; partial-env fallback and mixed-mode refusal); command 26 pass / 0 fail; `HOME=$(mktemp -d) bun plugins/publishings/youtube-pub/src/index.ts --preflight` exit 1 with guidance. |
+| AC6 — R6: Xiaohongshu video bridge adapts video-gen Content cleanly | MET | test | `plugins/publishings/xhs-pub/tests/xhs-pub.test.ts:896-1020` Primary and follow-up draft composition, missing path and explicit public refusal before browser access passed. |
+| AC7 — R7: Shipinhao shortVideo draft cover-attach and draft-receipt confirmation | MET | test | `plugins/publishings/shipinhao-pub/tests/shipinhao-pub-dom.test.ts:213-283` Chromium fixtures exercise stale, missing, duplicate and mismatched records, a 1344×576 crop and explicit negative cover state. Foreign link and query-only ID refused in `plugins/publishings/shipinhao-pub/tests/shipinhao-pub.test.ts:1708`. Live selectors remain unverified. |
+| AC8 — R8: YouTube Shorts OAuth2 preflight readiness and operator guidance | MET | command | `plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:399-580` Offline --preflight exited 1 with configuration guidance in an empty home and 0 with a synthetic complete environment. Tested file permissions, precedence, no HTTP, mixed arguments and redaction. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
@@ -205,6 +205,10 @@ Change map:
 | AC8 — R8: YouTube Shorts OAuth2 preflight readiness and operator guidance | MET | test | `plugins/publishings/youtube-pub/tests/youtube-pub.test.ts:399-580` (complete env and 0600 JSON succeed; absent/malformed/incomplete/group-readable fail with setup guidance; zero HTTP fetches; no secrets on stdout/stderr; partial-env fallback and mixed-mode refusal); command 26 pass / 0 fail; `HOME=$(mktemp -d) bun plugins/publishings/youtube-pub/src/index.ts --preflight` exit 1 with guidance. |
 
 Verdict: PASS
+
+##### Pre-commit follow-up (2026-12-15)
+
+Advisory 6 is resolved. Each shortVideo draft registers its own temporary path before sips writes, within the cleanup block. Failed writes, failed dimension probes and wrong dimensions leave the source intact and remove the output before any browser visit. See `plugins/publishings/shipinhao-pub/src/flow.ts:1166` and `plugins/publishings/shipinhao-pub/tests/shipinhao-pub.test.ts:1447`. A local sips run on the real 1344×576 fixture produced a verified 432×576 file with the source byte-identical. Advisory 4 remains a live-environment limitation. The draft-manager selectors have offline Chromium evidence only.
 
 ### References
 

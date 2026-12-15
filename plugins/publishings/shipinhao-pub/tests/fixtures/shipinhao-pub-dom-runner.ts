@@ -126,7 +126,7 @@ export function draftManagerHtml(entries: readonly DraftManagerEntry[], readable
 export function draftDetailHtml(entry: DraftManagerEntry): string {
     const cover = entry.coverCommitted
         ? '<div class="cover-preview-wrap"><div data-cover-committed="1"></div></div>'
-        : '<div class="cover-preview-wrap"><div></div></div>';
+        : '<div class="cover-preview-wrap"><div data-cover-committed="0"></div></div>';
     const original = entry.originalChecked
         ? '<input type="checkbox" class="original-checkbox" checked />'
         : '<input type="checkbox" class="original-checkbox" />';

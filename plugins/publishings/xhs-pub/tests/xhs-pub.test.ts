@@ -921,6 +921,15 @@ describe('0550 R6 — XHS video-gen draft adaptation (AC6)', () => {
         });
     }
 
+    test('explicit public video submissions retain native validation before browser access', async () => {
+        await seedMedia();
+        const { open, calls } = makeOpenPage({ ...happy });
+        const content = videoGenDraft({ metadata: { publishStatus: 'public' } });
+        const result = await makeTransport('script', { openPage: open }).publish({ content });
+        expect(result.error).toContain('title validation');
+        expect(calls).toHaveLength(0);
+    });
+
     test('adapts a videoGenContentSchema draft without mutating it and the validator sees the same path', async () => {
         await seedMedia();
         const original = videoGenDraft();

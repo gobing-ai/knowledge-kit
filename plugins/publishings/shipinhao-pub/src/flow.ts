@@ -55,7 +55,7 @@ import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { echoError } from '@gobing-ai/ts-utils';
 import type { BrowserContext, Locator, Page } from 'playwright';
 import { runAudioPostFlow } from './audio-flow';
-import { centerPortrait3x4Cover, centerSquareCover, type SipsRun } from './cover-crop';
+import { centerPortrait3x4Cover, centerSquareCover, portrait3x4Path, type SipsRun } from './cover-crop';
 import {
     isShipinhaoAuthenticated,
     readRootSnapshot,
@@ -427,6 +427,18 @@ interface DraftManagerEntry {
     description: string;
 }
 
+/** Only follow a manager link to the same site's saved record, never an ID embedded in a query. */
+function isDraftDetailLink(entry: DraftManagerEntry): boolean {
+    if (!URL.canParse(entry.href)) return false;
+    const url = new URL(entry.href);
+    return (
+        url.origin === new URL(SHP_DRAFT_MANAGER_URL).origin &&
+        !url.username &&
+        !url.password &&
+        /^\/platform\/(?:record\/detail|post\/video)\/([\w-]+)\/?$/.exec(url.pathname)?.[1] === entry.id
+    );
+}
+
 interface DraftManagerList {
     readable: boolean;
     reason?: string;
@@ -491,10 +503,7 @@ function draftDetailScript(): string {
     const descEl = detail.querySelector(${JSON.stringify(s.detailDescription)});
     const slot = detail.querySelector(${JSON.stringify(s.detailCoverSlot)});
     const original = detail.querySelector(${JSON.stringify(s.detailOriginal)});
-    const attrs = slot === null
-        ? ''
-        : Array.from(slot.attributes || []).map((a) => a.name + '=' + a.value).join(' ');
-    const coverCommitted = Boolean(slot && (slot.getAttribute('data-cover-committed') === '1' || /committed/i.test(attrs)));
+    const coverCommitted = Boolean(slot && slot.getAttribute('data-cover-committed') === '1');
     const originalChecked = Boolean(original && (original.checked || original.getAttribute('aria-checked') === 'true' || original.getAttribute('data-checked') === 'true'));
     return JSON.stringify({
         readable: true,
@@ -1149,22 +1158,24 @@ export class ShipinhaoBrowserTransport implements PublishTransport {
             );
         }
 
-        // 0550 R7: only requested shortVideo drafts normalize the cover to the 3:4 slot; the
-        // temporary crop is removed in finally and the source artwork is never modified. Runs after
-        // every pre-browser refusal so a refused payload never creates (or leaks) a temp crop.
-        if (this.operation === 'shortVideo' && coverPath !== undefined && requested !== 'public') {
-            const portrait = centerPortrait3x4Cover(coverPath, this.sipsRun);
-            if ('error' in portrait) {
-                return fail(SHP_TARGET, `metadata.coverPath could not be normalized to a 3:4 cover: ${portrait.error}`);
-            }
-            coverPath = portrait.path;
-            if (portrait.temporary) temporaryCoverPath = portrait.path;
-        }
-
         const override = typeof payload.options?.profileDir === 'string' ? payload.options.profileDir : undefined;
         const profileDir = resolveChannelProfileDir(SHP_TARGET, override);
 
         try {
+            if (this.operation === 'shortVideo' && coverPath !== undefined && requested !== 'public') {
+                // Claim this attempt's output before sips writes, including partial and unverified crops.
+                const portrait = centerPortrait3x4Cover(coverPath, this.sipsRun, (source) => {
+                    temporaryCoverPath = portrait3x4Path(source, `-${crypto.randomUUID()}`);
+                    return temporaryCoverPath;
+                });
+                if ('error' in portrait) {
+                    return fail(
+                        SHP_TARGET,
+                        `metadata.coverPath could not be normalized to a 3:4 cover: ${portrait.error}`,
+                    );
+                }
+                coverPath = portrait.path;
+            }
             // ADR-025 preflight: an unauthenticated or absent profile must never produce a headed visit,
             // so the read-only headless check runs first and a refusal stays a fast refusal.
             const session = await checkChannelSession(SHP_CONFIG, {
@@ -1662,7 +1673,7 @@ export class ShipinhaoBrowserTransport implements PublishTransport {
                         if (createId !== undefined && createId !== entry.id)
                             return `stale-state: create page id ${createId} disagrees with manager entry ${entry.id}`;
                     }
-                    if (entry.href === '' || receiptIdFrom(entry.href) !== entry.id)
+                    if (!isDraftDetailLink(entry))
                         return `stale-state: manager entry ${entry.id} has no matching detail link`;
                     if (
                         normalizeText(entry.title) !== normalizeText(title) ||
@@ -1673,7 +1684,7 @@ export class ShipinhaoBrowserTransport implements PublishTransport {
                     const detail = await readDraftDetail(managerPage);
                     if (!detail.readable) return null;
                     if (
-                        (detail.id !== undefined && detail.id !== '' && detail.id !== entry.id) ||
+                        detail.id !== entry.id ||
                         normalizeText(detail.title ?? '') !== normalizeText(title) ||
                         normalizeText(detail.description ?? '') !== normalizeText(description)
                     )

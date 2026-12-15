@@ -95,7 +95,12 @@ export function adaptVideoGenDraft(
     operation: XhsOperation,
     content: Content,
 ): { content: Content } | { error: string } {
-    if (operation !== '上传视频' || !videoGenContentSchema.safeParse(content).success) {
+    const status = content.metadata?.publishStatus;
+    if (
+        operation !== '上传视频' ||
+        (status !== undefined && status !== 'draft') ||
+        !videoGenContentSchema.safeParse(content).success
+    ) {
         return { content };
     }
     const trimmed = (content.title ?? '').trim();

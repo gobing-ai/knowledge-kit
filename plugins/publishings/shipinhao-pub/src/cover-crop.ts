@@ -45,9 +45,9 @@ export function squareCoverPath(sourcePath: string): string {
  * Distinct temporary output path for the 3:4 portrait crop (the run directory is disposable; the
  * caller removes the file in `finally` and the source artwork is never touched).
  */
-export function portrait3x4Path(sourcePath: string): string {
+export function portrait3x4Path(sourcePath: string, suffix = ''): string {
     const stem = basename(sourcePath, extname(sourcePath));
-    return join(dirname(sourcePath), `.kk-${stem}-3x4-tmp.png`);
+    return join(dirname(sourcePath), `.kk-${stem}${suffix}-3x4-tmp.png`);
 }
 
 /**
@@ -60,6 +60,7 @@ export function portrait3x4Path(sourcePath: string): string {
 export function centerPortrait3x4Cover(
     sourcePath: string,
     run: SipsRun = defaultRun,
+    allocateOutput: (source: string) => string = portrait3x4Path,
 ): { path: string; temporary: boolean } | { error: string } {
     const probe = run(['-g', 'pixelWidth', '-g', 'pixelHeight', sourcePath]);
     if (probe.status !== 0) return { error: `sips could not read ${sourcePath}: ${probe.stderr ?? ''}`.trim() };
@@ -70,7 +71,7 @@ export function centerPortrait3x4Cover(
     if (k < 1) {
         return { error: `cover ${dims.width}x${dims.height} is too small to centre-crop to 3:4 without upscaling` };
     }
-    const out = portrait3x4Path(sourcePath);
+    const out = allocateOutput(sourcePath);
     const crop = run(['-c', String(4 * k), String(3 * k), sourcePath, '--out', out]);
     if (crop.status !== 0) return { error: `sips 3:4 centre crop failed: ${crop.stderr ?? ''}`.trim() };
     const verify = run(['-g', 'pixelWidth', '-g', 'pixelHeight', out]);

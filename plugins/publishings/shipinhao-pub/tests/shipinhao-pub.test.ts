@@ -158,6 +158,7 @@ interface FakePageOptions {
     existingToasts?: string[];
     persistedStateDrifts?: boolean;
     /** 0550 R7 draft-manager readback scripting for shortVideo drafts. */
+    managerHref?: string;
     manager?: 'matching' | 'absent' | 'stale' | 'duplicate' | 'mismatch' | 'unreadable' | 'cover-missing';
 }
 
@@ -453,7 +454,7 @@ const makeFakeManagerPage = (shared: FakePageShared, options: FakePageOptions, d
         }
         const matching = (id: string): FakeManagerEntry => ({
             id,
-            href: `https://channels.weixin.qq.com/platform/record/detail/${id}`,
+            href: options.managerHref ?? `https://channels.weixin.qq.com/platform/record/detail/${id}`,
             title: draftInfo.title,
             description: draftInfo.description,
             coverCommitted: options.manager !== 'cover-missing',
@@ -471,6 +472,7 @@ const makeFakeManagerPage = (shared: FakePageShared, options: FakePageOptions, d
     return {
         url: () => managerUrl,
         goto: async (target: string) => {
+            shared.calls.push(`manager-goto:${target}`);
             managerUrl = target;
         },
         close: async () => undefined,
@@ -1442,9 +1444,36 @@ describe('6. flow stages (offline fake page running the real evaluate scripts)',
         expect(fake.requests).toHaveLength(0);
     });
 
+    test('a partial or unverified 3:4 crop is removed before returning the refusal', async () => {
+        for (const failure of ['crop', 'probe', 'dimensions']) {
+            const fake = makeFakeLauncher();
+            let output = '';
+            const publisher = new ShipinhaoBrowserTransport('shortVideo', 'script', {
+                launcher: fake.launcher,
+                sipsRun: (args) => {
+                    if (args[0] === '-c') {
+                        output = args.at(-1) ?? '';
+                        writeFileSync(output, 'partial-png');
+                        return { status: failure === 'crop' ? 1 : 0 };
+                    }
+                    if (args.at(-1) === output && failure === 'probe') return { status: 1 };
+                    return { status: 0, stdout: 'pixelWidth: 1344\npixelHeight: 576' };
+                },
+            });
+            const result = await publisher.publish({
+                content: draftContent({ videoPath: VIDEO_PATH, coverPath: COVER_PATH }),
+            });
+            expect(result.ok).toBe(false);
+            expect(fake.requests).toHaveLength(0);
+            expect(output).toEndWith('-3x4-tmp.png');
+            expect(existsSync(output)).toBe(false);
+            expect(existsSync(COVER_PATH)).toBe(true);
+        }
+    });
+
     test('a 1344×576 shortVideo cover crops to a distinct temp PNG and cleans it up in finally', async () => {
         const fake = makeFakeLauncher({ landedUrl: SIGNIN_URL });
-        const out = portrait3x4Path(COVER_PATH);
+        let out = '';
         const cropCalls: string[][] = [];
         const t = new ShipinhaoBrowserTransport('shortVideo', 'script', {
             launcher: fake.launcher,
@@ -1457,6 +1486,7 @@ describe('6. flow stages (offline fake page running the real evaluate scripts)',
                         ? { status: 0, stdout: '  pixelWidth: 432\n  pixelHeight: 576' }
                         : { status: 0, stdout: '  pixelWidth: 1344\n  pixelHeight: 576' };
                 }
+                out = args.at(-1) ?? '';
                 writeFileSync(out, 'cropped-png');
                 return { status: 0 };
             },
@@ -1466,6 +1496,8 @@ describe('6. flow stages (offline fake page running the real evaluate scripts)',
         });
         expect(result.ok).toBe(false);
         expect(result.error).toContain('session preflight refused');
+        expect(out).toEndWith('-3x4-tmp.png');
+        expect(out).not.toBe(COVER_PATH);
         expect(cropCalls[1]).toEqual(['-c', '576', '432', COVER_PATH, '--out', out]);
         expect(existsSync(out)).toBe(false);
         expect(existsSync(COVER_PATH)).toBe(true);
@@ -1701,6 +1733,19 @@ describe('6. flow stages (offline fake page running the real evaluate scripts)',
         expect(result.error).toContain('draft-save control never attached');
         expect(result.error).toContain('not a manufactured draft');
         expect(fake.calls.some((call) => call.includes(SAVE) || call.includes(PUBLISH))).toBe(false);
+    });
+
+    test('a matching draft ID cannot authorize a foreign manager link or an ID in a query', async () => {
+        for (const managerHref of [
+            'https://example.test/platform/record/detail/shp26001',
+            'https://channels.weixin.qq.com/?path=/detail/shp26001',
+        ]) {
+            const fake = makeFakeLauncher({ onSaveClick: 'draftReceipt', managerHref });
+            const result = await transport(fake).publish({ content: draftContent({ videoPath: VIDEO_PATH }) });
+            expect(result.ok).toBe(false);
+            expect(result.metadata).toMatchObject({ stage: 'draft-receipt' });
+            expect(fake.calls).not.toContain(`manager-goto:${managerHref}`);
+        }
     });
 
     test('a hidden or never-clickable submit control refuses at its own leg, before any click', async () => {
