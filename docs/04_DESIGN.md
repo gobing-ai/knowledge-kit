@@ -3,9 +3,9 @@ name: Design
 doc: 04_DESIGN
 owns: "SURFACE — concrete shapes: every CLI command, flag, config key, env var, table, DTO"
 authority: derived
-version: 2.84.0
+version: 2.85.0
 created_at: 2026-07-22
-updated_at: 2026-12-12
+updated_at: 2026-12-15
 derived_from: [00_ADR, 01_PRD, 03_ARCHITECTURE]
 edit_rules: 99 §6.5
 sync: [T3]
@@ -849,6 +849,18 @@ resolution, and the delegated stage names, are in §7.
   frozen handover `kk-publish.yaml` consumes. `kk-desk` freezes its own productions in-process
   (`apps/cli/src/desk/freeze.ts`) and now records the item's real `contentType` (`article`, `image`, …)
 instead of the hardcoded `article`.
+
+**Daily short-video helpers (D94)**
+
+- `bun plugins/generations/video-gen/src/daily-short-cli.ts plan <dayDir> <YYYYMMDD> <mode> <outDir>`
+  joins the daily plans into `short-plan.json`. Modes are `editorial`, `hybrid-pip`, `avatar-single`
+  and `avatar-stitched`.
+- `bun plugins/generations/video-gen/src/daily-short-cli.ts synth <outDir>` takes the plan,
+  `voice.yaml`, `media.json` and `runtime.yaml`. A successful voice and media check yields
+  `brief.yaml` and `voice.wav.cuts.json`. Full-screen MuseTalk above 18 seconds batches segments
+  of at most 15 seconds in one session. Set `colab.timeoutMs: 2400000` for three 15-second segments.
+- `bun plugins/publishings/youtube-pub/src/index.ts --preflight` checks local OAuth configuration
+  without network access. It refuses `--in` and `--out` and exits 1 on missing or invalid configuration.
 
 **Standalone video stages and the `kk-video-generate` workflow (D91, task 0457):**
 

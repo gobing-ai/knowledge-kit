@@ -3,9 +3,9 @@ name: Features
 doc: 05_FEATURES
 owns: STATUS — feature decomposition + state
 authority: derived
-version: 2.41.0
+version: 2.42.0
 created_at: 2026-07-22
-updated_at: 2026-12-13
+updated_at: 2026-12-15
 derived_from: [01_PRD, 02_ROADMAP]
 edit_rules: 99 §6.6
 sync: [T4]
@@ -74,6 +74,7 @@ sync: [T4]
 | D6 | image-gen runtime fallback | ✅ done | 3 | tasks `0164`–`0166` done; opt-in runtime fallback loop + error classifier + daily-cover wiring; verify PASS + Shippable PASS |
 | D7 | image-gen pre-spend illustration anchor validation | ✅ done | 3 | task `0169` done; pre-provider validation of illustration anchors in `image-gen` on paid and dry-run branches |
 | D8 | Music generation over the homelab Lyria 3 instance | 🔧 active | 3 | tasks `0397`–`0405`: `0397`–`0401` done (contract, `music-gen` plugin, presets, spend guard, `kk music`), `0402`/`0403`/`0405` done (authoring + judge, `kk-music` workflow, checks + delivery profiles), `0404` dogfooded one accepted track 2026-11-20 (only `streaming` shipped; channel profiles deferred); satellites `docs/design/music-gen.md` and G41; residuals `0411`–`0413` done |
+| D94 | [Daily promotional shorts](design/daily-news-video-pipeline.md) | ✅ done | — | Tasks `0549`–`0551` cover both speech budgets, single-session MuseTalk stitching and three channel handoffs. Verify with `spur feature check D94 --as done --strict`. |
 | **E** | Multi-channel publish | ✅ done | 1 | kind parent (renamed from "Publish", 0035); AC rolled up from E2+E3 (DD-09); suite in scope → **E4**; XHS follow-on **E8** done |
 | E1 | wt-publish audit | ✅ done | 1 | task `0002` done (transports mapped; Surfdash simplest); wrapall 2026-08-19 — `spur feature sync E1` verifying→done |
 | E2 | Publish design and test harness | ✅ done | 1 | tasks `0018`/`0019` done; transport abstraction + `packages/publish-harness`; verifyall re-audit PASS + shippable; commit `2195d14` |

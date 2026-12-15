@@ -1,9 +1,9 @@
 ---
 kind: design
 title: "Centralized daily-news-video skill and 5-stage short-video pipeline"
-status: proposed
+status: implemented
 created_at: 2026-12-14
-updated_at: 2026-12-14
+updated_at: 2026-12-15
 related: [D9, D94]
 tags: [design, D94, skill, video-gen, musetalk, publish]
 ---
@@ -34,13 +34,19 @@ Instead of slicing the 15-minute daily podcast audio (`30-audio/`), each daily p
 
 ## 3. Multi-Segment MuseTalk Stitching (`avatar` > 18s)
 
-In `plugins/generations/video-gen/src/visual-provider.ts` (`createAvatarProvider('musetalk', ...)`):
-- Split audio longer than `18s` at sentence/silence boundaries into `<=15s` chunks.
-- Allocate **one** Colab T4 session via `colab-runner.ts`, upload the portrait and chunks once, run `colab_musetalk.py` sequentially per chunk, download all chunk clips, and stop the session once.
-- Stitch chunks in Remotion (`AvatarReel`) / `ffmpeg` with a 4–6 frame cross-dissolve or a 1–2s headline card cutaway at segment boundaries to mask minor pose discontinuities.
+- `video-gen/src/index.ts` rebases the WAV's matching sentence cuts to the hook clock. It adds
+  silence boundaries when needed and refuses any unsplittable span over 15 seconds before allocation.
+- `colab-runner.ts` validates one output per audio segment before reserving capacity. One invocation
+  of `colab_musetalk.py` processes the ordered pairs sequentially in one session. For three 15-second
+  segments on T4, use `colab.timeoutMs: 2400000` in the separate runtime file.
+- `musetalk-segments.ts` joins the clips with five-frame ffmpeg dissolves. Remotion plays the
+  original hook audio once.
 
 ## 4. Three-Channel Publish Bridges & Fixes
 
 - **`xhs-pub` (`上传视频`, `draft`)**: Bridge `video-gen` `Content` (`metadata.videoPath` -> `metadata.video`) and enforce `title.length <= 20` before browser launch.
-- **`shipinhao-pub` (`shortVideo`, `draft`)**: In `plugins/publishings/shipinhao-pub/src/flow.ts`, handle non-9:16 daily covers (e.g. `1344×576`) in `cover-attach` (crop/scale or skip when incompatible) and confirm `draft-receipt` against persisted draft state on `/platform/post/draftListManager` rather than assuming an ID-bearing URL on `/platform/post/create`.
+- **Shipinhao** (`shortVideo`, `draft`) uses a 3:4 profile card. Requested covers pass through
+  at 3:4 or receive a centered crop. A failed crop stops the draft. Confirmation requires a fresh
+  ID on `/platform/post/draftListManager` and matching saved detail on the channel origin,
+  including positive evidence for a requested cover. Selectors have offline fixture coverage only.
 - **`youtube-pub` (`private`)**: Add a preflight readiness check for `~/.config/kk/youtube-oauth.json` (`0600`) or `KK_YOUTUBE_CLIENT_ID` / `KK_YOUTUBE_CLIENT_SECRET` / `KK_YOUTUBE_REFRESH_TOKEN` with actionable setup instructions when absent.

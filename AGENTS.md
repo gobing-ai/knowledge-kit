@@ -74,6 +74,8 @@ docs/design/      # per-kind authoring specs (ingestion, generator, publish, fan
 ```
 
 Command surface: `docs/04_DESIGN.md` §1.
+For daily promotional shorts, see `plugins/kk/skills/daily-news-video/SKILL.md` for
+`daily-short-cli.ts plan|synth`, the video stages and draft/private channel checks.
 Daily art direction lives in `daily-news-cover` and `daily-news-illustrations`. Short editorial
 XHS plans carry `requestedCards` and omit filler. See `docs/design/daily-news-visual-skills.md` §2.
 For local H3 settings, review decisions, selective resume and rollout checks see
