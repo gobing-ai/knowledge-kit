@@ -4,7 +4,7 @@ name: wechatmp2-pub 文章 cover never reaches the MP image library, so the draf
 status: done
 template: issue
 created_at: 2026-12-13T18:42:20.138Z
-updated_at: "2026-12-14T01:00:47.289Z"
+updated_at: "2026-12-15T04:38:42.121Z"
 feature_id: G61
 
 priority: P2
@@ -198,13 +198,13 @@ the 原创 / 含AI生成内容 declarations — a separate decision, not this fi
 | R2 | MET | `plugins/publishings/wechatmp-pub/src/flow.ts:1495-1517` finds the hidden upload input and waits for an exact identity after the upload. `plugins/publishings/wechatmp-pub/src/flow.ts:1552-1608` requires a verified selection and a committed preview. |
 | R3 | MET | `plugins/publishings/wechatmp-pub/src/flow.ts:1552-1554` refuses a missing or ambiguous asset. `plugins/publishings/wechatmp-pub/tests/wechatmp-dom.test.ts:65-68` covers the refusal. |
 | R4 | MET | `plugins/publishings/wechatmp-pub/tests/wechatmp-dom.test.ts:65-74` verifies refusal and hidden-input upload via Chromium. `plugins/publishings/wechatmp-pub/tests/fixtures/wechatmp-dom-runner.ts:123-154` models the hidden input and named tile. |
-| R5 | MET | The historical close in `afeb5a0e` records the single-target draft as succeeded/confirmed. @knowledge-kit `.spur/memory/runs/kk-publish-cheap-coding-agent-hidden-costs-1797050192476.md` line 25 independently reports status full, published 1, targets 1. |
+| R5 | MET | The original task at `afeb5a0e:docs/tasks/0529_wechatmp2-pub-cover-never-reaches-the-mp-image-library-so-th.md:198-201` records the confirmed single-target draft and full 1/1 result. |
 | R6 | MET | `docs/tasks/0548_wechatmp2-pub-cover-never-reaches-the-mp-image-library-so-th.md:130` records the separate console removal of pre-fix drafts. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
 | AC1 | MET | command | Read the actual input attributes and exposed row name in `docs/design/wechatmp-ui-discovery.md:256-257`; reproduced the hidden-input behavior in `plugins/publishings/wechatmp-pub/tests/wechatmp-dom.test.ts:70-74`. |
-| AC2 | MET | test | `plugins/publishings/wechatmp-pub/tests/wechatmp-dom.test.ts:70-74` passes upload and committed cover readback. Historical live verification in `afeb5a0e` and @knowledge-kit `.spur/memory/runs/kk-publish-cheap-coding-agent-hidden-costs-1797050192476.md` line 25 records the confirmed single-target draft and full 1/1 window. |
+| AC2 | MET | test | `plugins/publishings/wechatmp-pub/tests/wechatmp-dom.test.ts:70-74` passes upload and committed cover readback. See the committed live receipt summary cited under R5 above (afeb5a0e, original task 0529, lines 198–201). |
 | AC3 | MET | test | `plugins/publishings/wechatmp-pub/tests/wechatmp-dom.test.ts:65-68` confirms the warning and refusal for the closest non-identical library tile. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
