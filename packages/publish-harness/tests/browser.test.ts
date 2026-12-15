@@ -17,6 +17,9 @@ import type { BrowserContext, Page } from 'playwright';
 import {
     acquireProfileLease,
     BotError,
+    BrowserDisplayUnavailableError,
+    BrowserLaunchTimeoutError,
+    browserDisplayAvailable,
     type ChannelBrowserConfig,
     captureSessionFacts,
     checkChannelSession,
@@ -295,6 +298,36 @@ describe('checkChannelSession', () => {
             profileDir: DEFAULT_DIR,
             launcher,
             headedFallback: false,
+        });
+
+        expect(result.status).toBe('refused');
+        expect(result.detail).toContain('headless console never confirmed');
+        expect(requests.map((request) => request.headless)).toEqual([true]);
+    });
+
+    test('headed-only probe on a display-less machine refuses fast without launching or leasing', async () => {
+        const { launcher, requests } = makeLauncher();
+        const result = await checkChannelSession(CONFIG, {
+            profileDir: DEFAULT_DIR,
+            launcher,
+            headedOnly: true,
+            displayAvailable: false,
+        });
+
+        expect(result.status).toBe('refused');
+        expect(result.detail).toContain('no display available');
+        expect(result.detail).toContain('unverifiable');
+        expect(requests).toHaveLength(0);
+    });
+
+    test('default probe skips the headed retry when no display is available', async () => {
+        const { launcher, requests } = makeLauncher(() => {
+            throw new LoginTimeoutError('headless console never confirmed');
+        });
+        const result = await checkChannelSession(CONFIG, {
+            profileDir: DEFAULT_DIR,
+            launcher,
+            displayAvailable: false,
         });
 
         expect(result.status).toBe('refused');
@@ -936,6 +969,9 @@ describe('createKkBrowserLauncher (0214, lease ownership 0276)', () => {
         await settle(async () => (await leaseDirs()).length === 0);
     };
 
+    /** Launcher options for CI's headless box: pretend a display exists for the headed tests. */
+    const leaseOpts = () => ({ leaseRoot, displayAvailable: () => true });
+
     interface FakeContextHandle {
         closeCount: () => number;
     }
@@ -1016,7 +1052,7 @@ describe('createKkBrowserLauncher (0214, lease ownership 0276)', () => {
             } as unknown as typeof import('playwright');
         };
 
-        const context = await createKkBrowserLauncher(load, undefined, { leaseRoot }).launch({
+        const context = await createKkBrowserLauncher(load, undefined, leaseOpts()).launch({
             profileDir,
             headless: true,
         });
@@ -1034,7 +1070,7 @@ describe('createKkBrowserLauncher (0214, lease ownership 0276)', () => {
         mkdirSync(join(profileDir, 'Default', 'Sync Data'), { recursive: true });
         const pw = fakePlaywright(new Error('Target page, context or browser has been closed'));
         await expect(
-            createKkBrowserLauncher(pw.load, undefined, { leaseRoot }).launch({ profileDir, headless: true }),
+            createKkBrowserLauncher(pw.load, undefined, leaseOpts()).launch({ profileDir, headless: true }),
         ).rejects.toThrow(/makes Chromium exit during startup/);
     });
 
@@ -1042,7 +1078,7 @@ describe('createKkBrowserLauncher (0214, lease ownership 0276)', () => {
         const pw = fakePlaywright();
         const profileDir = join(root, 'p');
 
-        const context = await createKkBrowserLauncher(pw.load, undefined, { leaseRoot }).launch({
+        const context = await createKkBrowserLauncher(pw.load, undefined, leaseOpts()).launch({
             profileDir,
             headless: false,
         });
@@ -1066,7 +1102,7 @@ describe('createKkBrowserLauncher (0214, lease ownership 0276)', () => {
     test('KK_BROWSER_CHANNEL=chrome selects installed Google Chrome; blank falls back to chromium', async () => {
         const pw = fakePlaywright();
         await Bun.write(join(root, 'p', '.keep'), '');
-        const launcher = createKkBrowserLauncher(pw.load, undefined, { leaseRoot });
+        const launcher = createKkBrowserLauncher(pw.load, undefined, leaseOpts());
 
         process.env.KK_BROWSER_CHANNEL = 'chrome';
         const chrome = await launcher.launch({ profileDir: join(root, 'p'), headless: true });
@@ -1086,7 +1122,7 @@ describe('createKkBrowserLauncher (0214, lease ownership 0276)', () => {
         const profileDir = join(root, 'absent');
 
         await expect(
-            createKkBrowserLauncher(pw.load, undefined, { leaseRoot }).launch({ profileDir, headless: true }),
+            createKkBrowserLauncher(pw.load, undefined, leaseOpts()).launch({ profileDir, headless: true }),
         ).rejects.toBeInstanceOf(BrowserProfileMissingError);
         expect(pw.launches).toHaveLength(0);
         expect(await stat(profileDir).catch(() => null)).toBeNull();
@@ -1102,7 +1138,7 @@ describe('createKkBrowserLauncher (0214, lease ownership 0276)', () => {
     test('maps busy-profile, missing-browser and missing-peer failures to typed errors', async () => {
         const profileDir = join(root, 'p');
         const launch = (load: () => Promise<typeof import('playwright')>) =>
-            createKkBrowserLauncher(load, undefined, { leaseRoot }).launch({ profileDir, headless: false });
+            createKkBrowserLauncher(load, undefined, leaseOpts()).launch({ profileDir, headless: false });
 
         await expect(
             launch(fakePlaywright(new Error('ProcessSingleton: profile already in use')).load),
@@ -1126,7 +1162,7 @@ describe('createKkBrowserLauncher (0214, lease ownership 0276)', () => {
         const profileDir = join(root, 'p');
 
         await expect(
-            createKkBrowserLauncher(pw.load, undefined, { leaseRoot }).launch({ profileDir, headless: false }),
+            createKkBrowserLauncher(pw.load, undefined, leaseOpts()).launch({ profileDir, headless: false }),
         ).rejects.toThrow('init script rejected');
         expect(pw.handles[0]?.closeCount()).toBe(1);
         expect(await leaseDirs()).toEqual([]);
@@ -1138,7 +1174,7 @@ describe('createKkBrowserLauncher (0214, lease ownership 0276)', () => {
         try {
             const pw = fakePlaywright();
             const profileDir = join(root, 'p');
-            const context = await createKkBrowserLauncher(pw.load, undefined, { leaseRoot }).launch({
+            const context = await createKkBrowserLauncher(pw.load, undefined, leaseOpts()).launch({
                 profileDir,
                 headless: false,
             });
@@ -1164,7 +1200,7 @@ describe('createKkBrowserLauncher (0214, lease ownership 0276)', () => {
         const logicalDir = join(root, 'bots', 'alice');
         const stageDir = join(root, 'stage');
         const lease = await acquireProfileLease(logicalDir, { leaseRoot });
-        const launcher = createKkBrowserLauncher(pw.load, { lease, physicalProfileDir: stageDir }, { leaseRoot });
+        const launcher = createKkBrowserLauncher(pw.load, { lease, physicalProfileDir: stageDir }, leaseOpts());
 
         const context = await launcher.launch({ profileDir: stageDir, headless: false });
         await context.close();
@@ -1195,7 +1231,7 @@ describe('createKkBrowserLauncher (0214, lease ownership 0276)', () => {
         const borrowed = createKkBrowserLauncher(
             fakePlaywright(new Error('boom')).load,
             { lease, physicalProfileDir: stageDir },
-            { leaseRoot },
+            leaseOpts(),
         );
         await expect(borrowed.launch({ profileDir: stageDir, headless: false })).rejects.toThrow('boom');
         expect(await leaseDirs()).toEqual([lease.id]);
@@ -1208,7 +1244,7 @@ describe('createKkBrowserLauncher (0214, lease ownership 0276)', () => {
                 throw new Error('Cannot find package playwright');
             },
             undefined,
-            { leaseRoot },
+            leaseOpts(),
         );
         await expect(delegated.launch({ profileDir: stageDir, headless: false })).rejects.toBeInstanceOf(
             PlaywrightUnavailableError,
@@ -1228,7 +1264,7 @@ describe('createKkBrowserLauncher (0214, lease ownership 0276)', () => {
 
         // A wrong token is a busy refusal, never a second acquisition.
         await expect(
-            createKkBrowserLauncher(pw.load, undefined, { leaseRoot }).launch({
+            createKkBrowserLauncher(pw.load, undefined, leaseOpts()).launch({
                 profileDir: stageDir,
                 headless: false,
             }),
@@ -1236,7 +1272,7 @@ describe('createKkBrowserLauncher (0214, lease ownership 0276)', () => {
         expect(await leaseDirs()).toEqual([lease.id]);
 
         process.env[KK_BOT_LEASE_TOKEN] = env[KK_BOT_LEASE_TOKEN] ?? '';
-        const context = await createKkBrowserLauncher(pw.load, undefined, { leaseRoot }).launch({
+        const context = await createKkBrowserLauncher(pw.load, undefined, leaseOpts()).launch({
             profileDir: stageDir,
             headless: false,
         });
@@ -1250,6 +1286,60 @@ describe('createKkBrowserLauncher (0214, lease ownership 0276)', () => {
         // The child never releases the parent lease.
         expect(await leaseDirs()).toEqual([lease.id]);
         await lease.release();
+    });
+
+    test('refuses a headed launch without a display before claiming a lease or creating the profile', async () => {
+        const pw = fakePlaywright();
+        const profileDir = join(root, 'headed-absent');
+
+        await expect(
+            createKkBrowserLauncher(pw.load, undefined, {
+                leaseRoot,
+                displayAvailable: () => false,
+            }).launch({ profileDir, headless: false }),
+        ).rejects.toBeInstanceOf(BrowserDisplayUnavailableError);
+        expect(pw.launches).toHaveLength(0);
+        expect(existsSync(profileDir)).toBe(false);
+        expect(await leaseDirs()).toEqual([]);
+    });
+
+    test('a launch that exceeds the launch deadline rejects, releases its lease and closes a late context', async () => {
+        let closes = 0;
+        const lateContext = {
+            async addInitScript() {},
+            once() {
+                return lateContext;
+            },
+            async close() {
+                closes += 1;
+            },
+        };
+        const load = async () =>
+            ({
+                chromium: {
+                    launchPersistentContext: () => new Promise((resolve) => setTimeout(() => resolve(lateContext), 80)),
+                },
+            }) as unknown as typeof import('playwright');
+        const profileDir = join(root, 'slow');
+
+        await expect(
+            createKkBrowserLauncher(load, undefined, {
+                leaseRoot,
+                displayAvailable: () => true,
+                launchTimeoutMs: 20,
+            }).launch({ profileDir, headless: false }),
+        ).rejects.toBeInstanceOf(BrowserLaunchTimeoutError);
+        expect(await leaseDirs()).toEqual([]);
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        expect(closes).toBe(1);
+    });
+
+    test('browserDisplayAvailable treats Linux without DISPLAY/WAYLAND_DISPLAY as headless-only', () => {
+        expect(browserDisplayAvailable({}, 'linux')).toBe(false);
+        expect(browserDisplayAvailable({ DISPLAY: '  ', WAYLAND_DISPLAY: '' }, 'linux')).toBe(false);
+        expect(browserDisplayAvailable({ DISPLAY: ':0' }, 'linux')).toBe(true);
+        expect(browserDisplayAvailable({ WAYLAND_DISPLAY: 'wayland-0' }, 'linux')).toBe(true);
+        expect(browserDisplayAvailable({}, 'darwin')).toBe(true);
     });
 });
 

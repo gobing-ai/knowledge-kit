@@ -165,6 +165,11 @@ export interface ChannelSessionOptions {
     headedOnly?: boolean;
     /** Deadline per pass (default 30_000). */
     timeoutMs?: number;
+    /**
+     * Override the display probe for headed passes. Tests inject `true` on headless CI; production
+     * leaves this unset so a headed-only probe on a display-less machine refuses immediately.
+     */
+    displayAvailable?: boolean;
 }
 
 /**
@@ -219,6 +224,44 @@ const OPEN_SESSION_SAVE_DEBOUNCE_MS = 1_500;
 const DEFAULT_PAGE_GUARD_TIMEOUT_MS = 15_000;
 /** Path shape of a sign-in wall, used only to catch a redirect the target URL did not already have. */
 const LOGIN_WALL_PATH = /\/(login|signin|sign-in|auth|oauth|passport|sso)\b/i;
+/**
+ * Bound on Playwright's `launchPersistentContext`. Playwright's own default is 180s, which lets a
+ * headed launch on a display-less machine hold the profile lease past the channel-probe timeout
+ * (60s) and get the probe killed before it can clean up (2026-12-15). A launch that cannot start
+ * in this window rejects, so the launcher releases its lease.
+ */
+const DEFAULT_LAUNCH_TIMEOUT_MS = 20_000;
+
+/**
+ * True when this process can open a headed Chromium window. On Linux that needs an X or Wayland
+ * display; macOS and Windows have their native window server. Headless checks do not need one.
+ */
+export function browserDisplayAvailable(
+    env: NodeJS.ProcessEnv = process.env,
+    platform: NodeJS.Platform = process.platform,
+): boolean {
+    if (platform !== 'linux') return true;
+    return Boolean(env.DISPLAY?.trim() || env.WAYLAND_DISPLAY?.trim());
+}
+
+/** A headed launch was requested where no display is reachable (fails before any lease is taken). */
+export class BrowserDisplayUnavailableError extends Error {
+    constructor(
+        message = 'no display available for a headed browser: DISPLAY and WAYLAND_DISPLAY are unset — headed readiness is unverifiable on this machine',
+        options?: { cause?: unknown },
+    ) {
+        super(message, options);
+        this.name = 'BrowserDisplayUnavailableError';
+    }
+}
+
+/** Playwright did not open the persistent context inside the launcher's launch deadline. */
+export class BrowserLaunchTimeoutError extends Error {
+    constructor(timeoutMs: number, options?: { cause?: unknown }) {
+        super(`browser launch timed out after ${timeoutMs}ms — the profile lease was released`, options);
+        this.name = 'BrowserLaunchTimeoutError';
+    }
+}
 
 /**
  * kk's default {@link BrowserLauncher} (0214). Everywhere a channel opens a profile without an
@@ -293,6 +336,10 @@ export interface KkLauncherLeaseOptions {
     leaseRoot?: string;
     /** Injected FileSystem for the lease records. */
     fileSystem?: FileSystem;
+    /** Display probe seam for headed launches; default {@link browserDisplayAvailable}. */
+    displayAvailable?: () => boolean;
+    /** Deadline for Playwright's launch call; default 20_000. */
+    launchTimeoutMs?: number;
 }
 
 /** Who owns the profile for one launch: borrowed, delegated or self-acquired. */
@@ -317,10 +364,20 @@ export function createKkBrowserLauncher(
         async launch(request): Promise<BrowserContext> {
             if (request.profileDir.trim() === '') throw new InvalidProfileDirError();
             const profileDir = resolve(request.profileDir);
+            // Refuse before claiming a lease or touching the profile directory: a headed launch on
+            // a display-less machine would otherwise hang in Chromium until the caller kills it.
+            if (request.headless === false && !(leaseOptions.displayAvailable ?? browserDisplayAvailable)()) {
+                throw new BrowserDisplayUnavailableError();
+            }
             const claim = await claimLaunchOwnership(profileDir, ownership, leaseOptions);
             let context: BrowserContext;
             try {
-                context = await launchKkContext(loadPlaywright, profileDir, request.headless);
+                context = await launchKkContext(
+                    loadPlaywright,
+                    profileDir,
+                    request.headless,
+                    leaseOptions.launchTimeoutMs ?? DEFAULT_LAUNCH_TIMEOUT_MS,
+                );
             } catch (error) {
                 await claim.release();
                 throw error;
@@ -341,6 +398,7 @@ async function launchKkContext(
     loadPlaywright: () => Promise<typeof import('playwright')>,
     profileDir: string,
     headless: boolean,
+    launchTimeoutMs: number,
 ): Promise<BrowserContext> {
     await ensureProfileDir(profileDir, headless);
     let playwright: typeof import('playwright');
@@ -353,13 +411,44 @@ async function launchKkContext(
         );
     }
     const channel = process.env.KK_BROWSER_CHANNEL?.trim() || 'chromium';
-    const launch = () =>
-        playwright.chromium.launchPersistentContext(profileDir, {
+    const launch = async () => {
+        const pending = playwright.chromium.launchPersistentContext(profileDir, {
             headless,
             channel,
             args: ['--disable-blink-features=AutomationControlled'],
             ignoreDefaultArgs: ['--enable-automation'],
+            timeout: launchTimeoutMs,
         });
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let timedOut = false;
+        try {
+            return await Promise.race([
+                pending,
+                new Promise<never>((_, reject) => {
+                    timer = setTimeout(() => {
+                        timedOut = true;
+                        reject(new BrowserLaunchTimeoutError(launchTimeoutMs));
+                    }, launchTimeoutMs);
+                }),
+            ]);
+        } catch (error) {
+            if (timedOut) {
+                // If Playwright resolves late, close that context so it does not keep the profile
+                // open after the launcher has released its lease.
+                void pending.then(
+                    (late) => late.close().catch(() => {}),
+                    () => {},
+                );
+                throw new BrowserLaunchTimeoutError(launchTimeoutMs);
+            }
+            if (/timeout .*exceeded|timed out/i.test(errorMessage(error))) {
+                throw new BrowserLaunchTimeoutError(launchTimeoutMs, { cause: error });
+            }
+            throw error;
+        } finally {
+            if (timer !== undefined) clearTimeout(timer);
+        }
+    };
     let context: BrowserContext;
     try {
         context = await launch();
@@ -471,11 +560,21 @@ export async function checkChannelSession(
     opts: ChannelSessionOptions,
 ): Promise<ChannelSessionResult> {
     const timeoutMs = opts.timeoutMs ?? config.checkTimeoutMs ?? DEFAULT_CHECK_TIMEOUT_MS;
-    const passes: readonly boolean[] = opts.headedOnly
+    const requestedPasses: readonly boolean[] = opts.headedOnly
         ? [false]
         : opts.headedFallback === false
           ? [true]
           : [true, false];
+    const productionLauncher = opts.launcher === undefined || opts.launcher === kkBrowserLauncher;
+    const canOpenHeaded = opts.displayAvailable ?? (productionLauncher ? browserDisplayAvailable() : true);
+    const passes = canOpenHeaded ? requestedPasses : requestedPasses.filter((headless) => headless);
+    if (passes.length === 0) {
+        return {
+            status: 'refused',
+            profileDir: opts.profileDir,
+            detail: `${config.channel} readiness refused: no display available for the headed probe (DISPLAY and WAYLAND_DISPLAY are unset) — target is unverifiable on this machine`,
+        };
+    }
     let lastDetail = `${config.channel} readiness was never probed`;
     // `timeoutMs` bounds the WHOLE check, not each pass: `kk plugin check` spawns this probe with its
     // own deadline and kills it at it, and a killed probe reports `malformed probe output` instead of
