@@ -85,13 +85,19 @@ def transcribe(audio: Path, model_name: str, language: str | None) -> dict:
     peaks = [float(np.max(np.abs(window), initial=0)) for window in np.array_split(samples, 48)]
     peak = max(peaks) or 1
     model = WhisperModel(model_name, device="cpu", compute_type="int8")
+    import zhconv
+
+    use_zh_prompt = language is None or language.lower().startswith("zh")
     segments, info = model.transcribe(
         samples,
         language=language,
         word_timestamps=True,
         vad_filter=True,
         beam_size=1,
+        initial_prompt="以下是普通话的句子，请使用简体中文。" if use_zh_prompt else None,
     )
+    detected_lang = getattr(info, "language", None) or ""
+    normalize_zh = detected_lang.lower().startswith("zh")
     words: list[dict] = []
     for segment in segments:
         for word in segment.words or []:
@@ -99,12 +105,14 @@ def transcribe(audio: Path, model_name: str, language: str | None) -> dict:
             # Whisper's leading spaces separate English words while keeping CJK tokens contiguous.
             if not text.strip():
                 continue
+            if normalize_zh:
+                text = zhconv.convert(text, "zh-cn")
             words.append(
                 {"word": text, "startSec": round(float(word.start), 3), "endSec": round(float(word.end), 3)}
             )
     return {
         "model": model_name,
-        "language": getattr(info, "language", None) or "",
+        "language": detected_lang,
         "words": words,
         "waveform": [round(value / peak, 3) for value in peaks],
     }

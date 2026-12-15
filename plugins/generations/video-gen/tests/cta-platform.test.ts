@@ -16,7 +16,7 @@ import { parseExplicitVideoRequest } from '../src/request';
 
 const WORDS: WordTimestamp[] = [{ word: '开场', startSec: 0, endSec: 1 }];
 const captions = chunkCaptions(WORDS);
-const SALTY_CTA = '完整节目见播客 · 搜索「咸话咸说」';
+const SALTY_CTA = '完整节目播客 · 请搜索「咸话咸说」';
 const SHIPINHAO_CTA = '视频号搜「咸话咸说」看全集';
 const XHS_CTA = '小红书 @咸话咸说 追更';
 
@@ -58,7 +58,7 @@ const PILOT_BRIEF = [
     'presentation:',
     '  ctaByPlatform:',
     `    shipinhao: ${SHIPINHAO_CTA}`,
-    `    default: 完整节目见播客 · 搜索「咸话咸说」`,
+    `    default: 完整节目播客 · 请搜索「咸话咸说」`,
 ];
 
 describe('ctaByPlatform resolution (R1/R2)', () => {
@@ -153,9 +153,9 @@ describe('ctaByPlatform resolution (R1/R2)', () => {
 
         // The daily style keeps its own copy (R3): only the pilot gains platform selectors.
         const dailyAi = await findShippedStyle('daily-ai');
-        expect(dailyAi.presentation?.cta).toBe('完整节目见播客 · 搜索「AI 日报」');
+        expect(dailyAi.presentation?.cta).toBe('完整节目播客 · 请搜索「咸话咸说」');
         expect(dailyAi.presentation?.ctaByPlatform).toBeUndefined();
-        expect(PODCAST_CTA).toBe('完整节目见播客 · 搜索「AI 日报」');
+        expect(PODCAST_CTA).toBe('完整节目播客 · 请搜索「咸话咸说」');
     });
 
     it('ships salty-pilot with the show CTA and kinetic captions', async () => {

@@ -8,7 +8,7 @@ import type { VisualLayer } from './visual-provider';
  */
 
 /** Podcast CTA in the outro card; the daily path's copy, overridable by a standalone brief. */
-export const PODCAST_CTA = '完整节目见播客 · 搜索「AI 日报」';
+export const PODCAST_CTA = '完整节目播客 · 请搜索「咸话咸说」';
 
 /**
  * Presentation as the shell consumes it: a standalone brief may turn kinetic captions off (the

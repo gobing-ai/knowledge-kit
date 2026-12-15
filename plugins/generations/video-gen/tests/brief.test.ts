@@ -91,7 +91,7 @@ describe('resolveVideoBrief — merged fields (AC1)', () => {
         expect(resolved.request.presentation).toEqual({
             captionStyle: 'off',
             brandLabel: 'AI 日报',
-            cta: '完整节目见播客 · 搜索「AI 日报」',
+            cta: '完整节目播客 · 请搜索「咸话咸说」',
             aiLabel: 'off',
         });
         expect(resolved.sources.presentation).toEqual({
@@ -335,7 +335,7 @@ describe('resolveVideoBrief — preflight refusals (AC2)', () => {
         expect((await findShippedStyle('salty-pilot', presets)).presentation).toEqual({
             captionStyle: 'kinetic',
             brandLabel: '咸话咸说',
-            cta: '完整节目见播客 · 搜索「咸话咸说」',
+            cta: '完整节目播客 · 请搜索「咸话咸说」',
             aiLabel: 'always',
         });
         // `constructor` is a name a naive object lookup would resolve.
@@ -552,7 +552,7 @@ describe('resolveVideoBrief — salty-pilot style (0533)', () => {
         expect(resolved.request.presentation).toEqual({
             captionStyle: 'kinetic',
             brandLabel: '咸话咸说',
-            cta: '完整节目见播客 · 搜索「咸话咸说」',
+            cta: '完整节目播客 · 请搜索「咸话咸说」',
             aiLabel: 'always',
         });
         expect(resolved.sources.presentation).toEqual({
@@ -577,7 +577,7 @@ describe('resolveVideoBrief — salty-pilot style (0533)', () => {
         expect(asBefore.request.presentation).toEqual({
             captionStyle: 'kinetic',
             brandLabel: 'AI 日报',
-            cta: '完整节目见播客 · 搜索「AI 日报」',
+            cta: '完整节目播客 · 请搜索「咸话咸说」',
             aiLabel: 'off',
         });
         expect(asBefore.sources.presentation.cta).toBe('style');
@@ -631,7 +631,7 @@ describe('pilot brief templates (0535 R2)', () => {
         expect(resolved.request.clipId).toMatch(/^C\d{4}-\d{2}$/);
         expect(resolved.request.presentation).toMatchObject({
             brandLabel: '咸话咸说',
-            cta: '完整节目见播客 · 搜索「咸话咸说」',
+            cta: '完整节目播客 · 请搜索「咸话咸说」',
         });
         if (name === 'editorial') {
             expect(resolved.request.visualMode).toBe('editorial');
