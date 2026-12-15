@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { videoGenContentSchema } from '@gobing-ai/kk-core';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
+import { createBufferTarget, setDefaultOutputTargets } from '@gobing-ai/ts-utils';
 import { credentialsFilePath, loadYouTubeCredentials, redact } from '../src/credentials';
-import { main, processPublishIO } from '../src/index';
+import { main, preflightYouTube, processPublishIO } from '../src/index';
 import {
     buildUploadBody,
     shortsDescription,
@@ -392,6 +393,189 @@ describe('youtube-pub --in/--out contract (R1)', () => {
         expect(await main([])).toBe(1);
         expect(await main(['--in', 'only-in.json'])).toBe(1);
         expect(await main(['--nope', 'x'])).toBe(1);
+    });
+});
+
+describe('youtube-pub OAuth2 preflight (R8)', () => {
+    const ENV_READY = {
+        KK_YOUTUBE_CLIENT_ID: 'client-id-123',
+        KK_YOUTUBE_CLIENT_SECRET: 'very-secret-client-value',
+        KK_YOUTUBE_REFRESH_TOKEN: 'very-secret-refresh-value',
+    };
+    const SECRET_VALUES = [ENV_READY.KK_YOUTUBE_CLIENT_SECRET, ENV_READY.KK_YOUTUBE_REFRESH_TOKEN];
+
+    interface PreflightRun {
+        code: number;
+        stdout: string;
+        stderr: string;
+        fetches: number;
+    }
+
+    async function runPreflight(
+        argv: string[],
+        env: Record<string, string | undefined>,
+        home: string,
+    ): Promise<PreflightRun> {
+        let fetches = 0;
+        const fetchImpl = (async () => {
+            fetches += 1;
+            throw new Error('preflight must not touch the network');
+        }) as unknown as typeof fetch;
+        const out = createBufferTarget();
+        const err = createBufferTarget();
+        const restore = setDefaultOutputTargets({ stdout: out, stderr: err });
+        try {
+            const code = await main(argv, { fetchImpl, env, home });
+            return { code, stdout: out.text(), stderr: err.text(), fetches };
+        } finally {
+            restore();
+        }
+    }
+
+    function writeCredsFile(home: string, payload: string, mode: string): string {
+        const dir = join(home, '.config', 'kk');
+        Bun.spawnSync(['mkdir', '-p', dir]);
+        const path = credentialsFilePath(home);
+        writeFileSync(path, payload);
+        Bun.spawnSync(['chmod', mode, path]);
+        return path;
+    }
+
+    function expectSetupGuidance(stderr: string): void {
+        for (const required of [
+            'KK_YOUTUBE_CLIENT_ID',
+            'KK_YOUTUBE_CLIENT_SECRET',
+            'KK_YOUTUBE_REFRESH_TOKEN',
+            '~/.config/kk/youtube-oauth.json',
+            'client_id',
+            'client_secret',
+            'refresh_token',
+            'chmod 600',
+        ]) {
+            expect(stderr).toContain(required);
+        }
+    }
+
+    function expectNoSecrets(stdout: string, stderr: string): void {
+        for (const secret of SECRET_VALUES) {
+            expect(stdout).not.toContain(secret);
+            expect(stderr).not.toContain(secret);
+        }
+    }
+
+    test('complete environment succeeds with readiness only, zero fetches and no secrets', async () => {
+        const home = mkdtempSync(join(tmpdir(), 'kk-youtube-preflight-env-'));
+        const run = await runPreflight(['--preflight'], ENV_READY, home);
+        expect(run.code).toBe(0);
+        expect(run.fetches).toBe(0);
+        expect(run.stdout.toLowerCase()).toContain('ready');
+        expect(run.stderr).toBe('');
+        expectNoSecrets(run.stdout, run.stderr);
+    });
+
+    test('protected valid JSON succeeds; absent, malformed, incomplete or group-readable files fail with setup guidance', async () => {
+        const complete = { client_id: 'id', client_secret: 'secret-file-value', refresh_token: 'refresh-file-value' };
+        const validHome = mkdtempSync(join(tmpdir(), 'kk-youtube-preflight-valid-'));
+        writeCredsFile(validHome, JSON.stringify(complete), '600');
+        const valid = await runPreflight(['--preflight'], {}, validHome);
+        expect(valid.code).toBe(0);
+        expect(valid.fetches).toBe(0);
+        expect(valid.stdout.toLowerCase()).toContain('ready');
+        expect(valid.stderr).toBe('');
+        for (const secret of [complete.client_secret, complete.refresh_token]) {
+            expect(valid.stdout).not.toContain(secret);
+            expect(valid.stderr).not.toContain(secret);
+        }
+
+        const absentHome = mkdtempSync(join(tmpdir(), 'kk-youtube-preflight-absent-'));
+        const absent = await runPreflight(['--preflight'], {}, absentHome);
+        expect(absent.code).toBe(1);
+        expect(absent.fetches).toBe(0);
+        expect(absent.stdout).toBe('');
+        expectSetupGuidance(absent.stderr);
+        expectNoSecrets(absent.stdout, absent.stderr);
+
+        const malformedHome = mkdtempSync(join(tmpdir(), 'kk-youtube-preflight-malformed-'));
+        writeCredsFile(malformedHome, 'not json secret-file-value refresh-file-value', '600');
+        const malformed = await runPreflight(['--preflight'], {}, malformedHome);
+        expect(malformed.code).toBe(1);
+        expect(malformed.fetches).toBe(0);
+        expectSetupGuidance(malformed.stderr);
+        expect(malformed.stderr).not.toContain('secret-file-value');
+        expect(malformed.stderr).not.toContain('refresh-file-value');
+
+        const incompleteHome = mkdtempSync(join(tmpdir(), 'kk-youtube-preflight-incomplete-'));
+        writeCredsFile(incompleteHome, JSON.stringify({ client_id: 'id', client_secret: 'secret-file-value' }), '600');
+        const incomplete = await runPreflight(['--preflight'], {}, incompleteHome);
+        expect(incomplete.code).toBe(1);
+        expect(incomplete.fetches).toBe(0);
+        expectSetupGuidance(incomplete.stderr);
+        expect(incomplete.stderr).not.toContain('secret-file-value');
+
+        const wideHome = mkdtempSync(join(tmpdir(), 'kk-youtube-preflight-wide-'));
+        writeCredsFile(wideHome, JSON.stringify(complete), '644');
+        const wide = await runPreflight(['--preflight'], {}, wideHome);
+        expect(wide.code).toBe(1);
+        expect(wide.fetches).toBe(0);
+        expectSetupGuidance(wide.stderr);
+        expect(wide.stderr).toContain('must be 600');
+        expect(wide.stderr).not.toContain('secret-file-value');
+        expect(wide.stderr).not.toContain('refresh-file-value');
+    });
+
+    test('partial environment falls back to the owner-only file; mixed modes are refused', async () => {
+        const complete = { client_id: 'id', client_secret: 's', refresh_token: 'r' };
+        const home = mkdtempSync(join(tmpdir(), 'kk-youtube-preflight-fallback-'));
+        writeCredsFile(home, JSON.stringify(complete), '600');
+        const fallback = await runPreflight(['--preflight'], { KK_YOUTUBE_CLIENT_ID: 'only-id' }, home);
+        expect(fallback.code).toBe(0);
+        expect(fallback.fetches).toBe(0);
+
+        const mixed = await runPreflight(['--preflight', '--in', 'a.json', '--out', 'b.json'], ENV_READY, home);
+        expect(mixed.code).toBe(1);
+        expect(mixed.fetches).toBe(0);
+        expect(mixed.stderr).toContain('--preflight');
+        expect(mixed.stderr).toContain('--in');
+        expectNoSecrets(mixed.stdout, mixed.stderr);
+
+        const direct = preflightYouTube({ env: ENV_READY, home });
+        expect('ok' in direct && direct.ok).toBe(true);
+    });
+
+    test('standalone CLI subprocess uses the isolated HOME and prints no secrets', () => {
+        const home = mkdtempSync(join(tmpdir(), 'kk-youtube-preflight-cli-'));
+        writeCredsFile(
+            home,
+            JSON.stringify({ client_id: 'id', client_secret: 'cli-secret', refresh_token: 'cli-refresh' }),
+            '600',
+        );
+        const baseEnv: NodeJS.ProcessEnv = { ...process.env, HOME: home };
+        delete baseEnv.KK_YOUTUBE_CLIENT_ID;
+        delete baseEnv.KK_YOUTUBE_CLIENT_SECRET;
+        delete baseEnv.KK_YOUTUBE_REFRESH_TOKEN;
+        const entry = join(import.meta.dir, '..', 'src', 'index.ts');
+        const ready = Bun.spawnSync([process.execPath, entry, '--preflight'], {
+            env: baseEnv,
+            stdout: 'pipe',
+            stderr: 'pipe',
+        });
+        expect(ready.exitCode).toBe(0);
+        const readyOut = ready.stdout.toString();
+        const readyErr = ready.stderr.toString();
+        expect(readyOut).toContain('ready');
+        expect(readyOut).not.toContain('cli-secret');
+        expect(readyOut).not.toContain('cli-refresh');
+        expect(readyErr).not.toContain('cli-secret');
+
+        const emptyHome = mkdtempSync(join(tmpdir(), 'kk-youtube-preflight-cli-empty-'));
+        const missing = Bun.spawnSync([process.execPath, entry, '--preflight'], {
+            env: { ...baseEnv, HOME: emptyHome },
+            stdout: 'pipe',
+            stderr: 'pipe',
+        });
+        expect(missing.exitCode).toBe(1);
+        expect(missing.stdout.toString()).toBe('');
+        expectSetupGuidance(missing.stderr.toString());
     });
 });
 

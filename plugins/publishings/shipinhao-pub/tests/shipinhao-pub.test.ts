@@ -22,6 +22,7 @@
  * 15s readiness poll, is labeled with its own timeout).
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { existsSync, writeFileSync } from 'node:fs';
 import { mkdir, readFile, rm, truncate, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -37,6 +38,7 @@ import {
 } from '@gobing-ai/ts-browser-automation';
 import { createBufferTarget, setDefaultOutputTargets } from '@gobing-ai/ts-utils';
 import { buildAudioDescription, clipAudioTitle } from '../src/audio-flow';
+import { portrait3x4Path } from '../src/cover-crop';
 import {
     buildShipinhaoDescription,
     SHP_LOGIN_INSTRUCTION,
@@ -155,7 +157,24 @@ interface FakePageOptions {
     /** Toast text present on the page — must never rescue a publish (this flow reads no toasts). */
     existingToasts?: string[];
     persistedStateDrifts?: boolean;
+    /** 0550 R7 draft-manager readback scripting for shortVideo drafts. */
+    manager?: 'matching' | 'absent' | 'stale' | 'duplicate' | 'mismatch' | 'unreadable' | 'cover-missing';
 }
+
+interface FakeDraftInfo {
+    title: string;
+    description: string;
+    saved: boolean;
+}
+
+type FakeManagerEntry = {
+    id: string;
+    href: string;
+    title: string;
+    description: string;
+    coverCommitted: boolean;
+    originalChecked: boolean;
+};
 
 interface FakePageShared {
     calls: string[];
@@ -168,7 +187,7 @@ interface FakePageShared {
  * script contracts src/flow.ts sends (same markers, same JSON reply shapes), so the REAL scripts
  * in src/flow.ts are what actually execute; only the DOM behind them is faked.
  */
-const makeFakePage = (shared: FakePageShared, options: FakePageOptions): Page => {
+const makeFakePage = (shared: FakePageShared, options: FakePageOptions, draftInfo: FakeDraftInfo): Page => {
     let rootReads = 0;
     let url = 'about:blank';
     let mediaAssigned = false;
@@ -281,6 +300,7 @@ const makeFakePage = (shared: FakePageShared, options: FakePageOptions): Page =>
                 const mode = expression.includes("querySelector('wujie-app')") ? 'wujie' : 'direct';
                 shared.calls.push(`paste:${mode}|${html}`);
                 editorHtml = html;
+                draftInfo.description = editorHtml.replace(/<[^>]*>/g, '');
                 return 'pasted';
             }
             if (expression.includes('const scored')) {
@@ -361,6 +381,7 @@ const makeFakePage = (shared: FakePageShared, options: FakePageOptions): Page =>
                 fill: async (text: string) => {
                     shared.calls.push(`fill:${selector}|${text}`);
                     if (titleInput.includes(baseSelector(selector)) && !options.titleReadbackDrops) titleValue = text;
+                    if (titleInput.includes(baseSelector(selector))) draftInfo.title = text;
                 },
                 click: async () => {
                     const base = baseSelector(selector);
@@ -374,6 +395,9 @@ const makeFakePage = (shared: FakePageShared, options: FakePageOptions): Page =>
                         if (options.onSaveClick === 'draftReceipt') url = DRAFT_URL;
                         if (options.onSaveClick === 'twoIds') freshAnchors.push(DRAFT_URL, SECOND_DRAFT_URL);
                         if (options.draftConfirmDialog === true) draftConfirmOpen = true;
+                        draftInfo.saved = true;
+                        draftInfo.title = titleValue;
+                        draftInfo.description = editorHtml.replace(/<[^>]*>/g, '');
                     }
                 },
                 setInputFiles: async (files: string | readonly string[]) => {
@@ -388,6 +412,94 @@ const makeFakePage = (shared: FakePageShared, options: FakePageOptions): Page =>
         },
     };
     return page as unknown as Page;
+};
+
+/**
+ * 0550 R7 draft-manager page fake: same-context second page modelled from the sanitized manager and
+ * detail fixtures. The flow reads stable ids before save and then requires one fresh matching id.
+ */
+const makeFakeManagerPage = (shared: FakePageShared, options: FakePageOptions, draftInfo: FakeDraftInfo): Page => {
+    let managerUrl = 'about:blank';
+    const detailId = () => /\/(?:detail|video|audio|image|music)\/([0-9a-zA-Z_-]+)/.exec(managerUrl)?.[1];
+    const baselineEntries = (): FakeManagerEntry[] => {
+        if (options.manager === 'unreadable' || options.manager === 'absent') return [];
+        if (options.manager === 'stale' || options.existingReceiptUrl !== undefined) {
+            return [
+                {
+                    id: 'old0001',
+                    href: options.existingReceiptUrl ?? DRAFT_URL,
+                    title: draftInfo.title,
+                    description: draftInfo.description,
+                    coverCommitted: true,
+                    originalChecked: true,
+                },
+            ];
+        }
+        return [
+            {
+                id: 'old0000',
+                href: 'https://channels.weixin.qq.com/platform/record/detail/old0000',
+                title: '旧草稿',
+                description: '旧描述',
+                coverCommitted: false,
+                originalChecked: false,
+            },
+        ];
+    };
+    const savedEntries = (): FakeManagerEntry[] => {
+        if (!draftInfo.saved || options.onSaveClick === 'none') return [];
+        if (options.manager === 'absent' || options.manager === 'stale' || options.manager === 'unreadable') {
+            return [];
+        }
+        const matching = (id: string): FakeManagerEntry => ({
+            id,
+            href: `https://channels.weixin.qq.com/platform/record/detail/${id}`,
+            title: draftInfo.title,
+            description: draftInfo.description,
+            coverCommitted: options.manager !== 'cover-missing',
+            originalChecked: true,
+        });
+        if (options.manager === 'duplicate' || options.onSaveClick === 'twoIds') {
+            return [matching('shp26001'), matching('shp26002')];
+        }
+        if (options.manager === 'mismatch') {
+            return [{ ...matching('shp26001'), title: '错误标题', description: '错误描述' }];
+        }
+        return [matching('shp26001')];
+    };
+    const allEntries = (): FakeManagerEntry[] => [...baselineEntries(), ...savedEntries()];
+    return {
+        url: () => managerUrl,
+        goto: async (target: string) => {
+            managerUrl = target;
+        },
+        close: async () => undefined,
+        evaluate: async (expression: string): Promise<unknown> => {
+            shared.calls.push(`evaluate:${expression.slice(0, 44).replace(/\n/g, ' ')}`);
+            if (expression.includes('kk-shp-draft-manager-list')) {
+                if (options.manager === 'unreadable') {
+                    return JSON.stringify({ readable: false, reason: 'draft manager list container not found' });
+                }
+                return JSON.stringify({ readable: true, entries: allEntries() });
+            }
+            if (expression.includes('kk-shp-draft-detail')) {
+                const id = detailId() ?? '';
+                const entry = allEntries().find((candidate) => candidate.id === id);
+                if (entry === undefined) {
+                    return JSON.stringify({ readable: false, reason: 'draft detail container not found' });
+                }
+                return JSON.stringify({
+                    readable: true,
+                    id: entry.id,
+                    title: entry.title,
+                    description: entry.description,
+                    coverCommitted: entry.coverCommitted,
+                    originalChecked: entry.originalChecked,
+                });
+            }
+            return '';
+        },
+    } as unknown as Page;
 };
 
 const receiptShaped = (url: string): boolean => SHP_RECEIPT_URL_RES.some((re) => re.test(url));
@@ -413,10 +525,12 @@ const makeFakeLauncher = (options: FakeLauncherOptions = {}) => {
             if (launchCount === 1 && options.root === 'late') pageOptions = { ...options, root: 'wujie' };
             if (options.expireAfterPreflight === true && launchCount >= 2)
                 pageOptions = { ...options, groundedMissing: true, landedUrl: SIGNIN_URL };
-            const page = makeFakePage(shared, pageOptions);
+            const draftInfo: FakeDraftInfo = { title: '', description: '', saved: false };
+            const page = makeFakePage(shared, pageOptions, draftInfo);
+            const managerPage = makeFakeManagerPage(shared, pageOptions, draftInfo);
             return {
                 pages: () => [page],
-                newPage: async () => page,
+                newPage: async () => managerPage,
                 close: async () => {
                     closeCount += 1;
                 },
@@ -436,6 +550,10 @@ const transport = (
         launcher: fake.launcher,
         stepTimeoutMs: 250,
         preflightTimeoutMs: 250,
+        // Default cover seam reports a 3:4 artwork so existing unit fixtures pass through; the
+        // 1344×576 crop and cleanup are exercised in cover-crop.test.ts and the DOM fixture.
+        sipsRun: (args) =>
+            args[0] === '-g' ? { status: 0, stdout: '  pixelWidth: 1080\n  pixelHeight: 1440' } : { status: 0 },
     });
 
 /** Fails unless the comment block directly above `anchor` carries the Provisional label. */
@@ -1306,6 +1424,81 @@ describe('6. flow stages (offline fake page running the real evaluate scripts)',
         expect(fake.calls).toContain('cover:entry');
         expect(fake.calls).toContain('cover:confirm');
         expect(fake.shared.coverQueries).toBeGreaterThanOrEqual(3);
+    });
+
+    test('a failed 3:4 cover crop refuses before any browser launch', async () => {
+        const fake = makeFakeLauncher({ onSaveClick: 'draftReceipt' });
+        const t = new ShipinhaoBrowserTransport('shortVideo', 'script', {
+            launcher: fake.launcher,
+            stepTimeoutMs: 250,
+            preflightTimeoutMs: 250,
+            sipsRun: () => ({ status: 1, stderr: 'sips failed' }),
+        });
+        const result = await t.publish({
+            content: draftContent({ videoPath: VIDEO_PATH, coverPath: COVER_PATH }),
+        });
+        expect(result.ok).toBe(false);
+        expect(result.error).toContain('could not be normalized to a 3:4 cover');
+        expect(fake.requests).toHaveLength(0);
+    });
+
+    test('a 1344×576 shortVideo cover crops to a distinct temp PNG and cleans it up in finally', async () => {
+        const fake = makeFakeLauncher({ landedUrl: SIGNIN_URL });
+        const out = portrait3x4Path(COVER_PATH);
+        const cropCalls: string[][] = [];
+        const t = new ShipinhaoBrowserTransport('shortVideo', 'script', {
+            launcher: fake.launcher,
+            stepTimeoutMs: 250,
+            preflightTimeoutMs: 250,
+            sipsRun: (args) => {
+                cropCalls.push(args);
+                if (args[0] === '-g') {
+                    return args[args.length - 1] === out
+                        ? { status: 0, stdout: '  pixelWidth: 432\n  pixelHeight: 576' }
+                        : { status: 0, stdout: '  pixelWidth: 1344\n  pixelHeight: 576' };
+                }
+                writeFileSync(out, 'cropped-png');
+                return { status: 0 };
+            },
+        });
+        const result = await t.publish({
+            content: draftContent({ videoPath: VIDEO_PATH, coverPath: COVER_PATH }),
+        });
+        expect(result.ok).toBe(false);
+        expect(result.error).toContain('session preflight refused');
+        expect(cropCalls[1]).toEqual(['-c', '576', '432', COVER_PATH, '--out', out]);
+        expect(existsSync(out)).toBe(false);
+        expect(existsSync(COVER_PATH)).toBe(true);
+    });
+
+    test('a post-crop validation refusal creates and leaks no temporary 3:4 crop PNG', async () => {
+        const fake = makeFakeLauncher();
+        const out = portrait3x4Path(COVER_PATH);
+        let cropped = false;
+        const t = new ShipinhaoBrowserTransport('shortVideo', 'script', {
+            launcher: fake.launcher,
+            stepTimeoutMs: 250,
+            preflightTimeoutMs: 250,
+            sipsRun: (args) => {
+                if (args[0] === '-g') {
+                    return args[args.length - 1] === out
+                        ? { status: 0, stdout: '  pixelWidth: 432\n  pixelHeight: 576' }
+                        : { status: 0, stdout: '  pixelWidth: 1344\n  pixelHeight: 576' };
+                }
+                cropped = true;
+                writeFileSync(out, 'cropped-png');
+                return { status: 0 };
+            },
+        });
+        const result = await t.publish({
+            content: draftContent({ videoPath: VIDEO_PATH, coverPath: COVER_PATH, tags: 123 }),
+        });
+        expect(result.ok).toBe(false);
+        expect(result.error).toContain('metadata.tags must be an array of nonempty topic strings');
+        expect(cropped).toBe(false);
+        expect(existsSync(out)).toBe(false);
+        expect(existsSync(COVER_PATH)).toBe(true);
+        expect(fake.requests).toHaveLength(0);
     });
 
     test('an options.profileDir override names that profile in the Result metadata', async () => {

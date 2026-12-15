@@ -3,7 +3,13 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { type Content, parsePluginManifest, type Result, ResultSchema } from '@gobing-ai/kk-core';
+import {
+    type Content,
+    parsePluginManifest,
+    type Result,
+    ResultSchema,
+    videoGenContentSchema,
+} from '@gobing-ai/kk-core';
 import { FakeBrowserTransport } from '@gobing-ai/publish-harness';
 import { kkBrowserLauncher } from '@gobing-ai/publish-harness/browser';
 import {
@@ -39,7 +45,7 @@ import {
     type XhsOperation,
     type XhsPage,
 } from '../src/index';
-import { XHS_OPERATIONS } from '../src/modes';
+import { adaptVideoGenDraft, validateModeInput, XHS_OPERATIONS } from '../src/modes';
 import { findAttachedSelector, findSelector } from '../src/page';
 import { checkProfileSession, main as profileCheckMain } from '../src/profile-check';
 
@@ -884,6 +890,127 @@ describe('video publishing profile (R2, D9)', () => {
             JSON.parse(readFileSync(join(import.meta.dir, '..', 'plugin.json'), 'utf8')) as Record<string, unknown>,
         ).publishing?.profiles.video?.modes.draft?.metadata?.operation;
         expect(bound).toBe('上传视频');
+    });
+});
+
+describe('0550 R6 — XHS video-gen draft adaptation (AC6)', () => {
+    // 19 CJK UTF-16 units then a 2-unit emoji: a naive slice(0, 20) would split the surrogate pair.
+    const longTitle = '每日AI新闻今天有五个重要更新要点提示🔥还有更多内容';
+    const expectedTitle = '每日AI新闻今天有五个重要更新要点提示';
+
+    function videoGenDraft(
+        overrides: { videoPath?: string; title?: string; metadata?: Record<string, unknown> } = {},
+    ): Content {
+        return videoGenContentSchema.parse({
+            title: overrides.title ?? longTitle,
+            body: '短视频正文',
+            format: 'video',
+            metadata: {
+                generator: 'kk:video-gen',
+                videoPath: overrides.videoPath ?? video,
+                width: 1080,
+                height: 1920,
+                fps: 30,
+                durationSec: 20,
+                visualMode: 'editorial',
+                renderProvider: 'local-ken-burns',
+                operation: '上传视频',
+                publishStatus: 'draft',
+                ...overrides.metadata,
+            },
+        });
+    }
+
+    test('adapts a videoGenContentSchema draft without mutating it and the validator sees the same path', async () => {
+        await seedMedia();
+        const original = videoGenDraft();
+        const before = structuredClone(original);
+        const adapted = adaptVideoGenDraft('上传视频', original);
+        expect('error' in adapted).toBe(false);
+        if ('error' in adapted) throw new Error(adapted.error);
+        const content = adapted.content;
+        expect(content.title).toBe(expectedTitle);
+        expect(content.title?.length).toBeLessThanOrEqual(20);
+        expect(content.title?.isWellFormed()).toBe(true);
+        expect(content.metadata?.video).toBe(video);
+        // Original Content and metadata are untouched (no in-place mutation).
+        expect(original).toEqual(before);
+        expect(original.title).toBe(longTitle);
+        expect(original.metadata?.video).toBeUndefined();
+
+        const validation = await validateModeInput('上传视频', content);
+        expect(validation.error).toBeUndefined();
+        expect(validation.input).toEqual({ operation: '上传视频', video });
+    });
+
+    test('preserves an explicit metadata.video and refuses an empty trimmed title', async () => {
+        const explicit = join(tmpRoot, 'explicit.mp4');
+        const preserved = adaptVideoGenDraft('上传视频', videoGenDraft({ metadata: { video: explicit } }));
+        expect('error' in preserved).toBe(false);
+        if ('error' in preserved) throw new Error(preserved.error);
+        expect(preserved.content.metadata?.video).toBe(explicit);
+
+        const empty = adaptVideoGenDraft('上传视频', videoGenDraft({ title: '   ' }));
+        expect('error' in empty).toBe(true);
+        expect('error' in empty ? empty.error : '').toContain('title');
+
+        // Non-video operations keep the native Content object untouched.
+        const native = videoGenDraft();
+        const untouched = adaptVideoGenDraft('上传图文', native);
+        expect('error' in untouched).toBe(false);
+        if ('error' in untouched) throw new Error(untouched.error);
+        expect(untouched.content).toBe(native);
+    });
+
+    test('primary and follow-up drafts both reach the composer with the adapted path and intact title', async () => {
+        await seedMedia();
+        const primary = videoGenDraft();
+        const followUp = videoGenDraft();
+        primary.metadata = { ...(primary.metadata ?? {}), followUps: [followUp] };
+        const beforePrimary = structuredClone(primary);
+        const beforeFollowUp = structuredClone(followUp);
+        const { open, closed, calls } = makeOpenPage({ ...happy });
+        const t = makeTransport('script', {
+            openPage: open,
+            stepTimeoutMs: 500,
+            loginTimeoutMs: 500,
+            submitSettleMs: 10,
+        });
+        const result = await t.publish({ content: primary, options: { operation: '上传视频' } });
+        expect(result.ok).toBe(true);
+        expect(result.metadata?.artifactPaths).toEqual([video]);
+        const followUps = result.metadata?.followUps as Result[];
+        expect(followUps).toHaveLength(1);
+        expect(followUps[0]?.ok).toBe(true);
+        expect(followUps[0]?.metadata?.artifactPaths).toEqual([video]);
+
+        const log = calls[0] ?? [];
+        const fills = log.filter((entry) => entry.op === 'fill').map((entry) => String(entry.args[1]));
+        expect(fills.filter((text) => text === expectedTitle)).toHaveLength(2);
+        expect(fills.every((text) => text.length <= 20)).toBe(true);
+        const uploads = log.filter((entry) => entry.op === 'setInputFiles').map((entry) => entry.args[1]);
+        expect(uploads).toEqual([[video], [video]]);
+        expect(closed).toHaveLength(1);
+
+        expect(primary.title).toBe(longTitle);
+        expect(followUp.title).toBe(longTitle);
+        expect(primary).toEqual(beforePrimary);
+        expect(followUp).toEqual(beforeFollowUp);
+    });
+
+    test('missing video media refuses before any browser opens', async () => {
+        await seedMedia();
+        const { open, closed, calls } = makeOpenPage({ ...happy });
+        const t = makeTransport('script', { openPage: open });
+        const result = await t.publish({
+            content: videoGenDraft({ videoPath: join(tmpRoot, 'missing.mp4') }),
+            options: { operation: '上传视频' },
+        });
+        expect(result.ok).toBe(false);
+        expect(result.error).toContain('video validation');
+        expect(result.error).toContain('does not exist');
+        expect(calls).toHaveLength(0);
+        expect(closed).toHaveLength(0);
     });
 });
 

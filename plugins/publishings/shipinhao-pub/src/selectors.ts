@@ -317,6 +317,30 @@ export const SHP_RECEIPT_URL_RES = [
     /channels\.weixin\.qq\.com\/platform\/post\/music\/[0-9a-zA-Z_-]+/,
 ] as const;
 
+/**
+ * The draft manager page (0550 R7). A create page may never expose an id-bearing receipt URL after
+ * 保存草稿, so shortVideo drafts are confirmed against a fresh entry on this manager page instead.
+ */
+export const SHP_DRAFT_MANAGER_URL = 'https://channels.weixin.qq.com/platform/post/draftListManager';
+
+/**
+ * Draft manager list and saved-detail selectors (0550 R7). Fixture-backed by the sanitized
+ * snapshots `tests/fixtures/draft-list-manager.fixture.html` and `draft-detail.fixture.html`; the
+ * DOM fixture serves the same markup through the real route. No live capture was attached to 0550.
+ */
+export const SHP_DRAFT_MANAGER_SELECTORS = {
+    list: 'ul.draft-list',
+    row: 'li.draft-item[data-draft-id]',
+    title: '.draft-title',
+    description: '.draft-desc',
+    detailLink: 'a.draft-detail-link',
+    detailRoot: 'article.draft-detail',
+    detailTitle: 'h1.draft-detail-title',
+    detailDescription: '.draft-detail-desc',
+    detailCoverSlot: 'div.cover-preview-wrap > div',
+    detailOriginal: 'input.original-checkbox',
+} as const;
+
 /** Upload/processing ceiling for the video step (media ceiling — large local files, task 0296 freeze). */
 export const SHP_UPLOAD_TIMEOUT_MS = 600_000;
 

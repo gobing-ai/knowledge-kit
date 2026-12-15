@@ -14,7 +14,7 @@
  * shortcut: PNG/JPEG only and no content-aware framing — a cover whose headline sits at the edges
  * loses it to the centre cut; authoring a square audio cover in the bundle is the upgrade.
  */
-import { dirname, join } from 'node:path';
+import { basename, dirname, extname, join } from 'node:path';
 import { NodeSyncProcessExecutor } from '@gobing-ai/ts-runtime';
 
 /** One `sips` invocation, injectable so the crop maths is testable without the binary. */
@@ -39,6 +39,50 @@ export function squareCoverPath(sourcePath: string): string {
     const dot = sourcePath.lastIndexOf('.');
     const stem = dot <= 0 ? sourcePath : sourcePath.slice(0, dot);
     return join(dirname(sourcePath), `${stem.split('/').pop()}-1x1.png`);
+}
+
+/**
+ * Distinct temporary output path for the 3:4 portrait crop (the run directory is disposable; the
+ * caller removes the file in `finally` and the source artwork is never touched).
+ */
+export function portrait3x4Path(sourcePath: string): string {
+    const stem = basename(sourcePath, extname(sourcePath));
+    return join(dirname(sourcePath), `.kk-${stem}-3x4-tmp.png`);
+}
+
+/**
+ * 0550 R7: the shortVideo cover slot is 3:4 (个人主页卡片, flow.ts:1700-1725), while the daily
+ * bundle's artwork is 1344×576. Pass a 3:4 cover through unchanged; otherwise centre-crop to
+ * 3k × 4k where k = floor(min(width/3, height/4)) — never upscaled — write a distinct temporary PNG
+ * and verify its dimensions before attachment. Any unreadable, failed or wrongly-sized crop is an
+ * error, never a silent skip.
+ */
+export function centerPortrait3x4Cover(
+    sourcePath: string,
+    run: SipsRun = defaultRun,
+): { path: string; temporary: boolean } | { error: string } {
+    const probe = run(['-g', 'pixelWidth', '-g', 'pixelHeight', sourcePath]);
+    if (probe.status !== 0) return { error: `sips could not read ${sourcePath}: ${probe.stderr ?? ''}`.trim() };
+    const dims = parseSipsDims(probe.stdout ?? '');
+    if (dims === undefined) return { error: `sips reported no pixel dimensions for ${sourcePath}` };
+    if (dims.width * 4 === dims.height * 3) return { path: sourcePath, temporary: false };
+    const k = Math.floor(Math.min(dims.width / 3, dims.height / 4));
+    if (k < 1) {
+        return { error: `cover ${dims.width}x${dims.height} is too small to centre-crop to 3:4 without upscaling` };
+    }
+    const out = portrait3x4Path(sourcePath);
+    const crop = run(['-c', String(4 * k), String(3 * k), sourcePath, '--out', out]);
+    if (crop.status !== 0) return { error: `sips 3:4 centre crop failed: ${crop.stderr ?? ''}`.trim() };
+    const verify = run(['-g', 'pixelWidth', '-g', 'pixelHeight', out]);
+    if (verify.status !== 0)
+        return { error: `sips could not verify cropped cover ${out}: ${verify.stderr ?? ''}`.trim() };
+    const cropped = parseSipsDims(verify.stdout ?? '');
+    if (cropped === undefined || cropped.width !== 3 * k || cropped.height !== 4 * k) {
+        return {
+            error: `cropped cover ${out} is ${cropped ? `${cropped.width}x${cropped.height}` : 'unreadable'}, expected ${3 * k}x${4 * k}`,
+        };
+    }
+    return { path: out, temporary: true };
 }
 
 /**

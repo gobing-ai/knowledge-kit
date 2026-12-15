@@ -186,6 +186,9 @@ plugins/*/*/.spur/
 # test`). It must never be committed: the sanctioned repeatable-evidence location is the repo-root
 # `.works/test-artifacts/<wbs>/`. Committed by accident once (`b8c7c4e8`); untracked 2026-11-28.
 /apps/cli/.works/
+# Plugin tests run with `cwd` = the plugin directory, so the same disposable scratch appears under
+# `plugins/<kind>/<name>/.works/` (e.g. xhs-pub's capture summary). Never track it.
+/plugins/*/*/.works/
 # Agent-tool session state (oh-my-openagent run continuation); never tracked or linted.
 /.omo
 plugins/generations/image-gen/.spur/

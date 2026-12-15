@@ -1,5 +1,5 @@
 import { isAbsolute } from 'node:path';
-import type { Content } from '@gobing-ai/kk-core';
+import { type Content, videoGenContentSchema } from '@gobing-ai/kk-core';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 
 /**
@@ -72,6 +72,49 @@ export const XHS_IMAGE_MAX = 18;
 export const XHS_NOTE_TITLE_MAX = 20;
 /** Note-body characters, read off the 图文 editor's own `0/1000` counter (discovery §2). */
 export const XHS_NOTE_BODY_MAX = 1000;
+
+/** Longest whole-grapheme prefix whose UTF-16 length fits `maxUnits` (Intl.Segmenter keeps emoji intact). */
+function graphemePrefix(value: string, maxUnits: number): string {
+    const segmenter = new Intl.Segmenter('zh', { granularity: 'grapheme' });
+    let out = '';
+    for (const { segment } of segmenter.segment(value)) {
+        if (out.length + segment.length > maxUnits) break;
+        out += segment;
+    }
+    return out;
+}
+
+/**
+ * R6 (0550): adapt a video-gen Content for an explicitly selected 上传视频 draft before validation and
+ * browser access. The channel's validator reads `metadata.video` and caps the title at 20 UTF-16
+ * units, while video-gen emits `metadata.videoPath` and a longer title. Only video-gen Content for
+ * 上传视频 is copied; native Content and every other operation pass through unchanged, and the
+ * original object is never mutated.
+ */
+export function adaptVideoGenDraft(
+    operation: XhsOperation,
+    content: Content,
+): { content: Content } | { error: string } {
+    if (operation !== '上传视频' || !videoGenContentSchema.safeParse(content).success) {
+        return { content };
+    }
+    const trimmed = (content.title ?? '').trim();
+    if (trimmed.length === 0) {
+        return { error: `title validation: Content.title is empty for ${operation}` };
+    }
+    const title = graphemePrefix(trimmed, XHS_NOTE_TITLE_MAX);
+    if (title.length === 0) {
+        return { error: `title validation: Content.title cannot fit ${operation} ≤${XHS_NOTE_TITLE_MAX} UTF-16 units` };
+    }
+    const metadata = content.metadata ?? {};
+    return {
+        content: {
+            ...content,
+            title,
+            metadata: { ...metadata, video: metadata.video ?? metadata.videoPath },
+        },
+    };
+}
 
 /** Per-mode field ceilings, as recorded by the console walk. */
 export interface ModeLimits {

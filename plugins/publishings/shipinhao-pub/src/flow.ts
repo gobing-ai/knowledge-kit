@@ -51,10 +51,11 @@ import {
     LoginTimeoutError,
     withProfilePage,
 } from '@gobing-ai/ts-browser-automation';
+import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { echoError } from '@gobing-ai/ts-utils';
-import type { Locator, Page } from 'playwright';
+import type { BrowserContext, Locator, Page } from 'playwright';
 import { runAudioPostFlow } from './audio-flow';
-import { centerSquareCover } from './cover-crop';
+import { centerPortrait3x4Cover, centerSquareCover, type SipsRun } from './cover-crop';
 import {
     isShipinhaoAuthenticated,
     readRootSnapshot,
@@ -64,6 +65,8 @@ import {
     SHP_DESCRIPTION_MAX_CHARS,
     SHP_DRAFT_CONFIRM_DIALOG_TEXT,
     SHP_DRAFT_CONFIRM_PROCEED_LABEL,
+    SHP_DRAFT_MANAGER_SELECTORS,
+    SHP_DRAFT_MANAGER_URL,
     SHP_HOME_URL_BY_OPERATION,
     SHP_IMAGE_SELECTORS,
     SHP_MUSIC_SELECTORS,
@@ -415,6 +418,116 @@ async function readReceiptUrls(page: Page): Promise<readonly string[]> {
 /** Works/record id from an observed receipt URL (shapes: `/record/detail/<id>`, `/post/<kind>/<id>`; provisional). */
 function receiptIdFrom(url: string): string | undefined {
     return /\/(?:detail|video|audio|image|music)\/([0-9a-zA-Z_-]+)/.exec(url)?.[1];
+}
+
+interface DraftManagerEntry {
+    id: string;
+    href: string;
+    title: string;
+    description: string;
+}
+
+interface DraftManagerList {
+    readable: boolean;
+    reason?: string;
+    entries?: DraftManagerEntry[];
+}
+
+interface DraftDetail {
+    readable: boolean;
+    reason?: string;
+    id?: string;
+    title?: string;
+    description?: string;
+    coverCommitted?: boolean;
+    originalChecked?: boolean;
+}
+
+/** Fixture-backed draft manager list read (0550 R7): stable row ids plus title/description/detail link. */
+function draftManagerListScript(): string {
+    const s = SHP_DRAFT_MANAGER_SELECTORS;
+    return `(() => { // kk-shp-draft-manager-list
+    const roots = [document, (document.querySelector('wujie-app') || {}).shadowRoot].filter(Boolean);
+    let list = null;
+    for (const root of roots) {
+        const found = root.querySelector(${JSON.stringify(s.list)});
+        if (found !== null) { list = found; break; }
+    }
+    if (list === null) return JSON.stringify({ readable: false, reason: 'draft manager list container not found' });
+    const entries = [];
+    const seen = new Set();
+    for (const row of list.querySelectorAll(${JSON.stringify(s.row)})) {
+        const id = String(row.getAttribute('data-draft-id') || '').trim();
+        if (id === '' || seen.has(id)) {
+            return JSON.stringify({ readable: false, reason: 'draft manager row without a unique stable id' });
+        }
+        seen.add(id);
+        const link = row.querySelector(${JSON.stringify(s.detailLink)});
+        const titleEl = row.querySelector(${JSON.stringify(s.title)});
+        const descEl = row.querySelector(${JSON.stringify(s.description)});
+        entries.push({
+            id,
+            href: link !== null && link.href ? String(link.href) : '',
+            title: titleEl === null ? '' : String(titleEl.textContent || ''),
+            description: descEl === null ? '' : String(descEl.textContent || ''),
+        });
+    }
+    return JSON.stringify({ readable: true, entries });
+})()`;
+}
+
+/** Fixture-backed saved draft detail read (0550 R7): title/description plus persisted cover/original state. */
+function draftDetailScript(): string {
+    const s = SHP_DRAFT_MANAGER_SELECTORS;
+    return `(() => { // kk-shp-draft-detail
+    const roots = [document, (document.querySelector('wujie-app') || {}).shadowRoot].filter(Boolean);
+    let detail = null;
+    for (const root of roots) {
+        const found = root.querySelector(${JSON.stringify(s.detailRoot)});
+        if (found !== null) { detail = found; break; }
+    }
+    if (detail === null) return JSON.stringify({ readable: false, reason: 'draft detail container not found' });
+    const titleEl = detail.querySelector(${JSON.stringify(s.detailTitle)});
+    const descEl = detail.querySelector(${JSON.stringify(s.detailDescription)});
+    const slot = detail.querySelector(${JSON.stringify(s.detailCoverSlot)});
+    const original = detail.querySelector(${JSON.stringify(s.detailOriginal)});
+    const attrs = slot === null
+        ? ''
+        : Array.from(slot.attributes || []).map((a) => a.name + '=' + a.value).join(' ');
+    const coverCommitted = Boolean(slot && (slot.getAttribute('data-cover-committed') === '1' || /committed/i.test(attrs)));
+    const originalChecked = Boolean(original && (original.checked || original.getAttribute('aria-checked') === 'true' || original.getAttribute('data-checked') === 'true'));
+    return JSON.stringify({
+        readable: true,
+        id: String(detail.getAttribute('data-draft-id') || ''),
+        title: titleEl === null ? '' : String(titleEl.textContent || ''),
+        description: descEl === null ? '' : String(descEl.textContent || ''),
+        coverCommitted,
+        originalChecked,
+    });
+})()`;
+}
+
+async function readDraftManagerList(page: Page): Promise<DraftManagerList> {
+    try {
+        const parsed = JSON.parse(String(await page.evaluate(draftManagerListScript()))) as DraftManagerList;
+        if (parsed.readable !== true || !Array.isArray(parsed.entries)) {
+            return { readable: false, reason: parsed.reason ?? 'unreadable draft manager list' };
+        }
+        return { readable: true, entries: parsed.entries };
+    } catch (error) {
+        return { readable: false, reason: errorMessage(error) };
+    }
+}
+
+async function readDraftDetail(page: Page): Promise<DraftDetail> {
+    try {
+        const parsed = JSON.parse(String(await page.evaluate(draftDetailScript()))) as DraftDetail;
+        return parsed.readable === true
+            ? parsed
+            : { readable: false, reason: parsed.reason ?? 'unreadable draft detail' };
+    } catch (error) {
+        return { readable: false, reason: errorMessage(error) };
+    }
 }
 
 interface MediaPathSpec {
@@ -916,13 +1029,20 @@ export class ShipinhaoBrowserTransport implements PublishTransport {
     private readonly launcher: BrowserLauncher;
     private readonly stepTimeoutMs: number;
     private readonly preflightTimeoutMs: number;
+    private readonly sipsRun: SipsRun | undefined;
     constructor(
         operation: ShipinhaoOperationName = 'shortVideo',
         driver: BrowserDriver = 'script',
-        deps: { launcher?: BrowserLauncher; stepTimeoutMs?: number; preflightTimeoutMs?: number } = {},
+        deps: {
+            launcher?: BrowserLauncher;
+            stepTimeoutMs?: number;
+            preflightTimeoutMs?: number;
+            sipsRun?: SipsRun;
+        } = {},
     ) {
         this.operation = operation;
         this.driver = driver;
+        this.sipsRun = deps.sipsRun;
         // Every context this transport opens re-injects the captured console session first
         // (2026-11-26): the profile's cookie store does not survive a restart, so one scan is not one
         // publish. A profile without a snapshot is untouched, so a fresh login still works.
@@ -981,6 +1101,7 @@ export class ShipinhaoBrowserTransport implements PublishTransport {
         const metadataRecord = (payload.content.metadata ?? {}) as Record<string, unknown>;
         let media: readonly string[];
         let coverPath: string | undefined;
+        let temporaryCoverPath: string | undefined;
         if (this.operation === 'shortVideo') {
             const video = await resolveVideoPath(metadataRecord.videoPath);
             if (video.error !== undefined) return fail(SHP_TARGET, video.error);
@@ -1028,98 +1149,121 @@ export class ShipinhaoBrowserTransport implements PublishTransport {
             );
         }
 
+        // 0550 R7: only requested shortVideo drafts normalize the cover to the 3:4 slot; the
+        // temporary crop is removed in finally and the source artwork is never modified. Runs after
+        // every pre-browser refusal so a refused payload never creates (or leaks) a temp crop.
+        if (this.operation === 'shortVideo' && coverPath !== undefined && requested !== 'public') {
+            const portrait = centerPortrait3x4Cover(coverPath, this.sipsRun);
+            if ('error' in portrait) {
+                return fail(SHP_TARGET, `metadata.coverPath could not be normalized to a 3:4 cover: ${portrait.error}`);
+            }
+            coverPath = portrait.path;
+            if (portrait.temporary) temporaryCoverPath = portrait.path;
+        }
+
         const override = typeof payload.options?.profileDir === 'string' ? payload.options.profileDir : undefined;
         const profileDir = resolveChannelProfileDir(SHP_TARGET, override);
 
-        // ADR-025 preflight: an unauthenticated or absent profile must never produce a headed visit,
-        // so the read-only headless check runs first and a refusal stays a fast refusal.
-        const session = await checkChannelSession(SHP_CONFIG, {
-            profileDir,
-            launcher: this.launcher,
-            // The channel's own posture decides the pass order: `SHP_CONFIG.checkHeadedOnly` is the
-            // operator's measured setting (the console refuses the headless probe even on a live
-            // session), and only `runProfileCli` read it before — so `check` verified what `publish`
-            // kept refusing (2026-11-23).
-            headedOnly: SHP_CONFIG.checkHeadedOnly === true,
-            // Headless first, then one read-only headed pass (same rail as xhs-pub): shipinhao's
-            // dashboard regularly paints past a 30-90s headless poll on a healthy session, and the
-            // shipped probe (`profile-check check`) has always used this fallback — the publish
-            // preflight was the only caller that disabled it, so `check` verified what `publish`
-            // refused (2026-11-13).
-            timeoutMs: this.preflightTimeoutMs,
-        });
-        if (session.status !== 'verified') {
-            // The recovery command leads the message: `fail()` bounds the line, and the operator's
-            // next action must never be the part that gets truncated. Effect none: no console visit
-            // happened, so the bounded retry may resend it.
-            return stageFail(
-                SHP_TARGET,
-                `${SHP_TARGET} session preflight refused — run: ${SHP_LOGIN_INSTRUCTION} — detail: ${session.detail}`,
-                'session-preflight',
-                { operation: this.operation, publishStatus: 'draft' },
-                undefined,
-                'none',
-            );
-        }
-
         try {
-            return await withProfilePage(
-                {
-                    profileDir,
-                    url: SHP_HOME_URL_BY_OPERATION[this.operation],
-                    isAuthenticated: isShipinhaoAuthenticated,
-                    // Headed by default; the headless preflight above is the unattended pass and
-                    // `options.headless === true` the opt-in.
-                    headless: payload.options?.headless === true,
-                    launcher: this.launcher,
-                    // The session is already preflight-verified, so the post-goto confirmation is a
-                    // bounded step like every other one, not the 180s interactive login wait.
-                    timeoutMs: this.stepTimeoutMs,
-                },
-                async ({ page }) => {
-                    // 音频 has its own surface (`/platform/post/createAudio`); driving it through the
-                    // video rails is what made every audio publish end `uncertain` (2026-11-15).
-                    // shortVideo/image/music keep the flow below untouched.
-                    if (this.operation === 'audio') {
-                        return runAudioPostFlow({
+            // ADR-025 preflight: an unauthenticated or absent profile must never produce a headed visit,
+            // so the read-only headless check runs first and a refusal stays a fast refusal.
+            const session = await checkChannelSession(SHP_CONFIG, {
+                profileDir,
+                launcher: this.launcher,
+                // The channel's own posture decides the pass order: `SHP_CONFIG.checkHeadedOnly` is the
+                // operator's measured setting (the console refuses the headless probe even on a live
+                // session), and only `runProfileCli` read it before — so `check` verified what `publish`
+                // kept refusing (2026-11-23).
+                headedOnly: SHP_CONFIG.checkHeadedOnly === true,
+                // Headless first, then one read-only headed pass (same rail as xhs-pub): shipinhao's
+                // dashboard regularly paints past a 30-90s headless poll on a healthy session, and the
+                // shipped probe (`profile-check check`) has always used this fallback — the publish
+                // preflight was the only caller that disabled it, so `check` verified what `publish`
+                // refused (2026-11-13).
+                timeoutMs: this.preflightTimeoutMs,
+            });
+            if (session.status !== 'verified') {
+                // The recovery command leads the message: `fail()` bounds the line, and the operator's
+                // next action must never be the part that gets truncated. Effect none: no console visit
+                // happened, so the bounded retry may resend it.
+                return stageFail(
+                    SHP_TARGET,
+                    `${SHP_TARGET} session preflight refused — run: ${SHP_LOGIN_INSTRUCTION} — detail: ${session.detail}`,
+                    'session-preflight',
+                    { operation: this.operation, publishStatus: 'draft' },
+                    undefined,
+                    'none',
+                );
+            }
+
+            try {
+                return await withProfilePage(
+                    {
+                        profileDir,
+                        url: SHP_HOME_URL_BY_OPERATION[this.operation],
+                        isAuthenticated: isShipinhaoAuthenticated,
+                        // Headed by default; the headless preflight above is the unattended pass and
+                        // `options.headless === true` the opt-in.
+                        headless: payload.options?.headless === true,
+                        launcher: this.launcher,
+                        // The session is already preflight-verified, so the post-goto confirmation is a
+                        // bounded step like every other one, not the 180s interactive login wait.
+                        timeoutMs: this.stepTimeoutMs,
+                    },
+                    async ({ page, context }) => {
+                        // 音频 has its own surface (`/platform/post/createAudio`); driving it through the
+                        // video rails is what made every audio publish end `uncertain` (2026-11-15).
+                        // shortVideo/image/music keep the flow below untouched.
+                        if (this.operation === 'audio') {
+                            return runAudioPostFlow({
+                                page,
+                                title,
+                                body,
+                                tags: tags.tags as readonly string[],
+                                media,
+                                coverPath,
+                                collection: collection.collection,
+                                publishPublic: requested === 'public',
+                                operation: this.operation,
+                                profileDir,
+                                stepTimeoutMs: this.stepTimeoutMs,
+                            });
+                        }
+                        return this.runPostFlow(
                             page,
+                            context,
+                            POST_FLOW_SPECS[this.operation],
                             title,
                             body,
-                            tags: tags.tags as readonly string[],
+                            tags.tags as readonly string[],
+                            original.original === true,
+                            collection.collection,
                             media,
                             coverPath,
-                            collection: collection.collection,
-                            publishPublic: requested === 'public',
-                            operation: this.operation,
+                            requested === 'public',
                             profileDir,
-                            stepTimeoutMs: this.stepTimeoutMs,
-                        });
-                    }
-                    return this.runPostFlow(
-                        page,
-                        POST_FLOW_SPECS[this.operation],
-                        title,
-                        body,
-                        tags.tags as readonly string[],
-                        original.original === true,
-                        collection.collection,
-                        media,
-                        coverPath,
-                        requested === 'public',
-                        profileDir,
-                    );
-                },
-            );
-        } catch (error) {
-            // Same ordering rule as the preflight refusal: the recovery command is never the tail
-            // that a bounded message drops.
-            const detail = errorMessage(error);
-            return fail(
-                SHP_TARGET,
-                needsLogin(error)
-                    ? `${SHP_TARGET} session failed — run: ${SHP_LOGIN_INSTRUCTION} — detail: ${detail}`
-                    : detail,
-            );
+                        );
+                    },
+                );
+            } catch (error) {
+                // Same ordering rule as the preflight refusal: the recovery command is never the tail
+                // that a bounded message drops.
+                const detail = errorMessage(error);
+                return fail(
+                    SHP_TARGET,
+                    needsLogin(error)
+                        ? `${SHP_TARGET} session failed — run: ${SHP_LOGIN_INSTRUCTION} — detail: ${detail}`
+                        : detail,
+                );
+            }
+        } finally {
+            if (temporaryCoverPath !== undefined) {
+                try {
+                    await createNodeFileSystem().deleteFile(temporaryCoverPath);
+                } catch {
+                    // Best-effort temp cleanup: the run directory is disposable.
+                }
+            }
         }
     }
 
@@ -1134,6 +1278,7 @@ export class ShipinhaoBrowserTransport implements PublishTransport {
      */
     private async runPostFlow(
         page: Page,
+        context: BrowserContext,
         spec: PostFlowSpec,
         title: string,
         body: string,
@@ -1442,80 +1587,207 @@ export class ShipinhaoBrowserTransport implements PublishTransport {
             );
         }
 
-        // Receipt: baseline before the click (fresh-signal rule), then only a FRESH id-bearing URL
-        // plus persisted title/description(/original/cover) state confirms. The vendor never reads
-        // a receipt — a clicked 发表 without a works record is unknown (shipinhao.js:6-9, 2326) —
-        // so stale, ambiguous or receipt-less states are typed failures, never invented success.
+        // Receipt: baseline before the click (fresh-signal rule). Public posts and the non-video
+        // drafts keep the create-page works receipt; shortVideo drafts also require one fresh
+        // persisted entry on /platform/post/draftListManager (0550 R7) because a create page may
+        // never expose an id-bearing receipt URL. A clicked submit without persisted evidence is
+        // `unknown`, never an invented success.
         const receiptStage = publishPublic ? 'publish-receipt' : 'draft-receipt';
+        const useDraftManager = this.operation === 'shortVideo' && !publishPublic;
         const beforeReceipts = new Set(await readReceiptUrls(page));
-        await submitLocator.click();
-        const confirmed = await expectOutcome(
-            async () => {
-                if (!publishPublic) {
-                    // 定时发表 guard (Grounded 2026-11-11): a draft save opens the confirm dialog;
-                    // absent dialog = no-op. Fail-closed stays with the receipt ceiling below.
-                    const confirmRaw = String(await page.evaluate(draftConfirmClickScript(mode)));
-                    const confirm = JSON.parse(confirmRaw) as { ok: boolean; reason?: string };
-                    if (confirm.ok) return null; // 保存 clicked — receipts land on a later poll
-                }
-                const fresh = (await readReceiptUrls(page)).filter((candidate) => !beforeReceipts.has(candidate));
-                if (fresh.length === 0) return null;
-                const ids = new Set(fresh.map(receiptIdFrom).filter((id): id is string => id !== undefined));
-                if (ids.size === 0) return `ambiguous-receipt: ${fresh[0] ?? ''}`; // no id-bearing works URL
-                if (ids.size > 1) return `ambiguous-receipt: ${ids.size} disagreeing fresh works ids`;
-                const url = fresh.find((candidate) => receiptIdFrom(candidate) !== undefined);
-                if (url === undefined) return `ambiguous-receipt: ${fresh[0] ?? ''}`;
-                const raw = String(
-                    await page.evaluate(persistedStateScript(mode, titleSelector, title, editorSelector, html)),
+        let managerPage: Page | undefined;
+        let managerBaseline: Set<string> | undefined;
+        if (useDraftManager) {
+            const opened = await this.openDraftManagerBaseline(context, metadata, receiptStage);
+            if ('result' in opened) return opened.result;
+            managerPage = opened.page;
+            managerBaseline = opened.ids;
+        }
+        try {
+            await submitLocator.click();
+            const confirmed = await expectOutcome(
+                async () => {
+                    if (!publishPublic) {
+                        // 定时发表 guard (Grounded 2026-11-11): a draft save opens the confirm dialog;
+                        // absent dialog = no-op. Fail-closed stays with the receipt ceiling below.
+                        const confirmRaw = String(await page.evaluate(draftConfirmClickScript(mode)));
+                        const confirm = JSON.parse(confirmRaw) as { ok: boolean; reason?: string };
+                        if (confirm.ok) return null; // 保存 clicked — receipts land on a later poll
+                    }
+                    const fresh = (await readReceiptUrls(page)).filter((candidate) => !beforeReceipts.has(candidate));
+                    let createPageUrl: string | undefined;
+                    if (fresh.length > 0) {
+                        const ids = new Set(fresh.map(receiptIdFrom).filter((id): id is string => id !== undefined));
+                        if (ids.size === 0) return `ambiguous-receipt: ${fresh[0] ?? ''}`; // no id-bearing works URL
+                        if (ids.size > 1) return `ambiguous-receipt: ${ids.size} disagreeing fresh works ids`;
+                        createPageUrl = fresh.find((candidate) => receiptIdFrom(candidate) !== undefined);
+                        if (createPageUrl === undefined) return `ambiguous-receipt: ${fresh[0] ?? ''}`;
+                    } else if (!useDraftManager) {
+                        return null;
+                    }
+                    // Create-page confirmation: persisted title/description(/original/cover) state
+                    // must still match after the click, even when the page has no receipt URL.
+                    const raw = String(
+                        await page.evaluate(persistedStateScript(mode, titleSelector, title, editorSelector, html)),
+                    );
+                    const state = JSON.parse(raw) as {
+                        titleOk: boolean;
+                        editorOk: boolean;
+                        originalOk: boolean;
+                        coverUnknown: boolean;
+                    };
+                    const pageLabel = createPageUrl ?? 'create page';
+                    if (!state.titleOk || !state.editorOk) return `stale-state: ${pageLabel}`;
+                    if (declareOriginal && !state.originalOk)
+                        return `stale-state: original dialog reopened or state lost (${pageLabel})`;
+                    if (coverPath !== undefined && state.coverUnknown)
+                        return `stale-state: cover slot evidence unreadable (${pageLabel})`;
+                    if (!useDraftManager) return createPageUrl ?? null;
+
+                    // Draft-manager confirmation (mandatory for shortVideo drafts): refresh the
+                    // manager list and require exactly one NEW stable id whose list row and saved
+                    // detail match the requested title/description(/cover/original). Stale matches,
+                    // absent rows and duplicates never confirm; nothing here clicks submit again.
+                    if (managerPage === undefined || managerBaseline === undefined) return null;
+                    await managerPage.goto(SHP_DRAFT_MANAGER_URL, { timeout: this.stepTimeoutMs });
+                    const list = await readDraftManagerList(managerPage);
+                    if (!list.readable || list.entries === undefined) return null;
+                    const freshEntries = list.entries.filter((entry) => !managerBaseline.has(entry.id));
+                    if (freshEntries.length > 1)
+                        return `ambiguous-receipt: ${freshEntries.length} fresh manager draft entries`;
+                    if (freshEntries.length === 0) return null;
+                    const entry = freshEntries[0] as DraftManagerEntry;
+                    if (createPageUrl !== undefined) {
+                        const createId = receiptIdFrom(createPageUrl);
+                        if (createId !== undefined && createId !== entry.id)
+                            return `stale-state: create page id ${createId} disagrees with manager entry ${entry.id}`;
+                    }
+                    if (entry.href === '' || receiptIdFrom(entry.href) !== entry.id)
+                        return `stale-state: manager entry ${entry.id} has no matching detail link`;
+                    if (
+                        normalizeText(entry.title) !== normalizeText(title) ||
+                        normalizeText(entry.description) !== normalizeText(description)
+                    )
+                        return `stale-state: manager entry ${entry.id} does not match the requested title/description`;
+                    await managerPage.goto(entry.href, { timeout: this.stepTimeoutMs });
+                    const detail = await readDraftDetail(managerPage);
+                    if (!detail.readable) return null;
+                    if (
+                        (detail.id !== undefined && detail.id !== '' && detail.id !== entry.id) ||
+                        normalizeText(detail.title ?? '') !== normalizeText(title) ||
+                        normalizeText(detail.description ?? '') !== normalizeText(description)
+                    )
+                        return `stale-state: manager detail ${entry.id} does not match the requested title/description`;
+                    if (coverPath !== undefined && detail.coverCommitted !== true)
+                        return `stale-state: manager detail ${entry.id} has no committed requested cover`;
+                    if (declareOriginal && detail.originalChecked !== true)
+                        return `stale-state: manager detail ${entry.id} lost the requested original declaration`;
+                    return entry.href;
+                },
+                { timeoutMs: this.stepTimeoutMs, label: `shipinhao ${receiptStage} confirmation` },
+            );
+            if (!confirmed.ok) {
+                return stageFail(
+                    SHP_TARGET,
+                    publishPublic
+                        ? 'shipinhao publish-receipt not confirmed — no fresh id-bearing works/record receipt with persisted state appeared; a clicked 发表 without a works record is unknown (shipinhao.js:2326) and is never reported as published'
+                        : 'shipinhao draft-receipt not confirmed — no fresh id-bearing receipt with persisted title/description state appeared; fill alone is never a saved draft',
+                    receiptStage,
+                    metadata,
+                    `still on ${page.url()}; ${beforeReceipts.size} pre-existing receipt-shaped url(s)` +
+                        (useDraftManager ? `; draft manager baseline ${managerBaseline?.size ?? 0} stable id(s)` : ''),
+                    'unknown',
                 );
-                const state = JSON.parse(raw) as {
-                    titleOk: boolean;
-                    editorOk: boolean;
-                    originalOk: boolean;
-                    coverUnknown: boolean;
+            }
+            if (
+                confirmed.evidence.startsWith('stale-state: ') ||
+                confirmed.evidence.startsWith('ambiguous-receipt: ')
+            ) {
+                return stageFail(
+                    SHP_TARGET,
+                    confirmed.evidence.startsWith('stale-state: ')
+                        ? 'shipinhao receipt appeared but the persisted title/description(/original/cover) state no longer matches the requested content; refusing to claim success'
+                        : 'shipinhao receipt is ambiguous (no single id-bearing works URL among the fresh receipts); refusing to claim success',
+                    receiptStage,
+                    metadata,
+                    confirmed.evidence,
+                    'unknown',
+                );
+            }
+            const url = confirmed.evidence;
+            return ResultSchema.parse({
+                ok: true,
+                target: SHP_TARGET,
+                id: receiptIdFrom(url),
+                url,
+                message: `shipinhao ${this.operation} ${publishStatus} confirmed in profile ${profileDir}`,
+                metadata: { ...metadata, confirmedBy: receiptStage },
+            });
+        } finally {
+            if (managerPage !== undefined) {
+                try {
+                    await managerPage.close();
+                } catch {
+                    // Best-effort manager page cleanup.
+                }
+            }
+        }
+    }
+
+    /**
+     * Opens the same-context draft manager page and snapshots its stable draft ids BEFORE the save
+     * click (0550 R7). An unreadable baseline refuses before anything is saved, so a fresh entry can
+     * never be mistaken for a stale or pre-existing record.
+     */
+    private async openDraftManagerBaseline(
+        context: BrowserContext,
+        metadata: Record<string, unknown>,
+        receiptStage: string,
+    ): Promise<{ page: Page; ids: Set<string> } | { result: Result }> {
+        let managerPage: Page | undefined;
+        try {
+            managerPage = await context.newPage();
+            await managerPage.goto(SHP_DRAFT_MANAGER_URL, { timeout: this.stepTimeoutMs });
+            const list = await readDraftManagerList(managerPage);
+            if (!list.readable || list.entries === undefined) {
+                try {
+                    await managerPage.close();
+                } catch {
+                    // Best-effort cleanup before refusing.
+                }
+                const reason = list.reason ?? 'unreadable draft manager list';
+                return {
+                    result: stageFail(
+                        SHP_TARGET,
+                        `shipinhao draft manager baseline unreadable — refusing to save without a baseline of existing draft ids: ${reason}`,
+                        receiptStage,
+                        metadata,
+                        reason,
+                        'none',
+                    ),
                 };
-                if (!state.titleOk || !state.editorOk) return `stale-state: ${url ?? ''}`; // fields no longer matching is not success
-                if (declareOriginal && !state.originalOk)
-                    return `stale-state: original dialog reopened or state lost (${url ?? ''})`;
-                if (coverPath !== undefined && state.coverUnknown)
-                    return `stale-state: cover slot evidence unreadable (${url ?? ''})`;
-                return url;
-            },
-            { timeoutMs: this.stepTimeoutMs, label: `shipinhao ${receiptStage} confirmation` },
-        );
-        if (!confirmed.ok) {
-            return stageFail(
-                SHP_TARGET,
-                publishPublic
-                    ? 'shipinhao publish-receipt not confirmed — no fresh id-bearing works/record receipt with persisted state appeared; a clicked 发表 without a works record is unknown (shipinhao.js:2326) and is never reported as published'
-                    : 'shipinhao draft-receipt not confirmed — no fresh id-bearing receipt with persisted title/description state appeared; fill alone is never a saved draft',
-                receiptStage,
-                metadata,
-                `still on ${page.url()}; ${beforeReceipts.size} pre-existing receipt-shaped url(s)`,
-                'unknown',
-            );
+            }
+            return { page: managerPage, ids: new Set(list.entries.map((entry) => entry.id)) };
+        } catch (error) {
+            if (managerPage !== undefined) {
+                try {
+                    await managerPage.close();
+                } catch {
+                    // Best-effort cleanup before refusing.
+                }
+            }
+            const reason = errorMessage(error);
+            return {
+                result: stageFail(
+                    SHP_TARGET,
+                    `shipinhao draft manager baseline unreadable — refusing to save without a baseline of existing draft ids: ${reason}`,
+                    receiptStage,
+                    metadata,
+                    reason,
+                    'none',
+                ),
+            };
         }
-        if (confirmed.evidence.startsWith('stale-state: ') || confirmed.evidence.startsWith('ambiguous-receipt: ')) {
-            return stageFail(
-                SHP_TARGET,
-                confirmed.evidence.startsWith('stale-state: ')
-                    ? 'shipinhao receipt appeared but the persisted title/description(/original/cover) state no longer matches the requested content; refusing to claim success'
-                    : 'shipinhao receipt is ambiguous (no single id-bearing works URL among the fresh receipts); refusing to claim success',
-                receiptStage,
-                metadata,
-                confirmed.evidence,
-                'unknown',
-            );
-        }
-        const url = confirmed.evidence;
-        return ResultSchema.parse({
-            ok: true,
-            target: SHP_TARGET,
-            id: receiptIdFrom(url),
-            url,
-            message: `shipinhao ${this.operation} ${publishStatus} confirmed in profile ${profileDir}`,
-            metadata: { ...metadata, confirmedBy: receiptStage },
-        });
     }
 
     /**

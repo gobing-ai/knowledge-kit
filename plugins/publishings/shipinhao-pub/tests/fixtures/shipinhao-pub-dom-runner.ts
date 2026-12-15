@@ -52,12 +52,12 @@
  *
  * Usage: bun tests/fixtures/shipinhao-pub-dom-runner.ts <scenario>
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Browser } from 'playwright';
 import { chromium } from 'playwright';
-import { ShipinhaoBrowserTransport } from '../../src/flow';
+import { buildShipinhaoDescription, ShipinhaoBrowserTransport } from '../../src/flow';
 
 /** Operator recovery for a missing browser — every fixture failure names it. */
 export const RECOVERY_HINT = 'bunx playwright install chromium';
@@ -81,11 +81,64 @@ export const REAL_PUBLISH_URL = 'https://channels.weixin.qq.com/platform/post/vi
 /** Receipt-shaped URL already on screen before the run in the `wujie-stale-receipt` scenario. */
 export const STALE_RECORD_URL = 'https://channels.weixin.qq.com/platform/record/detail/old0001';
 
-/** A real 1x1 PNG for the cover leg — the flow refuses missing/empty/wrong-typed cover paths. */
-const COVER_PNG_1PX = Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
-    'base64',
-);
+/** Real 1344×576 daily artwork for the cover leg (0550 R7: non-3:4 artwork must normalize). */
+const COVER_ARTWORK_PNG = readFileSync(join(import.meta.dir, 'cover-1344x576.png'));
+const MANAGER_FIXTURE = readFileSync(join(import.meta.dir, 'draft-list-manager.fixture.html'), 'utf-8');
+const DETAIL_FIXTURE = readFileSync(join(import.meta.dir, 'draft-detail.fixture.html'), 'utf-8');
+const FIXTURE_TITLE = 'Fixture 短标题';
+const FIXTURE_BODY = 'Fixture 描述正文，含第二句。';
+const FIXTURE_TAGS = ['fixturetag'];
+const FIXTURE_DESCRIPTION = buildShipinhaoDescription(FIXTURE_BODY, FIXTURE_TAGS).description;
+
+export interface DraftManagerEntry {
+    id: string;
+    href: string;
+    title: string;
+    description: string;
+    coverCommitted: boolean;
+    originalChecked: boolean;
+}
+
+function escapeHtml(value: string): string {
+    return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function managerRowHtml(entry: DraftManagerEntry): string {
+    return (
+        `<li class="draft-item" data-draft-id="${escapeHtml(entry.id)}">` +
+        `<a class="draft-detail-link" href="${escapeHtml(entry.href)}">查看</a>` +
+        `<div class="draft-title">${escapeHtml(entry.title)}</div>` +
+        `<div class="draft-desc">${escapeHtml(entry.description)}</div>` +
+        `</li>`
+    );
+}
+
+/** Manager list page backed by the sanitized fixture (rows replaced per scenario state). */
+export function draftManagerHtml(entries: readonly DraftManagerEntry[], readable = true): string {
+    if (!readable) {
+        return `<!doctype html><html><body><div class="draft-manager"><h2 class="draft-manager-title">草稿箱</h2></div></body></html>`;
+    }
+    const list = `<ul class="draft-list">${entries.map(managerRowHtml).join('')}</ul>`;
+    return MANAGER_FIXTURE.replace(/<ul class="draft-list">[\s\S]*?<\/ul>/, list);
+}
+
+/** Saved draft detail backed by the sanitized fixture. */
+export function draftDetailHtml(entry: DraftManagerEntry): string {
+    const cover = entry.coverCommitted
+        ? '<div class="cover-preview-wrap"><div data-cover-committed="1"></div></div>'
+        : '<div class="cover-preview-wrap"><div></div></div>';
+    const original = entry.originalChecked
+        ? '<input type="checkbox" class="original-checkbox" checked />'
+        : '<input type="checkbox" class="original-checkbox" />';
+    return DETAIL_FIXTURE.replace(/data-draft-id="[^"]*"/, `data-draft-id="${escapeHtml(entry.id)}"`)
+        .replace(/(<h1 class="draft-detail-title">)[\s\S]*?(<\/h1>)/, `$1${escapeHtml(entry.title)}$2`)
+        .replace(
+            /(<div class="draft-detail-desc">)[\s\S]*?(<\/div>)/,
+            `$1${escapeHtml(entry.description)}$2`,
+        )
+        .replace(/<div class="cover-preview-wrap">.*<\/div><\/div>/, cover)
+        .replace(/<input type="checkbox" class="original-checkbox"[^>]*>/, original);
+}
 
 /** Minimal nonempty MP4 bytes (ftyp box header) — the flow gates on extension and readability only. */
 const FAKE_MP4_BYTES = Buffer.from([
@@ -101,7 +154,12 @@ export type ShipinhaoScenario =
     | 'wujie-original'
     | 'wujie-original-missing'
     | 'wujie-publish-public'
-    | 'wujie-stale-receipt';
+    | 'wujie-stale-receipt'
+    | 'wujie-manager-absent'
+    | 'wujie-manager-duplicate'
+    | 'wujie-manager-mismatch'
+    | 'wujie-manager-unreadable'
+    | 'wujie-manager-cover-missing';
 
 /**
  * Synthetic logged-in 视频号 creator page carrying the production selectors of
@@ -117,9 +175,9 @@ export function composerHtml(scenario: ShipinhaoScenario): string {
     const dropInstrument = scenario === 'wujie-never-root';
     const wantsOriginalDialog = scenario === 'wujie-original';
     const staleAnchor = scenario === 'wujie-stale-receipt' ? `<a href="${STALE_RECORD_URL}">历史记录</a>` : '';
-    // The stale save lands on the URL that was ALREADY on screen (the anchor), so the fresh-signal
-    // rule correctly finds nothing new; every other save lands on the fresh id-bearing record URL.
-    const draftUrl = JSON.stringify(scenario === 'wujie-stale-receipt' ? STALE_RECORD_URL : REAL_DRAFT_URL);
+    // 0550 R7: the create page never invents an id-bearing receipt URL on save — it stays on
+    // /platform/post/create (no receipt ID) and shortVideo drafts are confirmed via draft manager.
+    const draftUrl = JSON.stringify('https://channels.weixin.qq.com/platform/post/create');
     const publishUrl = JSON.stringify(REAL_PUBLISH_URL);
     return `<!doctype html>
 <html><body>
@@ -335,6 +393,10 @@ export interface ShipinhaoDomFacts {
     originalConfirmClicks: number;
     /** Document-level input events — 0 in `wujie-never-root` proves no wrong-root field was filled. */
     docInputEvents: number;
+    /** The 3:4 crop invocation observed by the injected sips seam (0550 R7 cover scenarios only). */
+    coverCrop?: { height: number; width: number; source: string; out: string };
+    /** Whether the temporary cropped PNG still exists after publish returned. */
+    coverTempLeftover?: boolean;
 }
 
 export async function runShipinhaoScenario(browser: Browser, scenario: ShipinhaoScenario): Promise<ShipinhaoDomFacts> {
@@ -345,14 +407,66 @@ export async function runShipinhaoScenario(browser: Browser, scenario: Shipinhao
         mkdirSync(profileDir, { recursive: true });
         // A requested cover always names a real local PNG and the video a real nonempty local MP4
         // (never phantom paths) — both pre-browser gates probe readability.
-        const wantsCover = scenario === 'wujie-cover';
+        const wantsCover = scenario === 'wujie-cover' || scenario === 'wujie-manager-cover-missing';
         const wantsOriginal = scenario === 'wujie-original' || scenario === 'wujie-original-missing';
         const publishPublic = scenario === 'wujie-publish-public';
+        const managerUnreadable = scenario === 'wujie-manager-unreadable';
         const videoPath = join(scratch, 'fixture-video.mp4');
         writeFileSync(videoPath, FAKE_MP4_BYTES);
         const coverPath = join(scratch, 'cover.png');
-        if (wantsCover) writeFileSync(coverPath, COVER_PNG_1PX);
+        if (wantsCover) writeFileSync(coverPath, COVER_ARTWORK_PNG);
+        const matchingEntry = (id: string): DraftManagerEntry => ({
+            id,
+            href: `https://channels.weixin.qq.com/platform/record/detail/${id}`,
+            title: FIXTURE_TITLE,
+            description: FIXTURE_DESCRIPTION,
+            coverCommitted: wantsCover && scenario !== 'wujie-manager-cover-missing',
+            originalChecked: wantsOriginal,
+        });
+        const baselineEntries: DraftManagerEntry[] = [];
+        if (scenario === 'wujie-stale-receipt') {
+            // A pre-existing manager entry matching the requested fields still must never confirm
+            // the save: only an entry NOT in the pre-save stable-id snapshot counts.
+            baselineEntries.push({ ...matchingEntry('old0001'), href: STALE_RECORD_URL });
+        } else if (scenario !== 'wujie-manager-absent' && scenario !== 'wujie-manager-unreadable') {
+            baselineEntries.push({
+                id: 'old0000',
+                href: 'https://channels.weixin.qq.com/platform/record/detail/old0000',
+                title: '旧草稿',
+                description: '旧描述',
+                coverCommitted: false,
+                originalChecked: false,
+            });
+        }
+        let savedEntries: DraftManagerEntry[] = [];
+        const allManagerEntries = (): DraftManagerEntry[] => [...baselineEntries, ...savedEntries];
         let launches = 0;
+        let coverCrop: { height: number; width: number; source: string; out: string } | undefined;
+        let coverTempPath: string | undefined;
+        const croppedDims = new Map<string, { width: number; height: number }>();
+        // Injected sips seam: the real 1344×576 artwork is probed, and the 3:4 centre crop writes a
+        // distinct temporary PNG whose dimensions are verified by the flow's second probe.
+        const sipsRun = (args: string[]) => {
+            if (args[0] === '-g') {
+                const target = args[args.length - 1] as string;
+                const dims = target === coverPath ? { width: 1344, height: 576 } : croppedDims.get(target);
+                if (!existsSync(target) || dims === undefined) return { status: 1, stderr: 'not readable' };
+                return { status: 0, stdout: `  pixelWidth: ${dims.width}\n  pixelHeight: ${dims.height}` };
+            }
+            if (args[0] === '-c') {
+                const height = Number(args[1]);
+                const width = Number(args[2]);
+                const source = args[3] as string;
+                const out = args[args.indexOf('--out') + 1] as string;
+                if (!existsSync(source)) return { status: 1, stderr: 'missing source' };
+                writeFileSync(out, COVER_ARTWORK_PNG);
+                croppedDims.set(out, { width, height });
+                coverCrop = { height, width, source, out };
+                coverTempPath = out;
+                return { status: 0 };
+            }
+            return { status: 1, stderr: 'unsupported sips args' };
+        };
         // `__kkFixtureReport` hands the page's save-time state back; the event bindings count the
         // page's own clicks and change events immediately, independent of any save.
         const reports: string[] = [];
@@ -375,8 +489,29 @@ export async function runShipinhaoScenario(browser: Browser, scenario: Shipinhao
                     await context.route('**/*', (route) => route.abort());
                     await context.route('https://channels.weixin.qq.com/**', async (route) => {
                         if (route.request().method() === 'GET') {
-                            if (route.request().url().endsWith('.png')) {
-                                await route.fulfill({ contentType: 'image/png', body: COVER_PNG_1PX });
+                            const target = route.request().url();
+                            if (target.endsWith('.png')) {
+                                await route.fulfill({ contentType: 'image/png', body: COVER_ARTWORK_PNG });
+                                return;
+                            }
+                            if (target.includes('/platform/post/draftListManager')) {
+                                await route.fulfill({
+                                    contentType: 'text/html; charset=utf-8',
+                                    body: draftManagerHtml(allManagerEntries(), !managerUnreadable),
+                                });
+                                return;
+                            }
+                            const detailId = /\/platform\/record\/detail\/([0-9a-zA-Z_-]+)/.exec(target)?.[1];
+                            if (detailId !== undefined) {
+                                const entry = allManagerEntries().find((candidate) => candidate.id === detailId);
+                                await route.fulfill({
+                                    status: entry === undefined ? 404 : 200,
+                                    contentType: 'text/html; charset=utf-8',
+                                    body:
+                                        entry === undefined
+                                            ? '<!doctype html><html><body><p>draft detail missing</p></body></html>'
+                                            : draftDetailHtml(entry),
+                                });
                                 return;
                             }
                             await route.fulfill({
@@ -395,6 +530,26 @@ export async function runShipinhaoScenario(browser: Browser, scenario: Shipinhao
                     });
                     await context.exposeFunction('__kkSaveClick', () => {
                         saveClicks += 1;
+                        if (publishPublic) return;
+                        if (scenario === 'wujie-manager-duplicate') {
+                            savedEntries = [matchingEntry('shp26001'), matchingEntry('shp26002')];
+                        } else if (
+                            scenario === 'wujie-manager-absent' ||
+                            scenario === 'wujie-stale-receipt' ||
+                            managerUnreadable
+                        ) {
+                            savedEntries = [];
+                        } else if (scenario === 'wujie-manager-mismatch') {
+                            savedEntries = [
+                                {
+                                    ...matchingEntry('shp26001'),
+                                    title: '错误的标题',
+                                    description: '错误的描述',
+                                },
+                            ];
+                        } else {
+                            savedEntries = [matchingEntry('shp26001')];
+                        }
                     });
                     await context.exposeFunction('__kkPublishClick', () => {
                         publishClicks += 1;
@@ -424,17 +579,18 @@ export async function runShipinhaoScenario(browser: Browser, scenario: Shipinhao
                 },
             },
             stepTimeoutMs: 8_000,
+            sipsRun,
         });
         // Absent publishStatus defaults to draft: only the exact-visible 保存草稿 control activates;
         // 'public' (publish leg) goes through the exact 发表 button and a fresh works receipt.
         const result = await transport.publish({
             content: {
-                title: 'Fixture 短标题',
-                body: 'Fixture 描述正文，含第二句。',
+                title: FIXTURE_TITLE,
+                body: FIXTURE_BODY,
                 format: 'video',
                 metadata: {
                     videoPath,
-                    tags: ['fixturetag'],
+                    tags: FIXTURE_TAGS,
                     ...(wantsCover ? { coverPath } : {}),
                     ...(wantsOriginal ? { original: true } : {}),
                     ...(publishPublic ? { publishStatus: 'public' } : {}),
@@ -465,6 +621,8 @@ export async function runShipinhaoScenario(browser: Browser, scenario: Shipinhao
             ...(original === undefined ? {} : { original }),
             error: result.ok ? undefined : result.error,
             ...(reports.length === 0 ? {} : { observed }),
+            ...(coverCrop === undefined ? {} : { coverCrop }),
+            ...(coverTempPath === undefined ? {} : { coverTempLeftover: existsSync(coverTempPath) }),
             launches,
             previewClicks,
             saveClicks,
@@ -494,6 +652,11 @@ if (import.meta.main) {
         'wujie-original-missing',
         'wujie-publish-public',
         'wujie-stale-receipt',
+        'wujie-manager-absent',
+        'wujie-manager-duplicate',
+        'wujie-manager-mismatch',
+        'wujie-manager-unreadable',
+        'wujie-manager-cover-missing',
     ];
     if (process.argv[2] === '--help' || process.argv[2] === '-h') {
         console.log(

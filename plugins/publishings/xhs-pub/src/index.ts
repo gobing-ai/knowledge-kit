@@ -19,7 +19,15 @@ import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { echoError } from '@gobing-ai/ts-utils';
 import { type AutomationGuard, createAutomationGuard } from './automation-guard';
 import { readDraftBaseline, runMode } from './flow';
-import { type ModeInput, PUBLISH_URL, resolveXhsOperation, TARGET, validateModeInput, XHS_OPERATIONS } from './modes';
+import {
+    adaptVideoGenDraft,
+    type ModeInput,
+    PUBLISH_URL,
+    resolveXhsOperation,
+    TARGET,
+    validateModeInput,
+    XHS_OPERATIONS,
+} from './modes';
 import {
     type OpenedPage,
     type OpenPage,
@@ -147,12 +155,17 @@ async function planVisit(
             parsed.data.metadata?.publishStatus === undefined && primaryStatus !== undefined
                 ? { ...parsed.data, metadata: { ...(parsed.data.metadata ?? {}), publishStatus: primaryStatus } }
                 : parsed.data;
-        const validation = await validateModeInput(requested.operation, followUpContent);
+        const adapted = adaptVideoGenDraft(requested.operation, followUpContent);
+        if ('error' in adapted) {
+            followUps.push({ operation, error: adapted.error });
+            continue;
+        }
+        const validation = await validateModeInput(requested.operation, adapted.content);
         if (validation.error !== undefined) {
             followUps.push({ operation, error: validation.error });
             continue;
         }
-        followUps.push({ content: followUpContent, operation: requested.operation, input: validation.input });
+        followUps.push({ content: adapted.content, operation: requested.operation, input: validation.input });
     }
     return { plan: { primary, followUps } };
 }
@@ -300,17 +313,20 @@ export class XhsBrowserTransport implements PublishTransport {
         const requested = resolveXhsOperation(payload.options, payload.content);
         if (requested.error !== undefined) return refuse(requested.error);
         const operation = requested.operation;
+        const adapted = adaptVideoGenDraft(operation, payload.content);
+        if ('error' in adapted) return refuse(adapted.error);
+        const content = adapted.content;
 
         // Mode validation: missing artifact, over-limit field, or an unknown publishStatus all fail
         // here, naming what is missing and the mode's limit.
-        const validation = await validateModeInput(operation, payload.content);
+        const validation = await validateModeInput(operation, content);
         if (validation.error !== undefined) return refuse(validation.error);
         const input: ModeInput = validation.input;
 
         // ADR-025 amendment (2026-10-09, task 0236 option A): one visit may compose more than one
         // note. The follow-ups ride the primary Content's `metadata.followUps` and are planned here,
         // with the primary, before any browser work.
-        const visited = await planVisit({ content: payload.content, input }, payload.content);
+        const visited = await planVisit({ content, input }, content);
         if (visited.error !== undefined) return refuse(visited.error);
         const visit = visited.plan;
 

@@ -38,10 +38,12 @@ import { describe, expect, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ShipinhaoDomFacts } from './fixtures/shipinhao-pub-dom-runner';
-import { REAL_DRAFT_URL, REAL_PUBLISH_URL, RECOVERY_HINT, STALE_RECORD_URL } from './fixtures/shipinhao-pub-dom-runner';
+import { REAL_DRAFT_URL, REAL_PUBLISH_URL, RECOVERY_HINT } from './fixtures/shipinhao-pub-dom-runner';
 
 const TMP_DIR = join(process.cwd(), '.works/tmp/test-shipinhao-pub');
 const RUNNER_PATH = join(import.meta.dir, 'fixtures', 'shipinhao-pub-dom-runner.ts');
+/** 0550 R7: the create page stays on a non-receipt URL after 保存草稿; the manager entry confirms. */
+const CREATE_URL = 'https://channels.weixin.qq.com/platform/post/create';
 
 /** Spawns the runner subprocess; its last stdout line is the JSON facts contract. */
 function runScenario(scenario: string, env: NodeJS.ProcessEnv = process.env) {
@@ -81,7 +83,8 @@ describe('shipinhao-pub real-DOM fixture runner (offline, guarded)', () => {
         expect(facts.observed?.title).toBe('Fixture 短标题');
         expect(facts.observed?.descriptionText).toContain('Fixture 描述正文，含第二句。');
         expect(facts.observed?.descriptionText).toContain('#fixturetag');
-        expect(facts.observed?.receiptUrl).toBe(REAL_DRAFT_URL);
+        expect(facts.observed?.receiptUrl).toBe(CREATE_URL);
+        expect(facts.observed?.receiptUrl).not.toContain('/record/detail/');
         // Originality controls were never touched: absent metadata.original, the entry row stays
         // unchecked and its dialog never opened.
         expect(facts.original).toBeUndefined();
@@ -132,18 +135,25 @@ describe('shipinhao-pub real-DOM fixture runner (offline, guarded)', () => {
         expect(facts.previewClicks).toBe(0);
     }, 120_000);
 
-    test('cover leg: scoped dialog file input, labeled confirm, committed slot evidence before the save', () => {
+    test('cover leg: 1344×576 artwork normalizes to 3:4, scoped dialog commits it, manager confirms the draft', () => {
         const facts = parseFacts(runScenario('wujie-cover'));
         expect(facts.ok).toBe(true);
         expect(facts.url).toBe(REAL_DRAFT_URL);
+        expect(facts.id).toBe('shp26001');
         expect(facts.confirmedBy).toBe('draft-receipt');
-        // The slot opened the scoped dialog, the dialog's own input took the PNG, the labeled
-        // 确认 committed it, and the committed slot card was visible at save time.
+        // 0550 R7: 1344×576 -> 3k×4k with k=floor(min(1344/3, 576/4))=144 -> 432×576, written to a
+        // distinct temporary PNG and removed after publish; the source artwork is preserved.
+        expect(facts.coverCrop).toMatchObject({ height: 576, width: 432 });
+        expect(facts.coverCrop?.source.endsWith('cover.png')).toBe(true);
+        expect(facts.coverCrop?.out).not.toBe(facts.coverCrop?.source);
+        expect(facts.coverTempLeftover).toBe(false);
+        // The slot opened the scoped dialog, the dialog's own input took the normalized PNG, the
+        // labeled 确认 committed it, and the committed slot card was visible at save time.
         expect(facts.coverEntryClicks).toBe(1);
         expect(facts.coverChangeEvents).toBe(1);
         expect(facts.coverConfirmClicks).toBe(1);
         expect(facts.observed?.coverAssigned).toBe(true);
-        expect(facts.observed?.coverName).toBe('cover.png');
+        expect(facts.observed?.coverName?.endsWith('-3x4-tmp.png')).toBe(true);
         expect(facts.observed?.coverCommitted).toBe(true);
         expect(facts.saveClicks).toBe(1);
         expect(facts.publishClicks).toBe(0);
@@ -197,18 +207,79 @@ describe('shipinhao-pub real-DOM fixture runner (offline, guarded)', () => {
         expect(facts.previewClicks).toBe(0);
     }, 120_000);
 
-    test('stale-receipt leg: a pre-existing receipt-shaped URL with no fresh change fails typed', () => {
+    test('stale manager entry leg: a pre-existing matching manager entry with no fresh id fails typed once', () => {
         const facts = parseFacts(runScenario('wujie-stale-receipt'));
         expect(facts.ok).toBe(false);
         expect(facts.stage).toBe('draft-receipt');
         expect(facts.error ?? '').toContain('not confirmed');
         expect(facts.url).toBeUndefined();
         expect(facts.id).toBeUndefined();
-        // The save click happened (the page recorded it and reported the stale URL it stayed on),
-        // but no fresh receipt-shaped URL ever appeared.
+        // One save click only; the pre-existing manager entry matching title/description must never
+        // be accepted as the fresh record, and no stale create-page anchor is promoted to a receipt.
         expect(facts.saveClicks).toBe(1);
         expect(facts.publishClicks).toBe(0);
-        expect(facts.observed?.receiptUrl).toBe(STALE_RECORD_URL);
+        expect(facts.observed?.receiptUrl).toBe(CREATE_URL);
+        expect(facts.previewClicks).toBe(0);
+    }, 120_000);
+
+    test('absent manager entry leg: no fresh manager row fails draft-receipt without another save', () => {
+        const facts = parseFacts(runScenario('wujie-manager-absent'));
+        expect(facts.ok).toBe(false);
+        expect(facts.stage).toBe('draft-receipt');
+        expect(facts.error ?? '').toContain('not confirmed');
+        expect(facts.url).toBeUndefined();
+        expect(facts.id).toBeUndefined();
+        expect(facts.saveClicks).toBe(1);
+        expect(facts.publishClicks).toBe(0);
+        expect(facts.previewClicks).toBe(0);
+    }, 120_000);
+
+    test('duplicate manager entries leg: two fresh ids fail ambiguous draft-receipt without another save', () => {
+        const facts = parseFacts(runScenario('wujie-manager-duplicate'));
+        expect(facts.ok).toBe(false);
+        expect(facts.stage).toBe('draft-receipt');
+        expect(facts.error ?? '').toContain('receipt is ambiguous');
+        expect(facts.url).toBeUndefined();
+        expect(facts.id).toBeUndefined();
+        expect(facts.saveClicks).toBe(1);
+        expect(facts.publishClicks).toBe(0);
+        expect(facts.previewClicks).toBe(0);
+    }, 120_000);
+
+    test('mismatched manager record leg: a fresh row with wrong title/description fails without another save', () => {
+        const facts = parseFacts(runScenario('wujie-manager-mismatch'));
+        expect(facts.ok).toBe(false);
+        expect(facts.stage).toBe('draft-receipt');
+        expect(facts.error ?? '').toContain('no longer matches the requested content');
+        expect(facts.url).toBeUndefined();
+        expect(facts.id).toBeUndefined();
+        expect(facts.saveClicks).toBe(1);
+        expect(facts.publishClicks).toBe(0);
+        expect(facts.previewClicks).toBe(0);
+    }, 120_000);
+
+    test('cover-missing saved detail leg: uncommitted requested cover fails without another save', () => {
+        const facts = parseFacts(runScenario('wujie-manager-cover-missing'));
+        expect(facts.ok).toBe(false);
+        expect(facts.stage).toBe('draft-receipt');
+        expect(facts.error ?? '').toContain('no longer matches the requested content');
+        expect(facts.url).toBeUndefined();
+        expect(facts.id).toBeUndefined();
+        expect(facts.coverConfirmClicks).toBe(1);
+        expect(facts.saveClicks).toBe(1);
+        expect(facts.publishClicks).toBe(0);
+        expect(facts.previewClicks).toBe(0);
+    }, 120_000);
+
+    test('unreadable manager baseline leg: refuses before the save click', () => {
+        const facts = parseFacts(runScenario('wujie-manager-unreadable'));
+        expect(facts.ok).toBe(false);
+        expect(facts.stage).toBe('draft-receipt');
+        expect(facts.error ?? '').toContain('draft manager baseline unreadable');
+        expect(facts.url).toBeUndefined();
+        expect(facts.id).toBeUndefined();
+        expect(facts.saveClicks).toBe(0);
+        expect(facts.publishClicks).toBe(0);
         expect(facts.previewClicks).toBe(0);
     }, 120_000);
 
@@ -217,5 +288,31 @@ describe('shipinhao-pub real-DOM fixture runner (offline, guarded)', () => {
         const fixtureSource = await readFile(RUNNER_PATH, 'utf-8');
         expect(fixtureSource).toContain('route.abort()');
         expect(fixtureSource).toContain("'https://channels.weixin.qq.com/**'");
+    });
+
+    test('draft manager selectors stay fixture-backed by the sanitized snapshots', async () => {
+        const managerFixture = await readFile(
+            join(import.meta.dir, 'fixtures', 'draft-list-manager.fixture.html'),
+            'utf-8',
+        );
+        const detailFixture = await readFile(join(import.meta.dir, 'fixtures', 'draft-detail.fixture.html'), 'utf-8');
+        for (const token of [
+            'ul class="draft-list"',
+            'li class="draft-item" data-draft-id=',
+            'class="draft-title"',
+            'class="draft-desc"',
+            'class="draft-detail-link"',
+        ]) {
+            expect(managerFixture).toContain(token);
+        }
+        for (const token of [
+            'article class="draft-detail" data-draft-id=',
+            'class="draft-detail-title"',
+            'class="draft-detail-desc"',
+            'class="cover-preview-wrap"',
+            'class="original-checkbox"',
+        ]) {
+            expect(detailFixture).toContain(token);
+        }
     });
 });

@@ -28,6 +28,20 @@ is out of scope here.
 Environment variables win over the file:
 `KK_YOUTUBE_CLIENT_ID`, `KK_YOUTUBE_CLIENT_SECRET`, `KK_YOUTUBE_REFRESH_TOKEN`.
 
+## Offline readiness preflight
+
+Check the OAuth2 configuration before an upload — offline, with zero HTTP requests and no secrets
+printed:
+
+```bash
+bun plugins/publishings/youtube-pub/src/index.ts --preflight
+```
+
+It succeeds (exit 0) when all three environment variables are set or
+`~/.config/kk/youtube-oauth.json` is a regular file with mode `600` holding `client_id`,
+`client_secret` and `refresh_token`. Any absent, malformed, incomplete or group/world-readable
+configuration exits nonzero with setup guidance. `--preflight` cannot be combined with `--in/--out`.
+
 ## Invocation
 
 ```bash
