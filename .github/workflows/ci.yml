@@ -33,7 +33,9 @@ jobs:
         # voice-gen tests (applySpeed/transcode) and the coverage gate need it.
         # wiki-normalize-document needs poppler-utils (pdfinfo/pdftotext/pdftoppm)
         # and tesseract-ocr with eng + chi_sim traineddata.
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg poppler-utils tesseract-ocr tesseract-ocr-chi-sim
+        # The runner image ships no CJK font: the video-gen outro render then draws no
+        # glyphs and the green-CTA pixel assertion fails (run 49669742939).
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-cjk poppler-utils tesseract-ocr tesseract-ocr-chi-sim
 
       - name: Install uv and provision video-gen audio worker + Whisper model
         # wiki-normalize-audio invokes the video-gen uv caption worker and asserts real
