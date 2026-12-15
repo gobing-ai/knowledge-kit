@@ -2,11 +2,11 @@
 schema_version: 1
 id: "D94"
 name: "Centralized daily-news-video skill and 5-stage short-video pipeline"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-15T01:28:11.233Z"
-updated_at: "2026-12-15T04:38:39.515Z"
+updated_at: "2026-12-15T06:37:56.815Z"
 ---
 
 # D94: Centralized daily-news-video skill and 5-stage short-video pipeline
@@ -97,10 +97,13 @@ Feature: Centralized daily-news-video skill and 5-stage short-video pipeline
 | WBS | Task | Status |
 | --- | ---- | ------ |
 | 0551 | Create and validate daily-news-video skill in plugins/kk | todo |
-| 0549 | Multi-segment MuseTalk stitching and 5-stage script/TTS budgeting in video-gen | todo |
+| 0549 | Multi-segment MuseTalk stitching and 5-stage script/TTS budgeting in video-gen | testing |
 | 0550 | Three-channel video publish fixes for shipinhao-pub, xhs-pub, and youtube-pub | todo |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
 
 ## History
+
+- 2026-12-15T06:37:56.815Z backlog → active (system)
+

@@ -5,7 +5,7 @@ import { type RenderProvenance, videoGenContentSchema } from '@gobing-ai/kk-core
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { echoError } from '@gobing-ai/ts-utils';
 import { transcribeWords } from './captions';
-import { type BudgetLock, resolveLedgerPath } from './ccu-ledger';
+import { type BudgetLock, type ColabGpu, resolveLedgerPath } from './ccu-ledger';
 import {
     type ColabJob,
     type ColabJobResult,
@@ -21,6 +21,7 @@ import {
     assertPresenterWindows,
     COMPOSITION_ID,
     chunkCaptions,
+    type HookWindow,
     HYBRID_PIP_COMPOSITION_ID,
     type PresenterWindow,
     resolveHookWindow,
@@ -28,6 +29,14 @@ import {
     resolveStandaloneWindow,
     VIDEO,
 } from './layout';
+import {
+    cutsSidecarPath,
+    detectSilenceCuts,
+    MUSETALK_BATCH_THRESHOLD_SEC,
+    parseCutsSidecar,
+    planMusetalkChunkWindows,
+    stitchMusetalkClips,
+} from './musetalk-segments';
 import { type RunProcess, runtimeRunProcess } from './process';
 import { buildAvatarProps, buildEditorialProps, buildHybridPipProps } from './props';
 import { type RenderVideo, renderReel, stageAssets, stageAudio } from './render';
@@ -35,6 +44,7 @@ import { parseVideoGenRequestInput } from './request';
 import {
     assertMusetalkBudget,
     estimateMusetalkJobSec,
+    MUSETALK_BUDGET_RATIO,
     MUSETALK_DEFAULT_GPU,
     MUSETALK_DEFAULT_TIMEOUT_MS,
     prepareVisualLayer,
@@ -173,9 +183,11 @@ async function appendPresenterTiming(args: {
  * guard covers every presenter window and the single clip an avatar (or no-window PiP) brief renders.
  * A non-T4 card is not judged by the T4 cost model, and an EchoMimic job is not modelled at all.
  */
-function assertAvatarBudget(input: RenderInput, videoDurationSec: number): void {
+function assertAvatarBudget(input: RenderInput, videoDurationSec: number, batched = false): void {
     if (input.visualMode === 'editorial') return;
     if ((input.provider ?? 'musetalk') !== 'musetalk') return;
+    // A batched full-screen avatar budgets each <=15s segment instead of the whole span (0549 R4).
+    if (batched) return;
     const gpu = input.colab?.gpu ?? MUSETALK_DEFAULT_GPU;
     const timeoutMs = input.colab?.timeoutMs ?? MUSETALK_DEFAULT_TIMEOUT_MS;
     const windows = input.presenterWindows;
@@ -191,6 +203,70 @@ function assertAvatarBudget(input: RenderInput, videoDurationSec: number): void 
             timeoutMs,
         });
     }
+}
+
+/**
+ * 0549 R4: refuse a batched MuseTalk avatar that cannot fit its session timeout before any spend.
+ * Each chunk is judged by the T4 cost model, and the sum must stay inside 90% of the session.
+ */
+function assertAvatarBatchBudget(args: { chunks: readonly HookWindow[]; gpu: ColabGpu; timeoutMs: number }): void {
+    for (const [index, chunk] of args.chunks.entries()) {
+        assertMusetalkBudget({
+            label: `avatar segment ${index + 1}/${args.chunks.length} (${chunk.startSec.toFixed(1)}s–${chunk.endSec.toFixed(1)}s)`,
+            audioSec: chunk.endSec - chunk.startSec,
+            gpu: args.gpu,
+            timeoutMs: args.timeoutMs,
+        });
+    }
+    if (args.gpu !== 'T4') return;
+    const total = args.chunks.reduce((sum, chunk) => sum + estimateMusetalkJobSec(chunk.endSec - chunk.startSec), 0);
+    const limit = (args.timeoutMs / 1000) * MUSETALK_BUDGET_RATIO;
+    if (total > limit) {
+        const neededMs = Math.ceil(total / MUSETALK_BUDGET_RATIO) * 1000;
+        throw new Error(
+            `video-gen: batched MuseTalk avatar (${args.chunks.length} segments) is estimated at ${total.toFixed(0)}s on a T4, over the ${limit.toFixed(0)}s budget of the ${args.timeoutMs}ms session timeout; set an explicit runtime colab.timeoutMs of at least ${neededMs} (2400000 for three 15s chunks)`,
+        );
+    }
+}
+
+/**
+ * Plan a full-screen MuseTalk avatar longer than 18s into <=15s segments on the hook clock (0549 R4).
+ * Returns `undefined` for every other brief (PiP windows, EchoMimic, editorial, <=18s single pass), so
+ * the existing single-clip path is untouched. Cuts come from a digest-matching WAV-adjacent sidecar
+ * rebased to the hook, else from ffmpeg silence detection; an unsplittable span refuses here.
+ */
+async function planFullScreenMusetalkBatch(args: {
+    input: RenderInput;
+    window: HookWindow & { durationSec: number };
+    portraitPath: string | undefined;
+    runProcess: RunProcess;
+    fs: FileSystem;
+}): Promise<HookWindow[] | undefined> {
+    const { input, window, portraitPath } = args;
+    if (portraitPath === undefined) return undefined;
+    if (input.visualMode !== 'avatar') return undefined;
+    if ((input.provider ?? 'musetalk') !== 'musetalk') return undefined;
+    if ((input.presenterWindows ?? []).length > 0) return undefined;
+    if (window.durationSec <= MUSETALK_BATCH_THRESHOLD_SEC) return undefined;
+    const digest = Bun.SHA256.hash(await Bun.file(input.audioPath).bytes(), 'hex');
+    let sourceCuts: number[] | undefined;
+    const sidecarPath = cutsSidecarPath(input.audioPath);
+    if (await args.fs.exists(sidecarPath)) {
+        sourceCuts = parseCutsSidecar(await args.fs.readFile(sidecarPath), digest) ?? undefined;
+    }
+    if (sourceCuts === undefined) {
+        sourceCuts = await detectSilenceCuts({ audioPath: input.audioPath, runProcess: args.runProcess });
+    }
+    const hookCuts = sourceCuts
+        .map((cut) => Number((cut - window.startSec).toFixed(3)))
+        .filter((cut) => cut > 0 && cut < window.durationSec);
+    const chunks = planMusetalkChunkWindows(window.durationSec, hookCuts);
+    assertAvatarBatchBudget({
+        chunks,
+        gpu: input.colab?.gpu ?? MUSETALK_DEFAULT_GPU,
+        timeoutMs: input.colab?.timeoutMs ?? MUSETALK_DEFAULT_TIMEOUT_MS,
+    });
+    return chunks;
 }
 
 /**
@@ -273,9 +349,12 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
         const window = resolveWindow(input, audioDurationSec);
         // 0529 R2: the video length is known only now, and it is what bounds every presenter window.
         assertPresenterWindows(input.presenterWindows ?? [], window.durationSec);
+        // 0549 R4: plan a long full-screen MuseTalk avatar into <=15s segments on the hook clock
+        // before the single-clip budget guard, so an 18–45s short is admitted per segment.
+        const batchWindows = await planFullScreenMusetalkBatch({ input, window, portraitPath, runProcess, fs });
         // 0530 R2: a MuseTalk job that cannot fit the job timeout is refused before any GPU spend —
         // every presenter window, plus the single clip of an avatar or no-window PiP brief.
-        assertAvatarBudget(input, window.durationSec);
+        assertAvatarBudget(input, window.durationSec, batchWindows !== undefined);
 
         const { artifacts } = input;
         await fs.ensureDir(artifacts.publicDir);
@@ -324,7 +403,7 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
             // failure exits nonzero (the daily node's `onError: continue` keeps the episode alive).
             const providerId = input.provider ?? 'musetalk';
             const avatarFor = (
-                audioPath: string,
+                audioPaths: string[],
                 extra: { outputName?: string; logSuffix?: string; onJobResult?: (result: ColabJobResult) => void },
             ) =>
                 resolveAvatarProvider(providerId, {
@@ -338,7 +417,8 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
                     ),
                     remoteDir: '/content/kk-video',
                     portraitPath,
-                    audioPath,
+                    audioPath: audioPaths[0] as string,
+                    audioPaths,
                     exists: async (path: string) => (await fs.exists(path)) === true,
                     ...(input.colab?.gpu === undefined ? {} : { gpu: input.colab.gpu }),
                     ...(input.colab?.timeoutMs === undefined ? {} : { timeoutMs: input.colab.timeoutMs }),
@@ -349,12 +429,6 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
             // anyway, and concurrent T4 sessions are not safe. Each window is sliced un-faded from the
             // already-cut hook audio on the video clock, so a brief `clip` offset is never applied
             // twice and no fade closes the mouth mid-sentence.
-            const windowAudios = await slicePresenterWindows({
-                windows: input.presenterWindows ?? [],
-                hookPath: artifacts.hookPath,
-                outputDir: input.outputDir,
-                runProcess,
-            });
             const presenterClips: string[] = [];
             const presenterTiming: PresenterTimingEntry[] = [];
             const timingWrites: Promise<void>[] = [];
@@ -363,6 +437,7 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
             const recordTiming = async (
                 job: { window: number; startSec: number; endSec: number },
                 result: ColabJobResult,
+                estimateOverride?: number,
             ) => {
                 const audioSec = job.endSec - job.startSec;
                 const timing =
@@ -374,7 +449,10 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
                     startSec: job.startSec,
                     endSec: job.endSec,
                     audioSec: Number(audioSec.toFixed(2)),
-                    estimateSec: providerId === 'musetalk' ? Number(estimateMusetalkJobSec(audioSec).toFixed(0)) : null,
+                    estimateSec:
+                        providerId === 'musetalk'
+                            ? Number((estimateOverride ?? estimateMusetalkJobSec(audioSec)).toFixed(0))
+                            : null,
                     totalSec: result.durationSec,
                     stageSec: result.stageSec ?? {},
                     bootstrapSec: timing.bootstrapSec,
@@ -383,29 +461,73 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
                 presenterTiming.push(entry);
                 await appendPresenterTiming({ fs, outputDir: input.outputDir, clipId: input.clipId, entry });
             };
-            for (const [position, audioPath] of windowAudios.entries()) {
-                const window = providedWindows[position] as PresenterWindow;
-                const job = { window: position + 1, startSec: window.startSec, endSec: window.endSec };
-                const layer = await avatarFor(audioPath, {
-                    outputName: `${input.providerNameBase}_presenter_${position + 1}.mp4`,
-                    logSuffix: `-${position + 1}`,
+            if (batchWindows !== undefined) {
+                // 0549 R4: one ColabJob carries the portrait + every numbered chunk and returns the
+                // ordered clips; the joined presenter is one video-only clip for the existing shell.
+                const chunkAudios = await slicePresenterWindows({
+                    windows: batchWindows,
+                    hookPath: artifacts.hookPath,
+                    outputDir: input.outputDir,
+                    runProcess,
+                });
+                const batchJob = { window: 0, startSec: 0, endSec: window.durationSec };
+                const totalEstimate = batchWindows.reduce(
+                    (sum, chunk) => sum + estimateMusetalkJobSec(chunk.endSec - chunk.startSec),
+                    0,
+                );
+                const layer = await avatarFor(chunkAudios, {
                     onJobResult: (result) => {
-                        // Fire-and-forget would lose the line on a failed job; the promise is awaited
-                        // below through `timingWrites`.
-                        timingWrites.push(recordTiming(job, result));
+                        timingWrites.push(recordTiming(batchJob, result, totalEstimate));
                     },
                 }).prepare({ images: [] });
                 const produced = layer.kind === 'clips' ? layer.clips : [];
-                if (produced.length !== 1) {
+                if (produced.length !== batchWindows.length) {
                     throw new Error(
-                        `video-gen: presenter window ${position + 1} produced ${produced.length} clips, expected 1`,
+                        `video-gen: batched MuseTalk job produced ${produced.length}/${batchWindows.length} segment clips`,
                     );
                 }
-                presenterClips.push(...produced);
+                presenterClips.push(
+                    await stitchMusetalkClips({
+                        clips: produced,
+                        cuts: batchWindows.slice(0, -1).map((chunk) => chunk.endSec),
+                        durationSec: window.durationSec,
+                        outputPath: join(input.outputDir, `${input.providerNameBase}_presenter.mp4`),
+                        fps: VIDEO.fps,
+                        runProcess,
+                        fs,
+                    }),
+                );
+            } else {
+                const windowAudios = await slicePresenterWindows({
+                    windows: providedWindows,
+                    hookPath: artifacts.hookPath,
+                    outputDir: input.outputDir,
+                    runProcess,
+                });
+                for (const [position, audioPath] of windowAudios.entries()) {
+                    const window = providedWindows[position] as PresenterWindow;
+                    const job = { window: position + 1, startSec: window.startSec, endSec: window.endSec };
+                    const layer = await avatarFor([audioPath], {
+                        outputName: `${input.providerNameBase}_presenter_${position + 1}.mp4`,
+                        logSuffix: `-${position + 1}`,
+                        onJobResult: (result) => {
+                            // Fire-and-forget would lose the line on a failed job; the promise is awaited
+                            // below through `timingWrites`.
+                            timingWrites.push(recordTiming(job, result));
+                        },
+                    }).prepare({ images: [] });
+                    const produced = layer.kind === 'clips' ? layer.clips : [];
+                    if (produced.length !== 1) {
+                        throw new Error(
+                            `video-gen: presenter window ${position + 1} produced ${produced.length} clips, expected 1`,
+                        );
+                    }
+                    presenterClips.push(...produced);
+                }
             }
             if (presenterClips.length === 0) {
                 const job = { window: 0, startSec: 0, endSec: window.durationSec };
-                const single = await avatarFor(artifacts.hookPath, {
+                const single = await avatarFor([artifacts.hookPath], {
                     onJobResult: (result) => {
                         timingWrites.push(recordTiming(job, result));
                     },

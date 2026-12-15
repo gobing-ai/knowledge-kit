@@ -32,7 +32,7 @@ interface Harness {
 
 /** Fake runner: answers ffprobe, writes the sliced wav, writes the caption track. */
 function harness(
-    options: { duration?: string; ffmpegCode?: number; uvCode?: number; renderError?: Error } = {},
+    options: { duration?: string; ffmpegCode?: number; uvCode?: number; renderError?: Error; silence?: string } = {},
 ): Harness {
     const calls: string[][] = [];
     const renderCalls: Parameters<RenderVideo>[0][] = [];
@@ -42,6 +42,9 @@ function harness(
         if (argv[0] === 'ffmpeg') {
             if (options.ffmpegCode !== undefined && options.ffmpegCode !== 0) {
                 return { code: options.ffmpegCode, stdout: '', stderr: 'Invalid data found when processing input' };
+            }
+            if (argv.some((arg) => arg.includes('silencedetect'))) {
+                return { code: 0, stdout: '', stderr: options.silence ?? '' };
             }
             writeFileSync(argv[argv.length - 1] as string, 'WAV');
             return { code: 0, stdout: '', stderr: '' };
@@ -278,21 +281,22 @@ describe('single-clip MuseTalk budget (0530 R2)', () => {
         ...extra,
     });
 
-    it('refuses an avatar clip that cannot fit and submits one that can', async () => {
-        // 26 s of audio estimates 545 s on a T4, over the 540 s budget of the 600 s timeout.
+    it('keeps the <=18s single pass and refuses an unsplittable >18s avatar before colab', async () => {
+        // 18 s estimates 445 s on a T4: inside the 540 s budget of the default 600 s timeout.
+        const submitted = argvFor(avatarBrief(18));
+        const ok = harness({ duration: '18' });
+        expect(await main(submitted.argv, { runProcess: ok.runProcess, render: ok.render })).toBe(1);
+        // The fake runner has no `colab`, so the job fails — the point is that the guard let it run.
+        expect(ok.calls.some((call) => call[0] === 'ffmpeg')).toBe(true);
+
+        // 26 s is past the 18 s single-pass threshold (0549 R4): the planner needs a cut within 15 s
+        // before any Colab allocation, and this silent fixture has none.
         const refused = argvFor(avatarBrief(26));
         const h = harness({ duration: '26' });
         expect(await main(refused.argv, { runProcess: h.runProcess, render: h.render })).toBe(1);
         expect(existsSync(refused.outPath)).toBe(false);
-        expect(h.calls.some((call) => call[0] !== 'ffprobe')).toBe(false);
+        expect(h.calls.some((call) => call.some((arg) => arg.includes('colab')))).toBe(false);
         expect(h.renderCalls).toHaveLength(0);
-
-        // 25 s estimates 532.5 s: submitted (the presenter job itself is covered in avatar-provider).
-        const submitted = argvFor(avatarBrief(25));
-        const ok = harness({ duration: '25' });
-        expect(await main(submitted.argv, { runProcess: ok.runProcess, render: ok.render })).toBe(1);
-        // The fake runner has no `colab`, so the job fails — the point is that the guard let it run.
-        expect(ok.calls.some((call) => call[0] !== 'ffprobe')).toBe(true);
     });
 
     it('guards the no-window hybrid-pip clip and skips the model off a T4', async () => {
@@ -302,13 +306,16 @@ describe('single-clip MuseTalk budget (0530 R2)', () => {
         expect(await main(pip.argv, { runProcess: h.runProcess, render: h.render })).toBe(1);
         expect(h.calls.some((call) => call[0] !== 'ffprobe')).toBe(false);
 
-        // The T4 constants describe no other card: an A100 job is not refused by the guard.
+        // The T4 constants describe no other card: an A100 job is not refused by the T4 budget.
         const brief = makeStandaloneBrief({ visualMode: 'avatar', durationTargetSec: 45 });
         const a100 = argvFor({ ...brief, colab: { gpu: 'A100' } });
-        const ok = harness({ duration: '45' });
+        const ok = harness({
+            duration: '45',
+            silence: 'silence_start: 14.8\nsilence_end: 15.2\nsilence_start: 29.8\nsilence_end: 30.2',
+        });
         expect(await main(a100.argv, { runProcess: ok.runProcess, render: ok.render })).toBe(1);
-        // Not the guard's refusal: the fake runner has no `colab`, so the job itself fails.
-        expect(ok.calls.some((call) => call[0] !== 'ffprobe')).toBe(true);
+        // Not the guard's refusal: the job itself fails after the three chunks were planned.
+        expect(ok.calls.filter((call) => call[0] === 'ffmpeg').length).toBeGreaterThan(1);
     });
 });
 

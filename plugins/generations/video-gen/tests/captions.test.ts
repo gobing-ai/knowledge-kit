@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -10,6 +10,7 @@ import {
     transcribeWords,
 } from '../src/captions';
 import type { RunProcess } from '../src/process';
+import { runtimeRunProcess } from '../src/process';
 
 /**
  * AC3 (R4) — the word-timestamp step against a fake worker: locked uv argv, env model selection,
@@ -113,4 +114,75 @@ describe('transcribeWords', () => {
             }),
         ).rejects.toThrow(/no readable JSON/);
     });
+});
+
+describe('Simplified Chinese normalization through the real Python worker (0549 AC5)', () => {
+    const PLUGIN_ROOT = join(import.meta.dir, '..');
+
+    /** Run align_captions.normalize_words in the plugin's locked uv env and write words.json. */
+    async function convert(payload: unknown): Promise<Record<string, unknown>> {
+        const dir = mkdtempSync(join(tmpdir(), 'kk-captions-zh-'));
+        const inputPath = join(dir, 'in.json');
+        const outputPath = join(dir, 'words.json');
+        writeFileSync(inputPath, JSON.stringify(payload));
+        const script = [
+            'import json, sys',
+            'sys.path.insert(0, sys.argv[1])',
+            'import align_captions',
+            'payload = json.load(open(sys.argv[2], encoding="utf-8"))',
+            'payload["words"] = align_captions.normalize_words(payload["words"], payload.get("language", ""))',
+            'json.dump(payload, open(sys.argv[3], "w", encoding="utf-8"), ensure_ascii=False)',
+        ].join('\n');
+        const result = await runtimeRunProcess(
+            [
+                'uv',
+                'run',
+                '--project',
+                PLUGIN_ROOT,
+                '--locked',
+                '--offline',
+                '--no-dev',
+                'python',
+                '-c',
+                script,
+                join(PLUGIN_ROOT, 'python'),
+                inputPath,
+                outputPath,
+            ],
+            { timeoutMs: 300_000, cwd: PLUGIN_ROOT },
+        );
+        expect(result.stderr).not.toContain('Traceback');
+        expect(result.code).toBe(0);
+        return JSON.parse(readFileSync(outputPath, 'utf-8')) as Record<string, unknown>;
+    }
+
+    it('converts traditional forms to Simplified Chinese while preserving timing and Latin names', async () => {
+        const words = [
+            { word: '測試', startSec: 0.12, endSec: 0.4 },
+            { word: '軟體', startSec: 0.4, endSec: 0.78 },
+            { word: 'OpenAI', startSec: 0.78, endSec: 1.24 },
+            { word: '發布', startSec: 1.24, endSec: 1.6 },
+        ];
+        const converted = await convert({ model: 'small', language: 'zh', words, waveform: [0.4, 0.7] });
+
+        expect(converted.language).toBe('zh');
+        expect(converted.waveform).toEqual([0.4, 0.7]);
+        expect(converted.words).toEqual([
+            { word: '测试', startSec: 0.12, endSec: 0.4 },
+            { word: '软件', startSec: 0.4, endSec: 0.78 },
+            { word: 'OpenAI', startSec: 0.78, endSec: 1.24 },
+            { word: '发布', startSec: 1.24, endSec: 1.6 },
+        ]);
+        // The converted track is still a valid caption payload.
+        expect(parseWordsPayload(converted)).toHaveLength(4);
+    }, 300_000);
+
+    it('leaves words untouched when the detected language is not Chinese', async () => {
+        const words = [
+            { word: '測試', startSec: 0, endSec: 0.5 },
+            { word: 'software', startSec: 0.5, endSec: 1 },
+        ];
+        const converted = await convert({ model: 'small', language: 'en', words });
+        expect(converted.words).toEqual(words);
+    }, 300_000);
 });

@@ -310,6 +310,8 @@ export interface AvatarProviderOptions extends Wan21ProviderOptions {
     /** Absolute path of the operator's (or consented) portrait. */
     portraitPath: string;
     audioPath: string;
+    /** Ordered segment WAVs for one batched session (0549); defaults to `[audioPath]`. */
+    audioPaths?: string[];
     /** Output clip name; a presenter window names its own (0530). Defaults to `<runDate>_presenter.mp4`. */
     outputName?: string;
     /** Worker-log suffix, so one window's failure log does not overwrite the next (0530). */
@@ -365,6 +367,11 @@ export function assertMusetalkBudget(args: {
     }
 }
 
+/** `<base>-<n>.<ext>` for ordered batch outputs; the single-clip name is kept untouched elsewhere. */
+export function numberedPresenterName(base: string, index: number): string {
+    return base.replace(/(\.[^.]+)?$/, (extension) => `-${index + 1}${extension}`);
+}
+
 function createAvatarProvider(jobType: 'musetalk' | 'echomimic-v2', options: AvatarProviderOptions): VisualProvider {
     const gpu = options.gpu ?? (jobType === 'musetalk' ? MUSETALK_DEFAULT_GPU : ECHOMIMIC_DEFAULT_GPU);
     const timeoutMs =
@@ -377,13 +384,18 @@ function createAvatarProvider(jobType: 'musetalk' | 'echomimic-v2', options: Ava
                     `video-gen: echomimic-v2 cannot run on ${gpu} (half-body synthesis needs an A100, or an L4)`,
                 );
             }
-            const outputName = options.outputName ?? `${options.runDate}_presenter.mp4`;
+            const audios = options.audioPaths ?? [options.audioPath];
+            if (audios.length === 0) throw new Error(`${jobType} job needs at least one audio segment`);
+            const baseName = options.outputName ?? `${options.runDate}_presenter.mp4`;
+            // One job carries the portrait plus every numbered chunk and returns ordered outputNames.
+            const outputNames =
+                audios.length === 1 ? [baseName] : audios.map((_, index) => numberedPresenterName(baseName, index));
             const result = await options.runJob({
                 jobType,
                 gpu,
                 script: options.script,
-                inputPaths: [options.portraitPath, options.audioPath],
-                outputNames: [outputName],
+                inputPaths: [options.portraitPath, ...audios],
+                outputNames,
                 remoteDir: options.remoteDir,
                 runDate: options.runDate,
                 timeoutMs,
@@ -392,12 +404,19 @@ function createAvatarProvider(jobType: 'musetalk' | 'echomimic-v2', options: Ava
             });
             options.onJobResult?.(result);
             if (!result.ok) throw new Error(result.error ?? `${jobType} job failed`);
-            const [clip] = result.outputs;
-            if (clip === undefined) throw new Error(`${jobType} job produced no presenter clip`);
-            if (options.exists !== undefined && !(await options.exists(clip))) {
-                throw new Error(`${jobType} reported ${clip} but the file is not on disk`);
+            if (result.outputs.length !== outputNames.length) {
+                throw new Error(
+                    `${jobType} job produced ${result.outputs.length}/${outputNames.length} presenter clips`,
+                );
             }
-            return { kind: 'clips', clips: [clip] };
+            if (options.exists !== undefined) {
+                for (const clip of result.outputs) {
+                    if (!(await options.exists(clip))) {
+                        throw new Error(`${jobType} reported ${clip} but the file is not on disk`);
+                    }
+                }
+            }
+            return { kind: 'clips', clips: result.outputs };
         },
     };
 }

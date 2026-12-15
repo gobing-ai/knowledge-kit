@@ -76,6 +76,19 @@ def load_audio(audio: Path) -> "np.ndarray":
         return np.fromfile(raw, dtype=np.int16).astype(np.float32) / 32768.0
 
 
+def normalize_words(words: list[dict], language: str) -> list[dict]:
+    """Convert word text to Simplified Chinese when the detected language is Chinese.
+
+    Timings and non-Chinese text (Latin names, numbers) pass through untouched: `zhconv` only
+    rewrites the Chinese forms it knows.
+    """
+    if not (language or "").lower().startswith("zh"):
+        return words
+    import zhconv
+
+    return [{**word, "word": zhconv.convert(word["word"], "zh-cn")} for word in words]
+
+
 def transcribe(audio: Path, model_name: str, language: str | None) -> dict:
     # Imported late so `--help` and argument errors never pay the model-stack import.
     import numpy as np
@@ -85,7 +98,6 @@ def transcribe(audio: Path, model_name: str, language: str | None) -> dict:
     peaks = [float(np.max(np.abs(window), initial=0)) for window in np.array_split(samples, 48)]
     peak = max(peaks) or 1
     model = WhisperModel(model_name, device="cpu", compute_type="int8")
-    import zhconv
 
     use_zh_prompt = language is None or language.lower().startswith("zh")
     segments, info = model.transcribe(
@@ -97,7 +109,6 @@ def transcribe(audio: Path, model_name: str, language: str | None) -> dict:
         initial_prompt="以下是普通话的句子，请使用简体中文。" if use_zh_prompt else None,
     )
     detected_lang = getattr(info, "language", None) or ""
-    normalize_zh = detected_lang.lower().startswith("zh")
     words: list[dict] = []
     for segment in segments:
         for word in segment.words or []:
@@ -105,15 +116,13 @@ def transcribe(audio: Path, model_name: str, language: str | None) -> dict:
             # Whisper's leading spaces separate English words while keeping CJK tokens contiguous.
             if not text.strip():
                 continue
-            if normalize_zh:
-                text = zhconv.convert(text, "zh-cn")
             words.append(
                 {"word": text, "startSec": round(float(word.start), 3), "endSec": round(float(word.end), 3)}
             )
     return {
         "model": model_name,
         "language": detected_lang,
-        "words": words,
+        "words": normalize_words(words, detected_lang),
         "waveform": [round(value / peak, 3) for value in peaks],
     }
 

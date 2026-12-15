@@ -2,7 +2,9 @@ import { describe, expect, it } from 'bun:test';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { nodeFileSystem } from '../src/fs';
 import { aiLabelBox, chunkCaptions, pipBox, VIDEO, type WordTimestamp } from '../src/layout';
+import { stitchMusetalkClips } from '../src/musetalk-segments';
 import { runtimeRunProcess } from '../src/process';
 import { buildAvatarProps, buildEditorialProps, buildHybridPipProps } from '../src/props';
 import { remotionRender } from '../src/remotion/engine';
@@ -456,4 +458,119 @@ describe('avatar reels (heavy)', () => {
             expect((await chipAt(plainPath, at)).borderBrightness).toBeLessThan(60);
         }
     }, 900_000);
+});
+
+describe('multi-segment MuseTalk joins (0549 AC4)', () => {
+    const SEGMENT_SEC = 2;
+    const TOTAL_SEC = SEGMENT_SEC * 3;
+    const COLORS = [0x203040, 0x802040, 0x208040] as const;
+
+    it('joins ordered presenter segments at the cumulative cuts and keeps A/V drift within one frame', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'kk-video-stitch-'));
+        const audioPath = join(dir, 'hook.wav');
+        const segmentPaths = COLORS.map((_, index) => join(dir, `seg-${index + 1}.mp4`));
+
+        for (const argv of [
+            [
+                'ffmpeg',
+                '-y',
+                '-loglevel',
+                'error',
+                '-f',
+                'lavfi',
+                '-i',
+                `sine=frequency=440:duration=${TOTAL_SEC}`,
+                '-ar',
+                '44100',
+                '-ac',
+                '2',
+                audioPath,
+            ],
+            ...COLORS.map((color, index) => [
+                'ffmpeg',
+                '-y',
+                '-loglevel',
+                'error',
+                '-f',
+                'lavfi',
+                '-i',
+                `color=c=${hex(color)}:s=${VIDEO.width}x${VIDEO.height}:d=${SEGMENT_SEC}:r=${VIDEO.fps}`,
+                '-c:v',
+                'libx264',
+                '-pix_fmt',
+                'yuv420p',
+                segmentPaths[index] as string,
+            ]),
+        ]) {
+            expect((await runtimeRunProcess(argv)).code).toBe(0);
+        }
+
+        const stitchedPath = join(dir, 'stitched.mp4');
+        await stitchMusetalkClips({
+            clips: segmentPaths,
+            cuts: [SEGMENT_SEC, SEGMENT_SEC * 2],
+            durationSec: TOTAL_SEC,
+            outputPath: stitchedPath,
+            fps: VIDEO.fps,
+            runProcess: runtimeRunProcess,
+            fs: nodeFileSystem,
+        });
+
+        // Ordered joins: each sampled mid-segment frame is that segment's own colour.
+        for (const [index, color] of COLORS.entries()) {
+            const at = SEGMENT_SEC * index + SEGMENT_SEC / 2;
+            expect(matches(await framePixel(stitchedPath, at, VIDEO.width / 2, VIDEO.height / 2), color)).toBe(true);
+        }
+        // Video-only and trimmed to the hook length: the composition supplies the soundtrack once.
+        const stitched = await probe(stitchedPath);
+        expect(stitched.streams.some((stream) => stream.codec_type === 'audio')).toBe(false);
+        expect(Math.abs(Number.parseFloat(stitched.format.duration) - TOTAL_SEC)).toBeLessThanOrEqual(1 / VIDEO.fps);
+
+        // Render the joined clip through AvatarReel with the original hook soundtrack once.
+        const publicDir = join(dir, 'public');
+        const staged = await stageAssets({ images: [stitchedPath], audioPath, publicDir });
+        const words: WordTimestamp[] = Array.from({ length: TOTAL_SEC * 2 }, (_, index) => ({
+            word: index % 2 === 0 ? '每日' : '要闻',
+            startSec: index * 0.5,
+            endSec: (index + 1) * 0.5,
+        }));
+        const outputPath = join(dir, 'joined-reel.mp4');
+        await renderReel({
+            compositionId: 'AvatarReel',
+            props: buildAvatarProps({
+                layer: { kind: 'clips', clips: staged.imageNames },
+                captions: chunkCaptions(words),
+                headline: '每日 AI 日报',
+                audioName: staged.audioName,
+                durationSec: TOTAL_SEC,
+                width: VIDEO.width,
+                height: VIDEO.height,
+                fps: VIDEO.fps,
+            }),
+            publicDir,
+            outputPath,
+            entryPoint: join(import.meta.dir, '..', 'src', 'remotion', 'index.tsx'),
+            render: remotionRender,
+        });
+        const streamProbe = await runtimeRunProcess([
+            'ffprobe',
+            '-v',
+            'error',
+            '-show_entries',
+            'stream=codec_type,duration',
+            '-of',
+            'json',
+            outputPath,
+        ]);
+        expect(streamProbe.code).toBe(0);
+        const streams = (JSON.parse(streamProbe.stdout) as { streams: { codec_type: string; duration?: string }[] })
+            .streams;
+        const videoDuration = Number.parseFloat(streams.find((s) => s.codec_type === 'video')?.duration ?? 'NaN');
+        const audioDuration = Number.parseFloat(streams.find((s) => s.codec_type === 'audio')?.duration ?? 'NaN');
+        expect(Number.isFinite(videoDuration)).toBe(true);
+        expect(Number.isFinite(audioDuration)).toBe(true);
+        // A/V drift within one composition frame.
+        expect(Math.abs(videoDuration - audioDuration)).toBeLessThanOrEqual(1 / VIDEO.fps + 0.001);
+        expect(Math.abs(audioDuration - TOTAL_SEC)).toBeLessThanOrEqual(2 / VIDEO.fps);
+    }, 600_000);
 });

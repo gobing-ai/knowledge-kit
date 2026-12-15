@@ -40,7 +40,7 @@
             └── [active] **D911**: Narration-anchored editorial short videos ([D911_narration-anchored-editorial-short-videos.md](./D911_narration-anchored-editorial-short-videos.md))
         ├── [active] **D92**: Digital-human host manual pilot for 咸话咸说 short videos: T4-safe segmented PiP bubbles ([D92_digital-human-host-manual-pilot-for-short-videos-t4-safe-segmented-pip-bubbles.md](./D92_digital-human-host-manual-pilot-for-short-videos-t4-safe-segmented-pip-bubbles.md))
         ├── [backlog] **D93**: Driving-video input for the MuseTalk host (deferred until the AI-flavour trigger fires) ([D93_driving-video-input-for-the-musetalk-host-deferred-until-the-ai-flavour-trigger-fires.md](./D93_driving-video-input-for-the-musetalk-host-deferred-until-the-ai-flavour-trigger-fires.md))
-        └── [backlog] **D94**: Centralized daily-news-video skill and 5-stage short-video pipeline ([D94_centralized-daily-news-video-skill-and-5-stage-short-video-pipeline.md](./D94_centralized-daily-news-video-skill-and-5-stage-short-video-pipeline.md))
+        └── [active] **D94**: Centralized daily-news-video skill and 5-stage short-video pipeline ([D94_centralized-daily-news-video-skill-and-5-stage-short-video-pipeline.md](./D94_centralized-daily-news-video-skill-and-5-stage-short-video-pipeline.md))
 [done] **E**: Multi-channel publish ([E_publishplugin-surfdash.md](./E_publishplugin-surfdash.md))
     ├── [done] **E1**: wt-publish audit ([E1_wt-publish-audit.md](./E1_wt-publish-audit.md))
     ├── [done] **E2**: Publish design and test harness ([E2_publishplugin-contract-and-test-harness.md](./E2_publishplugin-contract-and-test-harness.md))

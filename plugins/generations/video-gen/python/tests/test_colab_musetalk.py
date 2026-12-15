@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import io
+import json
 import subprocess
 import sys
 import tempfile
@@ -279,6 +280,113 @@ class MuseTalkBootstrapTest(unittest.TestCase):
         with fake_urlopen():
             worker.fetch_weight(weight, dest)
         self.assertEqual(dest.read_bytes(), FAKE_BYTES)
+
+
+
+class MuseTalkBatchTest(unittest.TestCase):
+    """0549 R4: repeatable paired --audio/--out renders sequentially in one bootstrap."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="kk-musetalk-batch-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
+        self.portrait = self.tmp / "portrait.png"
+        self.portrait.write_bytes(b"png")
+        self.audios = []
+        for index in range(3):
+            audio = self.tmp / f"chunk-{index + 1}.wav"
+            audio.write_bytes(b"wav")
+            self.audios.append(audio)
+        torch = types.ModuleType("torch")
+        torch.cuda = types.SimpleNamespace(is_available=lambda: True)
+        patcher = mock.patch.dict(sys.modules, {"torch": torch})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def prepared_repo(self, root: Path) -> Path:
+        (root / "scripts").mkdir(parents=True)
+        (root / "scripts" / "inference.py").write_text("")
+        for w in worker.WEIGHTS:
+            path = root / "models" / w.relative_path
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"x")
+        return root
+
+    def batch_args(self) -> list[str]:
+        args = ["--portrait", str(self.portrait), "--repo", str(self.tmp / "prepared")]
+        for index, audio in enumerate(self.audios):
+            args += ["--audio", str(audio), "--out", str(self.tmp / "out" / f"presenter-{index + 1}.mp4")]
+        return args
+
+    def test_pairs_render_sequentially_once_bootstrapped_and_report_all_outputs(self) -> None:
+        repo = self.prepared_repo(self.tmp / "prepared")
+        rendered: list[tuple] = []
+        stdout = io.StringIO()
+        with mock.patch.object(worker, "bootstrap") as boot, \
+                mock.patch.object(worker, "render_presenter",
+                                  side_effect=lambda *a: (rendered.append(a), a[4].write_bytes(b"mp4"))), \
+                contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(io.StringIO()):
+            code = worker.main(self.batch_args())
+        self.assertEqual(code, 0)
+        boot.assert_not_called()
+        self.assertEqual([call[3] for call in rendered], [a.resolve() for a in self.audios])
+        self.assertEqual([call[4].name for call in rendered],
+                         ["presenter-1.mp4", "presenter-2.mp4", "presenter-3.mp4"])
+        marker_line = [line for line in stdout.getvalue().splitlines()
+                       if line.startswith(worker.RESULT_MARKER)][-1]
+        result = json.loads(marker_line[len(worker.RESULT_MARKER):])
+        self.assertEqual(result["videos"], 3)
+        self.assertEqual([Path(p).name for p in result["outputs"]],
+                         ["presenter-1.mp4", "presenter-2.mp4", "presenter-3.mp4"])
+
+    def test_a_fresh_vm_bootstraps_once_for_every_segment(self) -> None:
+        repo, python = self.tmp / "kk" / "repo", self.tmp / "kk" / "venv" / "bin" / "python"
+        rendered: list[tuple] = []
+        args = ["--portrait", str(self.portrait)]
+        for index, audio in enumerate(self.audios):
+            args += ["--audio", str(audio), "--out", str(self.tmp / "fresh" / f"p-{index + 1}.mp4")]
+        with mock.patch.object(worker, "BOOTSTRAP_ROOT", self.tmp / "kk"), \
+                mock.patch.object(worker, "bootstrap", return_value=(repo, python)) as boot, \
+                mock.patch.object(worker, "render_presenter",
+                                  side_effect=lambda *a: (rendered.append(a), a[4].write_bytes(b"mp4"))), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            code = worker.main(args)
+        self.assertEqual(code, 0)
+        boot.assert_called_once_with(self.tmp / "kk")
+        self.assertEqual(len(rendered), 3)
+
+    def test_mismatched_or_missing_pairs_fail_before_bootstrap(self) -> None:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            code = worker.main(["--portrait", str(self.portrait),
+                                "--audio", str(self.audios[0]), "--audio", str(self.audios[1]),
+                                "--out", str(self.tmp / "one.mp4")])
+        self.assertEqual(code, 1)
+        self.assertIn("need the same number of --out values", err.getvalue())
+
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            code = worker.main(["--portrait", str(self.portrait),
+                                "--audio", str(self.tmp / "gone.wav"), "--out", str(self.tmp / "x.mp4")])
+        self.assertEqual(code, 1)
+        self.assertIn("audio missing", err.getvalue())
+
+    def test_a_missing_segment_output_fails_the_batch(self) -> None:
+        self.prepared_repo(self.tmp / "prepared")
+        calls = {"n": 0}
+
+        def render(*a: object) -> None:
+            calls["n"] += 1
+            if calls["n"] == 2:
+                return  # never writes the second output
+            a[4].write_bytes(b"mp4")
+
+        err = io.StringIO()
+        with mock.patch.object(worker, "render_presenter", side_effect=render), \
+                contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            code = worker.main(self.batch_args())
+        self.assertEqual(code, 1)
+        self.assertIn("no output written", err.getvalue())
+        self.assertEqual(calls["n"], 2)
 
 
 if __name__ == "__main__":

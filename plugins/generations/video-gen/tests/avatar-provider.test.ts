@@ -4,6 +4,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { videoGenContentSchema } from '@gobing-ai/kk-core';
 import { main } from '../src/index';
+import {
+    buildSilenceDetectArgv,
+    buildStitchArgv,
+    cutsSidecarPath,
+    detectSilenceCuts,
+    MUSETALK_MAX_CHUNK_SEC,
+    MUSETALK_XFADE_FRAMES,
+    parseCutsSidecar,
+    parseSilenceCuts,
+    planMusetalkChunkWindows,
+    stitchMusetalkClips,
+} from '../src/musetalk-segments';
 import type { RunProcess } from '../src/process';
 import type { RenderVideo } from '../src/render';
 import {
@@ -12,6 +24,7 @@ import {
     createMusetalkProvider,
     estimateMusetalkJobSec,
     MUSETALK_BUDGET_RATIO,
+    numberedPresenterName,
 } from '../src/visual-provider';
 import { docListInput, fakeBudgetLock, fixtureRequest, makeFixtureRun, makeStandaloneBrief } from './fixtures';
 
@@ -454,5 +467,464 @@ describe('provider seams (R2)', () => {
             { gpu: 'A100', timeoutMs: 900_000, jobType: 'echomimic-v2' },
         ]);
         mkdirSync(join(tmpdir(), 'kk-avatar-done'), { recursive: true });
+    });
+});
+
+// ── 0549 R4: multi-segment MuseTalk batching and stitching ──────────────────
+
+/** Silence lines for the fixtures: 18.1 s → 9 s, 35 s → 12/24 s, 45 s → 15/30 s. */
+function silenceReport(spans: [number, number][]): string {
+    return spans
+        .map(
+            ([start, end]) =>
+                `[Parsed_silencedetect_0 @ 0x1] silence_start: ${start}\n[Parsed_silencedetect_0 @ 0x1] silence_end: ${end} | silence_duration: ${(end - start).toFixed(2)}`,
+        )
+        .join('\n');
+}
+
+interface BatchHarness {
+    calls: string[][];
+    runProcess: RunProcess;
+    render: RenderVideo;
+    compositions: string[];
+}
+
+function batchHarness(options: { durationSec: number; silence: string; silenceCode?: number }): BatchHarness {
+    const calls: string[][] = [];
+    const compositions: string[] = [];
+    const runProcess: RunProcess = async (argv) => {
+        calls.push(argv);
+        if (argv[0] === 'ffprobe') return { code: 0, stdout: `${options.durationSec}\n`, stderr: '' };
+        if (argv[0] === 'ffmpeg') {
+            if (argv.some((arg) => arg.includes('silencedetect'))) {
+                return { code: options.silenceCode ?? 0, stdout: '', stderr: options.silence };
+            }
+            writeFileSync(argv[argv.length - 1] as string, 'MEDIA');
+            return { code: 0, stdout: '', stderr: '' };
+        }
+        if (argv[0] === 'uv') {
+            writeFileSync(argv[argv.indexOf('--out') + 1] as string, JSON.stringify(WORDS));
+            return { code: 0, stdout: '', stderr: '' };
+        }
+        if ((argv[0] as string).startsWith('colab')) {
+            if (argv[1] === 'exec') return { code: 0, stdout: `${RESULT}{"cache":"drive"}`, stderr: '' };
+            if (argv[1] === 'download') {
+                writeFileSync(argv[3] as string, 'PRESENTER');
+                return { code: 0, stdout: '', stderr: '' };
+            }
+            return { code: 0, stdout: '', stderr: '' };
+        }
+        throw new Error(`unexpected spawn: ${argv.join(' ')}`);
+    };
+    const render: RenderVideo = async (args) => {
+        compositions.push(args.compositionId);
+        writeFileSync(args.outputPath, 'MP4DATA');
+    };
+    return { calls, runProcess, render, compositions };
+}
+
+const BIG_TIMEOUT = { gpu: 'T4' as const, timeoutMs: 2_400_000 };
+
+function avatarBriefFor(durationSec: number, extra: Record<string, unknown> = {}) {
+    return {
+        ...makeStandaloneBrief({ visualMode: 'avatar', durationTargetSec: durationSec }),
+        ...extra,
+    };
+}
+
+describe('multi-segment MuseTalk stitching (0549 AC4)', () => {
+    it('keeps 18s single-pass and batches 18.1s, 35s and 45s into <=15s chunks on one session', async () => {
+        const fixtures: { sec: number; silence: string; chunks: number; cuts: number[] }[] = [
+            { sec: 18, silence: silenceReport([[8.8, 9.2]]), chunks: 1, cuts: [] },
+            { sec: 18.1, silence: silenceReport([[8.8, 9.2]]), chunks: 2, cuts: [9] },
+            {
+                sec: 35,
+                silence: silenceReport([
+                    [11.8, 12.2],
+                    [23.8, 24.2],
+                ]),
+                chunks: 3,
+                cuts: [12, 24],
+            },
+            {
+                sec: 45,
+                silence: silenceReport([
+                    [14.8, 15.2],
+                    [29.8, 30.2],
+                ]),
+                chunks: 3,
+                cuts: [15, 30],
+            },
+        ];
+        for (const fixture of fixtures) {
+            const h = batchHarness({ durationSec: fixture.sec, silence: fixture.silence });
+            const brief = avatarBriefFor(fixture.sec, { colab: BIG_TIMEOUT });
+            const { argv, outPath } = argvFor(brief);
+            const code = await main(argv, {
+                runProcess: h.runProcess,
+                render: h.render,
+                now: () => NOW,
+                budgetLock: fakeBudgetLock().lock,
+            });
+            expect(`${fixture.sec}:${code}`).toBe(`${fixture.sec}:0`);
+
+            const colabCallsFor = h.calls.filter((call) => (call[0] as string).startsWith('colab'));
+            // One allocation and one stop cover the whole batch.
+            expect(colabCallsFor.filter((call) => call[1] === 'new')).toHaveLength(1);
+            expect(colabCallsFor.filter((call) => call[1] === 'stop')).toHaveLength(1);
+            const execs = colabCallsFor.filter((call) => call[1] === 'exec');
+            expect(execs).toHaveLength(1);
+
+            const stitchCalls = h.calls.filter((call) => call[0] === 'ffmpeg' && call.includes('-filter_complex'));
+            if (fixture.chunks === 1) {
+                // 18s stays the legacy single-clip job: no split, no stitch.
+                expect(stitchCalls).toHaveLength(0);
+                expect(execs[0]?.join(' ')).toContain(
+                    '"--audio","/content/kk-input-1.wav","--out","/content/kk-video/presenter.mp4"',
+                );
+                expect(h.calls.some((call) => call.some((arg) => arg.includes('silencedetect')))).toBe(false);
+                expect(h.compositions).toEqual(['AvatarReel']);
+                expect(
+                    videoGenContentSchema.parse(JSON.parse(readFileSync(outPath, 'utf-8'))).metadata.visualMode,
+                ).toBe('avatar');
+                continue;
+            }
+
+            // Each chunk audio slice is at most 15s and un-faded.
+            const slices = h.calls.filter(
+                (call) => call[0] === 'ffmpeg' && call.some((arg) => /presenter-audio-\d+\.wav$/.test(arg)),
+            );
+            expect(slices).toHaveLength(fixture.chunks);
+            for (const slice of slices) {
+                expect(slice.join(' ')).not.toContain('afade');
+                const length = Number(slice[slice.indexOf('-t') + 1]);
+                expect(length).toBeLessThanOrEqual(MUSETALK_MAX_CHUNK_SEC);
+            }
+
+            // One exec pairs one portrait with N numbered WAVs and ordered remote outputs.
+            const joined = execs[0]?.join(' ') ?? '';
+            expect(joined).toContain('"--portrait","/content/kk-input-0.png"');
+            for (const [index, chunk] of slices.entries()) {
+                expect(joined).toContain(
+                    `"--audio","/content/kk-input-${index + 1}.wav","--out","/content/kk-video/presenter-${index + 1}.mp4"`,
+                );
+                expect(chunk).toBeDefined();
+            }
+            expect(joined).not.toContain('presenter.mp4');
+            const uploads = colabCallsFor.filter((call) => call[1] === 'upload').map((call) => call.slice(2).join(' '));
+            expect(uploads.filter((line) => line.includes('presenter-audio-'))).toHaveLength(fixture.chunks);
+            const downloads = colabCallsFor.filter((call) => call[1] === 'download').map((call) => call[2]);
+            expect(downloads).toEqual(
+                Array.from({ length: fixture.chunks }, (_, index) => `/content/kk-video/presenter-${index + 1}.mp4`),
+            );
+
+            // The stitch carries one five-frame dissolve at each cumulative cut time.
+            expect(stitchCalls).toHaveLength(1);
+            const graph = stitchCalls[0]?.[stitchCalls[0].indexOf('-filter_complex') + 1] ?? '';
+            expect(graph).toContain(`tpad=stop_mode=clone:stop=${MUSETALK_XFADE_FRAMES}`);
+            expect(graph).toContain('xfade=transition=fade:duration=0.166667');
+            expect(stitchCalls[0]).toContain('-an');
+            for (const cut of fixture.cuts) {
+                expect(graph).toContain(`offset=${cut.toFixed(3)}`);
+            }
+            expect(graph).toContain(`trim=0:${fixture.sec.toFixed(3)}`);
+            // One joined presenter clip reaches the existing composition.
+            expect(h.compositions).toEqual(['AvatarReel']);
+            const content = videoGenContentSchema.parse(JSON.parse(readFileSync(outPath, 'utf-8')));
+            expect(content.metadata.syntheticPresenter).toBe(true);
+            expect(existsSync(join(brief.outputDir, 'standalone_presenter.mp4'))).toBe(true);
+            // One timing record for the batch session (window 0 = legacy single record).
+            const timing = readFileSync(join(brief.outputDir, 'presenter-timing.jsonl'), 'utf-8').trim().split('\n');
+            expect(timing).toHaveLength(1);
+            expect(JSON.parse(timing[0] as string).window).toBe(0);
+        }
+    });
+
+    it('refuses a batch whose estimate sum exceeds the T4 session timeout before any colab call', async () => {
+        const h = batchHarness({
+            durationSec: 35,
+            silence: silenceReport([
+                [11.8, 12.2],
+                [23.8, 24.2],
+            ]),
+        });
+        const brief = avatarBriefFor(35);
+        const { argv, outPath } = argvFor(brief);
+        expect(
+            await main(argv, {
+                runProcess: h.runProcess,
+                render: h.render,
+                now: () => NOW,
+                budgetLock: fakeBudgetLock().lock,
+            }),
+        ).toBe(1);
+        expect(existsSync(outPath)).toBe(false);
+        expect(h.calls.some((call) => (call[0] as string).startsWith('colab'))).toBe(false);
+        expect(h.compositions).toHaveLength(0);
+    });
+
+    it('refuses an unsplittable span before allocation', async () => {
+        const h = batchHarness({ durationSec: 35, silence: '' });
+        const brief = avatarBriefFor(35, { colab: BIG_TIMEOUT });
+        const { argv, outPath } = argvFor(brief);
+        expect(
+            await main(argv, {
+                runProcess: h.runProcess,
+                render: h.render,
+                now: () => NOW,
+                budgetLock: fakeBudgetLock().lock,
+            }),
+        ).toBe(1);
+        expect(existsSync(outPath)).toBe(false);
+        expect(h.calls.some((call) => (call[0] as string).startsWith('colab'))).toBe(false);
+    });
+
+    it('uses a digest-matching .cuts.json sidecar rebased to the hook and ignores a stale one', async () => {
+        const brief = avatarBriefFor(30, {
+            hook: { startSec: 10, endSec: 40 },
+            colab: BIG_TIMEOUT,
+        });
+        const digest = Bun.SHA256.hash(readFileSync(brief.audioPath), 'hex');
+        const sidecar = cutsSidecarPath(brief.audioPath);
+        // Cuts are in the source clock; 22 and 34 rebase to 12 and 24 on the 10–40 hook clock.
+        writeFileSync(sidecar, JSON.stringify({ version: 1, wavSha256: digest, durationSec: 45, cuts: [22, 34] }));
+
+        const h = batchHarness({ durationSec: 45, silence: '' });
+        const { argv, outPath } = argvFor(brief);
+        expect(
+            await main(argv, {
+                runProcess: h.runProcess,
+                render: h.render,
+                now: () => NOW,
+                budgetLock: fakeBudgetLock().lock,
+            }),
+        ).toBe(0);
+        expect(h.calls.some((call) => call.some((arg) => arg.includes('silencedetect')))).toBe(false);
+        const slices = h.calls.filter(
+            (call) => call[0] === 'ffmpeg' && call.some((arg) => /presenter-audio-\d+\.wav$/.test(arg)),
+        );
+        expect(slices.map((call) => Number(call[call.indexOf('-t') + 1]))).toEqual([12, 12, 6]);
+        expect(existsSync(outPath)).toBe(true);
+
+        // A sidecar with another WAV's digest is ignored and silence detection decides instead.
+        writeFileSync(
+            sidecar,
+            JSON.stringify({ version: 1, wavSha256: 'f'.repeat(64), durationSec: 45, cuts: [22, 34] }),
+        );
+        const stale = batchHarness({
+            durationSec: 45,
+            silence: silenceReport([
+                [20.8, 21.2],
+                [32.8, 33.2],
+            ]),
+        });
+        const second = argvFor(avatarBriefFor(30, { hook: { startSec: 10, endSec: 40 }, colab: BIG_TIMEOUT }));
+        expect(
+            await main(second.argv, {
+                runProcess: stale.runProcess,
+                render: stale.render,
+                now: () => NOW,
+                budgetLock: fakeBudgetLock().lock,
+            }),
+        ).toBe(0);
+        expect(stale.calls.some((call) => call.some((arg) => arg.includes('silencedetect')))).toBe(true);
+    });
+});
+
+describe('MuseTalk segment planner and stitch argv (0549)', () => {
+    it('plans chunks of at most 15s from the latest valid cut and refuses unsplittable spans', () => {
+        expect(planMusetalkChunkWindows(15, [9])).toEqual([{ startSec: 0, endSec: 15 }]);
+        expect(planMusetalkChunkWindows(18, [9])).toEqual([
+            { startSec: 0, endSec: 9 },
+            { startSec: 9, endSec: 18 },
+        ]);
+        expect(planMusetalkChunkWindows(18.1, [9])).toEqual([
+            { startSec: 0, endSec: 9 },
+            { startSec: 9, endSec: 18.1 },
+        ]);
+        expect(planMusetalkChunkWindows(35, [5, 12, 24])).toEqual([
+            { startSec: 0, endSec: 12 },
+            { startSec: 12, endSec: 24 },
+            { startSec: 24, endSec: 35 },
+        ]);
+        for (const chunk of planMusetalkChunkWindows(45, [15, 30])) {
+            expect(chunk.endSec - chunk.startSec).toBeLessThanOrEqual(MUSETALK_MAX_CHUNK_SEC);
+        }
+        // A cut more than 15s ahead is not usable; no cut inside the first 15s refuses.
+        expect(() => planMusetalkChunkWindows(35, [20])).toThrow(/no cut within 15s/);
+        expect(() => planMusetalkChunkWindows(35, [])).toThrow(/no cut within 15s/);
+        expect(() => planMusetalkChunkWindows(0, [])).toThrow(/positive duration/);
+        // Out-of-range cuts are dropped before planning.
+        expect(planMusetalkChunkWindows(10, [-1, 0, 10, 12])).toEqual([{ startSec: 0, endSec: 10 }]);
+    });
+
+    it('parses silence intervals into midpoints and refuses malformed sidecars', () => {
+        expect(
+            parseSilenceCuts(
+                silenceReport([
+                    [1, 2],
+                    [10.2, 10.6],
+                ]),
+            ),
+        ).toEqual([1.5, 10.4]);
+        expect(parseSilenceCuts('silence_start: 3\nsilence_end: 4 | silence_duration: 1')).toEqual([3.5]);
+        // An unterminated silence has no safe midpoint.
+        expect(parseSilenceCuts('silence_start: 3\n')).toEqual([]);
+        expect(parseSilenceCuts('nothing')).toEqual([]);
+        expect(buildSilenceDetectArgv('/a.wav').join(' ')).toContain('silencedetect');
+
+        const sha = 'a'.repeat(64);
+        expect(parseCutsSidecar('not json', sha)).toBeNull();
+        expect(parseCutsSidecar('[]', sha)).toBeNull();
+        expect(parseCutsSidecar(JSON.stringify({ version: 1, wavSha256: 'b'.repeat(64), cuts: [1] }), sha)).toBeNull();
+        expect(parseCutsSidecar(JSON.stringify({ version: 2, wavSha256: sha, cuts: [1] }), sha)).toBeNull();
+        expect(parseCutsSidecar(JSON.stringify({ version: 1, wavSha256: sha, cuts: 'x' }), sha)).toBeNull();
+        expect(parseCutsSidecar(JSON.stringify({ version: 1, wavSha256: sha, cuts: [1, 'x'] }), sha)).toBeNull();
+        expect(parseCutsSidecar(JSON.stringify({ version: 1, wavSha256: sha, cuts: [2, 1] }), sha)).toBeNull();
+        expect(parseCutsSidecar(JSON.stringify({ version: 1, wavSha256: sha, cuts: [1, 2] }), sha)).toEqual([1, 2]);
+    });
+
+    it('builds the ffmpeg stitch argv and refuses invalid clip/cut shapes', () => {
+        const argv = buildStitchArgv({
+            clips: ['/a.mp4', '/b.mp4', '/c.mp4'],
+            cuts: [12, 24],
+            durationSec: 35,
+            outputPath: '/out.mp4',
+            fps: 30,
+        });
+        expect(argv.slice(0, 4)).toEqual(['ffmpeg', '-y', '-nostdin', '-loglevel']);
+        const graph = argv[argv.indexOf('-filter_complex') + 1] as string;
+        expect(graph).toContain(
+            '[0:v]fps=30,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop=5,setpts=PTS-STARTPTS[v0]',
+        );
+        expect(graph).toContain('[2:v]fps=30,setsar=1,format=yuv420p,setpts=PTS-STARTPTS[v2]');
+        expect(graph).toContain('[v0][v1]xfade=transition=fade:duration=0.166667:offset=12.000[x1]');
+        expect(graph).toContain('[x1][v2]xfade=transition=fade:duration=0.166667:offset=24.000[x2]');
+        expect(graph).toContain('[x2]trim=0:35.000,setpts=PTS-STARTPTS[outv]');
+        expect(argv).toContain('-an');
+        expect(() =>
+            buildStitchArgv({ clips: ['/a.mp4'], cuts: [], durationSec: 10, outputPath: '/o.mp4', fps: 30 }),
+        ).toThrow(/at least two clips/);
+        expect(() =>
+            buildStitchArgv({ clips: ['/a.mp4', '/b.mp4'], cuts: [], durationSec: 10, outputPath: '/o.mp4', fps: 30 }),
+        ).toThrow(/one cut per join/);
+        expect(() =>
+            buildStitchArgv({
+                clips: ['/a.mp4', '/b.mp4'],
+                cuts: [11],
+                durationSec: 10,
+                outputPath: '/o.mp4',
+                fps: 30,
+            }),
+        ).toThrow(/not an ascending time/);
+        expect(() =>
+            buildStitchArgv({ clips: ['/a.mp4', '/b.mp4'], cuts: [0], durationSec: 10, outputPath: '/o.mp4', fps: 30 }),
+        ).toThrow(/not an ascending time/);
+    });
+
+    it('runs ffmpeg for silence detection and the stitch, failing loudly on a bad exit or missing file', async () => {
+        const okStitch: RunProcess = async (argv) => {
+            if (argv[0] === 'ffmpeg' && argv.some((arg) => arg.includes('silencedetect'))) {
+                return { code: 0, stdout: '', stderr: 'silence_start: 8.8\nsilence_end: 9.2\n' };
+            }
+            writeFileSync(argv[argv.length - 1] as string, 'MP4');
+            return { code: 0, stdout: '', stderr: '' };
+        };
+        expect(await detectSilenceCuts({ audioPath: '/a.wav', runProcess: okStitch })).toEqual([9]);
+
+        const dir = mkdtempSync(join(tmpdir(), 'kk-stitch-'));
+        const out = join(dir, 'joined.mp4');
+        const fs = (await import('@gobing-ai/ts-runtime')).createNodeFileSystem();
+        expect(
+            await stitchMusetalkClips({
+                clips: ['/a.mp4', '/b.mp4'],
+                cuts: [2],
+                durationSec: 4,
+                outputPath: out,
+                fps: 30,
+                runProcess: okStitch,
+                fs,
+            }),
+        ).toBe(out);
+
+        const failed: RunProcess = async () => ({ code: 1, stdout: '', stderr: 'xfade failed' });
+        await expect(detectSilenceCuts({ audioPath: '/a.wav', runProcess: failed })).rejects.toThrow(
+            /silence detection failed/,
+        );
+        await expect(
+            stitchMusetalkClips({
+                clips: ['/a.mp4', '/b.mp4'],
+                cuts: [2],
+                durationSec: 4,
+                outputPath: out,
+                fps: 30,
+                runProcess: failed,
+                fs,
+            }),
+        ).rejects.toThrow(/stitch MuseTalk segments.*xfade failed/);
+
+        const silent: RunProcess = async () => ({ code: 0, stdout: '', stderr: '' });
+        await expect(
+            stitchMusetalkClips({
+                clips: ['/a.mp4', '/b.mp4'],
+                cuts: [2],
+                durationSec: 4,
+                outputPath: join(dir, 'absent.mp4'),
+                fps: 30,
+                runProcess: silent,
+                fs,
+            }),
+        ).rejects.toThrow(/missing or empty/);
+    });
+
+    it('numbers batch outputs, sends them as one job, and rejects partial outputs', async () => {
+        expect(numberedPresenterName('standalone_presenter.mp4', 0)).toBe('standalone_presenter-1.mp4');
+        expect(numberedPresenterName('standalone_presenter.mp4', 2)).toBe('standalone_presenter-3.mp4');
+
+        const jobs: { inputPaths: string[]; outputNames: string[] }[] = [];
+        const provider = createMusetalkProvider({
+            runJob: (async (job: { inputPaths: string[]; outputNames: string[] }) => {
+                jobs.push({ inputPaths: job.inputPaths, outputNames: job.outputNames });
+                return {
+                    ok: true,
+                    outputs: ['/tmp/out/c-1.mp4', '/tmp/out/c-2.mp4'],
+                    durationSec: 4,
+                    cache: 'drive',
+                    estimatedCcu: 0,
+                };
+            }) as never,
+            outputDir: '/tmp/out',
+            runDate: '20261215',
+            script: '/p/python/colab_musetalk.py',
+            remoteDir: '/content/kk-video',
+            outputName: 'standalone_presenter.mp4',
+            portraitPath: '/tmp/host.png',
+            audioPath: '/tmp/chunk-1.wav',
+            audioPaths: ['/tmp/chunk-1.wav', '/tmp/chunk-2.wav'],
+            exists: async () => true,
+        });
+        const layer = await provider.prepare({ images: [] });
+        expect(jobs[0]?.inputPaths).toEqual(['/tmp/host.png', '/tmp/chunk-1.wav', '/tmp/chunk-2.wav']);
+        expect(jobs[0]?.outputNames).toEqual(['standalone_presenter-1.mp4', 'standalone_presenter-2.mp4']);
+        expect(layer).toEqual({ kind: 'clips', clips: ['/tmp/out/c-1.mp4', '/tmp/out/c-2.mp4'] });
+
+        const partial = createMusetalkProvider({
+            runJob: (async () => ({
+                ok: true,
+                outputs: ['/tmp/out/c-1.mp4'],
+                durationSec: 4,
+                cache: 'drive',
+                estimatedCcu: 0,
+            })) as never,
+            outputDir: '/tmp/out',
+            runDate: '20261215',
+            script: '/p/python/colab_musetalk.py',
+            remoteDir: '/content/kk-video',
+            portraitPath: '/tmp/host.png',
+            audioPath: '/tmp/a.wav',
+            audioPaths: ['/tmp/a.wav', '/tmp/b.wav'],
+            exists: async () => true,
+        });
+        await expect(partial.prepare({ images: [] })).rejects.toThrow(/produced 1\/2 presenter clips/);
     });
 });

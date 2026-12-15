@@ -195,8 +195,11 @@ def choose_cache() -> str:
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="colab_musetalk", description=__doc__)
     parser.add_argument("--portrait", required=True, help="host portrait image")
-    parser.add_argument("--audio", required=True, help="spoken audio to lip-sync to")
-    parser.add_argument("--out", default="/content/kk-video/presenter.mp4")
+    # Repeatable paired --audio/--out: one segment per pair, rendered sequentially in one session.
+    parser.add_argument("--audio", action="append", required=True,
+                        help="spoken audio to lip-sync to (repeatable, paired with --out)")
+    parser.add_argument("--out", action="append", default=None,
+                        help="output mp4 for the matching --audio (repeatable)")
     parser.add_argument("--repo", default=os.environ.get("KK_MUSETALK_REPO") or None,
                         help="prepared MuseTalk checkout with weights; omitted = bootstrap on this VM")
     return parser.parse_args(argv)
@@ -233,8 +236,13 @@ def render_presenter(repo: Path, python: Path, portrait: Path, audio: Path, out_
 def main(argv: list[str]) -> int:
     args = parse_args(argv)
     portrait = Path(args.portrait)
-    audio = Path(args.audio)
-    for label, path in (("portrait", portrait), ("audio", audio)):
+    audios = [Path(audio) for audio in args.audio]
+    outs_raw = args.out if args.out else ["/content/kk-video/presenter.mp4"]
+    if len(outs_raw) != len(audios):
+        print(f"musetalk: {len(audios)} --audio value(s) need the same number of --out values (got {len(outs_raw)})",
+              file=sys.stderr)
+        return 1
+    for label, path in [("portrait", portrait), *(("audio", audio) for audio in audios)]:
         if not path.is_file():
             print(f"musetalk: {label} missing: {path}", file=sys.stderr)
             return 1
@@ -246,8 +254,9 @@ def main(argv: list[str]) -> int:
         return 1
 
     cache = choose_cache()
-    out_path = Path(args.out).resolve()
-    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_paths = [Path(out).resolve() for out in outs_raw]
+    for out_path in out_paths:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
     if args.repo and prepared(Path(args.repo)):
         repo, python = Path(args.repo), Path(sys.executable)
@@ -258,17 +267,19 @@ def main(argv: list[str]) -> int:
             print(f"musetalk: bootstrap failed: {error}", file=sys.stderr)
             return 1
     print(f"musetalk: env ready after {time.monotonic() - started:.1f}s", file=sys.stderr, flush=True)
-    try:
-        render_presenter(repo, python, portrait.resolve(), audio.resolve(), out_path)
-    except Exception as error:  # noqa: BLE001 - the runner turns this into a hard failure
-        print(f"musetalk: synthesis failed: {error}", file=sys.stderr)
-        return 1
+    for audio, out_path in zip(audios, out_paths):
+        try:
+            render_presenter(repo, python, portrait.resolve(), audio.resolve(), out_path)
+        except Exception as error:  # noqa: BLE001 - the runner turns this into a hard failure
+            print(f"musetalk: synthesis failed: {error}", file=sys.stderr)
+            return 1
+        if not out_path.is_file():
+            print(f"musetalk: no output written at {out_path}", file=sys.stderr)
+            return 1
 
     print(f"musetalk: inference done after {time.monotonic() - started:.1f}s", file=sys.stderr, flush=True)
-    if not out_path.is_file():
-        print(f"musetalk: no output written at {out_path}", file=sys.stderr)
-        return 1
-    print(RESULT_MARKER + json.dumps({"cache": cache, "outputs": [str(out_path)], "videos": 1}))
+    print(RESULT_MARKER + json.dumps(
+        {"cache": cache, "outputs": [str(out_path) for out_path in out_paths], "videos": len(out_paths)}))
     return 0
 
 

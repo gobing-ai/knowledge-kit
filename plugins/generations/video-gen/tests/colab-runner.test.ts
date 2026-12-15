@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
@@ -26,6 +26,7 @@ import {
     LOCAL_KILL_GRACE_MS,
     parseMusetalkTiming,
     parseWorkerResult,
+    remoteArtifactName,
     runColabJob,
     sessionName,
     WORKER_LOG_MAX_BYTES,
@@ -837,5 +838,125 @@ describe('failed worker output is kept in full (0453 R3, AC5)', () => {
         expect(result.error).toContain(
             `worker log could not be written to ${join(harness.outputs(), 'colab-wan21-i2v-worker.log')}: disk full`,
         );
+    });
+});
+
+// ── 0549 AC4: batched MuseTalk segments in one Colab session ─────────────────
+
+describe('batched MuseTalk outputs in one session (0549 AC4)', () => {
+    const batchJob = (overrides: Partial<ColabJob> = {}): ColabJob =>
+        job({
+            jobType: 'musetalk',
+            gpu: 'T4',
+            script: '/plugins/video-gen/python/colab_musetalk.py',
+            inputPaths: ['/local/host.png', '/local/chunk-1.wav', '/local/chunk-2.wav', '/local/chunk-3.wav'],
+            outputNames: ['standalone_presenter-1.mp4', 'standalone_presenter-2.mp4', 'standalone_presenter-3.mp4'],
+            timeoutMs: 2_400_000,
+            ...overrides,
+        });
+
+    it('pairs the portrait with numbered WAVs and ordered remote outputs under one allocation and stop', async () => {
+        const harness = scratch();
+        const result = await runColabJob(batchJob(), deps(harness));
+
+        expect(result.ok).toBe(true);
+        expect(result.outputs).toEqual([1, 2, 3].map((n) => join(harness.outputs(), `standalone_presenter-${n}.mp4`)));
+        const verbs = harness.calls.map((call) => call.argv[1]);
+        expect(verbs.filter((verb) => verb === 'new')).toHaveLength(1);
+        expect(verbs.filter((verb) => verb === 'exec')).toHaveLength(1);
+        expect(verbs.filter((verb) => verb === 'stop')).toHaveLength(1);
+        expect(harness.calls.find((call) => call.argv[1] === 'new')?.argv.join(' ')).toContain('--gpu T4');
+        expect(harness.calls.find((call) => call.argv[1] === 'exec')?.argv.join(' ')).toContain('--timeout 2400');
+
+        const uploads = harness.calls.filter((call) => call.argv[1] === 'upload').map((call) => call.argv.slice(2, 4));
+        expect(uploads).toEqual([
+            ['/local/host.png', '/content/kk-input-0.png'],
+            ['/local/chunk-1.wav', '/content/kk-input-1.wav'],
+            ['/local/chunk-2.wav', '/content/kk-input-2.wav'],
+            ['/local/chunk-3.wav', '/content/kk-input-3.wav'],
+        ]);
+        const execArgv = harness.calls.find((call) => call.argv[1] === 'exec')?.argv ?? [];
+        const argsLine = execArgv.find((arg) => arg.startsWith('KK_COLAB_ARGS='));
+        expect(JSON.parse((argsLine as string).slice('KK_COLAB_ARGS='.length))).toEqual([
+            '--portrait',
+            '/content/kk-input-0.png',
+            '--audio',
+            '/content/kk-input-1.wav',
+            '--out',
+            '/content/kk-video/presenter-1.mp4',
+            '--audio',
+            '/content/kk-input-2.wav',
+            '--out',
+            '/content/kk-video/presenter-2.mp4',
+            '--audio',
+            '/content/kk-input-3.wav',
+            '--out',
+            '/content/kk-video/presenter-3.mp4',
+        ]);
+        const downloads = harness.calls.filter((call) => call.argv[1] === 'download').map((call) => call.argv[2]);
+        expect(downloads).toEqual([
+            '/content/kk-video/presenter-1.mp4',
+            '/content/kk-video/presenter-2.mp4',
+            '/content/kk-video/presenter-3.mp4',
+        ]);
+        const lines = await ledgerLines(join(harness.outputs(), 'works', 'colab-ccu-ledger.jsonl'));
+        expect(lines.map((line) => line.kind)).toEqual(['reserve', 'settle']);
+    });
+
+    it('fails safely on a missing output, deletes a stale local file first, and still stops the session', async () => {
+        const harness = scratch();
+        const stale = join(harness.outputs(), 'standalone_presenter-2.mp4');
+        writeFileSync(stale, 'STALE');
+        const runProcess: RunProcess = async (argv) => {
+            harness.calls.push({ argv });
+            if (argv[1] === 'exec') {
+                return { code: 0, stdout: `${WORKER_RESULT_MARKER}{"cache":"drive"}`, stderr: '' };
+            }
+            if (argv[1] === 'download') {
+                if ((argv[2] as string).endsWith('presenter-2.mp4')) {
+                    return { code: 1, stdout: '', stderr: 'no such file' };
+                }
+                writeFileSync(argv[3] as string, 'mp4');
+                return { code: 0, stdout: '', stderr: '' };
+            }
+            return { code: 0, stdout: '', stderr: '' };
+        };
+        const result = await runColabJob(batchJob(), { ...deps(harness), runProcess });
+        expect(result.ok).toBe(false);
+        expect(result.outputs).toEqual([]);
+        expect(result.error).toContain('download of standalone_presenter-2.mp4 failed');
+        expect(existsSync(stale)).toBe(false);
+        expect(harness.calls.map((call) => call.argv[1]).at(-1)).toBe('stop');
+    });
+
+    it('rejects a download that exits 0 without writing a readable file', async () => {
+        const harness = scratch();
+        const runProcess: RunProcess = async (argv) => {
+            harness.calls.push({ argv });
+            if (argv[1] === 'exec') {
+                return { code: 0, stdout: `${WORKER_RESULT_MARKER}{"cache":"drive"}`, stderr: '' };
+            }
+            if (argv[1] === 'download' && (argv[2] as string).endsWith('presenter-3.mp4')) {
+                return { code: 0, stdout: '', stderr: '' };
+            }
+            if (argv[1] === 'download') {
+                writeFileSync(argv[3] as string, 'mp4');
+            }
+            return { code: 0, stdout: '', stderr: '' };
+        };
+        const result = await runColabJob(batchJob(), { ...deps(harness), runProcess });
+        expect(result.ok).toBe(false);
+        expect(result.outputs).toEqual([]);
+        expect(result.error).toContain('wrote no readable file');
+        expect(result.error).toContain('standalone_presenter-3.mp4');
+    });
+
+    it('names numbered remote artifacts for batched presenter jobs and keeps presenter.mp4 for a single output', () => {
+        expect(remoteArtifactName('musetalk', 0, 3)).toBe('presenter-1.mp4');
+        expect(remoteArtifactName('musetalk', 2, 3)).toBe('presenter-3.mp4');
+        expect(remoteArtifactName('musetalk', 0, 1)).toBe('presenter.mp4');
+        expect(remoteArtifactName('echomimic-v2', 1, 2)).toBe('presenter-2.mp4');
+        expect(remoteArtifactName('wan21-i2v', 1, 3)).toBe('clip-1.mp4');
+        expect(() => remoteArtifactName('musetalk', -1)).toThrow(/non-negative integer/);
     });
 });

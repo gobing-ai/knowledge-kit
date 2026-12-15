@@ -176,11 +176,13 @@ const STAGE_TIMEOUT_MS = 120_000;
  * old branch would have downloaded `presenter.mp4` for it. The mapping is the runner's contract with
  * each worker script, so it is data with a validation pass rather than a ternary.
  */
-export function remoteArtifactName(jobType: ColabJob['jobType'], index: number): string {
+export function remoteArtifactName(jobType: ColabJob['jobType'], index: number, totalOutputs = 1): string {
     if (!Number.isInteger(index) || index < 0) {
         throw new Error(`colab: output index must be a non-negative integer (got ${index})`);
     }
-    return jobType === 'wan21-i2v' || jobType === 'comfyui-minimax-h3' ? `clip-${index}.mp4` : 'presenter.mp4';
+    if (jobType === 'wan21-i2v' || jobType === 'comfyui-minimax-h3') return `clip-${index}.mp4`;
+    // A batched presenter job renders ordered segments in one session; each needs its own remote name.
+    return totalOutputs > 1 ? `presenter-${index + 1}.mp4` : 'presenter.mp4';
 }
 
 /** Transfer only unique, expected basenames: a worker cannot make the runner fetch an arbitrary path. */
@@ -217,7 +219,19 @@ export function buildColabArgv(job: ColabJob, session: string, cacheDir: string 
                     '--frames',
                     String(job.frames ?? H3_DEFAULT_FRAMES),
                 ]
-              : ['--portrait', inputs[0], '--audio', inputs[1], '--out', join(job.remoteDir, 'presenter.mp4')];
+              : [
+                    '--portrait',
+                    inputs[0],
+                    // One portrait + N numbered chunk WAVs, paired with N ordered remote outputs (0549).
+                    ...inputs
+                        .slice(1)
+                        .flatMap((audio, index) => [
+                            '--audio',
+                            audio,
+                            '--out',
+                            join(job.remoteDir, remoteArtifactName(job.jobType, index, job.outputNames.length)),
+                        ]),
+                ];
     const env = {
         KK_COLAB_CACHE_DIR: cacheDir,
         ...(job.driveTokenPath === undefined ? {} : { KK_DRIVE_TOKEN_FILE: COLAB_DRIVE_TOKEN_PATH }),
@@ -651,18 +665,27 @@ async function runReservedJob(
                 const downloadFrom = now();
                 for (const [index, name] of job.outputNames.entries()) {
                     const localPath = join(deps.outputDir, name);
-                    const remoteName = assertTransferableArtifact(remoteArtifactName(job.jobType, index));
+                    const remoteName = assertTransferableArtifact(
+                        remoteArtifactName(job.jobType, index, job.outputNames.length),
+                    );
                     if (seenRemote.has(remoteName)) {
                         error = `colab worker declared the same remote artifact twice: ${remoteName}`;
                         break;
                     }
                     seenRemote.add(remoteName);
+                    // A stale local file from an earlier run must not satisfy this download.
+                    if (await deps.fs.exists(localPath)) await deps.fs.deleteFile(localPath);
                     const download = await deps.runProcess(
                         buildDownloadArgv(session, join(job.remoteDir, remoteName), localPath),
                         { timeoutMs: Math.min(STAGE_TIMEOUT_MS, remaining()) },
                     );
                     if (download.code !== 0) {
                         error = `colab download of ${name} failed (exit ${download.code}): ${failureDetail(download)}`;
+                        break;
+                    }
+                    const stat = await deps.fs.stat(localPath);
+                    if (stat === null || !stat.isFile() || stat.size <= 0) {
+                        error = `colab download of ${name} wrote no readable file at ${localPath}`;
                         break;
                     }
                     downloaded.push(localPath);
