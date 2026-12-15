@@ -10,6 +10,8 @@ walkthrough — fixture transports cover those surfaces (see `channel-handoffs.m
 
 ## 0. Fixture day
 
+These fictional stories are for local verification only. Keep the sample output unpublished.
+
 Create `$WORK/day/21-plan/20261215_03_plan_plan.json`:
 
 ```json
@@ -17,13 +19,13 @@ Create `$WORK/day/21-plan/20261215_03_plan_plan.json`:
     {
         "id": "n1",
         "title": "开源模型登上榜首",
-        "body": "本周开源权重模型在多项推理评测中超过闭源产品，延迟降低三成，部署成本明显下降。",
+        "body": "本周开源权重模型首次在公开评测各项指标上超过闭源产品，延迟降低三成，部署成本明显下降。主流推理服务一个月内两次降价，长文本调用成本降至去年一成。业内提醒，评测和真实业务仍有差距，还要考虑数据来源、安全审核和长期维护。",
         "sourceUri": "https://example.test/n1"
     },
     {
         "id": "n2",
         "title": "手机厂商跟进端侧模型",
-        "body": "多家手机厂商宣布在新机上内置端侧推理模型，离线即可完成摘要和翻译。",
+        "body": "多家手机厂商宣布在新机上内置端侧推理模型，离线即可完成摘要和翻译，无需上传隐私数据。",
         "sourceUri": "https://example.test/n2"
     }
 ]
@@ -145,6 +147,8 @@ Rewrite stops, observed in the 0551 replay:
 
 ## 3. Stage 3 — synthesize and gate the voiceover
 
+Prepare the media and runtime files from Stage 4 **before running either command**. Place an approved cover.png in the editorial directory and host.png in the avatar directory. Set `VOXCPM_PROFILES_PATH` to the local robin-news reference registry. Each retry withdraws the previous brief before replacing the WAV.
+
 ```bash
 bun plugins/generations/video-gen/src/daily-short-cli.ts synth "$WORK/out-editorial"
 bun plugins/generations/video-gen/src/daily-short-cli.ts synth "$WORK/out-avatar-single"
@@ -183,7 +187,7 @@ Measured gates, checked in the replay:
 - `ffprobe -v error -show_entries format=duration,format_name,size:stream=codec_name,sample_rate,channels -of json <outDir>/voice.wav`
   - editorial: `pcm_s16le`, 48000 Hz mono, `wav`, `40.992313` s, 3,935,306 bytes;
   - avatar-single: `pcm_s16le`, 48000 Hz mono, `wav`, `17.709938` s, 1,700,198 bytes.
-- `voice.json` metadata: `generator: "kk:voxcpm-tts"`, readable `audioPath`,
+- `voice.json` metadata: `generator: "kk\u003avoxcpm-tts"`, readable `audioPath`,
   `qc.passed: true`, `qc.overallScore: 100`, `qc.criticalIssues: []`, 4 (editorial) / 3
   (avatar-single) `qc.segmentAudits` and `metadata.segments` entries.
 - `<outDir>/voice.wav.cuts.json` (segment ends from cumulative `metadata.segments[].duration` plus
@@ -197,8 +201,9 @@ Measured gates, checked in the replay:
 
 Editorial (local stills), used in the replay:
 
+`$WORK/out-editorial/media.json`
+
 ```json
-// $WORK/out-editorial/media.json
 { "images": ["cover.png"], "style": "daily-ai" }
 ```
 
@@ -209,8 +214,9 @@ provider: local-ken-burns
 
 Single avatar (15–18s), used in the replay:
 
+`$WORK/out-avatar-single/media.json`
+
 ```json
-// $WORK/out-avatar-single/media.json
 { "portrait": "host.png", "style": "daily-ai" }
 ```
 
@@ -223,8 +229,9 @@ colab:
 
 Hybrid PiP (35–45s; interface exercised by the 0549 fixtures, no GPU render run here):
 
+`$WORK/out-hybrid-pip/media.json`
+
 ```json
-// $WORK/out-hybrid-pip/media.json
 {
     "images": ["cover.png"],
     "portrait": "host.png",
@@ -245,8 +252,9 @@ colab:
 
 Stitched avatar (35–45s, full-screen MuseTalk over 18s):
 
+`$WORK/out-avatar-stitched/media.json`
+
 ```json
-// $WORK/out-avatar-stitched/media.json
 { "portrait": "host.png", "style": "daily-ai" }
 ```
 
@@ -280,13 +288,15 @@ bun apps/cli/src/index.ts stage run video-verify "$WORK/video-run" run-editorial
 
 Observed (the `kk` prefix is the same command with `kk` on PATH; this replay used the checkout CLI):
 
-- `video-prepare` wrote `<root>/request.json` with
+- The brief resolver's stdout summary, reported by `video-prepare`, was
   `{"format":"editorial","style":"daily-ai","visualMode":"editorial","provider":"local-ken-burns","durationTargetSec":60,"outputDir":"<root>","sources":{"runtime":"runtime_file","presentation":{"captionStyle":"style","brandLabel":"style","cta":"style","aiLabel":"builtin"}}}`.
-  Its request metadata carried `visualMode: "editorial"`, `provider: "local-ken-burns"`,
+  The actual `<root>/request.json` is a one-element array of Docs. Its element has
+  `id: "video-gen-request"`, an empty `body` and the resolved request under `metadata`.
+  Read `[0].metadata` for `visualMode: "editorial"`, `provider: "local-ken-burns"`,
   `presentation.cta: "完整节目播客 · 请搜索「咸话咸说」"`.
 - `video-gen` exited 0 after a local Remotion render (~1m12s), writing `<root>/content.json`,
   `<root>/video.mp4`, `<root>/words.json` and `<root>/hook.wav`/`<root>/public/`. Content metadata:
-  `generator: "kk:video-gen"`, `videoPath` pointing at `<root>/video.mp4`, `coverPath` at the
+  `generator: "kk\u003avideo-gen"`, `videoPath` pointing at `<root>/video.mp4`, `coverPath` at the
   editorial still, `width: 1080`, `height: 1920`, `fps: 30`, `durationSec: 40.992313`,
   `visualMode: "editorial"`, `renderProvider: "local-ken-burns"`, `captionsPath` at
   `<root>/words.json`.
@@ -326,7 +336,8 @@ The three separate checks on the replay:
 
 The short-budget run stopped at request resolution in the replay (no GPU render was authorized):
 `video-prepare "$WORK/out-avatar-single/brief.yaml" "$WORK/video-run" run-avatar-single-1
-"$WORK/out-avatar-single/runtime.yaml"` resolved `request.json` with `format: "avatar"`,
+"$WORK/out-avatar-single/runtime.yaml"` reported `format: "avatar"` in the summary. The saved
+request's `[0].metadata` contained
 `visualMode: "avatar"`, `provider: "musetalk"`, `colab: {"gpu":"T4"}`,
 `presentation.cta: "完整节目播客 · 请搜索「咸话咸说」"`, `aiLabel: "always"`, and the portrait +
 17.71s WAV paths.

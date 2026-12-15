@@ -16,6 +16,16 @@ const walkthrough = readFileSync(WALKTHROUGH, 'utf-8');
 const handoffs = readFileSync(HANDOFFS, 'utf-8');
 
 describe('daily-news-video skill (0551 R1)', () => {
+    it('provides four directly parseable media files before invoking synth', () => {
+        const media = [...walkthrough.matchAll(/```json\n([^\x60]+)\n```/g)]
+            .map((match) => match[1] ?? '')
+            .filter((block) => block.includes('"style": "daily-ai"'));
+        expect(media).toHaveLength(4);
+        for (const block of media) expect(JSON.parse(block).style).toBe('daily-ai');
+        expect(walkthrough.indexOf('Prepare the media')).toBeGreaterThan(0);
+        expect(walkthrough.indexOf('Prepare the media')).toBeLessThan(walkthrough.indexOf('daily-short-cli.ts synth'));
+    });
+
     it('declares the skill, its CLI requirements and its relative references', () => {
         expect(skill).toContain('name: daily-news-video');
         expect(skill).toContain('requires: [cli:kk, cli:spur, local-fs]');
@@ -80,6 +90,9 @@ describe('daily-news-video skill (0551 R1)', () => {
     });
 
     it('reproduces both budgets and all five stages in the walkthrough with fixture outputs', () => {
+        expect(walkthrough).toContain('video-gen-request');
+        expect(walkthrough).toContain('stdout summary');
+        expect(handoffs).toContain('accepts `private`, `unlisted` or `public`');
         expect(walkthrough).toContain('20261215_03_plan_plan.json');
         expect(walkthrough).toContain('20261215_08_script-write_plan.json');
         expect(walkthrough).toContain('"targetChars":224');
@@ -96,6 +109,13 @@ describe('daily-news-video skill (0551 R1)', () => {
     });
 
     it('documents the channel payloads, preflight outputs and fixture-transport proofs', () => {
+        // The installer translates literal kk: names to skill aliases, even in fenced JSON.
+        const payloads = [...handoffs.matchAll(/```json\n([\s\S]*?)\n```/g)];
+        expect(payloads).toHaveLength(2);
+        for (const [, json] of payloads) {
+            expect(json).not.toContain('kk:video-gen');
+            expect(JSON.parse(json ?? '').metadata.generator).toBe('kk:video-gen');
+        }
         expect(handoffs).toContain('video@xhs-pub.content.json');
         expect(handoffs).toContain('video@shipinhao-pub.content.json');
         expect(handoffs).toContain('video@youtube-pub.content.json');

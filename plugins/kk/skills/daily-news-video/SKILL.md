@@ -103,6 +103,9 @@ character window (the 0549/0551 examples use 1.15–1.25) and keep speech untrim
 
 ### 3. Synthesize and gate the voiceover
 
+Prepare the media and runtime files described in Stage 4 first. A retry replaces the WAV in place,
+so the helper removes the previous brief before it launches the executor.
+
 ```bash
 bun plugins/generations/video-gen/src/daily-short-cli.ts synth <outDir>
 ```
@@ -146,7 +149,7 @@ writing `brief.yaml` when either is missing or disagrees with the mode.
   - `hybrid-pip` / `avatar`: `provider: musetalk` plus `colab: { gpu: T4 }`. Avatar modes fail
     closed: a presenter failure exits nonzero and writes no Content.
   - Full-screen MuseTalk over 18s through 45s (`avatar-stitched`) splits the audio at the sidecar
-    sentence cuts (else ffmpeg silence detection) into ≤15s segments and renders them as one Colab
+    sentence cuts, adding ffmpeg silence boundaries for gaps over 15s, and renders ≤15s segments as one Colab
     job on a single budgeted session. Each segment must fit the T4 budget model
     `estimateSec = 220 + 12.5 × audioSec`, and the sum of estimates must stay within 90% of the
     session timeout; declare `colab.timeoutMs: 2400000` for three 15s chunks, and respect smaller
@@ -198,7 +201,7 @@ Verify three things separately; a PASS on one proves only its own check:
 | `voice.yaml` source review / lead / IDs mismatch, wrong `language` or `default_profile`, missing `gap_ms` | Rewrite the script fields to match `short-plan.json`; leave the plan untouched. |
 | Spoken copy outside the inclusive character window | Rewrite the copy inside the window; the gate refuses before synthesis. |
 | Executor nonzero, missing/failed `metadata.qc.passed`, missing WAV, or WAV duration outside seconds | Rewrite the script (wording/`speed` inside the char window). Keep speech untrimmed and keep `30-audio/` episode audio out of the short. |
-| Missing images/portrait, empty/unbounded/overlapping `presenterWindows`, missing/invalid `runtime.yaml`, presenter provider without `colab.gpu` | Supply the operator media/runtime and re-run `synth`; the refusal precedes `brief.yaml` and any spend. |
+| Missing images/portrait, empty/unbounded/overlapping `presenterWindows`, missing/invalid `runtime.yaml`, presenter provider without `colab.gpu` | Supply the operator media/runtime and re-run `synth`. Validation follows speech synthesis and precedes brief creation and GPU allocation. |
 | MuseTalk T4 estimate over 90% of the timeout or an unsplittable span | Shorten the script/window or declare the documented `colab.timeoutMs`; respect the cap and keep one session. |
 | Presenter failure in `avatar`/`hybrid-pip`, or failed `video-verify` (stale/mismatched/wrong codec/geometry/duration) | Stop; no Content or receipt is written. Re-render in a fresh `<run_id>`; leave `content.json` and the receipt untouched. |
 | Editorial `wan21-i2v` fallback ran (`metadata.fallbackUsed`) | Disclose `metadata.fallbackUsed` and `metadata.warnings` before handoff. |

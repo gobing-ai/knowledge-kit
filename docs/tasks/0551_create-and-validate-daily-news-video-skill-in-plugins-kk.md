@@ -4,7 +4,7 @@ name: Create and validate daily-news-video skill in plugins/kk
 status: done
 template: feature-impl
 created_at: 2026-12-15T01:34:49.963Z
-updated_at: "2026-12-15T17:01:28.706Z"
+updated_at: "2026-12-15T21:29:26.146Z"
 feature_id: D94
 priority: P1
 tags:
@@ -112,11 +112,11 @@ End with XHS 上传视频 draft metadata.video and title ≤20, Shipinhao shortV
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `plugins/kk/skills/daily-news-video/SKILL.md:1-11` frontmatter/requires; five stages `plugins/kk/skills/daily-news-video/SKILL.md:48-191`; format decision table `plugins/kk/skills/daily-news-video/SKILL.md:76-81`; failure stops `plugins/kk/skills/daily-news-video/SKILL.md:193-204`; three handoffs `plugins/kk/skills/daily-news-video/SKILL.md:206-220` and `plugins/kk/skills/daily-news-video/references/channel-handoffs.md:13-180`; reproducible example `plugins/kk/skills/daily-news-video/references/walkthrough.md:11-361`; validation/evaluation named checks `superskill skill validate plugins/kk/skills/daily-news-video --json` → `{"valid":true,"findings":[]}` and `superskill skill evaluate ... --json` → PASS; bundle copy `apps/cli/plugins/kk/skills/daily-news-video/SKILL.md:1` byte-identical to source; installed `.agents`/`.hermes`/Claude-cache copies carry both references and validate; `plugins/kk/tests/daily-news-video.test.ts:18-110` 6 pass, `plugins/kk/tests/runtime-requires.test.ts:166-200` 4 pass |
+| R1 | MET | `plugins/kk/skills/daily-news-video/SKILL.md:48-220` Five stages, budgets, required inputs, stop conditions and draft/private handoffs. See `plugins/kk/tests/daily-news-video.test.ts:19-126`. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — R1: Centralized daily-news-video skill owns the end-to-end short-video workflow | MET | test | `superskill skill validate plugins/kk/skills/daily-news-video --json` → valid, no findings; `superskill skill evaluate ...` → verdict PASS; bundle `apps/cli/plugins/kk/skills/daily-news-video/SKILL.md:1` matches source and installed skill resolves `references/{walkthrough.md,channel-handoffs.md}` (`superskill skill validate /Users/robin/.agents/skills/kk-daily-news-video --json` → valid); walkthrough reproduces five stages, both budgets (196/87 spoken chars independently counted against 224/92 targets) and three safe handoffs at `plugins/kk/skills/daily-news-video/references/walkthrough.md:11-361` + `plugins/kk/skills/daily-news-video/references/channel-handoffs.md:13-180`; `docs/tasks/0551_create-and-validate-daily-news-video-skill-in-plugins-kk.md:105-157` records command results and installed paths; fixture tests pass (`plugins/generations/video-gen/tests/daily-short.test.ts` 12, `avatar-provider.test.ts` filtered 9, `plugins/publishings/xhs-pub/tests/xhs-pub.test.ts` R6 4, `plugins/publishings/shipinhao-pub/tests/shipinhao-pub-dom.test.ts` 16, `cover-crop.test.ts` 12, `shipinhao-pub.test.ts` crop 3, `plugins/publishings/youtube-pub/tests/youtube-pub.test.ts` 26) |
+| AC1 — R1: Centralized daily-news-video skill owns the end-to-end short-video workflow | MET | command | `plugins/kk/tests/daily-news-video.test.ts:19-126` Source and isolated Codex install at $HOME/.agents/skills/kk-daily-news-video passed superskill skill validate. Evaluation PASS. Both installed references match source and both channel examples parse with videoGenContentSchema after superskill install kk --targets codex. Local walkthrough reproduced both speech windows, editorial render and offline channel checks. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
@@ -146,6 +146,10 @@ End with XHS 上传视频 draft metadata.video and title ≤20, Shipinhao shortV
 | AC1 — R1: Centralized daily-news-video skill owns the end-to-end short-video workflow | MET | command + test + static-ref | `superskill skill validate plugins/kk/skills/daily-news-video --json` → valid, no findings; `superskill skill evaluate ...` → verdict PASS; bundle `apps/cli/plugins/kk/skills/daily-news-video/SKILL.md:1` matches source and installed skill resolves `references/{walkthrough.md,channel-handoffs.md}` (`superskill skill validate /Users/robin/.agents/skills/kk-daily-news-video --json` → valid); walkthrough reproduces five stages, both budgets (196/87 spoken chars independently counted against 224/92 targets) and three safe handoffs at `plugins/kk/skills/daily-news-video/references/walkthrough.md:11-361` + `plugins/kk/skills/daily-news-video/references/channel-handoffs.md:13-180`; `docs/tasks/0551_create-and-validate-daily-news-video-skill-in-plugins-kk.md:105-157` records command results and installed paths; fixture tests pass (`plugins/generations/video-gen/tests/daily-short.test.ts` 12, `avatar-provider.test.ts` filtered 9, `plugins/publishings/xhs-pub/tests/xhs-pub.test.ts` R6 4, `plugins/publishings/shipinhao-pub/tests/shipinhao-pub-dom.test.ts` 16, `cover-crop.test.ts` 12, `shipinhao-pub.test.ts` crop 3, `plugins/publishings/youtube-pub/tests/youtube-pub.test.ts` 26) |
 
 Verdict: PASS
+
+##### Pre-commit follow-up (2026-12-15)
+
+Both documentation advisories are resolved. The privacy options include explicit private at `plugins/kk/skills/daily-news-video/references/channel-handoffs.md:164`. The walkthrough distinguishes stdout from the saved one-Doc array and its metadata at `plugins/kk/skills/daily-news-video/references/walkthrough.md:291-297`. The bundled source matches the checkout. The shared Codex and Pi install validates and both installed payloads pass videoGenContentSchema.
 
 ### References
 

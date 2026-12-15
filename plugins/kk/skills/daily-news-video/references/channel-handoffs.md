@@ -5,6 +5,9 @@ Three safe handoffs from the verified video-gen `content.json` (`<root>/content.
 approval before any remote action** (a browser publish run or a YouTube upload). Never retry an
 uncertain save.
 
+The JSON examples encode the colon in the generator ID as `\u003a` so agent installers preserve it.
+After parsing, the ID must match the original generator field in `content.json`.
+
 The channel payloads below are the tested 0550 interfaces: the xhs adapter (`adaptVideoGenDraft`),
 the shipinhao shortVideo draft rails (3:4 cover normalization + same-context draft manager
 confirmation), and the youtube-pub `--preflight`. All three can be reviewed and fixture-tested
@@ -29,7 +32,7 @@ Reviewable payload from the 0551 replay (`video@xhs-pub.content.json`):
     "body": "今天最受关注的消息，是开源大模型第一次在公开评测中全面超过闭源产品。",
     "format": "video",
     "metadata": {
-        "generator": "kk:video-gen",
+        "generator": "kk\u003avideo-gen",
         "videoPath": "<root>/video.mp4",
         "width": 1080,
         "height": 1920,
@@ -86,7 +89,7 @@ Reviewable payload from the 0551 replay (`video@shipinhao-pub.content.json`):
     "body": "今天最受关注的消息，是开源大模型第一次在公开评测中全面超过闭源产品。",
     "format": "video",
     "metadata": {
-        "generator": "kk:video-gen",
+        "generator": "kk\u003avideo-gen",
         "videoPath": "<root>/video.mp4",
         "coverPath": "<WORK>/out-editorial/cover.png",
         "width": 1080,
@@ -158,8 +161,8 @@ Observed in the 0551 replay with an isolated `HOME`:
 
 The handoff payload (`video@youtube-pub.content.json`) is the video-gen Content **unchanged** — no
 `options` block is added by the daily variants, and the client's private-first default applies
-(`options.privacyStatus` may be `unlisted` or `public`, anything else refuses; a
-`metadata.privacyStatus` key cannot override the private default). The Content must be
+(`options.privacyStatus` accepts `private`, `unlisted` or `public`). Other values fail validation.
+`metadata.privacyStatus` cannot override the private default. The Content must be
 `videoGenContentSchema`-valid: `format: "video"`, `metadata.videoPath` pointing at a readable MP4,
 `height > width`, `durationSec <= 180`. Upload is a single remote action per run (one `videos.insert`
 costs 1600 quota units); a 403 `quotaExceeded` is reported as-is and never retried.
