@@ -202,8 +202,22 @@ export function sessionName(job: ColabJob): string {
 /** Native H3 clip length in frames at 24 fps (the pinned graph's baseline; ~3 s). */
 export const H3_DEFAULT_FRAMES = 73;
 
+function presenterInputError(job: ColabJob): string | undefined {
+    if (job.jobType !== 'musetalk' && job.jobType !== 'echomimic-v2') return;
+    const audioCount = job.inputPaths.length - 1;
+    if (
+        audioCount < 1 ||
+        audioCount !== job.outputNames.length ||
+        (job.jobType === 'echomimic-v2' && audioCount !== 1)
+    ) {
+        return `colab: ${job.jobType} presenter requires a portrait and ${job.jobType === 'musetalk' ? 'one or more audio/output pairs' : 'one audio/output pair'}`;
+    }
+}
+
 /** Execute the local worker in the session where the media has been staged. */
 export function buildColabArgv(job: ColabJob, session: string, cacheDir: string = DEFAULT_COLAB_CACHE_DIR): string[] {
+    const error = presenterInputError(job);
+    if (error) throw new Error(error);
     const inputs = job.inputPaths.map((path, index) => `/content/kk-input-${index}${extname(path)}`);
     // Each worker's argv is its own contract: Wan and H3 take stills and write clip-N.mp4; a
     // presenter worker takes portrait + audio and writes presenter.mp4.
@@ -373,6 +387,10 @@ function failureDetail(result: { stdout: string; stderr: string }): string {
  * for the render, and the reservation is the number that guards admission.
  */
 export async function runColabJob(job: ColabJob, deps: ColabDeps): Promise<ColabJobResult> {
+    const inputError = presenterInputError(job);
+    if (inputError) {
+        return { ok: false, outputs: [], durationSec: 0, cache: 'local', estimatedCcu: 0, error: inputError };
+    }
     const killGraceMs = deps.killGraceMs ?? LOCAL_KILL_GRACE_MS;
     const worksRoot = deps.worksRoot ?? dirname(deps.ledgerPath);
     const lock =

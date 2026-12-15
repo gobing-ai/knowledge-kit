@@ -679,6 +679,29 @@ describe('multi-segment MuseTalk stitching (0549 AC4)', () => {
         expect(h.calls.some((call) => (call[0] as string).startsWith('colab'))).toBe(false);
     });
 
+    it('fills gaps in sparse TTS cuts with silence boundaries before refusing a batch', async () => {
+        const brief = avatarBriefFor(35, { colab: BIG_TIMEOUT });
+        const wavSha256 = Bun.SHA256.hash(readFileSync(brief.audioPath), 'hex');
+        writeFileSync(
+            cutsSidecarPath(brief.audioPath),
+            JSON.stringify({ version: 1, wavSha256, durationSec: 35, cuts: [12] }),
+        );
+        const h = batchHarness({ durationSec: 35, silence: silenceReport([[23.8, 24.2]]) });
+        const { argv } = argvFor(brief);
+        expect(
+            await main(argv, {
+                runProcess: h.runProcess,
+                render: h.render,
+                now: () => NOW,
+                budgetLock: fakeBudgetLock().lock,
+            }),
+        ).toBe(0);
+        const slices = h.calls.filter(
+            (call) => call[0] === 'ffmpeg' && call.some((arg) => /presenter-audio-\d+\.wav$/.test(arg)),
+        );
+        expect(slices.map((call) => Number(call[call.indexOf('-t') + 1]))).toEqual([12, 12, 11]);
+    });
+
     it('uses a digest-matching .cuts.json sidecar rebased to the hook and ignores a stale one', async () => {
         const brief = avatarBriefFor(30, {
             hook: { startSec: 10, endSec: 40 },

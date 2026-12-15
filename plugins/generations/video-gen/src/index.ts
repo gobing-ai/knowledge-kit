@@ -33,6 +33,7 @@ import {
     cutsSidecarPath,
     detectSilenceCuts,
     MUSETALK_BATCH_THRESHOLD_SEC,
+    MUSETALK_MAX_CHUNK_SEC,
     parseCutsSidecar,
     planMusetalkChunkWindows,
     stitchMusetalkClips,
@@ -254,12 +255,16 @@ async function planFullScreenMusetalkBatch(args: {
     if (await args.fs.exists(sidecarPath)) {
         sourceCuts = parseCutsSidecar(await args.fs.readFile(sidecarPath), digest) ?? undefined;
     }
-    if (sourceCuts === undefined) {
-        sourceCuts = await detectSilenceCuts({ audioPath: input.audioPath, runProcess: args.runProcess });
+    const rebase = (cuts: number[]) =>
+        cuts
+            .map((cut) => Number((cut - window.startSec).toFixed(3)))
+            .filter((cut) => cut > 0 && cut < window.durationSec);
+    const hookCuts = rebase(sourceCuts ?? []);
+    // A valid sidecar can contain a single long sentence or no cuts inside this hook.
+    const ends = [...hookCuts, window.durationSec];
+    if (ends.some((end, i) => end - (hookCuts[i - 1] ?? 0) > MUSETALK_MAX_CHUNK_SEC)) {
+        hookCuts.push(...rebase(await detectSilenceCuts({ audioPath: input.audioPath, runProcess: args.runProcess })));
     }
-    const hookCuts = sourceCuts
-        .map((cut) => Number((cut - window.startSec).toFixed(3)))
-        .filter((cut) => cut > 0 && cut < window.durationSec);
     const chunks = planMusetalkChunkWindows(window.durationSec, hookCuts);
     assertAvatarBatchBudget({
         chunks,

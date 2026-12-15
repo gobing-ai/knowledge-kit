@@ -751,7 +751,10 @@ describe('failed worker output is kept in full (0453 R3, AC5)', () => {
             argv[1] === 'exec'
                 ? { code: 1, stdout: 'loading weights\nstep 3/40\n', stderr: LONG_STDERR }
                 : harness.runProcess(argv, options);
-        const result = await runColabJob(job({ jobType: 'musetalk' }), { ...deps(harness), runProcess });
+        const result = await runColabJob(
+            job({ jobType: 'musetalk', inputPaths: ['/local/host.png', '/local/voice.wav'] }),
+            { ...deps(harness), runProcess },
+        );
         expect(result.ok).toBe(false);
 
         const logPath = join(harness.outputs(), 'colab-musetalk-worker.log');
@@ -854,6 +857,25 @@ describe('batched MuseTalk outputs in one session (0549 AC4)', () => {
             timeoutMs: 2_400_000,
             ...overrides,
         });
+
+    it('rejects unpaired presenter audio before building argv or reserving a session', async () => {
+        for (const invalid of [
+            batchJob({ outputNames: ['only.mp4'] }),
+            batchJob({ inputPaths: ['/local/host.png'], outputNames: [] }),
+            batchJob({ inputPaths: ['/local/host.png', '/local/a.wav'], outputNames: ['a.mp4', 'b.mp4'] }),
+            batchJob({ jobType: 'echomimic-v2' }),
+        ]) {
+            const harness = scratch();
+            const options = deps(harness);
+            expect(() => buildColabArgv(invalid, 'bad')).toThrow(/presenter/);
+            const result = await runColabJob(invalid, options);
+            expect(result.ok).toBe(false);
+            expect(result.error).toContain('presenter');
+            expect(result.estimatedCcu).toBe(0);
+            expect(harness.calls).toHaveLength(0);
+            expect(existsSync(options.ledgerPath)).toBe(false);
+        }
+    });
 
     it('pairs the portrait with numbered WAVs and ordered remote outputs under one allocation and stop', async () => {
         const harness = scratch();

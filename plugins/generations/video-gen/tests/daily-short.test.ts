@@ -403,6 +403,15 @@ async function preparedOutDir(
 }
 
 describe('daily short synth executor boundary (0549 AC3)', () => {
+    it('withdraws the prior brief when a retry replaces the WAV but fails QC', async () => {
+        const { outDir } = await preparedOutDir('editorial');
+        const first = await synthShort(outDir, synthHarness());
+        expect(existsSync(first.briefPath)).toBe(true);
+        await expect(synthShort(outDir, synthHarness({ qcPassed: false }))).rejects.toThrow(/QC did not pass/);
+        expect(existsSync(first.briefPath)).toBe(false);
+        expect(existsSync(first.sidecarPath)).toBe(false);
+    });
+
     it('writes brief.yaml and the cuts sidecar for a fresh in-window WAV whose QC passed', async () => {
         const { outDir, plan } = await preparedOutDir('editorial');
         const h = synthHarness({ durationSec: 38.5 });
@@ -566,6 +575,7 @@ describe('daily short synth executor boundary (0549 AC3)', () => {
         await expect(
             synthShort(editorial.outDir, { runProcess: synthHarness().runProcess, fs: nodeFileSystem }),
         ).rejects.toThrow(/needs operator-supplied images/);
+        expect(existsSync(cutsSidecarPath(join(editorial.outDir, 'voice.wav')))).toBe(false);
 
         const pip = await preparedOutDir('hybrid-pip', {
             media: { images: [join(editorial.outDir, 'cover.png')], portrait: join(editorial.outDir, 'portrait.png') },

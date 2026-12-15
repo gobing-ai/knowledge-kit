@@ -4,7 +4,7 @@ name: Multi-segment MuseTalk stitching and 5-stage script/TTS budgeting in video
 status: done
 template: feature-impl
 created_at: 2026-12-15T01:34:49.956Z
-updated_at: "2026-12-15T06:37:57.668Z"
+updated_at: "2026-12-15T21:29:23.348Z"
 feature_id: D94
 priority: P1
 tags:
@@ -146,17 +146,17 @@ Follow ADR-060 and docs/design/daily-news-video-pipeline.md §§2–3. No depend
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R2 | MET | `plugins/generations/video-gen/src/daily-short-cli.ts:138-150` (code-point count + target formula), `:260-331` (curated-order plan, admitted identity support, withheld/missing/duplicate/absent-field refusals), `:416-464` (source review + inclusive char bounds); `plugins/generations/video-gen/tests/daily-short.test.ts:99-403` pass |
-| R3 | MET | `plugins/generations/video-gen/src/daily-short-cli.ts:492-586` (validate script → schema-valid single Doc → fresh `kk executor run voxcpm-tts` → QC/WAV/ffprobe duration gate), `:589-610` (cuts sidecar keyed by WAV digest), `:612-719` (brief + media/runtime gates); `plugins/generations/video-gen/tests/daily-short.test.ts:405-636` pass; workspace artifact `.spur/run/0549-robin-news-short/out/voice.json` QC passed + `voice.wav` 42.236938 s |
-| R4 | MET | `plugins/generations/video-gen/src/musetalk-segments.ts:44-228` (sidecar digest, <=15 s plan, silence fallback, 5-frame xfade stitch), `plugins/generations/video-gen/src/index.ts:212-271,354-357,464-497` (hook-clock admission, per-chunk + 90% T4 session budget, one batched job, one stitched clip), `plugins/generations/video-gen/src/visual-provider.ts:371-419`, `plugins/generations/video-gen/src/colab-runner.ts:179-235,665-695`, `plugins/generations/video-gen/python/colab_musetalk.py:195-279`; tests `avatar-provider.test.ts:535,734`, `colab-runner.test.ts:846`, `render-avatar-e2e.test.ts:463`, `python/tests/test_colab_musetalk.py:287` all pass |
-| R5 | MET | `plugins/generations/video-gen/python/align_captions.py:79-91` (zhconv zh-cn preserving timing/Latin), `plugins/generations/video-gen/src/props.ts:11,95` (`PODCAST_CTA` default, presentation override preserved), `plugins/kk/scripts/video-stages.ts:316` (verification receipt); `tests/captions.test.ts:119` pass, `tests/render-e2e.test.ts:140` pass; workspace artifact `.spur/run/0549-robin-news-short/video-run/run-1/verification.json` PASS |
+| R2 | MET | `plugins/generations/video-gen/src/daily-short-cli.ts:260-331` Curated IDs, identity support, source facts and refusal paths. See `plugins/generations/video-gen/tests/daily-short.test.ts:100-310`. |
+| R3 | MET | `plugins/generations/video-gen/src/daily-short-cli.ts:492-566` Retire the old brief before replacing voice.wav, gate new output on QC and duration. See `plugins/generations/video-gen/tests/daily-short.test.ts:406-546`. |
+| R4 | MET | `plugins/generations/video-gen/src/index.ts:239-275` Supplement sparse TTS boundaries with silence before applying the session budget. See `plugins/generations/video-gen/tests/avatar-provider.test.ts:535-705`. |
+| R5 | MET | `plugins/kk/scripts/video-stages.ts:273-334` Fresh MP4 verification plus separate caption and rendered-frame inspection. See `plugins/generations/video-gen/tests/render-e2e.test.ts:189`. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC2 | MET | test | `plugins/generations/video-gen/tests/daily-short.test.ts:99-403` — reordered plans/identity, missing-ID/duplicate/absent-field refusals, YAML round-trip, both endpoint ranges (190/240, 85/100), unmatched/over-budget refusal; run 92 pass / 0 fail |
-| AC3 | MET | test | `plugins/generations/video-gen/tests/daily-short.test.ts:405-636` — only fresh readable in-window WAV + `metadata.qc.passed=true` yields brief; run 92 pass / 0 fail; workspace artifact `.spur/run/0549-robin-news-short/out/voice.json` (QC passed, 4 segments), `voice.wav` 42.236938 s, sidecar digest match |
-| AC4 | MET | test | `plugins/generations/video-gen/tests/avatar-provider.test.ts:535,734` (18 single-pass; 18.1/35/45 batch; <=15 s chunks; one allocation/exec/stop; budget/unsplittable refusals; sidecar rebase), `tests/colab-runner.test.ts:846` (one session, ordered numbered outputs, stale/missing download failure), `tests/render-avatar-e2e.test.ts:463` (ordered joins, A/V drift <= 1 frame), `python/tests/test_colab_musetalk.py:287` (worker batch); all pass |
-| AC5 | MET | test | `plugins/generations/video-gen/tests/captions.test.ts:119-186` (real locked-uv `normalize_words`: timing/Latin preserved, traditional→simplified), `tests/render-e2e.test.ts:140-268` (default outro card shows 完整节目播客 · 请搜索「咸话咸说」); workspace artifact `.spur/run/0549-robin-news-short/video-run/run-1/verification.json` status PASS and `plugins/kk/scripts/video-stages.ts:316` writes the receipt; runs pass |
+| AC2 — R2: Headline extraction and format-calibrated short-video script budgeting | MET | test | `plugins/generations/video-gen/tests/daily-short.test.ts:100-310` Plan CLI produced targets 224 and 92. YAML review, endpoint counts, duplicate, missing and withheld sources exercised. |
+| AC3 — R3: Dedicated short-video voiceover synthesis via voxcpm-tts | MET | command | `plugins/generations/video-gen/tests/daily-short.test.ts:406-546` Real local robin-news via daily-short-cli.ts synth and kk executor run voxcpm-tts. ffprobe measured 40.637396 s for 196 characters and 16.516917 s for 87. Both QC scores were 100 with passed=true. A failed retry leaves no approved brief. |
+| AC4 — R4: Multi-segment MuseTalk lip-sync stitching for full-screen avatar shorts | MET | test | `plugins/generations/video-gen/tests/avatar-provider.test.ts:535-705` 18, 18.1, 35 and 45 s dispatch fixtures, sparse 12+12+11 s case, one session and teardown. Python worker suite passed 16 tests plus four subtests. Real ffmpeg and Remotion ordered joins within one frame in `plugins/generations/video-gen/tests/render-avatar-e2e.test.ts:468`. Colab transport simulated. |
+| AC5 — R5: Simplified Chinese captions and Salty Pilot outro CTA verification | MET | command | `plugins/generations/video-gen/tests/render-e2e.test.ts:189` video-prepare → video-gen → video-verify PASS. H.264/AAC 1080×1920 at 30 fps, 40.64 s. All 183 tokens unchanged under zh-cn conversion, final frame visibly reads 完整节目播客 · 请搜索「咸话咸说」. Conversion fixture in `plugins/generations/video-gen/tests/captions.test.ts:119`. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
@@ -211,6 +211,14 @@ Follow ADR-060 and docs/design/daily-news-video-pipeline.md §§2–3. No depend
 | AC5 | MET | test | `plugins/generations/video-gen/tests/captions.test.ts:119-186` (real locked-uv `normalize_words`: timing/Latin preserved, traditional→simplified), `tests/render-e2e.test.ts:140-268` (default outro card shows 完整节目播客 · 请搜索「咸话咸说」); workspace artifact `.spur/run/0549-robin-news-short/video-run/run-1/verification.json` status PASS and `plugins/kk/scripts/video-stages.ts:316` writes the receipt; runs pass |
 
 Verdict: PASS
+
+##### Pre-commit follow-up (2026-12-15)
+
+All three implementation advisories above are resolved.
+
+- Retry removes the previous brief and WAV cuts before replacing audio. The new sidecar waits for brief validation. See `plugins/generations/video-gen/src/daily-short-cli.ts:513-517` and `plugins/generations/video-gen/tests/daily-short.test.ts:406-414`.
+- The runner checks portrait, audio and output counts before reservation and in standalone argv construction. Invalid jobs launch nothing and charge zero CCU. See `plugins/generations/video-gen/tests/colab-runner.test.ts:861`.
+- The command and runtime contracts are in `plugins/generations/video-gen/README.md:173` and `docs/04_DESIGN.md:853`. GPU session evidence remains local transport simulation.
 
 ### References
 

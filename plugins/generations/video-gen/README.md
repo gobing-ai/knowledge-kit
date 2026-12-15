@@ -170,6 +170,29 @@ digital-human pilot: input bounds per format, the render commands, how to read
 `examples/pilot/{editorial,hybrid-pip,avatar}.brief.yaml` to start a run; each one resolves through
 `resolveVideoBrief` as written (test: `tests/brief.test.ts`).
 
+### Daily promotional shorts (D94)
+
+From the repository root, choose a fresh output directory and run
+
+```bash
+bun plugins/generations/video-gen/src/daily-short-cli.ts plan "$DAY" "$DATE" editorial "$OUT"
+# Prepare voice.yaml, media.json and runtime.yaml in "$OUT" before synthesis.
+bun plugins/generations/video-gen/src/daily-short-cli.ts synth "$OUT"
+```
+
+`DAY` contains the dated `21-plan` and `24-script` files for `DATE` (YYYYMMDD).
+Use `short-plan.json` to author the Mandarin `robin-news` script and its source review.
+Choose `editorial`, `hybrid-pip` or `avatar-stitched` for 190–240 spoken characters and 35–45 seconds.
+Use `avatar-single` for 85–100 characters and 15–18 seconds. The helper checks the measured WAV
+duration and QC before handing `brief.yaml` to the standalone workflow. A retry invalidates the
+previous brief and cut file before replacing the audio. See the
+[walkthrough](../../kk/skills/daily-news-video/references/walkthrough.md) for complete inputs.
+
+Full-screen MuseTalk above 18 seconds uses one session for all segments. Sentence cuts and
+silence boundaries must keep every segment at most 15 seconds. For three 15-second segments
+set `colab.timeoutMs: 2400000` in the runtime file. The T4 check sums segment estimates against
+90% of that timeout and refuses an insufficient budget before allocation.
+
 ### The standalone workflow (`kk-video-generate`)
 
 `plugins/kk/workflows/kk-video-generate.yaml` runs a brief end to end: `prepare` resolves it into
@@ -314,8 +337,8 @@ jobs (347.38–365.96 s over four 12 s windows, 385.92 s for 15 s), so 12 s ≈ 
 MuseTalk job on a `T4` (each `presenterWindows` entry, the full-screen `avatar` clip and the
 no-window `hybrid-pip` clip) is refused before its slice or session when the estimate exceeds that
 budget, naming the window, its audio length, the estimate and the limit. On `L4`/`A100` the guard
-does not run — the constants describe a T4 only. The timeout itself never moves: a job that cannot
-fit is a shorter window, not a longer deadline.
+does not run. The runtime never increases a timeout automatically. See
+[daily promotional shorts](#daily-promotional-shorts-d94) for the full-screen batch budget.
 
 A brief with `presenterWindows` therefore runs **one job per window**, sequentially, each slicing
 the already-cut hook audio without the teaser fades (`presenter-audio-<n>.wav`), writing

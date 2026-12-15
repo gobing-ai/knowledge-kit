@@ -510,6 +510,11 @@ export async function synthShort(outDir: string, deps: SynthDeps = {}): Promise<
     await fs.writeFile(docsPath, `${JSON.stringify(docs, null, 4)}\n`);
 
     const voiceJsonPath = join(root, 'voice.json');
+    // A retry replaces voice.wav in place. Withdraw its old approval before the executor starts.
+    const briefPath = join(root, 'brief.yaml');
+    if (await fs.exists(briefPath)) await fs.deleteFile(briefPath);
+    const previousCuts = cutsSidecarPath(join(root, 'voice.wav'));
+    if (await fs.exists(previousCuts)) await fs.deleteFile(previousCuts);
     // Fresh output only: a stale voice.json from an earlier attempt must never satisfy this run.
     if (await fs.exists(voiceJsonPath)) await fs.deleteFile(voiceJsonPath);
     const executor = await runProcess(
@@ -551,6 +556,7 @@ export async function synthShort(outDir: string, deps: SynthDeps = {}): Promise<
         );
     }
 
+    const brief = await buildShortBrief({ root, plan, wavPath, durationSec, fs });
     const cuts = buildSegmentCuts(metadata?.segments, voiceYaml, plan.mode);
     const wavSha256 = Bun.SHA256.hash(await Bun.file(wavPath).bytes(), 'hex');
     const sidecarPath = cutsSidecarPath(wavPath);
@@ -559,8 +565,6 @@ export async function synthShort(outDir: string, deps: SynthDeps = {}): Promise<
         `${JSON.stringify({ version: 1, wavSha256, durationSec: Number(durationSec.toFixed(3)), cuts }, null, 4)}\n`,
     );
 
-    const brief = await buildShortBrief({ root, plan, wavPath, durationSec, fs });
-    const briefPath = join(root, 'brief.yaml');
     await fs.writeFile(briefPath, Bun.YAML.stringify(brief));
     return { briefPath, wavPath, sidecarPath, durationSec, chars: check.chars };
 }
