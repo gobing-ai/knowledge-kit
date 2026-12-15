@@ -23,10 +23,16 @@ pre-commit:
 
 post-checkout:
   commands:
-    bundle-plugins:
-      run: bun scripts/bundle-plugins.ts --if-stale
-    build-board:
-      run: bun scripts/build-board.ts
+    build-workspace:
+      # Git runs this before the batch driver can install workspace links.
+      # Avoid prepare here because linked worktrees share the main Git hooks.
+      run: |
+        set -e
+        if [ -f .git ] && [ ! -d node_modules ]; then
+          bun install --frozen-lockfile --ignore-scripts
+        fi
+        bun scripts/bundle-plugins.ts --if-stale
+        bun scripts/build-board.ts
 
 post-merge:
   commands:
