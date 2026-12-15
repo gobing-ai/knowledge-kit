@@ -163,7 +163,7 @@ function checkRequires(list: Entity[]): string[] {
 }
 
 describe('runtime-requires (task 0342 / feature F81 R1, R2, R3)', () => {
-    test('23 kk entities are collected (19 skills, 4 commands)', () => {
+    test('28 kk entities are collected (22 skills, 6 commands)', () => {
         // 2026-11-19 adds `skills/music-authoring/SKILL.md` (0402), which dispatches `kk:content-judge`
         // and therefore inherits its `cli:spur` token.
         // 2026-11-22 adds `skills/daily-news-cover/SKILL.md` (0424 R1) and
@@ -174,8 +174,10 @@ describe('runtime-requires (task 0342 / feature F81 R1, R2, R3)', () => {
         // 2026-12-09 adds `skills/humanizer-zh/SKILL.md` (cf2ec757): [local-fs] — it edits supplied text
         // with file tools and dispatches nothing.
         // 2026-12-10 adds `commands/article.md` and `commands/news.md` (dba459d3): both [cli:kk, cli:spur, local-fs].
-        expect(entities.length).toBe(27);
-        expect(byPath.size).toBe(27);
+        // 2026-12-15 adds `skills/daily-news-video/SKILL.md` (0551, D94 R1): [cli:kk, cli:spur, local-fs] —
+        // it runs `kk` stages and executors and documents the `spur workflow run` managed path.
+        expect(entities.length).toBe(28);
+        expect(byPath.size).toBe(28);
     });
 
     test('AC1: every entity declares a valid, sorted, de-duplicated requires list equal to the derived closure', () => {
@@ -186,15 +188,15 @@ describe('runtime-requires (task 0342 / feature F81 R1, R2, R3)', () => {
         }
     });
 
-    test('AC3: the group snapshot matches the frozen table (10/9/0/6)', () => {
+    test('AC3: the group snapshot matches the frozen table (13/9/6)', () => {
         const groups: Record<string, number> = {};
         for (const entity of entities) {
             const key = [...deriveRequires(entity.path)].sort().join(',');
             groups[key] = (groups[key] ?? 0) + 1;
         }
         expect(groups).toEqual({
-            // 12 after dba459d3: `commands/article.md` and `commands/news.md` both declare [cli:kk, cli:spur, local-fs].
-            'cli:kk,cli:spur,local-fs': 12,
+            // 13 after 0551: `skills/daily-news-video/SKILL.md` runs `kk` and documents the `spur workflow run` managed path.
+            'cli:kk,cli:spur,local-fs': 13,
             // 9 after G86/0495: desk-authoring renders through `kk desk` and dispatches nothing.
             'cli:kk,local-fs': 9,
             // 6 after cf2ec757: humanizer-zh joins the file-tools-only group.
