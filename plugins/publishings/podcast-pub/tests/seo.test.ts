@@ -632,6 +632,11 @@ describe('podcast-pub slug, link, social image, and legacy payload (R7–R9)', (
                 expect(result.ok).toBe(false);
                 expect(result.error).toContain('Refusing duplicate episode');
                 expect(result.error).toContain('daily-ai-2026-10-22');
+                // A 409 before create published nothing → retryable effect none, not unknown.
+                expect((result.metadata as { itcDelivery?: unknown } | undefined)?.itcDelivery).toEqual({
+                    schemaVersion: 1,
+                    effect: 'none',
+                });
                 const creates = api.requests.filter((req) => req.method === 'POST');
                 expect(creates).toHaveLength(1);
                 expect(microfeedOf(creates[0]).slug).toBe('daily-ai-2026-10-22');

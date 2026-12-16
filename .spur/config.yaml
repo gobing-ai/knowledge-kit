@@ -279,6 +279,28 @@ bootstrap:
         timeoutMs: 14400000
         command: spur --no-logo workflow run plugins/kk/workflows/kk-collect.yaml --quiet
 
+      # 04:15 and 16:15 daily: re-verify and refresh the saved browser console sessions ahead of
+      # the 04:30 generation tick and the evening windows (2026-12-15: shipinhao's session was dead
+      # ~26 h after login, and nothing failed until the publish row did). The ≤12 h gap lets a
+      # sliding server TTL renew on a live visit; a hard-expired session still needs the operator's
+      # QR login — this job exits non-zero and posts a macOS notification naming it. `kk bot refresh`
+      # binds each channel's own check probe (its automation guard applies); wechatmp is probed via
+      # its plugin because the profile name is shared with wechatmp2-pub (ambiguous bot adapter).
+      - name: kk-session-refresh
+        cron: "15 4,16 * * *"
+        timeoutMs: 1200000
+        command: >-
+          rc=0;
+          failed="";
+          for bot in shipinhao weibo threads linkedin jike; do
+            kk bot refresh "$bot" --timeout 240000 || { rc=1; failed="$failed $bot"; };
+          done;
+          kk plugin check wechatmp-pub --timeout 240000 || { rc=1; failed="$failed wechatmp"; };
+          if [ "$rc" -ne 0 ]; then
+            osascript -e "display notification \"Expired session(s):${failed} — re-login before the next publish window (shipinhao: bun plugins/publishings/shipinhao-pub/src/profile-check.ts login; wechatmp: bun plugins/publishings/wechatmp-pub/src/profile-check.ts login)\" with title \"kk session refresh failed\"" >/dev/null 2>&1 || true;
+          fi;
+          exit "$rc"
+
       # 04:00 Sunday weekly: deep database maintenance (VACUUM defragmentation +
       # page compaction, PRAGMA optimize, and WAL checkpoint truncation).
       - name: database-weekly-maintenance

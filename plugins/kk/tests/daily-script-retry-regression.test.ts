@@ -105,6 +105,59 @@ writeFileSync(outPath, JSON.stringify({ metadata: { scriptSource: 'plan' } }));
         rmSync(root, { recursive: true, force: true });
     });
 
+    it('daily-script-check rejects a rendered VoiceScript below the configured duration floor, and clears stale errors once it passes', () => {
+        const root = mkdtempSync(join(tmpdir(), 'kk-floor-check-'));
+        const binDir = join(root, 'bin');
+        const workDir = join(root, 'work');
+        mkdirSync(binDir, { recursive: true });
+        mkdirSync(join(workDir, '21-plan'), { recursive: true });
+        mkdirSync(join(workDir, '24-script'), { recursive: true });
+        const date = '20261215';
+        writeFileSync(join(workDir, '21-plan', `${date}_03_plan_plan.json`), JSON.stringify([{ id: 'a', body: 'b' }]));
+        writeFileSync(
+            join(workDir, '24-script', `${date}_08_script-write_plan.json`),
+            JSON.stringify({ items: [{ id: 'a' }] }),
+        );
+        const errorsOut = join(workDir, '24-script', `${date}_08_script-write_errors.json`);
+        const shimPath = join(binDir, 'kk');
+        writeFileSync(
+            shimPath,
+            `#!/usr/bin/env bun
+import { writeFileSync } from 'node:fs';
+const args = process.argv.slice(2);
+writeFileSync(args[args.indexOf('--out') + 1] ?? '', JSON.stringify({
+    body: process.env.KK_SCRIPT_BODY ?? '',
+    metadata: { scriptSource: 'plan', scriptPlanErrors: [] },
+}));
+`,
+        );
+        chmodSync(shimPath, 0o755);
+        const env = { ...process.env, PATH: `${binDir}:${process.env.PATH}` };
+        const short = spawnSync('bun', [runner, 'daily-script-check', workDir, date, '', '0.2'], {
+            encoding: 'utf-8',
+            env: { ...env, KK_SCRIPT_BODY: 'title: T\nsegments:\n  - text: "短脚本"\n' },
+        });
+        expect(short.status).toBe(0);
+        expect(short.stdout).toContain('script plan rejected');
+        const errors = JSON.parse(readFileSync(errorsOut, 'utf-8')) as {
+            itemId: string;
+            rule: string;
+            detail: string;
+        }[];
+        expect(errors).toHaveLength(1);
+        expect(errors[0]).toMatchObject({ itemId: 'episode', rule: 'floor:duration' });
+        expect(errors[0]?.detail).toContain('0.2 min floor');
+        // A floor the rendered script clears (8 s + chars/5.6 is always > 0.1 min) removes the errors file.
+        const ok = spawnSync('bun', [runner, 'daily-script-check', workDir, date, '', '0.1'], {
+            encoding: 'utf-8',
+            env: { ...env, KK_SCRIPT_BODY: 'title: T\nsegments:\n  - text: "短脚本"\n' },
+        });
+        expect(ok.status).toBe(0);
+        expect(existsSync(errorsOut)).toBe(false);
+        expect(ok.stdout).toContain('script plan accepted by the validator');
+        rmSync(root, { recursive: true, force: true });
+    });
+
     it('daily-script-check — a template fallback writes the errors file the retry fix reads', () => {
         const root = mkdtempSync(join(tmpdir(), 'kk-f5-reject-'));
         const binDir = join(root, 'bin');

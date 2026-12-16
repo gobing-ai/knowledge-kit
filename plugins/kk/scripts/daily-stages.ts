@@ -188,20 +188,34 @@ export function dailyQcContent(args: string[]): void {
         // Voice1's standalone QC tests and old workspaces may carry a candidates artifact without
         // the newer plan input or sidecar. Preserve that explicitly cache-only surface; voice2
         // always has planContent, so its stale/malformed cache is recomputed below.
+        const cacheMatched = stageCacheMatches(candidates, cachePath, fingerprint);
+        // 2026-12-15: the script/duration refusal empties the candidates file but leaves the cache
+        // pair behind, so a rerun served an empty pool forever. The matching fingerprint still
+        // proves the plan input unchanged — rebuild the same deterministic set instead of returning
+        // the refusal's empty file.
+        const cachedDocs = metadataOf(readJson(candidates)).docs;
+        const emptiedRefusal = cacheMatched && Array.isArray(cachedDocs) && cachedDocs.length === 0;
         const legacyCandidatesCache = isFile(candidates) && !isFile(planContent) && !isFile(cachePath);
-        if (stageCacheMatches(candidates, cachePath, fingerprint) || legacyCandidatesCache) {
+        if ((cacheMatched && !emptiedRefusal) || legacyCandidatesCache) {
             console.log(`candidates cached: ${candidates}`);
             return;
         }
         if (isFile(candidates)) {
-            const descendants = authoredPlanDescendants(workDir, runDate);
+            // An emptied file is the refusal marker, not stale input: same fingerprint + same
+            // deterministic filter reproduces the set the authored downstream outputs were built
+            // on, so the stale-descendant refusal does not apply.
+            const descendants = emptiedRefusal ? [] : authoredPlanDescendants(workDir, runDate);
             if (descendants.length > 0) {
                 failWith(
                     1,
                     `QC cache changed after downstream artifacts were authored; refusing to pair new candidates with stale outputs (${descendants.join(', ')})`,
                 );
             }
-            console.log(`candidates cache stale: ${candidates}`);
+            console.log(
+                emptiedRefusal
+                    ? `candidates emptied by a refusal — rebuilding from the unchanged plan input: ${candidates}`
+                    : `candidates cache stale: ${candidates}`,
+            );
         }
         for (const stale of [exclusions, `${runDate}_04_quality-control-content_floor-refusal.json`].map((name) =>
             name.startsWith('/') ? name : join(workDir, '21-plan', name),
@@ -5463,8 +5477,25 @@ export function dailyScriptStyle(args: string[]): void {
  * to `24-script/<date>_08_script-write_advisories.json` and logged — a separate file, because the
  * acceptance verdict they describe is not a rejection and must not trigger the fix pass.
  */
+/** Spoken characters of a rendered dailynews-gen Content body (the VoiceScript YAML), or null. */
+function spokenScriptChars(content: Record<string, unknown> | null): number | null {
+    const body = content?.body;
+    if (typeof body !== 'string' || body.trim() === '') return null;
+    try {
+        const script = Bun.YAML.parse(body) as { segments?: Array<{ text?: unknown }> } | null;
+        const segments = Array.isArray(script?.segments) ? script.segments : [];
+        if (segments.length === 0) return null;
+        return segments.reduce(
+            (sum, segment) => sum + (typeof segment?.text === 'string' ? segment.text.length : 0),
+            0,
+        );
+    } catch {
+        return null;
+    }
+}
+
 export function dailyScriptCheck(args: string[]): void {
-    const [workDir = '', runDate = '', pluginsPath = ''] = args;
+    const [workDir = '', runDate = '', pluginsPath = '', minMinutes = ''] = args;
     const planOut = join(workDir, '24-script', `${runDate}_08_script-write_plan.json`);
     const errorsOut = join(workDir, '24-script', `${runDate}_08_script-write_errors.json`);
     const writeErrors = (errors: unknown[]) => {
@@ -5493,6 +5524,28 @@ export function dailyScriptCheck(args: string[]): void {
             failWith(1, `script-check: ${trialOut} carries no scriptSource stamp`);
         }
         if (source === 'plan') {
+            // Pre-spend duration floor (2026-12-15): the authored script cleared the validator at
+            // 4,303 chars (12.9 min) and the refusal only landed at daily-generate after render,
+            // safety and localize. Judge the rendered bytes here so the `script-fix` rung gets one
+            // targeted chance to lengthen within the caps instead of losing the day.
+            const floor = Number(minMinutes);
+            if (minMinutes !== '' && Number.isFinite(floor) && floor > 0) {
+                const chars = spokenScriptChars(readJson(trialOut));
+                if (chars !== null) {
+                    const seconds = 8 + chars / SCRIPT_FLOOR_CHAR_RATE;
+                    if (seconds < floor * 60) {
+                        const needed = Math.ceil((floor * 60 - 8) * SCRIPT_FLOOR_CHAR_RATE);
+                        writeErrors([
+                            {
+                                itemId: 'episode',
+                                rule: 'floor:duration',
+                                detail: `rendered VoiceScript is ${chars} chars ≈ ${(seconds / 60).toFixed(1)} min, below the ${floor} min floor — needs ≥${needed} chars; lengthen insights, intro, outro or leads within their caps`,
+                            },
+                        ]);
+                        return;
+                    }
+                }
+            }
             if (isFile(errorsOut)) unlinkSync(errorsOut);
             // 0385 AC R2/R3: the editorial findings are advisory — an accepted plan stays accepted,
             // so they land in their own file and never re-open the fix loop that `errorsOut` drives.
