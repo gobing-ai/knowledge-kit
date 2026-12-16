@@ -1822,3 +1822,37 @@ describe('itc-surfdash-locales opt-in example (0462 R3)', () => {
         }, fixture);
     });
 });
+
+describe('publish-matrix plan — platform options ride the payload top level', () => {
+    it('forwards target.options (e.g. headless) to payload.options so browser plugins can read it', async () => {
+        const fixture = makeFixture([
+            {
+                plugin: 'x-pub',
+                operation: 'article',
+                variant: 'article',
+                tier: 2,
+                mode: 'draft',
+                transport: 'browser',
+                options: { headless: true },
+            },
+        ]);
+        await withCleanup(async (fx) => {
+            const out = captureOutput();
+            try {
+                expect(await planPublishMatrix(planArgs(fx), { projectRoot: fx.root })).toBe(0);
+            } finally {
+                out.restore();
+            }
+            const plan = JSON.parse(readFileSync(join(fx.workDir, '4-publish/plan.after-generate.json'), 'utf-8')) as {
+                rows: Array<{ payloadPath: string }>;
+            };
+            const payloadPath = plan.rows[0]?.payloadPath;
+            if (payloadPath === undefined) throw new Error('plan row missing');
+            const payload = JSON.parse(readFileSync(join(fx.workDir, payloadPath), 'utf-8')) as {
+                options?: Record<string, unknown>;
+                metadata?: Record<string, unknown>;
+            };
+            expect(payload.options?.headless).toBe(true);
+        }, fixture);
+    });
+});

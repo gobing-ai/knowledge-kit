@@ -883,8 +883,12 @@ async function composePlan(
             typeof inherited.coverImage === 'string' && inherited.coverImage.trim() !== ''
                 ? inherited.coverImage
                 : bundleCover;
-        const payload: Content = {
+        const payload: Content & { options?: Record<string, unknown> } = {
             ...parsedContent.data,
+            // Platform-level options (e.g. `headless: true`) ride the payload's top-level `options`:
+            // browser plugins read `payload.options?.headless`, while the metadata merge below keeps
+            // legacy metadata-shaped options (`collection`) where existing presets expect them.
+            ...(target.options !== undefined ? { options: { ...target.options } } : {}),
             metadata: {
                 ...inherited,
                 ...(inheritedCover !== undefined ? { coverImage: inheritedCover } : {}),

@@ -416,26 +416,59 @@ async function settleAction(type: string, options: PublishOptions): Promise<void
         throw new CommanderError(1, command, 'publish-settle: required targets failed');
 }
 
+/** Escape a markdown table cell: pipes break the row, newlines flatten to spaces. */
+function tableCell(value: string): string {
+    return value.replace(/\r?\n/g, ' ').replace(/\|/g, '\\|').trim();
+}
+
+/** Per-target delivery evidence from `4-publish/receipts/<id>.json`: the URL and the failure line. */
+interface ReceiptSummary {
+    url?: string;
+    error?: string;
+}
+
+async function readReceiptSummaries(fs: FileSystem, workDir: string): Promise<Map<string, ReceiptSummary>> {
+    const dir = join(workDir, '4-publish', 'receipts');
+    const out = new Map<string, ReceiptSummary>();
+    if (!(await fs.exists(dir))) return out;
+    for (const file of await fs.readDir(dir)) {
+        if (!file.endsWith('.json')) continue;
+        const receipt = await readJson(fs, join(dir, file));
+        if (receipt === null) continue;
+        const first = Array.isArray(receipt.targets) ? receipt.targets.find(isObject) : undefined;
+        const url = [receipt.url, first?.url].find((v): v is string => typeof v === 'string' && v.trim() !== '');
+        const error = [receipt.error, first?.error].find((v): v is string => typeof v === 'string' && v.trim() !== '');
+        out.set(file.slice(0, -'.json'.length), {
+            ...(url !== undefined ? { url } : {}),
+            ...(error !== undefined ? { error } : {}),
+        });
+    }
+    return out;
+}
+
 async function renderReport(fs: FileSystem, workDir: string, window: PublishWindow): Promise<string> {
     const statusPath = join(workDir, '4-publish', `publish-status.${window}.txt`);
     const status = (await fs.exists(statusPath)) ? (await fs.readFile(statusPath)).trim() : 'unknown';
     const outcome = await readJson(fs, join(workDir, '4-publish', `outcome.${window}.json`));
     const runDate = typeof outcome?.runDate === 'string' ? outcome.runDate : '';
-    const rows = Array.isArray(outcome?.rows) ? outcome.rows : [];
+    const rows = (Array.isArray(outcome?.rows) ? outcome.rows : []).filter(isObject);
     const excluded = Array.isArray(outcome?.excluded) ? outcome.excluded : [];
+    const receipts = await readReceiptSummaries(fs, workDir);
+    const succeeded = rows.filter((row) => row.status === 'succeeded' && row.dummy !== true).length;
     const lines = [
         `# Publish report — ${window} — ${runDate}`,
         '',
         `- status: ${status}`,
+        `- delivered: ${succeeded}/${rows.filter((row) => row.dummy !== true).length}`,
         '',
-        '| target | tier | status | effect | dummy |',
-        '| --- | --- | --- | --- | --- |',
-        ...rows
-            .filter(isObject)
-            .map(
-                (row) =>
-                    `| ${String(row.id ?? '')} | ${String(row.tier ?? '')} | ${String(row.status ?? '')} | ${String(row.effect ?? '-')} | ${String(row.dummy ?? false)} |`,
-            ),
+        '| platform | tier | status | effect | url | note |',
+        '| --- | --- | --- | --- | --- | --- |',
+        ...rows.map((row) => {
+            const id = String(row.id ?? '');
+            const summary = receipts.get(id);
+            const notes = summary?.error === undefined ? '' : summary.error.slice(0, 160);
+            return `| ${tableCell(id)} | ${String(row.tier ?? '')} | ${String(row.status ?? '')} | ${String(row.effect ?? '-')} | ${tableCell(summary?.url ?? '')} | ${tableCell(notes)} |`;
+        }),
         ...excluded
             .filter(isObject)
             .map(
