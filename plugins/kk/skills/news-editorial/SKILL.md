@@ -174,6 +174,7 @@ validator). Change only what the errors name and copy everything else unchanged.
 | `r3:insight-multi-sentence` | Cut the comment back to one sentence: keep the judgement, drop the extra clauses |
 | `r3:unattributed-claim` | Name the source in that same sentence (`据路透社报道`, `公司称`, `财报显示`, a link) or drop the figure/superlative |
 | `r2:unexplained-jargon` | Gloss the term in the same sentence (`也就是说…`, `——也就是…`, or a 括号 explanation) or drop the term |
+| `floor:duration` | The rendered VoiceScript is below the episode duration floor — lengthen substantive, non-restating `insight`s (≤380 chars), full `intro`/`outro` (≤150 chars) and item `lead`s (≤80 chars) within their caps; never invent facts |
 
 The `r2:`/`r3:` rows above are the **advisory** editorial findings (0385 AC R2/R3) that
 `plugins/generations/dailynews-gen/src/editorial-claims.ts` reports on an already-accepted plan. They never

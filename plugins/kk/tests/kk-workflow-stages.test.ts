@@ -260,6 +260,27 @@ describe('daily-qc-content stage — exclusions audit + idempotent rerun (task 0
         }
     });
 
+    it('rebuilds candidates emptied by a refusal when the cache still matches the unchanged plan input', () => {
+        const dir = setup([qcDoc('ok-1', '浏览器端零依赖语音实现')]);
+        try {
+            expect(stage(dir, fakeKk(dir)).status).toBe(0);
+            const first = readJson<{ metadata: { docs: { id: string }[] } }>(candidatesPath(dir));
+            expect(first.metadata.docs.map((doc) => doc.id)).toEqual(['ok-1']);
+            // 2026-12-15 shape: a script/duration refusal emptied the candidates file, the cache
+            // pair stayed and authored descendants exist. A rerun must rebuild, not serve empty.
+            writeFileSync(candidatesPath(dir), JSON.stringify({ ...first, metadata: { ...first.metadata, docs: [] } }));
+            mkdirSync(join(dir, '24-script'), { recursive: true });
+            writeFileSync(join(dir, '24-script', `${STAMP}_08_script-write_plan.json`), '{}');
+            const rerun = stage(dir, fakeKk(dir));
+            expect(rerun.status).toBe(0);
+            expect(rerun.stdout).toContain('candidates emptied by a refusal');
+            const rebuilt = readJson<{ metadata: { docs: { id: string }[] } }>(candidatesPath(dir));
+            expect(rebuilt.metadata.docs.map((doc) => doc.id)).toEqual(['ok-1']);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     it('zero kept docs leaves candidates empty for the workflow done-no-content edge', () => {
         const dir = setup([qcDoc('zh-1', '习近平会见科技企业代表'), qcDoc('zh-2', '政治局常委会议讨论人工智能')]);
         try {
