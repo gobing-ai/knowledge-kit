@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import type { Content } from '@gobing-ai/kk-core';
-import { uploadFile, waitUntil } from '@gobing-ai/publish-harness/browser';
+import { markdownToHtml, pasteHtml, uploadFile, waitUntil } from '@gobing-ai/publish-harness/browser';
 import type { Page } from 'playwright';
 
 export type ArticleBodySegment =
@@ -210,5 +210,109 @@ export async function insertArticleTable(
     );
     if (!closed) {
         throw new Error(`x-pub: Insert -> Table edit modal did not close within ${opts.timeoutMs}ms`);
+    }
+}
+
+/** Split Markdown into paste-sized chunks at line boundaries; concatenation preserves the input. */
+export function splitPasteChunks(markdown: string, maxChars = 2000): string[] {
+    if (maxChars <= 0 || markdown.length <= maxChars) return markdown === '' ? [] : [markdown];
+    const lines = markdown.split('\n');
+    const chunks: string[] = [];
+    let current: string[] = [];
+    let size = 0;
+    const flush = (): void => {
+        if (current.length > 0) {
+            chunks.push(current.join('\n'));
+            current = [];
+            size = 0;
+        }
+    };
+    for (const line of lines) {
+        const extra = (current.length === 0 ? 0 : 1) + line.length;
+        if (current.length > 0 && size + extra > maxChars) flush();
+        current.push(line);
+        size += extra;
+    }
+    flush();
+    return chunks;
+}
+
+function normalizeComposerText(value: string): string {
+    return value.replace(/[\s\u00a0]+/g, ' ').trim();
+}
+
+/** Whitespace-free form for cross-editor comparison (Draft.js rewrites newlines and nbsp). */
+function comparisonKey(value: string): string {
+    return normalizeComposerText(value).replace(/ /g, '');
+}
+
+/** Plain-text paragraphs of a Markdown body (markup stripped, fences/images/table syntax skipped). */
+export function markdownPlainParagraphs(markdown: string): string[] {
+    const out: string[] = [];
+    let inFence = false;
+    let buffer: string[] = [];
+    const flush = (): void => {
+        const text = buffer.join(' ').trim();
+        buffer = [];
+        if (text.length > 0) out.push(text);
+    };
+    for (const raw of markdown.split(/\r?\n/)) {
+        const line = raw.trim();
+        if (line.startsWith('```')) {
+            flush();
+            inFence = !inFence;
+            continue;
+        }
+        if (inFence) continue;
+        if (line === '' || line.startsWith('|') || IMAGE_LINE_RE.test(raw)) {
+            flush();
+            continue;
+        }
+        const plain = line
+            .replace(/^#{1,6}\s+/, '')
+            .replace(/^>\s?/, '')
+            .replace(/^[-*+]\s+/, '')
+            .replace(/^\d+\.\s+/, '')
+            .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+            .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+            .replace(/[*_`~]/g, '')
+            .trim();
+        if (plain !== '') buffer.push(plain);
+    }
+    flush();
+    return out.filter((paragraph) => paragraph.length >= 8);
+}
+
+/** First expected paragraph absent from the composer text — the truncation point, if any. */
+export function firstMissingComposerText(composerText: string, markdown: string): string | undefined {
+    const actual = comparisonKey(composerText);
+    return markdownPlainParagraphs(markdown).find((paragraph) => !actual.includes(comparisonKey(paragraph)));
+}
+
+/** Paste Markdown in line-safe chunks, keeping the Draft.js caret at the end after each paste. */
+export async function pasteArticleMarkdown(
+    page: Page,
+    selector: string,
+    markdown: string,
+    timeoutMs: number,
+): Promise<void> {
+    for (const chunk of splitPasteChunks(markdown)) {
+        await moveComposerCursorToEnd(page, selector);
+        await pasteHtml(page, selector, markdownToHtml(chunk), { timeoutMs });
+    }
+}
+
+/** Guardrail: read the composer back and throw naming the first truncated paragraph. */
+export async function assertComposerComplete(page: Page, selector: string, markdown: string): Promise<void> {
+    const actual = String(
+        await page.evaluate(
+            `(() => { const el = document.querySelector(${JSON.stringify(selector)}); return el ? (el.innerText || el.textContent || '') : ''; })()`,
+        ),
+    );
+    const missing = firstMissingComposerText(actual, markdown);
+    if (missing !== undefined) {
+        throw new Error(
+            `x-pub: article body truncated in the composer — missing text starting '${missing.slice(0, 60)}'`,
+        );
     }
 }

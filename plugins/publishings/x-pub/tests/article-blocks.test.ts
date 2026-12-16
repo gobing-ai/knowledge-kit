@@ -179,3 +179,28 @@ describe('X Article Insert Media & Table helpers', () => {
         }
     });
 });
+
+describe('x-pub article truncation guardrail', () => {
+    it('splits long markdown into line-safe paste chunks that preserve text', async () => {
+        const mod = await import('../src/article-blocks');
+        const body = Array.from({ length: 40 }, (_, i) => `Paragraph ${i} ${'x'.repeat(90)}`).join('\n\n');
+        const chunks = mod.splitPasteChunks(body, 400);
+        expect(chunks.length).toBeGreaterThan(1);
+        expect(chunks.join('\n')).toBe(body);
+    });
+
+    it('reports the first paragraph missing from a truncated composer readback', async () => {
+        const mod = await import('../src/article-blocks');
+        const body =
+            'First paragraph stays intact here.\n\nSecond paragraph is the one that got cut.\n\nThird paragraph follows.';
+        expect(
+            mod.firstMissingComposerText('First paragraph stays intact here. Second paragraph is the one', body),
+        ).toBe('Second paragraph is the one that got cut.');
+        expect(
+            mod.firstMissingComposerText(
+                'First paragraph stays intact here. Second paragraph is the one that got cut. Third paragraph follows.',
+                body,
+            ),
+        ).toBeUndefined();
+    });
+});

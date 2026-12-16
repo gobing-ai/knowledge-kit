@@ -15,8 +15,6 @@ import {
     checkChannelSession,
     expectOutcome,
     kkBrowserLauncher,
-    markdownToHtml,
-    pasteHtml,
     resolveChannelProfileDir,
     resolveSelector,
     uploadFile,
@@ -32,10 +30,12 @@ import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { echoError } from '@gobing-ai/ts-utils';
 import type { Page } from 'playwright';
 import {
+    assertComposerComplete,
     humanRest,
     insertArticleMedia,
     insertArticleTable,
     moveComposerCursorToEnd,
+    pasteArticleMarkdown,
     resolveArticleImagePath,
     splitArticleBodySegments,
 } from './article-blocks';
@@ -394,10 +394,10 @@ export class XArticleBrowserTransport implements PublishTransport {
         const segments = splitArticleBodySegments(content.body);
         const hasRichBlocks = segments.some((seg) => seg.kind === 'image' || seg.kind === 'table');
         if (!hasRichBlocks) {
-            // X's article editor is Draft.js rich text: focus the composer, paste rendered HTML, and
-            // allow Draft.js's debounced autosave to flush before returning/closing the context.
+            // X's article editor is Draft.js rich text: paste in line-safe chunks (long single pastes
+            // truncate the tail) and read the body back before the draft/publish signal.
             await page.locator(bodySelector).first().click({ timeout: this.stepTimeoutMs });
-            await pasteHtml(page, bodySelector, markdownToHtml(content.body), { timeoutMs: this.stepTimeoutMs });
+            await pasteArticleMarkdown(page, bodySelector, content.body, this.stepTimeoutMs);
             if (typeof page.waitForTimeout === 'function') {
                 await page.waitForTimeout(Math.min(3_000, this.stepTimeoutMs));
             }
@@ -408,7 +408,7 @@ export class XArticleBrowserTransport implements PublishTransport {
             for (const seg of segments) {
                 await moveComposerCursorToEnd(page, bodySelector);
                 if (seg.kind === 'markdown') {
-                    await pasteHtml(page, bodySelector, markdownToHtml(seg.text), { timeoutMs: this.stepTimeoutMs });
+                    await pasteArticleMarkdown(page, bodySelector, seg.text, this.stepTimeoutMs);
                     await page.keyboard.press('Enter');
                 } else if (seg.kind === 'image') {
                     const imgPath = resolveArticleImagePath(seg.src, { content, coverPath });
@@ -428,6 +428,10 @@ export class XArticleBrowserTransport implements PublishTransport {
                 await page.waitForTimeout(Math.min(4_000, this.stepTimeoutMs));
             }
         }
+
+        // Guardrail: an editor that dropped the tail must fail loud, never save/publish a truncated
+        // article (the silent-truncation incident on the JEPA article, 2026-12-15).
+        await assertComposerComplete(page, bodySelector, content.body);
 
         if (coverPath !== undefined) {
             // The base `fileInput` handles a set file directly: X itself opens an "Edit media" crop
