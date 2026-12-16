@@ -1,5 +1,93 @@
 ## [Unreleased]
 
+## [0.2.9] - 2026-12-16
+
+### Added
+
+- feat(publish-presets): add Surfdash English article target to itc-main (5d9765d46)
+<!-- src: plugins/kk/publish-presets/itc-main.json:36 · confidence: HIGH -->
+
+- feat(kk): add daily-news-video skill with walkthrough and channel handoffs (0551) (de43b5969)
+<!-- src: plugins/kk/skills/daily-news-video/SKILL.md:46 · confidence: HIGH -->
+
+- feat(publishings): xhs video bridge, shipinhao draft confirmation, youtube preflight (0550) (9deb13eb7)
+<!-- src: plugins/publishings/shipinhao-pub/src/selectors.ts:312 · confidence: HIGH -->
+
+- feat(video-gen): daily short planner, synth and batched MuseTalk segments (0549) (e6dd53bd4)
+<!-- src: plugins/generations/video-gen/src/daily-short-cli.ts:333 · confidence: HIGH -->
+
+### Fixed
+
+- fix(schedule): stop binding TYPESAFE_API_KEY in rendered jobs (1135a8be3)
+<!-- src: plugins/kk/schedules/cron.tmpl:16 · confidence: HIGH -->
+
+- fix(x-pub): guard against truncated article bodies on paste (eabf14502)
+<!-- src: plugins/publishings/x-pub/src/index.ts:409 · confidence: HIGH -->
+
+- fix(zenn-pub): refuse CJK-only tags that collapse to empty topics (c4336fd95)
+<!-- src: plugins/publishings/zenn-pub/src/index.ts:103 · confidence: HIGH -->
+
+- fix(weibo-pub): recognise the v5 editor history URL as a live article (26adcbc76)
+<!-- src: plugins/publishings/weibo-pub/src/index.ts:972 · confidence: HIGH -->
+
+- fix(wechatmp-pub): count only uploaded images and define snapshot norm helper (4a59d272a)
+<!-- src: plugins/publishings/wechatmp-pub/src/flow.ts:875 · confidence: HIGH -->
+
+- fix(publish): report target URLs and status and forward platform options (a0aebe20b)
+<!-- src: apps/cli/src/commands/content-publish.ts:464 · confidence: HIGH -->
+
+- fix(publishings): classify duplicate podcast slug as effect none and collapse stale cross-links (481827be4)
+<!-- src: plugins/publishings/podcast-pub/src/index.ts:147 · confidence: HIGH -->
+
+- fix(kk): pre-check the daily script floor and rebuild refusal-emptied candidates (ccf9d04f3)
+<!-- src: plugins/kk/scripts/daily-stages.ts:161 · confidence: HIGH -->
+
+- fix(ci): install fonts-noto-cjk for the video-gen CJK outro render (b4e2c37a3)
+<!-- src: .github/workflows/ci.yml:38 · confidence: HIGH -->
+
+- fix(publish-harness): fail fast on a display-less headed browser launch (99ae15218)
+<!-- src: packages/publish-harness/src/browser.ts:250 · confidence: HIGH -->
+
+- fix(publishings): close 0550 cover-crop cleanup and bridge follow-ups (c25afe72c)
+<!-- src: plugins/publishings/shipinhao-pub/src/cover-crop.ts:60 · confidence: HIGH -->
+
+- fix(video-gen): close 0549 follow-ups on batching, retry and presenter inputs (3669c29a5)
+<!-- src: plugins/generations/video-gen/src/colab-runner.ts:390 · confidence: HIGH -->
+
+- fix(hooks): install locked workspace links before fresh worktree builds (6827eab51)
+<!-- src: .lefthook.yml:32 · confidence: HIGH -->
+
+- fix(video-gen): normalize Mandarin captions and update the podcast outro (193f186b7)
+<!-- src: plugins/generations/video-gen/python/align_captions.py:79 · confidence: HIGH -->
+
+### Other
+
+- docs(tasks): repair dead run citations and add mermaid/X guardrail tasks (a9c5533ac)
+
+- chore: merge 643d7125 into main (bdcf478ca)
+
+- chore(project): upgrade project dependencies (030043c25)
+
+- chore(schedule): refresh browser bot sessions twice daily (643d7125f)
+<!-- src: .spur/config.yaml:282 · confidence: HIGH -->
+
+- docs(d94): mark the video pipeline implemented and document short-video helpers (fd3131e56)
+
+- docs(kk): correct daily-news-video handoff and walkthrough examples (c695054d5)
+
+- docs(features): sync D94 to done after feature verification PASS (a1241c33e)
+
+- docs(tasks): record 0550 review and completion (bd85395b6)
+
+- docs(d94): prepare the video pipeline tasks and valid Gherkin scenarios (1bdeccef9)
+
+- docs(tasks): cite the committed draft verification for 0548 (bd5f54d6a)
+
+- chore(project): upgrade project dependencies (1bce10107)
+
+- test: repair the fast tier after preset, paste and coverage drift (356bc77e3)
+<!-- src: plugins/publishings/wechatmp-pub/tests/wechatmp-pub.test.ts:3897 · confidence: HIGH -->
+
 ## [0.2.8] - 2026-12-14
 
 ### Fixed
