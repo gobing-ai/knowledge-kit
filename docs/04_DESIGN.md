@@ -3615,7 +3615,7 @@ from the shared `sendRows` loop, which the itc sender now also uses (`key` = plu
 here): skip a succeeded row, never resend a live row whose effect is `unknown`, and `--retry`
 resends only `effect: none` failures. A plugin that refuses **before** it composes or saves anything
 must carry `metadata.itcDelivery.effect = "none"` (xhs cap/session/preflight, wechatmp
-session/validation/compose, weibo pre-save, shipinhao pre-submit); without it a genuinely retryable
+session/validation/compose, weibo pre-save, shipinhao pre-submit, podcast-pub duplicate-slug 409); without it a genuinely retryable
 refusal is recorded as `uncertain` and `--retry` skips it forever — the 2026-11-12 daily window lost
 four channels that way. Receipts land in `4-publish/receipts/<id>.json`; the schema
 gains optional `target`, `window`, `dummy`, `error`, `startedAt`, `finishedAt` beside the existing
@@ -3823,7 +3823,9 @@ exact failed target ids and points at `kk stage run publish-matrix-send <work_di
 `aggregatePath` → `metadata.postPath` (never from legacy aggregates or a site-root argument); a
 dummy or missing episode yields explicit empty links, and with no real tier-0 post evidence the
 stage records an explicit skip and exits 0 — the graph cannot name channels, so the stage is its
-own gate. `publish-matrix-patch-podcast` runs right after `publish-matrix-patch-surfdash` in the
+own gate. A podcast URL change (e.g. a same-day slug conflict moving the episode to a suffixed URL)
+collapses every prior 🎧 cross-link line into the current one at the first line's position, so a
+stale link never survives beside it. `publish-matrix-patch-podcast` runs right after `publish-matrix-patch-surfdash` in the
 `after-generate` window once both `podcast-pub` and `surfdash-pub` carry real `succeeded` receipts,
 emitting `4-publish/patch-podcast.{result,payload}.json` and dispatching `podcast-pub`
 `patch-article-link` (best-effort warning on non-zero exit so settlement still completes). `settle` (`publish-matrix-settle`) promotes the store selection only on receipt-proven

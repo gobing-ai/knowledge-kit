@@ -128,6 +128,11 @@ export function crossLinkFor(locale: PatchLocale, dateIso: string, showNotesUrl:
     return links[locale];
 }
 
+/** A plugin-written 🎧 cross-link line; prose that merely mentions the URL is not one. */
+function isCrossLinkLine(line: string): boolean {
+    return line.trimStart().startsWith('🎧') && /\]\(https?:\/\//.test(line);
+}
+
 /** The closing `---` of a document's frontmatter, or -1 when there is none. */
 function frontmatterEnd(markdown: string): number {
     return markdown.indexOf('\n---', 3);
@@ -233,20 +238,23 @@ export async function patchPostFiles(request: PatchPostRequest): Promise<PatchPo
         }
         if (request.showNotesUrl !== '') {
             // 2026-10-23: a previous run may have left a 🎧 cross-link line carrying a retired
-            // series name — refresh that line in place instead of keeping it forever (the URL it
-            // carries made a fresh append a no-op). A non-cross-link line mentioning the URL is
-            // left alone; the fresh link is only appended when no line carries the URL at all.
+            // series name — refresh that line in place instead of keeping it forever. 2026-12-15:
+            // the same applies when the URL itself changed (a same-day podcast slug conflict moved
+            // the episode to a suffixed URL): every existing 🎧 cross-link line collapses into the
+            // current link at the first line's position, so a stale URL never survives beside it.
             const link = crossLinkFor(locale, request.dateIso, request.showNotesUrl, request.episodeTitle ?? '');
             const lines = md.split('\n');
-            const carriesUrl = lines.some((line) => line.includes(request.showNotesUrl));
-            if (!carriesUrl) {
+            const crossIndexes = lines.map((line, index) => (isCrossLinkLine(line) ? index : -1)).filter((i) => i >= 0);
+            if (crossIndexes.length === 0) {
                 md = `${md.replace(/\s*$/, '')}\n\n${link}\n`;
             } else {
-                md = lines
-                    .map((line) =>
-                        line.includes(request.showNotesUrl) && line.trimStart().startsWith('🎧') ? link : line,
-                    )
-                    .join('\n');
+                const first = crossIndexes[0];
+                const next: string[] = [];
+                for (const [i, line] of lines.entries()) {
+                    if (!isCrossLinkLine(line)) next.push(line);
+                    else if (first !== undefined && i === first) next.push(link);
+                }
+                md = next.join('\n');
             }
         }
         if (md !== before) {

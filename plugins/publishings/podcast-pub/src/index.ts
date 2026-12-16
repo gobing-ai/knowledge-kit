@@ -144,6 +144,9 @@ function fail(error: string): Result {
     return ResultSchema.parse({ ok: false, target: TARGET, error });
 }
 
+/** A create refused because the slug is taken: nothing was written, so the effect is `none`. */
+class DuplicateEpisodeSlugError extends Error {}
+
 /**
  * Local-cover MIME by extension. `map.ts` has already rejected anything outside this set (R4), so
  * the fallback is unreachable in practice; it keeps the field non-empty for the type system.
@@ -584,7 +587,9 @@ async function createEpisodeItem(
         return await create(withSlug(slug));
     } catch (error: unknown) {
         if (error instanceof MicrofeedRequestError && error.status === 409) {
-            throw new Error(`Refusing duplicate episode: slug "${slug}" already exists on microfeed (HTTP 409)`);
+            throw new DuplicateEpisodeSlugError(
+                `Refusing duplicate episode: slug "${slug}" already exists on microfeed (HTTP 409)`,
+            );
         }
         throw error;
     }
@@ -1199,7 +1204,18 @@ export class PodcastPubTransport implements PublishTransport {
                 }
             }
         } catch (error: unknown) {
-            return fail(`${error instanceof Error ? error.message : String(error)}`);
+            const message = error instanceof Error ? error.message : String(error);
+            if (error instanceof DuplicateEpisodeSlugError) {
+                // 409 before any create: a failed pre-create refusal must be retryable (effect none),
+                // not an unknown-effect live send that blocks the retry and holds settlement.
+                return ResultSchema.parse({
+                    ok: false,
+                    target: TARGET,
+                    error: message,
+                    metadata: { itcDelivery: { schemaVersion: 1, effect: 'none' } },
+                });
+            }
+            return fail(message);
         }
     }
 }

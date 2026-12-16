@@ -94,7 +94,9 @@ export async function probePlugin(
         command: process.execPath,
         args: [plugin.check, 'check'],
         env: pluginProcessEnv(plugin.kind, plugin.name) as Record<string, string>,
-        timeout: 60_000,
+        // 2026-12-15: headed-only checks (shipinhao) legitimately need up to their 180 s budget —
+        // a 60 s kill reported a live session as `unknown` and could strand the profile lock.
+        timeout: 240_000,
     });
     if (probe.exitCode === 0) return { ok: true };
     // The probe's last stdout line carries {status, detail} — surface it so e.g. a stale profile

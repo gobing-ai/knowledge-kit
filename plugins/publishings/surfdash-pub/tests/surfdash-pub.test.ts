@@ -1794,6 +1794,39 @@ describe('surfdash-pub post-patch (2026-10-12 boundary move from the kk stage)',
         });
     });
 
+    test('patchPostFiles collapses an old cross-link when the show-notes URL changes (2026-12-15 slug-conflict shape)', async () => {
+        await withTree(async (root, localCover) => {
+            const enPath = post(root, 'en');
+            const oldLink =
+                '🎧 This episode is also available as a podcast: [listen to Daily AI Stew · 2026-10-11](https://pod.example/i/old).';
+            await writeFile(
+                enPath,
+                `---\ntitle: T\npublishDate: '2026-10-11'\nimage: ./assets/cover.png\n---\n\nBody line\n\n${oldLink}\n`,
+            );
+            const outcome = await patchPostFiles({
+                postPath: post(root, 'zh'),
+                coverUrl: 'https://cdn.example/cover.png',
+                showNotesUrl: 'https://pod.example/i/new',
+                localCover,
+                dateIso: '2026-10-11',
+            });
+            const en = await readFile(enPath, 'utf-8');
+            expect(en).not.toContain('/i/old');
+            expect(en.match(/🎧/g)).toHaveLength(1);
+            expect(en).toContain('[listen to Daily AI Stew · 2026-10-11](https://pod.example/i/new).');
+            expect(outcome.changed).toBe(2);
+            const rerun = await patchPostFiles({
+                postPath: post(root, 'zh'),
+                coverUrl: 'https://cdn.example/cover.png',
+                showNotesUrl: 'https://pod.example/i/new',
+                localCover,
+                dateIso: '2026-10-11',
+            });
+            expect(await readFile(enPath, 'utf-8')).toBe(en);
+            expect(rerun.changed).toBe(0);
+        });
+    });
+
     test('patchPostFiles writes the cover URL and the cross-link for every published locale', async () => {
         await withTree(async (root, localCover) => {
             const outcome = await patchPostFiles({
