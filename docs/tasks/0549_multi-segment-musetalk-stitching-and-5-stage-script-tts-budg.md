@@ -4,7 +4,7 @@ name: Multi-segment MuseTalk stitching and 5-stage script/TTS budgeting in video
 status: done
 template: feature-impl
 created_at: 2026-12-15T01:34:49.956Z
-updated_at: "2026-12-15T21:29:23.348Z"
+updated_at: "2026-12-16T05:54:46.313Z"
 feature_id: D94
 priority: P1
 tags:
@@ -190,7 +190,7 @@ Follow ADR-060 and docs/design/daily-news-video-pipeline.md §§2–3. No depend
 - AC4 session evidence is fake-transport/fixture only; no live T4 Colab run was executed in this pass (explicitly distinguished in Solution).
 - The live robin-news reference voice measures ~4.1–4.6 spoken chars/s versus the spec's 5.6 estimate; the accepted real run used per-segment `speed: 1.15`. The budget formula is implemented as specified, so rewrites are expected for 5.6-aimed scripts.
 - `render-avatar-e2e.test.ts` / `render-e2e.test.ts` require cwd `plugins/generations/video-gen` because Remotion resolves its Chromium cache from that package's `node_modules`; invoking from repo root fails browser lookup (pre-existing harness behavior, not a 0549 defect).
-- Full pipeline gate (`bun run gate`) belongs to the `gate` state; the light gate receipt is PASS at the same git tree (`.spur/run/0549-check-receipt.json`).
+- Full pipeline gate (`bun run gate`) belongs to the `gate` state; the light gate receipt is PASS at the same git tree (the run-scoped receipt was LOST with the disposable run plane; PASS is recorded in `.spur/memory/evidence/0549-verdict.json`).
 
 #### Per-Requirement Traceability
 

@@ -4,7 +4,7 @@ name: Three-channel video publish fixes for shipinhao-pub, xhs-pub, and youtube-
 status: done
 template: feature-impl
 created_at: 2026-12-15T01:34:49.961Z
-updated_at: "2026-12-15T21:29:24.751Z"
+updated_at: "2026-12-16T05:54:47.319Z"
 feature_id: D94
 priority: P1
 tags:
@@ -78,7 +78,7 @@ Work under plugins/publishings. Independent of 0549 because videoGenContentSchem
 
 Goal: implement the three D94 publish-bridge fixes for xhs-pub (R6), shipinhao-pub (R7) and youtube-pub (R8) without changing shared contracts or public submission.
 
-Non-goals (per task): live posting, new credential stores, public submission changes, audio crop behavior, and unrelated operations. Plan 0's live read-only capture was unavailable (no capture attached); manager/detail selectors are fixture-backed by sanitized snapshots, and Plan 4's full `bun run gate` is deferred to the pipeline gate state (gate PASS recorded at `.spur/run/ff078d44-8b3f-4781-affe-bb0c9190f5ee-gate.status`).
+Non-goals (per task): live posting, new credential stores, public submission changes, audio crop behavior, and unrelated operations. Plan 0's live read-only capture was unavailable (no capture attached); manager/detail selectors are fixture-backed by sanitized snapshots, and Plan 4's full `bun run gate` is deferred to the pipeline gate state (the run-scoped gate status was LOST with the disposable run plane; gate PASS is recorded in `.spur/memory/evidence/0550-verdict.json`).
 
 Remediation pass (operator-authorized, 2026-12-15): cleared the three open P3 review findings — the 3:4 cover-crop temp-file leak on a post-crop validation refusal (normalization moved after every pre-browser refusal, regression test added), the stale Shipinhao shortVideo surface docs, and the untracked `plugins/publishings/xhs-pub/.works/` test scratch (deleted; plugin-cwd `.works/` now ignored).
 
@@ -175,7 +175,7 @@ Change map:
 - `bun test plugins/publishings/xhs-pub/tests --reporter=dots` → 178 pass, 0 fail; changed `src/modes.ts` 96.65% lines / 100% funcs, `src/index.ts` 100%/100%.
 - `bun test plugins/publishings/shipinhao-pub/tests --reporter=dots` → 180 pass, 0 fail across 5 files; changed `cover-crop.ts` 100%/100%, `selectors.ts` 100%/100%, `flow.ts` 92.47% lines / 95.28% funcs.
 - `bun test plugins/publishings/youtube-pub/tests --reporter=dots` → 26 pass, 0 fail; `src/index.ts` 98.86% lines / 100% funcs.
-- Scoped single-plugin `bun test` runs exit 1 on the repo-wide coverage threshold because they load shared modules covered only by the full suite (known `bunfig.toml` per-file behavior); pass/fail counts are 0 fail and every changed production file clears 90% lines/funcs. Full `bun run gate` was not rerun in this review; the pipeline records gate PASS at `.spur/run/a328669e-ae24-445e-b90d-3de074d18c51-gate.status`.
+- Scoped single-plugin `bun test` runs exit 1 on the repo-wide coverage threshold because they load shared modules covered only by the full suite (known `bunfig.toml` per-file behavior); pass/fail counts are 0 fail and every changed production file clears 90% lines/funcs. Full `bun run gate` was not rerun in this review; the pipeline records gate PASS (the run-scoped gate status was LOST with the disposable run plane; PASS is recorded in `.spur/memory/evidence/0550-verdict.json`).
 - `HOME=$(mktemp -d) bun plugins/publishings/youtube-pub/src/index.ts --preflight` → exit 1 with redacted setup guidance naming `KK_YOUTUBE_CLIENT_ID`/`KK_YOUTUBE_CLIENT_SECRET`/`KK_YOUTUBE_REFRESH_TOKEN`, `~/.config/kk/youtube-oauth.json`, `client_id`/`client_secret`/`refresh_token`, `chmod 600`; `--preflight --in a.json --out b.json` → exit 1 `Invalid arguments: --preflight cannot be combined with --in/--out`.
 - `spur rule run --preset recommended-pre-check --fail-on warning --no-logo` → 60 rules passed (exit 0).
 - `spur task check 0550 --json` → `pass: true`, `findings: []`.
