@@ -433,7 +433,7 @@ nodes:
           Write TWO plain markdown files with your file-write tool (a headless sandbox may block shell writes):
           ${vars.work_dir}/22-article/locales/en.md and ${vars.work_dir}/22-article/locales/ja.md
           Each file: first line `# <translated title>`, then a blank line, then the translated body.
-          Rules: (1) Title MUST keep issue prefix + topic (`en`: `Issue <YYMMDD> · <topic>`, `ja`: `第<YYMMDD>回 · <topic>` — never date-only); (2) never start the opening paragraph with a digit; (3) keep dates (`YYYY-MM-DD`) and proper nouns/company names (`OpenAI`, `Amazon`, `Google`, `Reuters`, etc.) consistent in headings and prose across zh/en/ja.
+          Rules: (1) Title MUST keep issue prefix + topic (`en`: `Issue <YYMMDD> · <topic>`, `ja`: `第<YYMMDD>回 · <topic>` — never date-only, and <= 80 chars total); (2) never start the opening paragraph with a digit; (3) keep dates (`YYYY-MM-DD`) and proper nouns/company names (`OpenAI`, `Amazon`, `Google`, `Reuters`, etc.) consistent in headings and prose across zh/en/ja.
           Keep every code block, URL, model name, company name and reference intact; translate prose only.
           Canonical series/show names (NEVER invent alternatives like Hotchpotch, Hodgepodge, ごった煮, or 寄せ鍋):
           - en: series "Daily AI Stew", show "Salty Club"
