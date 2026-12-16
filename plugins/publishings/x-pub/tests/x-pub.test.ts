@@ -93,7 +93,7 @@ interface FakePageOptions {
 
 /**
  * Fake `Page` over the primitives the flow may use (`goto`, `url`, `locator`, `evaluate`,
- * `setInputFiles`). The draft signal is URL-only by design, so the page only ever moves its URL:
+ * `setInputFiles`, `keyboard`). The draft signal is URL-only by design, so the page only ever moves its URL:
  * the paste call is X's autosave, the `publish` click the live publish. `calls` is owned by the
  * caller so one log spans both launches.
  */
@@ -130,6 +130,8 @@ function makeFakePage(options: FakePageOptions, calls: string[]): Page {
         async setInputFiles(selector: string, filePath: string) {
             calls.push(`setInputFiles:${selector}|${filePath}`);
         },
+        // The caret-to-end shortcut before every paste chunk; its effect is unobservable here.
+        keyboard: { press: async () => {} },
         async evaluate(expression: string) {
             calls.push(`evaluate:${expression}`);
             // The paste script is the only expression carrying the clipboard event; the

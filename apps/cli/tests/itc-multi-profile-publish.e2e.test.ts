@@ -297,13 +297,14 @@ describe('itc-surfdash-locales opt-in example (0462 R3)', () => {
                 'surfdash-pub.article-en',
             ]);
             expect(plan.targets?.map((t) => t.metadata.locale)).toEqual(['zh', 'ja', 'en']);
-            // The default article preset carries the base row plus the two adaptation variants
-            // (e027f436); the three-locale example stays opt-in as `itc-surfdash-locales`.
+            // The default article preset carries the base row plus the three adaptation variants
+            // (e027f436, 5d9765d4); the three-locale example stays opt-in as `itc-surfdash-locales`.
             const itcMain = await resolveItcTargets({ explicitPreset: 'itc-main' });
             expect(itcMain.targets.filter((t) => t.plugin === 'surfdash-pub')).toEqual([
                 { plugin: 'surfdash-pub', profile: 'article' },
                 { plugin: 'surfdash-pub', profile: 'article-zh' },
                 { plugin: 'surfdash-pub', profile: 'article-ja' },
+                { plugin: 'surfdash-pub', profile: 'article-en' },
             ]);
         } finally {
             rmSync(base, { recursive: true, force: true });

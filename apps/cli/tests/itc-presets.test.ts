@@ -11,6 +11,7 @@ const ITC_MAIN_TARGETS = [
     'surfdash-pub',
     'surfdash-pub',
     'surfdash-pub',
+    'surfdash-pub',
     'infoq-pub',
     'juejin-pub',
     'wechatmp2-pub',

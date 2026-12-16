@@ -3894,6 +3894,44 @@ describe('wechatmp-pub CLI surface (unchanged contract)', () => {
             expect(warn).toContain('the panel offers none of');
         });
 
+        test('setCover debug capture never changes the warning when its probes fail (KK_WECHAT_DEBUG_DIR)', async () => {
+            const debugDir = join(tmpdir(), `kk-wechat-debug-${randomUUID()}`);
+            const previous = process.env.KK_WECHAT_DEBUG_DIR;
+            process.env.KK_WECHAT_DEBUG_DIR = debugDir;
+            // The dialog capture is the only probe reading `outerHTML`; both it and the screenshot
+            // reject, so each `.catch` fallback must hold and the warning must stay the plain one.
+            const mockPage = {
+                evaluate: async (script: string) => {
+                    if (script.includes('outerHTML')) throw new Error('evaluate: execution context destroyed');
+                    return '';
+                },
+                screenshot: async () => {
+                    throw new Error('screenshot: no display');
+                },
+                locator: (sel: string) => {
+                    const match = sel.includes('取消') || sel.includes('关闭');
+                    return {
+                        count: async () => (match ? 1 : 0),
+                        first: () => ({
+                            count: async () => (match ? 1 : 0),
+                            isVisible: async () => match,
+                            click: async () => undefined,
+                        }),
+                    };
+                },
+            } as unknown as WechatPage;
+            try {
+                const warn = await setCover(mockPage, 'library', { stepTimeoutMs: 10 }, { requested: 'test.png' });
+                expect(warn).toContain('the panel offers none of');
+                expect(warn).not.toContain('(dialogs:');
+                expect(await readFile(join(debugDir, 'cover-warn.html'), 'utf-8')).toBe('');
+            } finally {
+                if (previous === undefined) delete process.env.KK_WECHAT_DEBUG_DIR;
+                else process.env.KK_WECHAT_DEBUG_DIR = previous;
+                await rm(debugDir, { recursive: true, force: true });
+            }
+        });
+
         test('setCover keeps its warning contract when the page dies mid-sweep (browser closed)', async () => {
             const dead = () => Promise.reject(new Error('press: Target page, context or browser has been closed'));
             const mockPage = {
