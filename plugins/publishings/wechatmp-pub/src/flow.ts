@@ -869,7 +869,10 @@ export async function waitForInlineFigureSrcs(page: WechatPage, count: number, d
     const deadline = Date.now() + deps.stepTimeoutMs;
     let srcs: string[] = [];
     while (Date.now() < deadline) {
-        srcs = await bodyImageSrcs(page, BODY_BLOCK);
+        // ProseMirror inserts a `data:` placeholder immediately and swaps in the mmbiz URL only
+        // when the upload finishes (measured 2026-11-23). Counting placeholders made the second
+        // image's wait resolve before its upload landed, so the CDN check refused a good upload.
+        srcs = (await bodyImageSrcs(page, BODY_BLOCK)).filter((src) => /^https?:\/\//i.test(src));
         if (srcs.length >= count) return srcs.slice(-count);
         await new Promise((resolve) => setTimeout(resolve, 200));
     }
@@ -1376,6 +1379,25 @@ export async function setCover(
     // it (see {@link dismissOpenDialog} for what its footer blocked on 2026-10-12).
     const warn = async (message: string): Promise<string> => {
         const inventory = await openDialogInventory(page);
+        const debugDir = process.env.KK_WECHAT_DEBUG_DIR;
+        if (debugDir !== undefined && debugDir.trim() !== '') {
+            try {
+                const fs = createNodeFileSystem();
+                await fs.ensureDir(debugDir);
+                const html = await page
+                    .evaluate(
+                        `(() => [...document.querySelectorAll('.weui-desktop-dialog')].filter((d) => d.offsetWidth > 0).map((d) => d.outerHTML).join('\\n<!--dialog-->\\n').slice(0, 20000))()`,
+                    )
+                    .catch(() => '');
+                await fs.writeFile(`${debugDir}/cover-warn.html`, String(html));
+                const shot = await asPlaywrightPage(page)
+                    .screenshot({ path: `${debugDir}/cover-warn.png` })
+                    .catch(() => undefined);
+                void shot;
+            } catch {
+                // Diagnostics must never change the publication result.
+            }
+        }
         await dismissOpenDialog(page);
         return inventory ? `${message} (dialogs: ${inventory})` : message;
     };
@@ -2359,6 +2381,7 @@ function savedEditorUrlForMetadata(value: string): string {
 
 /** A read-only DOM snapshot used to prove the saved editor still contains the composed payload. */
 const PUBLIC_DRAFT_SNAPSHOT_SCRIPT = `/* __KK_WECHAT_PUBLISH_SNAPSHOT__ */ (() => {
+    const norm = (v) => String(v ?? '').replace(/[\\s\\u00a0]+/g, ' ').trim();
     const titleNode = document.querySelector('textarea#title, textarea.js_title');
     const title = titleNode?.value ?? [...document.querySelectorAll('.ProseMirror[data-placeholder*="标题"]')]
         .map((node) => node.textContent ?? '').join(' ');
@@ -2392,6 +2415,16 @@ export async function readPublicDraftSnapshot(page: WechatPage): Promise<PublicD
     try {
         const raw = await page.evaluate(PUBLIC_DRAFT_SNAPSHOT_SCRIPT);
         const parsed = typeof raw === 'string' ? (JSON.parse(raw) as unknown) : raw;
+        if (process.env.KK_WECHAT_DEBUG_DIR) {
+            try {
+                const fs = createNodeFileSystem();
+                await fs.ensureDir(process.env.KK_WECHAT_DEBUG_DIR);
+                await fs.writeFile(
+                    `${process.env.KK_WECHAT_DEBUG_DIR}/snapshot-raw.json`,
+                    JSON.stringify({ url: page.url(), raw: typeof raw === 'string' ? raw.slice(0, 4000) : raw }),
+                );
+            } catch {}
+        }
         if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
         const value = parsed as Record<string, unknown>;
         if (
@@ -2409,7 +2442,17 @@ export async function readPublicDraftSnapshot(page: WechatPage): Promise<PublicD
             cover: normalizeSnapshotText(value.cover),
             originalUrl: typeof value.originalUrl === 'string' ? normalizeSnapshotText(value.originalUrl) : '',
         };
-    } catch {
+    } catch (error) {
+        if (process.env.KK_WECHAT_DEBUG_DIR) {
+            try {
+                const fs = createNodeFileSystem();
+                await fs.ensureDir(process.env.KK_WECHAT_DEBUG_DIR);
+                await fs.writeFile(
+                    `${process.env.KK_WECHAT_DEBUG_DIR}/snapshot-error.txt`,
+                    `${String(error)}\nurl=${page.url()}\n`,
+                );
+            } catch {}
+        }
         return null;
     }
 }

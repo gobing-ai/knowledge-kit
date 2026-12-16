@@ -379,5 +379,22 @@ describe('0426 R2 — inline figures in the WeChat article', () => {
         await expect(
             waitForInlineFigureSrcs(never, 1, { stepTimeoutMs: 50 } as unknown as ModeRunDeps),
         ).rejects.toThrow('uploaded 0 of 1 figure image(s)');
+
+        // A data: placeholder appears before the upload lands; it must not satisfy the wait.
+        const placeholderOnly = { evaluate: async () => ['data:image/png;base64,AAAA'] } as unknown as EditorPage;
+        await expect(
+            waitForInlineFigureSrcs(placeholderOnly, 1, { stepTimeoutMs: 50 } as unknown as ModeRunDeps),
+        ).rejects.toThrow('uploaded 0 of 1 figure image(s)');
+        const placeholderThenRemote = {
+            evaluate: async () => [
+                'data:image/png;base64,AAAA',
+                'https://mmbiz.qpic.cn/a.jpg',
+                'https://mmbiz.qpic.cn/b.jpg',
+            ],
+        } as unknown as EditorPage;
+        expect(await waitForInlineFigureSrcs(placeholderThenRemote, 2, deps)).toEqual([
+            'https://mmbiz.qpic.cn/a.jpg',
+            'https://mmbiz.qpic.cn/b.jpg',
+        ]);
     });
 });
