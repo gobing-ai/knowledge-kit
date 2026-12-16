@@ -22,9 +22,11 @@
  * 8. the kk-serve launchd render carries R2's keepalive dict (Label `ai.gobing.spur-serve`, an
  *    absolute `Program`, `spur self serve --cwd {{repo}} --host 127.0.0.1 --port 3003 --no-open`,
  *    `RunAtLoad`/`KeepAlive` true, `ThrottleInterval` 10, both streams at
- *    `.works/spur-serve/serve.log`, PATH + TYPESAFE_API_KEY);
- * 9. an XML-special credential is escaped so the artifact still parses, and an unset key renders
- *    the empty string.
+ *    `.works/spur-serve/serve.log`, PATH + NODE_PATH);
+ * 9. no render binds `TYPESAFE_API_KEY`, whatever the rendering shell holds: spur (>= 0.4.59) loads
+ *    it from `~/.config/spur/.env`, and an empty bound value counts as SET, which blocks that file
+ *    and fails every typesafe decision closed (2026-11-23 -> 12-15 outage). A set value would also
+ *    leak a live credential into the artifact.
  */
 
 import { describe, expect, it } from 'bun:test';
@@ -202,7 +204,6 @@ describe('kk schedule render', () => {
         // `Program` above already assumes.
         expect(plistStringValue(plist, 'NODE_PATH')).toEndWith('node_modules');
         expect(plistStringValue(plist, 'NODE_PATH')).not.toContain('{{');
-        expect(plist).toContain('<key>TYPESAFE_API_KEY</key>');
         // D2: the hand plist's TYPESAFE_BASE_URL is deliberately not part of the shipped template.
         expect(plist).not.toContain('<key>TYPESAFE_BASE_URL</key>');
         expect(plist).not.toContain('api.typesafe.ai');
@@ -210,22 +211,30 @@ describe('kk schedule render', () => {
         expectWellFormedPlist(plist);
     });
 
-    it('AC2 — an XML-special credential is escaped, and an unset key renders an empty string', async () => {
+    it('AC2 — no render binds TYPESAFE_API_KEY, set or unset in the rendering shell', async () => {
         const previous = process.env.TYPESAFE_API_KEY;
+        const renders: [string, string][] = [
+            ['kk-serve', 'launchd'],
+            ['kk-collect', 'launchd'],
+            ['kk-collect', 'cron'],
+        ];
         try {
-            process.env.TYPESAFE_API_KEY = 'apikey_a&b<c>d';
-            const escaped = await run(['schedule', 'render', 'kk-serve', '--platform', 'launchd', '--repo', REPO]);
-            expect(escaped.code).toBe(0);
-            expect(plistStringValue(escaped.out, 'TYPESAFE_API_KEY')).toBe('apikey_a&amp;b&lt;c&gt;d');
-            expect(escaped.out).not.toContain('a&b<c>d');
-            expectWellFormedPlist(escaped.out);
-
-            delete process.env.TYPESAFE_API_KEY;
-            const unset = await run(['schedule', 'render', 'kk-serve', '--platform', 'launchd', '--repo', REPO]);
-            expect(unset.code).toBe(0);
-            expect(unset.err).toBe('');
-            expect(unset.out).toMatch(/<key>TYPESAFE_API_KEY<\/key>\s*<string><\/string>/);
-            expectWellFormedPlist(unset.out);
+            for (const value of ['apikey_should_not_leak', undefined]) {
+                if (value === undefined) delete process.env.TYPESAFE_API_KEY;
+                else process.env.TYPESAFE_API_KEY = value;
+                for (const [schedule, platform] of renders) {
+                    const result = await run(['schedule', 'render', schedule, '--platform', platform, '--repo', REPO]);
+                    expect(result.code).toBe(0);
+                    expect(result.out).not.toContain('<key>TYPESAFE_API_KEY</key>');
+                    expect(result.out).not.toMatch(/TYPESAFE_API_KEY=/);
+                    expect(result.out).not.toContain('apikey_should_not_leak');
+                    expect(result.out).not.toContain('{{');
+                    if (platform === 'launchd') {
+                        expectWellFormedPlist(result.out);
+                        expect(result.out).toContain('<key>NODE_PATH</key>');
+                    }
+                }
+            }
         } finally {
             if (previous === undefined) delete process.env.TYPESAFE_API_KEY;
             else process.env.TYPESAFE_API_KEY = previous;

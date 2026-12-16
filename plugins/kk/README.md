@@ -88,14 +88,12 @@ also carries an absolute `Program` (`{{home}}/.bun/bin/spur`) while keeping `Pro
 frozen argv. Set both to wherever `spur`/`bun` actually live, and `mkdir -p` the log directory first
 (cron's `>>` aborts before the command runs when its directory is missing).
 
-Both artifacts **also bind `TYPESAFE_API_KEY` from the environment `kk schedule render` runs in**, so
-render from a shell that has it. `kk store label` consults the `typesafe` decision maker for
-`kk-item-china-politics`/`-sensitivity`/`-audience`, spur keeps that credential env-only, and a
-scheduled job inherits nothing from your shell: without the key those labels degrade to their
-fail-closed defaults (`china-politics` = 3), the `ai-news` extract profile's `lte: 1` gate drops the
-whole day, and the daily run closes as no-content. A render without the key is still valid — the
-value is simply empty, which spur reads as "not set". The rendered artifact carries a live
-credential: keep it in `~/Library/LaunchAgents` (or your crontab), never in a committed file.
+Neither artifact binds **`TYPESAFE_API_KEY`**. `kk store label` consults the `typesafe` decision
+maker for `kk-item-china-politics`/`-sensitivity`/`-audience`, and spur (≥ 0.4.59) loads that key
+from the machine-wide `~/.config/spur/.env` at every boot. Keep it there, and never in a plist or
+crontab. A bound *empty* value counts as set: it blocks the file, every one of those labels falls
+back to its fail-closed default (`china-politics` = 3), and the `ai-news` pool empties
+(2026-11-23 → 12-15).
 
 The `kk-serve` plist additionally binds **`NODE_PATH` to the module root that carries
 `@gobing-ai/spur`** (resolved from the `spur` on `PATH`, else the bun-global default). The project's
@@ -126,7 +124,7 @@ the schedule, check the store is reachable from the scheduled checkout (`kk stor
 
 The `kk-serve` plist keeps the same `Label` (`ai.gobing.spur-serve`) as the hand-installed one, so
 re-rendering replaces it in place instead of starting a second server on port 3003. It carries the
-same PATH + `TYPESAFE_API_KEY` block, plus `RunAtLoad`, `KeepAlive` and `ThrottleInterval` 10 — its
+same PATH block (plus `NODE_PATH`), plus `RunAtLoad`, `KeepAlive` and `ThrottleInterval` 10 — its
 `spur serve --cwd <repo> --host 127.0.0.1 --port 3003 --no-open` stdout/stderr goes to
 `$PWD/.works/spur-serve/serve.log`, and the scheduler's registration line lands in
 `$PWD/.spur/logs/spur.log` (never in `serve.log`).

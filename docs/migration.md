@@ -1,6 +1,56 @@
 # Migration: scheduled jobs from laptop → mac mini
 
+## Current scheduler host — the Spur gateway (since 2026-11-23; recorded 2026-12-15)
+
+**Supersedes every `ai.gobing.spur-serve` instruction below.** The scheduler no longer runs under
+`ai.gobing.spur-serve` (port 3003). Since 2026-11-23 the one-port gateway LaunchAgent
+`ai.gobing.spur.gateway` (`spur self serve --gateway --port 3070`) spawns the knowledge-kit project
+server on demand. That server runs `bootstrap.scheduler.jobs`. The `ai.gobing.spur-serve.plist` and
+`ai.gobing.kk-collect.plist.bak-0316` files were deleted on 2026-12-15, because neither was loaded
+and both held the API key in plain text.
+
+**`ai.gobing.kk-collect` was restored on 2026-12-15, without the key.** It is a launchd calendar job
+(04/10/16/22:00, `RunAtLoad` false) that runs `kk-collect` independently of gateway health. launchd
+also replays a tick missed during sleep at wake. `kk store lock` single-flights it against the
+gateway's `:05` tick. Its rendered `EnvironmentVariables` hold only `PATH` and `NODE_PATH`: no kk
+template binds `TYPESAFE_API_KEY` any more, because a bound empty value blocks the `.env` file below.
+Re-render with `kk schedule render kk-collect --platform launchd --repo "$PWD"
+> ~/Library/LaunchAgents/ai.gobing.kk-collect.plist`, then `launchctl bootout` + `bootstrap`.
+
+**Where `TYPESAFE_API_KEY` lives:** the machine-wide `~/.config/spur/.env`, never a plist. Every
+`spur` process loads that file at boot (spur ≥ 0.4.59; template: spur's `.env.example`). Only an
+already-set environment variable takes precedence, so the gateway, the project server it spawns,
+each scheduled `spur workflow run` and the `spur decision run` that `kk store label` falls back to
+all read the same key. The gateway plist that spur generates sets only `PATH`, and it should stay
+that way.
+
+**The outage this fixes (2026-11-23 → 2026-12-15).** The key lived only in the retired
+`spur-serve` plist, so after the cutover every `typesafe`-routed decision answered
+`DecisionConfigError: typesafe: missing TYPESAFE_API_KEY` (`reason: no-backend`). `kk-item-china-politics`
+fell back to 3, `kk-item-sensitivity` to 1, and the `ai-news` profile's `lte: 1` gate starved the pool.
+There were 3,201 fallback rows from `kk-collect` → `label`. Placing the key in `~/.config/spur/.env`
+restored the service, and `kk store label --replay 'since:23d' --maker typesafe --decisions
+kk-item-china-politics,kk-item-sensitivity,kk-item-audience` relabeled 510 items
+(1,530/1,530 `accepted`).
+
+**Checks**
+
+```bash
+grep -c '^TYPESAFE_API_KEY=.' ~/.config/spur/.env      # -> 1 (never print the value)
+launchctl list | grep ai.gobing.spur.gateway            # gateway loaded
+# The key must come from the file, not the shell:
+env -u TYPESAFE_API_KEY spur decision run kk-item-china-politics --maker typesafe \
+  --param title=probe --param source=rss --param instructions=probe --json   # -> reason: accepted
+```
+
+Do not export `TYPESAFE_API_KEY=` (empty) in any scheduler environment. An empty string counts as
+set, so the file cannot fill it, and every ask fails exactly as above. `spur decision status` checks
+the caller's environment, not the daemon's, so a healthy shell can hide a keyless scheduler. Use the
+probe above instead.
+
 ## Current handoff — same-host cutover on the production Mac mini (2026-11-15, task 0373)
+
+> **Historical (superseded 2026-11-23):** the scheduler host moved to the gateway; see the section above.
 
 **Owner: the coding agent running on the production host. Supersedes the 2026-11-14 deferred handoff.**
 The earlier text in this section described a remote migration over `ssh homelab` (`mac.lan`) from a
@@ -92,7 +142,7 @@ job worker inside `spur serve`. `crontab` is empty; the only launchd agent that 
 | `kk-collect` | `5 4,10,16,22 * * *` | `spur workflow run plugins/kk/workflows/kk-collect.yaml` |
 | `database-weekly-maintenance` | `0 4 * * 0` | `spur self maintain --vacuum` |
 
-Source launchd agent: `~/Library/LaunchAgents/ai.gobing.spur-serve.plist` (absolute
+(Historical — retired 2026-11-23, deleted 2026-12-15.) Source launchd agent: `~/Library/LaunchAgents/ai.gobing.spur-serve.plist` (absolute
 `Program=/Users/robin/.bun/bin/spur`, `KeepAlive`, PATH env, `TYPESAFE_API_KEY` env,
 logs to `.works/spur-serve/serve.log`). `ai.gobing.kk-collect.plist*` exists only as `.bak-*` —
 disabled; the scheduler owns collection now.
@@ -389,6 +439,10 @@ must work from the scheduler's environment. `gh auth setup-git` if `git push --d
 ---
 
 ## 7. Scheduling on the target
+
+> **Historical — do not follow.** `ai.gobing.spur-serve` is retired and the key no longer belongs in a
+> plist; the gateway hosts the scheduler and `TYPESAFE_API_KEY` lives in `~/.config/spur/.env`
+> (see *Current scheduler host* at the top).
 
 ```bash
 mkdir -p ~/xprojects/knowledge-kit/.works/spur-serve
