@@ -95,7 +95,15 @@ function resolveArticleFields(content: Content): ZennArticleFields {
           : [];
     const topics = rawTags
         .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
-        .map((t: string) => slugify(t));
+        .map((t: string) => slugify(t))
+        .filter((t) => t.length > 0);
+    // Zenn tech articles require at least one topic; an all-CJK tag list slugifies to none and the
+    // CLI silently ships `topics: []`, which Zenn accepts into a 404 article (measured 2026-12-15).
+    if (type === 'tech' && rawTags.length > 0 && topics.length === 0) {
+        throw new Error(
+            'Zenn tech article requires at least one ASCII topic: metadata.tags must include an alphanumeric tag (e.g. jepa, machine-learning)',
+        );
+    }
 
     const published = typeof metadata?.published === 'boolean' ? metadata.published : true;
 

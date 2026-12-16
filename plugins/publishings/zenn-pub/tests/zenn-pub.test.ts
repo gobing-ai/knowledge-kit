@@ -756,3 +756,16 @@ describe('Zenn deploy-target diagnosis', () => {
         expect(tokenOnly).toContain('404');
     });
 });
+
+describe('zenn-pub topic validation', () => {
+    test('an all-CJK tag list fails loud instead of shipping topics: [] (Zenn 404)', async () => {
+        const mod = await import('../src/index');
+        const content = {
+            title: 'JEPA の記事',
+            body: '# body',
+            format: 'markdown',
+            metadata: { tags: ['機械学習', '世界モデル'] },
+        };
+        expect(() => mod.mapContentToZennMarkdown(content)).toThrow(/at least one ASCII topic/);
+    });
+});
