@@ -32,6 +32,17 @@
             }
         },
         {
+            "plugin": "surfdash-pub",
+            "profile": "article-en",
+            "id": "surfdash-pub.article-en",
+            "variant": "en-article",
+            "tier": 0,
+            "required": false,
+            "metadata": {
+                "locale": "en"
+            }
+        },
+        {
             "plugin": "infoq-pub",
             "profile": "article",
             "variant": "zh-article",
