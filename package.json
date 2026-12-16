@@ -12,12 +12,12 @@
             "plugins/publishings/*"
         ],
         "catalog": {
-            "@gobing-ai/ts-db": "^0.9.4",
-            "@gobing-ai/ts-infra": "^0.9.4",
-            "@gobing-ai/ts-runtime": "^0.9.4",
-            "@gobing-ai/ts-utils": "^0.9.4",
-            "@gobing-ai/ts-ai-decision": "^0.9.4",
-            "@gobing-ai/ts-browser-automation": "^0.9.4",
+            "@gobing-ai/ts-db": "^0.9.5",
+            "@gobing-ai/ts-infra": "^0.9.5",
+            "@gobing-ai/ts-runtime": "^0.9.5",
+            "@gobing-ai/ts-utils": "^0.9.5",
+            "@gobing-ai/ts-ai-decision": "^0.9.5",
+            "@gobing-ai/ts-browser-automation": "^0.9.5",
             "playwright": "1.55.0"
         }
     },
