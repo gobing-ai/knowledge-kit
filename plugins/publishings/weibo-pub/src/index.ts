@@ -853,8 +853,23 @@ export class WeiboBrowserTransport implements PublishTransport {
                 previews: document.querySelectorAll('.n-image-preview-container').length,
                 dialog: (document.querySelector('.n-modal')?.textContent ?? '').replace(/\\s+/g, ' ').trim().slice(0, 300),
                 buttons: [...document.querySelectorAll('.n-modal button, section button')].slice(0, 30).map((b) => (b.textContent ?? '').trim()),
+                links: [...document.querySelectorAll('a')].slice(0, 80).map((a) => ({
+                    text: (a.textContent ?? '').trim().slice(0, 40),
+                    href: a.getAttribute('href') ?? '',
+                })).filter((l) => l.href !== ''),
+                confirmAncestry: [...document.querySelectorAll('button')]
+                    .filter((b) => ['确定', '下一步', '发布', '发表'].includes((b.textContent ?? '').trim()))
+                    .map((b) => {
+                        const chain = [];
+                        let n = b;
+                        for (let i = 0; i < 8 && n; i += 1) {
+                            chain.push(n.tagName + '.' + String(n.className || '').slice(0, 60));
+                            n = n.parentElement;
+                        }
+                        return { text: (b.textContent ?? '').trim(), disabled: b.disabled === true, chain };
+                    }),
             }))()`);
-            await fs.writeFile(`${dir}/${label}.json`, `${String(state)}\n`);
+            await fs.writeFile(`${dir}/${label}.json`, `${JSON.stringify(state)}\n`);
             await page.screenshot({ path: `${dir}/${label}.png` });
         } catch {
             // Diagnostics must never change the publication result.
@@ -950,8 +965,12 @@ function statusIdFrom(url: string): string | undefined {
  * A URL that proves a 头条文章 article went live: Weibo's `ttarticle` show page, or an article
  * detail URL. The editor entry URL never matches (R4).
  */
-function liveArticleUrl(url: string): string | null {
-    return /(?:\/ttarticle\/p\/show\?id=|\/article\/(?:show|detail)\/)[A-Za-z0-9]+/.test(url) ? url : null;
+export function liveArticleUrl(url: string): string | null {
+    if (/(?:\/ttarticle\/p\/show\?id=|\/article\/(?:show|detail)\/)[A-Za-z0-9]+/.test(url)) return url;
+    // The v5 editor's SPA lands on its history route after 下一步 publishes (measured 2026-12-15);
+    // report the article's public card URL, which is what a reader opens.
+    const historyId = /\/article\/v5\/editor#\/history\/(\d+)/.exec(url)?.[1];
+    return historyId === undefined ? null : `https://card.weibo.com/article/m/show/id/${historyId}`;
 }
 
 /**

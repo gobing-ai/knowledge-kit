@@ -1030,3 +1030,16 @@ describe('weibo-pub readiness on the surface the flow uses (0436 R3)', () => {
         expect(fake.calls).not.toContain(`goto:${WEIBO_HOME_URL}`);
     });
 });
+
+describe('weibo liveArticleUrl (v5 history route)', () => {
+    test('maps the v5 editor history URL to the public card article URL', async () => {
+        const mod = await import('../src/index');
+        expect(mod.liveArticleUrl('https://card.weibo.com/article/v5/editor#/history/4099300')).toBe(
+            'https://card.weibo.com/article/m/show/id/4099300',
+        );
+        expect(mod.liveArticleUrl('https://weibo.com/ttarticle/p/show?id=2309404901234567890')).toBe(
+            'https://weibo.com/ttarticle/p/show?id=2309404901234567890',
+        );
+        expect(mod.liveArticleUrl('https://card.weibo.com/article/v5/editor#/draft/1')).toBeNull();
+    });
+});
