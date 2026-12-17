@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import type { Content } from '@gobing-ai/kk-core';
-import { markdownToHtml, pasteHtml, uploadFile, waitUntil } from '@gobing-ai/publish-harness/browser';
+import { markdownToHtml, uploadFile, waitUntil } from '@gobing-ai/publish-harness/browser';
 import type { Page } from 'playwright';
 
 export type ArticleBodySegment =
@@ -124,7 +124,9 @@ export function resolveArticleImagePath(
 }
 
 export async function moveComposerCursorToEnd(page: Page, bodySelector: string): Promise<void> {
-    await page.locator(bodySelector).first().click();
+    // Focus without a mouse click: once the draft is long, the click lands mid-content, and on a
+    // link it opens X's link popover, which swallows the next paste (JEPA article, 2026-12-16).
+    await page.locator(bodySelector).first().focus();
     const shortcut = process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End';
     await page.keyboard.press(shortcut);
 }
@@ -241,9 +243,15 @@ function normalizeComposerText(value: string): string {
     return value.replace(/[\s\u00a0]+/g, ' ').trim();
 }
 
-/** Whitespace-free form for cross-editor comparison (Draft.js rewrites newlines and nbsp). */
+/**
+ * Markup- and whitespace-free form for cross-editor comparison (Draft.js rewrites newlines and
+ * nbsp). Markup characters go on both sides: Markdown leaves intraword underscores (`s_x`) literal,
+ * so they reach the composer, and the JEPA article (2026-12-16) failed for hours on that paragraph.
+ */
 function comparisonKey(value: string): string {
-    return normalizeComposerText(value).replace(/ /g, '');
+    return normalizeComposerText(value)
+        .replace(/[*_`~]/g, '')
+        .replace(/ /g, '');
 }
 
 /** Plain-text paragraphs of a Markdown body (markup stripped, fences/images/table syntax skipped). */
@@ -296,23 +304,87 @@ export async function pasteArticleMarkdown(
     markdown: string,
     timeoutMs: number,
 ): Promise<void> {
-    for (const chunk of splitPasteChunks(markdown)) {
-        await moveComposerCursorToEnd(page, selector);
-        await pasteHtml(page, selector, markdownToHtml(chunk), { timeoutMs });
+    const chunks = splitPasteChunks(markdown);
+    // Once before the loop only: a paste leaves the caret at the end of its own text, and a second
+    // cursor move (Meta+ArrowDown) was observed landing mid-content instead (JEPA article, 2026-12-16).
+    await moveComposerCursorToEnd(page, selector);
+    for (const chunk of chunks) {
+        await pasteFromClipboard(page, selector, markdownToHtml(chunk), chunk);
+        const checkable = markdownPlainParagraphs(chunk).length > 0;
+        let missing: string | undefined;
+        let settled = false;
+        let text = '';
+        await waitUntil(async () => {
+            text = String(await page.evaluate(composerTextScript(selector)));
+            missing = firstMissingComposerText(text, chunk);
+            // Paragraphs under 8 chars are not checkable; such a chunk can only be awaited as non-empty text.
+            settled = missing === undefined && (checkable || text.trim() !== '');
+            return settled;
+        }, timeoutMs);
+        if (!settled) {
+            missing ??= chunk.slice(0, 60);
+            const facts = String(await page.evaluate(composerFactsScript(selector)));
+            throw new Error(
+                `x-pub: paste chunk ending '${chunk.slice(-40)}' did not land in the composer within ${timeoutMs}ms — ${divergence(missing, text)} — ${facts}`,
+            );
+        }
     }
+}
+
+/**
+ * Where an expected paragraph stops matching the composer text. A paragraph's first characters
+ * usually match (earlier text), so naming them hides the real difference.
+ */
+function divergence(expected: string, actual: string): string {
+    const key = comparisonKey(expected);
+    actual = comparisonKey(actual);
+    for (let matched = key.length; matched >= 8; matched--) {
+        const at = actual.indexOf(key.slice(0, matched));
+        if (at !== -1) {
+            return `expected '${key.slice(matched, matched + 40)}' after '${key.slice(Math.max(0, matched - 20), matched)}', composer has '${actual.slice(at + matched, at + matched + 40)}'`;
+        }
+    }
+    return `'${key.slice(0, 60)}' absent`;
+}
+
+/**
+ * X's composer did not land a synthetic `ClipboardEvent` paste right after a previous one (JEPA
+ * article, 2026-12-16); a real clipboard paste landed for every chunk.
+ */
+async function pasteFromClipboard(page: Page, selector: string, html: string, plain: string): Promise<void> {
+    await page.evaluate(`(() => {
+        const el = document.querySelector(${JSON.stringify(selector)});
+        if (!el) throw new Error('x-pub: composer ' + ${JSON.stringify(selector)} + ' is not attached');
+        el.focus();
+        return navigator.clipboard.write([new ClipboardItem({ 'text/html': ${JSON.stringify(html)}, 'text/plain': ${JSON.stringify(plain)} })]);
+    })()`);
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+V' : 'Control+V');
+}
+
+/** Selection/focus facts for a failed paste — the composer state the error alone cannot show. */
+function composerFactsScript(selector: string): string {
+    return `(() => {
+        const el = document.querySelector(${JSON.stringify(selector)});
+        const active = document.activeElement;
+        const sel = window.getSelection();
+        return JSON.stringify({
+            composerChars: el ? (el.innerText || el.textContent || '').length : -1,
+            blocks: el ? el.childElementCount : -1,
+            active: active ? active.tagName + '.' + String(active.className).slice(0, 60) : null,
+            anchor: sel && sel.anchorNode ? (sel.anchorNode.parentElement ?? sel.anchorNode).tagName + ':' + sel.anchorOffset : null,
+        });
+    })()`;
+}
+
+function composerTextScript(selector: string): string {
+    return `(() => { const el = document.querySelector(${JSON.stringify(selector)}); return el ? (el.innerText || el.textContent || '') : ''; })()`;
 }
 
 /** Guardrail: read the composer back and throw naming the first truncated paragraph. */
 export async function assertComposerComplete(page: Page, selector: string, markdown: string): Promise<void> {
-    const actual = String(
-        await page.evaluate(
-            `(() => { const el = document.querySelector(${JSON.stringify(selector)}); return el ? (el.innerText || el.textContent || '') : ''; })()`,
-        ),
-    );
+    const actual = String(await page.evaluate(composerTextScript(selector)));
     const missing = firstMissingComposerText(actual, markdown);
     if (missing !== undefined) {
-        throw new Error(
-            `x-pub: article body truncated in the composer — missing text starting '${missing.slice(0, 60)}'`,
-        );
+        throw new Error(`x-pub: article body truncated in the composer — ${divergence(missing, actual)}`);
     }
 }

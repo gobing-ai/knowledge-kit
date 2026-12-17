@@ -116,6 +116,9 @@ function makeFakePage(options: FakePageOptions, calls: string[]): Page {
             calls.push(`click:${selector}`);
             if (selector === PUBLISH_SELECTOR && options.onPublish === 'url') url = LIVE_URL;
         },
+        focus: async () => {
+            calls.push(`focus:${selector}`);
+        },
     });
 
     const page = {
@@ -130,13 +133,13 @@ function makeFakePage(options: FakePageOptions, calls: string[]): Page {
         async setInputFiles(selector: string, filePath: string) {
             calls.push(`setInputFiles:${selector}|${filePath}`);
         },
-        // The caret-to-end shortcut before every paste chunk; its effect is unobservable here.
+        // The caret-to-end shortcut before pasting and the paste keystroke itself; unobservable here.
         keyboard: { press: async () => {} },
         async evaluate(expression: string) {
             calls.push(`evaluate:${expression}`);
-            // The paste script is the only expression carrying the clipboard event; the
-            // post-condition read is the only one that reads the editor's text back.
-            if (expression.includes('ClipboardEvent')) {
+            // The clipboard write is the only expression carrying the paste; the post-condition
+            // read is the only one that reads the editor's text back.
+            if (expression.includes('navigator.clipboard.write')) {
                 if (options.onPaste === 'url') url = DRAFT_URL;
                 return true;
             }
@@ -395,7 +398,7 @@ describe('x-pub plugin', () => {
             const result = await transport(fake).publish({ content });
 
             expect(result.ok).toBe(false);
-            expect(result.error).toContain('editor text is empty');
+            expect(result.error).toContain('did not land in the composer');
             expect(fake.calls).not.toContain(`click:${PUBLISH_SELECTOR}`);
         });
     });

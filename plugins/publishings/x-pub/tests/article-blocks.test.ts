@@ -45,6 +45,7 @@ function makeFakePage(
                     return 1;
                 },
                 hover: async () => {},
+                focus: async () => {},
                 click: async () => {
                     if (selector === '[data-testid="mask"]') {
                         maskCount = 0;
