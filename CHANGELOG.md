@@ -1,5 +1,22 @@
 ## [Unreleased]
 
+## [0.2.10] - 2026-12-16
+
+### Fixed
+
+- fix(x-pub): compare composer text markup-agnostically and paste chunks through the clipboard (c696decc0)
+<!-- src: plugins/publishings/x-pub/src/article-blocks.ts:253 · confidence: HIGH -->
+
+- fix(surfdash-pub): keep all key-point labels in daily topics entries (1cf500619)
+<!-- src: plugins/publishings/surfdash-pub/src/topic-claims.ts:147 · confidence: HIGH -->
+
+- fix(news): keep localized episode titles within 80-char surfdash budget (8e11bdb0e)
+<!-- src: plugins/kk/workflows/kk-news-generate.yaml:436 · confidence: HIGH -->
+
+### Other
+
+- chore: merge 8e11bdb0e into main (2a974216a)
+
 ## [0.2.9] - 2026-12-16
 
 ### Added
