@@ -1,0 +1,713 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Media Desk — Run Trace &amp; Artifact Inspector | Spur Board</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+    <link href="https://cdn.jsdelivr.net/npm/daisyui@5" rel="stylesheet" type="text/css" />
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <link rel="stylesheet" href="./desk-theme.css" />
+</head>
+<body class="min-h-screen flex flex-col">
+    <!-- Unified Module Header -->
+    <header class="sticky top-0 z-30 border-b spur-border bg-[var(--color-spur-bg)]/95 backdrop-blur">
+        <div class="max-w-[1600px] mx-auto px-4 lg:px-6">
+            <div class="flex flex-wrap items-center justify-between gap-3 py-2.5">
+                <div class="flex items-center gap-3">
+                    <a href="./index.html" class="flex items-center gap-2.5 no-underline">
+                        <span class="w-7 h-7 rounded-lg bg-primary/15 border border-primary/40 flex items-center justify-center text-primary">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" />
+                                <rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" />
+                            </svg>
+                        </span>
+                        <span class="text-base font-semibold tracking-tight">Media Desk</span>
+                    </a>
+                    <span class="badge badge-sm badge-ghost border spur-border font-mono-code text-[11px]">Run Trace &amp; Artifact Inspector</span>
+                </div>
+
+                <div class="flex items-center gap-2">
+                    <label class="input input-xs bg-[var(--color-spur-surface)] border spur-border hidden sm:flex items-center gap-1.5 w-60">
+                        <span class="spur-faint">⌕</span>
+                        <input id="runSearch" type="search" placeholder="Search runs, artifacts, or IDs…" class="grow text-xs" />
+                    </label>
+                    <button id="themeToggle" class="btn btn-xs btn-ghost border spur-border" aria-label="Toggle theme">
+                        <span id="themeIcon">☀️</span>
+                    </button>
+                    <button class="btn btn-xs btn-ghost border spur-border" onclick="showToast('Re-read Spur run receipts &amp; step-timing.json')">↻ Reload</button>
+                </div>
+            </div>
+
+            <nav class="flex items-center gap-6 overflow-x-auto border-t spur-border" aria-label="Media Desk views">
+                <a href="./index.html" class="desk-nav-tab">Hub &amp; Pipeline</a>
+                <a href="./studio-editorial.html" class="desk-nav-tab">Editorial Studio</a>
+                <a href="./studio-av.html" class="desk-nav-tab flex items-center gap-1.5">
+                    A/V Production <span class="w-1.5 h-1.5 rounded-full bg-warning"></span>
+                </a>
+                <a href="./publish-center.html" class="desk-nav-tab flex items-center gap-1.5">
+                    Publish Center <span class="badge badge-xs pill-success font-mono-code">3</span>
+                </a>
+                <a href="./ops-schedule-insights-brand.html" class="desk-nav-tab">Schedule &amp; Ops</a>
+                <a href="./run-inspector.html" class="desk-nav-tab is-active flex items-center gap-1.5">
+                    Run Inspector <span class="badge badge-xs pill-error font-mono-code">3 failed</span>
+                </a>
+            </nav>
+        </div>
+    </header>
+
+    <!-- Two-Pane Debugging Workspace -->
+    <main class="max-w-[1600px] w-full mx-auto px-4 lg:px-6 py-4 flex-1 grid grid-cols-1 lg:grid-cols-[310px_minmax(0,1fr)] gap-4 items-start">
+        <!-- LEFT SIDEBAR: Workflow Runs List (Generation | Publish | Bot Fetch) -->
+        <aside class="spur-card p-3 flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+                <h2 class="text-xs font-semibold">Workflow Runs</h2>
+                <span id="runCountLbl" class="font-mono-code text-[11px] spur-faint">5 recent</span>
+            </div>
+
+            <div class="flex flex-wrap gap-1">
+                <button class="btn btn-xs btn-primary cat-btn" data-cat="all">All</button>
+                <button class="btn btn-xs btn-ghost border spur-border cat-btn" data-cat="generation">Generation</button>
+                <button class="btn btn-xs btn-ghost border spur-border cat-btn" data-cat="publish">Publish</button>
+                <button class="btn btn-xs btn-ghost border spur-border cat-btn" data-cat="fetch">Bot Fetch</button>
+            </div>
+
+            <label class="flex items-center justify-between text-xs spur-muted cursor-pointer px-0.5">
+                <span>Failed runs only</span>
+                <input id="failedOnlyToggle" type="checkbox" class="checkbox checkbox-xs checkbox-error" />
+            </label>
+
+            <div id="runsList" class="flex flex-col gap-2"></div>
+        </aside>
+
+        <!-- RIGHT MAIN INSPECTOR -->
+        <section class="flex flex-col gap-3.5 min-w-0">
+            <!-- 1. Run Context Header & Safe Recovery Actions -->
+            <div class="spur-card p-4 flex flex-wrap items-start justify-between gap-3">
+                <div class="flex flex-col gap-1.5 min-w-0">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h1 id="runTitle" class="text-base font-bold tracking-tight"></h1>
+                        <span id="runStatusBadge" class="badge badge-xs font-mono-code"></span>
+                        <span id="runCatBadge" class="badge badge-xs badge-ghost border spur-border font-mono-code"></span>
+                    </div>
+                    <div id="runMeta" class="font-mono-code text-[11px] spur-faint break-all"></div>
+                </div>
+                <div id="recoveryActions" class="flex flex-wrap items-center gap-2 shrink-0"></div>
+            </div>
+
+            <!-- 2. Interactive Node Execution Waterfall -->
+            <div class="spur-card p-4 flex flex-col gap-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                        <h2 class="text-xs font-semibold">Node Execution Waterfall</h2>
+                        <span class="text-[11px] spur-faint">Click any node to focus its intermediate artifacts</span>
+                    </div>
+                    <span id="waterfallSummary" class="font-mono-code text-[11px] spur-faint"></span>
+                </div>
+                <div id="waterfallRow" class="flex flex-wrap items-center gap-2"></div>
+            </div>
+
+            <!-- 3. Split Intermediate Artifact Browser + Multi-Format Viewer -->
+            <div class="spur-card overflow-hidden grid grid-cols-1 xl:grid-cols-[260px_minmax(0,1fr)] divide-y xl:divide-y-0 xl:divide-x divide-[var(--color-spur-border)] min-h-[460px]">
+                <!-- Artifacts File Tree -->
+                <div class="p-3.5 flex flex-col gap-2.5 bg-[var(--color-spur-surface-2)]/40">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-xs font-semibold">Intermediate Artifacts</h3>
+                        <span id="artifactCount" class="font-mono-code text-[10px] spur-faint"></span>
+                    </div>
+                    <div id="artifactTree" class="flex flex-col gap-1.5"></div>
+                </div>
+
+                <!-- Right Inspector Viewer -->
+                <div class="flex flex-col min-w-0">
+                    <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b spur-border bg-[var(--color-spur-surface-2)]/50">
+                        <div class="flex items-center gap-1" role="tablist">
+                            <button class="btn btn-xs btn-primary viewer-tab" data-vtab="json">Structured / File</button>
+                            <button class="btn btn-xs btn-ghost viewer-tab" data-vtab="logs">Stdout / Stderr Log</button>
+                            <button class="btn btn-xs btn-ghost viewer-tab" data-vtab="diff">Input → Output Diff</button>
+                        </div>
+                        <code id="activeArtifactPath" class="font-mono-code text-[11px] spur-muted truncate"></code>
+                    </div>
+
+                    <div class="p-4 flex-1 flex flex-col gap-3">
+                        <pre id="viewerContent" class="rounded-lg bg-[var(--color-spur-bg)] border spur-border p-3.5 font-mono-code text-xs leading-relaxed overflow-x-auto max-h-[340px]"></pre>
+
+                        <!-- Actionable Diagnostic / Safety Callout -->
+                        <div id="diagCallout" class="rounded-lg p-3 text-xs leading-relaxed"></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <div id="toastRoot" class="toast toast-end toast-bottom z-50"></div>
+
+    <script>
+        const RUNS = [
+            {
+                id: 'run_01J9P2Q',
+                cat: 'publish',
+                catLabel: 'Publish',
+                title: 'kk-publish · Vector Search at Small Scale',
+                shortTitle: 'kk-publish · Vector Search',
+                status: 'failed',
+                statusLabel: 'FAILED @ send',
+                subline: 'juejin-pub · effect: none',
+                duration: '13.5s',
+                meta: 'run_01J9P2Q · preset: itc-main · window: after-generate · work_dir: .works/kk-desk/articles/vector-search',
+                reproCmd: 'spur workflow run plugins/kk/workflows/kk-publish.yaml --vars \'{"work_dir":".works/kk-desk/articles/vector-search","retry":"true"}\'',
+                primaryCta: { label: '↻ Retry Failed (effect: none)', tone: 'btn-primary', toast: 'Dispatched kk article publish-send --retry (juejin-pub only)' },
+                secondaryLink: { label: 'Open Publish Center', href: './publish-center.html' },
+                nodes: [
+                    { id: 'plan', label: 'plan', state: 'pass', dur: '1.2s', pct: 25 },
+                    { id: 'check', label: 'check', state: 'pass', dur: '2.4s', pct: 45 },
+                    { id: 'send-confirm', label: 'send-confirm', state: 'skip', dur: '—', pct: 0 },
+                    { id: 'send', label: 'send', state: 'fail', dur: '8.9s', pct: 100 },
+                    { id: 'retry', label: 'retry', state: 'skip', dur: '—', pct: 0 },
+                    { id: 'settle', label: 'settle', state: 'pass', dur: '0.6s', pct: 15 },
+                    { id: 'report', label: 'report', state: 'pass', dur: '0.4s', pct: 10 },
+                ],
+                defaultNode: 'send',
+                artifacts: [
+                    {
+                        group: '4-publish/',
+                        path: '4-publish/bundle.json',
+                        node: 'plan',
+                        avail: 'available',
+                        json: `{
+  "schemaVersion": 1,
+  "contentType": "article",
+  "title": "Vector Search at Small Scale",
+  "safety": { "status": "pass", "excludedPlatforms": [] },
+  "variants": {
+    "article": { "path": "4-publish/content.json", "sha256": "9f4e8b...2a1c" },
+    "zh-article": { "path": "4-publish/content.zh-article.json", "sha256": "4c12d9...88ef" }
+  }
+}`,
+                        logs: `[plan] verified frozen bundle sha256=9f4e8b...2a1c\n[plan] resolved 11 targets from preset itc-main\n[plan] wrote 4-publish/plan.after-generate.json`,
+                        diff: `bundle.json vs plan.after-generate.json\n  + tier 0: surfdash-pub (4 locales)\n  + tier 2: wechatmp2-pub, juejin-pub, x-pub, zenn-pub (draft)`,
+                    },
+                    {
+                        group: '4-publish/receipts/',
+                        path: '4-publish/receipts/juejin-pub.json',
+                        node: 'send',
+                        avail: 'available',
+                        isError: true,
+                        json: `{
+  "receiptId": "rcpt_juejin_01J9P2Q",
+  "target": "juejin-pub",
+  "variant": "zh-article",
+  "mode": "draft",
+  "status": "failed",
+  "effect": "none",
+  "error": "Selector [data-editor-title] timed out after 15000ms",
+  "botProfile": "juejin-main",
+  "screenshotPath": "4-publish/receipts/juejin-fail.png",
+  "durationMs": 8912
+}`,
+                        logs: `$ kk article publish-send --work-dir .works/kk-desk/articles/vector-search --window after-generate\n[surfdash-pub] tier 0 OK -> https://surfdash.io/p/vector-search\n[wechatmp2-pub] tier 2 draft OK\n[juejin-pub] launching bot profile 'juejin-main'...\n[juejin-pub] ERROR: TimeoutError: waiting for selector "[data-editor-title]" failed (15000ms)\n[juejin-pub] wrote failure receipt (effect=none, safe to retry)`,
+                        diff: `Expected DOM state on juejin.cn/editor/drafts/new:\n  - [data-editor-title] visible within 15s\nObserved:\n  + Redirected to interstitial modal ("创作者活动弹窗") blocking editor input`,
+                    },
+                    {
+                        group: '4-publish/receipts/',
+                        path: '4-publish/receipts/surfdash-pub.json',
+                        node: 'send',
+                        avail: 'available',
+                        json: `{
+  "receiptId": "rcpt_surfdash_01J9P2Q",
+  "target": "surfdash-pub",
+  "tier": 0,
+  "status": "succeeded",
+  "effect": "applied",
+  "url": "https://surfdash.io/p/vector-search-small-scale",
+  "durationMs": 1410
+}`,
+                        logs: `[surfdash-pub] POST /api/posts -> 201 Created\n[surfdash-pub] canonical URL recorded for downstream Tier 2 syndication`,
+                        diff: `Tier 0 canonical link injected into 8 Tier 2 payloads.`,
+                    },
+                    {
+                        group: 'telemetry & report',
+                        path: 'step-timing.json',
+                        node: 'settle',
+                        avail: 'available',
+                        json: `{
+  "runId": "run_01J9P2Q",
+  "steps": [
+    { "step": "plan", "durationMs": 1204 },
+    { "step": "check", "durationMs": 2418 },
+    { "step": "send", "durationMs": 8912 },
+    { "step": "settle", "durationMs": 602 }
+  ]
+}`,
+                        logs: `[settle] classified window as PARTIAL (8/9 succeeded, 1 failed effect=none)`,
+                        diff: `No diff for telemetry file.`,
+                    },
+                    {
+                        group: 'telemetry & report',
+                        path: '5-report/publish-after-generate.md',
+                        node: 'report',
+                        avail: 'missing',
+                        json: `// Artifact unavailable (report exited 1 because required/non-dummy row failed before markdown flush — check settle & receipts).`,
+                        logs: `[report] outcome.after-generate.json has 1 failed target; exiting 1 per publish-report honest-exit contract`,
+                        diff: `Missing artifact — run Retry Failed to settle and regenerate report.`,
+                    },
+                ],
+                diag: {
+                    tone: 'success',
+                    title: 'Safe to retry: effect is none (no duplicate draft created on Juejin)',
+                    body: 'The browser automation timed out before submitting the editor form. You can safely click Retry Failed (effect: none) without creating duplicate drafts or re-sending Surfdash/WeChat.',
+                },
+            },
+            {
+                id: 'run_01J9F8B',
+                cat: 'fetch',
+                catLabel: 'Bot Fetch',
+                title: 'kk-bot-readback · Xiaohongshu Metrics & Comments',
+                shortTitle: 'kk-bot-readback · XHS Metrics',
+                status: 'failed',
+                statusLabel: 'FAILED @ parse-posts',
+                subline: 'session expired · 401',
+                duration: '8.2s',
+                meta: 'run_01J9F8B · bot: xhs-main · plan: ~/.config/kk/desk/plans/xhs-metrics.yaml · adapter: bot-readback',
+                reproCmd: 'kk bot plan xhs-main ~/.config/kk/desk/plans/xhs-metrics.yaml --json',
+                primaryCta: { label: '🔑 Re-login Bot (xhs-main) & Retry', tone: 'btn-warning', toast: 'Run `kk bot login https://creator.xiaohongshu.com --save xhs-main` then click Sync Now' },
+                secondaryLink: { label: 'Open Bot Collectors', href: './ops-schedule-insights-brand.html#tab=collectors' },
+                nodes: [
+                    { id: 'probe', label: 'bot-probe', state: 'pass', dur: '0.7s', pct: 18 },
+                    { id: 'exec-plan', label: 'kk-bot-plan', state: 'pass', dur: '6.1s', pct: 85 },
+                    { id: 'parse-posts', label: 'parse-posts', state: 'fail', dur: '1.4s', pct: 35 },
+                    { id: 'upsert-db', label: 'upsert-metrics', state: 'skip', dur: '—', pct: 0 },
+                ],
+                defaultNode: 'parse-posts',
+                artifacts: [
+                    {
+                        group: 'bot-readback/',
+                        path: 'bot-readback/readback-config.json',
+                        node: 'probe',
+                        avail: 'available',
+                        json: `{
+  "platform": "xhs",
+  "botProfile": "xhs-main",
+  "plan": "~/.config/kk/desk/plans/xhs-metrics.yaml",
+  "cookieExpiresAt": "2026-12-16T21:00:00Z"
+}`,
+                        logs: `[probe] loaded ~/.config/kk/desk/readback.json\n[probe] WARNING: bot profile 'xhs-main' cookie age 14d (near expiry)`,
+                        diff: `No config drift.`,
+                    },
+                    {
+                        group: 'bot-readback/',
+                        path: 'bot-readback/xhs-plan-stdout.json',
+                        node: 'parse-posts',
+                        avail: 'available',
+                        isError: true,
+                        json: `{
+  "error": "kk.desk.import.invalid",
+  "httpStatus": 401,
+  "redirectedUrl": "https://creator.xiaohongshu.com/login",
+  "artifacts": [
+    { "name": "creator-notes-api", "body": "{\\"code\\":-100,\\"msg\\":\\"请先登录\\"}" }
+  ]
+}`,
+                        logs: `$ kk bot plan xhs-main ~/.config/kk/desk/plans/xhs-metrics.yaml\n[bot] navigated to https://creator.xiaohongshu.com/new/note-manager\n[bot] captured API response code=-100 ("请先登录")\n[botReadbackImporter] Zod ImportedPostSchema validation failed: expected { posts: [...] }, got login redirect`,
+                        diff: `Expected BotReadbackPayloadSchema:\n  + { "posts": [{ "externalId": "...", "views": 1240, "likes": 88, "comments": 14 }] }\nReceived from xhs-main:\n  - { "code": -100, "msg": "请先登录" } (session expired)`,
+                    },
+                    {
+                        group: 'bot-readback/',
+                        path: 'bot-readback/desk-metrics-delta.json',
+                        node: 'upsert-db',
+                        avail: 'missing',
+                        json: `// Skipped: zero rows written to desk_metrics / desk_account_posts (fail-closed dedupe intact).`,
+                        logs: `[upsert-db] skipped due to upstream parse-posts failure`,
+                        diff: `desk_metrics unchanged (0 corrupted rows).`,
+                    },
+                ],
+                diag: {
+                    tone: 'warning',
+                    title: 'Action needed: Xiaohongshu bot session expired (xhs-main)',
+                    body: 'Your readback plan ran cleanly, but Xiaohongshu redirected to login (code -100). Re-authenticate with `kk bot login https://creator.xiaohongshu.com --save xhs-main`, then re-run Sync Now. No existing metrics were overwritten.',
+                },
+            },
+            {
+                id: 'run_01J9A3C',
+                cat: 'generation',
+                catLabel: 'Generation',
+                title: 'kk-article-generate · MCP Server Patterns',
+                shortTitle: 'kk-article-generate · MCP Pa…',
+                status: 'failed',
+                statusLabel: 'FAILED @ judge',
+                subline: 'NEEDS_REVISION · 3/3 rounds',
+                duration: '2m 11s',
+                meta: 'run_01J9A3C · skill: kk:itc-generating · work_dir: .works/kk-article-generate/mcp-server-patterns',
+                reproCmd: 'spur workflow run plugins/kk/workflows/kk-article-generate.yaml --vars \'{"work_dir":".works/kk-article-generate/mcp-server-patterns","slug":"mcp-server-patterns"}\'',
+                primaryCta: { label: '✏️ Open Draft in Editorial Studio', tone: 'btn-primary', toast: 'Opening draft + .itc-verdict.json feedback in Editorial Studio' },
+                secondaryLink: { label: 'Open Editorial Studio', href: './studio-editorial.html' },
+                nodes: [
+                    { id: 'probe', label: 'executor-probe', state: 'pass', dur: '1.8s', pct: 8 },
+                    { id: 'outline', label: 'outline-write', state: 'pass', dur: '24s', pct: 32 },
+                    { id: 'draft', label: 'draft-write (×3)', state: 'pass', dur: '68s', pct: 75 },
+                    { id: 'unslop', label: 'unslop', state: 'pass', dur: '19s', pct: 24 },
+                    { id: 'judge', label: 'judge', state: 'fail', dur: '18s', pct: 22 },
+                    { id: 'freeze', label: 'freeze', state: 'skip', dur: '—', pct: 0 },
+                ],
+                defaultNode: 'judge',
+                artifacts: [
+                    {
+                        group: '2-outline/',
+                        path: '2-outline/outline-approved.md',
+                        node: 'outline',
+                        avail: 'available',
+                        json: `# Approved Outline (Option B)\n\n1. Why local media pipelines fail without deterministic seams\n2. Streamable HTTP vs Stdio MCP tradeoffs in Bun\n3. Sandboxed execution & artifact verification\n4. Production benchmarks & error recovery`,
+                        logs: `[outline-write] generated options a, b, c; operator approved option b`,
+                        diff: `Committed outline-option-b.md -> 2-outline/outline-approved.md`,
+                    },
+                    {
+                        group: '3-draft & verdict/',
+                        path: '.itc-verdict.json',
+                        node: 'judge',
+                        avail: 'available',
+                        isError: true,
+                        json: `{
+  "verdict": "NEEDS_REVISION",
+  "confidence": "HIGH",
+  "rubric": "tech-accuracy",
+  "round": 3,
+  "maxRevisions": 3,
+  "disposition": "fail",
+  "feedback": [
+    "Section 2 cites MCP spec 2024-11-05 SSE transport as default; update to Streamable HTTP (2025-03-26).",
+    "Code snippet in §3 calls non-existent Bun.mcpServe(); replace with verified SDK API."
+  ]
+}`,
+                        logs: `[judge] kk:content-judge returned NEEDS_REVISION (HIGH)\n[generate-check] draft count=3 reached max_revisions=3 -> disposition=fail`,
+                        diff: `Round 2 -> Round 3 fixed 2 of 4 findings; 2 technical accuracy findings remain.`,
+                    },
+                ],
+                diag: {
+                    tone: 'error',
+                    title: 'Revision budget exhausted (3/3) — manual edit recommended before freeze',
+                    body: 'The approved outline and draft are preserved on disk. Fix the 2 remaining technical claims in Editorial Studio, then resume directly from judge → freeze without re-running outline-write.',
+                },
+            },
+            {
+                id: 'run_01J9M4K',
+                cat: 'generation',
+                catLabel: 'Generation',
+                title: 'kk-music · Midnight Build Loop (Theme Song)',
+                shortTitle: 'kk-music · Midnight Build Loop',
+                status: 'paused',
+                statusLabel: 'PAUSED @ select (HITL)',
+                subline: 'Waiting for Take 01 / 02 pick',
+                duration: '4m 18s',
+                meta: 'run_01J9M4K8P · format: song · theme: cyber-noir · work_dir: .works/kk-music/midnight-build-loop',
+                reproCmd: 'spur workflow continue run_01J9M4K8P --yes --answer-text 02',
+                primaryCta: { label: '🎧 Open Take Comparison (A/V Studio)', tone: 'btn-warning', toast: 'Jumping to HITL Take Picker in A/V Production Studio' },
+                secondaryLink: { label: 'Open A/V Studio', href: './studio-av.html#fmt=song' },
+                nodes: [
+                    { id: 'prepare', label: 'prepare', state: 'pass', dur: '0.4s', pct: 8 },
+                    { id: 'brief', label: 'brief (×2)', state: 'pass', dur: '18s', pct: 24 },
+                    { id: 'explore', label: 'explore', state: 'pass', dur: '3m 59s', pct: 95 },
+                    { id: 'select', label: 'select (HITL)', state: 'pause', dur: 'waiting', pct: 50 },
+                    { id: 'analyze', label: 'analyze', state: 'skip', dur: '—', pct: 0 },
+                    { id: 'master', label: 'master', state: 'skip', dur: '—', pct: 0 },
+                ],
+                defaultNode: 'select',
+                artifacts: [
+                    {
+                        group: '3-takes/',
+                        path: '3-takes/explore.json',
+                        node: 'explore',
+                        avail: 'available',
+                        json: `{
+  "takes": 2,
+  "totalSpendUsd": 0.24,
+  "items": [
+    { "brief": "01", "file": "take-01.wav", "bpm": 92, "durationSec": 168, "lufs": -14.4 },
+    { "brief": "02", "file": "take-02.wav", "bpm": 118, "durationSec": 184, "lufs": -13.9 }
+  ]
+}`,
+                        logs: `[explore] rendered 2 differentiated takes; both passed initial silence/duration sanity\n[select] paused on hitl.input awaiting brief number (01 or 02)`,
+                        diff: `Take 01 (92 BPM Lo-Fi) vs Take 02 (118 BPM Indie Electronic)`,
+                    },
+                ],
+                diag: {
+                    tone: 'warning',
+                    title: 'Paused cleanly at Operator Gate (select)',
+                    body: 'Both explored takes are cached on disk (resuming never re-pays for explore). Listen in A/V Production Studio and submit answerText "01" or "02".',
+                },
+            },
+            {
+                id: 'run_01J9V1X',
+                cat: 'generation',
+                catLabel: 'Generation',
+                title: 'kk-video-generate · GPU Pipeline Demo',
+                shortTitle: 'kk-video-generate · GPU Demo',
+                status: 'running',
+                statusLabel: 'RUNNING @ render',
+                subline: 'colab-gpu · 65% · 02:14',
+                duration: '2m 14s',
+                meta: 'run_01J9V1X · provider: colab-gpu (L4) · work_dir: .works/kk-video-generate/gpu-demo',
+                reproCmd: 'kk job status video-gen job_colab_9921 --works-dir .works',
+                primaryCta: { label: '📹 Open Video Studio', tone: 'btn-primary', toast: 'Viewing live GPU render in A/V Studio' },
+                secondaryLink: { label: 'Open Video Studio', href: './studio-av.html#fmt=video' },
+                nodes: [
+                    { id: 'prepare', label: 'prepare', state: 'pass', dur: '1.1s', pct: 12 },
+                    { id: 'render', label: 'render (colab-gpu)', state: 'run', dur: '2m 13s', pct: 65 },
+                    { id: 'verify', label: 'verify', state: 'skip', dur: '—', pct: 0 },
+                    { id: 'freeze', label: 'freeze', state: 'skip', dur: '—', pct: 0 },
+                ],
+                defaultNode: 'render',
+                artifacts: [
+                    {
+                        group: 'render/',
+                        path: 'request.json',
+                        node: 'prepare',
+                        avail: 'available',
+                        json: `{
+  "format": "short-9x16-clean",
+  "resolution": "1080x1920",
+  "fps": 30,
+  "provider": "colab",
+  "gpuClass": "L4",
+  "jobId": "job_colab_9921"
+}`,
+                        logs: `[prepare] validated brief.yaml -> wrote request.json\n[render] daemon polling job_colab_9921: frame 936/1440 (65%)`,
+                        diff: `Waiting for content.json & video.mp4 completion.`,
+                    },
+                ],
+                diag: {
+                    tone: 'primary',
+                    title: 'External GPU daemon wait active (colab-gpu slot held)',
+                    body: 'No Spur worker is blocked while Colab renders. Upon completion, video-verify will probe H.264 1080×1920 @30fps + AAC before freezing.',
+                },
+            },
+        ];
+
+        let activeCat = 'all';
+        let failedOnly = false;
+        let selectedRunId = 'run_01J9P2Q';
+        let selectedNodeId = 'send';
+        let selectedArtifactPath = '4-publish/receipts/juejin-pub.json';
+        let viewerTab = 'json';
+
+        function statusDot(st) {
+            if (st === 'failed') return 'bg-error';
+            if (st === 'paused') return 'bg-warning';
+            if (st === 'running') return 'bg-primary animate-pulse';
+            return 'bg-success';
+        }
+
+        function statusPill(st) {
+            if (st === 'failed') return 'pill-error';
+            if (st === 'paused') return 'pill-warning';
+            if (st === 'running') return 'pill-primary';
+            return 'pill-success';
+        }
+
+        function renderRunsList() {
+            const q = document.getElementById('runSearch').value.trim().toLowerCase();
+            const list = RUNS.filter((r) => {
+                if (activeCat !== 'all' && r.cat !== activeCat) return false;
+                if (failedOnly && r.status !== 'failed') return false;
+                if (q && !`${r.title} ${r.id} ${r.subline}`.toLowerCase().includes(q)) return false;
+                return true;
+            });
+            document.getElementById('runCountLbl').textContent = `${list.length} shown`;
+            document.getElementById('runsList').innerHTML = list.map((r) => {
+                const active = r.id === selectedRunId;
+                const border = active
+                    ? (r.status === 'failed' ? 'border-error bg-error/8' : 'border-primary bg-primary/8')
+                    : 'spur-border hover:border-primary/50';
+                return `
+                    <button type="button" onclick="selectRun('${r.id}')" class="w-full text-left rounded-lg p-3 bg-[var(--color-spur-surface-2)] border ${border} transition-colors flex flex-col gap-1.5 cursor-pointer">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="flex items-center gap-1.5 text-xs font-semibold truncate">
+                                <span class="w-2 h-2 rounded-full shrink-0 ${statusDot(r.status)}"></span>
+                                <span class="truncate">${r.shortTitle}</span>
+                            </span>
+                            <span class="font-mono-code text-[10px] spur-faint shrink-0">${r.duration}</span>
+                        </div>
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                            <span class="badge badge-xs font-mono-code ${statusPill(r.status)}">${r.statusLabel}</span>
+                        </div>
+                        <div class="font-mono-code text-[10px] spur-muted truncate">${r.subline}</div>
+                        <div class="font-mono-code text-[10px] spur-faint">${r.id}</div>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function selectRun(id) {
+            const run = RUNS.find((r) => r.id === id) || RUNS[0];
+            selectedRunId = run.id;
+            selectedNodeId = run.defaultNode;
+            const errArt = run.artifacts.find((a) => a.isError) || run.artifacts[0];
+            selectedArtifactPath = errArt.path;
+            renderAll();
+        }
+
+        function selectNode(nodeId) {
+            selectedNodeId = nodeId;
+            const run = RUNS.find((r) => r.id === selectedRunId);
+            const match = run.artifacts.find((a) => a.node === nodeId);
+            if (match) selectedArtifactPath = match.path;
+            renderInspector();
+        }
+
+        function selectArtifact(path) {
+            selectedArtifactPath = path;
+            renderInspector();
+        }
+
+        function renderInspector() {
+            const run = RUNS.find((r) => r.id === selectedRunId) || RUNS[0];
+
+            // Header
+            document.getElementById('runTitle').textContent = run.title;
+            const sb = document.getElementById('runStatusBadge');
+            sb.textContent = run.statusLabel;
+            sb.className = `badge badge-xs font-mono-code ${statusPill(run.status)}`;
+            document.getElementById('runCatBadge').textContent = run.catLabel;
+            document.getElementById('runMeta').textContent = run.meta;
+
+            document.getElementById('recoveryActions').innerHTML = `
+                <button class="btn btn-xs btn-ghost border spur-border font-mono-code" onclick="copyRepro()">📋 Copy Repro CLI</button>
+                <button class="btn btn-xs ${run.primaryCta.tone}" onclick="showToast('${run.primaryCta.toast.replace(/'/g, "\\'")}')">${run.primaryCta.label}</button>
+                <a href="${run.secondaryLink.href}" class="btn btn-xs btn-ghost border spur-border">${run.secondaryLink.label} →</a>
+            `;
+
+            // Waterfall
+            document.getElementById('waterfallSummary').textContent = `Total: ${run.duration} · ${run.nodes.length} nodes`;
+            document.getElementById('waterfallRow').innerHTML = run.nodes.map((n, idx) => {
+                const isSel = n.id === selectedNodeId;
+                const tone = n.state === 'fail'
+                    ? 'border-error bg-error/12 text-error'
+                    : n.state === 'pause'
+                      ? 'border-warning bg-warning/12 text-warning'
+                      : n.state === 'run'
+                        ? 'border-primary bg-primary/12 text-primary'
+                        : n.state === 'pass'
+                          ? 'spur-border bg-[var(--color-spur-surface-2)]'
+                          : 'spur-border bg-[var(--color-spur-bg)] opacity-60';
+                const icon = n.state === 'fail' ? '✕' : n.state === 'pass' ? '✓' : n.state === 'pause' ? '●' : n.state === 'run' ? '◌' : '—';
+                const barTone = n.state === 'fail' ? 'bg-error' : n.state === 'pause' ? 'bg-warning' : n.state === 'run' ? 'bg-primary' : 'bg-success';
+                return `
+                    <button type="button" onclick="selectNode('${n.id}')" class="rounded-lg px-3 py-2 border ${tone} ${isSel ? 'ring-2 ring-primary/60' : ''} flex flex-col gap-1.5 min-w-[104px] text-left font-mono-code text-[11px] cursor-pointer">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="font-semibold">${n.label}</span>
+                            <span class="text-[10px] opacity-85">${icon} ${n.dur}</span>
+                        </div>
+                        <div class="w-full h-1 rounded-full bg-[var(--color-spur-border)] overflow-hidden">
+                            <div class="h-full ${barTone}" style="width:${n.pct}%"></div>
+                        </div>
+                    </button>
+                    ${idx < run.nodes.length - 1 ? '<span class="spur-faint font-mono-code text-xs">→</span>' : ''}
+                `;
+            }).join('');
+
+            // Artifacts Tree
+            document.getElementById('artifactCount').textContent = `${run.artifacts.length} files`;
+            document.getElementById('artifactTree').innerHTML = run.artifacts.map((a) => {
+                const active = a.path === selectedArtifactPath;
+                const availCls = a.avail === 'available'
+                    ? (a.isError ? 'pill-error' : 'pill-success')
+                    : 'badge-ghost border spur-border opacity-70';
+                return `
+                    <button type="button" onclick="selectArtifact('${a.path}')" class="w-full text-left rounded-md px-2.5 py-2 border ${active ? (a.isError ? 'border-error bg-error/10' : 'border-primary bg-primary/10') : 'border-transparent hover:bg-[var(--color-spur-surface-2)]'} flex items-center justify-between gap-2 cursor-pointer">
+                        <span class="font-mono-code text-[11px] truncate" title="${a.path}">${a.path.split('/').pop()}</span>
+                        <span class="badge badge-xs font-mono-code shrink-0 ${availCls}">${a.avail}</span>
+                    </button>
+                `;
+            }).join('');
+
+            // Viewer Content
+            const art = run.artifacts.find((a) => a.path === selectedArtifactPath) || run.artifacts[0];
+            document.getElementById('activeArtifactPath').textContent = art.path;
+            document.getElementById('viewerContent').textContent =
+                viewerTab === 'logs' ? art.logs : viewerTab === 'diff' ? art.diff : art.json;
+
+            // Diagnostic Callout
+            const diagCls = run.diag.tone === 'success'
+                ? 'bg-success/10 border border-success/40 text-[var(--color-spur-text)]'
+                : run.diag.tone === 'warning'
+                  ? 'bg-warning/10 border border-warning/40 text-[var(--color-spur-text)]'
+                  : run.diag.tone === 'error'
+                    ? 'bg-error/10 border border-error/40 text-[var(--color-spur-text)]'
+                    : 'bg-primary/10 border border-primary/40 text-[var(--color-spur-text)]';
+            document.getElementById('diagCallout').className = `rounded-lg p-3 text-xs leading-relaxed ${diagCls}`;
+            document.getElementById('diagCallout').innerHTML = `<div class="font-semibold mb-0.5">${run.diag.title}</div><div class="spur-muted">${run.diag.body}</div>`;
+        }
+
+        function renderAll() {
+            renderRunsList();
+            renderInspector();
+        }
+
+        function copyRepro() {
+            const run = RUNS.find((r) => r.id === selectedRunId);
+            if (navigator.clipboard) navigator.clipboard.writeText(run.reproCmd).catch(() => {});
+            showToast(`Copied CLI repro command for ${run.id}`);
+        }
+
+        function showToast(msg) {
+            const root = document.getElementById('toastRoot');
+            const el = document.createElement('div');
+            el.className = 'alert alert-sm spur-card shadow-lg text-xs py-2 px-3 border-primary/50';
+            el.innerHTML = `<span class="text-primary">✓</span><span>${msg}</span>`;
+            root.appendChild(el);
+            setTimeout(() => el.remove(), 2800);
+        }
+
+        document.querySelectorAll('.cat-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                activeCat = btn.dataset.cat;
+                document.querySelectorAll('.cat-btn').forEach((b) => {
+                    const on = b === btn;
+                    b.classList.toggle('btn-primary', on);
+                    b.classList.toggle('btn-ghost', !on);
+                    b.classList.toggle('border', !on);
+                    b.classList.toggle('spur-border', !on);
+                });
+                renderRunsList();
+            });
+        });
+
+        document.getElementById('failedOnlyToggle').addEventListener('change', (e) => {
+            failedOnly = e.target.checked;
+            renderRunsList();
+        });
+
+        document.getElementById('runSearch').addEventListener('input', renderRunsList);
+
+        document.querySelectorAll('.viewer-tab').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                viewerTab = btn.dataset.vtab;
+                document.querySelectorAll('.viewer-tab').forEach((b) => {
+                    b.classList.toggle('btn-primary', b === btn);
+                    b.classList.toggle('btn-ghost', b !== btn);
+                });
+                renderInspector();
+            });
+        });
+
+        // Support deep-linking via #run=<id>
+        const hashRun = /run=([A-Za-z0-9_-]+)/.exec(location.hash);
+        if (hashRun && RUNS.some((r) => r.id === hashRun[1])) {
+            selectRun(hashRun[1]);
+        } else {
+            renderAll();
+        }
+
+        function applyTheme(theme) {
+            document.documentElement.setAttribute('data-theme', theme);
+            localStorage.setItem('kk-desk-proto-theme', theme);
+            document.getElementById('themeIcon').textContent = theme === 'dark' ? '☀️' : '🌙';
+        }
+        applyTheme(localStorage.getItem('kk-desk-proto-theme') || 'dark');
+        document.getElementById('themeToggle').addEventListener('click', () => {
+            applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+        });
+    </script>
+</body>
+</html>

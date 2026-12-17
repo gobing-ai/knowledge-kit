@@ -1,0 +1,984 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Media Desk — Schedule, Insights &amp; Brand Studio | Spur Board</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+    <link href="https://cdn.jsdelivr.net/npm/daisyui@5" rel="stylesheet" type="text/css" />
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <link rel="stylesheet" href="./desk-theme.css" />
+</head>
+<body class="min-h-screen flex flex-col">
+    <!-- Unified Module Header -->
+    <header class="sticky top-0 z-30 border-b spur-border bg-[var(--color-spur-bg)]/95 backdrop-blur">
+        <div class="max-w-[1600px] mx-auto px-4 lg:px-6">
+            <div class="flex flex-wrap items-center justify-between gap-3 py-2.5">
+                <div class="flex items-center gap-3">
+                    <a href="./index.html" class="flex items-center gap-2.5 no-underline">
+                        <span class="w-7 h-7 rounded-lg bg-primary/15 border border-primary/40 flex items-center justify-center text-primary">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" />
+                                <rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" />
+                            </svg>
+                        </span>
+                        <span class="text-base font-semibold tracking-tight">Media Desk</span>
+                    </a>
+                    <span class="badge badge-sm badge-ghost border spur-border font-mono-code text-[11px]">Schedule, Insights &amp; Brand</span>
+                </div>
+
+                <div class="flex items-center gap-2">
+                    <button id="themeToggle" class="btn btn-xs btn-ghost border spur-border" aria-label="Toggle theme">
+                        <span id="themeIcon">☀️</span>
+                    </button>
+                    <a href="./index.html" class="btn btn-xs btn-primary">+ New Idea</a>
+                </div>
+            </div>
+
+            <nav class="flex items-center gap-6 overflow-x-auto border-t spur-border" aria-label="Media Desk views">
+                <a href="./index.html" class="desk-nav-tab">Hub &amp; Pipeline</a>
+                <a href="./studio-editorial.html" class="desk-nav-tab">Editorial Studio</a>
+                <a href="./studio-av.html" class="desk-nav-tab flex items-center gap-1.5">
+                    A/V Production <span class="w-1.5 h-1.5 rounded-full bg-warning"></span>
+                </a>
+                <a href="./publish-center.html" class="desk-nav-tab flex items-center gap-1.5">
+                    Publish Center <span class="badge badge-xs pill-success font-mono-code">3</span>
+                </a>
+                <a href="./ops-schedule-insights-brand.html" class="desk-nav-tab is-active">Schedule &amp; Ops</a>
+                <a href="./run-inspector.html" class="desk-nav-tab flex items-center gap-1.5">
+                    Run Inspector <span class="badge badge-xs pill-error font-mono-code">3 failed</span>
+                </a>
+            </nav>
+        </div>
+    </header>
+
+    <main class="max-w-[1600px] w-full mx-auto px-4 lg:px-6 py-4 flex-1 flex flex-col gap-5">
+        <!-- Sub-navigation Header -->
+        <section class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+                <h1 class="text-base font-bold tracking-tight">Schedule, Performance Insights &amp; Brand Studio</h1>
+                <p class="text-xs spur-muted">Orchestrate release cadence, inspect cross-platform telemetry, and govern voice &amp; media presets.</p>
+            </div>
+            <div class="join border spur-border rounded-lg p-0.5 bg-[var(--color-spur-surface)]">
+                <button class="btn btn-xs join-item btn-primary ops-filter" data-scope="all">Overview (All)</button>
+                <button class="btn btn-xs join-item btn-ghost ops-filter" data-scope="schedule">Editorial Calendar</button>
+                <button class="btn btn-xs join-item btn-ghost ops-filter" data-scope="insights">Performance Insights</button>
+                <button class="btn btn-xs join-item btn-ghost ops-filter" data-scope="collectors">Bot Feedback Collectors</button>
+                <button class="btn btn-xs join-item btn-ghost ops-filter" data-scope="brand">Brand, Rules &amp; Presets</button>
+            </div>
+        </section>
+
+        <!-- ==================== SECTION 1: FULL-WIDTH EDITORIAL SCHEDULE ==================== -->
+        <section id="sec-schedule" class="ops-section flex flex-col gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5">
+                    <h2 class="text-sm font-semibold">📅 Editorial Schedule</h2>
+                    <span class="badge badge-xs pill-primary font-mono-code">● Capture streak: 6d</span>
+                    <span class="badge badge-xs badge-ghost border spur-border font-mono-code">UTC-8 · America/Los_Angeles</span>
+                </div>
+                <span class="text-xs spur-faint font-mono-code">Drag or pick an Unscheduled item below → drop onto any day cell</span>
+            </div>
+
+            <!-- Full-Width Spacious Calendar Canvas (100% width — ~210px per day column on 1440px+) -->
+            <div class="spur-card p-4 lg:p-5 flex flex-col gap-3.5">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex flex-wrap items-center gap-3">
+                        <h3 id="calMonthHeading" class="text-lg font-bold tracking-tight">December 2026</h3>
+                        <div class="join border spur-border rounded-lg p-0.5 bg-[var(--color-spur-bg)]" role="group" aria-label="Calendar zoom">
+                            <button id="btnCalMonth" class="btn btn-xs join-item btn-primary">Month (Full)</button>
+                            <button id="btnCalWeek" class="btn btn-xs join-item btn-ghost">Week Focus</button>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-1" role="group" aria-label="Calendar format filter">
+                            <button class="btn btn-xs btn-primary cal-fmt-btn" data-cfmt="all">All</button>
+                            <button class="btn btn-xs btn-ghost border spur-border cal-fmt-btn" data-cfmt="Article">Article</button>
+                            <button class="btn btn-xs btn-ghost border spur-border cal-fmt-btn" data-cfmt="Image">Image</button>
+                            <button class="btn btn-xs btn-ghost border spur-border cal-fmt-btn" data-cfmt="Podcast">Podcast</button>
+                            <button class="btn btn-xs btn-ghost border spur-border cal-fmt-btn" data-cfmt="Song">Song</button>
+                            <button class="btn btn-xs btn-ghost border spur-border cal-fmt-btn" data-cfmt="Video">Video</button>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center gap-2">
+                        <div class="join border spur-border rounded-lg">
+                            <button class="btn btn-xs join-item btn-ghost" onclick="showToast('Viewing November 2026')">← Prev</button>
+                            <button class="btn btn-xs join-item btn-primary btn-soft" onclick="setCalView('month')">Today (Dec 17)</button>
+                            <button class="btn btn-xs join-item btn-ghost" onclick="showToast('Viewing January 2027')">Next →</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Active Pick-to-Schedule Banner (visible only while scheduling) -->
+                <div id="pickBanner" class="hidden rounded-lg px-3.5 py-2 bg-primary/12 border border-primary/45 items-center justify-between gap-3 text-xs">
+                    <span>📌 Scheduling <strong id="pickBannerTitle"></strong> — click any day cell below to assign its publish date.</span>
+                    <button type="button" class="btn btn-xs btn-ghost" onclick="cancelPick()">Cancel</button>
+                </div>
+
+                <div class="overflow-x-auto">
+                    <table class="w-full min-w-[920px] table-fixed border-separate border-spacing-1.5 text-xs">
+                        <thead>
+                            <tr class="text-xs spur-muted font-mono-code">
+                                <th class="py-1.5 text-left px-2">Monday</th>
+                                <th class="py-1.5 text-left px-2">Tuesday</th>
+                                <th class="py-1.5 text-left px-2">Wednesday</th>
+                                <th class="py-1.5 text-left px-2">Thursday</th>
+                                <th class="py-1.5 text-left px-2">Friday</th>
+                                <th class="py-1.5 text-left px-2">Saturday</th>
+                                <th class="py-1.5 text-left px-2">Sunday</th>
+                            </tr>
+                        </thead>
+                        <tbody id="calendarGrid"></tbody>
+                    </table>
+                </div>
+
+                <!-- Legend Footer -->
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t spur-border text-[11px] spur-faint">
+                    <div class="flex flex-wrap items-center gap-3 font-mono-code">
+                        <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-primary"></span> Capture streak day</span>
+                        <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-success"></span> Published</span>
+                        <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-info"></span> Scheduled / Frozen</span>
+                        <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-warning"></span> In-flight / HITL</span>
+                    </div>
+                    <span class="font-mono-code">Click any event card to open Studio or Publish Center</span>
+                </div>
+            </div>
+
+            <!-- Horizontal Queue Dock Below Calendar (zero width stolen from the 7-column calendar!) -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+                <div class="spur-card p-4 flex flex-col gap-2.5">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-xs font-semibold">Up Next Queue (4 Scheduled)</h3>
+                        <span class="text-[10px] font-mono-code spur-faint">Soonest first</span>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                        <a href="./publish-center.html" class="spur-card-elevated p-2.5 flex items-center justify-between gap-2 hover:border-primary/60 no-underline">
+                            <div class="min-w-0">
+                                <div class="font-mono-code text-[10px] spur-faint">Dec 17 · 18:00 · 9 ch</div>
+                                <div class="font-medium truncate text-[var(--color-spur-text)]">MCP Server Patterns for Local Pipelines</div>
+                            </div>
+                            <span class="badge badge-xs fmt-article shrink-0">Article</span>
+                        </a>
+                        <a href="./studio-av.html#fmt=video" class="spur-card-elevated p-2.5 flex items-center justify-between gap-2 hover:border-primary/60 no-underline">
+                            <div class="min-w-0">
+                                <div class="font-mono-code text-[10px] spur-faint">Dec 19 · 09:00 · 3 ch</div>
+                                <div class="font-medium truncate text-[var(--color-spur-text)]">TTS Pipeline Walkthrough (9:16)</div>
+                            </div>
+                            <span class="badge badge-xs fmt-video shrink-0">Video</span>
+                        </a>
+                        <a href="./studio-av.html#fmt=podcast" class="spur-card-elevated p-2.5 flex items-center justify-between gap-2 hover:border-primary/60 no-underline">
+                            <div class="min-w-0">
+                                <div class="font-mono-code text-[10px] spur-faint">Dec 22 · 14:00 · 3 ch</div>
+                                <div class="font-medium truncate text-[var(--color-spur-text)]">Podcast Ep 43: Local LLMs</div>
+                            </div>
+                            <span class="badge badge-xs fmt-podcast shrink-0">Podcast</span>
+                        </a>
+                        <a href="./studio-editorial.html" class="spur-card-elevated p-2.5 flex items-center justify-between gap-2 hover:border-primary/60 no-underline">
+                            <div class="min-w-0">
+                                <div class="font-mono-code text-[10px] spur-faint">Dec 28 · 10:00 · 9 ch</div>
+                                <div class="font-medium truncate text-[var(--color-spur-text)]">2026 Agentic Benchmarks</div>
+                            </div>
+                            <span class="badge badge-xs fmt-article shrink-0">Article</span>
+                        </a>
+                    </div>
+                </div>
+
+                <div class="spur-card p-4 flex flex-col gap-2.5">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-xs font-semibold">Unscheduled Ready (<span id="unschedCount">4</span>)</h3>
+                        <span class="text-[10px] spur-faint">Drag onto a day or click Pick → click day</span>
+                    </div>
+                    <div id="unschedList" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== SECTION 2: PERFORMANCE INSIGHTS ==================== -->
+        <section id="sec-insights" class="ops-section flex flex-col gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-sm font-semibold">📈 Performance Insights</h2>
+                <div class="flex flex-wrap items-center gap-2">
+                    <div class="join border spur-border rounded-lg p-0.5 bg-[var(--color-spur-surface)]">
+                        <button class="btn btn-xs join-item btn-ghost range-btn" data-range="7d">7d</button>
+                        <button class="btn btn-xs join-item btn-primary range-btn" data-range="30d">30d</button>
+                        <button class="btn btn-xs join-item btn-ghost range-btn" data-range="90d">90d</button>
+                    </div>
+                    <button class="btn btn-xs btn-ghost border spur-border" onclick="document.getElementById('csvModal').showModal()">Import CSV</button>
+                    <button class="btn btn-xs btn-ghost border spur-border" onclick="document.getElementById('manualModal').showModal()">Add Manual Metric</button>
+                    <button class="btn btn-xs btn-outline btn-primary" onclick="showToast('Analyzed edit ratios across 12 recent articles → 2 candidate rules')">✨ Learn Rules</button>
+                </div>
+            </div>
+
+            <!-- 4 KPI Stat Cards -->
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div class="spur-card p-3.5">
+                    <div class="flex items-center justify-between text-xs spur-muted mb-1">
+                        <span>Views (<span class="range-lbl">30d</span>)</span>
+                        <span class="badge badge-xs pill-success font-mono-code">+18%</span>
+                    </div>
+                    <div id="kpiViews" class="text-2xl font-bold font-mono-code">42,840</div>
+                </div>
+                <div class="spur-card p-3.5">
+                    <div class="flex items-center justify-between text-xs spur-muted mb-1">
+                        <span>Likes (<span class="range-lbl">30d</span>)</span>
+                        <span class="text-[11px] font-mono-code spur-faint">7.2% rate</span>
+                    </div>
+                    <div id="kpiLikes" class="text-2xl font-bold font-mono-code">3,120</div>
+                </div>
+                <div class="spur-card p-3.5">
+                    <div class="flex items-center justify-between text-xs spur-muted mb-1">
+                        <span>Active Platforms</span>
+                        <span class="w-2 h-2 rounded-full bg-success"></span>
+                    </div>
+                    <div class="text-2xl font-bold font-mono-code">6</div>
+                </div>
+                <div class="spur-card p-3.5">
+                    <div class="flex items-center justify-between text-xs spur-muted mb-1">
+                        <span>Bot Readiness</span>
+                        <span class="badge badge-xs pill-primary font-mono-code">Healthy</span>
+                    </div>
+                    <div class="text-2xl font-bold font-mono-code">8 / 10 <span class="text-xs font-normal spur-muted">Ready</span></div>
+                </div>
+            </div>
+
+            <!-- Chart + By Platform / Top Pieces -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <div class="lg:col-span-7 spur-card p-4 flex flex-col gap-3">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <h3 class="text-xs font-semibold">Daily Views · Dec 1 → Dec 17</h3>
+                            <p class="text-[11px] spur-faint font-mono-code">Peak: 4,120 views on Dec 14 (Ep 42 launch)</p>
+                        </div>
+                        <div class="join border spur-border rounded-lg p-0.5 bg-[var(--color-spur-bg)]">
+                            <button id="btnChart" class="btn btn-xs join-item btn-primary">Chart</button>
+                            <button id="btnMetricsTable" class="btn btn-xs join-item btn-ghost">Table</button>
+                        </div>
+                    </div>
+
+                    <div id="chartPane">
+                        <svg viewBox="0 0 640 200" class="w-full h-48" role="img" aria-label="Daily views area chart">
+                            <defs>
+                                <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
+                                    <stop offset="0%" stop-color="#6366f1" stop-opacity="0.38" />
+                                    <stop offset="100%" stop-color="#6366f1" stop-opacity="0.02" />
+                                </linearGradient>
+                            </defs>
+                            <path d="M 10,165 C 80,152 130,138 190,126 C 250,115 310,122 370,96 C 430,72 470,44 510,56 C 555,70 595,48 630,36 L 630,185 L 10,185 Z" fill="url(#areaGrad)" />
+                            <path d="M 10,165 C 80,152 130,138 190,126 C 250,115 310,122 370,96 C 430,72 470,44 510,56 C 555,70 595,48 630,36" fill="none" stroke="#818cf8" stroke-width="2.5" stroke-linecap="round" />
+                            <circle cx="510" cy="56" r="4.5" fill="#0f1117" stroke="#a5b4fc" stroke-width="2.5" />
+                        </svg>
+                        <div class="flex justify-between font-mono-code text-[10px] spur-faint px-2">
+                            <span>Dec 1</span><span>Dec 5</span><span>Dec 9</span><span>Dec 13</span><span>Dec 17</span>
+                        </div>
+                    </div>
+
+                    <div id="metricsTablePane" class="hidden overflow-x-auto">
+                        <table class="table table-xs font-mono-code">
+                            <thead><tr class="border-b spur-border"><th>Day</th><th>Views</th><th>Likes</th></tr></thead>
+                            <tbody>
+                                <tr class="border-b spur-border"><td>2026-12-17</td><td>3,840</td><td>290</td></tr>
+                                <tr class="border-b spur-border"><td>2026-12-16</td><td>3,210</td><td>218</td></tr>
+                                <tr class="border-b spur-border"><td>2026-12-15</td><td>3,650</td><td>264</td></tr>
+                                <tr><td>2026-12-14</td><td>4,120</td><td>342</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="lg:col-span-5 spur-card p-4 flex flex-col justify-between gap-4">
+                    <div class="flex flex-col gap-2">
+                        <h3 class="text-xs font-semibold">By Platform</h3>
+                        <div class="flex flex-col gap-2 text-xs">
+                            <div><div class="flex justify-between mb-1"><span>WeChat MP</span><span class="font-mono-code spur-muted">38%</span></div><progress class="progress progress-primary h-1.5 w-full" value="38" max="100"></progress></div>
+                            <div><div class="flex justify-between mb-1"><span>X (Twitter)</span><span class="font-mono-code spur-muted">24%</span></div><progress class="progress progress-secondary h-1.5 w-full" value="24" max="100"></progress></div>
+                            <div><div class="flex justify-between mb-1"><span>Juejin</span><span class="font-mono-code spur-muted">16%</span></div><progress class="progress progress-success h-1.5 w-full" value="16" max="100"></progress></div>
+                            <div><div class="flex justify-between mb-1"><span>Xiaohongshu</span><span class="font-mono-code spur-muted">12%</span></div><progress class="progress progress-warning h-1.5 w-full" value="12" max="100"></progress></div>
+                            <div><div class="flex justify-between mb-1"><span>YouTube Shorts</span><span class="font-mono-code spur-muted">10%</span></div><progress class="progress progress-error h-1.5 w-full" value="10" max="100"></progress></div>
+                        </div>
+                    </div>
+
+                    <div class="pt-3 border-t spur-border flex flex-col gap-1.5">
+                        <h3 class="text-xs font-semibold">Top Performing Pieces</h3>
+                        <div class="flex justify-between text-xs"><span class="truncate"><span class="font-mono-code spur-faint mr-1.5">01</span>Podcast: Ep 42 — Agentic Workflows</span><span class="font-mono-code font-semibold">9,420</span></div>
+                        <div class="flex justify-between text-xs"><span class="truncate"><span class="font-mono-code spur-faint mr-1.5">02</span>Article: Vector Search at Small Scale</span><span class="font-mono-code font-semibold">7,810</span></div>
+                        <div class="flex justify-between text-xs"><span class="truncate"><span class="font-mono-code spur-faint mr-1.5">03</span>Video: Multi-Agent Demo</span><span class="font-mono-code font-semibold">6,190</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Learned Rules from Edits Card -->
+            <div class="spur-card accent-strip-warning p-4 flex flex-col gap-2.5">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-xs font-semibold">💡 Learned Rules from Your Edits</h3>
+                    <span class="font-mono-code text-[11px] spur-faint">2 suggestions detected</span>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3" id="learnedRules">
+                    <div class="spur-card-elevated p-3 flex items-center justify-between gap-3">
+                        <div>
+                            <div class="text-xs font-medium">Prefer active voice in technical intros; avoid passive "was built by" phrasing.</div>
+                            <div class="text-[11px] spur-faint mt-0.5">Observed in 6 recent edits</div>
+                        </div>
+                        <button class="btn btn-xs btn-primary shrink-0" onclick="promoteRule(this, 'Prefer active voice in technical intros; avoid passive phrasing.')">Promote to Active Rule</button>
+                    </div>
+                    <div class="spur-card-elevated p-3 flex items-center justify-between gap-3">
+                        <div>
+                            <div class="text-xs font-medium">Cap WeChat MP section headers at 14 Chinese characters for clean mobile wrap.</div>
+                            <div class="text-[11px] spur-faint mt-0.5">Observed in 4 recent edits</div>
+                        </div>
+                        <button class="btn btn-xs btn-primary shrink-0" onclick="promoteRule(this, 'Cap WeChat MP section headers at 14 Chinese characters.')">Promote to Active Rule</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== SECTION 2B: PLATFORM FEEDBACK COLLECTORS (kk bot readback) ==================== -->
+        <section id="sec-collectors" class="ops-section flex flex-col gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <h2 class="text-sm font-semibold">🤖 Platform Feedback Collectors (<code class="font-mono-code text-xs">kk bot</code> Readback)</h2>
+                    <p class="text-xs spur-faint">Fetches views, likes, comments &amp; reader questions from each platform via <code class="font-mono-code">~/.config/kk/desk/readback.json</code> (<code class="font-mono-code">kk bot plan</code> / <code class="font-mono-code">kk bot exec</code>).</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="badge badge-xs badge-ghost border spur-border font-mono-code">Schedule: Daily 22:00 LA</span>
+                    <button class="btn btn-xs btn-ghost border spur-border" onclick="document.getElementById('collectorModal').showModal()">+ Connect Collector</button>
+                    <button class="btn btn-xs btn-primary" onclick="syncAllCollectors()">↻ Sync All Ready Bots</button>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3" id="collectorGrid"></div>
+
+            <!-- Qualitative Reader Feedback & Comments Loop (closes Publish → Feedback → Next Idea!) -->
+            <div class="spur-card p-4 flex flex-col gap-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h3 class="text-xs font-semibold">💬 Captured Audience Feedback &amp; Reader Questions</h3>
+                        <p class="text-[11px] spur-faint">High-signal comments pulled by <code class="font-mono-code">kk bot plan</code> — promote directly into your next Idea or Writing Rule.</p>
+                    </div>
+                    <a href="./run-inspector.html#run=run_01J9F8B" class="btn btn-xs btn-ghost border spur-border">Inspect Bot Fetch Traces →</a>
+                </div>
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-2.5">
+                    <div class="spur-card-elevated p-3 flex flex-col justify-between gap-2">
+                        <div>
+                            <div class="flex items-center justify-between gap-1 mb-1">
+                                <span class="badge badge-xs fmt-article font-mono-code">wechatmp</span>
+                                <span class="font-mono-code text-[10px] spur-faint">On: Vector Search at Small Scale</span>
+                            </div>
+                            <p class="text-xs leading-snug">"How does SQLite-vec behave when concurrent writers hit WAL mode? Would love a follow-up benchmark with 8 worker threads."</p>
+                        </div>
+                        <div class="flex items-center justify-between pt-2 border-t spur-border">
+                            <span class="font-mono-code text-[10px] spur-faint">👍 42 · @lin_dev</span>
+                            <button class="btn btn-xs btn-primary btn-soft" onclick="showToast('Captured new Article idea: SQLite-vec WAL Concurrency Benchmark')">→ New Idea</button>
+                        </div>
+                    </div>
+                    <div class="spur-card-elevated p-3 flex flex-col justify-between gap-2">
+                        <div>
+                            <div class="flex items-center justify-between gap-1 mb-1">
+                                <span class="badge badge-xs fmt-podcast font-mono-code">xiaoyuzhou</span>
+                                <span class="font-mono-code text-[10px] spur-faint">On: Podcast Ep 42</span>
+                            </div>
+                            <p class="text-xs leading-snug">"The 8-minute pacing is spot-on! Can you share the exact VoiceScript YAML template in the show notes?"</p>
+                        </div>
+                        <div class="flex items-center justify-between pt-2 border-t spur-border">
+                            <span class="font-mono-code text-[10px] spur-faint">👍 19 · @chen_ai</span>
+                            <button class="btn btn-xs btn-ghost border spur-border" onclick="showToast('Added rule: Include downloadable template link in podcast show notes')">→ Learn Rule</button>
+                        </div>
+                    </div>
+                    <div class="spur-card-elevated p-3 flex flex-col justify-between gap-2">
+                        <div>
+                            <div class="flex items-center justify-between gap-1 mb-1">
+                                <span class="badge badge-xs fmt-image font-mono-code">juejin</span>
+                                <span class="font-mono-code text-[10px] spur-faint">On: FFmpeg Filtergraphs</span>
+                            </div>
+                            <p class="text-xs leading-snug">"Could you make a 5-card visual cheatsheet for loudness normalization (EBU R128 / -14 LUFS) next?"</p>
+                        </div>
+                        <div class="flex items-center justify-between pt-2 border-t spur-border">
+                            <span class="font-mono-code text-[10px] spur-faint">👍 31 · @audio_ops</span>
+                            <button class="btn btn-xs btn-primary btn-soft" onclick="showToast('Captured new Image/Cards idea: EBU R128 -14 LUFS Visual Cheatsheet')">→ New Idea</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== SECTION 3: BRAND VOICE, RULES & MEDIA PRESETS ==================== -->
+        <section id="sec-brand" class="ops-section flex flex-col gap-3">
+            <h2 class="text-sm font-semibold">🎛 Brand Voice, Writing Rules &amp; Media Presets</h2>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                <!-- Left (6 cols): Style Cards + URL Extractor + Interactive Writing Rules -->
+                <div class="lg:col-span-6 flex flex-col gap-4">
+                    <div class="spur-card p-4 flex flex-col gap-3">
+                        <div class="flex items-center justify-between">
+                            <h3 class="text-xs font-semibold">Style Cards</h3>
+                            <button class="btn btn-xs btn-primary" onclick="document.getElementById('styleModal').showModal()">+ New Style Card</button>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div class="spur-card-elevated p-3 flex flex-col justify-between gap-2">
+                                <div>
+                                    <div class="flex items-center justify-between gap-1 mb-1">
+                                        <span class="text-xs font-semibold">Tech Pragmatist</span>
+                                        <span class="badge badge-xs badge-ghost border spur-border font-mono-code">zh-CN</span>
+                                    </div>
+                                    <p class="text-[11px] spur-muted">Direct, code-first, zero fluff; lead with conclusion and tradeoffs.</p>
+                                </div>
+                                <div class="flex gap-1.5">
+                                    <button class="btn btn-xs btn-ghost border spur-border" onclick="document.getElementById('styleModal').showModal()">Edit</button>
+                                    <button class="btn btn-xs btn-ghost border spur-border" onclick="showToast('Deleted style card')">Delete</button>
+                                </div>
+                            </div>
+                            <div class="spur-card-elevated p-3 flex flex-col justify-between gap-2">
+                                <div>
+                                    <div class="flex items-center justify-between gap-1 mb-1">
+                                        <span class="text-xs font-semibold">Executive Brief</span>
+                                        <span class="badge badge-xs badge-ghost border spur-border font-mono-code">en</span>
+                                    </div>
+                                    <p class="text-[11px] spur-muted">Crisp ROI framing, bulleted evidence, clear architectural stakes.</p>
+                                </div>
+                                <div class="flex gap-1.5">
+                                    <button class="btn btn-xs btn-ghost border spur-border" onclick="document.getElementById('styleModal').showModal()">Edit</button>
+                                    <button class="btn btn-xs btn-ghost border spur-border" onclick="showToast('Deleted style card')">Delete</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <form class="flex gap-2 pt-2 border-t spur-border" onsubmit="event.preventDefault(); showToast('Extracted style card from URL via /api/desk/style/extract')">
+                            <input type="url" placeholder="https://example.com/benchmark-post" class="input input-xs flex-1 bg-[var(--color-spur-bg)] border spur-border" />
+                            <button type="submit" class="btn btn-xs btn-ghost border spur-border">Extract Style from URL</button>
+                        </form>
+                    </div>
+
+                    <div class="spur-card p-4 flex flex-col gap-2.5">
+                        <h3 class="text-xs font-semibold">Writing Rules</h3>
+                        <ul id="rulesList" class="flex flex-col gap-2 text-xs">
+                            <li class="flex items-center justify-between gap-2">
+                                <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked class="checkbox checkbox-xs checkbox-primary" /><span>Enforce bilingual technical terms in parentheses on first mention</span></label>
+                                <button class="btn btn-xs btn-ghost spur-faint" onclick="this.parentElement.remove()">×</button>
+                            </li>
+                            <li class="flex items-center justify-between gap-2">
+                                <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked class="checkbox checkbox-xs checkbox-primary" /><span>Strip AI-sounding transitions ("In today's fast-paced world…")</span></label>
+                                <button class="btn btn-xs btn-ghost spur-faint" onclick="this.parentElement.remove()">×</button>
+                            </li>
+                            <li class="flex items-center justify-between gap-2">
+                                <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" class="checkbox checkbox-xs checkbox-primary" /><span class="spur-muted">Require concrete benchmark numbers in every H2 section</span></label>
+                                <button class="btn btn-xs btn-ghost spur-faint" onclick="this.parentElement.remove()">×</button>
+                            </li>
+                        </ul>
+                        <form id="addRuleForm" class="flex gap-2 pt-2 border-t spur-border">
+                            <input id="newRuleInput" type="text" placeholder="Add a writing rule…" class="input input-xs flex-1 bg-[var(--color-spur-bg)] border spur-border" />
+                            <button type="submit" class="btn btn-xs btn-ghost border spur-border">Add Rule</button>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- Right (6 cols): Tabbed Media Presets Browser -->
+                <div class="lg:col-span-6 spur-card p-4 flex flex-col gap-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h3 class="text-xs font-semibold">Media Presets Browser (<code class="font-mono-code">GET /api/desk/presets</code>)</h3>
+                        <div class="join border spur-border rounded-lg p-0.5 bg-[var(--color-spur-bg)]">
+                            <button class="btn btn-xs join-item btn-primary preset-tab" data-fam="image">Image (4)</button>
+                            <button class="btn btn-xs join-item btn-ghost preset-tab" data-fam="voice">Voice (3)</button>
+                            <button class="btn btn-xs join-item btn-ghost preset-tab" data-fam="music">Music (3)</button>
+                            <button class="btn btn-xs join-item btn-ghost preset-tab" data-fam="video">Video (3)</button>
+                        </div>
+                    </div>
+                    <div id="presetCardsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Modals (daisyUI v5 native dialog) -->
+    <dialog id="csvModal" class="modal">
+        <div class="modal-box spur-card max-w-lg">
+            <h3 class="font-bold text-sm mb-2">Import Performance Metrics CSV</h3>
+            <textarea rows="5" class="textarea textarea-xs w-full bg-[var(--color-spur-bg)] border spur-border font-mono-code" placeholder="platform,day,views,likes,comments,shares&#10;wechatmp,2026-12-17,1840,142,24,61"></textarea>
+            <div class="modal-action">
+                <button class="btn btn-xs btn-primary" onclick="showToast('Imported CSV metrics into desk_metrics'); document.getElementById('csvModal').close()">Import</button>
+                <form method="dialog"><button class="btn btn-xs btn-ghost">Cancel</button></form>
+            </div>
+        </div>
+    </dialog>
+
+    <dialog id="manualModal" class="modal">
+        <div class="modal-box spur-card max-w-md">
+            <h3 class="font-bold text-sm mb-3">Add Manual Metric Row</h3>
+            <div class="grid grid-cols-2 gap-2 text-xs">
+                <label class="flex flex-col gap-1"><span>Platform</span><select class="select select-xs bg-[var(--color-spur-bg)] border spur-border"><option>wechatmp</option><option>xhs</option><option>x</option><option>juejin</option><option>youtube</option></select></label>
+                <label class="flex flex-col gap-1"><span>Day</span><input type="date" value="2026-12-17" class="input input-xs bg-[var(--color-spur-bg)] border spur-border" /></label>
+                <label class="flex flex-col gap-1"><span>Views</span><input type="number" value="1250" class="input input-xs bg-[var(--color-spur-bg)] border spur-border" /></label>
+                <label class="flex flex-col gap-1"><span>Likes</span><input type="number" value="94" class="input input-xs bg-[var(--color-spur-bg)] border spur-border" /></label>
+            </div>
+            <div class="modal-action">
+                <button class="btn btn-xs btn-primary" onclick="showToast('Saved metric row via metric.upsert'); document.getElementById('manualModal').close()">Save Row</button>
+                <form method="dialog"><button class="btn btn-xs btn-ghost">Cancel</button></form>
+            </div>
+        </div>
+    </dialog>
+
+    <dialog id="styleModal" class="modal">
+        <div class="modal-box spur-card max-w-md">
+            <h3 class="font-bold text-sm mb-3">Style Card Editor</h3>
+            <div class="flex flex-col gap-2.5 text-xs">
+                <label class="flex flex-col gap-1"><span>Name</span><input type="text" placeholder="e.g., Systems Deep Dive" class="input input-xs bg-[var(--color-spur-bg)] border spur-border" /></label>
+                <label class="flex flex-col gap-1"><span>Locale</span><select class="select select-xs bg-[var(--color-spur-bg)] border spur-border"><option>zh-CN</option><option>en</option></select></label>
+                <label class="flex flex-col gap-1"><span>Tone</span><input type="text" placeholder="Pragmatic, evidence-first" class="input input-xs bg-[var(--color-spur-bg)] border spur-border" /></label>
+                <label class="flex flex-col gap-1"><span>Directives (one per line)</span><textarea rows="3" class="textarea textarea-xs bg-[var(--color-spur-bg)] border spur-border"></textarea></label>
+            </div>
+            <div class="modal-action">
+                <button class="btn btn-xs btn-primary" onclick="showToast('Saved style card to ~/.config/kk/desk/styles.json'); document.getElementById('styleModal').close()">Save Card</button>
+                <form method="dialog"><button class="btn btn-xs btn-ghost">Cancel</button></form>
+            </div>
+        </div>
+    </dialog>
+
+    <dialog id="collectorModal" class="modal">
+        <div class="modal-box spur-card max-w-lg">
+            <h3 class="font-bold text-sm mb-2">Connect / Configure Platform Feedback Collector</h3>
+            <p class="text-xs spur-muted mb-3">Maps a canonical platform to a named <code class="font-mono-code">kk bot</code> profile and declarative collection plan in <code class="font-mono-code">~/.config/kk/desk/readback.json</code>.</p>
+            <div class="grid grid-cols-2 gap-2.5 text-xs">
+                <label class="flex flex-col gap-1">
+                    <span class="spur-muted">Platform (canonical)</span>
+                    <select class="select select-xs bg-[var(--color-spur-bg)] border spur-border">
+                        <option>wechatmp</option><option>xhs</option><option>juejin</option><option>x</option><option>youtube</option><option>xiaoyuzhou</option><option>bilibili</option>
+                    </select>
+                </label>
+                <label class="flex flex-col gap-1">
+                    <span class="spur-muted">Account Handle</span>
+                    <input type="text" placeholder="@robinmin" class="input input-xs bg-[var(--color-spur-bg)] border spur-border" />
+                </label>
+                <label class="flex flex-col gap-1">
+                    <span class="spur-muted">Importer Adapter</span>
+                    <select class="select select-xs bg-[var(--color-spur-bg)] border spur-border">
+                        <option selected>bot-readback (first-party kk bot)</option>
+                        <option>external-cli (argv-only)</option>
+                    </select>
+                </label>
+                <label class="flex flex-col gap-1">
+                    <span class="spur-muted">Bound kk bot Profile</span>
+                    <input type="text" value="wechat-main" class="input input-xs bg-[var(--color-spur-bg)] border spur-border font-mono-code" />
+                </label>
+                <label class="flex flex-col gap-1 col-span-2">
+                    <span class="spur-muted">Readback Plan YAML or JSON Endpoint</span>
+                    <input type="text" value="~/.config/kk/desk/plans/wechatmp-metrics.yaml" class="input input-xs bg-[var(--color-spur-bg)] border spur-border font-mono-code" />
+                </label>
+                <label class="flex flex-col gap-1 col-span-2">
+                    <span class="spur-muted">Sync Cadence</span>
+                    <select class="select select-xs bg-[var(--color-spur-bg)] border spur-border">
+                        <option selected>Daily at 22:00 (America/Los_Angeles)</option>
+                        <option>Every 6 hours</option>
+                        <option>Manual only</option>
+                    </select>
+                </label>
+            </div>
+            <div class="modal-action">
+                <button class="btn btn-xs btn-ghost border spur-border" onclick="showToast('Probe PASS: bot profile active &amp; plan validated')">Test Probe</button>
+                <button class="btn btn-xs btn-primary" onclick="showToast('Saved collector to ~/.config/kk/desk/readback.json'); document.getElementById('collectorModal').close()">Save Collector</button>
+                <form method="dialog"><button class="btn btn-xs btn-ghost">Cancel</button></form>
+            </div>
+        </div>
+    </dialog>
+
+    <div id="toastRoot" class="toast toast-end toast-bottom z-50"></div>
+
+    <script>
+        const PRESET_DATA = {
+            image: [
+                { name: 'xhs-knowledge', src: 'user', desc: '3:4 clean infographic card with high-contrast callouts.', file: 'image-presets/styles/xhs-knowledge.yaml' },
+                { name: 'editorial-cover', src: 'shipped', desc: '16:9 dark-mode architectural hero for WeChat & X.', file: 'image-gen/formats/editorial-cover.yaml' },
+                { name: 'cyber-noir', src: 'shipped', desc: 'Low-key indigo & slate lighting for AI/dev thumbnails.', file: 'image-gen/styles/cyber-noir.yaml' },
+                { name: 'xhs-card', src: 'shipped', desc: '1080×1440 Xiaohongshu portrait card geometry.', file: 'image-gen/formats/xhs-card.yaml' },
+            ],
+            voice: [
+                { name: 'robin-zh-voice', src: 'user', desc: 'Cloned Mandarin studio voice, 1.05× pacing, warm EQ.', file: 'voices/voxcpm-profiles.json' },
+                { name: 'robin-en-studio', src: 'user', desc: 'English technical solo-host profile via Gemini TTS.', file: 'voices/gemini-profiles.json' },
+                { name: 'narrator-calm', src: 'shipped', desc: 'Neutral documentary narration voice.', file: 'gemini-tts/profiles.json' },
+            ],
+            music: [
+                { name: 'song', src: 'shipped', desc: 'Full 2:30–3:30 structured vocal/instrumental track.', file: 'music-gen/formats/song.yaml' },
+                { name: 'jingle', src: 'shipped', desc: '15s podcast intro/outro sting.', file: 'music-gen/formats/jingle.yaml' },
+                { name: 'cyber-noir', src: 'user', desc: 'Analog synthwave + crisp sidechain bass mood preset.', file: 'music-presets/themes/cyber-noir.yaml' },
+            ],
+            video: [
+                { name: 'short-9x16-clean', src: 'shipped', desc: '1080×1920 @30fps editorial vertical short.', file: 'video-gen/formats/short-9x16-clean.yaml' },
+                { name: 'daily-news-promo', src: 'user', desc: 'Daily AI Voice promotional reel with animated captions.', file: 'video-presets/formats/daily-news-promo.yaml' },
+                { name: 'dark-editorial', src: 'shipped', desc: 'Spur-palette motion typography style.', file: 'video-gen/styles/dark-editorial.yaml' },
+            ],
+        };
+
+        let events = {
+            1: [{ title: 'Vector Search at Small Scale', fmt: 'Article', time: '09:30', ch: '9 ch', cls: 'fmt-article', state: 'Published ✓', published: true, href: './publish-center.html' }],
+            3: [{ title: 'Podcast Ep 41: Deterministic Workflows', fmt: 'Podcast', time: '08:00', ch: '3 ch', cls: 'fmt-podcast', state: 'Published ✓', published: true, href: './publish-center.html' }],
+            7: [{ title: 'RAG Evaluation Without Guesswork', fmt: 'Article', time: '10:00', ch: '9 ch', cls: 'fmt-article', state: 'Published ✓', published: true, href: './publish-center.html' }],
+            9: [{ title: 'Agentic Demo: Zero to Frozen', fmt: 'Video', time: '18:00', ch: '3 ch', cls: 'fmt-video', state: 'Published ✓', published: true, href: './publish-center.html' }],
+            12: [{ title: 'FFmpeg Filtergraphs Cheatsheet (5 Cards)', fmt: 'Image', time: '12:00', ch: '1 ch · XHS', cls: 'fmt-image', state: 'Published ✓', published: true, href: './studio-editorial.html#mode=image' }],
+            14: [{ title: 'Podcast Ep 42: Agentic Media Pipelines', fmt: 'Podcast', time: '08:00', ch: '3 ch', cls: 'fmt-podcast', state: 'Published ✓', published: true, href: './publish-center.html' }],
+            16: [{ title: 'Subroutine Drift (Ambient Focus)', fmt: 'Song', time: '20:00', ch: '2 ch', cls: 'fmt-song', state: 'Published ✓', published: true, href: './studio-av.html#fmt=song' }],
+            17: [
+                { title: 'MCP Server Patterns for Local Pipelines', fmt: 'Article', time: '18:00', ch: '9 ch', cls: 'fmt-article', state: 'Frozen SHA', published: false, href: './publish-center.html' },
+                { title: 'Midnight Build Loop (Theme Song)', fmt: 'Song', time: '21:00', ch: '2 ch', cls: 'fmt-song', state: 'HITL Pick', published: false, href: './studio-av.html#fmt=song' },
+            ],
+            19: [{ title: 'TTS Pipeline Walkthrough (9:16 Short)', fmt: 'Video', time: '09:00', ch: '3 ch', cls: 'fmt-video', state: 'GPU 65%', published: false, href: './studio-av.html#fmt=video' }],
+            22: [{ title: 'Podcast Ep 43: Local LLMs at Scale', fmt: 'Podcast', time: '14:00', ch: '3 ch', cls: 'fmt-podcast', state: 'Scheduled', published: false, href: './studio-av.html#fmt=podcast' }],
+            24: [{ title: 'Latency vs Quality Tradeoffs (XHS)', fmt: 'Image', time: '11:00', ch: '1 ch · XHS', cls: 'fmt-image', state: 'Scheduled', published: false, href: './studio-editorial.html#mode=image' }],
+            28: [{ title: '2026 Agentic Media Benchmarks', fmt: 'Article', time: '10:00', ch: '9 ch', cls: 'fmt-article', state: 'Scheduled', published: false, href: './studio-editorial.html' }],
+        };
+
+        let unscheduled = [
+            { id: 'u1', title: 'Prompt Caching Deep Dive', fmt: 'Article', cls: 'fmt-article', ch: '9 ch', href: './studio-editorial.html' },
+            { id: 'u2', title: 'Shader UI Micro-interactions (9:16)', fmt: 'Video', cls: 'fmt-video', ch: '3 ch', href: './studio-av.html#fmt=video' },
+            { id: 'u3', title: 'Podcast Ep 44: Edge Inference', fmt: 'Podcast', cls: 'fmt-podcast', ch: '3 ch', href: './studio-av.html#fmt=podcast' },
+            { id: 'u4', title: 'EBU R128 -14 LUFS Visual Guide', fmt: 'Image', cls: 'fmt-image', ch: '1 ch · XHS', href: './studio-editorial.html#mode=image' },
+        ];
+        let pickedId = null;
+        let calView = 'month';
+        let calFmtFilter = 'all';
+        const STREAK_DAYS = new Set([2, 3, 7, 10, 11, 12, 13, 14, 15, 16, 17]);
+
+        function renderCalendar() {
+            const tbody = document.getElementById('calendarGrid');
+            // Full 5 weeks of December 2026: Mon Nov 30 → Sun Jan 3
+            const fullDays = [
+                { num: 30, outside: true, label: 'Nov 30' },
+                ...Array.from({ length: 31 }, (_, i) => ({ num: i + 1, outside: false, label: `${i + 1}` })),
+                { num: 1, outside: true, label: 'Jan 1' },
+                { num: 2, outside: true, label: 'Jan 2' },
+                { num: 3, outside: true, label: 'Jan 3' },
+            ];
+            const weeks = calView === 'week'
+                ? [fullDays.slice(14, 21)] // Week of Dec 14–20 (current week)
+                : [0, 7, 14, 21, 28].map((start) => fullDays.slice(start, start + 7));
+
+            document.getElementById('calMonthHeading').textContent =
+                calView === 'week' ? 'Week of Dec 14 – Dec 20, 2026' : 'December 2026';
+
+            const cellMinH = calView === 'week' ? 'h-72' : 'h-36';
+
+            tbody.innerHTML = weeks.map((week) => `
+                <tr>
+                    ${week.map((day) => {
+                        const isToday = !day.outside && day.num === 17;
+                        const rawPills = day.outside ? [] : (events[day.num] || []);
+                        const pills = calFmtFilter === 'all' ? rawPills : rawPills.filter((p) => p.fmt === calFmtFilter);
+                        return `
+                            <td
+                                onclick="${day.outside ? '' : `slotOnDay(${day.num})`}"
+                                ondragover="${day.outside ? '' : 'event.preventDefault()'}"
+                                ondrop="${day.outside ? '' : `dropOnDay(event, ${day.num})`}"
+                                class="${cellMinH} p-2 align-top rounded-lg border transition-colors ${isToday ? 'border-primary bg-primary/8' : 'spur-border bg-[var(--color-spur-surface-2)]/45'} ${pickedId && !day.outside ? 'cursor-pointer hover:border-primary hover:bg-primary/10' : ''} ${day.outside ? 'opacity-35' : ''}"
+                            >
+                                <div class="flex items-center justify-between mb-2">
+                                    <span class="font-mono-code text-xs font-semibold ${isToday ? 'badge badge-sm btn-primary' : 'spur-muted'}">${day.label}</span>
+                                    <div class="flex items-center gap-1.5">
+                                        ${!day.outside && STREAK_DAYS.has(day.num) ? '<span class="w-2 h-2 rounded-full bg-primary" title="Capture day"></span>' : ''}
+                                        ${!day.outside && pickedId ? '<span class="badge badge-xs pill-primary font-mono-code">+ Drop</span>' : ''}
+                                    </div>
+                                </div>
+                                <div class="flex flex-col gap-1.5">
+                                    ${pills.map((p, idx) => `
+                                        <div class="rounded-md p-2 border ${p.cls} flex flex-col gap-1 group">
+                                            <div class="flex items-center justify-between gap-1 font-mono-code text-[10px]">
+                                                <span class="font-semibold">${p.time} · ${p.fmt}</span>
+                                                <div class="flex items-center gap-1">
+                                                    <span class="opacity-80">${p.state}</span>
+                                                    ${p.published ? '' : `<button type="button" onclick="event.stopPropagation(); clearSlot(${day.num}, ${idx})" class="hover:text-error font-bold px-0.5" title="Clear schedule slot">×</button>`}
+                                                </div>
+                                            </div>
+                                            <a href="${p.href}" onclick="event.stopPropagation()" class="text-[11px] font-semibold leading-snug text-[var(--color-spur-text)] hover:underline line-clamp-2 no-underline">
+                                                ${p.title}
+                                            </a>
+                                            ${calView === 'week' ? `<div class="font-mono-code text-[10px] opacity-75 pt-0.5">${p.ch}</div>` : ''}
+                                        </div>
+                                    `).join('')}
+                                </div>
+                            </td>
+                        `;
+                    }).join('')}
+                </tr>
+            `).join('');
+        }
+
+        function renderUnscheduled() {
+            document.getElementById('unschedCount').textContent = unscheduled.length;
+            document.getElementById('unschedList').innerHTML = unscheduled.length === 0
+                ? '<p class="text-xs spur-faint italic py-3 text-center col-span-2">Everything has a slot.</p>'
+                : unscheduled.map((u) => `
+                    <button type="button" draggable="true" ondragstart="event.dataTransfer.setData('text/plain', '${u.id}'); pickedId='${u.id}';" onclick="pickUnsched('${u.id}')" class="spur-card-elevated p-2.5 text-left flex items-center justify-between gap-2 transition-colors cursor-grab ${pickedId === u.id ? 'border-primary bg-primary/10' : 'hover:border-primary/60'}">
+                        <div class="min-w-0">
+                            <div class="font-medium truncate">${u.title}</div>
+                            <div class="text-[10px] spur-faint font-mono-code">${u.fmt} · ${u.ch} · Ready</div>
+                        </div>
+                        <span class="badge badge-xs shrink-0 ${u.cls}">${pickedId === u.id ? 'Picked' : 'Pick'}</span>
+                    </button>
+                `).join('');
+            const banner = document.getElementById('pickBanner');
+            const picked = unscheduled.find((u) => u.id === pickedId);
+            if (picked) {
+                document.getElementById('pickBannerTitle').textContent = picked.title;
+                banner.classList.remove('hidden');
+                banner.classList.add('flex');
+            } else {
+                banner.classList.add('hidden');
+                banner.classList.remove('flex');
+            }
+        }
+
+        function pickUnsched(id) {
+            pickedId = pickedId === id ? null : id;
+            renderUnscheduled();
+            renderCalendar();
+        }
+
+        function cancelPick() {
+            pickedId = null;
+            renderUnscheduled();
+            renderCalendar();
+        }
+
+        function dropOnDay(event, day) {
+            event.preventDefault();
+            const id = event.dataTransfer.getData('text/plain') || pickedId;
+            if (id) {
+                pickedId = id;
+                slotOnDay(day);
+            }
+        }
+
+        function slotOnDay(day) {
+            if (!pickedId) return;
+            const idx = unscheduled.findIndex((u) => u.id === pickedId);
+            if (idx < 0) return;
+            const [item] = unscheduled.splice(idx, 1);
+            events[day] = events[day] || [];
+            events[day].push({ title: item.title, fmt: item.fmt, time: '10:00', ch: item.ch, cls: item.cls, state: 'Scheduled', published: false, href: item.href });
+            pickedId = null;
+            renderUnscheduled();
+            renderCalendar();
+            showToast(`Scheduled "${item.title}" for Dec ${day}`);
+        }
+
+        function setCalView(mode) {
+            calView = mode;
+            document.getElementById('btnCalMonth').classList.toggle('btn-primary', mode === 'month');
+            document.getElementById('btnCalMonth').classList.toggle('btn-ghost', mode !== 'month');
+            document.getElementById('btnCalWeek').classList.toggle('btn-primary', mode === 'week');
+            document.getElementById('btnCalWeek').classList.toggle('btn-ghost', mode !== 'week');
+            renderCalendar();
+        }
+
+        document.getElementById('btnCalMonth').addEventListener('click', () => setCalView('month'));
+        document.getElementById('btnCalWeek').addEventListener('click', () => setCalView('week'));
+        document.querySelectorAll('.cal-fmt-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                calFmtFilter = btn.dataset.cfmt;
+                document.querySelectorAll('.cal-fmt-btn').forEach((b) => {
+                    const on = b === btn;
+                    b.classList.toggle('btn-primary', on);
+                    b.classList.toggle('btn-ghost', !on);
+                    b.classList.toggle('border', !on);
+                    b.classList.toggle('spur-border', !on);
+                });
+                renderCalendar();
+            });
+        });
+
+        function clearSlot(day, idx) {
+            events[day].splice(idx, 1);
+            renderCalendar();
+            showToast(`Cleared schedule slot on Dec ${day}`);
+        }
+
+        function renderPresets(fam) {
+            document.getElementById('presetCardsGrid').innerHTML = PRESET_DATA[fam].map((p) => `
+                <div class="spur-card-elevated p-3 flex flex-col justify-between gap-2">
+                    <div>
+                        <div class="flex items-center justify-between gap-2 mb-1">
+                            <span class="font-mono-code text-xs font-semibold">${p.name}</span>
+                            <span class="badge badge-xs ${p.src === 'user' ? 'pill-primary' : 'badge-ghost border spur-border'} font-mono-code">${p.src}</span>
+                        </div>
+                        <p class="text-[11px] spur-muted">${p.desc}</p>
+                    </div>
+                    <code class="font-mono-code text-[10px] spur-faint truncate">${p.file}</code>
+                </div>
+            `).join('');
+        }
+
+        function promoteRule(btn, text) {
+            const li = document.createElement('li');
+            li.className = 'flex items-center justify-between gap-2';
+            li.innerHTML = `<label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked class="checkbox checkbox-xs checkbox-primary" /><span>${text}</span></label><button class="btn btn-xs btn-ghost spur-faint" onclick="this.parentElement.remove()">×</button>`;
+            document.getElementById('rulesList').prepend(li);
+            btn.textContent = 'Promoted ✓';
+            btn.disabled = true;
+            showToast('Promoted learned rule to active Writing Rules');
+        }
+
+        function showToast(msg) {
+            const root = document.getElementById('toastRoot');
+            const el = document.createElement('div');
+            el.className = 'alert alert-sm spur-card shadow-lg text-xs py-2 px-3 border-primary/50';
+            el.innerHTML = `<span class="text-primary">✓</span><span>${msg}</span>`;
+            root.appendChild(el);
+            setTimeout(() => el.remove(), 2600);
+        }
+
+        // Section filter pills
+        document.querySelectorAll('.ops-filter').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const scope = btn.dataset.scope;
+                document.querySelectorAll('.ops-filter').forEach((b) => {
+                    b.classList.toggle('btn-primary', b === btn);
+                    b.classList.toggle('btn-ghost', b !== btn);
+                });
+                document.querySelectorAll('.ops-section').forEach((sec) => {
+                    sec.classList.toggle('hidden', scope !== 'all' && sec.id !== `sec-${scope}`);
+                });
+            });
+        });
+
+        // Time range presets
+        const RANGE_STATS = { '7d': ['11,420', '840'], '30d': ['42,840', '3,120'], '90d': ['128,910', '9,480'] };
+        document.querySelectorAll('.range-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const r = btn.dataset.range;
+                document.querySelectorAll('.range-btn').forEach((b) => {
+                    b.classList.toggle('btn-primary', b === btn);
+                    b.classList.toggle('btn-ghost', b !== btn);
+                });
+                document.getElementById('kpiViews').textContent = RANGE_STATS[r][0];
+                document.getElementById('kpiLikes').textContent = RANGE_STATS[r][1];
+                document.querySelectorAll('.range-lbl').forEach((el) => (el.textContent = r));
+            });
+        });
+
+        // Chart vs Table toggle
+        document.getElementById('btnChart').addEventListener('click', () => {
+            document.getElementById('chartPane').classList.remove('hidden');
+            document.getElementById('metricsTablePane').classList.add('hidden');
+            document.getElementById('btnChart').classList.replace('btn-ghost', 'btn-primary');
+            document.getElementById('btnMetricsTable').classList.replace('btn-primary', 'btn-ghost');
+        });
+        document.getElementById('btnMetricsTable').addEventListener('click', () => {
+            document.getElementById('chartPane').classList.add('hidden');
+            document.getElementById('metricsTablePane').classList.remove('hidden');
+            document.getElementById('btnMetricsTable').classList.replace('btn-ghost', 'btn-primary');
+            document.getElementById('btnChart').classList.replace('btn-primary', 'btn-ghost');
+        });
+
+        // Add writing rule
+        document.getElementById('addRuleForm').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const inp = document.getElementById('newRuleInput');
+            const val = inp.value.trim();
+            if (!val) return;
+            const li = document.createElement('li');
+            li.className = 'flex items-center justify-between gap-2';
+            li.innerHTML = `<label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked class="checkbox checkbox-xs checkbox-primary" /><span>${val}</span></label><button class="btn btn-xs btn-ghost spur-faint" onclick="this.parentElement.remove()">×</button>`;
+            document.getElementById('rulesList').appendChild(li);
+            inp.value = '';
+            showToast('Added writing rule');
+        });
+
+        // Preset family tabs
+        document.querySelectorAll('.preset-tab').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.preset-tab').forEach((b) => {
+                    b.classList.toggle('btn-primary', b === btn);
+                    b.classList.toggle('btn-ghost', b !== btn);
+                });
+                renderPresets(btn.dataset.fam);
+            });
+        });
+
+        function applyTheme(theme) {
+            document.documentElement.setAttribute('data-theme', theme);
+            localStorage.setItem('kk-desk-proto-theme', theme);
+            document.getElementById('themeIcon').textContent = theme === 'dark' ? '☀️' : '🌙';
+        }
+        applyTheme(localStorage.getItem('kk-desk-proto-theme') || 'dark');
+        document.getElementById('themeToggle').addEventListener('click', () => {
+            applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+        });
+
+        const COLLECTORS = [
+            { platform: 'wechatmp', handle: '@RobinTechNotes', bot: 'wechat-main', mode: 'kk bot plan', source: 'plans/wechatmp-metrics.yaml', status: 'ready', lastSync: '2h ago', posts: 24, stats: '16.2K views · 1.2K likes · 94 comments', trace: 'run_01J9P2Q' },
+            { platform: 'xhs', handle: '@RobinAI笔记', bot: 'xhs-main', mode: 'kk bot plan', source: 'plans/xhs-metrics.yaml', status: 'expired', lastSync: 'failed 8m ago', posts: 18, stats: 'Session expired (401) — re-login required', trace: 'run_01J9F8B' },
+            { platform: 'juejin', handle: 'robin_min', bot: 'juejin-main', mode: 'kk bot exec', source: 'api.juejin.cn/content_api/v1/article/query_list', status: 'ready', lastSync: '2h ago', posts: 31, stats: '6.8K views · 410 likes · 52 comments', trace: 'run_01J9P2Q' },
+            { platform: 'x', handle: '@robin_min', bot: 'x-main', mode: 'kk bot plan', source: 'plans/x-analytics.yaml', status: 'ready', lastSync: '2h ago', posts: 42, stats: '10.3K views · 680 likes · 77 replies', trace: 'run_01J9P2Q' },
+            { platform: 'xiaoyuzhou', handle: 'Daily AI Voice', bot: 'xyz-main', mode: 'kk bot plan', source: 'plans/xiaoyuzhou-episodes.yaml', status: 'ready', lastSync: '4h ago', posts: 47, stats: '9.4K plays · 310 likes · 68 comments', trace: 'run_01J9M4K' },
+            { platform: 'youtube', handle: '@RobinMinTech', bot: 'yt-oauth', mode: 'unconfigured', source: 'Add plan/endpoint in readback.json', status: 'unconfigured', lastSync: 'never', posts: 0, stats: 'No readback source configured yet', trace: null },
+        ];
+
+        function renderCollectors() {
+            document.getElementById('collectorGrid').innerHTML = COLLECTORS.map((c, idx) => {
+                const badgeCls = c.status === 'ready' ? 'pill-success' : c.status === 'expired' ? 'pill-error' : 'badge-ghost border spur-border';
+                const cardTone = c.status === 'expired' ? 'border-error/45' : '';
+                return `
+                    <div class="spur-card p-3.5 flex flex-col justify-between gap-2.5 ${cardTone}">
+                        <div class="flex flex-col gap-1.5">
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-1.5 min-w-0">
+                                    <span class="font-mono-code text-xs font-bold">${c.platform}</span>
+                                    <span class="text-xs spur-muted truncate">${c.handle}</span>
+                                </div>
+                                <span class="badge badge-xs font-mono-code shrink-0 ${badgeCls}">${c.status}</span>
+                            </div>
+                            <div class="flex items-center gap-1.5 font-mono-code text-[10px] spur-faint flex-wrap">
+                                <span class="badge badge-xs badge-ghost border spur-border">bot: ${c.bot}</span>
+                                <span>${c.mode}</span>
+                                <span>· ${c.lastSync}</span>
+                            </div>
+                            <div class="font-mono-code text-[10px] spur-faint truncate" title="${c.source}">${c.source}</div>
+                            <div class="text-xs ${c.status === 'expired' ? 'text-error' : 'spur-muted'} mt-0.5">${c.stats}</div>
+                        </div>
+                        <div class="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t spur-border">
+                            <div class="flex items-center gap-1">
+                                <button class="btn btn-xs btn-ghost border spur-border" onclick="syncOneCollector(${idx})">${c.status === 'expired' ? '🔑 Re-probe' : '↻ Sync'}</button>
+                                <button class="btn btn-xs btn-ghost border spur-border" onclick="document.getElementById('collectorModal').showModal()">Plan</button>
+                                ${c.posts > 0 ? `<button class="btn btn-xs btn-ghost" onclick="showToast('Extracted Style Card from top ${c.platform} posts')">✨ Style</button>` : ''}
+                            </div>
+                            ${c.trace ? `<a href="./run-inspector.html#run=${c.trace}" class="link link-primary text-[11px] font-mono-code no-underline">Trace →</a>` : ''}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function syncOneCollector(idx) {
+            const c = COLLECTORS[idx];
+            if (c.status === 'expired') {
+                c.status = 'ready';
+                c.lastSync = 'just now';
+                c.stats = '5.1K views · 390 likes · 44 comments (synced)';
+                renderCollectors();
+                showToast(`Re-probed ${c.bot} &amp; synced ${c.platform} posts into desk_metrics`);
+                return;
+            }
+            if (c.status === 'unconfigured') {
+                document.getElementById('collectorModal').showModal();
+                return;
+            }
+            c.lastSync = 'just now';
+            renderCollectors();
+            showToast(`Ran kk bot plan for ${c.platform} → deduplicated ${c.posts} posts`);
+        }
+
+        function syncAllCollectors() {
+            let count = 0;
+            for (const c of COLLECTORS) {
+                if (c.status === 'ready') { c.lastSync = 'just now'; count++; }
+            }
+            renderCollectors();
+            showToast(`Synced ${count} ready bot collectors (1 expired skipped — inspect in Run Inspector)`);
+        }
+
+        renderCalendar();
+        renderUnscheduled();
+        renderPresets('image');
+        renderCollectors();
+
+        if (location.hash.includes('tab=collectors')) {
+            document.querySelector('.ops-filter[data-scope="collectors"]').click();
+        }
+    </script>
+</body>
+</html>

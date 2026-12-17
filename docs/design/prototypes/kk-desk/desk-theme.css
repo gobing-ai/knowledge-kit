@@ -1,0 +1,261 @@
+/*
+ * Media Desk v3 — Shared Prototype Theme Layer
+ * Mirrors Spur Board's Tailwind v4 + daisyUI v5 + `--color-spur-*` light/dark tokens
+ * (`node_modules/@gobing-ai/spur/web/_astro/index.DMBPgTO0.css`)
+ * Design blueprint generated via Google Stitch MCP (Project 5556646833896833878).
+ */
+
+:root,
+[data-theme="dark"] {
+    --color-spur-bg: #0f1117;
+    --color-spur-surface: #161923;
+    --color-spur-surface-2: #1c202d;
+    --color-spur-surface-3: #242938;
+    --color-spur-border: #2a3142;
+    --color-spur-border-strong: #3a445b;
+    --color-spur-accent: #6366f1;
+    --color-spur-accent-hover: #818cf8;
+    --color-spur-text: #e2e8f0;
+    --color-spur-text-muted: #94a3b8;
+    --color-spur-text-faint: #64748b;
+    --color-spur-success: #22c55e;
+    --color-spur-warning: #f59e0b;
+    --color-spur-error: #ef4444;
+    --color-spur-info: #38bdf8;
+
+    /* Align daisyUI v5 semantic tokens directly to Spur Board dark */
+    --color-base-100: #0f1117;
+    --color-base-200: #161923;
+    --color-base-300: #1c202d;
+    --color-base-content: #e2e8f0;
+    --color-primary: #6366f1;
+    --color-primary-content: #ffffff;
+    --color-secondary: #38bdf8;
+    --color-secondary-content: #082f49;
+    --color-accent: #a855f7;
+    --color-accent-content: #ffffff;
+    --color-neutral: #1c202d;
+    --color-neutral-content: #e2e8f0;
+    --color-info: #38bdf8;
+    --color-success: #22c55e;
+    --color-warning: #f59e0b;
+    --color-error: #ef4444;
+    --radius-box: 0.625rem;
+    --radius-field: 0.45rem;
+    --radius-selector: 0.45rem;
+    --border: 1px;
+}
+
+[data-theme="light"] {
+    --color-spur-bg: #f8fafc;
+    --color-spur-surface: #ffffff;
+    --color-spur-surface-2: #f1f5f9;
+    --color-spur-surface-3: #e2e8f0;
+    --color-spur-border: #e2e8f0;
+    --color-spur-border-strong: #cbd5e1;
+    --color-spur-accent: #4f46e5;
+    --color-spur-accent-hover: #6366f1;
+    --color-spur-text: #0f172a;
+    --color-spur-text-muted: #475569;
+    --color-spur-text-faint: #64748b;
+    --color-spur-success: #15803d;
+    --color-spur-warning: #b45309;
+    --color-spur-error: #dc2626;
+    --color-spur-info: #0284c7;
+
+    /* Align daisyUI v5 semantic tokens directly to Spur Board light */
+    --color-base-100: #f8fafc;
+    --color-base-200: #ffffff;
+    --color-base-300: #f1f5f9;
+    --color-base-content: #0f172a;
+    --color-primary: #4f46e5;
+    --color-primary-content: #ffffff;
+    --color-secondary: #0284c7;
+    --color-secondary-content: #ffffff;
+    --color-accent: #7c3aed;
+    --color-accent-content: #ffffff;
+    --color-neutral: #e2e8f0;
+    --color-neutral-content: #0f172a;
+    --color-info: #0284c7;
+    --color-success: #15803d;
+    --color-warning: #b45309;
+    --color-error: #dc2626;
+}
+
+html,
+body {
+    background-color: var(--color-spur-bg);
+    color: var(--color-spur-text);
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+}
+
+.font-mono-code {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+/* Spur Board subtle card surfaces */
+.spur-card {
+    background-color: var(--color-spur-surface);
+    border: 1px solid var(--color-spur-border);
+    border-radius: 0.625rem;
+}
+
+.spur-card-elevated {
+    background-color: var(--color-spur-surface-2);
+    border: 1px solid var(--color-spur-border);
+    border-radius: 0.5rem;
+}
+
+.spur-border {
+    border-color: var(--color-spur-border);
+}
+
+.spur-muted {
+    color: var(--color-spur-text-muted);
+}
+
+.spur-faint {
+    color: var(--color-spur-text-faint);
+}
+
+/* Left-accented attention & status callouts (from Stitch Screen 1 & 3) */
+.accent-strip-warning {
+    border-left: 3px solid var(--color-spur-warning);
+}
+
+.accent-strip-primary {
+    border-left: 3px solid var(--color-spur-accent);
+}
+
+.accent-strip-success {
+    border-left: 3px solid var(--color-spur-success);
+}
+
+.accent-strip-error {
+    border-left: 3px solid var(--color-spur-error);
+}
+
+/* Format semantic soft pills (consistent across all 5 views) */
+.fmt-article {
+    background: color-mix(in srgb, #6366f1 16%, transparent);
+    color: #818cf8;
+    border: 1px solid color-mix(in srgb, #6366f1 35%, transparent);
+}
+[data-theme="light"] .fmt-article { color: #4338ca; }
+
+.fmt-image {
+    background: color-mix(in srgb, #ec4899 15%, transparent);
+    color: #f472b6;
+    border: 1px solid color-mix(in srgb, #ec4899 35%, transparent);
+}
+[data-theme="light"] .fmt-image { color: #be185d; }
+
+.fmt-storyboard {
+    background: color-mix(in srgb, #14b8a6 15%, transparent);
+    color: #2dd4bf;
+    border: 1px solid color-mix(in srgb, #14b8a6 35%, transparent);
+}
+[data-theme="light"] .fmt-storyboard { color: #0f766e; }
+
+.fmt-podcast {
+    background: color-mix(in srgb, #38bdf8 15%, transparent);
+    color: #38bdf8;
+    border: 1px solid color-mix(in srgb, #38bdf8 35%, transparent);
+}
+[data-theme="light"] .fmt-podcast { color: #0369a1; }
+
+.fmt-song {
+    background: color-mix(in srgb, #f59e0b 15%, transparent);
+    color: #fbbf24;
+    border: 1px solid color-mix(in srgb, #f59e0b 35%, transparent);
+}
+[data-theme="light"] .fmt-song { color: #b45309; }
+
+.fmt-video {
+    background: color-mix(in srgb, #ef4444 15%, transparent);
+    color: #f87171;
+    border: 1px solid color-mix(in srgb, #ef4444 35%, transparent);
+}
+[data-theme="light"] .fmt-video { color: #b91c1c; }
+
+/* Status soft pills */
+.pill-success {
+    background: color-mix(in srgb, #22c55e 14%, transparent);
+    color: #4ade80;
+    border: 1px solid color-mix(in srgb, #22c55e 34%, transparent);
+}
+[data-theme="light"] .pill-success { color: #15803d; }
+
+.pill-warning {
+    background: color-mix(in srgb, #f59e0b 14%, transparent);
+    color: #fbbf24;
+    border: 1px solid color-mix(in srgb, #f59e0b 36%, transparent);
+}
+[data-theme="light"] .pill-warning { color: #b45309; }
+
+.pill-primary {
+    background: color-mix(in srgb, #6366f1 16%, transparent);
+    color: #a5b4fc;
+    border: 1px solid color-mix(in srgb, #6366f1 36%, transparent);
+}
+[data-theme="light"] .pill-primary { color: #4338ca; }
+
+.pill-error {
+    background: color-mix(in srgb, #ef4444 14%, transparent);
+    color: #f87171;
+    border: 1px solid color-mix(in srgb, #ef4444 36%, transparent);
+}
+[data-theme="light"] .pill-error { color: #b91c1c; }
+
+/* Active top nav tab underline (matching Spur ModuleTabs) */
+.desk-nav-tab {
+    position: relative;
+    padding: 0.65rem 0.25rem;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--color-spur-text-muted);
+    transition: color 0.15s ease;
+    white-space: nowrap;
+}
+
+.desk-nav-tab:hover {
+    color: var(--color-spur-text);
+}
+
+.desk-nav-tab.is-active {
+    color: var(--color-spur-text);
+    font-weight: 600;
+}
+
+.desk-nav-tab.is-active::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: var(--color-spur-accent);
+    border-radius: 2px 2px 0 0;
+}
+
+/* Custom thin scrollbars */
+::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+::-webkit-scrollbar-thumb {
+    background: var(--color-spur-border-strong);
+    border-radius: 999px;
+}
+
+/* Subtle waveform bars for A/V audio cards */
+.wave-bar {
+    width: 4px;
+    border-radius: 999px;
+    transition: opacity 0.15s ease;
+}

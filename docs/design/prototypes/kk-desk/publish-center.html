@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Media Desk — Publish Center | Spur Board</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+    <link href="https://cdn.jsdelivr.net/npm/daisyui@5" rel="stylesheet" type="text/css" />
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <link rel="stylesheet" href="./desk-theme.css" />
+</head>
+<body class="min-h-screen flex flex-col">
+    <!-- Unified Module Header -->
+    <header class="sticky top-0 z-30 border-b spur-border bg-[var(--color-spur-bg)]/95 backdrop-blur">
+        <div class="max-w-[1600px] mx-auto px-4 lg:px-6">
+            <div class="flex flex-wrap items-center justify-between gap-3 py-2.5">
+                <div class="flex items-center gap-3">
+                    <a href="./index.html" class="flex items-center gap-2.5 no-underline">
+                        <span class="w-7 h-7 rounded-lg bg-primary/15 border border-primary/40 flex items-center justify-center text-primary">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" />
+                                <rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" />
+                            </svg>
+                        </span>
+                        <span class="text-base font-semibold tracking-tight">Media Desk</span>
+                    </a>
+                    <span class="badge badge-sm badge-ghost border spur-border font-mono-code text-[11px]">Publish Center · kk-publish</span>
+                </div>
+
+                <div class="flex items-center gap-2">
+                    <button id="themeToggle" class="btn btn-xs btn-ghost border spur-border" aria-label="Toggle theme">
+                        <span id="themeIcon">☀️</span>
+                    </button>
+                    <a href="./studio-editorial.html" class="btn btn-xs btn-ghost border spur-border">← Back to Studio</a>
+                </div>
+            </div>
+
+            <nav class="flex items-center gap-6 overflow-x-auto border-t spur-border" aria-label="Media Desk views">
+                <a href="./index.html" class="desk-nav-tab">Hub &amp; Pipeline</a>
+                <a href="./studio-editorial.html" class="desk-nav-tab">Editorial Studio</a>
+                <a href="./studio-av.html" class="desk-nav-tab flex items-center gap-1.5">
+                    A/V Production <span class="w-1.5 h-1.5 rounded-full bg-warning"></span>
+                </a>
+                <a href="./publish-center.html" class="desk-nav-tab is-active flex items-center gap-1.5">
+                    Publish Center <span class="badge badge-xs pill-success font-mono-code">3</span>
+                </a>
+                <a href="./ops-schedule-insights-brand.html" class="desk-nav-tab">Schedule &amp; Ops</a>
+                <a href="./run-inspector.html" class="desk-nav-tab flex items-center gap-1.5">
+                    Run Inspector <span class="badge badge-xs pill-error font-mono-code">3 failed</span>
+                </a>
+            </nav>
+        </div>
+    </header>
+
+    <main class="max-w-[1600px] w-full mx-auto px-4 lg:px-6 py-4 flex-1 flex flex-col gap-4">
+        <!-- Step 1: Immutable Bundle & Freeze Gate Card (`4-publish/bundle.json`) -->
+        <section class="spur-card p-4 flex flex-wrap items-center justify-between gap-4">
+            <div class="flex flex-col gap-1.5">
+                <div class="flex flex-wrap items-center gap-2">
+                    <h1 id="bundleTitle" class="text-base font-bold tracking-tight">Vector Search at Small Scale</h1>
+                    <span id="bundleFmtBadge" class="badge badge-xs fmt-article">Article</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 font-mono-code text-[11px]">
+                    <span class="badge badge-xs pill-success">● FROZEN · sha256: 9f4e8b…2a1c</span>
+                    <span class="badge badge-xs pill-success">🛡 Safety: PASS (0 excluded)</span>
+                    <span class="spur-faint">4-publish/bundle.json</span>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-1.5 font-mono-code text-[11px]" id="variantChips">
+                <span class="spur-faint mr-1">Variants:</span>
+                <span class="badge badge-sm badge-ghost border spur-border">article (source)</span>
+                <span class="badge badge-sm pill-success">zh-article ✓</span>
+                <span class="badge badge-sm pill-success">ja-article ✓</span>
+                <span class="badge badge-sm pill-success">en-article ✓</span>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <button class="btn btn-xs btn-ghost border spur-border" onclick="showToast('Re-hashed 4-publish/bundle.json variants')">❄ Re-freeze Bundle</button>
+                <button class="btn btn-xs btn-ghost border spur-border" onclick="showToast('Exported bundle to .works/kk-desk/exports/vector-search/')">↓ Export Local Bundle</button>
+            </div>
+        </section>
+
+        <!-- Two-Column Publish Console Body (60 / 40 split) -->
+        <section class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+            <!-- LEFT (7 cols): Format-Filtered Channel Matrix & Bot Readiness -->
+            <div class="xl:col-span-7 spur-card p-4 flex flex-col gap-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h2 class="text-sm font-semibold">Format-Filtered Channel Matrix &amp; Bot Readiness</h2>
+                        <p class="text-xs spur-faint">Only channels compatible with the selected publish preset &amp; format are shown.</p>
+                    </div>
+                    <button class="btn btn-xs btn-ghost border spur-border" onclick="refreshAllBots()">↻ Refresh All Bots</button>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <select id="presetSelect" class="select select-xs bg-[var(--color-spur-bg)] border spur-border font-mono-code">
+                        <option value="itc-main" selected>itc-main · Article (11 channels)</option>
+                        <option value="desk-image">desk-image · Image / XHS Cards (1 channel)</option>
+                        <option value="desk-podcast">desk-podcast · Podcast (3 channels)</option>
+                        <option value="desk-music">desk-music · Song / Music (2 channels)</option>
+                        <option value="desk-video">desk-video · Video Short (3 channels)</option>
+                    </select>
+                    <span id="hiddenNote" class="badge badge-xs badge-ghost border spur-border font-mono-code">
+                        Showing 11 article channels · 12 audio/video channels hidden
+                    </span>
+                </div>
+
+                <!-- Dynamic Tier 0 & Tier 1/2 Channel Groups -->
+                <div id="channelGroups" class="flex flex-col gap-4"></div>
+            </div>
+
+            <!-- RIGHT (5 cols): Dispatch Controls, Non-Clipping 9-Node DAG Bar, Receipts -->
+            <div class="xl:col-span-5 flex flex-col gap-4">
+                <!-- Dispatch Mode & Safety Guard -->
+                <div class="spur-card p-4 flex flex-col gap-3">
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-sm font-semibold">Dispatch Mode &amp; Launch</h2>
+                        <code class="font-mono-code text-[11px] spur-faint">kk-publish.yaml</code>
+                    </div>
+
+                    <div class="join grid grid-cols-3 border spur-border rounded-lg p-0.5 bg-[var(--color-spur-bg)]">
+                        <button class="btn btn-xs join-item btn-ghost mode-btn" data-mode="dummy">Rehearsal (--dummy)</button>
+                        <button class="btn btn-xs join-item btn-primary mode-btn" data-mode="draft">Draft (Safe)</button>
+                        <button class="btn btn-xs join-item btn-ghost mode-btn" data-mode="live">Live (Public)</button>
+                    </div>
+
+                    <div id="modeAlert" class="rounded-lg p-3 bg-[var(--color-spur-surface-2)] border spur-border text-xs spur-muted leading-snug">
+                        🛡 <strong class="text-[var(--color-spur-text)]">Draft mode:</strong> creates platform drafts without public posting. Switch to Live only when every selected bot is green.
+                    </div>
+
+                    <div class="flex items-center justify-between text-xs font-mono-code">
+                        <span id="selectionSummary">9 channels selected · 0 unready</span>
+                        <span id="gateStatus" class="text-success font-semibold">Gate: Clear</span>
+                    </div>
+
+                    <button id="btnLaunchPublish" class="btn btn-sm btn-primary w-full">
+                        🚀 Launch kk-publish (Draft · 9 channels)
+                    </button>
+                </div>
+
+                <!-- Live 9-Node kk-publish DAG Bar (wraps cleanly, fixes Stitch clipping!) -->
+                <div class="spur-card p-4 flex flex-col gap-2.5">
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-sm font-semibold">kk-publish DAG Progress (<a href="./run-inspector.html#run=run_01J9P2Q" class="font-mono-code text-xs link link-primary no-underline">run_01J9P2Q ↗</a>)</h2>
+                        <span class="badge badge-xs pill-warning font-mono-code">partial · 1 failed</span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5 font-mono-code text-[11px] bg-[var(--color-spur-bg)] border spur-border rounded-lg p-2.5">
+                        <span class="badge badge-xs pill-success">plan ✓</span>
+                        <span class="spur-faint">→</span>
+                        <span class="badge badge-xs pill-success">check ✓</span>
+                        <span class="spur-faint">→</span>
+                        <span class="badge badge-xs badge-ghost border spur-border">send-confirm —</span>
+                        <span class="spur-faint">→</span>
+                        <span class="badge badge-xs pill-success">send ✓</span>
+                        <span class="spur-faint">→</span>
+                        <span class="badge badge-xs badge-ghost border spur-border">retry —</span>
+                        <span class="spur-faint">→</span>
+                        <span class="badge badge-xs pill-success">settle ✓</span>
+                        <span class="spur-faint">→</span>
+                        <span class="badge badge-xs pill-success">report ✓</span>
+                    </div>
+                </div>
+
+                <!-- Per-Channel Delivery Receipts Table -->
+                <div class="spur-card p-4 flex flex-col gap-3">
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-sm font-semibold">Per-Channel Delivery Receipts</h2>
+                        <code class="font-mono-code text-[11px] spur-faint">4-publish/receipts/</code>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="table table-xs">
+                            <thead>
+                                <tr class="border-b spur-border text-[10px] uppercase spur-faint">
+                                    <th>Channel</th>
+                                    <th>Variant</th>
+                                    <th>Status</th>
+                                    <th>URL</th>
+                                    <th class="text-right">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="receiptsBody" class="font-mono-code text-[11px]">
+                                <tr class="border-b spur-border">
+                                    <td>surfdash-pub</td><td class="spur-muted">article</td>
+                                    <td><span class="badge badge-xs pill-success">succeeded</span></td>
+                                    <td><a href="#open" onclick="showToast('Opened Surfdash canonical URL')" class="link link-primary">↗</a></td>
+                                    <td class="text-right spur-faint">—</td>
+                                </tr>
+                                <tr class="border-b spur-border">
+                                    <td>wechatmp2-pub</td><td class="spur-muted">zh-article</td>
+                                    <td><span class="badge badge-xs pill-success">succeeded</span></td>
+                                    <td><a href="#open" onclick="showToast('Opened WeChat MP draft URL')" class="link link-primary">↗</a></td>
+                                    <td class="text-right spur-faint">—</td>
+                                </tr>
+                                <tr class="border-b spur-border" id="rowJuejin">
+                                    <td>juejin-pub</td><td class="spur-muted">zh-article</td>
+                                    <td><a href="./run-inspector.html#run=run_01J9P2Q" class="badge badge-xs pill-error no-underline hover:opacity-85">failed · effect: none ↗</a></td>
+                                    <td class="spur-faint">—</td>
+                                    <td class="text-right"><button class="btn btn-xs btn-ghost border spur-border" onclick="retryJuejin()">Retry</button></td>
+                                </tr>
+                                <tr class="border-b spur-border">
+                                    <td>x-pub</td><td class="spur-muted">en-article</td>
+                                    <td><span class="badge badge-xs pill-success">succeeded</span></td>
+                                    <td><a href="#open" onclick="showToast('Opened X article draft URL')" class="link link-primary">↗</a></td>
+                                    <td class="text-right spur-faint">—</td>
+                                </tr>
+                                <tr>
+                                    <td>zenn-pub</td><td class="spur-muted">ja-article</td>
+                                    <td><span class="badge badge-xs pill-success">succeeded</span></td>
+                                    <td><a href="#open" onclick="showToast('Opened Zenn draft URL')" class="link link-primary">↗</a></td>
+                                    <td class="text-right spur-faint">—</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="flex justify-end">
+                        <button class="btn btn-xs btn-ghost border spur-border" onclick="retryJuejin()">↻ Retry Failed (effect: none only)</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <div id="toastRoot" class="toast toast-end toast-bottom z-50"></div>
+
+    <script>
+        const PRESETS = {
+            'itc-main': {
+                title: 'Vector Search at Small Scale',
+                fmt: 'Article',
+                fmtClass: 'fmt-article',
+                hidden: 'Showing 11 article channels · 12 audio/video channels hidden',
+                variants: ['article (source)', 'zh-article ✓', 'ja-article ✓', 'en-article ✓'],
+                tiers: [
+                    {
+                        label: 'Tier 0 — Canonical & Blocking (runs first)',
+                        items: [
+                            { id: 'surfdash-pub', meta: 'article · article-zh · article-ja · article-en', transport: 'API', status: 'ready', checked: true, bot: null },
+                        ],
+                    },
+                    {
+                        label: 'Tier 2 — Syndication (Browser Bots & APIs)',
+                        items: [
+                            { id: 'wechatmp2-pub', meta: 'zh-article · bot: wechat-main', transport: 'browser', status: 'ready', checked: true, bot: 'wechat-main' },
+                            { id: 'juejin-pub', meta: 'zh-article', transport: 'browser', status: 'ready', checked: true, bot: 'juejin-main' },
+                            { id: 'infoq-pub', meta: 'zh-article · bot: infoq-main', transport: 'browser', status: 'needs-login', checked: false, bot: 'infoq-main' },
+                            { id: 'x-pub', meta: 'en-article · zh-article', transport: 'browser', status: 'ready', checked: true, bot: 'x-main' },
+                            { id: 'weibo-pub', meta: 'zh-article', transport: 'browser', status: 'ready', checked: true, bot: 'weibo-main' },
+                            { id: 'medium-pub', meta: 'en-article', transport: 'API', status: 'ready', checked: true, bot: null },
+                            { id: 'substack-pub', meta: 'en-article', transport: 'browser', status: 'ready', checked: true, bot: 'substack-main' },
+                            { id: 'zenn-pub', meta: 'ja-article', transport: 'git/API', status: 'ready', checked: true, bot: null },
+                            { id: 'qiita-pub', meta: 'ja-article', transport: 'API', status: 'ready', checked: true, bot: null },
+                            { id: 'linkedin-pub', meta: 'en-article · bot: linkedin-main', transport: 'browser', status: 'needs-login', checked: false, bot: 'linkedin-main' },
+                        ],
+                    },
+                ],
+            },
+            'desk-image': {
+                title: '5-Card XHS Carousel: Latency vs Quality Tradeoffs',
+                fmt: 'Image / Cards',
+                fmtClass: 'fmt-image',
+                hidden: 'Showing 1 image/cards channel · 22 other channels hidden',
+                variants: ['cards (5 × 3:4 PNG) ✓'],
+                tiers: [
+                    {
+                        label: 'Tier 0 — Image Card Target',
+                        items: [{ id: 'xhs-pub', meta: 'cards · operation: 上传图文', transport: 'browser', status: 'ready', checked: true, bot: 'xhs-main' }],
+                    },
+                ],
+            },
+            'desk-podcast': {
+                title: 'Daily Brief #47: Inference Economics',
+                fmt: 'Podcast',
+                fmtClass: 'fmt-podcast',
+                hidden: 'Showing 3 podcast/show-notes channels · 20 other channels hidden',
+                variants: ['podcast (MP3 + VTT) ✓', 'show-notes ✓'],
+                tiers: [
+                    {
+                        label: 'Tier 0 — Canonical RSS Audio Feed (Blocking)',
+                        items: [{ id: 'podcast-pub', meta: 'audio · RSS enclosure', transport: 'API', status: 'ready', checked: true, bot: null }],
+                    },
+                    {
+                        label: 'Tier 1–2 — Show Notes & Podcast Platforms',
+                        items: [
+                            { id: 'surfdash-pub', meta: 'article show notes', transport: 'API', status: 'ready', checked: true, bot: null },
+                            { id: 'xiaoyuzhou-pub', meta: 'audio · bot: xyz-main', transport: 'browser', status: 'ready', checked: true, bot: 'xyz-main' },
+                        ],
+                    },
+                ],
+            },
+            'desk-music': {
+                title: 'Midnight Build Loop (Theme Song)',
+                fmt: 'Song',
+                fmtClass: 'fmt-song',
+                hidden: 'Showing 2 music channels · 21 other channels hidden',
+                variants: ['song (Mastered -14 LUFS) ✓'],
+                tiers: [
+                    {
+                        label: 'Tier 1–2 — Music Delivery',
+                        items: [
+                            { id: 'surfdash-pub', meta: 'song post + player', transport: 'API', status: 'ready', checked: true, bot: null },
+                            { id: 'bilibili-pub', meta: 'video · bot: bili-main', transport: 'browser', status: 'ready', checked: true, bot: 'bili-main' },
+                        ],
+                    },
+                ],
+            },
+            'desk-video': {
+                title: '10x Faster Subtitles with WhisperX',
+                fmt: 'Video',
+                fmtClass: 'fmt-video',
+                hidden: 'Showing 3 video short channels · 20 other channels hidden',
+                variants: ['video (1080×1920 H.264/AAC Verified) ✓'],
+                tiers: [
+                    {
+                        label: 'Tier 1 — Primary Video Host',
+                        items: [{ id: 'youtube-pub', meta: 'video · YouTube Shorts', transport: 'API', status: 'ready', checked: true, bot: null }],
+                    },
+                    {
+                        label: 'Tier 2 — Domestic Short-Video Bots',
+                        items: [
+                            { id: 'bilibili-pub', meta: 'video · bot: bili-main', transport: 'browser', status: 'ready', checked: true, bot: 'bili-main' },
+                            { id: 'shipinhao-pub', meta: 'video · bot: wx-channels', transport: 'browser', status: 'needs-login', checked: false, bot: 'wx-channels' },
+                        ],
+                    },
+                ],
+            },
+        };
+
+        let currentPresetKey = 'itc-main';
+        let currentMode = 'draft';
+
+        function allChannels() {
+            return PRESETS[currentPresetKey].tiers.flatMap((t) => t.items);
+        }
+
+        function renderChannels() {
+            const preset = PRESETS[currentPresetKey];
+            document.getElementById('bundleTitle').textContent = preset.title;
+            const b = document.getElementById('bundleFmtBadge');
+            b.textContent = preset.fmt;
+            b.className = `badge badge-xs ${preset.fmtClass}`;
+            document.getElementById('hiddenNote').textContent = preset.hidden;
+            document.getElementById('variantChips').innerHTML =
+                `<span class="spur-faint mr-1">Variants:</span>` +
+                preset.variants.map((v, idx) => `<span class="badge badge-sm ${idx === 0 ? 'badge-ghost border spur-border' : 'pill-success'}">${v}</span>`).join('');
+
+            document.getElementById('channelGroups').innerHTML = preset.tiers.map((tier, tIdx) => `
+                <div class="flex flex-col gap-2">
+                    <div class="flex items-center justify-between text-xs">
+                        <span class="font-medium spur-muted">${tier.label}</span>
+                        <span class="font-mono-code text-[11px] spur-faint">${tier.items.length} target(s)</span>
+                    </div>
+                    <div class="grid grid-cols-1 ${tier.items.length > 1 ? 'md:grid-cols-2' : ''} gap-2">
+                        ${tier.items.map((ch, cIdx) => {
+                            const warn = ch.status === 'needs-login';
+                            return `
+                                <div class="spur-card-elevated p-3 flex items-start justify-between gap-2 ${warn ? 'border-warning/45' : ''}">
+                                    <label class="flex items-start gap-2.5 cursor-pointer min-w-0 flex-1">
+                                        <input type="checkbox" class="checkbox checkbox-xs checkbox-primary mt-0.5" ${ch.checked ? 'checked' : ''} onchange="toggleChannel(${tIdx}, ${cIdx}, this.checked)" />
+                                        <div class="min-w-0">
+                                            <div class="flex items-center gap-1.5 flex-wrap">
+                                                <span class="font-mono-code text-xs font-semibold">${ch.id}</span>
+                                                <span class="badge badge-xs badge-ghost border spur-border font-mono-code">${ch.transport}</span>
+                                            </div>
+                                            <div class="font-mono-code text-[10px] spur-faint truncate mt-0.5">${ch.meta}</div>
+                                            ${warn && ch.bot ? `<button type="button" class="btn btn-xs btn-ghost border spur-border mt-2" onclick="refreshBot(${tIdx}, ${cIdx})">↻ Refresh bot (${ch.bot})</button>` : ''}
+                                        </div>
+                                    </label>
+                                    <span class="badge badge-xs font-mono-code shrink-0 ${warn ? 'pill-warning' : 'pill-success'}">${ch.status}</span>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                </div>
+            `).join('');
+
+            updateDispatchState();
+        }
+
+        function toggleChannel(tIdx, cIdx, checked) {
+            PRESETS[currentPresetKey].tiers[tIdx].items[cIdx].checked = checked;
+            updateDispatchState();
+        }
+
+        function refreshBot(tIdx, cIdx) {
+            const ch = PRESETS[currentPresetKey].tiers[tIdx].items[cIdx];
+            ch.status = 'ready';
+            ch.checked = true;
+            renderChannels();
+            showToast(`Re-probed ${ch.bot} → session active (ready)`);
+        }
+
+        function refreshAllBots() {
+            for (const ch of allChannels()) {
+                if (ch.status === 'needs-login') ch.status = 'ready';
+            }
+            renderChannels();
+            showToast('Re-probed all bound browser bot sessions');
+        }
+
+        function updateDispatchState() {
+            const selected = allChannels().filter((c) => c.checked);
+            const unready = selected.filter((c) => c.status !== 'ready');
+            const blocked = selected.length === 0 || (currentMode === 'live' && unready.length > 0);
+            document.getElementById('selectionSummary').textContent = `${selected.length} channel(s) selected · ${unready.length} unready`;
+
+            const gate = document.getElementById('gateStatus');
+            if (selected.length === 0) {
+                gate.textContent = 'Gate: Pick ≥1 channel';
+                gate.className = 'text-warning font-semibold';
+            } else if (blocked) {
+                gate.textContent = 'Gate: Blocked (unready bot)';
+                gate.className = 'text-error font-semibold';
+            } else {
+                gate.textContent = currentMode === 'live' ? 'Gate: Clear (HITL confirm)' : 'Gate: Clear';
+                gate.className = 'text-success font-semibold';
+            }
+
+            const btn = document.getElementById('btnLaunchPublish');
+            btn.disabled = blocked;
+            const modeLabel = currentMode === 'live' ? 'Live' : currentMode === 'draft' ? 'Draft' : 'Rehearsal';
+            btn.textContent = `🚀 Launch kk-publish (${modeLabel} · ${selected.length} channels)`;
+            btn.className = `btn btn-sm w-full ${currentMode === 'live' ? 'btn-warning' : 'btn-primary'}`;
+
+            const alertEl = document.getElementById('modeAlert');
+            if (currentMode === 'live') {
+                alertEl.className = 'rounded-lg p-3 bg-warning/10 border border-warning/45 text-xs leading-snug';
+                alertEl.innerHTML = '⚠️ <strong class="text-warning">Live public dispatch:</strong> posts publicly and cannot be undone. Every selected channel must report <code class="font-mono-code">ready</code> and <code class="font-mono-code">send-confirm</code> HITL will pause before sending.';
+            } else if (currentMode === 'dummy') {
+                alertEl.className = 'rounded-lg p-3 bg-[var(--color-spur-surface-2)] border spur-border text-xs spur-muted leading-snug';
+                alertEl.innerHTML = '🧪 <strong class="text-[var(--color-spur-text)]">Rehearsal (--dummy):</strong> validates plan, variants, and channel probes without spawning any publish plugin.';
+            } else {
+                alertEl.className = 'rounded-lg p-3 bg-[var(--color-spur-surface-2)] border spur-border text-xs spur-muted leading-snug';
+                alertEl.innerHTML = '🛡 <strong class="text-[var(--color-spur-text)]">Draft mode:</strong> creates platform drafts without public posting. Switch to Live only when every selected bot is green.';
+            }
+        }
+
+        function retryJuejin() {
+            const row = document.getElementById('rowJuejin');
+            row.innerHTML = `
+                <td>juejin-pub</td><td class="spur-muted">zh-article</td>
+                <td><span class="badge badge-xs pill-success">succeeded (retry)</span></td>
+                <td><a href="#open" onclick="showToast('Opened Juejin draft URL')" class="link link-primary">↗</a></td>
+                <td class="text-right spur-faint">—</td>
+            `;
+            showToast('Retried juejin-pub (effect: none) → succeeded');
+        }
+
+        function showToast(msg) {
+            const root = document.getElementById('toastRoot');
+            const el = document.createElement('div');
+            el.className = 'alert alert-sm spur-card shadow-lg text-xs py-2 px-3 border-primary/50';
+            el.innerHTML = `<span class="text-primary">✓</span><span>${msg}</span>`;
+            root.appendChild(el);
+            setTimeout(() => el.remove(), 2600);
+        }
+
+        document.getElementById('presetSelect').addEventListener('change', (e) => {
+            currentPresetKey = e.target.value;
+            renderChannels();
+        });
+
+        document.querySelectorAll('.mode-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                currentMode = btn.dataset.mode;
+                document.querySelectorAll('.mode-btn').forEach((b) => {
+                    b.classList.toggle('btn-primary', b === btn);
+                    b.classList.toggle('btn-ghost', b !== btn);
+                });
+                updateDispatchState();
+            });
+        });
+
+        document.getElementById('btnLaunchPublish').addEventListener('click', () => {
+            const count = allChannels().filter((c) => c.checked).length;
+            showToast(`Dispatched kk-publish.yaml (${currentMode}, ${count} targets, preset=${currentPresetKey})`);
+        });
+
+        function applyTheme(theme) {
+            document.documentElement.setAttribute('data-theme', theme);
+            localStorage.setItem('kk-desk-proto-theme', theme);
+            document.getElementById('themeIcon').textContent = theme === 'dark' ? '☀️' : '🌙';
+        }
+        applyTheme(localStorage.getItem('kk-desk-proto-theme') || 'dark');
+        document.getElementById('themeToggle').addEventListener('click', () => {
+            applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+        });
+
+        renderChannels();
+    </script>
+</body>
+</html>

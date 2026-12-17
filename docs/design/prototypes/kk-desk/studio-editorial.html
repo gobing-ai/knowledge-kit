@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Media Desk — Editorial &amp; Visual Studio | Spur Board</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+    <link href="https://cdn.jsdelivr.net/npm/daisyui@5" rel="stylesheet" type="text/css" />
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <link rel="stylesheet" href="./desk-theme.css" />
+</head>
+<body class="min-h-screen flex flex-col">
+    <!-- Unified Module Header -->
+    <header class="sticky top-0 z-30 border-b spur-border bg-[var(--color-spur-bg)]/95 backdrop-blur">
+        <div class="max-w-[1600px] mx-auto px-4 lg:px-6">
+            <div class="flex flex-wrap items-center justify-between gap-3 py-2.5">
+                <div class="flex items-center gap-3">
+                    <a href="./index.html" class="flex items-center gap-2.5 no-underline">
+                        <span class="w-7 h-7 rounded-lg bg-primary/15 border border-primary/40 flex items-center justify-center text-primary">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" />
+                                <rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" />
+                            </svg>
+                        </span>
+                        <span class="text-base font-semibold tracking-tight">Media Desk</span>
+                    </a>
+                    <span class="badge badge-sm badge-ghost border spur-border font-mono-code text-[11px]">Editorial Studio</span>
+                </div>
+
+                <div class="flex items-center gap-2">
+                    <button id="themeToggle" class="btn btn-xs btn-ghost border spur-border" aria-label="Toggle theme">
+                        <span id="themeIcon">☀️</span>
+                    </button>
+                    <a href="./index.html" class="btn btn-xs btn-ghost border spur-border">← Back to Pipeline</a>
+                </div>
+            </div>
+
+            <nav class="flex items-center gap-6 overflow-x-auto border-t spur-border" aria-label="Media Desk views">
+                <a href="./index.html" class="desk-nav-tab">Hub &amp; Pipeline</a>
+                <a href="./studio-editorial.html" class="desk-nav-tab is-active">Editorial Studio</a>
+                <a href="./studio-av.html" class="desk-nav-tab flex items-center gap-1.5">
+                    A/V Production <span class="w-1.5 h-1.5 rounded-full bg-warning"></span>
+                </a>
+                <a href="./publish-center.html" class="desk-nav-tab flex items-center gap-1.5">
+                    Publish Center <span class="badge badge-xs pill-success font-mono-code">3</span>
+                </a>
+                <a href="./ops-schedule-insights-brand.html" class="desk-nav-tab">Schedule &amp; Ops</a>
+                <a href="./run-inspector.html" class="desk-nav-tab flex items-center gap-1.5">
+                    Run Inspector <span class="badge badge-xs pill-error font-mono-code">3 failed</span>
+                </a>
+            </nav>
+        </div>
+    </header>
+
+    <main class="max-w-[1600px] w-full mx-auto px-4 lg:px-6 py-4 flex-1 flex flex-col gap-3">
+        <!-- Clean 2-Row Studio Context Bar (fixes Stitch's single-row overlap!) -->
+        <section class="spur-card p-3 flex flex-col gap-2.5">
+            <!-- Row 1: Title, Format Mode Switcher, Primary Actions -->
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-2.5 flex-1 min-w-[260px]">
+                    <span id="modeBadge" class="badge badge-sm fmt-article font-medium">Article</span>
+                    <input id="docTitle" type="text" value="Vector Search at Small Scale" class="input input-sm bg-transparent border-transparent hover:border-[var(--color-spur-border)] focus:border-primary font-semibold text-base px-2 w-full max-w-md" />
+                    <div class="join border spur-border rounded-lg p-0.5 bg-[var(--color-spur-bg)]">
+                        <button id="btnModeArticle" class="btn btn-xs join-item btn-primary">Article Workbench</button>
+                        <button id="btnModeImage" class="btn btn-xs join-item btn-ghost">Image &amp; XHS Cards</button>
+                    </div>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                    <button class="btn btn-xs btn-ghost border spur-border" onclick="showToast('Saved Markdown SSOT + SQLite hash')">Save</button>
+                    <button class="btn btn-xs btn-outline btn-primary" onclick="showToast('Running kk-desk-generate (plan → draft + anchored figures)…')">⚡ Plan &amp; Produce</button>
+                    <button class="btn btn-xs btn-ghost border spur-border" onclick="showToast('Exported local bundle to .works/kk-desk/exports/')">Export</button>
+                    <a href="./publish-center.html" class="btn btn-xs btn-primary">Freeze &amp; Publish →</a>
+                </div>
+            </div>
+
+            <!-- Row 2: Crisp 6-Step Lifecycle Stepper -->
+            <div class="flex flex-wrap items-center gap-1.5 pt-2 border-t spur-border text-xs font-mono-code">
+                <span class="badge badge-xs pill-success">1. Idea ✓</span>
+                <span class="spur-faint">→</span>
+                <span class="badge badge-xs pill-success">2. Plan &amp; Produce ✓</span>
+                <span class="spur-faint">→</span>
+                <span class="badge badge-xs pill-primary font-semibold">● 3. Adjust &amp; Review</span>
+                <span class="spur-faint">→</span>
+                <span class="badge badge-xs pill-warning">4. Quality Gates (2/3)</span>
+                <span class="spur-faint">→</span>
+                <span class="badge badge-xs badge-ghost border spur-border">5. Freeze Bundle</span>
+                <span class="spur-faint">→</span>
+                <span class="badge badge-xs badge-ghost border spur-border">6. Publish</span>
+                <span class="ml-auto flex items-center gap-3 text-[11px] spur-faint">
+                    <span class="hidden md:inline">SSOT: ~/kk-desk/ideas/vector-search-at-small-scale.md</span>
+                    <a href="./run-inspector.html#run=run_01J9A3C" class="link link-primary no-underline font-semibold">Inspect Run Artifacts →</a>
+                </span>
+            </div>
+        </section>
+
+        <!-- ==================== MODE A: ARTICLE WORKBENCH (3-Column Full-Width Grid) ==================== -->
+        <section id="articleMode" class="grid grid-cols-1 xl:grid-cols-[280px_minmax(0,1fr)_340px] gap-3 flex-1 items-start">
+            <!-- LEFT RAIL: Outline, Refs, Voice/Style, AI Revision Chat & Undo -->
+            <aside class="flex flex-col gap-3">
+                <!-- Document Outline & Refs -->
+                <div class="spur-card p-3 flex flex-col gap-2">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-xs font-semibold">Document Outline &amp; Refs</h3>
+                        <span class="font-mono-code text-[10px] spur-faint">3 H2</span>
+                    </div>
+                    <ul class="menu menu-xs p-0 gap-1 text-xs">
+                        <li><a class="bg-[var(--color-spur-surface-2)] rounded-md justify-between"><span class="truncate">1. Why Small-Scale Vector Search?</span><span class="badge badge-xs badge-ghost">§1</span></a></li>
+                        <li><a class="rounded-md justify-between"><span class="truncate">2. HNSW vs Flat Index Tradeoffs</span><span class="badge badge-xs pill-primary">fig</span></a></li>
+                        <li><a class="rounded-md justify-between"><span class="truncate">3. Benchmark Results &amp; Latency</span><span class="badge badge-xs pill-warning">!</span></a></li>
+                    </ul>
+                    <div class="pt-2 border-t spur-border flex items-center justify-between text-[11px]">
+                        <span class="badge badge-xs badge-ghost border spur-border">🔗 2 Collect Refs attached</span>
+                        <a href="./index.html" class="link link-primary text-[11px] no-underline">+ Attach</a>
+                    </div>
+                </div>
+
+                <!-- Voice & Style Selector -->
+                <div class="spur-card p-3 flex flex-col gap-2">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-xs font-semibold">Voice &amp; Style</h3>
+                        <a href="./ops-schedule-insights-brand.html" class="badge badge-xs pill-primary no-underline">5 active rules</a>
+                    </div>
+                    <select class="select select-xs w-full bg-[var(--color-spur-bg)] border spur-border">
+                        <option selected>Tech Pragmatist · zh-CN</option>
+                        <option>Executive Brief · en</option>
+                        <option>Editorial Storyteller · zh-CN</option>
+                        <option>No style card (rules only)</option>
+                    </select>
+                </div>
+
+                <!-- AI Passage Revision & Undo Stack -->
+                <div class="spur-card p-3 flex flex-col gap-2.5">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-xs font-semibold">✨ AI Passage Revision</h3>
+                        <span class="text-[10px] spur-faint">Select text in editor</span>
+                    </div>
+                    <div class="rounded-md p-2 bg-[var(--color-spur-bg)] border border-primary/40 text-[11px] font-mono-code leading-relaxed">
+                        <div class="text-[10px] text-primary mb-0.5 uppercase tracking-wider">Selected Passage</div>
+                        <div id="selectedQuoteDisplay">"Vector databases are often over-engineered for teams managing fewer than 500k embeddings."</div>
+                    </div>
+                    <textarea id="revisePrompt" rows="3" class="textarea textarea-xs w-full bg-[var(--color-spur-bg)] border spur-border text-xs" placeholder="Tell AI how to rewrite (e.g., tighter hook, add concrete SQLite-vec numbers, drop hedging)…"></textarea>
+                    <button id="btnRevise" type="button" class="btn btn-sm btn-primary w-full">✨ Revise Selection</button>
+
+                    <div class="pt-2 border-t spur-border flex flex-col gap-1.5">
+                        <div class="text-[11px] font-medium spur-muted">Revision History</div>
+                        <div id="revisionLog" class="flex flex-col gap-1 text-[11px]">
+                            <div class="spur-card-elevated px-2.5 py-1.5 flex items-center justify-between gap-2">
+                                <span class="truncate">Tightened §1 intro hook</span>
+                                <span class="font-mono-code text-[10px] spur-faint shrink-0">2m ago</span>
+                            </div>
+                            <div class="spur-card-elevated px-2.5 py-1.5 flex items-center justify-between gap-2">
+                                <span class="truncate">Added SQLite-vec benchmark note</span>
+                                <span class="font-mono-code text-[10px] spur-faint shrink-0">9m ago</span>
+                            </div>
+                        </div>
+                        <button type="button" class="btn btn-xs btn-ghost border spur-border w-full mt-1" onclick="showToast('Reverted 1 step from desk_undo_log')">↶ Undo Last Edit (3 steps)</button>
+                    </div>
+                </div>
+            </aside>
+
+            <!-- CENTER WORKSPACE: Split / Editor / Preview + Locale Variants -->
+            <div class="spur-card flex flex-col overflow-hidden min-h-[680px]">
+                <div class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 border-b spur-border bg-[var(--color-spur-surface-2)]/60">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <div class="join border spur-border rounded-lg p-0.5 bg-[var(--color-spur-bg)]">
+                            <button class="btn btn-xs join-item btn-ghost pane-mode" data-pane="editor">Editor</button>
+                            <button class="btn btn-xs join-item btn-primary pane-mode" data-pane="split">Split</button>
+                            <button class="btn btn-xs join-item btn-ghost pane-mode" data-pane="preview">Preview</button>
+                        </div>
+                        <div class="join border spur-border rounded-lg p-0.5 bg-[var(--color-spur-bg)]" role="tablist" aria-label="Locale variants">
+                            <button class="btn btn-xs join-item btn-primary locale-tab" data-loc="source">Source</button>
+                            <button class="btn btn-xs join-item btn-ghost locale-tab" data-loc="zh">ZH</button>
+                            <button class="btn btn-xs join-item btn-ghost locale-tab" data-loc="ja">JA</button>
+                            <button class="btn btn-xs join-item btn-ghost locale-tab" data-loc="en">EN</button>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-3 text-[11px] font-mono-code spur-faint">
+                        <span id="wordCount">1,840 words</span>
+                        <span class="text-success">● Auto-saved</span>
+                    </div>
+                </div>
+
+                <div id="splitGrid" class="grid grid-cols-1 lg:grid-cols-2 flex-1 divide-y lg:divide-y-0 lg:divide-x divide-[var(--color-spur-border)]">
+                    <!-- Markdown Editor Pane -->
+                    <div id="editorPane" class="p-4 flex flex-col">
+                        <textarea id="mdEditor" class="textarea bg-transparent border-0 focus:outline-none font-mono-code text-xs leading-relaxed w-full h-full min-h-[610px] resize-none p-0"># Vector Search at Small Scale
+
+## 1. Why Small-Scale Vector Search?
+
+Vector databases are often over-engineered for teams managing fewer than 500k embeddings. When your corpus fits comfortably in memory—or even in a single SQLite file—spinning up a distributed cluster introduces operational tax without measurable latency gains.
+
+## 2. HNSW vs Flat Index Tradeoffs
+
+For datasets under 100k rows, exact k-NN (Flat) search with SIMD acceleration completes in under 4ms on modern CPUs. HNSW shines when recall@10 can be traded for sub-millisecond p99 at 1M+ vectors.
+
+![Fig 2.1 — Flat vs HNSW Memory Footprint](./figures/fig-01-arch.png)
+
+## 3. Benchmark Results &amp; Latency
+
+Testing 1536-dim OpenAI embeddings on an Apple M2 Pro (32GB) shows Flat INT8 quantization achieves 99.2% recall at 2.8ms p95 latency, cutting RAM footprint by 4× compared to FP32 HNSW graphs.</textarea>
+                    </div>
+
+                    <!-- Live Sanitized Preview Pane -->
+                    <article id="previewPane" class="p-5 overflow-y-auto max-h-[640px] flex flex-col gap-3.5 text-sm leading-relaxed">
+                        <h1 class="text-xl font-bold tracking-tight">Vector Search at Small Scale</h1>
+                        <h2 class="text-base font-semibold mt-1">1. Why Small-Scale Vector Search?</h2>
+                        <p class="spur-muted">
+                            <mark class="bg-primary/20 text-[var(--color-spur-text)] px-1 rounded border border-primary/40">Vector databases are often over-engineered for teams managing fewer than 500k embeddings.</mark>
+                            When your corpus fits comfortably in memory—or even in a single SQLite file—spinning up a distributed cluster introduces operational tax without measurable latency gains.
+                        </p>
+                        <h2 class="text-base font-semibold mt-1">2. HNSW vs Flat Index Tradeoffs</h2>
+                        <p class="spur-muted">
+                            For datasets under 100k rows, exact k-NN (Flat) search with SIMD acceleration completes in under 4ms on modern CPUs. HNSW shines when recall@10 can be traded for sub-millisecond p99 at 1M+ vectors.
+                        </p>
+                        <!-- Embedded H2-Anchored Figure Preview -->
+                        <figure class="spur-card-elevated p-3 flex flex-col gap-2">
+                            <div class="rounded-md bg-gradient-to-br from-indigo-950/90 via-slate-900 to-slate-950 border spur-border p-4 aspect-[16/9] flex flex-col justify-between">
+                                <div class="flex justify-between text-[10px] font-mono-code text-indigo-300">
+                                    <span>FLAT SIMD (INT8) vs HNSW GRAPH</span>
+                                    <span>H2-ANCHORED · fig-01-arch.png</span>
+                                </div>
+                                <div class="grid grid-cols-2 gap-3 my-auto">
+                                    <div class="rounded border border-indigo-500/40 bg-indigo-500/10 p-2.5 text-center">
+                                        <div class="text-lg font-bold text-indigo-300 font-mono-code">2.8 ms</div>
+                                        <div class="text-[10px] text-slate-300">Flat INT8 · 99.2% recall · 148 MB</div>
+                                    </div>
+                                    <div class="rounded border border-slate-600/60 bg-slate-800/40 p-2.5 text-center">
+                                        <div class="text-lg font-bold text-slate-200 font-mono-code">1.4 ms</div>
+                                        <div class="text-[10px] text-slate-400">HNSW M=16 · 96.8% recall · 620 MB</div>
+                                    </div>
+                                </div>
+                                <div class="text-[10px] font-mono-code text-slate-400">100k × 1536d embeddings · Apple M2 Pro</div>
+                            </div>
+                            <figcaption class="flex items-center justify-between text-[11px] spur-faint font-mono-code">
+                                <span>Fig 2.1 — Flat vs HNSW Memory Footprint</span>
+                                <button class="btn btn-xs btn-ghost" onclick="showToast('Regenerating fig-01-arch.png via /api/desk/produce/regen…')">↻ Regen</button>
+                            </figcaption>
+                        </figure>
+                        <h2 class="text-base font-semibold mt-1">3. Benchmark Results &amp; Latency</h2>
+                        <p class="spur-muted">
+                            Testing 1536-dim OpenAI embeddings on an Apple M2 Pro (32GB) shows Flat INT8 quantization achieves 99.2% recall at 2.8ms p95 latency, cutting RAM footprint by 4× compared to FP32 HNSW graphs.
+                        </p>
+                    </article>
+                </div>
+            </div>
+
+            <!-- RIGHT INSPECTOR: 3 Quality/Safety Judges + 16:9 Cover Compositor + Anchored Figures -->
+            <aside class="flex flex-col gap-3">
+                <!-- Quality & Safety Gates Panel -->
+                <div class="spur-card p-3.5 flex flex-col gap-2.5">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-xs font-semibold">Quality &amp; Safety Gates</h3>
+                        <span class="font-mono-code text-[10px] spur-faint">3 judges</span>
+                    </div>
+
+                    <div class="spur-card-elevated px-3 py-2 flex items-center justify-between">
+                        <div>
+                            <div class="font-mono-code text-xs font-medium">kk:taste-unslop</div>
+                            <div class="text-[10px] spur-faint">Voice &amp; anti-AI-tell check</div>
+                        </div>
+                        <span class="badge badge-xs pill-success font-mono-code">PASS</span>
+                    </div>
+
+                    <div class="spur-card-elevated px-3 py-2 flex items-center justify-between">
+                        <div>
+                            <div class="font-mono-code text-xs font-medium">kk:content-judge</div>
+                            <div class="text-[10px] spur-faint">Technical accuracy rubric</div>
+                        </div>
+                        <span class="badge badge-xs pill-success font-mono-code">PASS · HIGH</span>
+                    </div>
+
+                    <div class="rounded-lg p-3 bg-warning/8 border border-warning/40 flex flex-col gap-1.5">
+                        <div class="flex items-center justify-between">
+                            <span class="font-mono-code text-xs font-medium text-warning">⚠ kk:content-safety</span>
+                            <span class="badge badge-xs pill-warning font-mono-code">NEEDS_REVISION</span>
+                        </div>
+                        <p class="text-[11px] spur-muted leading-snug">
+                            Finding (§3): Clarify benchmark run date and cite primary SQLite-vec repo URL for WeChat MP / Xiaoyuzhou admission.
+                        </p>
+                        <div class="flex items-center justify-end gap-2 mt-0.5">
+                            <button class="btn btn-xs btn-ghost text-warning" onclick="applySafetyFix()">Apply Fix →</button>
+                        </div>
+                    </div>
+
+                    <button class="btn btn-xs btn-ghost border spur-border w-full" onclick="showToast('Running taste-unslop, content-judge, content-safety…')">
+                        ▶ Re-run All 3 Judges
+                    </button>
+                </div>
+
+                <!-- 16:9 Cover Compositor + Anchored Figures -->
+                <div class="spur-card p-3.5 flex flex-col gap-2.5">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-xs font-semibold">16:9 Cover Compositor</h3>
+                        <span class="font-mono-code text-[10px] spur-faint">1920×1080</span>
+                    </div>
+                    <canvas id="coverCanvas" width="960" height="540" class="w-full rounded-lg border spur-border aspect-video"></canvas>
+                    <input id="coverTextInput" type="text" value="Vector Search at Small Scale" class="input input-xs w-full bg-[var(--color-spur-bg)] border spur-border" aria-label="Cover overlay headline" />
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <button class="btn btn-xs btn-primary" onclick="showToast('Regenerating hero cover via image-gen…')">Regenerate Cover</button>
+                        <button class="btn btn-xs btn-ghost border spur-border" onclick="showToast('Opened /api/desk/upload image picker')">Upload Image</button>
+                    </div>
+
+                    <div class="pt-2 border-t spur-border flex flex-col gap-1.5">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-medium">H2-Anchored Figures (2)</span>
+                            <span class="text-[10px] spur-faint font-mono-code">image-gen</span>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2">
+                            <div class="spur-card-elevated p-2 flex flex-col gap-1">
+                                <div class="aspect-video rounded bg-gradient-to-tr from-indigo-950 to-slate-900 border spur-border flex items-center justify-center font-mono-code text-[10px] text-indigo-300">fig-01-arch</div>
+                                <div class="flex items-center justify-between">
+                                    <span class="text-[10px] spur-muted truncate">§2 HNSW</span>
+                                    <button class="btn btn-xs btn-ghost px-1 min-h-0 h-5" onclick="showToast('Regenerating fig-01-arch.png…')">↻</button>
+                                </div>
+                            </div>
+                            <div class="spur-card-elevated p-2 flex flex-col gap-1">
+                                <div class="aspect-video rounded bg-gradient-to-tr from-emerald-950 to-slate-900 border spur-border flex items-center justify-center font-mono-code text-[10px] text-emerald-300">fig-02-bench</div>
+                                <div class="flex items-center justify-between">
+                                    <span class="text-[10px] spur-muted truncate">§3 Latency</span>
+                                    <button class="btn btn-xs btn-ghost px-1 min-h-0 h-5" onclick="showToast('Regenerating fig-02-bench.png…')">↻</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </aside>
+        </section>
+
+        <!-- ==================== MODE B: IMAGE & XHS CARDS STUDIO ==================== -->
+        <section id="imageMode" class="hidden grid-cols-1 xl:grid-cols-[360px_minmax(0,1fr)] gap-3 flex-1 items-start">
+            <!-- Left Visual Job Configurator (Fixes hardcoded `kind: 'cover'` bug!) -->
+            <aside class="spur-card p-4 flex flex-col gap-3">
+                <div>
+                    <h3 class="text-sm font-semibold mb-1">Image / XHS Cards Job</h3>
+                    <p class="text-xs spur-muted">Binds directly to <code class="font-mono-code">image-gen</code> &amp; <code class="font-mono-code">kk:xhs-images</code>.</p>
+                </div>
+
+                <div class="flex flex-col gap-1.5">
+                    <label class="text-xs font-medium">Job Branch (<code class="font-mono-code">kind</code>)</label>
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <button type="button" class="btn btn-xs btn-ghost border spur-border img-kind" data-kind="cover">Cover (16:9)</button>
+                        <button type="button" class="btn btn-xs btn-ghost border spur-border img-kind" data-kind="illustration">Illustration</button>
+                        <button type="button" class="btn btn-xs btn-primary img-kind" data-kind="cards">XHS Cards (3:4)</button>
+                        <button type="button" class="btn btn-xs btn-ghost border spur-border img-kind" data-kind="free">Free-form</button>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <label class="flex flex-col gap-1 text-xs">
+                        <span class="spur-muted">Format Preset</span>
+                        <select class="select select-xs bg-[var(--color-spur-bg)] border spur-border">
+                            <option selected>xhs-card (3:4)</option>
+                            <option>editorial-cover (16:9)</option>
+                            <option>podcast-square (1:1)</option>
+                            <option>short-poster (9:16)</option>
+                        </select>
+                    </label>
+                    <label class="flex flex-col gap-1 text-xs">
+                        <span class="spur-muted">Style Preset</span>
+                        <select class="select select-xs bg-[var(--color-spur-bg)] border spur-border">
+                            <option selected>xhs-knowledge (user)</option>
+                            <option>cyber-noir (shipped)</option>
+                            <option>minimal-ink (shipped)</option>
+                        </select>
+                    </label>
+                </div>
+
+                <label class="flex flex-col gap-1 text-xs">
+                    <span class="spur-muted">Visual Brief &amp; Prompt</span>
+                    <textarea rows="5" class="textarea textarea-xs bg-[var(--color-spur-bg)] border spur-border font-mono-code text-xs">5-card Xiaohongshu knowledge series explaining small-scale vector search tradeoffs:
+- Card 1 (Cover): Clean bold infographic title + SQLite vs Cluster comparison
+- Card 2-4 (Content): Flat SIMD speed, INT8 memory savings, When to upgrade to HNSW
+- Card 5 (Closing): Decision checklist</textarea>
+                </label>
+
+                <button class="btn btn-sm btn-primary w-full" onclick="showToast('Dispatched image-gen (kind=cards, preset=xhs-knowledge)…')">
+                    🎨 Render Series (5 Cards)
+                </button>
+            </aside>
+
+            <!-- Right Gallery & XHS Card Series Strip -->
+            <div class="spur-card p-4 flex flex-col gap-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h3 class="text-sm font-semibold">Rendered Series — XHS Knowledge Cards (5)</h3>
+                        <p class="text-xs spur-faint font-mono-code">Publish target: desk-image → xhs-pub (上传图文)</p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button class="btn btn-xs btn-ghost border spur-border" onclick="showToast('Downloaded all 5 cards as ZIP')">↓ Download All</button>
+                        <a href="./publish-center.html" class="btn btn-xs btn-primary">Freeze &amp; Send to XHS →</a>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                    <div class="spur-card-elevated p-2 flex flex-col gap-2">
+                        <div class="aspect-[3/4] rounded-md bg-gradient-to-b from-indigo-900 via-slate-900 to-slate-950 border border-primary/40 p-3 flex flex-col justify-between cursor-pointer" onclick="openImgModal('Card 01 · Cover', 'Why 500k Vectors Fit in One SQLite File')">
+                            <span class="badge badge-xs pill-primary">01 · Cover</span>
+                            <div class="text-sm font-bold leading-snug text-white">500k Vectors in One SQLite File?</div>
+                            <span class="text-[10px] font-mono-code text-indigo-300">xhs-knowledge · 3:4</span>
+                        </div>
+                        <div class="flex justify-between items-center text-[11px]">
+                            <span class="font-mono-code spur-muted">card-01.png</span>
+                            <button class="btn btn-xs btn-ghost px-1.5" onclick="showToast('Regenerating card-01.png…')">↻</button>
+                        </div>
+                    </div>
+
+                    <div class="spur-card-elevated p-2 flex flex-col gap-2">
+                        <div class="aspect-[3/4] rounded-md bg-gradient-to-b from-slate-800 to-slate-950 border spur-border p-3 flex flex-col justify-between cursor-pointer" onclick="openImgModal('Card 02 · Flat SIMD', 'Under 100k rows: Flat k-NN runs in 2.8ms')">
+                            <span class="badge badge-xs badge-ghost border spur-border">02 · Insight</span>
+                            <div class="text-xs font-semibold text-slate-100">Exact k-NN + SIMD beats clusters under 100k rows</div>
+                            <span class="text-[10px] font-mono-code text-emerald-400">2.8ms p95</span>
+                        </div>
+                        <div class="flex justify-between items-center text-[11px]">
+                            <span class="font-mono-code spur-muted">card-02.png</span>
+                            <button class="btn btn-xs btn-ghost px-1.5" onclick="showToast('Regenerating card-02.png…')">↻</button>
+                        </div>
+                    </div>
+
+                    <div class="spur-card-elevated p-2 flex flex-col gap-2">
+                        <div class="aspect-[3/4] rounded-md bg-gradient-to-b from-slate-800 to-slate-950 border spur-border p-3 flex flex-col justify-between cursor-pointer" onclick="openImgModal('Card 03 · INT8 RAM', '4x smaller RAM footprint with 99.2% recall')">
+                            <span class="badge badge-xs badge-ghost border spur-border">03 · Memory</span>
+                            <div class="text-xs font-semibold text-slate-100">INT8 Quantization: 4× less RAM, 99.2% recall</div>
+                            <span class="text-[10px] font-mono-code text-sky-400">148 MB vs 620 MB</span>
+                        </div>
+                        <div class="flex justify-between items-center text-[11px]">
+                            <span class="font-mono-code spur-muted">card-03.png</span>
+                            <button class="btn btn-xs btn-ghost px-1.5" onclick="showToast('Regenerating card-03.png…')">↻</button>
+                        </div>
+                    </div>
+
+                    <div class="spur-card-elevated p-2 flex flex-col gap-2">
+                        <div class="aspect-[3/4] rounded-md bg-gradient-to-b from-slate-800 to-slate-950 border spur-border p-3 flex flex-col justify-between cursor-pointer" onclick="openImgModal('Card 04 · HNSW Threshold', 'When to switch to HNSW / Qdrant / Milvus')">
+                            <span class="badge badge-xs badge-ghost border spur-border">04 · Tradeoff</span>
+                            <div class="text-xs font-semibold text-slate-100">Switch to HNSW only past 1M+ vectors or high QPS</div>
+                            <span class="text-[10px] font-mono-code text-amber-400">Rule of thumb</span>
+                        </div>
+                        <div class="flex justify-between items-center text-[11px]">
+                            <span class="font-mono-code spur-muted">card-04.png</span>
+                            <button class="btn btn-xs btn-ghost px-1.5" onclick="showToast('Regenerating card-04.png…')">↻</button>
+                        </div>
+                    </div>
+
+                    <div class="spur-card-elevated p-2 flex flex-col gap-2">
+                        <div class="aspect-[3/4] rounded-md bg-gradient-to-b from-emerald-950/90 to-slate-950 border border-success/35 p-3 flex flex-col justify-between cursor-pointer" onclick="openImgModal('Card 05 · Checklist', '3-step architecture decision checklist')">
+                            <span class="badge badge-xs pill-success">05 · Closing</span>
+                            <div class="text-xs font-semibold text-emerald-100">Checklist: Start Flat, Measure p95, Scale Later</div>
+                            <span class="text-[10px] font-mono-code text-emerald-300">CTA · Save &amp; Share</span>
+                        </div>
+                        <div class="flex justify-between items-center text-[11px]">
+                            <span class="font-mono-code spur-muted">card-05.png</span>
+                            <button class="btn btn-xs btn-ghost px-1.5" onclick="showToast('Regenerating card-05.png…')">↻</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Lightbox Modal (daisyUI v5 native dialog) -->
+    <dialog id="imgModal" class="modal">
+        <div class="modal-box spur-card max-w-lg">
+            <h3 id="imgModalTitle" class="font-bold text-sm mb-2">Card Preview</h3>
+            <p id="imgModalDesc" class="text-xs spur-muted mb-4"></p>
+            <div class="aspect-[3/4] max-h-72 mx-auto rounded-lg bg-gradient-to-b from-indigo-950 to-slate-950 border spur-border flex items-center justify-center p-6 text-center text-white font-semibold">
+                High-res 3:4 XHS Card Render Preview
+            </div>
+            <div class="modal-action">
+                <button class="btn btn-xs btn-primary" onclick="showToast('Queued single-card regeneration'); document.getElementById('imgModal').close()">↻ Regenerate Card</button>
+                <form method="dialog"><button class="btn btn-xs btn-ghost border spur-border">Close</button></form>
+            </div>
+        </div>
+    </dialog>
+
+    <div id="toastRoot" class="toast toast-end toast-bottom z-50"></div>
+
+    <script>
+        function showToast(msg) {
+            const root = document.getElementById('toastRoot');
+            const el = document.createElement('div');
+            el.className = 'alert alert-sm spur-card shadow-lg text-xs py-2 px-3 border-primary/50';
+            el.innerHTML = `<span class="text-primary">✓</span><span>${msg}</span>`;
+            root.appendChild(el);
+            setTimeout(() => el.remove(), 2600);
+        }
+
+        // Cover Canvas live renderer
+        function paintCover() {
+            const canvas = document.getElementById('coverCanvas');
+            const ctx = canvas.getContext('2d');
+            const title = document.getElementById('coverTextInput').value || 'Untitled';
+            const grad = ctx.createLinearGradient(0, 0, 960, 540);
+            grad.addColorStop(0, '#131629');
+            grad.addColorStop(1, '#0b0e17');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 960, 540);
+
+            ctx.strokeStyle = 'rgba(99, 102, 241, 0.25)';
+            ctx.lineWidth = 2;
+            for (let i = 0; i < 6; i++) {
+                ctx.beginPath();
+                ctx.arc(760, 260, 55 + i * 44, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+
+            ctx.fillStyle = '#818cf8';
+            ctx.font = '600 18px "JetBrains Mono", monospace';
+            ctx.fillText('MEDIA DESK · TECHNICAL BRIEF', 56, 110);
+
+            ctx.fillStyle = '#f8fafc';
+            ctx.font = '700 44px Inter, sans-serif';
+            ctx.fillText(title.slice(0, 32), 56, 265);
+            if (title.length > 32) ctx.fillText(title.slice(32, 64), 56, 322);
+
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = '400 22px Inter, sans-serif';
+            ctx.fillText('Exact k-NN · INT8 Quantization · SQLite-vec', 56, 390);
+        }
+
+        // Mode switcher (Article vs Image/XHS)
+        function setStudioMode(mode) {
+            const isImg = mode === 'image';
+            document.getElementById('articleMode').classList.toggle('hidden', isImg);
+            document.getElementById('imageMode').classList.toggle('hidden', !isImg);
+            document.getElementById('imageMode').classList.toggle('grid', isImg);
+            document.getElementById('btnModeArticle').classList.toggle('btn-primary', !isImg);
+            document.getElementById('btnModeArticle').classList.toggle('btn-ghost', isImg);
+            document.getElementById('btnModeImage').classList.toggle('btn-primary', isImg);
+            document.getElementById('btnModeImage').classList.toggle('btn-ghost', !isImg);
+            const badge = document.getElementById('modeBadge');
+            badge.textContent = isImg ? 'Image / Cards' : 'Article';
+            badge.className = `badge badge-sm font-medium ${isImg ? 'fmt-image' : 'fmt-article'}`;
+        }
+
+        document.getElementById('btnModeArticle').addEventListener('click', () => setStudioMode('article'));
+        document.getElementById('btnModeImage').addEventListener('click', () => setStudioMode('image'));
+        if (location.hash.includes('mode=image')) setStudioMode('image');
+
+        // Editor / Split / Preview toggle
+        document.querySelectorAll('.pane-mode').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const mode = btn.dataset.pane;
+                document.querySelectorAll('.pane-mode').forEach((b) => {
+                    b.classList.toggle('btn-primary', b === btn);
+                    b.classList.toggle('btn-ghost', b !== btn);
+                });
+                const grid = document.getElementById('splitGrid');
+                const ed = document.getElementById('editorPane');
+                const pv = document.getElementById('previewPane');
+                ed.classList.toggle('hidden', mode === 'preview');
+                pv.classList.toggle('hidden', mode === 'editor');
+                grid.classList.toggle('lg:grid-cols-2', mode === 'split');
+            });
+        });
+
+        // Selection-triggered passage quote
+        document.getElementById('mdEditor').addEventListener('select', (e) => {
+            const t = e.target;
+            const sel = t.value.slice(t.selectionStart, t.selectionEnd).trim();
+            if (sel) document.getElementById('selectedQuoteDisplay').textContent = `"${sel.slice(0, 140)}"`;
+        });
+
+        // Revise selection button
+        document.getElementById('btnRevise').addEventListener('click', () => {
+            const note = document.getElementById('revisePrompt').value.trim() || 'Tightened selected passage';
+            const row = document.createElement('div');
+            row.className = 'spur-card-elevated px-2.5 py-1.5 flex items-center justify-between gap-2 border-primary/40';
+            row.innerHTML = `<span class="truncate">${note}</span><span class="font-mono-code text-[10px] text-primary shrink-0">just now</span>`;
+            document.getElementById('revisionLog').prepend(row);
+            document.getElementById('revisePrompt').value = '';
+            showToast('Applied passage revision &amp; pushed undo snapshot');
+        });
+
+        // Image kind selector
+        document.querySelectorAll('.img-kind').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.img-kind').forEach((b) => {
+                    b.classList.toggle('btn-primary', b === btn);
+                    b.classList.toggle('btn-ghost', b !== btn);
+                    b.classList.toggle('border', b !== btn);
+                    b.classList.toggle('spur-border', b !== btn);
+                });
+            });
+        });
+
+        function applySafetyFix() {
+            document.getElementById('revisePrompt').value = 'Add benchmark run date (Dec 2026) and cite https://github.com/asg017/sqlite-vec in §3.';
+            document.getElementById('revisePrompt').focus();
+            showToast('Pre-filled safety finding into AI Revision prompt');
+        }
+
+        function openImgModal(title, desc) {
+            document.getElementById('imgModalTitle').textContent = title;
+            document.getElementById('imgModalDesc').textContent = desc;
+            document.getElementById('imgModal').showModal();
+        }
+
+        document.getElementById('coverTextInput').addEventListener('input', paintCover);
+        paintCover();
+
+        // Shared Theme Toggle
+        function applyTheme(theme) {
+            document.documentElement.setAttribute('data-theme', theme);
+            localStorage.setItem('kk-desk-proto-theme', theme);
+            document.getElementById('themeIcon').textContent = theme === 'dark' ? '☀️' : '🌙';
+        }
+        applyTheme(localStorage.getItem('kk-desk-proto-theme') || 'dark');
+        document.getElementById('themeToggle').addEventListener('click', () => {
+            applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+        });
+    </script>
+</body>
+</html>

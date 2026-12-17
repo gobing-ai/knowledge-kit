@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Media Desk — A/V Production Studio | Spur Board</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+    <link href="https://cdn.jsdelivr.net/npm/daisyui@5" rel="stylesheet" type="text/css" />
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <link rel="stylesheet" href="./desk-theme.css" />
+</head>
+<body class="min-h-screen flex flex-col">
+    <!-- Unified Module Header -->
+    <header class="sticky top-0 z-30 border-b spur-border bg-[var(--color-spur-bg)]/95 backdrop-blur">
+        <div class="max-w-[1600px] mx-auto px-4 lg:px-6">
+            <div class="flex flex-wrap items-center justify-between gap-3 py-2.5">
+                <div class="flex items-center gap-3">
+                    <a href="./index.html" class="flex items-center gap-2.5 no-underline">
+                        <span class="w-7 h-7 rounded-lg bg-primary/15 border border-primary/40 flex items-center justify-center text-primary">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" />
+                                <rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" />
+                            </svg>
+                        </span>
+                        <span class="text-base font-semibold tracking-tight">Media Desk</span>
+                    </a>
+                    <span class="badge badge-sm badge-ghost border spur-border font-mono-code text-[11px]">A/V Production</span>
+                </div>
+
+                <div class="flex items-center gap-2">
+                    <button id="themeToggle" class="btn btn-xs btn-ghost border spur-border" aria-label="Toggle theme">
+                        <span id="themeIcon">☀️</span>
+                    </button>
+                    <a href="./index.html" class="btn btn-xs btn-ghost border spur-border">← Back to Pipeline</a>
+                </div>
+            </div>
+
+            <nav class="flex items-center gap-6 overflow-x-auto border-t spur-border" aria-label="Media Desk views">
+                <a href="./index.html" class="desk-nav-tab">Hub &amp; Pipeline</a>
+                <a href="./studio-editorial.html" class="desk-nav-tab">Editorial Studio</a>
+                <a href="./studio-av.html" class="desk-nav-tab is-active flex items-center gap-1.5">
+                    A/V Production <span class="w-1.5 h-1.5 rounded-full bg-warning"></span>
+                </a>
+                <a href="./publish-center.html" class="desk-nav-tab flex items-center gap-1.5">
+                    Publish Center <span class="badge badge-xs pill-success font-mono-code">3</span>
+                </a>
+                <a href="./ops-schedule-insights-brand.html" class="desk-nav-tab">Schedule &amp; Ops</a>
+                <a href="./run-inspector.html" class="desk-nav-tab flex items-center gap-1.5">
+                    Run Inspector <span class="badge badge-xs pill-error font-mono-code">3 failed</span>
+                </a>
+            </nav>
+        </div>
+    </header>
+
+    <main class="max-w-[1600px] w-full mx-auto px-4 lg:px-6 py-4 flex-1 flex flex-col gap-4">
+        <!-- Format Switcher Sub-bar (4 real A/V workflows) -->
+        <section class="spur-card px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="A/V workflow formats">
+                <button class="btn btn-xs btn-ghost border spur-border av-tab gap-1.5" data-av="podcast">
+                    <span class="w-1.5 h-1.5 rounded-full bg-warning"></span> Podcast (<code class="font-mono-code">kk-solo-podcast</code>)
+                </button>
+                <button class="btn btn-xs btn-primary av-tab gap-1.5" data-av="song">
+                    <span class="w-1.5 h-1.5 rounded-full bg-warning"></span> Song / Music (<code class="font-mono-code">kk-music</code>)
+                </button>
+                <button class="btn btn-xs btn-ghost border spur-border av-tab" data-av="storyboard">
+                    Storyboard (Shot Deck)
+                </button>
+                <button class="btn btn-xs btn-ghost border spur-border av-tab gap-1.5" data-av="video">
+                    <span class="w-1.5 h-1.5 rounded-full bg-info"></span> Video (<code class="font-mono-code">kk-video-generate</code>)
+                </button>
+            </div>
+            <div class="flex items-center gap-2 text-xs">
+                <span id="avItemTitle" class="font-semibold">🎵 Midnight Build Loop (Theme Song)</span>
+                <a href="./publish-center.html" class="btn btn-xs btn-ghost border spur-border">Publish Center →</a>
+            </div>
+        </section>
+
+        <!-- ==================== TAB 1: SONG / MUSIC (kk-music) ==================== -->
+        <div id="panel-song" class="av-panel flex flex-col gap-4">
+            <!-- 10-Step Live Spur State-Machine Stepper -->
+            <section class="spur-card p-3.5 flex flex-col gap-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-warning animate-pulse"></span>
+                        <h2 class="text-sm font-semibold">Live Spur Workflow: <code class="font-mono-code text-primary">kk-music</code></h2>
+                    </div>
+                    <div class="flex items-center gap-2 font-mono-code text-xs">
+                        <a href="./run-inspector.html#run=run_01J9M4K" class="badge badge-sm badge-ghost border spur-border hover:border-primary no-underline">run_01J9M4K8P · Trace ↗</a>
+                        <span class="text-warning">⏱ 04:18 elapsed</span>
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 gap-1.5 font-mono-code text-[11px]">
+                    <div class="rounded-md px-2.5 py-2 pill-success flex items-center justify-between"><span>prepare</span><span>✓</span></div>
+                    <div class="rounded-md px-2.5 py-2 pill-success flex items-center justify-between"><span>brief</span><span>✓</span></div>
+                    <div class="rounded-md px-2.5 py-2 pill-success flex items-center justify-between"><span>explore</span><span>✓</span></div>
+                    <div class="rounded-md px-2.5 py-1.5 pill-warning flex flex-col leading-tight">
+                        <div class="flex items-center justify-between font-semibold"><span>select</span><span>●</span></div>
+                        <span class="text-[9px] opacity-90">PAUSED · HITL</span>
+                    </div>
+                    <div class="rounded-md px-2.5 py-2 spur-card-elevated spur-faint">analyze</div>
+                    <div class="rounded-md px-2.5 py-2 spur-card-elevated spur-faint">check</div>
+                    <div class="rounded-md px-2.5 py-2 spur-card-elevated spur-faint">judge</div>
+                    <div class="rounded-md px-2.5 py-2 spur-card-elevated spur-faint">master</div>
+                    <div class="rounded-md px-2.5 py-2 spur-card-elevated spur-faint">finalize</div>
+                    <div class="rounded-md px-2.5 py-2 spur-card-elevated spur-faint">freeze</div>
+                </div>
+            </section>
+
+            <!-- Prominent Amber HITL Decision Card (Fixes yes/no-only bug: sends answerText "01"|"02"!) -->
+            <section class="spur-card accent-strip-warning p-4 flex flex-col gap-3.5 border-warning/40">
+                <div class="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                        <div class="flex items-center gap-2 mb-1">
+                            <span class="text-sm font-semibold text-warning">✋ Operator Gate: Select Take to Deliver</span>
+                            <span class="badge badge-xs pill-warning font-mono-code">HITL_REQUIRED</span>
+                        </div>
+                        <p class="text-xs spur-muted">
+                            Workflow paused at <code class="font-mono-code text-warning">select</code> — listen and compare both explored directions, then send <code class="font-mono-code">answerText</code> (<code class="font-mono-code">01</code> or <code class="font-mono-code">02</code>) via <code class="font-mono-code">POST /api/desk/runs/:runId/continue</code> to resume <code class="font-mono-code">analyze → master</code>.
+                        </p>
+                    </div>
+                    <button class="btn btn-xs btn-ghost border spur-border text-error" onclick="showToast('Sent answer: cancel to run_01J9M4K8P')">Cancel Run</button>
+                </div>
+
+                <!-- Side-by-Side Take Comparison -->
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                    <!-- Take 01 -->
+                    <div class="spur-card-elevated p-3.5 flex flex-col gap-3 hover:border-primary/60 transition-colors">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <span class="badge badge-xs badge-ghost border spur-border font-mono-code">01</span>
+                                <span class="text-xs font-semibold">Direction 01 · Warm Lo-Fi Synth</span>
+                            </div>
+                            <span class="badge badge-xs badge-ghost border spur-border font-mono-code">92 BPM · Instrumental</span>
+                        </div>
+                        <div class="rounded-lg bg-[var(--color-spur-bg)] border spur-border p-3 flex flex-col gap-2">
+                            <div class="flex items-end justify-between h-10 gap-1 px-1" aria-hidden="true">
+                                <span class="wave-bar bg-primary/75 h-4"></span><span class="wave-bar bg-primary/75 h-7"></span><span class="wave-bar bg-primary/75 h-5"></span><span class="wave-bar bg-primary/75 h-9"></span><span class="wave-bar bg-primary/75 h-6"></span><span class="wave-bar bg-primary/75 h-8"></span><span class="wave-bar bg-primary/75 h-4"></span><span class="wave-bar bg-primary/40 h-7"></span><span class="wave-bar bg-primary/40 h-10"></span><span class="wave-bar bg-primary/40 h-5"></span><span class="wave-bar bg-primary/40 h-8"></span><span class="wave-bar bg-primary/40 h-6"></span><span class="wave-bar bg-primary/40 h-9"></span><span class="wave-bar bg-primary/40 h-4"></span><span class="wave-bar bg-primary/40 h-7"></span><span class="wave-bar bg-primary/40 h-5"></span>
+                            </div>
+                            <div class="flex items-center gap-2.5">
+                                <button class="btn btn-xs btn-circle btn-ghost border spur-border" onclick="showToast('Playing Take 01 preview audio…')">▶</button>
+                                <progress class="progress progress-primary h-1.5 flex-1" value="32" max="100"></progress>
+                                <span class="font-mono-code text-[11px] spur-faint">00:54 / 02:48</span>
+                            </div>
+                        </div>
+                        <div class="rounded-md bg-[var(--color-spur-bg)] border spur-border px-2.5 py-2 font-mono-code text-[11px] spur-muted">
+                            prompt: "warm analog juno pads, dusty tape saturation, 92 bpm, late-night coding focus, no vocals"
+                        </div>
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-1.5 font-mono-code">
+                                <span class="badge badge-xs pill-success">Duration OK</span>
+                                <span class="badge badge-xs badge-ghost border spur-border">-14.4 LUFS</span>
+                            </div>
+                            <button class="btn btn-xs btn-ghost border spur-border" onclick="resumeTake('01')">Select Take 01</button>
+                        </div>
+                    </div>
+
+                    <!-- Take 02 (Highlighted Recommended) -->
+                    <div class="spur-card-elevated p-3.5 flex flex-col gap-3 border-primary shadow-sm">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <span class="badge badge-xs pill-primary font-mono-code">02</span>
+                                <span class="text-xs font-semibold">Direction 02 · Driving Indie Electronic</span>
+                            </div>
+                            <span class="badge badge-xs pill-primary font-mono-code">118 BPM · Vocals</span>
+                        </div>
+                        <div class="rounded-lg bg-[var(--color-spur-bg)] border border-primary/40 p-3 flex flex-col gap-2">
+                            <div class="flex items-end justify-between h-10 gap-1 px-1" aria-hidden="true">
+                                <span class="wave-bar bg-primary h-5"></span><span class="wave-bar bg-primary h-8"></span><span class="wave-bar bg-primary h-10"></span><span class="wave-bar bg-primary h-6"></span><span class="wave-bar bg-primary h-9"></span><span class="wave-bar bg-primary h-10"></span><span class="wave-bar bg-primary h-7"></span><span class="wave-bar bg-primary h-9"></span><span class="wave-bar bg-primary/40 h-5"></span><span class="wave-bar bg-primary/40 h-8"></span><span class="wave-bar bg-primary/40 h-6"></span><span class="wave-bar bg-primary/40 h-9"></span><span class="wave-bar bg-primary/40 h-4"></span><span class="wave-bar bg-primary/40 h-7"></span><span class="wave-bar bg-primary/40 h-6"></span><span class="wave-bar bg-primary/40 h-3"></span>
+                            </div>
+                            <div class="flex items-center gap-2.5">
+                                <button class="btn btn-xs btn-circle btn-primary" onclick="showToast('Playing Take 02 preview audio…')">▶</button>
+                                <progress class="progress progress-primary h-1.5 flex-1" value="50" max="100"></progress>
+                                <span class="font-mono-code text-[11px] spur-faint">01:32 / 03:04</span>
+                            </div>
+                        </div>
+                        <div class="rounded-md bg-[var(--color-spur-bg)] border spur-border px-2.5 py-2 font-mono-code text-[11px] spur-muted">
+                            prompt: "driving indie synthwave, crisp sidechain bass, 118 bpm, airy vocoder hook, cyber-noir"
+                        </div>
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-1.5 font-mono-code">
+                                <span class="badge badge-xs pill-success">Duration OK</span>
+                                <span class="badge badge-xs badge-ghost border spur-border">-13.9 LUFS</span>
+                            </div>
+                            <button class="btn btn-xs btn-primary" onclick="resumeTake('02')">Approve &amp; Resume with Take 02 (answer: "02")</button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Lower Two-Column Workspace -->
+            <section class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                <!-- Left (7 cols): Brief, Lyrics & Pre-Launch Parameters -->
+                <div class="lg:col-span-7 spur-card p-4 flex flex-col gap-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h3 class="text-sm font-semibold">Brief, Lyrics &amp; Launch Parameters</h3>
+                        <span class="font-mono-code text-[11px] spur-faint">~/kk-desk/ideas/midnight-build-loop.md</span>
+                    </div>
+                    <textarea rows="8" class="textarea textarea-xs bg-[var(--color-spur-bg)] border spur-border font-mono-code text-xs leading-relaxed">[Intro]
+(Soft analog synth arpeggio, rain on studio glass)
+
+[Verse 1]
+Terminal glow at 02:14, pipeline green on the monitor screen
+Every frame rendered, every node clean, building the future in between
+
+[Chorus]
+Midnight build loop, running through the wire
+Frozen digest ready, lift the signal higher</textarea>
+                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                        <label class="flex flex-col gap-1 text-xs">
+                            <span class="spur-muted">Format</span>
+                            <select class="select select-xs bg-[var(--color-spur-bg)] border spur-border">
+                                <option selected>song</option><option>jingle</option><option>underscore</option><option>clip</option><option>loop</option>
+                            </select>
+                        </label>
+                        <label class="flex flex-col gap-1 text-xs">
+                            <span class="spur-muted">Theme Preset</span>
+                            <select class="select select-xs bg-[var(--color-spur-bg)] border spur-border">
+                                <option selected>cyber-noir</option><option>ambient-focus</option><option>editorial-intro</option>
+                            </select>
+                        </label>
+                        <label class="flex flex-col gap-1 text-xs">
+                            <span class="spur-muted">Directions (Takes)</span>
+                            <input type="number" value="2" min="1" max="4" class="input input-xs bg-[var(--color-spur-bg)] border spur-border" />
+                        </label>
+                        <label class="flex flex-col gap-1 text-xs">
+                            <span class="spur-muted">Delivery Profile</span>
+                            <select class="select select-xs bg-[var(--color-spur-bg)] border spur-border">
+                                <option selected>streaming (-14 LUFS)</option><option>podcast (-16 LUFS)</option><option>broadcast (-23 LUFS)</option>
+                            </select>
+                        </label>
+                        <label class="flex flex-col gap-1 text-xs col-span-2">
+                            <span class="spur-muted">Dry-Run / Cost Guard</span>
+                            <div class="flex items-center justify-between gap-2 pt-0.5">
+                                <label class="label cursor-pointer gap-2 p-0 text-xs">
+                                    <input type="checkbox" class="checkbox checkbox-xs checkbox-primary" />
+                                    <span class="spur-muted">Rehearsal (KK_MUSIC_DRY_RUN=1)</span>
+                                </label>
+                                <button class="btn btn-xs btn-primary" onclick="showToast('Launched kk-music async run')">🚀 Launch New Run</button>
+                            </div>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Right (5 cols): Quality Checks + Single Unified External GPU Panel -->
+                <div class="lg:col-span-5 flex flex-col gap-4">
+                    <div class="spur-card p-4 flex flex-col gap-2.5">
+                        <div class="flex items-center justify-between">
+                            <h3 class="text-sm font-semibold">Quality Checks &amp; Music Judge</h3>
+                            <code class="font-mono-code text-[11px] spur-faint">checks.json</code>
+                        </div>
+                        <div class="divide-y divide-[var(--color-spur-border)] text-xs">
+                            <div class="py-2 flex items-center justify-between"><span>Duration Band</span><span class="badge badge-xs pill-success font-mono-code">PASS</span></div>
+                            <div class="py-2 flex items-center justify-between"><span>Leading / Trailing Silence</span><span class="badge badge-xs pill-success font-mono-code">PASS</span></div>
+                            <div class="py-2 flex items-center justify-between"><span>Brief Agreement</span><span class="badge badge-xs pill-success font-mono-code">PASS</span></div>
+                            <div class="py-2 flex items-center justify-between"><span class="font-mono-code">kk:content-judge</span><span class="badge badge-xs pill-warning font-mono-code">Pending Selection</span></div>
+                            <div class="py-2 flex items-center justify-between"><span>Master Loudness Target</span><span class="font-mono-code spur-muted">-14 LUFS</span></div>
+                        </div>
+                    </div>
+
+                    <div class="spur-card p-4 flex flex-col gap-2.5">
+                        <div class="flex items-center justify-between">
+                            <h3 class="text-sm font-semibold">External GPU &amp; Async Jobs (<code class="font-mono-code text-xs">colab-gpu</code>)</h3>
+                            <span class="badge badge-xs pill-primary font-mono-code">1 Active</span>
+                        </div>
+                        <div class="spur-card-elevated p-3 flex flex-col gap-2">
+                            <div class="flex items-center justify-between text-xs font-mono-code">
+                                <a href="./run-inspector.html#run=run_01J9V1X" class="link link-primary no-underline">kk-video-generate · 65% · 02:14 ↗</a>
+                                <button class="btn btn-xs btn-ghost text-error" onclick="showToast('Cancelled colab-gpu job')">Cancel</button>
+                            </div>
+                            <progress class="progress progress-primary h-1.5 w-full" value="65" max="100"></progress>
+                        </div>
+                        <button class="btn btn-xs btn-ghost border spur-border w-full" onclick="switchAvTab('storyboard')">
+                            🎬 Open Storyboard &amp; Promote to Video brief.yaml
+                        </button>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- ==================== TAB 2: PODCAST (kk-solo-podcast) ==================== -->
+        <div id="panel-podcast" class="av-panel hidden flex-col gap-4">
+            <section class="spur-card p-3.5 flex flex-col gap-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h2 class="text-sm font-semibold">Live Spur Workflow: <code class="font-mono-code text-info">kk-solo-podcast</code></h2>
+                    <span class="badge badge-sm pill-warning font-mono-code">Paused at outline-select · run_01J9P0K</span>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-9 gap-1.5 font-mono-code text-[11px]">
+                    <div class="rounded-md px-2.5 py-2 pill-success">prepare ✓</div>
+                    <div class="rounded-md px-2.5 py-2 pill-success">understand ✓</div>
+                    <div class="rounded-md px-2.5 py-2 pill-success">outline-write ✓</div>
+                    <div class="rounded-md px-2.5 py-2 pill-warning font-semibold">outline-select ●</div>
+                    <div class="rounded-md px-2.5 py-2 spur-card-elevated spur-faint">script-write</div>
+                    <div class="rounded-md px-2.5 py-2 spur-card-elevated spur-faint">script-review</div>
+                    <div class="rounded-md px-2.5 py-2 spur-card-elevated spur-faint">voice-gen</div>
+                    <div class="rounded-md px-2.5 py-2 spur-card-elevated spur-faint">duration-check</div>
+                    <div class="rounded-md px-2.5 py-2 spur-card-elevated spur-faint">freeze</div>
+                </div>
+            </section>
+
+            <section class="spur-card accent-strip-warning p-4 flex flex-col gap-3">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h3 class="text-sm font-semibold text-warning">✋ Operator Gate: Select Podcast Outline (a / b / c)</h3>
+                        <p class="text-xs spur-muted">Choose an outline option to commit <code class="font-mono-code">2-outline/outline-approved.md</code> and proceed to VoiceScript authoring.</p>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div class="spur-card-elevated p-3.5 flex flex-col justify-between gap-3">
+                        <div>
+                            <span class="badge badge-xs badge-ghost border spur-border font-mono-code mb-1.5">Option A · Narrative Arc</span>
+                            <h4 class="text-xs font-semibold mb-1">From Single Prompt to Deterministic Pipelines</h4>
+                            <p class="text-[11px] spur-muted">Cold open story → 3 production failure modes → HITL checkpoints → listener checklist (8m).</p>
+                        </div>
+                        <button class="btn btn-xs btn-ghost border spur-border w-full" onclick="showToast('Committed outline-option-a.md &amp; resumed script-write')">Select Option A</button>
+                    </div>
+                    <div class="spur-card-elevated p-3.5 border-primary flex flex-col justify-between gap-3">
+                        <div>
+                            <span class="badge badge-xs pill-primary font-mono-code mb-1.5">Option B · Analytical Breakdown</span>
+                            <h4 class="text-xs font-semibold mb-1">5 Architectural Primitives of Agentic Media</h4>
+                            <p class="text-[11px] spur-muted">Sharp engineering dissection: SSOT, freeze hashes, tier-0 publish gates, audio/video verification (8m).</p>
+                        </div>
+                        <button class="btn btn-xs btn-primary w-full" onclick="showToast('Committed outline-option-b.md &amp; resumed script-write')">Approve Option B</button>
+                    </div>
+                    <div class="spur-card-elevated p-3.5 flex flex-col justify-between gap-3">
+                        <div>
+                            <span class="badge badge-xs badge-ghost border spur-border font-mono-code mb-1.5">Option C · Contrarian Take</span>
+                            <h4 class="text-xs font-semibold mb-1">Why Fully Autonomous Publishing Fails</h4>
+                            <p class="text-[11px] spur-muted">Opinionated solo commentary contrasting silent cron failures with human-gated desks (7.5m).</p>
+                        </div>
+                        <button class="btn btn-xs btn-ghost border spur-border w-full" onclick="showToast('Committed outline-option-c.md &amp; resumed script-write')">Select Option C</button>
+                    </div>
+                </div>
+            </section>
+
+            <section class="spur-card p-4 grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+                <label class="flex flex-col gap-1 text-xs">
+                    <span class="spur-muted">Voice Profile (<code class="font-mono-code">~/.config/kk/voices/</code>)</span>
+                    <select class="select select-xs bg-[var(--color-spur-bg)] border spur-border">
+                        <option selected>robin-zh-voice (user · voxcpm)</option><option>robin-en-studio (user · gemini-tts)</option><option>narrator-calm (shipped)</option>
+                    </select>
+                </label>
+                <label class="flex flex-col gap-1 text-xs">
+                    <span class="spur-muted">Language</span>
+                    <select class="select select-xs bg-[var(--color-spur-bg)] border spur-border"><option selected>zh-CN</option><option>en</option><option>ja</option></select>
+                </label>
+                <label class="flex flex-col gap-1 text-xs">
+                    <span class="spur-muted">Target Duration (min)</span>
+                    <input type="number" value="8" class="input input-xs bg-[var(--color-spur-bg)] border spur-border" />
+                </label>
+                <button class="btn btn-xs btn-primary" onclick="showToast('Saved podcast config &amp; queued voice-gen')">Save Parameters</button>
+            </section>
+        </div>
+
+        <!-- ==================== TAB 3: STORYBOARD (Shot Deck + Video Handoff) ==================== -->
+        <div id="panel-storyboard" class="av-panel hidden flex-col gap-4">
+            <section class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                <!-- Left (4 cols): Visible Logline & Locked Character Sheet (previously hidden!) -->
+                <div class="lg:col-span-4 spur-card p-4 flex flex-col gap-3">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-sm font-semibold">Logline &amp; Locked Characters</h3>
+                        <span class="badge badge-xs fmt-storyboard">Consistency Lock</span>
+                    </div>
+                    <label class="flex flex-col gap-1 text-xs">
+                        <span class="spur-muted">Logline</span>
+                        <textarea rows="2" class="textarea textarea-xs bg-[var(--color-spur-bg)] border spur-border">A 60-second vertical walkthrough showing how Media Desk freezes multi-format content before publishing across 10 channels.</textarea>
+                    </label>
+                    <label class="flex flex-col gap-1 text-xs">
+                        <span class="spur-muted">Locked Character &amp; Palette Sheet</span>
+                        <textarea rows="4" class="textarea textarea-xs bg-[var(--color-spur-bg)] border spur-border font-mono-code text-[11px]">HOST: Minimalist dark-hoodie engineer at dual-monitor walnut desk, cool indigo rim light (#6366f1), crisp 35mm shallow depth of field.
+UI OVERLAYS: High-contrast Spur Board dark tiles with emerald PASS badges.</textarea>
+                    </label>
+                    <div class="flex items-center justify-between gap-2 pt-1">
+                        <label class="flex items-center gap-2 text-xs">
+                            <span class="spur-muted">Shots</span>
+                            <input type="number" value="6" min="3" max="18" class="input input-xs w-16 bg-[var(--color-spur-bg)] border spur-border" />
+                        </label>
+                        <button class="btn btn-xs btn-ghost border spur-border" onclick="showToast('Generating storyboard shots against locked character sheet…')">⚡ Produce Shots</button>
+                    </div>
+                    <button class="btn btn-sm btn-primary w-full" onclick="switchAvTab('video'); showToast('Generated brief.yaml from 6 storyboard shots and opened Video Studio')">
+                        🎬 Promote Storyboard → Video brief.yaml
+                    </button>
+                </div>
+
+                <!-- Right (8 cols): Uncapped Shot Deck Grid + Proper Modal Lightbox -->
+                <div class="lg:col-span-8 spur-card p-4 flex flex-col gap-3">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-sm font-semibold">Shot Deck (6 Shots · 48s Total)</h3>
+                        <span class="text-xs spur-faint">Click any shot to revise visual/voice or regenerate single frame</span>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3" id="shotGrid">
+                        <!-- Rendered by script -->
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- ==================== TAB 4: VIDEO (kk-video-generate) ==================== -->
+        <div id="panel-video" class="av-panel hidden flex-col gap-4">
+            <section class="spur-card p-3.5 flex flex-col gap-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h2 class="text-sm font-semibold">Live Spur Workflow: <code class="font-mono-code text-error">kk-video-generate</code></h2>
+                    <span class="badge badge-sm pill-primary font-mono-code">render (colab-gpu) · 65%</span>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 font-mono-code text-[11px]">
+                    <div class="rounded-md px-3 py-2 pill-success">1. prepare (brief.yaml) ✓</div>
+                    <div class="rounded-md px-3 py-2 pill-primary font-semibold">2. render (colab-gpu · 65%) ●</div>
+                    <div class="rounded-md px-3 py-2 spur-card-elevated spur-faint">3. verify (H.264 / AAC)</div>
+                    <div class="rounded-md px-3 py-2 spur-card-elevated spur-faint">4. freeze (bundle.json)</div>
+                    <div class="rounded-md px-3 py-2 spur-card-elevated spur-faint">5. done</div>
+                </div>
+            </section>
+
+            <section class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                <div class="lg:col-span-7 spur-card p-4 flex flex-col gap-3">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-sm font-semibold">Authored <code class="font-mono-code">brief.yaml</code> &amp; Runtime</h3>
+                        <span class="badge badge-xs pill-success font-mono-code">Valid brief · Ready to launch</span>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2">
+                        <label class="flex flex-col gap-1 text-xs">
+                            <span class="spur-muted">Presentation Mode</span>
+                            <select class="select select-xs bg-[var(--color-spur-bg)] border spur-border"><option selected>editorial</option><option>avatar</option><option>hybrid-pip</option></select>
+                        </label>
+                        <label class="flex flex-col gap-1 text-xs">
+                            <span class="spur-muted">Video Preset</span>
+                            <select class="select select-xs bg-[var(--color-spur-bg)] border spur-border"><option selected>short-9x16-clean</option><option>daily-news-promo</option></select>
+                        </label>
+                        <label class="flex flex-col gap-1 text-xs">
+                            <span class="spur-muted">Runtime Provider</span>
+                            <select class="select select-xs bg-[var(--color-spur-bg)] border spur-border"><option selected>colab-gpu (L4)</option><option>local-editorial (CPU)</option></select>
+                        </label>
+                    </div>
+                    <textarea rows="8" class="textarea textarea-xs bg-[var(--color-spur-bg)] border spur-border font-mono-code text-xs">format: short-9x16-clean
+style: dark-editorial
+presentation: editorial
+resolution: 1080x1920
+fps: 30
+audio_track: ./voiceover-master.wav
+storyboard_ref: ./shots.json
+allowEditorialFallback: false</textarea>
+                    <div class="flex justify-end gap-2">
+                        <button class="btn btn-xs btn-primary" onclick="showToast('Dispatched kk-video-generate with authored brief.yaml')">🚀 Submit Render Job</button>
+                    </div>
+                </div>
+
+                <div class="lg:col-span-5 spur-card p-4 flex flex-col gap-3">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-sm font-semibold">MP4 Verification Probe</h3>
+                        <code class="font-mono-code text-[11px] spur-faint">verification.json</code>
+                    </div>
+                    <div class="aspect-[9/16] max-h-64 mx-auto w-36 rounded-lg bg-gradient-to-b from-slate-800 to-slate-950 border spur-border flex flex-col items-center justify-center p-3 text-center gap-2">
+                        <span class="loading loading-spinner loading-sm text-primary"></span>
+                        <span class="text-[11px] font-mono-code spur-muted">Rendering 1080×1920 @30fps…</span>
+                    </div>
+                    <div class="divide-y divide-[var(--color-spur-border)] text-xs font-mono-code">
+                        <div class="py-1.5 flex justify-between"><span class="spur-muted">Codec / Res</span><span>H.264 · 1080×1920 @30fps</span></div>
+                        <div class="py-1.5 flex justify-between"><span class="spur-muted">Audio</span><span>AAC · 48kHz stereo</span></div>
+                        <div class="py-1.5 flex justify-between"><span class="spur-muted">Duration Drift</span><span class="text-success">±0.25s budget</span></div>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <!-- Storyboard Shot Lightbox Modal (replaces cramped inline box) -->
+    <dialog id="shotModal" class="modal">
+        <div class="modal-box spur-card max-w-2xl">
+            <div class="flex items-center justify-between mb-3">
+                <h3 id="shotModalTitle" class="font-bold text-sm">Shot 01 · 8s</h3>
+                <span class="badge badge-xs pill-success font-mono-code">done</span>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div class="aspect-video rounded-lg bg-gradient-to-br from-indigo-950 to-slate-950 border spur-border flex items-center justify-center font-mono-code text-xs text-indigo-300">
+                    16:9 Rendered Frame Preview
+                </div>
+                <div class="flex flex-col gap-2 text-xs">
+                    <div><span class="spur-faint uppercase text-[10px]">Visual</span><p id="shotModalVisual" class="mt-0.5"></p></div>
+                    <div><span class="spur-faint uppercase text-[10px]">Voiceover</span><p id="shotModalVoice" class="mt-0.5 spur-muted italic"></p></div>
+                    <label class="flex flex-col gap-1 mt-1">
+                        <span class="spur-faint">Revision Prompt</span>
+                        <textarea id="shotReviseInput" rows="2" class="textarea textarea-xs bg-[var(--color-spur-bg)] border spur-border" placeholder="Adjust camera angle, lighting, or overlay text…"></textarea>
+                    </label>
+                </div>
+            </div>
+            <div class="modal-action">
+                <button class="btn btn-xs btn-ghost border spur-border" onclick="showToast('Re-rendering frame against locked character sheet…'); document.getElementById('shotModal').close()">↻ Regenerate Frame</button>
+                <button class="btn btn-xs btn-primary" onclick="showToast('Revised shot visual &amp; queued frame render'); document.getElementById('shotModal').close()">✨ Revise Shot</button>
+                <form method="dialog"><button class="btn btn-xs btn-ghost">Close</button></form>
+            </div>
+        </div>
+    </dialog>
+
+    <div id="toastRoot" class="toast toast-end toast-bottom z-50"></div>
+
+    <script>
+        const SHOTS = [
+            { no: 1, sec: 6, title: 'Hook: Broken Cron vs Desk', visual: 'Close-up of terminal showing 04:30 missed run turning into glowing Spur Media Desk', voice: 'Stop losing morning episodes to silent cron drift.', status: 'done' },
+            { no: 2, sec: 8, title: 'Durable Markdown SSOT', visual: 'Split screen of ~/kk-desk/ideas/*.md syncing cleanly into SQLite pipeline cards', voice: 'Every idea starts as durable Markdown you actually own.', status: 'done' },
+            { no: 3, sec: 9, title: 'Editorial + 3 Quality Judges', visual: 'Zoom onto Article Studio showing taste-unslop, content-judge, content-safety turning green', voice: 'Three independent judges verify voice, facts, and platform admission.', status: 'done' },
+            { no: 4, sec: 8, title: 'HITL Audio Take Pick', visual: 'A/B waveform comparison card highlighting Take 02 at -13.9 LUFS', voice: 'For music and podcasts, workflows pause cleanly for your ears.', status: 'done' },
+            { no: 5, sec: 9, title: 'SHA-256 Immutable Freeze', visual: 'Bundle card locking article, zh, ja, en variants with verified digest hash', voice: 'Once approved, Media Desk freezes one immutable bundle.', status: 'done' },
+            { no: 6, sec: 8, title: 'Tiered Multi-Channel Dispatch', visual: 'Publish Center dispatching Tier 0 canonical then 10 syndication channels', voice: 'One click dispatches safely across every ready platform.', status: 'queued' },
+        ];
+
+        const TITLES = {
+            song: '🎵 Midnight Build Loop (Theme Song)',
+            podcast: '🎙️ Agentic Workflows in Production: Ep 14',
+            storyboard: '🎬 Spur Board v2 Walkthrough Teaser (6 Shots)',
+            video: '📹 GPU Pipeline Demo: Zero to Frozen (9:16)',
+        };
+
+        function renderShots() {
+            document.getElementById('shotGrid').innerHTML = SHOTS.map((s) => `
+                <button type="button" onclick="openShot(${s.no})" class="spur-card-elevated p-2.5 text-left flex flex-col gap-2 hover:border-primary transition-colors cursor-pointer">
+                    <div class="aspect-video rounded bg-gradient-to-br from-slate-800 via-indigo-950/60 to-slate-950 border spur-border p-2 flex flex-col justify-between">
+                        <div class="flex justify-between items-center">
+                            <span class="badge badge-xs pill-primary font-mono-code">#0${s.no} · ${s.sec}s</span>
+                            <span class="badge badge-xs ${s.status === 'done' ? 'pill-success' : 'pill-warning'} font-mono-code">${s.status}</span>
+                        </div>
+                        <span class="text-[11px] font-semibold text-white">${s.title}</span>
+                    </div>
+                    <p class="text-[11px] spur-muted line-clamp-2">${s.visual}</p>
+                    <p class="text-[10px] spur-faint italic truncate">"${s.voice}"</p>
+                </button>
+            `).join('');
+        }
+
+        function openShot(no) {
+            const s = SHOTS.find((x) => x.no === no);
+            if (!s) return;
+            document.getElementById('shotModalTitle').textContent = `Shot 0${s.no} · ${s.sec}s — ${s.title}`;
+            document.getElementById('shotModalVisual').textContent = s.visual;
+            document.getElementById('shotModalVoice').textContent = `"${s.voice}"`;
+            document.getElementById('shotModal').showModal();
+        }
+
+        function switchAvTab(name) {
+            document.querySelectorAll('.av-panel').forEach((p) => {
+                const on = p.id === `panel-${name}`;
+                p.classList.toggle('hidden', !on);
+                p.classList.toggle('flex', on);
+            });
+            document.querySelectorAll('.av-tab').forEach((b) => {
+                const on = b.dataset.av === name;
+                b.classList.toggle('btn-primary', on);
+                b.classList.toggle('btn-ghost', !on);
+                b.classList.toggle('border', !on);
+                b.classList.toggle('spur-border', !on);
+            });
+            document.getElementById('avItemTitle').textContent = TITLES[name] || '';
+        }
+
+        function resumeTake(take) {
+            showToast(`Sent POST /api/desk/runs/run_01J9M4K8P/continue { answerText: "${take}" } — resuming analyze → master`);
+        }
+
+        function showToast(msg) {
+            const root = document.getElementById('toastRoot');
+            const el = document.createElement('div');
+            el.className = 'alert alert-sm spur-card shadow-lg text-xs py-2 px-3 border-primary/50';
+            el.innerHTML = `<span class="text-primary">✓</span><span>${msg}</span>`;
+            root.appendChild(el);
+            setTimeout(() => el.remove(), 2800);
+        }
+
+        document.querySelectorAll('.av-tab').forEach((b) => b.addEventListener('click', () => switchAvTab(b.dataset.av)));
+        renderShots();
+
+        const hashMatch = /fmt=(song|podcast|storyboard|video)/.exec(location.hash);
+        if (hashMatch) switchAvTab(hashMatch[1]);
+
+        function applyTheme(theme) {
+            document.documentElement.setAttribute('data-theme', theme);
+            localStorage.setItem('kk-desk-proto-theme', theme);
+            document.getElementById('themeIcon').textContent = theme === 'dark' ? '☀️' : '🌙';
+        }
+        applyTheme(localStorage.getItem('kk-desk-proto-theme') || 'dark');
+        document.getElementById('themeToggle').addEventListener('click', () => {
+            applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+        });
+    </script>
+</body>
+</html>

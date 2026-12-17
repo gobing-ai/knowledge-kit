@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Media Desk — Hub &amp; Multi-Format Pipeline | Spur Board</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+    <link href="https://cdn.jsdelivr.net/npm/daisyui@5" rel="stylesheet" type="text/css" />
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <link rel="stylesheet" href="./desk-theme.css" />
+</head>
+<body class="min-h-screen flex flex-col">
+    <!-- Unified Module Header (Spur ModuleHeader + daisyUI v5) -->
+    <header class="sticky top-0 z-30 border-b spur-border bg-[var(--color-spur-bg)]/95 backdrop-blur">
+        <div class="max-w-[1600px] mx-auto px-4 lg:px-6">
+            <div class="flex flex-wrap items-center justify-between gap-3 py-2.5">
+                <!-- Identity & Live Status -->
+                <div class="flex items-center gap-3">
+                    <a href="./index.html" class="flex items-center gap-2.5 no-underline">
+                        <span class="w-7 h-7 rounded-lg bg-primary/15 border border-primary/40 flex items-center justify-center text-primary">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                                <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                                <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                                <rect x="14" y="14" width="7" height="7" rx="1.5" />
+                            </svg>
+                        </span>
+                        <span class="text-base font-semibold tracking-tight">Media Desk</span>
+                    </a>
+                    <span class="badge badge-sm badge-ghost border spur-border font-mono-code text-[11px] gap-1.5">
+                        <span class="w-1.5 h-1.5 rounded-full bg-success"></span>
+                        <span id="itemCountBadge">18 items</span> · 6-day capture streak
+                    </span>
+                </div>
+
+                <!-- Search + Format Filter Pills -->
+                <div class="flex flex-wrap items-center gap-2 flex-1 justify-center max-w-3xl">
+                    <label class="input input-sm bg-[var(--color-spur-surface)] border spur-border flex items-center gap-2 w-full sm:w-60">
+                        <svg class="w-3.5 h-3.5 spur-faint shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" />
+                        </svg>
+                        <input id="globalSearch" type="search" placeholder="Search items, runs, tags…" class="grow text-xs" />
+                        <kbd class="kbd kbd-xs opacity-60">⌘K</kbd>
+                    </label>
+                    <div class="join border spur-border rounded-lg p-0.5 bg-[var(--color-spur-surface)]" role="group" aria-label="Filter by format">
+                        <button class="btn btn-xs join-item btn-primary fmt-filter" data-fmt="all">All</button>
+                        <button class="btn btn-xs join-item btn-ghost fmt-filter" data-fmt="article">Article</button>
+                        <button class="btn btn-xs join-item btn-ghost fmt-filter" data-fmt="image">Image</button>
+                        <button class="btn btn-xs join-item btn-ghost fmt-filter" data-fmt="storyboard">Storyboard</button>
+                        <button class="btn btn-xs join-item btn-ghost fmt-filter" data-fmt="podcast">Podcast</button>
+                        <button class="btn btn-xs join-item btn-ghost fmt-filter" data-fmt="song">Song</button>
+                        <button class="btn btn-xs join-item btn-ghost fmt-filter" data-fmt="video">Video</button>
+                    </div>
+                </div>
+
+                <!-- Right Utility Controls -->
+                <div class="flex items-center gap-2">
+                    <button id="themeToggle" class="btn btn-xs btn-ghost border spur-border" title="Toggle Spur Light / Dark theme" aria-label="Toggle theme">
+                        <span id="themeIcon">☀️</span>
+                    </button>
+                    <button class="btn btn-xs btn-ghost border spur-border" onclick="showToast('Synced desk.root Markdown &amp; SQLite index')">
+                        ↻ Reload
+                    </button>
+                    <button class="btn btn-xs btn-primary" onclick="document.getElementById('captureTitle').focus()">
+                        + New Idea
+                    </button>
+                </div>
+            </div>
+
+            <!-- Second-Row ModuleTabs Navigation -->
+            <nav class="flex items-center gap-6 overflow-x-auto border-t spur-border" aria-label="Media Desk views">
+                <a href="./index.html" class="desk-nav-tab is-active">Hub &amp; Pipeline</a>
+                <a href="./studio-editorial.html" class="desk-nav-tab">Editorial Studio</a>
+                <a href="./studio-av.html" class="desk-nav-tab flex items-center gap-1.5">
+                    A/V Production
+                    <span class="w-1.5 h-1.5 rounded-full bg-warning" title="2 HITL gates waiting"></span>
+                </a>
+                <a href="./publish-center.html" class="desk-nav-tab flex items-center gap-1.5">
+                    Publish Center
+                    <span class="badge badge-xs pill-success font-mono-code">3</span>
+                </a>
+                <a href="./ops-schedule-insights-brand.html" class="desk-nav-tab">Schedule &amp; Ops</a>
+                <a href="./run-inspector.html" class="desk-nav-tab flex items-center gap-1.5">
+                    Run Inspector <span class="badge badge-xs pill-error font-mono-code">3 failed</span>
+                </a>
+            </nav>
+        </div>
+    </header>
+
+    <!-- Main Desktop Workspace -->
+    <main class="max-w-[1600px] w-full mx-auto px-4 lg:px-6 py-4 flex-1 flex flex-col gap-4">
+        <!-- Needs Attention Strip (4 Actionable Live Workflow Status Cards incl. Failed Run Drill-Down) -->
+        <section aria-label="Needs Attention" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+            <!-- 0. Failed Runs Trace -->
+            <div class="spur-card accent-strip-error px-4 py-3 flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                    <div class="flex items-center gap-2 mb-1">
+                        <span class="badge badge-xs pill-error font-semibold">● 3 Failed Runs</span>
+                    </div>
+                    <p class="text-xs spur-muted truncate">
+                        <strong class="text-[var(--color-spur-text)]">juejin-pub</strong> ·
+                        <strong class="text-[var(--color-spur-text)]">xhs readback</strong> ·
+                        <strong class="text-[var(--color-spur-text)]">judge</strong>
+                    </p>
+                </div>
+                <a href="./run-inspector.html#run=run_01J9P2Q" class="btn btn-xs btn-outline btn-error shrink-0">Inspect Trace</a>
+            </div>
+            <!-- 1. HITL Gates -->
+            <div class="spur-card accent-strip-warning px-4 py-3 flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                    <div class="flex items-center gap-2 mb-1">
+                        <span class="badge badge-xs pill-warning font-semibold">● 2 HITL Gates Waiting</span>
+                    </div>
+                    <p class="text-xs spur-muted truncate">
+                        <strong class="text-[var(--color-spur-text)]">Podcast:</strong> Outline Pick (a/b/c) ·
+                        <strong class="text-[var(--color-spur-text)]">Song:</strong> Select Take 01 vs 02
+                    </p>
+                </div>
+                <a href="./studio-av.html" class="btn btn-xs btn-outline btn-warning shrink-0">Review Now</a>
+            </div>
+
+            <!-- 2. Active GPU Render -->
+            <div class="spur-card accent-strip-primary px-4 py-3 flex flex-col justify-center gap-1.5">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="badge badge-xs pill-primary font-semibold">● 1 GPU Render Running</span>
+                    <span class="font-mono-code text-xs font-semibold">65%</span>
+                </div>
+                <div class="font-mono-code text-[11px] spur-muted truncate">
+                    colab-gpu · kk-video-generate · 02:14 elapsed
+                </div>
+                <progress class="progress progress-primary h-1.5 w-full" value="65" max="100"></progress>
+            </div>
+
+            <!-- 3. Frozen Bundles Ready -->
+            <div class="spur-card accent-strip-success px-4 py-3 flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                    <div class="flex items-center gap-2 mb-1">
+                        <span class="badge badge-xs pill-success font-semibold">● 3 Frozen Bundles Ready</span>
+                    </div>
+                    <p class="text-xs spur-muted truncate">
+                        Immutable SHA-256 verified · Ready for <code class="font-mono-code text-success">kk-publish</code>
+                    </p>
+                </div>
+                <a href="./publish-center.html" class="btn btn-xs btn-outline btn-success shrink-0">Open Publish Center</a>
+            </div>
+        </section>
+
+        <!-- Format-Aware Quick Capture Bar + Collapsible Collect Reference Inbox -->
+        <section aria-label="Quick Capture" class="spur-card p-3.5 flex flex-col gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Capture output format">
+                    <button type="button" class="btn btn-xs btn-primary capture-fmt" data-type="article">Article</button>
+                    <button type="button" class="btn btn-xs btn-ghost border spur-border capture-fmt" data-type="image">Image / Cards</button>
+                    <button type="button" class="btn btn-xs btn-ghost border spur-border capture-fmt" data-type="storyboard">Storyboard</button>
+                    <button type="button" class="btn btn-xs btn-ghost border spur-border capture-fmt" data-type="podcast">Podcast</button>
+                    <button type="button" class="btn btn-xs btn-ghost border spur-border capture-fmt" data-type="song">Song</button>
+                    <button type="button" class="btn btn-xs btn-ghost border spur-border capture-fmt" data-type="video">Video</button>
+                    <span id="captureHint" class="text-[11px] spur-faint ml-2 hidden xl:inline">
+                        Template: Thesis, Audience, H2 Outline, Key Facts, Collect Refs → <code class="font-mono-code">kk-desk-generate</code>
+                    </span>
+                </div>
+
+                <button id="inboxToggleBtn" type="button" class="btn btn-xs btn-ghost border spur-border gap-1.5" aria-expanded="false">
+                    <span>📥 Collect Reference Inbox</span>
+                    <span class="badge badge-xs pill-primary font-mono-code">14 new</span>
+                    <span id="inboxChevron">▾</span>
+                </button>
+            </div>
+
+            <form id="captureForm" class="grid grid-cols-1 md:grid-cols-[1.4fr_1fr_auto] gap-2">
+                <input id="captureTitle" type="text" class="input input-sm w-full bg-[var(--color-spur-bg)] border spur-border text-xs" placeholder="Idea title, URL to harvest (auto-detects https://), or brief…" required />
+                <input id="captureNotes" type="text" class="input input-sm w-full bg-[var(--color-spur-bg)] border spur-border text-xs" placeholder="Optional notes, #tags, or target channels…" />
+                <button type="submit" class="btn btn-sm btn-primary px-5">⚡ Capture</button>
+            </form>
+
+            <!-- Collapsible Collect Reference Inbox Tray (demoted below capture; never dominates ideas) -->
+            <div id="refInboxTray" class="hidden border-t spur-border pt-3 flex-col gap-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                        <span class="text-xs font-semibold">Collected News &amp; Research Supply</span>
+                        <span class="text-[11px] spur-faint font-mono-code">.works/kk.db · kk collect run</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <input type="search" placeholder="Filter collected refs…" class="input input-xs bg-[var(--color-spur-bg)] border spur-border w-48" />
+                        <select class="select select-xs bg-[var(--color-spur-bg)] border spur-border">
+                            <option>All sources</option>
+                            <option>hacker-news</option>
+                            <option>aihot</option>
+                            <option>arxiv-cs-ai</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-2">
+                    <div class="spur-card-elevated p-2.5 flex items-center justify-between gap-2">
+                        <div class="min-w-0">
+                            <div class="text-xs font-medium truncate">SQLite-vec v0.2: SIMD quantized recall benchmarks</div>
+                            <div class="text-[11px] spur-faint truncate font-mono-code">hacker-news · https://alexgarcia.xyz/sqlite-vec</div>
+                        </div>
+                        <div class="flex items-center gap-1 shrink-0">
+                            <button type="button" class="btn btn-xs btn-ghost border spur-border" onclick="showToast('Attached ref to Vector Search at Small Scale')">Attach Ref</button>
+                            <button type="button" class="btn btn-xs btn-primary btn-soft" onclick="promoteRef('SQLite-vec v0.2 SIMD Quantized Benchmarks')">Promote</button>
+                        </div>
+                    </div>
+                    <div class="spur-card-elevated p-2.5 flex items-center justify-between gap-2">
+                        <div class="min-w-0">
+                            <div class="text-xs font-medium truncate">Open-Weight 9:16 Video Models Compared on Colab L4</div>
+                            <div class="text-[11px] spur-faint truncate font-mono-code">aihot · https://huggingface.co/blog/video-bench</div>
+                        </div>
+                        <div class="flex items-center gap-1 shrink-0">
+                            <button type="button" class="btn btn-xs btn-ghost border spur-border" onclick="showToast('Attached ref to GPU Pipeline Demo')">Attach Ref</button>
+                            <button type="button" class="btn btn-xs btn-primary btn-soft" onclick="promoteRef('Open-Weight 9:16 Video Models on Colab L4')">Promote</button>
+                        </div>
+                    </div>
+                    <div class="spur-card-elevated p-2.5 flex items-center justify-between gap-2">
+                        <div class="min-w-0">
+                            <div class="text-xs font-medium truncate">Why Multi-Agent Workflows Need Deterministic Freeze Gates</div>
+                            <div class="text-[11px] spur-faint truncate font-mono-code">arxiv-cs-ai · https://arxiv.org/abs/2612.04192</div>
+                        </div>
+                        <div class="flex items-center gap-1 shrink-0">
+                            <button type="button" class="btn btn-xs btn-ghost border spur-border" onclick="showToast('Attached ref to MCP Server Patterns')">Attach Ref</button>
+                            <button type="button" class="btn btn-xs btn-primary btn-soft" onclick="promoteRef('Why Multi-Agent Workflows Need Freeze Gates')">Promote</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Pipeline Controls Toolbar -->
+        <section class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-3">
+                <div class="join border spur-border rounded-lg p-0.5 bg-[var(--color-spur-surface)]">
+                    <button id="btnBoardMode" class="btn btn-xs join-item btn-primary">☷ Board</button>
+                    <button id="btnTableMode" class="btn btn-xs join-item btn-ghost">☰ Table</button>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="text-xs spur-faint">Tags:</span>
+                    <button class="btn btn-xs btn-ghost border spur-border font-mono-code tag-chip" data-tag="#ai-agents">#ai-agents</button>
+                    <button class="btn btn-xs btn-ghost border spur-border font-mono-code tag-chip" data-tag="#architecture">#architecture</button>
+                    <button class="btn btn-xs btn-ghost border spur-border font-mono-code tag-chip" data-tag="#daily-brief">#daily-brief</button>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <span class="text-xs spur-faint">Sort:</span>
+                <select id="sortSelect" class="select select-xs bg-[var(--color-spur-surface)] border spur-border">
+                    <option value="updated">Updated (newest)</option>
+                    <option value="title">Title (A–Z)</option>
+                    <option value="format">Output Format</option>
+                </select>
+            </div>
+        </section>
+
+        <!-- Kanban Board View (5 Stages, Color-Coded Workflow Status) -->
+        <section id="kanbanView" aria-label="Pipeline Kanban" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3 items-start">
+            <!-- Columns rendered dynamically from pipelineData below -->
+        </section>
+
+        <!-- Table View (daisyUI Table — toggled cleanly, never stacked with Board) -->
+        <section id="tableView" aria-label="Pipeline Table" class="hidden spur-card overflow-x-auto">
+            <table class="table table-sm">
+                <thead>
+                    <tr class="border-b spur-border text-[11px] uppercase tracking-wider spur-muted">
+                        <th>Title</th>
+                        <th>Format</th>
+                        <th>Stage</th>
+                        <th>Workflow / Gate Status</th>
+                        <th>Channels</th>
+                        <th>Updated</th>
+                        <th class="text-right">Action</th>
+                    </tr>
+                </thead>
+                <tbody id="tableBody"></tbody>
+            </table>
+        </section>
+    </main>
+
+    <!-- Toast Notification Container -->
+    <div id="toastRoot" class="toast toast-end toast-bottom z-50"></div>
+
+    <script>
+        const TEMPLATE_HINTS = {
+            article: 'Template: Thesis, Audience, H2 Outline, Key Facts, Refs → kk-desk-generate',
+            image: 'Template: Visual Brief (cover|illustration|cards|free), Format/Style Preset → image-gen',
+            storyboard: 'Template: Logline, Locked Characters, Shot Table → desk/storyboard → Video',
+            podcast: 'Template: Episode Brief, Cold Open, Segments, Voice Profile → kk-solo-podcast',
+            song: 'Template: Mood/Theme, Structure, Lyrics, Genre/BPM, Delivery Profile → kk-music',
+            video: 'Template: Hook, Mode (editorial|avatar|hybrid-pip), brief.yaml → kk-video-generate',
+        };
+
+        const STAGES = [
+            { id: 'idea', label: 'Idea' },
+            { id: 'outline', label: 'Outline / Plan' },
+            { id: 'draft', label: 'Draft / Producing' },
+            { id: 'ready', label: 'Ready / Frozen' },
+            { id: 'published', label: 'Published' },
+        ];
+
+        const FMT_LABELS = {
+            article: 'Article',
+            image: 'Image',
+            storyboard: 'Storyboard',
+            podcast: 'Podcast',
+            song: 'Song',
+            video: 'Video',
+        };
+
+        let items = [
+            { id: 'i1', stage: 'idea', fmt: 'article', title: 'MCP Server Patterns for Local Media Pipelines', tag: '#ai-agents', ch: 2, age: '12m ago', status: null, tone: null, href: './studio-editorial.html' },
+            { id: 'i2', stage: 'idea', fmt: 'image', title: '5-Card XHS Carousel: Latency vs Quality Tradeoffs', tag: '#architecture', ch: 3, age: '45m ago', status: 'Cards job', tone: 'neutral', href: './studio-editorial.html#mode=image' },
+            { id: 'i3', stage: 'idea', fmt: 'storyboard', title: '60s Explainer: How HITL Gates Prevent Drift', tag: '#ai-agents', ch: 1, age: '2h ago', status: null, tone: null, href: './studio-av.html#fmt=storyboard' },
+            { id: 'i4', stage: 'idea', fmt: 'podcast', title: 'Daily Brief #48: Open-Weight Video Models', tag: '#daily-brief', ch: 4, age: '4h ago', status: null, tone: null, href: './studio-av.html#fmt=podcast' },
+
+            { id: 'o1', stage: 'outline', fmt: 'podcast', title: 'Agentic Workflows in Production: Ep 14', tag: '#ai-agents', ch: 3, age: '18m ago', status: 'HITL: Pick a/b/c', tone: 'warning', href: './studio-av.html#fmt=podcast' },
+            { id: 'o2', stage: 'outline', fmt: 'article', title: 'Designing Deterministic Render Queues', tag: '#architecture', ch: 2, age: '1h ago', status: 'Plan Frozen', tone: 'success', href: './studio-editorial.html' },
+            { id: 'o3', stage: 'outline', fmt: 'storyboard', title: 'Spur Board v2 Walkthrough Teaser', tag: '#daily-brief', ch: 2, age: '3h ago', status: '6 Shots Ready', tone: 'neutral', href: './studio-av.html#fmt=storyboard' },
+
+            { id: 'd1', stage: 'draft', fmt: 'video', title: 'GPU Pipeline Demo: Zero to Frozen', tag: '#architecture', ch: 3, age: '2m ago', status: 'GPU 65% · Colab', tone: 'primary', href: './studio-av.html#fmt=video' },
+            { id: 'd2', stage: 'draft', fmt: 'song', title: 'Midnight Build Loop (Lo-Fi Synthwave)', tag: '#daily-brief', ch: 2, age: '24m ago', status: 'HITL: Pick Take 01/02', tone: 'warning', href: './studio-av.html#fmt=song' },
+            { id: 'd3', stage: 'draft', fmt: 'article', title: 'Vector Search at Small Scale', tag: '#architecture', ch: 9, age: '1h ago', status: '2/3 Judges · 1 Note', tone: 'warning', href: './studio-editorial.html' },
+            { id: 'd4', stage: 'draft', fmt: 'image', title: 'Diagram: Multi-Format Asset Graph', tag: '#ai-agents', ch: 2, age: '3h ago', status: '2 Variants Rendered', tone: 'neutral', href: './studio-editorial.html#mode=image' },
+
+            { id: 'r1', stage: 'ready', fmt: 'article', title: 'The State of Local-First AI Studios', tag: '#ai-agents', ch: 9, age: '35m ago', status: 'Frozen SHA · 3/3 PASS', tone: 'success', href: './publish-center.html' },
+            { id: 'r2', stage: 'ready', fmt: 'podcast', title: 'Daily Brief #47: Inference Economics', tag: '#daily-brief', ch: 3, age: '2h ago', status: 'Frozen SHA · 08:12', tone: 'success', href: './publish-center.html' },
+            { id: 'r3', stage: 'ready', fmt: 'video', title: '10x Faster Subtitles with WhisperX', tag: '#architecture', ch: 3, age: '5h ago', status: 'MP4 Verified · Frozen', tone: 'success', href: './publish-center.html' },
+
+            { id: 'p1', stage: 'published', fmt: 'article', title: 'Building a Keyboard-First Media Desk', tag: '#architecture', ch: 9, age: '1d ago', status: 'Dispatched (9/9)', tone: 'success', href: './publish-center.html' },
+            { id: 'p2', stage: 'published', fmt: 'song', title: 'Subroutine Drift (Ambient Focus)', tag: '#daily-brief', ch: 2, age: '2d ago', status: 'Dispatched · -14 LUFS', tone: 'success', href: './publish-center.html' },
+            { id: 'p3', stage: 'published', fmt: 'podcast', title: 'Daily Brief #46: Structured Outputs', tag: '#ai-agents', ch: 3, age: '3d ago', status: 'Dispatched (3/3)', tone: 'success', href: './publish-center.html' },
+            { id: 'p4', stage: 'published', fmt: 'image', title: 'Cheatsheet: FFmpeg Filtergraphs (XHS)', tag: '#architecture', ch: 1, age: '4d ago', status: 'Published · XHS', tone: 'success', href: './publish-center.html' },
+        ];
+
+        let activeFmt = 'all';
+        let activeTag = null;
+        let captureType = 'article';
+        let viewMode = 'board';
+
+        function statusClass(tone) {
+            if (tone === 'warning') return 'pill-warning';
+            if (tone === 'success') return 'pill-success';
+            if (tone === 'primary') return 'pill-primary';
+            if (tone === 'error') return 'pill-error';
+            return 'badge-ghost border spur-border';
+        }
+
+        function cardBorderTone(tone) {
+            if (tone === 'warning') return 'border-warning/45 hover:border-warning';
+            if (tone === 'primary') return 'border-primary/50 hover:border-primary';
+            if (tone === 'success') return 'border-success/35 hover:border-success/70';
+            return 'spur-border hover:border-primary/60';
+        }
+
+        function filteredItems() {
+            const q = document.getElementById('globalSearch').value.trim().toLowerCase();
+            const sort = document.getElementById('sortSelect').value;
+            let list = items.filter((it) => {
+                if (activeFmt !== 'all' && it.fmt !== activeFmt) return false;
+                if (activeTag && it.tag !== activeTag) return false;
+                if (q && !`${it.title} ${it.tag} ${it.fmt} ${it.status ?? ''}`.toLowerCase().includes(q)) return false;
+                return true;
+            });
+            if (sort === 'title') list = [...list].sort((a, b) => a.title.localeCompare(b.title));
+            if (sort === 'format') list = [...list].sort((a, b) => a.fmt.localeCompare(b.fmt));
+            return list;
+        }
+
+        function render() {
+            const list = filteredItems();
+            document.getElementById('itemCountBadge').textContent = `${items.length} items`;
+
+            // Board view
+            const kanban = document.getElementById('kanbanView');
+            kanban.innerHTML = STAGES.map((st) => {
+                const col = list.filter((it) => it.stage === st.id);
+                return `
+                    <div class="spur-card p-3 flex flex-col gap-2.5 min-h-[24rem]" data-stage="${st.id}">
+                        <div class="flex items-center justify-between px-0.5">
+                            <div class="flex items-center gap-2">
+                                <h2 class="text-xs font-semibold tracking-tight">${st.label}</h2>
+                                <span class="badge badge-xs badge-ghost border spur-border font-mono-code">${col.length}</span>
+                            </div>
+                            <span class="spur-faint text-xs">•••</span>
+                        </div>
+                        <div class="flex flex-col gap-2">
+                            ${col.length === 0 ? `<p class="text-xs spur-faint italic py-6 text-center">No matching items</p>` : col.map((it) => `
+                                <a href="${it.href}" class="block rounded-lg p-3 bg-[var(--color-spur-surface-2)] border ${cardBorderTone(it.tone)} transition-colors no-underline group">
+                                    <div class="flex items-center justify-between gap-2 mb-1.5">
+                                        <span class="badge badge-xs font-medium fmt-${it.fmt}">${FMT_LABELS[it.fmt]}</span>
+                                        <span class="font-mono-code text-[10px] spur-faint">${it.age}</span>
+                                    </div>
+                                    <div class="text-[13px] font-medium leading-snug text-[var(--color-spur-text)] group-hover:text-primary transition-colors mb-2">
+                                        ${it.title}
+                                    </div>
+                                    ${it.status ? `<div class="mb-2"><span class="badge badge-xs font-mono-code ${statusClass(it.tone)}">${it.status}</span></div>` : ''}
+                                    <div class="flex items-center justify-between pt-2 border-t spur-border text-[11px] spur-faint font-mono-code">
+                                        <span>${it.tag}</span>
+                                        <span>${it.ch} ch</span>
+                                    </div>
+                                </a>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            // Table view
+            const tbody = document.getElementById('tableBody');
+            tbody.innerHTML = list.map((it) => `
+                <tr class="hover:bg-[var(--color-spur-surface-2)] border-b spur-border">
+                    <td class="font-medium text-xs"><a href="${it.href}" class="hover:text-primary">${it.title}</a></td>
+                    <td><span class="badge badge-xs fmt-${it.fmt}">${FMT_LABELS[it.fmt]}</span></td>
+                    <td class="text-xs spur-muted">${STAGES.find((s) => s.id === it.stage)?.label}</td>
+                    <td>${it.status ? `<span class="badge badge-xs font-mono-code ${statusClass(it.tone)}">${it.status}</span>` : '<span class="text-xs spur-faint">—</span>'}</td>
+                    <td class="font-mono-code text-xs spur-muted">${it.ch} ch</td>
+                    <td class="font-mono-code text-xs spur-faint">${it.age}</td>
+                    <td class="text-right"><a href="${it.href}" class="btn btn-xs btn-ghost border spur-border">Open →</a></td>
+                </tr>
+            `).join('');
+        }
+
+        function showToast(msg) {
+            const root = document.getElementById('toastRoot');
+            const el = document.createElement('div');
+            el.className = 'alert alert-sm spur-card shadow-lg text-xs py-2 px-3 border-primary/50';
+            el.innerHTML = `<span class="text-primary">✓</span><span>${msg}</span>`;
+            root.appendChild(el);
+            setTimeout(() => el.remove(), 2600);
+        }
+
+        function promoteRef(title) {
+            items.unshift({
+                id: 'new-' + Date.now(),
+                stage: 'idea',
+                fmt: captureType,
+                title,
+                tag: '#ai-agents',
+                ch: 2,
+                age: 'just now',
+                status: 'From Collect Ref',
+                tone: 'primary',
+                href: captureType === 'article' || captureType === 'image' ? './studio-editorial.html' : './studio-av.html',
+            });
+            render();
+            showToast(`Promoted "${title}" into Idea (${FMT_LABELS[captureType]})`);
+        }
+
+        // Event bindings
+        document.querySelectorAll('.fmt-filter').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                activeFmt = btn.dataset.fmt;
+                document.querySelectorAll('.fmt-filter').forEach((b) => {
+                    b.classList.toggle('btn-primary', b === btn);
+                    b.classList.toggle('btn-ghost', b !== btn);
+                });
+                render();
+            });
+        });
+
+        document.querySelectorAll('.tag-chip').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                activeTag = activeTag === btn.dataset.tag ? null : btn.dataset.tag;
+                document.querySelectorAll('.tag-chip').forEach((b) => {
+                    const on = b.dataset.tag === activeTag;
+                    b.classList.toggle('btn-primary', on);
+                    b.classList.toggle('btn-ghost', !on);
+                });
+                render();
+            });
+        });
+
+        document.querySelectorAll('.capture-fmt').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                captureType = btn.dataset.type;
+                document.querySelectorAll('.capture-fmt').forEach((b) => {
+                    const on = b === btn;
+                    b.classList.toggle('btn-primary', on);
+                    b.classList.toggle('btn-ghost', !on);
+                    b.classList.toggle('border', !on);
+                    b.classList.toggle('spur-border', !on);
+                });
+                document.getElementById('captureHint').textContent = TEMPLATE_HINTS[captureType];
+            });
+        });
+
+        document.getElementById('captureForm').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const titleEl = document.getElementById('captureTitle');
+            const notesEl = document.getElementById('captureNotes');
+            const val = titleEl.value.trim();
+            if (!val) return;
+            const isUrl = /^https?:\/\//i.test(val);
+            items.unshift({
+                id: 'cap-' + Date.now(),
+                stage: 'idea',
+                fmt: captureType,
+                title: isUrl ? `Harvested: ${val.replace(/^https?:\/\//, '').slice(0, 44)}` : val,
+                tag: '#ai-agents',
+                ch: 2,
+                age: 'just now',
+                status: isUrl ? 'URL Harvested' : 'New Idea',
+                tone: 'primary',
+                href: captureType === 'article' || captureType === 'image' ? './studio-editorial.html' : './studio-av.html',
+            });
+            titleEl.value = '';
+            notesEl.value = '';
+            render();
+            showToast(isUrl ? 'URL harvested into durable desk.root Markdown' : `Captured ${FMT_LABELS[captureType]} idea`);
+        });
+
+        document.getElementById('inboxToggleBtn').addEventListener('click', () => {
+            const tray = document.getElementById('refInboxTray');
+            const open = tray.classList.toggle('hidden');
+            tray.classList.toggle('flex', !open);
+            document.getElementById('inboxToggleBtn').setAttribute('aria-expanded', String(!open));
+            document.getElementById('inboxChevron').textContent = open ? '▾' : '▴';
+        });
+
+        document.getElementById('btnBoardMode').addEventListener('click', () => {
+            viewMode = 'board';
+            document.getElementById('kanbanView').classList.remove('hidden');
+            document.getElementById('tableView').classList.add('hidden');
+            document.getElementById('btnBoardMode').classList.replace('btn-ghost', 'btn-primary');
+            document.getElementById('btnTableMode').classList.replace('btn-primary', 'btn-ghost');
+        });
+
+        document.getElementById('btnTableMode').addEventListener('click', () => {
+            viewMode = 'table';
+            document.getElementById('kanbanView').classList.add('hidden');
+            document.getElementById('tableView').classList.remove('hidden');
+            document.getElementById('btnTableMode').classList.replace('btn-ghost', 'btn-primary');
+            document.getElementById('btnBoardMode').classList.replace('btn-primary', 'btn-ghost');
+        });
+
+        document.getElementById('globalSearch').addEventListener('input', render);
+        document.getElementById('sortSelect').addEventListener('change', render);
+
+        // Shared Light / Dark Spur Theme Toggle
+        function applyTheme(theme) {
+            document.documentElement.setAttribute('data-theme', theme);
+            localStorage.setItem('kk-desk-proto-theme', theme);
+            document.getElementById('themeIcon').textContent = theme === 'dark' ? '☀️' : '🌙';
+        }
+        applyTheme(localStorage.getItem('kk-desk-proto-theme') || 'dark');
+        document.getElementById('themeToggle').addEventListener('click', () => {
+            applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+        });
+
+        render();
+    </script>
+</body>
+</html>
