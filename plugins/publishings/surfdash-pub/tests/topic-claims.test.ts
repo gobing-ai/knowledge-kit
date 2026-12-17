@@ -83,6 +83,25 @@ describe('buildDailyTopicsEntry', () => {
         expect(built.entry.zh).not.toHaveProperty('claim_basis');
     });
 
+    test('preserves all 3-4 key_points labels even when title carries only 2 headlines', () => {
+        const withThreePoints = {
+            zh: posts.zh.replace('---\n\n正文。', '  - "第三故事 — 第三个故事的独立完整句子。"\n---\n\n正文。'),
+            en: posts.en.replace(
+                '---\n\nBody.',
+                '  - "Third Story — A standalone sentence for the third story."\n---\n\nBody.',
+            ),
+            ja: posts.ja.replace('---\n\n本文。', '  - "第三の話題 — 三つ目の話題の独立した文です。"\n---\n\n本文。'),
+        };
+        const built = buildDailyTopicsEntry(withThreePoints);
+        expect(built.ok).toBe(true);
+        if (!built.ok) return;
+        expect(built.entry.zh.headlines).toEqual(['Claude Code', 'OpenAI 新证明']);
+        expect(built.entry.zh.key_points).toEqual(['Claude Code', 'OpenAI 新证明', '第三故事']);
+        expect(built.entry.en.key_points).toEqual(['Claude Code', 'OpenAI', 'Third Story']);
+        expect(built.entry.ja.key_points).toEqual(['Claude Code', 'OpenAI の新証明', '第三の話題']);
+        expect(built.entry.zh.claims).toHaveLength(3);
+    });
+
     // 0408 R2: a title the site collapsed to one headline still derives an entry, and the
     // "leading key_points labels, in order" rule is unchanged for a single headline.
     test('derives an entry from a single-headline title', () => {
@@ -95,8 +114,11 @@ describe('buildDailyTopicsEntry', () => {
         expect(single.ok).toBe(true);
         if (!single.ok) return;
         expect(single.entry.zh.headlines).toEqual(['Claude Code']);
+        expect(single.entry.zh.key_points).toEqual(['Claude Code', 'OpenAI 新证明']);
         expect(single.entry.en.headlines).toEqual(['Claude Code']);
+        expect(single.entry.en.key_points).toEqual(['Claude Code', 'OpenAI']);
         expect(single.entry.ja.headlines).toEqual(['Claude Code']);
+        expect(single.entry.ja.key_points).toEqual(['Claude Code', 'OpenAI の新証明']);
         expect(single.entry.zh.claims.length).toBeGreaterThan(0);
 
         // A single headline that is not the FIRST key_points label is still refused.

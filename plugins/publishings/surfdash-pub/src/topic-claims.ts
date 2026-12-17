@@ -142,7 +142,9 @@ function buildLocaleEntry(markdown: string, locale: PatchLocale): DailyTopicsLoc
     return {
         headlines,
         description,
-        key_points: headlines,
+        // Preserve every key-point label (up to 4), not just the 1-2 title headlines:
+        // writing `headlines` here caused `sd seo retitle` to drop key points #3/#4.
+        key_points: parts.labels,
         claims,
         short_claims: shortClaims,
     };
