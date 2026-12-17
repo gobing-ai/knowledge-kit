@@ -120,7 +120,7 @@
             ├── [active] **G867**: Media Desk kk bot readiness, multi-channel publishing & real metrics readback ([G867_media-desk-kk-bot-readiness-multi-channel-publishing-real-metrics-readback.md](./G867_media-desk-kk-bot-readiness-multi-channel-publishing-real-metrics-readback.md))
             ├── [done] **G868**: Media Desk 2.0 full UI/UX overhaul across all 5 tabs and Studio ([G868_media-desk-2-0-full-ui-ux-overhaul-across-all-5-tabs-and-studio.md](./G868_media-desk-2-0-full-ui-ux-overhaul-across-all-5-tabs-and-studio.md))
             └── [done] **G869**: Merge desk.db into kk.db ([G869_merge-desk-db-into-kk-db.md](./G869_merge-desk-db-into-kk-db.md))
-        └── [backlog] **G87**: Media Desk v3: Multi-Format Desktop, Run Trace Inspector & Bot Feedback Loop ([G87_media-desk-v3-multi-format-desktop-run-trace-inspector-bot-feedback-loop.md](./G87_media-desk-v3-multi-format-desktop-run-trace-inspector-bot-feedback-loop.md))
+        └── [active] **G87**: Media Desk v3: Multi-Format Desktop, Run Trace Inspector & Bot Feedback Loop ([G87_media-desk-v3-multi-format-desktop-run-trace-inspector-bot-feedback-loop.md](./G87_media-desk-v3-multi-format-desktop-run-trace-inspector-bot-feedback-loop.md))
     └── [active] **G9**: kk-smart-seo: evidence-grounded SEO and GEO audits ([G9_kk-smart-seo-evidence-grounded-seo-and-geo-audits.md](./G9_kk-smart-seo-evidence-grounded-seo-and-geo-audits.md))
 [cancelled] **H**: Real STORM generator and wt generator harvest ([H_real-storm-generator-and-wt-generator-harvest.md](./H_real-storm-generator-and-wt-generator-harvest.md))
 [active] **I**: LLM wiki ([I_llm-wiki.md](./I_llm-wiki.md))

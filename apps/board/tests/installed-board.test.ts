@@ -561,8 +561,10 @@ function storeDbPath(): string {
  * The Studio walkthrough needs an item to open; writing it through the real `openDeskStore` seam (not
  * the HTTP action plane) keeps the case independent of `board.actions.enabled`, which the fixture
  * leaves off precisely so the lock banner is also exercised.
+ *
+ * @returns The item's id, for the deep link that reopens it in Studio.
  */
-async function seedDeskItem(): Promise<void> {
+async function seedDeskItem(): Promise<string> {
     // The Board may already hold kk.db open; a later write to legacy desk.db would remain invisible.
     const store = await openDeskStore({ path: storeDbPath() });
     try {
@@ -574,6 +576,7 @@ async function seedDeskItem(): Promise<void> {
         // instead of the empty state: the AC is about those views, not about being empty.
         const day = new Date().toISOString().slice(0, 10);
         await store.upsertMetric({ itemId: item.id, platform: 'xhs', day, views: 120, likes: 7 });
+        return item.id;
     } finally {
         await store.close();
     }
@@ -903,10 +906,15 @@ async function setup(): Promise<void> {
     page.setDefaultTimeout(15_000);
 }
 
-/** Open one module route (optionally with a query) and wait for its shell to mount. */
-async function openModule(id: string, query = ''): Promise<void> {
+/** Open one module route (optionally with a query and a hash) and wait for its shell to mount. */
+async function openModule(id: string, query = '', hash = ''): Promise<void> {
     if (page === null) throw new Error('browser page not ready');
-    await page.goto(`${boardOrigin}/board/modules/${id}${query === '' ? '' : `?${query}`}`, {
+    // A URL that differs from the current one only by its hash is a same-document navigation for the
+    // browser, which never remounts the module: leave the page first so a hashed deep link is read on load.
+    if (hash !== '') await page.goto('about:blank');
+    const search = query === '' ? '' : `?${query}`;
+    const fragment = hash === '' ? '' : `#${hash}`;
+    await page.goto(`${boardOrigin}/board/modules/${id}${search}${fragment}`, {
         waitUntil: 'domcontentloaded',
     });
     // `.kk-board` is rendered by the module itself, so the host's own diagnostic (an unusable
@@ -1001,10 +1009,11 @@ describe('installed Board native modules (AC1/AC7)', () => {
             const heading = await page.locator('h1').first().textContent();
             expect(heading?.trim(), module.id).toBe(module.name);
             // Collect and ITC keep the legacy four-tab strip; the day-centric Daily Voice console
-            // and Media Desk both ship the kit's append-only five-tab strip: Daily Voice (G83/0440:
-            // Today, Generation, Publishing, History, Actions log) and Media Desk (G864/0507: Ideas,
-            // Content, Schedule, Insights, Styles) on the same `ModuleTabs` component.
-            const tabCount = module.id === 'kk-daily-ai-voice2' || module.id === 'kk-desk' ? 5 : 4;
+            // and Media Desk ship the kit's append-only strip on the same `ModuleTabs` component:
+            // Daily Voice five tabs (G83/0440: Today, Generation, Publishing, History, Actions log)
+            // and Media Desk six (0556: Hub & Pipeline, Editorial Studio, A/V Production, Publish
+            // Center, Schedule & Ops, Run Inspector).
+            const tabCount = module.id === 'kk-daily-ai-voice2' ? 5 : module.id === 'kk-desk' ? 6 : 4;
             const selector =
                 module.id === 'kk-daily-ai-voice2' || module.id === 'kk-desk'
                     ? '[role="tab"]'
@@ -1128,39 +1137,42 @@ describe('explicit states (AC3)', () => {
     }, 30_000);
 });
 
-describe('Media Desk shell and Studio (G864)', () => {
-    it('drives the five kit tabs, both Content modes, the month grid and the Studio workbench in both themes', async () => {
+/** The Hub's layout figures, measured live in the browser. */
+interface HubLayout {
+    docScrollWidth: number;
+    innerWidth: number;
+    shellRight: number;
+    maxRowRight: number;
+    buttonsVisible: boolean;
+    gapInput1To2: number;
+    gapInput2ToBtn: number;
+    cardBorderTopWidth: number;
+    alignment: Record<'diagnostic' | 'hero' | 'capture' | 'inbox', { left: number; right: number }>;
+}
+
+describe('Media Desk shell and Studio (G864, 0556)', () => {
+    it('drives the six tabs, the Hub, both Pipeline modes, the Ops sub-tabs and Studio in both themes', async () => {
         if (!ready || page === null) throw new Error('setup did not complete');
         const target = page;
-        await seedDeskItem();
-        const errors = await consoleErrorsDuring(async () => {
-            await openModule('kk-desk', query());
-
-            // The strip is the kit's `ModuleTabs`, in contract order.
-            expect((await target.locator('[role="tab"]').allTextContents()).map((text) => text.trim())).toEqual([
-                'Ideas',
-                'Content',
-                'Schedule',
-                'Insights',
-                'Styles',
-            ]);
-
-            // Ideas: the Reference Inbox is collapsed once user ideas exist (0514 R3), so open it —
-            // after the seeded item renders, which is what settles the default state.
-            await target.locator('.kk-desk-card').first().waitFor({ timeout: 15_000 });
-            if ((await target.locator('.kk-desk-inbox > li').count()) === 0) {
+        const itemId = await seedDeskItem();
+        // The Reference Inbox is collapsed once user ideas exist (0514 R3), so open it — and reopen
+        // it after every remount of the Hub (a Studio swap), because that open state is not kept.
+        const openInbox = async (): Promise<void> => {
+            if ((await target.locator('[data-testid="ref-inbox-toggle"]').getAttribute('aria-expanded')) === 'false') {
                 await target.locator('[data-testid="ref-inbox-toggle"]').click();
             }
             await target.locator('.kk-desk-inbox > li').first().waitFor({ timeout: 15_000 });
-            const ideasLayout = await target.evaluate(() => {
+        };
+        const measureHub = (): Promise<HubLayout> =>
+            target.evaluate(() => {
                 const shell = document.querySelector('.kk-board-desk > div');
                 if (shell === null) throw new Error('missing ModuleShell');
                 const shellRect = shell.getBoundingClientRect();
                 const rows = Array.from(document.querySelectorAll('.kk-desk-inbox > li'));
                 const maxRowRight = Math.max(...rows.map((row) => row.getBoundingClientRect().right));
                 const buttons = Array.from(document.querySelectorAll('.kk-desk-inbox > li button'));
-                // Each reference row now offers TWO actions (New idea + Attach as reference, 0514 R3),
-                // so the assertion is "every action is visible inside the shell", not 1:1 with rows.
+                // Each reference row offers TWO actions (Promote to Idea + Attach Ref), so the
+                // assertion is "every action is visible inside the shell", not 1:1 with rows.
                 const buttonsVisible =
                     buttons.length >= rows.length &&
                     buttons.every((btn) => {
@@ -1213,49 +1225,198 @@ describe('Media Desk shell and Studio (G864)', () => {
                     },
                 };
             });
-            expect(ideasLayout.docScrollWidth).toBeLessThanOrEqual(ideasLayout.innerWidth + 1);
-            expect(ideasLayout.maxRowRight).toBeLessThanOrEqual(ideasLayout.shellRight + 1);
-            expect(ideasLayout.buttonsVisible).toBe(true);
-            expect(ideasLayout.gapInput1To2).toBeLessThanOrEqual(24);
-            expect(ideasLayout.gapInput2ToBtn).toBeLessThanOrEqual(24);
-            expect(ideasLayout.cardBorderTopWidth).toBeGreaterThanOrEqual(1);
-            expect(ideasLayout.alignment.diagnostic.left).toBeLessThanOrEqual(1);
-            expect(ideasLayout.alignment.diagnostic.right).toBeLessThanOrEqual(1);
-            expect(ideasLayout.alignment.hero.left).toBeLessThanOrEqual(1);
-            expect(ideasLayout.alignment.hero.right).toBeLessThanOrEqual(1);
-            expect(ideasLayout.alignment.capture.left).toBeLessThanOrEqual(1);
-            expect(ideasLayout.alignment.capture.right).toBeLessThanOrEqual(1);
-            expect(ideasLayout.alignment.inbox.left).toBeLessThanOrEqual(1);
-            expect(ideasLayout.alignment.inbox.right).toBeLessThanOrEqual(1);
+        const expectHubLayout = (layout: HubLayout, theme: string): void => {
+            expect(layout.docScrollWidth, theme).toBeLessThanOrEqual(layout.innerWidth + 1);
+            expect(layout.maxRowRight, theme).toBeLessThanOrEqual(layout.shellRight + 1);
+            expect(layout.buttonsVisible, theme).toBe(true);
+            expect(layout.gapInput1To2, theme).toBeLessThanOrEqual(24);
+            expect(layout.gapInput2ToBtn, theme).toBeLessThanOrEqual(24);
+            expect(layout.cardBorderTopWidth, theme).toBeGreaterThanOrEqual(1);
+            for (const block of ['diagnostic', 'hero', 'capture', 'inbox'] as const) {
+                expect(layout.alignment[block].left, `${theme} ${block}`).toBeLessThanOrEqual(1);
+                expect(layout.alignment[block].right, `${theme} ${block}`).toBeLessThanOrEqual(1);
+            }
+        };
+        /** `aria-selected` of the one tab named `name`: `"true"` while that tab is the active one. */
+        const selectedTab = (name: string): Promise<string | null> =>
+            target.getByRole('tab', { name, exact: true }).getAttribute('aria-selected');
+        const errors = await consoleErrorsDuring(async () => {
+            await openModule('kk-desk', query());
 
-            // Content: Board is the default and Table replaces it (never both at once).
-            await target.locator('[role="tab"]', { hasText: 'Content' }).click();
+            // The strip is the kit's `ModuleTabs`, in contract order: Ideas and Content merged into
+            // the Hub, and Schedule, Insights and Styles became Schedule & Ops sub-tabs (0556 R1).
+            expect((await target.locator('[role="tab"]').allTextContents()).map((text) => text.trim())).toEqual([
+                'Hub & Pipeline',
+                'Editorial Studio',
+                'A/V Production',
+                'Publish Center',
+                'Schedule & Ops',
+                'Run Inspector',
+            ]);
+            // The Hub is the default tab; the seeded item's card is what settles the default state.
+            expect(await selectedTab('Hub & Pipeline')).toBe('true');
+            await target.locator('.kk-desk-card').first().waitFor({ timeout: 15_000 });
+            await openInbox();
+            expectHubLayout(await measureHub(), 'initial');
+
+            // Needs Attention (0556 R2): four cards — three computed counts and the one shell-level
+            // GPU render panel. The counts come from the item details, so they settle only once that
+            // read has answered; until then the strip shows `…`, never a zero it has not counted.
+            // Failed Runs and Paused Operator Gates have no producer yet (0556 F1): each prints an em
+            // dash and says so rather than a zero that reads as "all clear", and keeps its action link.
+            // Frozen Bundles Ready is counted from staged items, so its zero is a real one.
+            expect(await target.locator('.kk-desk-hero .kk-desk-kpi-label').allTextContents()).toEqual([
+                'Failed Runs',
+                'Paused Operator Gates',
+                'GPU renders in flight',
+                'Frozen Bundles Ready',
+            ]);
+            expect(await target.locator('.kk-desk-hero > .card-bordered').count()).toBe(4);
+            expect(await target.locator('.kk-desk-hero .kk-desk-attention-jobs').count()).toBe(1);
+            await target.locator('.kk-desk-hero .kk-desk-kpi-value', { hasText: /^0$/ }).first().waitFor({
+                timeout: 15_000,
+            });
+            expect(await target.locator('.kk-desk-hero .kk-desk-kpi-value').allTextContents()).toEqual(['—', '—', '0']);
+            expect(await target.locator('.kk-desk-hero .kk-desk-hint').allTextContents()).toEqual([
+                'Not reported yet — nothing records this.',
+                'Not reported yet — nothing records this.',
+            ]);
+            expect(
+                await target
+                    .locator('.kk-desk-hero .kk-desk-attention-link')
+                    .evaluateAll((links) => links.map((link) => [link.textContent?.trim(), link.getAttribute('href')])),
+            ).toEqual([
+                ['Open tab', '#tab=inspector'],
+                ['Open tab', '#tab=av'],
+                ['Open tab', '#tab=publish'],
+            ]);
+            // The strip's columns come from board.css, not from the host grid utilities the Hub
+            // dropped (0556 F2): four tracks on a desktop, two on a tablet, one on a phone.
+            const tracks = async (): Promise<number> =>
+                target
+                    .locator('.kk-desk-attention')
+                    .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length);
+            const viewport = target.viewportSize();
+            if (viewport === null) throw new Error('the page has no viewport');
+            expect(await tracks()).toBe(4);
+            await target.setViewportSize({ width: 1000, height: viewport.height });
+            expect(await tracks()).toBe(2);
+            await target.setViewportSize({ width: 600, height: viewport.height });
+            expect(await tracks()).toBe(1);
+            await target.setViewportSize(viewport);
+            expect(await tracks()).toBe(4);
+
+            // Quick Capture: the six-format bar selects the capture template (0556 R3). Its buttons
+            // sit inside the capture form, so each is `type="button"`: a format click must not submit.
+            const formats = target.locator('.kk-desk-segment button');
+            expect(await formats.count()).toBe(6);
+            // Each label is preceded by its format glyph (`aria-hidden`), which is not part of the name.
+            expect((await formats.allTextContents()).map((text) => text.trim().replace(/^[^\w]+/u, ''))).toEqual([
+                'Article',
+                'Image',
+                'Storyboard',
+                'Song',
+                'Podcast',
+                'Video',
+            ]);
+            expect(
+                await formats.evaluateAll((buttons) =>
+                    buttons.every((button) => (button as HTMLButtonElement).type === 'button'),
+                ),
+            ).toBe(true);
+            await target.locator('.kk-desk-segment button', { hasText: 'Video' }).click();
+            const pressed = await target.locator('.kk-desk-segment button[aria-pressed="true"]').allTextContents();
+            expect(pressed).toHaveLength(1);
+            expect(pressed[0]?.endsWith('Video')).toBe(true);
+            expect(await target.locator('.kk-desk-capture select[aria-label="Output type"]').inputValue()).toBe(
+                'video',
+            );
+            expect(await target.locator('.kk-desk-template-hint').innerText()).toContain('Video template:');
+            expect(await target.locator('.kk-desk-notice').count()).toBe(0);
+
+            // Pipeline (0556 R3): Board is the default and Table replaces it (never both at once).
+            expect(await target.locator('.kk-desk-kanban').count()).toBe(1);
             expect(await target.locator('.kk-desk-column').count()).toBe(5);
-            expect(await target.locator('.kk-desk-kanban .kk-desk-card').count()).toBeGreaterThan(0);
+            expect(await target.locator('.kk-desk-kanban .kk-desk-card').count()).toBe(1);
+            expect(await target.locator('.kk-desk-toggle button[aria-pressed="true"]').innerText()).toBe('Board');
             await target.locator('.kk-desk-toggle button', { hasText: 'Table' }).click();
             expect(await target.locator('.kk-desk-kanban').count()).toBe(0);
             expect(await target.locator('table.kk-desk-table').count()).toBe(1);
+            expect(await target.locator('table.kk-desk-table tbody tr').count()).toBe(1);
+            expect(await target.locator('.kk-desk-toggle button[aria-pressed="true"]').innerText()).toBe('Table');
+            await target.locator('.kk-desk-toggle button', { hasText: 'Board' }).click();
+            expect(await target.locator('table.kk-desk-table').count()).toBe(0);
+            expect(await target.locator('.kk-desk-kanban .kk-desk-card').count()).toBe(1);
 
+            // The format pills filter the Pipeline and live in the hash.
+            await target.locator('.kk-desk-format-pills button', { hasText: 'Image' }).click();
+            await target.waitForURL((url) => url.hash === '#tab=hub&type=image');
+            expect(await target.locator('.kk-desk-kanban .kk-desk-card').count()).toBe(0);
+            expect(await target.locator('.kk-desk-column').count()).toBe(5);
+            await target.locator('.kk-desk-format-pills button', { hasText: 'All formats' }).click();
+            await target.waitForURL((url) => url.hash === '#tab=hub');
+            expect(await target.locator('.kk-desk-kanban .kk-desk-card').count()).toBe(1);
+
+            // Schedule & Ops: the three former tabs are sub-tabs on one route (0556 R1).
+            await target.getByRole('tab', { name: 'Schedule & Ops' }).click();
+            await target.waitForURL((url) => url.hash === '#tab=ops');
+            const opsTabs = target.getByRole('tablist', { name: 'Schedule & Ops views' });
+            expect((await opsTabs.getByRole('tab').allTextContents()).map((text) => text.trim())).toEqual([
+                'Schedule',
+                'Insights',
+                'Collectors',
+                'Brand & Styles',
+            ]);
             // Schedule: a real seven-column month table beside the publish rail.
-            await target.locator('[role="tab"]', { hasText: 'Schedule' }).click();
+            expect(await opsTabs.getByRole('tab', { name: 'Schedule' }).getAttribute('aria-selected')).toBe('true');
             expect(await target.locator('table.kk-desk-month').count()).toBe(1);
             expect(await target.locator('table.kk-desk-month th').count()).toBe(7);
             expect(await target.locator('.kk-desk-rail').count()).toBe(1);
 
             // Insights: the KPI cards, then the chart/table toggle.
-            await target.locator('[role="tab"]', { hasText: 'Insights' }).click();
+            await opsTabs.getByRole('tab', { name: 'Insights' }).click();
+            await target.waitForURL((url) => url.hash === '#tab=ops&ops=insights');
             expect(await target.locator('.kk-desk-kpi-value').count()).toBe(3);
+            // Insights renders the bare `kk-desk-hero` (no attention class), so it needs that rule's
+            // own grid back: it was deleted with the Hub strip's rewrite and the cards stacked (0556 F2).
+            expect(
+                await target
+                    .locator('.kk-desk-hero')
+                    .filter({ has: target.locator('.kk-desk-kpi-value') })
+                    .first()
+                    .evaluate((el) => getComputedStyle(el).display),
+            ).toBe('grid');
             expect(await target.locator('.kk-desk-chart svg').count()).toBe(1);
 
-            // Styles: the extraction form is the tab's one action.
-            await target.locator('[role="tab"]', { hasText: 'Styles' }).click();
+            // Brand & Styles: the extraction form is the sub-tab's one action.
+            await opsTabs.getByRole('tab', { name: 'Brand & Styles' }).click();
+            await target.waitForURL((url) => url.hash === '#tab=ops&ops=brand');
             expect(await target.locator('.kk-desk-extract input').count()).toBe(1);
 
-            // Studio: opened from the Ideas grid, carrying the selection in the hash.
-            await target.locator('[role="tab"]', { hasText: 'Ideas' }).click();
+            // The tabs tasks 0557-0561 own show their interim panels: the format-matched item picker
+            // on the two Studio tabs, the publish drawer behind a selector, and two placeholders.
+            await target.getByRole('tab', { name: 'Editorial Studio' }).click();
+            await target.waitForURL((url) => url.hash === '#tab=editorial');
+            expect(await target.locator('.kk-desk-item-picker > li').count()).toBe(1);
+            await target.getByRole('tab', { name: 'A/V Production' }).click();
+            await target.waitForURL((url) => url.hash === '#tab=av');
+            expect(await target.locator('[data-testid="studio-picker-empty"]').count()).toBe(1);
+            await target.getByRole('tab', { name: 'Publish Center' }).click();
+            await target.waitForURL((url) => url.hash === '#tab=publish');
+            expect(await target.locator('select[aria-label="Publish item"] option').count()).toBe(2);
+            expect(await target.locator('[data-testid="publish-empty"]').count()).toBe(1);
+            await target.getByRole('tab', { name: 'Run Inspector' }).click();
+            await target.waitForURL((url) => url.hash === '#tab=inspector');
+            expect(await target.locator('[data-testid="inspector-empty"]').count()).toBe(1);
+
+            // Studio: opened from the Hub pipeline, carrying the selection in the hash. An article
+            // item edits on Editorial Studio — the tab its format belongs to (0556 R1).
+            await target.getByRole('tab', { name: 'Hub & Pipeline' }).click();
+            await target.waitForURL((url) => url.hash === '#tab=hub');
             await target.locator('.kk-desk-card').first().click();
             await target.waitForSelector('.kk-desk-studio', { timeout: 15_000 });
-            expect(new URL(target.url()).hash).toContain('item=');
+            expect(new URL(target.url()).hash).toContain('tab=editorial&item=');
+            expect(await selectedTab('Editorial Studio')).toBe('true');
             expect(await target.locator('.kk-desk-studio-rail textarea').count()).toBe(1);
             // G868 R6: the cover compositor moved into the format body (`studio-article`), so the
             // cover is located by its own class rather than by the header it used to sit in.
@@ -1278,11 +1439,13 @@ describe('Media Desk shell and Studio (G864)', () => {
 
             // Back returns to the tab the item was opened from.
             await target.locator('.kk-desk-studio-head button').first().click();
+            await target.waitForURL((url) => url.hash === '#tab=hub');
             await target.locator('.kk-desk-studio').waitFor({ state: 'detached' });
-            expect(new URL(target.url()).hash).not.toContain('item=');
+            expect(await selectedTab('Hub & Pipeline')).toBe('true');
             expect(await target.locator('.kk-desk-hero').count()).toBe(1);
 
-            // Both host themes: the module still renders and no console error is raised.
+            // Both host themes: the module still renders, keeps the Hub's layout contract and raises
+            // no console error.
             for (const theme of ['light', 'dark']) {
                 await target.evaluate((value) => document.documentElement.setAttribute('data-theme', value), theme);
                 expect(await target.locator('.kk-board-desk .kk-desk-capture').count(), theme).toBe(1);
@@ -1290,10 +1453,70 @@ describe('Media Desk shell and Studio (G864)', () => {
                     () => getComputedStyle(document.querySelector('.kk-board-desk') as Element).color,
                 );
                 expect(ink, theme).not.toBe('');
+                await openInbox();
+                expectHubLayout(await measureHub(), theme);
             }
+
+            // A v2 bookmark keeps working (0556): Ideas is the Hub, a v2 Studio deep link opens
+            // Studio there, and Styles is Schedule & Ops on Brand & Styles — each rewritten to its
+            // canonical v3 hash.
+            await openModule('kk-desk', query(), 'tab=ideas');
+            await target.waitForURL((url) => url.hash === '#tab=hub');
+            expect(await selectedTab('Hub & Pipeline')).toBe('true');
+            expect(await target.locator('.kk-desk-hub').count()).toBe(1);
+            await openModule('kk-desk', query(), `tab=ideas&item=${itemId}`);
+            await target.waitForSelector('.kk-desk-studio', { timeout: 15_000 });
+            await target.waitForURL((url) => url.hash === `#tab=hub&item=${itemId}`);
+            expect(await selectedTab('Hub & Pipeline')).toBe('true');
+            await openModule('kk-desk', query(), 'tab=styles');
+            await target.waitForURL((url) => url.hash === '#tab=ops&ops=brand');
+            expect(await selectedTab('Schedule & Ops')).toBe('true');
+            expect(await selectedTab('Brand & Styles')).toBe('true');
+            expect(await target.locator('.kk-desk-extract input').count()).toBe(1);
         });
         expect(errors).toEqual([]);
     }, 120_000);
+
+    it('names an unreadable item instead of counting around it, and rewrites a v2 link in place (0556 F3/F4)', async () => {
+        if (!ready || page === null) throw new Error('setup did not complete');
+        const target = page;
+        // Seeded here, not borrowed from the walkthrough above: this case stands on its own.
+        const itemId = await seedDeskItem();
+
+        // Its detail read fails on this mount: the Hub still mounts, the strip settles without the
+        // item, and the shell says so in one line that screen readers announce too.
+        const detailUrl = `${moduleApi('kk-desk')}/api/desk/items/${itemId}`;
+        await target.route(detailUrl, (route) =>
+            route.fulfill({ status: 500, contentType: 'text/plain', body: 'unreadable' }),
+        );
+        const errors = await consoleErrorsDuring(async () => {
+            await openModule('kk-desk', query());
+            const unreadable = target.getByRole('status').filter({ hasText: /^1 item unreadable/ });
+            await unreadable.waitFor({ timeout: 15_000 });
+            expect((await unreadable.innerText()).replace(/\s+/g, ' ')).toBe(
+                '1 item unreadable — Needs Attention and the quality pills leave it out; Reload reads it again.',
+            );
+            expect(await target.locator('.kk-desk-hero .kk-desk-kpi-value').allTextContents()).toEqual(['—', '—', '0']);
+        });
+        await target.unroute(detailUrl);
+        // The stubbed read is the browser's own failed-resource line; nothing else may have errored.
+        expect(errors.filter((text) => !text.includes('status of 500'))).toEqual([]);
+
+        // A v2 link entered in the address bar names the state the module is already in under its
+        // old spelling: the hash is rewritten in place, so Back returns to where the user was instead
+        // of landing on the same state again.
+        await target.getByRole('tab', { name: 'Editorial Studio', exact: true }).click();
+        await target.waitForURL((url) => url.hash === '#tab=editorial');
+        await target.evaluate((hash) => {
+            globalThis.location.hash = hash;
+        }, `#tab=ideas&item=${itemId}`);
+        await target.waitForURL((url) => url.hash === `#tab=hub&item=${itemId}`);
+        await target.goBack();
+        await target.waitForURL((url) => url.hash === '#tab=editorial');
+        expect(
+            await target.getByRole('tab', { name: 'Editorial Studio', exact: true }).getAttribute('aria-selected'),
+        ).toBe('true');
+    }, 60_000);
 });
 
 describe('workspace supersession and reader isolation (AC4/AC5)', () => {

@@ -9,33 +9,35 @@
  * 5. metric series are days-ascending and platform-total-descending.
  */
 import { describe, expect, it } from 'bun:test';
+import type { DeskProductionRow } from '../../src/desk/client';
 import {
     accountCards,
     appendDeskRef,
     availableTags,
+    buildNeedsAttention,
     COVER_HEIGHT,
     COVER_WIDTH,
     captureRoute,
     clampShotCount,
-    clusterIdeas,
     contentFilters,
     coverLayout,
+    DESK_OPS_SUBTABS,
     DESK_OUTPUT_TYPES,
     DESK_STAGES,
     DESK_TAB_LABELS,
     DESK_TABS,
     type DeskOutputFilter,
     type DeskViewItem,
+    type DeskWorkflowRunSummary,
     dailyViewBuckets,
     dayKey,
-    deskHash,
     effectiveMetrics,
     errorHintFor,
     filterByOutputType,
     filterByTags,
     filterItems,
+    formatDeskHash,
     groupByStage,
-    deskHash as hashOf,
     hasRef,
     ideaStreak,
     isArchived,
@@ -46,23 +48,24 @@ import {
     metricSeries,
     metricsInWindow,
     monthGrid,
+    OPS_SUBTAB_LABELS,
     OUTPUT_FILTER_LABELS,
-    parseDeskHash,
     parseDeskHash as parseHash,
     parseRefs,
     platformShares,
+    qualityOf,
     scheduleRail as railOf,
+    runsOfItem,
     STAGE_LABELS,
     scheduleDayOf,
     schedulePatch,
     scheduleRail,
     shotTiles,
-    similarity,
     sortItems,
     stageCounts,
     stageOf,
     storyboardVisible,
-    tokensOf,
+    studioTabForOutputType,
     topPieces,
 } from '../../src/desk/view';
 
@@ -117,43 +120,6 @@ describe('filterItems / sortItems', () => {
         expect(sortItems(items, 'updated').map((row) => row.id)).toEqual(['c', 'b', 'a']);
         expect(sortItems(items, 'title').map((row) => row.id)).toEqual(['a', 'b', 'c']);
         expect(sortItems(items, 'stage').map((row) => row.id)).toEqual(['a', 'b', 'c']);
-    });
-});
-
-describe('relatedness clustering', () => {
-    it('tokenizes latin words and CJK bigrams', () => {
-        const tokens = tokensOf('向量检索 vector search 检索');
-        expect(tokens.has('vector')).toBe(true);
-        expect(tokens.has('search')).toBe(true);
-        expect(tokens.has('检索')).toBe(true);
-        expect(tokens.has('ab')).toBe(false);
-    });
-
-    it('scores empty sets as 0 and identical sets as 1', () => {
-        expect(similarity(new Set(), new Set(['a']))).toBe(0);
-        expect(similarity(new Set(['a', 'b']), new Set(['a', 'b']))).toBe(1);
-        expect(similarity(new Set(['a', 'b']), new Set(['b', 'c']))).toBeCloseTo(1 / 3, 5);
-    });
-
-    it('joins paraphrases in English and Chinese and keeps unrelated topics apart', () => {
-        const clusters = clusterIdeas([
-            item({ id: 'en1', title: 'vector search for small teams', updatedAt: 5 }),
-            item({ id: 'en2', title: 'vector search in production', updatedAt: 4 }),
-            item({ id: 'zh1', title: '向量检索的工程实践', updatedAt: 3 }),
-            item({ id: 'zh2', title: '向量检索在团队里', updatedAt: 2 }),
-            item({ id: 'other', title: 'podcast cover art direction', updatedAt: 1 }),
-        ]);
-        const ids = clusters.map((cluster) => [cluster.lead.id, ...cluster.members.map((member) => member.id)]);
-        expect(ids).toContainEqual(['en1', 'en2']);
-        expect(ids).toContainEqual(['zh1', 'zh2']);
-        expect(ids).toContainEqual(['other']);
-        expect(clusters.find((cluster) => cluster.lead.id === 'en1')?.score).toBeGreaterThan(0.2);
-    });
-
-    it('is deterministic and handles an empty set', () => {
-        expect(clusterIdeas([])).toEqual([]);
-        const one = [item({ id: 'solo', title: 'solo idea' })];
-        expect(clusterIdeas(one)[0]?.score).toBe(1);
     });
 });
 
@@ -412,24 +378,244 @@ describe('month grid / buckets / shares / rail (0507 R3)', () => {
     });
 });
 
-describe('desk hash navigation (0507 R1)', () => {
-    it('defaults to ideas and refuses an unknown tab while keeping the item', () => {
-        // G868 R1: the location also carries the shell's format filter, `all` by default.
-        expect(parseDeskHash('')).toEqual({ tab: 'ideas', itemId: null, outputType: 'all' });
-        expect(parseDeskHash('#tab=styles')).toEqual({ tab: 'styles', itemId: null, outputType: 'all' });
-        expect(parseDeskHash('#tab=nope&item=x7')).toEqual({ tab: 'ideas', itemId: 'x7', outputType: 'all' });
-        expect(Object.keys(DESK_TAB_LABELS)).toEqual([...DESK_TABS]);
+function run(overrides: Partial<DeskWorkflowRunSummary> & { itemId: string }): DeskWorkflowRunSummary {
+    return { kind: 'article', status: 'done', ...overrides };
+}
+
+describe('desk hash routing, v3 six tabs (0556 R1)', () => {
+    it('names the six tabs and the four ops sub-tabs in contract order', () => {
+        expect(DESK_TABS.map((id) => DESK_TAB_LABELS[id])).toEqual([
+            'Hub & Pipeline',
+            'Editorial Studio',
+            'A/V Production',
+            'Publish Center',
+            'Schedule & Ops',
+            'Run Inspector',
+        ]);
+        expect(DESK_OPS_SUBTABS.map((id) => OPS_SUBTAB_LABELS[id])).toEqual([
+            'Schedule',
+            'Insights',
+            'Collectors',
+            'Brand & Styles',
+        ]);
     });
 
-    it('round-trips the tab and the selected item', () => {
-        expect(deskHash('schedule')).toBe('#tab=schedule');
-        expect(parseDeskHash(deskHash('content', 'i9'))).toEqual({
-            tab: 'content',
-            itemId: 'i9',
-            outputType: 'all',
+    it('defaults to the hub for an empty or unknown tab while keeping the item', () => {
+        expect(parseHash('')).toEqual({ tab: 'hub' });
+        expect(parseHash('#tab=nope&item=x7')).toEqual({ tab: 'hub', itemId: 'x7' });
+        expect(parseHash('#tab=publish')).toEqual({ tab: 'publish' });
+    });
+
+    it('maps each v2 tab onto its v3 home instead of dropping the deep link', () => {
+        // Q&A: ideas|content → hub; schedule|insights|styles → the matching Schedule & Ops sub-tab.
+        expect(parseHash('#tab=ideas')).toEqual({ tab: 'hub' });
+        expect(parseHash('#tab=content&item=i1&type=image')).toEqual({ tab: 'hub', itemId: 'i1', type: 'image' });
+        expect(parseHash('#tab=schedule')).toEqual({ tab: 'ops', ops: 'schedule' });
+        expect(parseHash('#tab=insights')).toEqual({ tab: 'ops', ops: 'insights' });
+        expect(parseHash('#tab=styles')).toEqual({ tab: 'ops', ops: 'brand' });
+        // An explicit sub-tab still wins over the legacy default.
+        expect(parseHash('#tab=styles&ops=collectors')).toEqual({ tab: 'ops', ops: 'collectors' });
+    });
+
+    it('strips unknown, empty and off-tab params instead of echoing them into the location', () => {
+        expect(parseHash('#tab=ops&item=&type=&run=&ops=')).toEqual({ tab: 'ops' });
+        expect(parseHash('#tab=ops&ops=nope')).toEqual({ tab: 'ops' });
+        // `all` is the filter default and is not one of the six formats, so it never lands in `type`.
+        expect(parseHash('#tab=hub&type=all&run=x')).toEqual({ tab: 'hub', runId: 'x' });
+        expect(parseHash('#tab=hub&ops=schedule')).toEqual({ tab: 'hub' });
+    });
+
+    it('round-trips every field in a fixed order and omits the absent ones', () => {
+        const full = { tab: 'ops', itemId: 'i9', type: 'song', runId: 'run_1', ops: 'brand' } as const;
+        expect(formatDeskHash(full)).toBe('#tab=ops&item=i9&type=song&run=run_1&ops=brand');
+        expect(parseHash(formatDeskHash(full))).toEqual(full);
+        expect(formatDeskHash({ tab: 'inspector', runId: 'run_2' })).toBe('#tab=inspector&run=run_2');
+        expect(formatDeskHash({ tab: 'av', itemId: '' })).toBe('#tab=av');
+        // A re-encoded legacy link stays put: the second read sees the v3 shape, not the v2 one.
+        const visited = parseHash('#tab=styles&item=i3');
+        expect(parseHash(formatDeskHash(visited))).toEqual({ tab: 'ops', itemId: 'i3', ops: 'brand' });
+    });
+
+    it('sends article and image to Editorial Studio and every timed format to A/V Production', () => {
+        expect(DESK_OUTPUT_TYPES.map(studioTabForOutputType)).toEqual([
+            'editorial',
+            'editorial',
+            'av',
+            'av',
+            'av',
+            'av',
+        ]);
+    });
+});
+
+describe('Needs Attention strip (0556 R2)', () => {
+    const items = [
+        item({ id: 'a', title: 'Video take', status: 'idea' }),
+        item({ id: 'b', title: 'Ready article', status: 'ready' }),
+        item({ id: 'c', title: 'Frozen special' }),
+        item({ id: 'd', title: 'Failed publish', status: 'idea' }),
+        item({ id: 'e', title: 'Broken freeze', status: 'idea' }),
+    ];
+
+    it('counts failed runs, paused gates and frozen bundles, each with its deep link', () => {
+        const summary = buildNeedsAttention(items, [
+            run({ itemId: 'a', kind: 'video', status: 'failed', runId: 'run_a' }),
+            run({ itemId: 'd', kind: 'publish', status: 'failed', runId: null }),
+            run({ itemId: 'a', kind: 'song', status: 'paused', runId: 'run_gate' }),
+            run({ itemId: 'b', kind: 'podcast', status: 'waiting' }),
+            run({ itemId: 'c', kind: 'freeze', status: 'done' }),
+            run({ itemId: 'a', kind: 'article', status: 'done' }),
+            // A failed freeze is no bundle (it counts as a failed run instead), and a gate on an item the
+            // payload no longer has would be a dead link.
+            run({ itemId: 'e', kind: 'freeze', status: 'failed', runId: 'run_e' }),
+            run({ itemId: 'gone', kind: 'video', status: 'paused' }),
+        ]);
+        // A failed run without a run id still reaches the inspector tab.
+        expect(summary.failedRuns).toEqual({
+            count: 3,
+            reported: false,
+            href: '#tab=inspector&run=run_a',
+            entries: [
+                { label: 'Video take', href: '#tab=inspector&run=run_a' },
+                { label: 'Failed publish', href: '#tab=inspector' },
+                { label: 'Broken freeze', href: '#tab=inspector&run=run_e' },
+            ],
         });
-        expect(deskHash('insights', '')).toBe('#tab=insights');
-        expect(deskHash('insights', null)).toBe('#tab=insights');
+        expect(summary.pausedGates).toEqual({
+            count: 2,
+            reported: false,
+            href: '#tab=av&item=a',
+            entries: [
+                { label: 'Video take', href: '#tab=av&item=a' },
+                { label: 'Ready article', href: '#tab=av&item=b' },
+            ],
+        });
+        // `c` is in the queue through its bundle alone: a freeze is what makes it publishable.
+        expect(summary.frozenReady).toEqual({
+            count: 2,
+            reported: true,
+            href: '#tab=publish&item=b',
+            entries: [
+                { label: 'Ready article', href: '#tab=publish&item=b' },
+                { label: 'Frozen special', href: '#tab=publish&item=c' },
+            ],
+        });
+    });
+
+    it('no longer counts a published bundle as frozen and ready, whether by status or by publish stamp', () => {
+        const published = item({ id: 'p', title: 'Published special', status: 'published' });
+        const stamped = item({
+            id: 'q',
+            title: 'Stamped special',
+            status: 'ready',
+            publishedAt: '2026-12-17T08:00:00.000Z',
+        });
+        const summary = buildNeedsAttention(
+            [...items, published, stamped],
+            [
+                run({ itemId: 'p', kind: 'freeze', status: 'done' }),
+                run({ itemId: 'q', kind: 'freeze', status: 'done' }),
+                run({ itemId: 'c', kind: 'freeze', status: 'done' }),
+            ],
+        );
+        expect(summary.frozenReady.entries.map((entry) => entry.label)).toEqual(['Ready article', 'Frozen special']);
+    });
+
+    it('labels a failed run by its run id when the item is not in the payload', () => {
+        const summary = buildNeedsAttention(items, [run({ itemId: 'gone', status: 'failed', runId: 'run_gone' })]);
+        expect(summary.failedRuns.entries).toEqual([{ label: 'run_gone', href: '#tab=inspector&run=run_gone' }]);
+    });
+
+    it('falls back to the tab itself when there are no runs', () => {
+        const summary = buildNeedsAttention(items);
+        expect(summary.failedRuns).toEqual({ count: 0, reported: false, href: '#tab=inspector', entries: [] });
+        expect(summary.pausedGates).toEqual({ count: 0, reported: false, href: '#tab=av', entries: [] });
+        // Without runs only an item already staged `ready` is known to be publishable; a bundle alone
+        // cannot be seen.
+        expect(summary.frozenReady).toEqual({
+            count: 1,
+            reported: true,
+            href: '#tab=publish&item=b',
+            entries: [{ label: 'Ready article', href: '#tab=publish&item=b' }],
+        });
+    });
+
+    it('marks the two cards nothing records as not reported, so their zero never reads as all clear', () => {
+        // Only `queued` and `done` are ever written on a production row (0556 F1): the flag is the
+        // card's, not the data's, and a count that does arrive is still reported.
+        const empty = buildNeedsAttention(items);
+        expect([empty.failedRuns.reported, empty.pausedGates.reported, empty.frozenReady.reported]).toEqual([
+            false,
+            false,
+            true,
+        ]);
+        const counted = buildNeedsAttention(items, [run({ itemId: 'a', status: 'failed', runId: 'run_a' })]);
+        expect(counted.failedRuns.count).toBe(1);
+    });
+
+    it('reports an empty strip for empty inputs', () => {
+        expect(buildNeedsAttention([], [])).toEqual({
+            failedRuns: { count: 0, reported: false, href: '#tab=inspector', entries: [] },
+            pausedGates: { count: 0, reported: false, href: '#tab=av', entries: [] },
+            frozenReady: { count: 0, reported: true, href: '#tab=publish', entries: [] },
+        });
+    });
+
+    it('flattens an item detail into run rows once, without reading the duplicated run projection', () => {
+        // The server derives `workflowRuns` from the same production rows, so reading both would
+        // count one failure twice.
+        expect(
+            runsOfItem('a', {
+                productions: undefined,
+                workflowRuns: [{ runId: 'run_x', kind: 'plan', status: 'failed' }],
+            }),
+        ).toEqual([]);
+        expect(
+            runsOfItem('a', {
+                productions: [
+                    { kind: 'plan', status: 'failed', shotsJson: null, outputJson: null, workflowRunId: 'run_x' },
+                    { kind: 'freeze', status: 'done', shotsJson: null, outputJson: '{}', workflowRunId: null },
+                ],
+                workflowRuns: [{ runId: 'run_x', kind: 'plan', status: 'failed' }],
+            }),
+        ).toEqual([
+            { itemId: 'a', kind: 'plan', status: 'failed', runId: 'run_x' },
+            { itemId: 'a', kind: 'freeze', status: 'done' },
+        ]);
+    });
+
+    it('reads the quality verdict off the newest quality production only', () => {
+        const quality = (outcome: string): DeskProductionRow => ({
+            kind: 'quality',
+            status: 'done',
+            shotsJson: null,
+            outputJson: JSON.stringify({ status: outcome, verdicts: [] }),
+        });
+        expect(qualityOf([])).toBe('not judged');
+        expect(qualityOf([{ kind: 'article', status: 'done', shotsJson: null, outputJson: '{}' }])).toBe('not judged');
+        // Newest first: a re-run still in flight outranks the verdict it is about to replace.
+        expect(qualityOf([{ ...quality('pass'), status: 'pending' }, quality('exclude')])).toBe('running');
+        expect(qualityOf([quality('exclude'), quality('pass')])).toBe('exclude');
+        expect(qualityOf([{ ...quality('pass'), outputJson: '{not json' }])).toBe('not judged');
+    });
+
+    it('counts two failures that lead to the same place as one thing to review', () => {
+        // A failed freeze and a failed sync production of one item both link to the bare tab: listing
+        // the same link twice would double the count.
+        expect(
+            buildNeedsAttention(
+                [item({ id: 'a', title: 'Draft' })],
+                [
+                    run({ itemId: 'a', kind: 'freeze', status: 'failed' }),
+                    run({ itemId: 'a', kind: 'plan', status: 'failed' }),
+                ],
+            ).failedRuns,
+        ).toEqual({
+            count: 1,
+            reported: false,
+            href: '#tab=inspector',
+            entries: [{ label: 'Draft', href: '#tab=inspector' }],
+        });
     });
 });
 
@@ -533,19 +719,40 @@ function tagged(id: string, overrides: Partial<DeskViewItem> = {}): DeskViewItem
 }
 
 describe('output-type filter and hash persistence (G868 R1)', () => {
-    it('round-trips the filter through the hash and defaults to all', () => {
-        expect(parseHash('')).toMatchObject({ tab: 'ideas', outputType: 'all' });
-        expect(parseHash('#tab=content&type=image')).toMatchObject({ tab: 'content', outputType: 'image' });
-        // An unknown or retired type falls back to "all" instead of an empty workbench.
-        expect(parseHash('#tab=content&type=nope')).toMatchObject({ outputType: 'all' });
-        expect(hashOf('content', null, 'image')).toBe('#tab=content&type=image');
-        expect(hashOf('content', 'i1', 'all')).toBe('#tab=content&item=i1');
-        expect(parseHash(hashOf('schedule', 'i2', 'song'))).toMatchObject({
-            tab: 'schedule',
-            itemId: 'i2',
-            outputType: 'song',
-        });
+    it('offers all six formats plus all, and keeps the filtered pipeline at five stages (0556 R3)', () => {
         expect(Object.keys(OUTPUT_FILTER_LABELS)).toEqual(['all', ...DESK_OUTPUT_TYPES]);
+        expect(DESK_OUTPUT_TYPES.map((type) => OUTPUT_FILTER_LABELS[type])).toEqual([
+            'Article',
+            'Image',
+            'Storyboard',
+            'Song',
+            'Podcast',
+            'Video',
+        ]);
+        const audio = { tagsJson: '["audio"]' };
+        const rows = [
+            tagged('a', { ...audio, title: 'Night take', status: 'idea', outputType: 'song', updatedAt: 3 }),
+            tagged('b', { ...audio, title: 'Alpha cut', status: 'drafting', outputType: 'video', updatedAt: 2 }),
+            tagged('c', {
+                title: 'Calm loop',
+                status: 'review',
+                outputType: 'song',
+                updatedAt: 1,
+                tagsJson: '["audio","lofi"]',
+            }),
+        ];
+        // Table mode: one call applies the tag filter, then sorts by the chosen key.
+        const table = contentFilters(rows, { search: '', outputType: 'all', tags: ['audio'], sortKey: 'title' });
+        expect(table.map((row) => row.id)).toEqual(['b', 'c', 'a']);
+        // Board mode: the same filtered rows land in all five columns, newest first inside each.
+        const groups = groupByStage(table);
+        expect(Object.keys(groups)).toEqual([...DESK_STAGES]);
+        expect(groups.idea.map((row) => row.id)).toEqual(['a']);
+        expect(groups.drafting.map((row) => row.id)).toEqual(['b']);
+        expect(groups.review.map((row) => row.id)).toEqual(['c']);
+        // The format pill narrows both modes to the one format.
+        const songs = contentFilters(rows, { search: '', outputType: 'song', tags: [], sortKey: 'updated' });
+        expect(songs.map((row) => row.id)).toEqual(['a', 'c']);
     });
 
     it('filters items by output type, treating "all" as no filter', () => {

@@ -26,7 +26,7 @@ sync: [T3]
 | [kk-smart-seo.md](design/kk-smart-seo.md) | SEO/GEO audit workflow, decision catalogs, stages and one skill | partially shipped (G9, ADR-039; 0281-0284 collection, assessments, typed catalogs and enrichment shipped, 0285 the `kk-smart-seo` workflow + validated narrative + terminal status, 0286 the one `smart-seo` skill + its installed acceptance and documented consumer setup; a live-site audit and feature-level verification remain) |
 | [kk-noun-verb-bots.md](design/kk-noun-verb-bots.md) | Strict noun/verb operations + named browser sessions | shipped (A22, ADR-037/038; tasks 0275–0278; surface §1.8/§1.12) |
 | [kk-cli-surface.md](design/kk-cli-surface.md) | Operator `kk` binary + two-noun tree | shipped (A2/A21) |
-| [kk-desk-board-ui.md](design/kk-desk-board-ui.md) | Media Desk Board module: kit shell, five views, Studio workbench, theme-token stylesheet | shipped in part (G864, ADR-069; tasks 0507–0509 done — feature-level verification pending) |
+| [kk-desk-board-ui.md](design/kk-desk-board-ui.md) | Media Desk Board module: kit shell, six tabs (G864's five views kept as history), Studio workbench, theme-token stylesheet | shipped in part (G864, ADR-069; tasks 0507–0509 done — feature-level verification pending) |
 | [kk-bot-record-codegen.md](design/kk-bot-record-codegen.md) | `kk bot record` / `codegen` / `replay`: transcript schema, ranked-selector normalizer, response-derived receipt, rail-transcript rule | shipped verbs (0382, ADR-038 amdt 2026-11-17); recorder proven in real headless Chromium against a loopback page, live x/threads replay pending operator sessions |
 | [kk-plugin-check.md](design/kk-plugin-check.md) | `kk plugin check` / `login` live readiness probe (ADR-032) | shipped verbs + all fifteen channels (E93, 0215+0216; E94 adds `weibo-pub`, 0291 adds `jike-pub`, 0292 adds `csdn-pub`, 0293 adds `cnblogs-pub`, 0294 adds `sspai-pub`, 0295 adds `xiaoyuzhou-pub`, 0296 adds `shipinhao-pub`, 0297 adds `bilibili-pub`, 0328 adds `linkedin-pub`) |
 | [fan-in-and-fan-out-specification.md](design/fan-in-and-fan-out-specification.md) | `executor fan-in` merge and concurrent `executor fan-out` | shipped (B6) |
@@ -2159,8 +2159,23 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
   durable `<config>/desk/{rules.json,styles.json}` through the same config writers the CLI uses. A
   shipped style preset is immutable: editing or deleting one answers 400 `desk.style.builtin`, and an
   unknown rule answers 400. `DeskClient.presets()` is the browser boundary.
-- **Media Desk 2.0 UI surfaces (G868):** the module's hash carries the shell state —
-  `#tab=<ideas|content|schedule|insights|styles>[&item=<id>][&type=<all|article|image|storyboard|song|podcast|video>]`;
+- **Media Desk 3.0 shell (G87, task 0556):** the tab strip is `hub · editorial · av · publish · ops ·
+  inspector` and the hash carries
+  `#tab=<hub|editorial|av|publish|ops|inspector>[&item=<id>][&type=<article|image|storyboard|song|podcast|video>][&run=<runId>][&ops=<schedule|insights|collectors|brand>]`;
+  `ops` is read only under `tab=ops` and `type` is omitted at `all`. 2.0 tabs still resolve —
+  `ideas`/`content` → `hub`; `schedule`/`insights`/`styles` → `ops` with `ops=schedule|insights|brand` —
+  so saved links keep working. A hash that is only another spelling of the current state (a 2.0
+  tab, a dropped `type=all`) is rewritten in place with `history.replaceState`, so it adds no
+  history entry and Back still leaves the state; a real tab or Studio change keeps pushing one.
+  Tab routing, legacy mapping and the Needs-Attention counts/deep links are pure functions in
+  `view.ts` (`parseDeskHash`, `formatDeskHash`, `buildNeedsAttention`). **Failed Runs** and **Paused
+  Operator Gates** have no producer yet — no production row is ever written `failed`, `paused` or
+  `waiting` — so each shows `—` with *Not reported yet* rather than a `0` that would read as all
+  clear (`NeedsAttentionCard.reported`); the card keeps its link. An item whose detail read fails is
+  left out of the strip and the quality pills, and the shell names it (`1 item unreadable`).
+- **Media Desk 2.0 UI surfaces (G868):** the 2.0 shell state lived in the module's hash as
+  `#tab=<ideas|content|schedule|insights|styles>[&item=<id>][&type=<all|article|image|storyboard|song|podcast|video>]`
+  (historical: the 3.0 shell above rewrites it on load);
   `type` is omitted at `all`, so a bare link keeps its pre-2.0 shape, and an unknown value falls back
   to `all` instead of an empty workbench. The Content Kanban moves cards with HTML5 drag-and-drop
   (persisting `stage`) while keeping the accessible `<select>` fallback, sorts inside each column with
@@ -2251,10 +2266,13 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
 - **Board module UI (G864).** `apps/board/src/desk/` renders on the host kit
   (`@gobing-ai/spur/board/ui`: `ModuleShell`/`ModuleHeader`/`ModuleTabs` + `Card`/`Button`/`Badge`/
   `Diagnostic`/`EmptyState`/`Loading`) inside `.kk-board.kk-board-desk`, with the append-only tab strip
-  `ideas · content · schedule · insights · styles` and the Studio workbench opened by selecting an item
+  `hub · editorial · av · publish · ops · inspector` (G87 shell; 2.0's
+  `ideas · content · schedule · insights · styles` still resolve — see "Media Desk 3.0 shell") and the
+  Studio workbench opened by selecting an item
   (the panel element persists so `ModuleTabs`' `aria-controls` never orphans). `#tab=<tab>&item=<id>`
   is the module's state, so reload and Back preserve both. One file per view —
-  `ideas-panel`/`content-panel`/`schedule-panel`/`insights-panel`/`styles-panel`/`studio-panel`, plus
+  `hub-panel`/`content-panel`/`delegated-tabs`/`schedule-panel`/`insights-panel`/`styles-panel`/
+  `studio-panel`, plus
   `voice-insights` — over the pure projections in `view.ts` (`monthGrid`, `dailyViewBuckets`,
   `platformShares`, `topPieces`, `scheduleRail`, stage/series/cover rules) and the single HTTP seam
   `client.ts`. All layout rules live in `apps/board/src/shared/board.css` scoped to

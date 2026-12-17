@@ -209,3 +209,25 @@ describe('presets() (G868 R5)', () => {
         expect(calls[0]).toBe('http://127.0.0.1:4310/api/modules/kk-desk/api/desk/presets');
     });
 });
+
+describe('templates() (0556 R3)', () => {
+    it('reads the template catalog through the module route and throws when it is unreadable', async () => {
+        const { calls, fetchImpl } = recorder((url) =>
+            url.endsWith('/templates')
+                ? Response.json({ templates: [{ id: 't1', outputType: 'article', name: 'H2 outline', builtin: true }] })
+                : new Response('nope', { status: 500 }),
+        );
+        const client = createDeskClient({ boardOrigin: 'http://127.0.0.1:4310', fetchImpl });
+
+        expect(await client.templates()).toEqual({
+            templates: [{ id: 't1', outputType: 'article', name: 'H2 outline', builtin: true }],
+        });
+        expect(calls[0]?.url).toBe('http://127.0.0.1:4310/api/modules/kk-desk/api/desk/templates');
+
+        const broken = createDeskClient({
+            boardOrigin: 'http://127.0.0.1:4310',
+            fetchImpl: async () => new Response('nope', { status: 500 }),
+        });
+        await expect(broken.templates()).rejects.toThrow('desk templates failed (500)');
+    });
+});

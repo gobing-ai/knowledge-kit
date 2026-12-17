@@ -1,22 +1,30 @@
 import { Badge, Button, Card, CardBody, EmptyState } from '@gobing-ai/spur/board/ui';
-import { useId, useMemo, useState } from 'react';
+import { type FormEvent, useId, useMemo, useState } from 'react';
+import type { BoardClient } from '../shared/api';
+import { ExternalJobsPanel } from '../shared/external-jobs-panel';
+import type { DeskTemplateRow } from './client';
+import { ContentPanel, type ContentPanelProps } from './content-panel';
 import {
+    captureRoute,
+    DESK_JOB_WORKFLOWS,
     DESK_OUTPUT_TYPES,
     type DeskOutputType,
     type DeskViewItem,
-    type IdeaCluster,
+    type NeedsAttentionCard,
+    type NeedsAttentionSummary,
+    OUTPUT_TYPE_ICONS,
     OUTPUT_TYPE_LABELS,
     parseRefs,
-    STAGE_LABELS,
     stageOf,
 } from './view';
 
 /**
- * Ideas — hero summary, type-aware capture, relatedness clusters and the Reference Inbox (0514 R1-R3).
+ * Hub & Pipeline — Needs Attention, Quick Capture, the Reference Inbox and the Multi-Format
+ * Pipeline on one screen (0556 R2/R3; capture and inbox from 0514 R1-R3).
  *
  * Pure presentation over `view.ts` projections: the panel owns local form state only, and every
- * mutation is handed back to the shell so the workbench keeps a single writer. The capture form
- * resets ONLY when the shell reports success, so a refused mutation never eats the operator's text.
+ * mutation is handed back to the shell so the desk keeps a single writer. The capture form resets
+ * ONLY when the shell reports success, so a refused mutation never eats the operator's text.
  */
 
 /** One collect-inbox candidate the operator can promote or attach. */
@@ -28,7 +36,7 @@ export interface InboxItem {
     canonicalUrl: string | null;
 }
 
-/** The template hint shown under the capture bar, per output type. */
+/** The built-in template hint, shown when the template catalog is unreadable or lists none. */
 const TEMPLATE_HINTS: Record<DeskOutputType, string> = {
     article: 'H2 outline, key facts, references',
     image: 'visual brief, subject, composition',
@@ -38,31 +46,32 @@ const TEMPLATE_HINTS: Record<DeskOutputType, string> = {
     video: 'concept, script, beats',
 };
 
-/** What the Ideas panel needs from the shell. */
-export interface IdeasPanelProps {
-    /** Every desk item (the hero's scheduled count reads the whole workbench). */
+/** The computed Needs Attention cards in strip order; the GPU render panel and the Frozen Bundles card follow. */
+const ATTENTION_CARDS = [
+    { key: 'failedRuns', label: 'Failed Runs' },
+    { key: 'pausedGates', label: 'Paused Operator Gates' },
+] as const;
+
+/** What the Hub needs from the shell: the Pipeline's props plus the Hub-only blocks. */
+export interface HubPanelProps extends ContentPanelProps {
+    /** Every active item (the inbox's promote/attach state reads the whole desk). */
     items: readonly DeskViewItem[];
-    /** The idea-stage items the card grid lists after filtering. */
-    ideas: readonly DeskViewItem[];
-    clusters: readonly IdeaCluster[];
-    streak: { days: string[]; streak: number };
+    /** `null` until the item details have been read once: the strip then shows `…`, never a zero it has not counted. */
+    attention: NeedsAttentionSummary | null;
     /** `null` while the inbox is still loading; `available: false` when the Collect store is absent. */
     inbox: { available: boolean; diagnostic?: string; items: InboxItem[] } | null;
-    disabled: boolean;
+    /** The capture templates `GET /api/desk/templates` lists, or `null` when it could not be read. */
+    templates: readonly DeskTemplateRow[] | null;
+    /** The Board client the shared external-jobs panel reads (a Board route, not a desk route, G866 R6). */
+    boardClient: BoardClient;
     /** `true` when the idea was captured — the form only then clears itself. */
     onCreate: (input: { title: string; body: string; outputType: DeskOutputType }) => Promise<boolean>;
-    onOpen: (id: string) => void;
     onPromote: (item: InboxItem, outputType: DeskOutputType) => Promise<void>;
     onAttachRef: (ideaId: string, item: InboxItem) => Promise<void>;
 }
 
-/** The Ideas tab. */
-export function IdeasPanel(props: IdeasPanelProps) {
-    const scheduled = props.items.filter((item) => {
-        const stage = stageOf(item);
-        return stage === 'ready' || stage === 'published';
-    }).length;
-
+/** The Hub & Pipeline tab. */
+export function HubPanel(props: HubPanelProps) {
     const [outputType, setOutputType] = useState<DeskOutputType>('article');
     const [title, setTitle] = useState('');
     const [body, setBody] = useState('');
@@ -70,22 +79,25 @@ export function IdeasPanel(props: IdeasPanelProps) {
     // has their own ideas — the news pool must not dominate them (0514 R3). The DEFAULT follows the
     // settled data (items load asynchronously); an operator click then wins for the rest of the visit.
     const [inboxOverride, setInboxOverride] = useState<boolean | null>(null);
-    const inboxOpen = inboxOverride ?? props.ideas.length === 0;
     const [inboxSearch, setInboxSearch] = useState('');
     const [inboxSource, setInboxSource] = useState('');
     const [attachTarget, setAttachTarget] = useState('');
     const inboxId = useId();
 
+    // Idea-stage items are what a reference can attach to.
+    const ideas = useMemo(() => props.items.filter((item) => stageOf(item) === 'idea'), [props.items]);
+    const inboxOpen = inboxOverride ?? ideas.length === 0;
+
     const attachedRefs = useMemo(() => {
         const map = new Map<string, string[]>();
-        for (const idea of props.ideas) {
+        for (const idea of ideas) {
             map.set(
                 idea.id,
                 parseRefs(idea.refsJson).flatMap((ref) => (ref.itemId === undefined ? [] : [ref.itemId])),
             );
         }
         return map;
-    }, [props.ideas]);
+    }, [ideas]);
 
     const sources = useMemo(
         () => [...new Set((props.inbox?.items ?? []).map((item) => item.source))].sort(),
@@ -102,9 +114,13 @@ export function IdeasPanel(props: IdeasPanelProps) {
         );
     }, [props.inbox, inboxSearch, inboxSource]);
 
-    const target = attachTarget !== '' ? attachTarget : (props.ideas[0]?.id ?? '');
+    const target = attachTarget !== '' ? attachTarget : (ideas[0]?.id ?? '');
 
-    async function submit(event: React.FormEvent<HTMLFormElement>): Promise<void> {
+    // A URL in the title box harvests through the server instead of creating an idea (0514 R1).
+    const isUrl = captureRoute(title.trim()) === 'url';
+    const templateNames = (props.templates ?? []).filter((row) => row.outputType === outputType).map((row) => row.name);
+
+    async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
         event.preventDefault();
         if (title.trim() === '' && body.trim() === '') return;
         const ok = await props.onCreate({ title, body, outputType });
@@ -114,30 +130,43 @@ export function IdeasPanel(props: IdeasPanelProps) {
     }
 
     return (
-        <section aria-label="Ideas" className="kk-desk-ideas">
-            <div className="kk-desk-hero">
+        <section aria-label="Hub & Pipeline" className="kk-desk-hub">
+            <section aria-label="Needs attention" className="kk-desk-hero kk-desk-attention">
+                {ATTENTION_CARDS.map(({ key, label }) => (
+                    <AttentionCard key={key} label={label} card={props.attention?.[key] ?? null} />
+                ))}
+                {/* The one shell-level mount of the GPU render panel (0556 R2); the A/V studio keeps its
+                    own because it renders a different workflow set. */}
                 <Card variant="bordered">
                     <CardBody>
-                        <span className="kk-desk-kpi-label">Ideas waiting</span>
-                        <strong className="kk-desk-kpi-value">{props.ideas.length}</strong>
+                        <span className="kk-desk-kpi-label">GPU renders in flight</span>
+                        <div className="kk-desk-attention-jobs">
+                            <ExternalJobsPanel client={props.boardClient} workflows={DESK_JOB_WORKFLOWS} />
+                        </div>
                     </CardBody>
                 </Card>
-                <Card variant="bordered">
-                    <CardBody>
-                        <span className="kk-desk-kpi-label">Ready or published</span>
-                        <strong className="kk-desk-kpi-value">{scheduled}</strong>
-                    </CardBody>
-                </Card>
-                <Card variant="bordered">
-                    <CardBody>
-                        <span className="kk-desk-kpi-label">Capture streak</span>
-                        <strong className="kk-desk-kpi-value">{props.streak.streak}</strong>
-                        <small>{props.streak.days.length} capture day(s)</small>
-                    </CardBody>
-                </Card>
-            </div>
+                <AttentionCard label="Frozen Bundles Ready" card={props.attention?.frozenReady ?? null} />
+            </section>
 
+            <h3>Quick Capture</h3>
             <form className="kk-desk-capture" onSubmit={(event) => void submit(event)}>
+                <fieldset className="kk-desk-segment">
+                    <legend className="sr-only">Output format</legend>
+                    {DESK_OUTPUT_TYPES.map((type) => (
+                        <Button
+                            key={type}
+                            // Inside the capture form: a format click must not submit.
+                            type="button"
+                            variant={outputType === type ? 'primary' : 'ghost'}
+                            size="xs"
+                            aria-pressed={outputType === type}
+                            onClick={() => setOutputType(type)}
+                        >
+                            <span aria-hidden="true">{OUTPUT_TYPE_ICONS[type]}</span>
+                            {OUTPUT_TYPE_LABELS[type]}
+                        </Button>
+                    ))}
+                </fieldset>
                 <select
                     className="input input-sm"
                     aria-label="Output type"
@@ -170,68 +199,20 @@ export function IdeasPanel(props: IdeasPanelProps) {
                     Capture
                 </Button>
                 <p className="kk-desk-template-hint">
-                    {OUTPUT_TYPE_LABELS[outputType]} template: {TEMPLATE_HINTS[outputType]}
+                    <Badge variant="ghost" size="xs">
+                        Template
+                    </Badge>
+                    <span>
+                        {OUTPUT_TYPE_LABELS[outputType]} template:{' '}
+                        {templateNames.length > 0 ? templateNames.join(' · ') : TEMPLATE_HINTS[outputType]}
+                    </span>
+                    {isUrl ? (
+                        <Badge variant="success" size="xs" data-testid="capture-url-detected">
+                            URL detected — harvests as a reference
+                        </Badge>
+                    ) : null}
                 </p>
             </form>
-
-            <h3>Related ideas</h3>
-            {props.ideas.length === 0 ? (
-                <EmptyState testId="no-ideas">
-                    No ideas yet. Capture the first one above and it lands in the Content pipeline.
-                </EmptyState>
-            ) : (
-                <div className="kk-desk-idea-grid">
-                    {props.clusters.map((cluster) => {
-                        const lead = cluster.lead;
-                        const tags = parseTags(lead.tagsJson);
-                        const refs = parseRefs(lead.refsJson);
-                        const type = (lead.outputType ?? 'article') as DeskOutputType;
-                        return (
-                            <Card key={lead.id} variant="bordered">
-                                <CardBody>
-                                    <button
-                                        type="button"
-                                        className="kk-desk-card"
-                                        onClick={() => props.onOpen(lead.id)}
-                                    >
-                                        <strong>{lead.title === '' ? '(untitled)' : lead.title}</strong>
-                                        <small>{STAGE_LABELS[stageOf(lead)]}</small>
-                                    </button>
-                                    <p className="kk-desk-idea-badges">
-                                        <Badge variant="ghost" size="xs">
-                                            {OUTPUT_TYPE_LABELS[type] ?? type}
-                                        </Badge>
-                                        <Badge variant="ghost" size="xs">
-                                            {tags.length} tag(s)
-                                        </Badge>
-                                        <Badge variant="ghost" size="xs">
-                                            {refs.length} ref(s)
-                                        </Badge>
-                                    </p>
-                                    {cluster.members.length === 0 ? null : (
-                                        <>
-                                            <p className="kk-desk-cluster-meta">
-                                                <Badge variant="ghost" size="xs">
-                                                    {cluster.members.length} related
-                                                </Badge>
-                                            </p>
-                                            <ul className="kk-desk-cluster-members">
-                                                {cluster.members.map((member) => (
-                                                    <li key={member.id}>
-                                                        <button type="button" onClick={() => props.onOpen(member.id)}>
-                                                            {member.title === '' ? '(untitled)' : member.title}
-                                                        </button>
-                                                    </li>
-                                                ))}
-                                            </ul>
-                                        </>
-                                    )}
-                                </CardBody>
-                            </Card>
-                        );
-                    })}
-                </div>
-            )}
 
             <section aria-label="Reference Inbox" className="kk-desk-ref-inbox">
                 <button
@@ -285,7 +266,7 @@ export function IdeasPanel(props: IdeasPanelProps) {
                         ) : (
                             <ul className="kk-desk-inbox">
                                 {inboxRows.map((item) => {
-                                    const promoted = props.ideas.some(
+                                    const promoted = ideas.some(
                                         (idea) =>
                                             idea.title === item.title ||
                                             idea.body === (item.canonicalUrl ?? item.source),
@@ -313,9 +294,9 @@ export function IdeasPanel(props: IdeasPanelProps) {
                                                 disabled={props.disabled}
                                                 onClick={() => void props.onPromote(item, outputType)}
                                             >
-                                                New idea
+                                                Promote to Idea
                                             </Button>
-                                            {props.ideas.length > 0 ? (
+                                            {ideas.length > 0 ? (
                                                 <span className="kk-desk-attach">
                                                     <select
                                                         className="input input-sm"
@@ -323,7 +304,7 @@ export function IdeasPanel(props: IdeasPanelProps) {
                                                         value={target}
                                                         onChange={(event) => setAttachTarget(event.target.value)}
                                                     >
-                                                        {props.ideas.map((idea) => (
+                                                        {ideas.map((idea) => (
                                                             <option key={idea.id} value={idea.id}>
                                                                 {idea.title === '' ? '(untitled)' : idea.title}
                                                             </option>
@@ -335,7 +316,7 @@ export function IdeasPanel(props: IdeasPanelProps) {
                                                         disabled={props.disabled || target === ''}
                                                         onClick={() => void props.onAttachRef(target, item)}
                                                     >
-                                                        Attach as reference
+                                                        Attach Ref
                                                     </Button>
                                                 </span>
                                             ) : null}
@@ -347,17 +328,47 @@ export function IdeasPanel(props: IdeasPanelProps) {
                     </div>
                 ) : null}
             </section>
+
+            <ContentPanel {...props} />
         </section>
     );
 }
 
-/** Parse `tagsJson`; malformed or absent reads as an empty list. */
-function parseTags(tagsJson: string | null | undefined): string[] {
-    if (tagsJson === null || tagsJson === undefined || tagsJson === '') return [];
-    try {
-        const parsed = JSON.parse(tagsJson) as unknown;
-        return Array.isArray(parsed) ? parsed.filter((tag): tag is string => typeof tag === 'string') : [];
-    } catch {
-        return [];
+/** One computed Needs Attention card: the count, its first entries, and where the card leads.
+ * `card === null` means the runs have not been read yet: the count is unknown, not zero. A card no
+ * producer records yet prints an em dash instead of a zero that would read as "all clear" (0556 F1). */
+function AttentionCard({ label, card }: { label: string; card: NeedsAttentionCard | null }) {
+    if (card === null) {
+        return (
+            <Card variant="bordered">
+                <CardBody>
+                    <span className="kk-desk-kpi-label">{label}</span>
+                    <strong className="kk-desk-kpi-value">…</strong>
+                </CardBody>
+            </Card>
+        );
     }
+    const shown = card.entries.slice(0, 3);
+    const unreported = !card.reported && card.count === 0;
+    return (
+        <Card variant="bordered">
+            <CardBody>
+                <span className="kk-desk-kpi-label">{label}</span>
+                <strong className="kk-desk-kpi-value">{unreported ? '—' : card.count}</strong>
+                {unreported ? <p className="kk-desk-hint">Not reported yet — nothing records this.</p> : null}
+                <ul className="kk-desk-attention-entries">
+                    {shown.map((entry) => (
+                        // Entries are unique by link + label (`needsAttentionCard` dedupes on that pair).
+                        <li key={`${entry.href}#${entry.label}`}>
+                            <a href={entry.href}>{entry.label}</a>
+                        </li>
+                    ))}
+                </ul>
+                {card.count > shown.length ? <small>+{card.count - shown.length} more</small> : null}
+                <a className="kk-desk-attention-link" href={card.href}>
+                    {card.count === 0 ? 'Open tab' : 'Review'}
+                </a>
+            </CardBody>
+        </Card>
+    );
 }

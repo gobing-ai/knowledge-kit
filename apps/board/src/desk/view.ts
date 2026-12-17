@@ -6,7 +6,7 @@
  * the Board's rules are unit-tested without a browser and the components stay thin.
  */
 
-import type { DeskChannelRow } from './client';
+import type { DeskChannelRow, DeskProductionRow } from './client';
 
 /** The five Pipeline columns every item sits in. */
 export const DESK_STAGES = ['idea', 'drafting', 'review', 'ready', 'published'] as const;
@@ -105,6 +105,16 @@ export const OUTPUT_TYPE_LABELS: Record<DeskOutputType, string> = {
     video: 'Video',
 };
 
+/** One glyph per format, so a card is scannable before it is read (shared by Hub and Pipeline). */
+export const OUTPUT_TYPE_ICONS: Record<DeskOutputType, string> = {
+    article: '📄',
+    image: '🖼️',
+    storyboard: '🎬',
+    song: '🎵',
+    podcast: '🎙️',
+    video: '🎥',
+};
+
 /** One `desk-idea/v1` reference (a Collect item, a URL, or another desk item). */
 export interface DeskRef {
     kind: 'collect' | 'url' | 'item';
@@ -174,6 +184,14 @@ export function appendDeskRef(
 /** Archived items leave the active board rather than collapsing into the `idea` column. */
 export function isArchived(item: Pick<DeskViewItem, 'status' | 'stage'>): boolean {
     return (item.stage ?? item.status).toLowerCase() === 'archived';
+}
+
+/** Published bundles left the ready pool: only `archived` exits `activeItems`, so that is not implied. */
+export function isPublished(item: Pick<DeskViewItem, 'status' | 'stage' | 'publishedAt'>): boolean {
+    return (
+        stageOf(item) === 'published' ||
+        (item.publishedAt !== null && item.publishedAt !== undefined && item.publishedAt !== '')
+    );
 }
 
 /** Map a free-form item status onto a column; an unknown status is an idea, never dropped. */
@@ -326,67 +344,6 @@ export function errorHintFor(error: { code?: string; message?: string } | string
         return 'This item no longer exists on the server. Reload the workbench to get the current list.';
     }
     return message === '' ? 'The action failed. Reload to retry.' : `The action failed: ${message}`;
-}
-
-/** Tokens for relatedness: latin words (≥3 chars) plus overlapping CJK bigrams. */
-export function tokensOf(text: string): Set<string> {
-    const tokens = new Set<string>();
-    for (const word of text.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []) tokens.add(word);
-    const cjk = text.replace(/[^\u4e00-\u9fff]/g, '');
-    for (let index = 0; index + 2 <= cjk.length; index += 1) tokens.add(cjk.slice(index, index + 2));
-    return tokens;
-}
-
-/** Jaccard similarity of two token sets; 0 when either is empty. */
-export function similarity(left: Set<string>, right: Set<string>): number {
-    if (left.size === 0 || right.size === 0) return 0;
-    let shared = 0;
-    for (const token of left) if (right.has(token)) shared += 1;
-    return shared / (left.size + right.size - shared);
-}
-
-/** One relatedness cluster: a lead idea plus the ideas that share its vocabulary. */
-export interface IdeaCluster {
-    lead: DeskViewItem;
-    members: DeskViewItem[];
-    /** Highest pairwise similarity inside the cluster (1 for a singleton). */
-    score: number;
-}
-
-/** Default relatedness threshold — tuned so two paraphrases of one idea join, two topics do not. */
-export const RELATEDNESS_THRESHOLD = 0.2;
-
-/**
- * Cluster ideas by lexical relatedness (bilingual): greedy, deterministic, and seed-order stable so
- * the same items always produce the same clusters.
- *
- * @param items - candidate items (already filtered to the Ideas view if desired).
- * @param threshold - minimum Jaccard similarity to join a cluster.
- */
-export function clusterIdeas(items: readonly DeskViewItem[], threshold = RELATEDNESS_THRESHOLD): IdeaCluster[] {
-    const ordered = [...items].sort(
-        (left, right) => right.updatedAt - left.updatedAt || left.id.localeCompare(right.id),
-    );
-    const tokens = new Map(ordered.map((item) => [item.id, tokensOf(`${item.title} ${item.body}`)]));
-    const clusters: IdeaCluster[] = [];
-    const taken = new Set<string>();
-    for (const lead of ordered) {
-        if (taken.has(lead.id)) continue;
-        taken.add(lead.id);
-        const leadTokens = tokens.get(lead.id) ?? new Set<string>();
-        const members: DeskViewItem[] = [];
-        let score = 1;
-        for (const candidate of ordered) {
-            if (taken.has(candidate.id)) continue;
-            const ratio = similarity(leadTokens, tokens.get(candidate.id) ?? new Set<string>());
-            if (ratio < threshold) continue;
-            members.push(candidate);
-            taken.add(candidate.id);
-            score = Math.max(score, ratio);
-        }
-        clusters.push({ lead, members, score: Number(score.toFixed(3)) });
-    }
-    return clusters;
 }
 
 /** `YYYY-MM-DD` in local time. */
@@ -664,18 +621,24 @@ export function accountCards(rows: AccountRows): AccountCard[] {
     });
 }
 
-/* ── G864 / task 0507: shell navigation and panel projections ───────────────────────────── */
+/* ── G864 / task 0507 + G87 / task 0556: shell navigation and panel projections ───────────────── */
 
 /**
- * The five top-level Desk views, in contract order.
+ * The six top-level Desk tabs, in contract order (0556 R1).
  *
  * Append-only: `ModuleTabs` renders this order verbatim and the hash stores the id, so reordering
  * rewrites every bookmarked `#tab=` link.
  */
-export const DESK_TABS = ['ideas', 'content', 'schedule', 'insights', 'styles'] as const;
+export const DESK_TABS = ['hub', 'editorial', 'av', 'publish', 'ops', 'inspector'] as const;
 
 /** One Desk tab id. */
 export type DeskTab = (typeof DESK_TABS)[number];
+
+/** The Schedule & Ops sub-tabs, in nav order. */
+export const DESK_OPS_SUBTABS = ['schedule', 'insights', 'collectors', 'brand'] as const;
+
+/** One Schedule & Ops sub-tab id. */
+export type OpsSubTab = (typeof DESK_OPS_SUBTABS)[number];
 
 /**
  * The workflows Media Desk renders in the shared external-jobs panel (G866 R6).
@@ -687,57 +650,241 @@ export const DESK_JOB_WORKFLOWS = ['kk-video-generate', 'kk-music', 'kk-desk-gen
 
 /** Tab labels as `ModuleTabs` shows them. */
 export const DESK_TAB_LABELS: Record<DeskTab, string> = {
-    ideas: 'Ideas',
-    content: 'Content',
-    schedule: 'Schedule',
-    insights: 'Insights',
-    styles: 'Styles',
+    hub: 'Hub & Pipeline',
+    editorial: 'Editorial Studio',
+    av: 'A/V Production',
+    publish: 'Publish Center',
+    ops: 'Schedule & Ops',
+    inspector: 'Run Inspector',
 };
 
-/** The Desk location a hash encodes: the active tab plus the item open in Studio, if any. */
+/** Sub-tab labels for the Schedule & Ops nav. */
+export const OPS_SUBTAB_LABELS: Record<OpsSubTab, string> = {
+    schedule: 'Schedule',
+    insights: 'Insights',
+    collectors: 'Collectors',
+    brand: 'Brand & Styles',
+};
+
+/**
+ * The v2 tab ids and where each moved (0556 Q&A): Ideas and Content merged into the Hub; Schedule,
+ * Insights and Styles became Schedule & Ops sub-tabs. A bookmark keeps working instead of landing on
+ * an empty module.
+ */
+const LEGACY_DESK_TABS: Record<string, { tab: DeskTab; ops?: OpsSubTab }> = {
+    ideas: { tab: 'hub' },
+    content: { tab: 'hub' },
+    schedule: { tab: 'ops', ops: 'schedule' },
+    insights: { tab: 'ops', ops: 'insights' },
+    styles: { tab: 'ops', ops: 'brand' },
+};
+
+/** The Desk location a hash encodes; every field but the tab is absent when unset. */
 export interface DeskLocation {
     tab: DeskTab;
-    itemId: string | null;
-    /** The shell's output-type filter (G868 R1); `all` is the default and stays out of the hash. */
-    outputType: DeskOutputFilter;
+    /** The item open in Studio or Publish Center. */
+    itemId?: string;
+    /** The format a link names; the filter default `all` is never written. */
+    type?: DeskOutputType;
+    /** The run the Run Inspector shows. */
+    runId?: string;
+    /** The Schedule & Ops sub-tab; only kept while `tab` is `ops`. */
+    ops?: OpsSubTab;
+}
+
+/** `value` when it is one of `allowed`, else `undefined`. */
+function oneOf<T extends string>(value: string | null, allowed: readonly T[]): T | undefined {
+    return value !== null && (allowed as readonly string[]).includes(value) ? (value as T) : undefined;
 }
 
 /**
- * Read `#tab=<tab>&item=<id>` back into a location.
+ * Read `#tab=<tab>&item=<id>&type=<format>&run=<runId>&ops=<subtab>` back into a location.
  *
- * An unknown or absent tab falls back to `ideas` (never an empty module); an unknown item id is kept
+ * An unknown or absent tab falls back to `hub` (never an empty module); an unknown item id is kept
  * because only the state payload can say whether it still exists, and dropping it here would lose the
- * operator's link on a slow first load.
+ * operator's link on a slow first load. Unknown, empty and off-tab parameters are dropped so a
+ * re-encoded hash is canonical.
  *
  * @param hash - `location.hash`, with or without the leading `#`.
  */
 export function parseDeskHash(hash: string): DeskLocation {
     const params = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
-    const tab = params.get('tab');
-    const itemId = params.get('item');
-    const type = params.get('type');
-    const outputType: DeskOutputFilter =
-        type !== null && (DESK_OUTPUT_TYPES as readonly string[]).includes(type) ? (type as DeskOutputType) : 'all';
+    const legacy = LEGACY_DESK_TABS[params.get('tab') ?? ''];
+    const tab = oneOf(params.get('tab'), DESK_TABS) ?? legacy?.tab ?? 'hub';
+    const itemId = params.get('item') || undefined;
+    const type = oneOf(params.get('type'), DESK_OUTPUT_TYPES);
+    const runId = params.get('run') || undefined;
+    const ops = tab === 'ops' ? (oneOf(params.get('ops'), DESK_OPS_SUBTABS) ?? legacy?.ops) : undefined;
     return {
-        tab: tab !== null && (DESK_TABS as readonly string[]).includes(tab) ? (tab as DeskTab) : 'ideas',
-        itemId: itemId === null || itemId === '' ? null : itemId,
-        outputType,
+        tab,
+        ...(itemId === undefined ? {} : { itemId }),
+        ...(type === undefined ? {} : { type }),
+        ...(runId === undefined ? {} : { runId }),
+        ...(ops === undefined ? {} : { ops }),
     };
 }
 
 /**
- * Encode a location as the module's hash.
+ * Encode a location as the module's hash, parameters in contract order and absent when unset, so
+ * `parseDeskHash(formatDeskHash(loc))` returns the same location.
  *
- * @param tab - the active tab.
- * @param itemId - the Studio item; `null`/empty omits the parameter entirely.
+ * @param loc - the location to link to.
  */
-export function deskHash(tab: DeskTab, itemId: string | null = null, outputType: DeskOutputFilter = 'all'): string {
+export function formatDeskHash(loc: DeskLocation): string {
     const params = new URLSearchParams();
-    params.set('tab', tab);
-    if (itemId !== null && itemId !== '') params.set('item', itemId);
-    // `all` is the default, so it stays out of the URL: a plain link keeps its old shape.
-    if (outputType !== 'all') params.set('type', outputType);
+    params.set('tab', loc.tab);
+    if (loc.itemId) params.set('item', loc.itemId);
+    if (loc.type) params.set('type', loc.type);
+    if (loc.runId) params.set('run', loc.runId);
+    if (loc.ops) params.set('ops', loc.ops);
     return `#${params.toString()}`;
+}
+
+/** The Studio tab that edits a format (0556 R1): text and stills in Editorial, timed media in A/V. */
+export function studioTabForOutputType(outputType: DeskOutputType): 'editorial' | 'av' {
+    return outputType === 'article' || outputType === 'image' ? 'editorial' : 'av';
+}
+
+/**
+ * One recorded production or workflow run the Needs Attention strip reads (0556 R2), flattened
+ * across items: the `productions` rows and `workflowRuns` of `DeskClient#item`, carrying the item id
+ * because the gate and bundle deep links need it.
+ */
+export interface DeskWorkflowRunSummary {
+    itemId: string;
+    /** Production kind as the desk records it (`article`, `freeze`, `publish`, …). */
+    kind: string;
+    /** Status as the desk recorded it: `queued` or `done` today; `failed`/`paused`/`waiting` need a producer. */
+    status: string;
+    /** The Spur run the production launched; a synchronous production (a freeze) records none. */
+    runId?: string | null;
+}
+
+/** One thing that needs attention: the name the card prints and where it links. */
+export interface NeedsAttentionEntry {
+    label: string;
+    href: string;
+}
+
+/** One Needs Attention card. */
+export interface NeedsAttentionCard {
+    count: number;
+    /**
+     * Whether anything upstream records the card's condition. `false` means a zero is "not reported
+     * yet", not "all clear": the card prints an em dash and says so (0556 F1).
+     */
+    reported: boolean;
+    /** Where the card's action goes: the first entry, or the tab itself when nothing is listed. */
+    href: string;
+    entries: NeedsAttentionEntry[];
+}
+
+/** The strip's three computed cards; the GPU render card is the shared external-jobs panel's. */
+export interface NeedsAttentionSummary {
+    failedRuns: NeedsAttentionCard;
+    pausedGates: NeedsAttentionCard;
+    frozenReady: NeedsAttentionCard;
+}
+
+/** One card from its entries; an empty card still links to its tab. */
+function needsAttentionCard(entries: NeedsAttentionEntry[], fallback: string, reported = true): NeedsAttentionCard {
+    // Two runs of one item can lead to the same link (a failed sync production records no run id);
+    // the strip lists that once instead of doubling the count.
+    const distinct = [...new Map(entries.map((entry) => [`${entry.label}\n${entry.href}`, entry])).values()];
+    return { count: distinct.length, href: distinct[0]?.href ?? fallback, entries: distinct, reported };
+}
+
+/**
+ * Project the state payload and the recorded runs into the Needs Attention strip (0556 R2).
+ *
+ * A failed run links to the Run Inspector by run id (a run that recorded none still reaches the
+ * tab). A paused gate and a frozen bundle both need their item, so they link by item — and a gate on
+ * an item the payload no longer carries is dropped rather than linked into an empty Studio, the same
+ * rule `topPieces` applies to metrics.
+ *
+ * @param items - the state payload's items.
+ * @param runs - every recorded run/production, flattened across items; omitted means none.
+ */
+export function buildNeedsAttention(
+    items: readonly DeskViewItem[],
+    runs: readonly DeskWorkflowRunSummary[] = [],
+): NeedsAttentionSummary {
+    const byId = new Map(items.map((item) => [item.id, item]));
+    const labelOf = (run: DeskWorkflowRunSummary): string => byId.get(run.itemId)?.title || run.runId || run.itemId;
+    const failedRuns = runs
+        .filter((run) => run.status === 'failed')
+        .map((run) => ({
+            label: labelOf(run),
+            href: formatDeskHash(run.runId ? { tab: 'inspector', runId: run.runId } : { tab: 'inspector' }),
+        }));
+    const pausedGates = runs.flatMap((run) =>
+        run.status !== 'paused' && run.status !== 'waiting'
+            ? []
+            : byId.has(run.itemId)
+              ? [{ label: labelOf(run), href: formatDeskHash({ tab: 'av', itemId: run.itemId }) }]
+              : [],
+    );
+    // A freeze records a `freeze` production completed (`done`) with the bundle in its output; a
+    // published bundle is done, not waiting on an operator, however recent its freeze run is.
+    const frozen = new Set(
+        runs.filter((run) => run.kind === 'freeze' && run.status === 'done').map((run) => run.itemId),
+    );
+    const frozenReady = items
+        .filter((item) => !isPublished(item) && (stageOf(item) === 'ready' || frozen.has(item.id)))
+        .map((item) => ({ label: item.title, href: formatDeskHash({ tab: 'publish', itemId: item.id }) }));
+    // shortcut: no producer writes `failed` / `paused` / `waiting` on a production row (only `queued`
+    // and `done` exist), so those two cards are `reported: false`; flip them once a run-status producer lands.
+    return {
+        failedRuns: needsAttentionCard(failedRuns, '#tab=inspector', false),
+        pausedGates: needsAttentionCard(pausedGates, '#tab=av', false),
+        frozenReady: needsAttentionCard(frozenReady, '#tab=publish'),
+    };
+}
+
+/** The quality gate's latest recorded verdict for an item (0556 R3): what the card's quality pill shows. */
+export type QualityOutcome = 'pass' | 'exclude' | 'running' | 'not judged';
+
+/**
+ * Flatten one item's detail into the run rows Needs Attention reads (0556 R2).
+ *
+ * Only the `productions` rows are read: the server derives `workflowRuns` from those same rows, so
+ * reading both would list one run twice. A `null` run id is dropped so a synchronous production (a
+ * freeze) never carries an empty `run=` parameter.
+ *
+ * @param itemId - the item the detail belongs to.
+ * @param detail - the body of `GET /api/desk/items/:id`.
+ */
+export function runsOfItem(
+    itemId: string,
+    detail: { productions?: readonly DeskProductionRow[]; workflowRuns?: readonly unknown[] },
+): DeskWorkflowRunSummary[] {
+    return (detail.productions ?? []).map((row) => ({
+        itemId,
+        kind: row.kind,
+        status: row.status,
+        ...(row.workflowRunId ? { runId: row.workflowRunId } : {}),
+    }));
+}
+
+/**
+ * The item's quality verdict from its newest `quality` production (0556 R3).
+ *
+ * The judge records one production per run, newest first (`listProductions`), and writes the verdict
+ * into its output. An unfinished run reads as `running` and anything unreadable as `not judged`, so
+ * the pill never invents a verdict.
+ *
+ * @param productions - the item's productions in the order the detail returns them.
+ */
+export function qualityOf(productions: readonly DeskProductionRow[]): QualityOutcome {
+    const latest = productions.find((row) => row.kind === 'quality');
+    if (latest === undefined) return 'not judged';
+    if (latest.status !== 'done') return 'running';
+    try {
+        const status = (JSON.parse(latest.outputJson ?? 'null') as { status?: string } | null)?.status;
+        return status === 'pass' || status === 'exclude' ? status : 'not judged';
+    } catch {
+        return 'not judged';
+    }
 }
 
 /** The instant an item belongs to on the calendar (G868 R3): slot, then publication, then edit. */
@@ -1248,15 +1395,12 @@ export function scheduleRail(items: readonly DeskViewItem[]): ScheduleRail {
         right.updatedAt - left.updatedAt || left.id.localeCompare(right.id);
     const slotted = (item: DeskViewItem): boolean =>
         item.scheduledAt !== null && item.scheduledAt !== undefined && item.scheduledAt !== '';
-    const published = (item: DeskViewItem): boolean =>
-        stageOf(item) === 'published' ||
-        (item.publishedAt !== null && item.publishedAt !== undefined && item.publishedAt !== '');
     const bySlot = (left: DeskViewItem, right: DeskViewItem): number =>
         scheduleDayOf(left) - scheduleDayOf(right) || left.id.localeCompare(right.id);
     return {
         // Up next is the publish queue by SLOT, not by stage: an item without a slot cannot be next,
         // and a ready item with no slot belongs in Unscheduled (G868 R3).
-        upNext: items.filter((item) => !published(item) && slotted(item)).sort(bySlot),
-        unscheduled: items.filter((item) => !published(item) && !slotted(item)).sort(byNewest),
+        upNext: items.filter((item) => !isPublished(item) && slotted(item)).sort(bySlot),
+        unscheduled: items.filter((item) => !isPublished(item) && !slotted(item)).sort(byNewest),
     };
 }

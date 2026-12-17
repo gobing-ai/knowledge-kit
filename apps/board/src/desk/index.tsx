@@ -1,10 +1,9 @@
 import { Badge, Button, Diagnostic, Loading, ModuleHeader, ModuleShell, ModuleTabs } from '@gobing-ai/spur/board/ui';
 import { type ComponentType, useCallback, useEffect, useMemo, useState } from 'react';
 import { type BoardClient, boardBasePath, createBoardClient } from '../shared/api';
-import { ExternalJobsPanel } from '../shared/external-jobs-panel';
-import { createDeskClient, type DeskClient, type DeskState } from './client';
-import { ContentPanel } from './content-panel';
-import { IdeasPanel, type InboxItem } from './ideas-panel';
+import { createDeskClient, type DeskClient, type DeskState, type DeskTemplateRow } from './client';
+import { CollectorsNotice, PublishTab, RunInspectorTab, StudioItemPicker } from './delegated-tabs';
+import { HubPanel, type InboxItem } from './hub-panel';
 import { InsightsPanel } from './insights-panel';
 import { SchedulePanel } from './schedule-panel';
 import { StudioPanel } from './studio-panel';
@@ -14,35 +13,41 @@ import {
     accountCards,
     appendDeskRef,
     availableTags,
+    buildNeedsAttention,
     captureRoute,
-    clusterIdeas,
     contentFilters,
-    DESK_JOB_WORKFLOWS,
+    DESK_OPS_SUBTABS,
     DESK_TAB_LABELS,
     DESK_TABS,
     type DeskLocation,
-    type DeskOutputFilter,
     type DeskOutputType,
     type DeskSortKey,
     type DeskTab,
     type DeskViewItem,
     errorHintFor,
+    formatDeskHash,
     groupByStage,
-    deskHash as hashForLocation,
     ideaStreak,
-    OUTPUT_FILTER_LABELS,
+    isArchived,
+    OPS_SUBTAB_LABELS,
+    type OpsSubTab,
+    outputTypeOf,
     parseDeskHash,
     parseRefs,
+    type QualityOutcome,
+    qualityOf,
+    runsOfItem,
     schedulePatch,
     stageCounts,
+    studioTabForOutputType,
 } from './view';
 
 /**
- * Media Desk — the `kk-desk` Board module (ADR-069 / 0497; shell 0507; panels 0508; Studio 0509).
+ * Media Desk — the `kk-desk` Board module (ADR-069 / 0497; v3 six-tab shell 0556).
  *
  * Thin by construction: every rule is a pure function in `./view.ts`, every request goes through
  * `./client.ts`, and each view lives in its own panel file. This file owns the module chrome, the
- * loaded state, the single guarded mutation seam (`run`) and the tab/Studio routing.
+ * loaded state, the single guarded mutation seam (`run`) and the hash routing across the six tabs.
  */
 
 /** The host's contribution ABI (`@gobing-ai/spur/board/index.d.ts`, apiVersion 1). */
@@ -54,8 +59,17 @@ interface BoardContribution {
 /** `ModuleTabs` id prefix: a tab is `desk-workbench-<id>` and its panel `desk-workbench-panel-<id>`. */
 const TABS_ID = 'desk-workbench';
 
+/** The Schedule & Ops sub-nav's `ModuleTabs` id prefix (`desk-ops-<sub>` / `desk-ops-panel-<sub>`). */
+const OPS_TABS_ID = 'desk-ops';
+
 /** The one refusal the UI translates into its lock banner (`apps/cli/src/board/desk.ts`). */
 const MUTATION_LOCK = 'Mutations are disabled (board.actions.enabled is false).';
+
+/** The tabs that show one item's Studio; `hub` keeps it for v2 `#tab=ideas&item=` deep links. */
+const STUDIO_HOST_TABS: readonly DeskTab[] = ['hub', 'editorial', 'av'];
+
+/** No quality verdict read yet: every card then shows `not judged` rather than a guess. */
+const NO_QUALITY: ReadonlyMap<string, QualityOutcome> = new Map();
 
 function messageOf(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
@@ -79,6 +93,18 @@ function DeskModule() {
         diagnostic?: string;
         items: InboxItem[];
     } | null>(null);
+    // `null` until the catalog answers or fails: the capture hint falls back to its built-in text.
+    const [templates, setTemplates] = useState<DeskTemplateRow[] | null>(null);
+    // Every recorded run across items (the Needs Attention strip) and each item's quality verdict;
+    // `null` until the first read settles, so the strip never prints a zero it has not counted.
+    // `unreadable` counts the item details the last read had to drop (0556 F3).
+    const [recorded, setRecorded] = useState<{
+        runs: ReturnType<typeof runsOfItem>;
+        quality: Map<string, ReturnType<typeof qualityOf>>;
+        unreadable: number;
+    } | null>(null);
+    // Where the open item was opened from, so Studio's Back returns there (the default is the Hub).
+    const [studioOrigin, setStudioOrigin] = useState<DeskLocation>({ tab: 'hub' });
 
     const client: DeskClient = useMemo(
         () =>
@@ -131,11 +157,19 @@ function DeskModule() {
     // The hash is the module's state: tabs and the Studio selection survive a reload, and the
     // browser's own Back button leaves Studio without any extra routing.
     useEffect(() => {
-        const next = hashForLocation(location.tab, location.itemId, location.outputType);
-        if (typeof globalThis.location !== 'undefined' && globalThis.location.hash !== next) {
-            globalThis.location.hash = next;
+        if (typeof globalThis.location === 'undefined') return;
+        const current = globalThis.location.hash;
+        const next = formatDeskHash(location);
+        if (current === next) return;
+        // The same state under another spelling (a v2 link, a dropped `type=all`): rewrite the entry
+        // in place. Pushing it would trap Back in a loop — the old hash re-parses to this state and
+        // pushes forward again (0556 F4).
+        if (formatDeskHash(parseDeskHash(current)) === next) {
+            globalThis.history?.replaceState(globalThis.history.state, '', next);
+            return;
         }
-    }, [location.tab, location.itemId, location.outputType]);
+        globalThis.location.hash = next;
+    }, [location]);
 
     useEffect(() => {
         const onHashChange = (): void =>
@@ -144,23 +178,69 @@ function DeskModule() {
         return () => globalThis.removeEventListener?.('hashchange', onHashChange);
     }, []);
 
+    useEffect(() => {
+        let cancelled = false;
+        // The hint is optional chrome: an unreadable catalog leaves the built-in hints in place.
+        client.templates().then(
+            (catalog) => {
+                if (!cancelled) setTemplates(catalog.templates);
+            },
+            () => undefined,
+        );
+        return () => {
+            cancelled = true;
+        };
+    }, [client]);
+
     const items = useMemo<DeskViewItem[]>(() => state?.items ?? [], [state]);
-    // One filter path for every tab (G868 R1/R2): search + format filter + tag chips + sort.
+    const activeItems = useMemo(() => items.filter((item) => !isArchived(item)), [items]);
+
+    // Runs and quality verdicts live on the item detail, not on the list state: read every active
+    // item once per refresh. An unreadable item leaves its runs unlisted rather than blanking the strip,
+    // and the shell names how many were dropped instead of silently counting around them.
+    useEffect(() => {
+        if (state === null) return;
+        let cancelled = false;
+        void Promise.all(
+            activeItems.map((item) =>
+                client.item(item.id).then(
+                    (detail) => ({ id: item.id, productions: detail.productions ?? [] }),
+                    (): null => null,
+                ),
+            ),
+        ).then((details) => {
+            if (cancelled) return;
+            const read = details.flatMap((detail) => (detail === null ? [] : [detail]));
+            setRecorded({
+                runs: read.flatMap((detail) => runsOfItem(detail.id, { productions: detail.productions })),
+                quality: new Map(read.map((detail) => [detail.id, qualityOf(detail.productions)])),
+                unreadable: details.length - read.length,
+            });
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [client, state, activeItems]);
+
+    // One filter path for the Pipeline (G868 R1/R2): search + format pills + tag chips + sort.
     const visible = useMemo(
         () =>
-            contentFilters(items, {
+            contentFilters(activeItems, {
                 search,
-                outputType: location.outputType,
+                outputType: location.type ?? 'all',
                 tags: tagFilter,
                 sortKey,
             }),
-        [items, search, location.outputType, tagFilter, sortKey],
+        [activeItems, search, location.type, tagFilter, sortKey],
     );
     const tags = useMemo(() => availableTags(visible), [visible]);
     const groups = useMemo(() => groupByStage(visible), [visible]);
     const counts = useMemo(() => stageCounts(visible), [visible]);
     const streak = useMemo(() => ideaStreak(items), [items]);
-    const clusters = useMemo(() => clusterIdeas(groups.idea), [groups.idea]);
+    const attention = useMemo(
+        () => (recorded === null ? null : buildNeedsAttention(activeItems, recorded.runs)),
+        [activeItems, recorded],
+    );
     const selected = useMemo(() => items.find((item) => item.id === location.itemId) ?? null, [items, location.itemId]);
 
     // The single mutation seam: one lock mapping, one refresh, one notice — every panel calls it and
@@ -254,49 +334,67 @@ function DeskModule() {
 
     const mutationsDisabled = state?.actionsEnabled === false || error?.code === 'desk.action.disabled';
 
-    const openTab = (tab: DeskTab): void =>
-        setLocation((prior) => ({ tab, itemId: null, outputType: prior.outputType }));
-    const openItem = (id: string): void => setLocation((prior) => ({ ...prior, itemId: id }));
+    const openTab = (tab: DeskTab): void => setLocation((prior) => ({ tab, type: prior.type }));
+    // Opening an item routes by its format (0556 R1) and remembers where it was opened from.
+    const openItem = (id: string): void => {
+        const item = items.find((candidate) => candidate.id === id);
+        if (item === undefined) return;
+        setStudioOrigin({ tab: location.tab, type: location.type, ops: location.ops });
+        setLocation({ tab: studioTabForOutputType(outputTypeOf(item)), itemId: id, type: location.type });
+    };
 
-    const tabPanel = () => {
-        if (location.tab === 'ideas') {
-            return (
-                <IdeasPanel
-                    items={items}
-                    ideas={groups.idea}
-                    clusters={clusters}
-                    streak={streak}
-                    inbox={inbox}
-                    disabled={mutationsDisabled}
-                    onCreate={capture}
-                    onOpen={openItem}
-                    onPromote={promoteInboxItem}
-                    onAttachRef={attachReference}
-                />
-            );
-        }
-        if (location.tab === 'content') {
-            return (
-                <ContentPanel
-                    visible={visible}
-                    groups={groups}
-                    counts={counts}
-                    sortKey={sortKey}
-                    onSortKey={setSortKey}
-                    tags={tags}
-                    activeTags={tagFilter}
-                    onToggleTag={(tag) =>
-                        setTagFilter((prior) =>
-                            prior.includes(tag) ? prior.filter((x) => x !== tag) : [...prior, tag],
-                        )
-                    }
-                    onOpen={openItem}
-                    onMove={moveItem}
-                    disabled={mutationsDisabled}
-                />
-            );
-        }
-        if (location.tab === 'schedule') {
+    const studio = () =>
+        selected === null ? null : (
+            // Keyed by item: one item's draft can never leak into the next one.
+            <StudioPanel
+                key={selected.id}
+                item={selected}
+                client={client}
+                disabled={mutationsDisabled}
+                backLabel={DESK_TAB_LABELS[studioOrigin.tab]}
+                onBack={() => setLocation({ ...studioOrigin, itemId: undefined })}
+                run={run}
+                frameUrl={(frame) =>
+                    `${boardBasePath(window.location.pathname)}/api/modules/kk-desk/api/desk/files/${encodeURIComponent(`${selected.id}/${frame}`)}`
+                }
+            />
+        );
+
+    const hubPanel = () => (
+        <HubPanel
+            items={activeItems}
+            attention={attention}
+            inbox={inbox}
+            templates={templates}
+            boardClient={boardClient}
+            visible={visible}
+            groups={groups}
+            counts={counts}
+            sortKey={sortKey}
+            onSortKey={setSortKey}
+            tags={tags}
+            activeTags={tagFilter}
+            onToggleTag={(tag) =>
+                setTagFilter((prior) => (prior.includes(tag) ? prior.filter((x) => x !== tag) : [...prior, tag]))
+            }
+            outputType={location.type ?? 'all'}
+            onOutputType={(filter) =>
+                setLocation((prior) => ({ ...prior, type: filter === 'all' ? undefined : filter }))
+            }
+            onSearch={setSearch}
+            search={search}
+            quality={recorded?.quality ?? NO_QUALITY}
+            onOpen={openItem}
+            onMove={moveItem}
+            disabled={mutationsDisabled}
+            onCreate={capture}
+            onPromote={promoteInboxItem}
+            onAttachRef={attachReference}
+        />
+    );
+
+    const opsPanel = (ops: OpsSubTab) => {
+        if (ops === 'schedule') {
             return (
                 <SchedulePanel
                     items={visible}
@@ -306,7 +404,7 @@ function DeskModule() {
                 />
             );
         }
-        if (location.tab === 'insights') {
+        if (ops === 'insights') {
             return (
                 <InsightsPanel
                     metrics={state?.metrics ?? []}
@@ -318,6 +416,9 @@ function DeskModule() {
                 />
             );
         }
+        if (ops === 'collectors') {
+            return <CollectorsNotice />;
+        }
         return (
             <StylesPanel
                 styles={state?.styles ?? []}
@@ -328,6 +429,46 @@ function DeskModule() {
                 run={run}
             />
         );
+    };
+
+    // Which view the active tab shows. Tabs tasks 0557-0561 own delegate to the existing panels.
+    const tabPanel = () => {
+        if (STUDIO_HOST_TABS.includes(location.tab) && selected !== null) return studio();
+        switch (location.tab) {
+            case 'hub':
+                return hubPanel();
+            case 'editorial':
+            case 'av':
+                return <StudioItemPicker tab={location.tab} items={activeItems} onOpen={openItem} />;
+            case 'publish':
+                return (
+                    <PublishTab
+                        client={client}
+                        items={activeItems}
+                        itemId={location.itemId}
+                        onPick={(id) => setLocation((prior) => ({ ...prior, itemId: id }))}
+                        disabled={mutationsDisabled}
+                        run={run}
+                    />
+                );
+            case 'inspector':
+                return <RunInspectorTab client={client} runId={location.runId} />;
+            case 'ops':
+                return (
+                    <>
+                        <ModuleTabs
+                            tabs={DESK_OPS_SUBTABS.map((id) => ({ id, label: OPS_SUBTAB_LABELS[id] }))}
+                            value={location.ops ?? 'schedule'}
+                            onChange={(id) => setLocation((prior) => ({ ...prior, tab: 'ops', ops: id as OpsSubTab }))}
+                            label="Schedule & Ops views"
+                            idPrefix={OPS_TABS_ID}
+                        />
+                        <div role="tabpanel" id={`${OPS_TABS_ID}-panel-${location.ops ?? 'schedule'}`}>
+                            {opsPanel(location.ops ?? 'schedule')}
+                        </div>
+                    </>
+                );
+        }
     };
 
     return (
@@ -342,44 +483,14 @@ function DeskModule() {
                     status={
                         state === null ? null : (
                             <Badge variant="neutral" size="sm">
-                                {`${items.length} items · ${streak.streak}-day streak`}
+                                {`Capture streak ${streak.streak} · ${streak.days.length} capture day(s) · ${items.length} items`}
                             </Badge>
                         )
                     }
                     filters={
-                        <div className="kk-desk-filters">
-                            <input
-                                className="input input-sm"
-                                type="search"
-                                value={search}
-                                onChange={(event) => setSearch(event.target.value)}
-                                placeholder="Search items…"
-                                aria-label="Search items"
-                            />
-                            <label className="kk-desk-filter">
-                                <span>Format</span>
-                                <select
-                                    className="select select-xs"
-                                    value={location.outputType}
-                                    onChange={(event) =>
-                                        setLocation((prior) => ({
-                                            ...prior,
-                                            outputType: event.target.value as DeskOutputFilter,
-                                        }))
-                                    }
-                                    aria-label="Filter by format"
-                                >
-                                    {(Object.keys(OUTPUT_FILTER_LABELS) as DeskOutputFilter[]).map((value) => (
-                                        <option key={value} value={value}>
-                                            {OUTPUT_FILTER_LABELS[value]}
-                                        </option>
-                                    ))}
-                                </select>
-                            </label>
-                            <Button variant="ghost" size="xs" onClick={() => void refresh()}>
-                                Reload
-                            </Button>
-                        </div>
+                        <Button variant="ghost" size="xs" onClick={() => void refresh()}>
+                            Reload
+                        </Button>
                     }
                     tabs={
                         <ModuleTabs
@@ -408,7 +519,6 @@ function DeskModule() {
                     />
                 ) : null}
                 {state === null && error === null ? <Loading size="sm" /> : null}
-                <ExternalJobsPanel client={boardClient} workflows={DESK_JOB_WORKFLOWS} />
                 {notice === null ? null : (
                     <div role="status" className="kk-board-state kk-desk-notice">
                         <span>{notice}</span>
@@ -417,26 +527,17 @@ function DeskModule() {
                         </Button>
                     </div>
                 )}
+                {/* Said, not dropped (0556 F3): an unreadable item is missing from the strip and the quality pills. */}
+                {recorded?.unreadable ? (
+                    <p role="status" className="kk-board-state">
+                        {recorded.unreadable === 1 ? '1 item unreadable' : `${recorded.unreadable} items unreadable`} —
+                        Needs Attention and the quality pills leave it out; Reload reads it again.
+                    </p>
+                ) : null}
                 {/* The panel element always exists: `ModuleTabs` points `aria-controls` at it, so
                     opening Studio swaps the panel's content instead of orphaning that reference. */}
                 <div role="tabpanel" id={`${TABS_ID}-panel-${location.tab}`}>
-                    {selected === null ? (
-                        tabPanel()
-                    ) : (
-                        // Keyed by item: one item's draft can never leak into the next one.
-                        <StudioPanel
-                            key={selected.id}
-                            item={selected}
-                            client={client}
-                            disabled={mutationsDisabled}
-                            backLabel={DESK_TAB_LABELS[location.tab]}
-                            onBack={() => setLocation((prior) => ({ ...prior, itemId: null }))}
-                            run={run}
-                            frameUrl={(frame) =>
-                                `${boardBasePath(window.location.pathname)}/api/modules/kk-desk/api/desk/files/${encodeURIComponent(`${selected.id}/${frame}`)}`
-                            }
-                        />
-                    )}
+                    {tabPanel()}
                 </div>
             </ModuleShell>
         </div>

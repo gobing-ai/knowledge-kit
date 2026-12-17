@@ -79,6 +79,8 @@ export interface DeskClient {
     }>;
     /** GET the read-only preset catalog for the Styles tab (G868 R5). */
     presets(): Promise<DeskPresetCatalog>;
+    /** GET the capture templates (`GET /api/desk/templates`) the Quick Capture hint names (0556 R3). */
+    templates(): Promise<{ templates: DeskTemplateRow[] }>;
     /** Re-probe one bound bot and return its fresh readiness row (G867 R2). */
     refreshBot(name: string): Promise<DeskMutation<DeskChannelRow>>;
     /** GET registered external social accounts and synced posts. */
@@ -128,6 +130,14 @@ export interface DeskPresetCatalog {
     voice: DeskPresetEntry[];
     music: DeskPresetEntry[];
     video: DeskPresetEntry[];
+}
+
+/** One capture template as `GET /api/desk/templates` lists it. */
+export interface DeskTemplateRow {
+    id: string;
+    outputType: string;
+    name: string;
+    builtin: boolean;
 }
 
 /** Options for {@link createDeskClient}. */
@@ -211,6 +221,11 @@ export function createDeskClient(options: DeskClientOptions): DeskClient {
             const response = await doFetch(`${base}/api/desk/presets`, { headers: { accept: 'application/json' } });
             if (!response.ok) throw new Error(`desk presets failed (${response.status})`);
             return (await response.json()) as DeskPresetCatalog;
+        },
+        async templates() {
+            const response = await doFetch(`${base}/api/desk/templates`, { headers: { accept: 'application/json' } });
+            if (!response.ok) throw new Error(`desk templates failed (${response.status})`);
+            return (await response.json()) as { templates: DeskTemplateRow[] };
         },
         async channels() {
             const response = await doFetch(`${base}/api/desk/channels`, { headers: { accept: 'application/json' } });

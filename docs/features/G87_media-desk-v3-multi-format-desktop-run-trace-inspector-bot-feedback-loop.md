@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G87"
 name: "Media Desk v3: Multi-Format Desktop, Run Trace Inspector & Bot Feedback Loop"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-17T20:03:32.487Z"
-updated_at: "2026-12-17T20:05:04.237Z"
+updated_at: "2026-12-17T23:48:05.387Z"
 ---
 
 # G87: Media Desk v3: Multi-Format Desktop, Run Trace Inspector & Bot Feedback Loop
@@ -117,7 +117,7 @@ Feature: Media Desk v3 Multi-Format Desktop, Run Trace Inspector & Bot Feedback 
 | 0557 | Run Trace & Intermediate Artifact Inspector API and Debugging Console | todo |
 | 0559 | Format-Adaptive A/V Production Studio with answerText HITL and Storyboard-to-Video brief.yaml Bridge | todo |
 | 0560 | Consolidated Publish Center with Freeze Gate, Format-Filtered Tiered Channel Matrix, and Delivery Receipts | todo |
-| 0556 | Media Desk v3 6-tab shell, Command Hub Needs Attention strip, and Multi-Format Pipeline | todo |
+| 0556 | Media Desk v3 6-tab shell, Command Hub Needs Attention strip, and Multi-Format Pipeline | testing |
 | 0561 | Full-Width Editorial Schedule Calendar, kk bot Batch Feedback Collectors, and Brand Studio | todo |
 | 0558 | Editorial & Visual Studio 3-column Article Workbench and 4-branch Image/XHS Studio | todo |
 <!-- END AUTO-GENERATED -->
@@ -125,3 +125,6 @@ Feature: Media Desk v3 Multi-Format Desktop, Run Trace Inspector & Bot Feedback 
 ## Notes
 
 ## History
+
+- 2026-12-17T23:48:05.387Z backlog → active (system)
+
