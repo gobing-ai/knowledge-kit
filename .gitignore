@@ -186,6 +186,8 @@ plugins/*/*/.spur/
 # test`). It must never be committed: the sanctioned repeatable-evidence location is the repo-root
 # `.works/test-artifacts/<wbs>/`. Committed by accident once (`b8c7c4e8`); untracked 2026-11-28.
 /apps/cli/.works/
+# Board tests run with `cwd` = apps/board and leave the same disposable scratch there (2026-12-17, G87 0556).
+/apps/board/.works/
 # Plugin tests run with `cwd` = the plugin directory, so the same disposable scratch appears under
 # `plugins/<kind>/<name>/.works/` (e.g. xhs-pub's capture summary). Never track it.
 /plugins/*/*/.works/

@@ -17,6 +17,7 @@
             "!**/.works",
             "!**/*.generated.mjs",
             "!**/docs/tasks/evidence",
+            "!**/docs/design/prototypes",
             "!**/.tmp-*",
             "!**/fixtures",
             "!**/tests/artifacts"
