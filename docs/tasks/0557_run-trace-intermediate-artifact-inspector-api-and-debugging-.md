@@ -4,7 +4,7 @@ name: Run Trace & Intermediate Artifact Inspector API and Debugging Console
 status: done
 template: feature-impl
 created_at: 2026-12-17T20:08:27.612Z
-updated_at: "2026-12-18T06:05:33.639Z"
+updated_at: "2026-12-18T07:13:14.735Z"
 ac_altitude: task-local
 ac_numbering: task-local
 feature_id: G87
@@ -319,13 +319,13 @@ git history — receipt LOST with the worktree, not owed.
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | apps/cli/src/desk/run-inspector.ts:321, apps/cli/src/desk/run-inspector.ts:350, apps/cli/src/desk/run-inspector.ts:441, apps/cli/src/desk/run-inspector.ts:519, apps/cli/src/desk/run-inspector.ts:793, apps/cli/src/board/desk.ts:540, apps/cli/src/board/desk.ts:545, apps/cli/tests/desk/run-inspector.test.ts:108, apps/cli/tests/desk/run-inspector.test.ts:213, apps/cli/tests/desk/run-inspector.test.ts:232 |
-| R2 | MET | apps/cli/src/desk/run-inspector.ts:17, apps/cli/src/desk/run-inspector.ts:20, apps/cli/src/desk/run-inspector.ts:235, apps/cli/src/desk/run-inspector.ts:246, apps/cli/src/desk/run-inspector.ts:831, apps/cli/src/desk/run-inspector.ts:834, apps/cli/src/desk/run-inspector.ts:842, apps/cli/src/desk/run-inspector.ts:860, apps/cli/src/desk/run-inspector.ts:863, apps/cli/src/desk/run-inspector.ts:873, apps/cli/src/desk/run-inspector.ts:877, apps/cli/src/desk/run-inspector.ts:883, apps/cli/src/desk/run-inspector.ts:901, apps/cli/tests/desk/run-inspector.test.ts:521, apps/cli/tests/desk/run-inspector.test.ts:540, apps/cli/tests/desk/run-inspector.test.ts:560, apps/cli/tests/desk/run-inspector.test.ts:574, apps/cli/tests/desk/run-inspector.test.ts:590, apps/cli/tests/desk/run-inspector.test.ts:618 |
-| R3 | MET | apps/cli/src/desk/schemas.ts:275, apps/cli/src/board/desk.ts:598, apps/cli/src/board/desk.ts:1242, apps/cli/src/board/desk.ts:1315, apps/cli/src/board/desk.ts:1325, apps/cli/src/desk/run-inspector.ts:713, apps/cli/src/desk/run-inspector.ts:717, apps/board/src/desk/client.ts:407, apps/board/src/desk/client.ts:420, apps/board/src/desk/client.ts:427, apps/board/src/desk/client.ts:435, apps/board/src/desk/run-inspector-view.ts:295, apps/board/src/desk/run-inspector-panel.tsx:238, apps/board/src/desk/run-inspector-panel.tsx:379, apps/board/src/desk/index.tsx:456, docs/04_DESIGN.md:2176, apps/cli/tests/desk/run-inspector.test.ts:789, apps/cli/tests/desk/run-inspector.test.ts:858, apps/board/tests/desk/run-inspector-view.test.ts:403 |
+| R1 | MET | `apps/cli/src/desk/run-inspector.ts:451` listDeskRuns; routes `apps/cli/src/board/desk.ts:1602`; tests `apps/cli/tests/desk/run-inspector.test.ts:108`, `apps/cli/tests/desk/run-inspector.test.ts:730` |
+| R2 | MET | `apps/cli/src/desk/run-inspector.ts:841` path validation, `apps/cli/src/desk/run-inspector.ts:17` 262144 cap; tests `apps/cli/tests/desk/run-inspector.test.ts:523`, `:542`, `:562`, `:576` |
+| R3 | MET | `apps/cli/src/desk/run-inspector.ts:788` classifyRetrySafety; client `apps/board/src/desk/client.ts:117`; docs `docs/04_DESIGN.md:2280`; tests `apps/cli/tests/desk/run-inspector.test.ts:638`, `:860`, `apps/board/tests/desk/client.test.ts:364` |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bun scripts/test-changed.ts apps/cli tests/board/desk.test.ts tests/commands/desk-agent.test.ts tests/desk/run-inspector.test.ts tests/desk/schemas.test.ts (PASS), bun scripts/test-changed.ts apps/board tests/desk/client.test.ts tests/desk/run-inspector-view.test.ts (PASS), bun scripts/lint-changed.ts apps/board/src/desk/client.ts apps/board/src/desk/delegated-tabs.tsx apps/board/src/desk/index.tsx apps/board/src/desk/run-inspector-panel.tsx apps/board/src/desk/run-inspector-view.ts apps/board/src/shared/board.css apps/board/tests/desk/client.test.ts apps/board/tests/desk/run-inspector-view.test.ts apps/cli/src/board/desk.ts apps/cli/src/desk/run-inspector.ts apps/cli/src/desk/schemas.ts apps/cli/tests/desk/run-inspector.test.ts (PASS), cd apps/cli && bun run typecheck (PASS), cd apps/board && bun run typecheck (PASS), bun run test-pre-check (PASS) |
+| R8 — Run Trace and Intermediate Artifact Inspector for Generation, Publish, and Bot Fetch Runs | MET | test | `apps/cli/tests/desk/run-inspector.test.ts:523` (traversal 400), `:791` (guarded retry), `apps/board/tests/desk/run-inspector-view.test.ts:75`; fast tier 7611/0 |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

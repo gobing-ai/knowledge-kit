@@ -4,7 +4,7 @@ name: Format-Adaptive A/V Production Studio with answerText HITL and Storyboard-
 status: done
 template: feature-impl
 created_at: 2026-12-17T20:08:27.613Z
-updated_at: "2026-12-18T04:16:10.636Z"
+updated_at: "2026-12-18T07:13:16.676Z"
 ac_altitude: task-local
 ac_numbering: task-local
 feature_id: G87
@@ -282,13 +282,13 @@ Verification: `tsc` board 0; biome clean; board desk 183 pass / 0 fail (`studio-
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | bun scripts/test-changed.ts apps/cli tests/board/desk.test.ts tests/commands/desk-agent.test.ts tests/desk/runs.test.ts tests/desk/schemas.test.ts tests/desk/video-handoff.test.ts (PASS), cd apps/cli && bun run typecheck (PASS), bun run test-pre-check (PASS) |
-| R2 | MET | bun scripts/test-changed.ts apps/board tests/desk/client.test.ts tests/desk/studio-av-view.test.ts (PASS), cd apps/board && bun run typecheck (PASS), bun scripts/lint-changed.ts apps/board/src/desk/client.ts apps/board/src/desk/index.tsx apps/board/src/desk/studio-av-view.ts apps/board/src/desk/studio-av.tsx apps/board/src/desk/studio-media.tsx apps/board/src/desk/studio-panel.tsx apps/board/src/desk/studio-storyboard.tsx apps/board/src/shared/board.css apps/board/tests/desk/client.test.ts apps/board/tests/desk/studio-av-view.test.ts apps/cli/src/board/desk.ts apps/cli/src/desk/runs.ts apps/cli/src/desk/schemas.ts apps/cli/src/desk/video-handoff.ts apps/cli/tests/board/desk.test.ts apps/cli/tests/desk/runs.test.ts apps/cli/tests/desk/video-handoff.test.ts (PASS) |
-| R3 | MET | bun scripts/test-changed.ts apps/board tests/desk/client.test.ts tests/desk/studio-av-view.test.ts (PASS), cd apps/board && bun run typecheck (PASS), bun scripts/lint-changed.ts apps/board/src/desk/client.ts apps/board/src/desk/index.tsx apps/board/src/desk/studio-av-view.ts apps/board/src/desk/studio-av.tsx apps/board/src/desk/studio-media.tsx apps/board/src/desk/studio-panel.tsx apps/board/src/desk/studio-storyboard.tsx apps/board/src/shared/board.css apps/board/tests/desk/client.test.ts apps/board/tests/desk/studio-av-view.test.ts apps/cli/src/board/desk.ts apps/cli/src/desk/runs.ts apps/cli/src/desk/schemas.ts apps/cli/src/desk/video-handoff.ts apps/cli/tests/board/desk.test.ts apps/cli/tests/desk/runs.test.ts apps/cli/tests/desk/video-handoff.test.ts (PASS) |
+| R1 | MET | `apps/cli/src/desk/schemas.ts:306` strict params; route `apps/cli/src/board/desk.ts:1492`; tests `apps/cli/tests/desk/runs.test.ts:142`, `apps/cli/tests/desk/video-handoff.test.ts:60`, `:103`, `apps/cli/tests/board/desk.test.ts:1100` |
+| R2 | MET | answerText `apps/board/src/desk/studio-av.tsx:37`; tests `apps/board/tests/desk/studio-av-view.test.ts:297`, `:202`, `:227` |
+| R3 | MET | `<dialog>` lightbox `apps/board/src/desk/studio-storyboard.tsx:275`; docs `docs/04_DESIGN.md:2462`; guard test `apps/cli/tests/board/desk.test.ts:1179` |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bun scripts/test-changed.ts apps/cli tests/board/desk.test.ts tests/commands/desk-agent.test.ts tests/desk/runs.test.ts tests/desk/schemas.test.ts tests/desk/video-handoff.test.ts (PASS), bun scripts/test-changed.ts apps/board tests/desk/client.test.ts tests/desk/studio-av-view.test.ts (PASS), cd apps/cli && bun run typecheck (PASS), cd apps/board && bun run typecheck (PASS), bun scripts/lint-changed.ts apps/board/src/desk/client.ts apps/board/src/desk/index.tsx apps/board/src/desk/studio-av-view.ts apps/board/src/desk/studio-av.tsx apps/board/src/desk/studio-media.tsx apps/board/src/desk/studio-panel.tsx apps/board/src/desk/studio-storyboard.tsx apps/board/src/shared/board.css apps/board/tests/desk/client.test.ts apps/board/tests/desk/studio-av-view.test.ts apps/cli/src/board/desk.ts apps/cli/src/desk/runs.ts apps/cli/src/desk/schemas.ts apps/cli/src/desk/video-handoff.ts apps/cli/tests/board/desk.test.ts apps/cli/tests/desk/runs.test.ts apps/cli/tests/desk/video-handoff.test.ts (PASS), bun run test-pre-check (PASS) |
+| R4 — Format-Adaptive A/V Production Studio for Song, Podcast, Storyboard, and Video workflows | MET | test | `apps/board/tests/desk/studio-av-view.test.ts:297`, `apps/cli/tests/board/desk.test.ts:1100`, `apps/cli/tests/desk/video-handoff.test.ts:141` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

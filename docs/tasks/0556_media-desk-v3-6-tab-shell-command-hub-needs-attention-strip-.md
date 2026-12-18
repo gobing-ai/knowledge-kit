@@ -4,7 +4,7 @@ name: Media Desk v3 6-tab shell, Command Hub Needs Attention strip, and Multi-Fo
 status: done
 template: feature-impl
 created_at: 2026-12-17T20:08:27.609Z
-updated_at: "2026-12-17T23:48:05.632Z"
+updated_at: "2026-12-18T07:13:14.043Z"
 ac_altitude: task-local
 ac_numbering: task-local
 feature_id: G87
@@ -237,13 +237,13 @@ n/a` is accepted per row, and because the evidence manifest must be captured on 
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | bun scripts/test-changed.ts apps/board tests/desk/client.test.ts tests/desk/view.test.ts tests/installed-board.test.ts (PASS), cd apps/board && bun run typecheck (PASS) |
-| R2 | MET | bun scripts/test-changed.ts apps/board tests/desk/client.test.ts tests/desk/view.test.ts tests/installed-board.test.ts (PASS) |
-| R3 | MET | bun scripts/test-changed.ts apps/board tests/desk/client.test.ts tests/desk/view.test.ts tests/installed-board.test.ts (PASS), bun scripts/lint-changed.ts apps/board/.works/kk.db apps/board/.works/kk.db-shm apps/board/.works/kk.db-wal apps/board/src/desk/client.ts apps/board/src/desk/content-panel.tsx apps/board/src/desk/delegated-tabs.tsx apps/board/src/desk/hub-panel.tsx apps/board/src/desk/index.tsx apps/board/src/desk/view.ts apps/board/src/shared/board.css apps/board/tests/desk/client.test.ts apps/board/tests/desk/view.test.ts apps/board/tests/installed-board.test.ts (PASS) |
+| R1 | MET | `apps/board/src/desk/view.ts:632` DESK_TABS, `apps/board/src/desk/view.ts:710` parseDeskHash legacy map; tests `apps/board/tests/desk/view.test.ts:409`, E2E `apps/board/tests/installed-board.test.ts:1154` (six tabs, both themes, zero overflow) |
+| R2 | MET | `apps/board/src/desk/view.ts:808` buildNeedsAttention, single `ExternalJobsPanel` mount `apps/board/src/desk/hub-panel.tsx:144`; tests `apps/board/tests/desk/view.test.ts:451`, `apps/board/tests/installed-board.test.ts:1504` |
+| R3 | MET | capture/inbox `apps/board/src/desk/hub-panel.tsx:223`, Kanban `apps/board/src/desk/content-panel.tsx:150`, templates `apps/board/tests/desk/client.test.ts:317`; E2E `apps/board/tests/installed-board.test.ts:1154` |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bun scripts/test-changed.ts apps/board tests/desk/client.test.ts tests/desk/view.test.ts tests/installed-board.test.ts (PASS), cd apps/board && bun run typecheck (PASS), bun scripts/lint-changed.ts apps/board/.works/kk.db apps/board/.works/kk.db-shm apps/board/.works/kk.db-wal apps/board/src/desk/client.ts apps/board/src/desk/content-panel.tsx apps/board/src/desk/delegated-tabs.tsx apps/board/src/desk/hub-panel.tsx apps/board/src/desk/index.tsx apps/board/src/desk/view.ts apps/board/src/shared/board.css apps/board/tests/desk/client.test.ts apps/board/tests/desk/view.test.ts apps/board/tests/installed-board.test.ts (PASS), bun run test-pre-check (PASS) |
+| R1 — Command Hub 6-tab shell, Needs Attention strip, and Multi-Format Pipeline | MET | test | `apps/board/tests/installed-board.test.ts:1154` (27/0 Chromium run) + `apps/board/tests/desk/view.test.ts:451` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

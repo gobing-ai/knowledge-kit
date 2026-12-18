@@ -4,7 +4,7 @@ name: Consolidated Publish Center with Freeze Gate, Format-Filtered Tiered Chann
 status: done
 template: feature-impl
 created_at: 2026-12-17T20:08:27.613Z
-updated_at: "2026-12-18T04:54:54.099Z"
+updated_at: "2026-12-18T07:13:17.634Z"
 ac_altitude: task-local
 ac_numbering: task-local
 feature_id: G87
@@ -204,13 +204,13 @@ Verification: `tsc` cli + board 0; biome clean (3 files); CLI publish 8 pass / 0
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | bun scripts/test-changed.ts apps/cli tests/board/desk.test.ts tests/commands/desk-agent.test.ts tests/commands/desk.test.ts tests/desk/channels.test.ts tests/desk/publish.test.ts tests/desk/schemas.test.ts tests/publish-channels-link.test.ts tests/publish-core.test.ts tests/publish-dispatch.test.ts tests/publish-matrix-0330.test.ts tests/publish-matrix-0331.test.ts tests/publish-matrix-0332.test.ts tests/publish-matrix-0333.test.ts tests/publish-matrix-0431.test.ts tests/publish-matrix-0432.test.ts tests/publish-matrix-send-repair.test.ts tests/publish-matrix-stage.test.ts tests/publish-matrix-tier0-cover.test.ts tests/publish-matrix.test.ts (PASS), cd apps/cli && bun run typecheck (PASS) |
-| R2 | MET | bun scripts/test-changed.ts apps/board tests/desk/client.test.ts tests/desk/publish-drawer-view.test.ts tests/installed-board.test.ts (PASS), cd apps/board && bun run typecheck (PASS) |
-| R3 | MET | bun scripts/test-changed.ts apps/board tests/desk/client.test.ts tests/desk/publish-drawer-view.test.ts tests/installed-board.test.ts (PASS), bun scripts/test-changed.ts apps/cli tests/board/desk.test.ts tests/commands/desk-agent.test.ts tests/commands/desk.test.ts tests/desk/channels.test.ts tests/desk/publish.test.ts tests/desk/schemas.test.ts tests/publish-channels-link.test.ts tests/publish-core.test.ts tests/publish-dispatch.test.ts tests/publish-matrix-0330.test.ts tests/publish-matrix-0331.test.ts tests/publish-matrix-0332.test.ts tests/publish-matrix-0333.test.ts tests/publish-matrix-0431.test.ts tests/publish-matrix-0432.test.ts tests/publish-matrix-send-repair.test.ts tests/publish-matrix-stage.test.ts tests/publish-matrix-tier0-cover.test.ts tests/publish-matrix.test.ts (PASS), bun scripts/lint-changed.ts apps/board/src/desk/client.ts apps/board/src/desk/delegated-tabs.tsx apps/board/src/desk/index.tsx apps/board/src/desk/publish-center.tsx apps/board/src/desk/publish-drawer-view.ts apps/board/src/desk/studio-panel.tsx apps/board/src/shared/board.css apps/board/tests/desk/client.test.ts apps/board/tests/desk/publish-drawer-view.test.ts apps/board/tests/installed-board.test.ts apps/cli/src/board/desk.ts apps/cli/src/commands/desk.ts apps/cli/src/desk/channels.ts apps/cli/src/desk/publish.ts apps/cli/src/desk/schemas.ts apps/cli/tests/board/desk.test.ts apps/cli/tests/desk/channels.test.ts apps/cli/tests/desk/publish.test.ts (PASS), bun run test-pre-check (PASS) |
+| R1 | MET | `apps/cli/src/desk/channels.ts:4` resolvePresetFromRoots; `apps/cli/src/desk/schemas.ts:296` modes; `apps/cli/src/desk/publish.ts:148` live_confirm; tests `apps/cli/tests/desk/channels.test.ts:226`, `apps/cli/tests/board/desk.test.ts:1615`, `apps/cli/tests/desk/publish.test.ts:72` |
+| R2 | MET | `apps/board/src/desk/publish-center.tsx:194` PublishCenter, Retry Failed `:714`; live block `apps/board/src/desk/publish-drawer-view.ts:228`; tests `apps/board/tests/desk/publish-drawer-view.test.ts:62` |
+| R3 | MET | E2E consolidated action bar `apps/board/tests/installed-board.test.ts:1154`; fast tier coverage floor met (exit 0) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bun scripts/test-changed.ts apps/board tests/desk/client.test.ts tests/desk/publish-drawer-view.test.ts tests/installed-board.test.ts (PASS), bun scripts/test-changed.ts apps/cli tests/board/desk.test.ts tests/commands/desk-agent.test.ts tests/commands/desk.test.ts tests/desk/channels.test.ts tests/desk/publish.test.ts tests/desk/schemas.test.ts tests/publish-channels-link.test.ts tests/publish-core.test.ts tests/publish-dispatch.test.ts tests/publish-matrix-0330.test.ts tests/publish-matrix-0331.test.ts tests/publish-matrix-0332.test.ts tests/publish-matrix-0333.test.ts tests/publish-matrix-0431.test.ts tests/publish-matrix-0432.test.ts tests/publish-matrix-send-repair.test.ts tests/publish-matrix-stage.test.ts tests/publish-matrix-tier0-cover.test.ts tests/publish-matrix.test.ts (PASS), cd apps/board && bun run typecheck (PASS), cd apps/cli && bun run typecheck (PASS) |
+| R5 — Consolidated Publish Center with Freeze Gate, Format-Filtered Tiered Channel Matrix, and Delivery Receipts | MET | test | `apps/board/tests/desk/publish-drawer-view.test.ts:62`, `apps/cli/tests/board/desk.test.ts:1615`, `apps/cli/tests/desk/channels.test.ts:226` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

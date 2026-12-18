@@ -4,7 +4,7 @@ name: Editorial & Visual Studio 3-column Article Workbench and 4-branch Image/XH
 status: done
 template: feature-impl
 created_at: 2026-12-17T20:08:27.612Z
-updated_at: "2026-12-18T03:19:45.955Z"
+updated_at: "2026-12-18T07:13:15.596Z"
 ac_altitude: task-local
 ac_numbering: task-local
 feature_id: G87
@@ -307,15 +307,15 @@ Verification: `tsc` board 0; biome clean; board desk 156 pass / 0 fail; CLI desk
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | bun scripts/test-changed.ts apps/board tests/desk/client.test.ts tests/desk/studio-editorial-view.test.ts tests/installed-board.test.ts (PASS), cd apps/board && bun run typecheck (PASS) |
-| R2 | MET | bun scripts/test-changed.ts apps/board tests/desk/client.test.ts tests/desk/studio-editorial-view.test.ts tests/installed-board.test.ts (PASS), cd apps/board && bun run typecheck (PASS) |
-| R3 | MET | apps/board/src/desk/studio-panel.tsx:79, apps/board/src/desk/studio-panel.tsx:161, apps/board/src/desk/studio-panel.tsx:201, apps/board/src/desk/studio-article.tsx:258, apps/board/src/desk/studio-article.tsx:558, apps/board/src/desk/studio-article.tsx:621, apps/cli/src/desk/schemas.ts:223, apps/cli/src/board/desk.ts:971, apps/cli/src/board/desk.ts:989 |
-| R4 | MET | apps/board/src/desk/studio-panel.tsx:254, apps/board/src/desk/studio-panel.tsx:263, apps/board/src/desk/studio-image.tsx:99, apps/board/src/desk/studio-image.tsx:134, apps/board/src/desk/studio-image.tsx:241, apps/board/src/desk/studio-image.tsx:267, apps/cli/src/board/desk.ts:921 |
+| R1 | MET | `apps/board/src/desk/studio-editorial-view.ts:609` LIFECYCLE_STEPS; block preview with no innerHTML `apps/board/src/desk/view.ts:1196`; tests `apps/board/tests/desk/studio-editorial-view.test.ts:442`, `:79` |
+| R2 | MET | `apps/board/src/desk/client.ts:73` typed chat/undo; outline tests `apps/board/tests/desk/studio-editorial-view.test.ts:32`; `apps/board/tests/desk/client.test.ts:65` |
+| R3 | MET | `apps/board/src/desk/studio-editorial-view.ts:234` QUALITY_JUDGES; cover regen `apps/cli/tests/board/desk.test.ts:396`; judges `apps/board/tests/desk/studio-editorial-view.test.ts:155`, `:204` |
+| R4 | MET | `apps/cli/src/desk/schemas.ts:59` four branches; tests `apps/board/tests/desk/studio-editorial-view.test.ts:371` |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bun scripts/test-changed.ts apps/board tests/desk/client.test.ts tests/desk/studio-editorial-view.test.ts tests/installed-board.test.ts (PASS), cd apps/board && bun run typecheck (PASS), bun scripts/test-changed.ts apps/cli tests/board/desk.test.ts tests/commands/desk-agent.test.ts tests/desk/schemas.test.ts (PASS) |
-| AC2 | MET | command | bun scripts/test-changed.ts apps/board tests/desk/client.test.ts tests/desk/studio-editorial-view.test.ts tests/installed-board.test.ts (PASS), bun scripts/test-changed.ts apps/cli tests/board/desk.test.ts tests/commands/desk-agent.test.ts tests/desk/schemas.test.ts (PASS) |
+| R2 — Editorial Studio 3-column Article Workbench with Produce, Quality Verdicts, Revision History, and Visual Controls | MET | test | `apps/board/tests/desk/studio-editorial-view.test.ts:155`, `apps/cli/tests/board/desk.test.ts:396`, Studio E2E `apps/board/tests/installed-board.test.ts:1154` |
+| R3 — Visual Image and Xiaohongshu Cards Studio supporting all four image job branches | MET | test | `apps/board/tests/desk/studio-editorial-view.test.ts:371` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
