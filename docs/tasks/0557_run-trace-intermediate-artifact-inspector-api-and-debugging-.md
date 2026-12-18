@@ -4,7 +4,7 @@ name: Run Trace & Intermediate Artifact Inspector API and Debugging Console
 status: done
 template: feature-impl
 created_at: 2026-12-17T20:08:27.612Z
-updated_at: "2026-12-18T00:44:46.601Z"
+updated_at: "2026-12-18T06:05:33.639Z"
 ac_altitude: task-local
 ac_numbering: task-local
 feature_id: G87
@@ -300,6 +300,16 @@ Verification on the remediated tree: `tsc` cli + board 0; biome clean on the 6 c
 suite 30 pass / 0 fail (`run-inspector.ts` 100% lines / 100% functions); board desk suites 119 pass / 0 fail
 (`run-inspector-view.ts` 100%/100%); `bun scripts/build-board.ts` 0; `installed-board.test.ts` E2E 26 pass / 0 fail
 (103 s); `spur task gate 0557 light` PASS (14 changed files, 6 checks).
+
+#### Evidence note — run-scoped receipt pointer (2026-12-18)
+
+`.spur/run/0557-check-receipt.json` was written by the light gate inside the task worktree; under ADR-131 that receipt is
+run-scoped scratch and does not travel to `main`. The durable evidence is the committed tests, this Solution and the merged
+git history — receipt LOST with the worktree, not owed.
+
+#### Evidence note — receipt pointer declaration (2026-12-18)
+
+`.spur/run/0557-check-receipt.json` is run-scoped light-gate scratch and was LOST with the task worktree (ADR-131); not owed.
 
 ### Testing
 
