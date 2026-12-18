@@ -109,10 +109,10 @@ For daily news episode script plans (`kk-daily-ai-voice3` advisory `editorial-ju
 | Criterion | Weight | Must-pass |
 |-----------|--------|-----------|
 | `news-first` — `intro` and every `lead` name concrete actors and actions, not abstract essay themes | 0.30 | yes |
-| `commentary-share` — each `insight` is ≤⅓ of the item's spoken length and contains no generic methodology or shopping-list advice | 0.25 | yes |
+| `commentary-share` — each `insight` is ≤⅓ of the item's total spoken length (its `lead`, title, reported body facts and `insight` — not `lead + insight` alone) and contains no generic methodology or shopping-list advice | 0.25 | yes |
 | `no-restatement` — `insight` adds judgement rather than repeating the body's facts or numbers | 0.20 | yes |
 | `tech-depth` — mechanisms are explained in 1–2 sentences without textbook primers | 0.15 | no |
-| `ordering` — items are ordered by news weight (urgency × impact), with the strongest concrete news item leading | 0.10 | no |
+| `ordering` — items are ordered by news weight (urgency × impact), with the strongest concrete news item leading, except where the CN lead gate (`cn-lead:XY-02`) forces a demoted lead; then check the rest descends by weight | 0.10 | no |
 
 Thresholds: `pass_threshold = 0.80`
 
