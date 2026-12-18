@@ -1,4 +1,5 @@
-import { join, resolve, sep } from 'node:path';
+import { createHash } from 'node:crypto';
+import { join, relative, resolve, sep } from 'node:path';
 import { discoverAllPlugins, type PluginRecord } from '@gobing-ai/kk-core';
 import { type DeskItemPatch, type DeskStore, openDeskStore } from '@gobing-ai/kk-store';
 import type { BotInventoryEntry } from '@gobing-ai/publish-harness/browser';
@@ -8,8 +9,10 @@ import { readBotInventory } from '../desk/bot-inventory';
 import {
     type ChannelProbeCache,
     collectChannelReadiness,
+    collectPublishPresets,
     createChannelProbeCache,
     discoverPlatformIds,
+    type PublishPresetRow,
 } from '../desk/channels';
 import { readCollectInbox } from '../desk/collect-inbox';
 import { readDeskConfig, readDeskReadback, writeDeskRules, writeDeskStyles } from '../desk/config';
@@ -88,6 +91,8 @@ import {
 import { listDeskTemplates, pickDeskTemplate, renderDeskTemplate } from '../desk/templates';
 import { DeskVideoHandoffError, promoteStoryboardToVideo } from '../desk/video-handoff';
 import { resolvePackageRoot } from '../package-root';
+import { ReceiptSchema } from '../publish-core';
+import { BundleSchema, resolveBundlePath } from '../publish-matrix';
 
 /**
  * Native Spur Board backend for `kk-desk` ("Media Desk", ADR-069 R11/R12).
@@ -240,6 +245,104 @@ function refusal(code: string, message: string, status: number): Response {
     return json({ code, message }, status);
 }
 
+/** `http(s)` non-loopback URL, or undefined — the only kind safe to render as a receipt link. */
+function safeReceiptUrl(raw: string | undefined): string | undefined {
+    if (raw === undefined) return undefined;
+    try {
+        const parsed = new URL(raw);
+        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return undefined;
+        if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1' || parsed.hostname === '[::1]') {
+            return undefined;
+        }
+        return raw;
+    } catch {
+        return undefined;
+    }
+}
+
+/** One `4-publish/receipts/*.json` row on `GET /api/desk/items/:id`. */
+export interface DeskReceiptSummary {
+    key: string;
+    target: string;
+    plugin: string;
+    profile: string;
+    mode: 'draft' | 'live';
+    status: 'succeeded' | 'failed' | 'uncertain';
+    effect: 'none' | 'confirmed' | 'unknown';
+    attemptId: string;
+    publicUrlVerified: boolean;
+    url?: string;
+    error?: string;
+    finishedAt?: string;
+}
+
+/** Frozen-bundle status and delivery receipts attached to `GET /api/desk/items/:id` (0560 R1b). */
+export interface DeskPublishSummary {
+    bundle: {
+        exists: boolean;
+        path?: string;
+        sha256?: string;
+        safetyStatus?: 'pass' | 'escalate' | 'exclude';
+        variants: string[];
+    };
+    receipts: DeskReceiptSummary[];
+}
+
+/** Read the frozen bundle (`4-publish/bundle.json`) and its validated delivery receipts. */
+async function collectPublishSummary(fs: FileSystem, workDir: string): Promise<DeskPublishSummary> {
+    const bundlePath = await resolveBundlePath(fs, workDir);
+    const bundle: DeskPublishSummary['bundle'] = { exists: false, variants: [] };
+    if (await fs.exists(bundlePath)) {
+        bundle.exists = true;
+        bundle.path = relative(workDir, bundlePath);
+        try {
+            const text = await fs.readFile(bundlePath);
+            bundle.sha256 = createHash('sha256').update(text).digest('hex');
+            const parsed = BundleSchema.safeParse(JSON.parse(text));
+            if (parsed.success) {
+                if (parsed.data.safety !== undefined) bundle.safetyStatus = parsed.data.safety.status;
+                bundle.variants = Object.keys(parsed.data.variants);
+            }
+        } catch {
+            // An unreadable bundle still reports its existence; details stay absent rather than throw.
+        }
+    }
+    return { bundle, receipts: await readPublishReceipts(fs, workDir) };
+}
+
+/** Every schema-valid `4-publish/receipts/*.json`, projected for the Publish Center receipts table. */
+async function readPublishReceipts(fs: FileSystem, workDir: string): Promise<DeskReceiptSummary[]> {
+    const dir = join(workDir, '4-publish', 'receipts');
+    if (!(await fs.exists(dir))) return [];
+    const names = (await fs.readDir(dir)).filter((name) => name.toLowerCase().endsWith('.json')).sort();
+    const rows: DeskReceiptSummary[] = [];
+    for (const name of names) {
+        try {
+            const parsed = ReceiptSchema.safeParse(JSON.parse(await fs.readFile(join(dir, name))));
+            if (!parsed.success) continue;
+            const receipt = parsed.data;
+            const url = safeReceiptUrl(receipt.url);
+            rows.push({
+                key: name.slice(0, -'.json'.length),
+                target: receipt.target ?? receipt.plugin,
+                plugin: receipt.plugin,
+                profile: receipt.profile,
+                mode: receipt.mode,
+                status: receipt.status,
+                effect: receipt.effect,
+                attemptId: receipt.attemptId,
+                publicUrlVerified: receipt.publicUrlVerified === true,
+                ...(url === undefined ? {} : { url }),
+                ...(receipt.error === undefined ? {} : { error: receipt.error }),
+                ...(receipt.finishedAt === undefined ? {} : { finishedAt: receipt.finishedAt }),
+            });
+        } catch {
+            // Skip an unreadable receipt file; ReceiptSchema is the authority.
+        }
+    }
+    return rows;
+}
+
 /** A file name safe to place under `files/<item>/`: no separators, no leading dot, no traversal. */
 function safeFileName(name: string): string {
     const base = name.split('/').pop() ?? name;
@@ -373,15 +476,20 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
         schemaVersion: 1;
         platforms: string[];
         channels: Awaited<ReturnType<typeof collectChannelReadiness>>;
+        presets: PublishPresetRow[];
     }> {
         const { plugins } = discoverAllPlugins();
-        const channels = await collectChannelReadiness({
-            plugins,
-            listBots: options.listBots ?? readBotInventory,
-            ...(options.pluginCheck === undefined ? {} : { pluginCheck: options.pluginCheck }),
-            cache: channelProbes,
-        });
-        return { schemaVersion: 1, platforms: discoverPlatformIds(plugins), channels };
+        const packageRoot = await resolvePackageRoot(fs);
+        const [channels, presets] = await Promise.all([
+            collectChannelReadiness({
+                plugins,
+                listBots: options.listBots ?? readBotInventory,
+                ...(options.pluginCheck === undefined ? {} : { pluginCheck: options.pluginCheck }),
+                cache: channelProbes,
+            }),
+            collectPublishPresets(fs, options.projectPath, packageRoot),
+        ]);
+        return { schemaVersion: 1, platforms: discoverPlatformIds(plugins), channels, presets };
     }
 
     async function readBody(request: Request): Promise<Record<string, unknown> | Response> {
@@ -474,10 +582,12 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             const item = await desk.getItem(id);
             if (item === null) return refusal('desk.item.unknown', `Unknown item '${id}'`, 404);
             const productions = await desk.listProductions(id);
+            const workDir = safeArticleDir(paths.articles, item.slug === '' ? item.id : item.slug);
             return json({
                 item,
                 chat: await desk.listChat(id),
                 productions,
+                publishSummary: await collectPublishSummary(fs, workDir),
                 // The async handoff's read half (G866 R4): every launched run with the status the desk
                 // itself recorded, so the item detail never blocks the HTTP handler on a Spur call.
                 workflowRuns: productions
@@ -1278,6 +1388,7 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
                     launcher,
                     ...(request.preset === undefined ? {} : { preset: request.preset }),
                     ...(request.channels === undefined ? {} : { channels: request.channels }),
+                    ...(request.mode === undefined ? {} : { mode: request.mode }),
                     ...(request.live === undefined ? {} : { live: request.live }),
                 });
                 return json(result, 202);

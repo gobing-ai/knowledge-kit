@@ -1,10 +1,20 @@
-import { Badge, Button, Diagnostic, Loading, ModuleHeader, ModuleShell, ModuleTabs } from '@gobing-ai/spur/board/ui';
+import {
+    Badge,
+    Button,
+    Diagnostic,
+    EmptyState,
+    Loading,
+    ModuleHeader,
+    ModuleShell,
+    ModuleTabs,
+} from '@gobing-ai/spur/board/ui';
 import { type ComponentType, useCallback, useEffect, useMemo, useState } from 'react';
 import { type BoardClient, boardBasePath, createBoardClient } from '../shared/api';
 import { createDeskClient, type DeskClient, type DeskState, type DeskTemplateRow } from './client';
-import { CollectorsNotice, PublishTab, StudioItemPicker } from './delegated-tabs';
+import { CollectorsNotice, StudioItemPicker } from './delegated-tabs';
 import { HubPanel, type InboxItem } from './hub-panel';
 import { InsightsPanel } from './insights-panel';
+import { PublishCenter } from './publish-center';
 import { RunInspectorPanel } from './run-inspector-panel';
 import { SchedulePanel } from './schedule-panel';
 import { StudioPanel } from './studio-panel';
@@ -434,6 +444,46 @@ function DeskModule() {
         );
     };
 
+    const publishPanel = () => (
+        <section aria-label="Publish Center" className="kk-desk-delegated">
+            <h3>Publish Center</h3>
+            <label>
+                Item
+                <select
+                    className="select select-sm"
+                    aria-label="Publish item"
+                    value={location.itemId ?? ''}
+                    onChange={(event) =>
+                        setLocation((prior) => ({
+                            ...prior,
+                            itemId: event.target.value === '' ? undefined : event.target.value,
+                        }))
+                    }
+                >
+                    <option value="">Choose an item…</option>
+                    {activeItems.map((item) => (
+                        <option key={item.id} value={item.id}>
+                            {item.title === '' ? '(untitled)' : item.title}
+                        </option>
+                    ))}
+                </select>
+            </label>
+            {selected === null ? (
+                <EmptyState testId="publish-empty">
+                    Choose an item to see its freeze gate, channel matrix, publish DAG, and delivery receipts.
+                </EmptyState>
+            ) : (
+                <PublishCenter
+                    key={selected.id}
+                    item={selected}
+                    client={client}
+                    disabled={mutationsDisabled}
+                    run={run}
+                />
+            )}
+        </section>
+    );
+
     // Which view the active tab shows. Tabs tasks 0557-0561 own delegate to the existing panels.
     const tabPanel = () => {
         if (STUDIO_HOST_TABS.includes(location.tab) && selected !== null) return studio();
@@ -444,16 +494,7 @@ function DeskModule() {
             case 'av':
                 return <StudioItemPicker tab={location.tab} items={activeItems} onOpen={openItem} />;
             case 'publish':
-                return (
-                    <PublishTab
-                        client={client}
-                        items={activeItems}
-                        itemId={location.itemId}
-                        onPick={(id) => setLocation((prior) => ({ ...prior, itemId: id }))}
-                        disabled={mutationsDisabled}
-                        run={run}
-                    />
-                );
+                return publishPanel();
             case 'inspector':
                 return <RunInspectorPanel client={client} runId={location.runId} />;
             case 'ops':

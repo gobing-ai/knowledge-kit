@@ -1394,7 +1394,7 @@ describe('Media Desk shell and Studio (G864, 0556)', () => {
             expect(await target.locator('.kk-desk-extract input').count()).toBe(1);
 
             // The tabs tasks 0557-0561 own show their interim panels: the format-matched item picker
-            // on the two Studio tabs, the publish drawer behind a selector, and two placeholders.
+            // on the two Studio tabs, Publish Center behind its item selector, and two placeholders.
             await target.getByRole('tab', { name: 'Editorial Studio' }).click();
             await target.waitForURL((url) => url.hash === '#tab=editorial');
             expect(await target.locator('.kk-desk-item-picker > li').count()).toBe(1);
@@ -1425,7 +1425,13 @@ describe('Media Desk shell and Studio (G864, 0556)', () => {
                 (await target.locator('.kk-desk-hero-header .kk-desk-actions button').allTextContents()).map((text) =>
                     text.trim(),
                 ),
-            ).toEqual(['Save', 'Plan & Produce', 'Undo', 'Quality gates', 'Freeze', 'Publish (draft)', 'Export']);
+            ).toEqual(['Save', 'Plan & Produce', 'Undo', 'Quality gates', 'Freeze', 'Export']);
+            // 0560: the duplicate draft-publish button and bottom channel drawer are gone; Studio's
+            // header links to the dedicated Publish Center for this item instead.
+            expect(
+                await target.locator('.kk-desk-studio-head a', { hasText: 'Publish Center' }).getAttribute('href'),
+            ).toBe(`#tab=publish&item=${encodeURIComponent(itemId)}`);
+            expect(await target.locator('[data-testid="publish-drawer"]').count()).toBe(0);
             // 0558: the body is the 3-column Article Workbench, so its two textareas are the rail's
             // revision instruction beside the Markdown editor.
             expect(await target.locator('.kk-desk-studio-body textarea').count()).toBe(2);

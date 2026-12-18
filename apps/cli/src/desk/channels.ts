@@ -1,6 +1,8 @@
 import type { PluginRecord } from '@gobing-ai/kk-core';
 import type { BotInventoryEntry } from '@gobing-ai/publish-harness/browser';
-import { probePlugin } from '../publish-core';
+import type { FileSystem } from '@gobing-ai/ts-runtime';
+import { probePlugin, resolvePresetFromRoots } from '../publish-core';
+import { targetId } from '../publish-matrix';
 
 /**
  * The manifest-driven channel catalog (G867 R1/R2).
@@ -231,4 +233,70 @@ export async function collectChannelReadiness(options: CollectChannelOptions): P
     };
     await Promise.all(Array.from({ length: Math.min(PROBE_CONCURRENCY, targets.length) }, worker));
     return rows.sort((left, right) => left.platform.localeCompare(right.platform));
+}
+
+/** The shipped publish presets `GET /api/desk/channels` exposes for the Publish Center matrix. */
+export const PUBLISH_PRESET_SLUGS = [
+    'itc-main',
+    'desk-article',
+    'desk-image',
+    'desk-music',
+    'desk-podcast',
+    'desk-video',
+] as const;
+
+/** One preset target, resolved to the display fields the channel matrix filters on. */
+export interface PublishPresetTargetRow {
+    id: string;
+    plugin: string;
+    profile: string | null;
+    variant: string | null;
+    tier: number;
+    mode: 'off' | 'dummy' | 'draft' | 'live';
+    required: boolean;
+    transport: 'fanout' | 'browser';
+}
+
+/** One row of the `presets` list on `GET /api/desk/channels`. */
+export interface PublishPresetRow {
+    name: string;
+    digest: string;
+    targets: PublishPresetTargetRow[];
+}
+
+/**
+ * Load the shipped publish presets through the one preset resolver (`resolvePresetFromRoots`).
+ *
+ * WHY: the board must never carry a second channel-to-format table — the preset JSON files are the
+ * inventory, so a target added to `plugins/kk/publish-presets/*.json` shows up here with no code
+ * change. A missing or unreadable preset is skipped rather than failing the channel catalog.
+ */
+export async function collectPublishPresets(
+    fs: FileSystem,
+    projectRoot: string,
+    packageRoot: string,
+): Promise<PublishPresetRow[]> {
+    const rows: PublishPresetRow[] = [];
+    for (const slug of PUBLISH_PRESET_SLUGS) {
+        try {
+            const { preset, digest } = await resolvePresetFromRoots(fs, slug, projectRoot, packageRoot);
+            rows.push({
+                name: preset.name,
+                digest,
+                targets: preset.targets.map((target) => ({
+                    id: targetId(target),
+                    plugin: target.plugin,
+                    profile: target.profile ?? null,
+                    variant: target.variant ?? null,
+                    tier: target.tier ?? 3,
+                    mode: target.mode ?? 'draft',
+                    required: target.required ?? false,
+                    transport: target.transport ?? 'fanout',
+                })),
+            });
+        } catch {
+            // Optional preset: absent or malformed JSON must not empty the whole catalog.
+        }
+    }
+    return rows;
 }

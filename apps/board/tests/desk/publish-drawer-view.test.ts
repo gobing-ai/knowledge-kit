@@ -17,10 +17,17 @@
 import { describe, expect, it } from 'bun:test';
 import type { DeskChannelRow } from '../../src/desk/client';
 import {
+    buildPublishDagNodes,
+    canLaunchPublish,
     channelBadgeLabel,
     DEFAULT_PLATFORM_CHOICES,
+    defaultPresetForFormat,
+    filterChannelsByPreset,
+    groupChannelsByTier,
+    isSafePublicUrl,
     launchPayload,
     modeOptions,
+    PUBLISH_DAG_NODE_IDS,
     type PublishSelection,
     platformChoices,
     publishReceipts,
@@ -77,13 +84,19 @@ describe('publish modes (G867 R4)', () => {
     });
 
     it('builds the launch payload from the selection only', () => {
-        expect(launchPayload(selection())).toEqual({ id: 'item-1', channels: 'xhs', live: false });
+        expect(launchPayload(selection())).toEqual({ id: 'item-1', channels: 'xhs', mode: 'dummy', live: false });
         expect(launchPayload(selection({ mode: 'live', channels: ['xhs', 'wechatmp'] }))).toEqual({
             id: 'item-1',
             channels: 'xhs,wechatmp',
+            mode: 'live',
             live: true,
         });
-        expect(launchPayload(selection({ mode: 'draft' }))).toEqual({ id: 'item-1', channels: 'xhs', live: false });
+        expect(launchPayload(selection({ mode: 'draft' }))).toEqual({
+            id: 'item-1',
+            channels: 'xhs',
+            mode: 'draft',
+            live: false,
+        });
     });
 });
 
@@ -145,6 +158,199 @@ describe('publish receipts (G867 R4)', () => {
     });
 });
 
+describe('Publish Center view model (0560 R1)', () => {
+    it('defaults the publish preset by output type', () => {
+        expect(defaultPresetForFormat('article')).toBe('desk-article');
+        expect(defaultPresetForFormat('storyboard')).toBe('desk-article');
+        expect(defaultPresetForFormat('image')).toBe('desk-image');
+        expect(defaultPresetForFormat('song')).toBe('desk-music');
+        expect(defaultPresetForFormat('podcast')).toBe('desk-podcast');
+        expect(defaultPresetForFormat('video')).toBe('desk-video');
+        expect(defaultPresetForFormat(undefined)).toBe('desk-article');
+        expect(defaultPresetForFormat(null)).toBe('desk-article');
+        expect(defaultPresetForFormat('unknown')).toBe('desk-article');
+    });
+
+    it('filters channels to the chosen preset and annotates them with its matrix fields', () => {
+        const xhs = channel({ platform: 'xhs' });
+        const surfdash = channel({ platform: 'surfdash' });
+        const wechat = channel({ platform: 'wechatmp' });
+        expect(filterChannelsByPreset([xhs], undefined)).toEqual([]);
+        expect(filterChannelsByPreset([xhs], null)).toEqual([]);
+
+        const articlePreset = {
+            targets: [
+                {
+                    id: 'surfdash-pub',
+                    plugin: 'surfdash-pub',
+                    profile: 'article',
+                    variant: 'article',
+                    tier: 0,
+                    mode: 'draft' as const,
+                    required: true,
+                    transport: 'fanout' as const,
+                },
+            ],
+        };
+        const filtered = filterChannelsByPreset([xhs, surfdash, wechat], articlePreset);
+        expect(filtered).toHaveLength(1);
+        expect(filtered[0]).toMatchObject({
+            platform: 'surfdash',
+            tier: 0,
+            presetMode: 'draft',
+            required: true,
+            transport: 'fanout',
+        });
+
+        // A target can also match by platform id, an `off` target is hidden, and browser transport
+        // stays visible.
+        const mixed = {
+            targets: [
+                {
+                    id: 'xhs',
+                    plugin: 'other-pub',
+                    profile: null,
+                    variant: null,
+                    tier: 1,
+                    mode: 'live' as const,
+                    required: false,
+                    transport: 'browser' as const,
+                },
+                {
+                    id: 'wechatmp-pub',
+                    plugin: 'wechatmp-pub',
+                    profile: null,
+                    variant: null,
+                    tier: 2,
+                    mode: 'off' as const,
+                    required: false,
+                    transport: 'fanout' as const,
+                },
+            ],
+        };
+        const annotated = filterChannelsByPreset([xhs, wechat], mixed);
+        expect(annotated).toHaveLength(1);
+        expect(annotated[0]).toMatchObject({
+            platform: 'xhs',
+            tier: 1,
+            presetMode: 'live',
+            required: false,
+            transport: 'browser',
+        });
+    });
+
+    it('groups preset channels into Tier 0 canonical and Tier 1-2 syndication', () => {
+        const rows = [
+            { platform: 'a', tier: 0 },
+            { platform: 'b', tier: 1 },
+            { platform: 'c', tier: 2 },
+            { platform: 'd', tier: 0 },
+            { platform: 'e', tier: 3 },
+        ];
+        const groups = groupChannelsByTier(rows);
+        expect(groups.tier0.map((row) => row.platform)).toEqual(['a', 'd']);
+        expect(groups.tier12.map((row) => row.platform)).toEqual(['b', 'c', 'e']);
+    });
+
+    it('blocks publication without a frozen bundle and blocks live unless every channel is ready', () => {
+        const ready = channel({ platform: 'xhs' });
+        const unready = channel({ platform: 'wechatmp', readiness: { status: 'needs-login' } });
+        expect(canLaunchPublish('live', [ready], false)).toEqual({
+            ok: false,
+            reason: 'Freeze the bundle before publishing.',
+        });
+        expect(canLaunchPublish('draft', [ready], true)).toEqual({ ok: true });
+        expect(canLaunchPublish('dummy', [unready], true)).toEqual({ ok: true });
+        expect(canLaunchPublish('live', [ready], true)).toEqual({ ok: true });
+        expect(canLaunchPublish('live', [], true)).toEqual({ ok: false, reason: 'Select at least one channel.' });
+        expect(canLaunchPublish('live', [ready, unready], true)).toEqual({
+            ok: false,
+            reason: 'Live mode needs every selected channel ready: wechatmp',
+        });
+    });
+
+    it('accepts only public http(s) URLs as clickable receipt links', () => {
+        expect(isSafePublicUrl('https://example.com/post-1')).toBe(true);
+        expect(isSafePublicUrl('http://example.com/post-1')).toBe(true);
+        expect(isSafePublicUrl('https://sub.example.com/a?b=1')).toBe(true);
+        expect(isSafePublicUrl('http://localhost:4319/x')).toBe(false);
+        expect(isSafePublicUrl('https://localhost/x')).toBe(false);
+        expect(isSafePublicUrl('http://127.0.0.1:4319/x')).toBe(false);
+        expect(isSafePublicUrl('http://[::1]:4319/x')).toBe(false);
+        expect(isSafePublicUrl('file:///tmp/x')).toBe(false);
+        expect(isSafePublicUrl('javascript:alert(1)')).toBe(false);
+        expect(isSafePublicUrl('not a url')).toBe(false);
+        expect(isSafePublicUrl('')).toBe(false);
+    });
+
+    it('projects the nine-node kk-publish DAG strip with pending nodes and per-step states', () => {
+        expect(PUBLISH_DAG_NODE_IDS).toEqual([
+            'plan',
+            'check',
+            'send-confirm',
+            'send',
+            'send-retry',
+            'diagnose',
+            'repair',
+            'settle',
+            'report',
+        ]);
+        const empty = buildPublishDagNodes();
+        expect(empty).toHaveLength(9);
+        expect(empty.map((node) => node.id)).toEqual([...PUBLISH_DAG_NODE_IDS]);
+        expect(empty.map((node) => node.index)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        expect(empty.every((node) => node.state === 'pending')).toBe(true);
+        expect(buildPublishDagNodes(null).every((node) => node.state === 'pending')).toBe(true);
+
+        const detail = {
+            timeline: [
+                { id: 'plan', status: 'succeeded' as const, artifacts: [] },
+                { id: 'publish-check', status: 'succeeded' as const, artifacts: [] },
+                { id: 'send-confirm', status: 'paused' as const, artifacts: [] },
+                { id: 'publish-send', status: 'succeeded' as const, artifacts: [] },
+                { id: 'send-retry', status: 'running' as const, artifacts: [] },
+                { id: 'settle', status: 'failed' as const, artifacts: [] },
+                { id: 'diagnose', status: 'skipped' as const, artifacts: [] },
+                { id: 'publish-report', status: 'succeeded' as const, artifacts: [] },
+            ],
+        };
+        const states = Object.fromEntries(buildPublishDagNodes(detail).map((node) => [node.id, node.state]));
+        expect(states).toEqual({
+            plan: 'succeeded',
+            check: 'succeeded',
+            'send-confirm': 'paused',
+            send: 'succeeded',
+            'send-retry': 'running',
+            diagnose: 'skipped',
+            repair: 'pending',
+            settle: 'failed',
+            report: 'succeeded',
+        });
+    });
+
+    it('derives the send node from per-target publish receipts when no send step exists', () => {
+        const sendState = (timeline: { id: string; status: 'succeeded' | 'failed' | 'running' | 'skipped' }[]) =>
+            buildPublishDagNodes({
+                timeline: timeline.map((step) => ({ ...step, artifacts: [] })),
+            }).find((node) => node.id === 'send')?.state;
+        expect(sendState([{ id: 'publish:surfdash-pub', status: 'succeeded' }])).toBe('succeeded');
+        expect(
+            sendState([
+                { id: 'publish:surfdash-pub', status: 'succeeded' },
+                { id: 'publish:xhs-pub', status: 'succeeded' },
+            ]),
+        ).toBe('succeeded');
+        expect(
+            sendState([
+                { id: 'publish:surfdash-pub', status: 'succeeded' },
+                { id: 'publish:xhs-pub', status: 'failed' },
+            ]),
+        ).toBe('failed');
+        expect(sendState([{ id: 'publish:xhs-pub', status: 'running' }])).toBe('running');
+        expect(sendState([{ id: 'publish:xhs-pub', status: 'skipped' }])).toBe('pending');
+    });
+});
+
 describe('drawer wiring (G867 R4)', () => {
     it('keeps the Studio wiring free of a hardcoded platform enum', async () => {
         const { readFileSync } = await import('node:fs');
@@ -156,11 +362,17 @@ describe('drawer wiring (G867 R4)', () => {
         expect(insights).toContain('platformChoices');
         expect(insights).toContain('platforms.map');
         const studio = readFileSync(join(root, 'src/desk/studio-panel.tsx'), 'utf8');
-        expect(studio).toContain('<PublishDrawer');
-        expect(studio).toContain('productions={productions}');
-        // A recorded receipt is a link to its Spur run, not a bare id.
-        const drawer = readFileSync(join(root, 'src/desk/publish-drawer.tsx'), 'utf8');
-        expect(drawer).toContain('href={props.client.runUrl(receipt.runId)}');
+        // 0560: Studio no longer mounts the duplicate PublishDrawer; its header links to the
+        // consolidated Publish Center instead.
+        expect(studio).not.toContain('<PublishDrawer');
+        expect(studio).toContain("tab: 'publish'");
+        expect(studio).toContain('kk-desk-publish-link');
+        const center = readFileSync(join(root, 'src/desk/publish-center.tsx'), 'utf8');
+        expect(center).toContain('buildPublishDagNodes');
+        expect(center).toContain('canLaunchPublish');
+        expect(center).toContain('isSafePublicUrl');
+        expect(center).toContain('client.retryRun');
+        expect(center).toContain('client.refreshBot');
         // The catalog is read once per client, never again on every selector change.
         expect(insights).not.toContain('[client, platform]');
     });

@@ -1,4 +1,4 @@
-import type { DeskChannelRow } from './client';
+import type { DeskChannelRow, DeskPublishPresetRow, DeskRunDetail, DeskRunStep } from './client';
 
 /**
  * Publish-drawer decisions (G867 R4).
@@ -62,10 +62,16 @@ export function selectionValid(selection: PublishSelection, channels: readonly D
 }
 
 /** The exact body `POST /api/desk/publish` receives for a selection. */
-export function launchPayload(selection: PublishSelection): { id: string; channels: string; live: boolean } {
+export function launchPayload(selection: PublishSelection): {
+    id: string;
+    channels: string;
+    mode: PublishMode;
+    live: boolean;
+} {
     return {
         id: selection.itemId,
         channels: selection.channels.join(','),
+        mode: selection.mode,
         live: selection.mode === 'live',
     };
 }
@@ -124,4 +130,168 @@ export function publishReceipts(
         });
     }
     return receipts;
+}
+
+// ---- Publish Center view model (G87 R1, task 0560) ----
+
+/** The five shipped desk publish presets a format defaults to. */
+export type DeskPresetName = 'desk-article' | 'desk-image' | 'desk-music' | 'desk-podcast' | 'desk-video';
+
+/** Per-format default preset; `article` is the fallback for an unknown or absent output type. */
+const DEFAULT_PRESET_BY_FORMAT: Readonly<Record<string, DeskPresetName>> = {
+    article: 'desk-article',
+    storyboard: 'desk-article',
+    image: 'desk-image',
+    song: 'desk-music',
+    podcast: 'desk-podcast',
+    video: 'desk-video',
+};
+
+/** Default preset for an item's `outputType` (mirrors the CLI's `PUBLISH_TARGET_BY_OUTPUT_TYPE`). */
+export function defaultPresetForFormat(outputType?: string | null): DeskPresetName {
+    if (outputType === undefined || outputType === null) return 'desk-article';
+    return DEFAULT_PRESET_BY_FORMAT[outputType] ?? 'desk-article';
+}
+
+/** One channel row annotated with its preset target's matrix fields. */
+export interface PresetChannelRow extends DeskChannelRow {
+    tier: number;
+    presetMode: 'off' | 'dummy' | 'draft' | 'live';
+    required: boolean;
+    transport: 'fanout' | 'browser';
+}
+
+/**
+ * Keep only the channels the chosen preset targets, annotated with its tier/mode/required/transport.
+ *
+ * A target with `mode: 'off'` is opted out and hidden like an unmatched channel; no preset means no
+ * compatible channel (the operator has not picked one yet).
+ */
+export function filterChannelsByPreset(
+    channels: readonly DeskChannelRow[],
+    preset: Pick<DeskPublishPresetRow, 'targets'> | null | undefined,
+): PresetChannelRow[] {
+    if (preset === null || preset === undefined) return [];
+    const rows: PresetChannelRow[] = [];
+    for (const channel of channels) {
+        const target = preset.targets.find(
+            (candidate) => candidate.plugin === channel.plugin || candidate.id === channel.platform,
+        );
+        if (target === undefined || target.mode === 'off') continue;
+        rows.push({
+            ...channel,
+            tier: target.tier,
+            presetMode: target.mode,
+            required: target.required,
+            transport: target.transport,
+        });
+    }
+    return rows;
+}
+
+/** Split preset channels into Tier 0 canonical and Tier 1-2 syndication groups. */
+export function groupChannelsByTier<T extends { tier: number }>(channels: readonly T[]): { tier0: T[]; tier12: T[] } {
+    const tier0: T[] = [];
+    const tier12: T[] = [];
+    for (const channel of channels) {
+        if (channel.tier === 0) tier0.push(channel);
+        else tier12.push(channel);
+    }
+    return { tier0, tier12 };
+}
+
+/** The launch gate's verdict: `ok`, or the operator-facing reason it is refused. */
+export interface PublishLaunchGate {
+    ok: boolean;
+    reason?: string;
+}
+
+/**
+ * Whether the Publish Center launch button may fire.
+ *
+ * Any publish needs a frozen bundle and at least one selected channel; `live` additionally needs
+ * every selected channel `ready` — a public post cannot be undone, so an unready rail is refused
+ * structurally rather than discovered as a failed send.
+ */
+export function canLaunchPublish(
+    mode: PublishMode,
+    selectedChannels: readonly Pick<DeskChannelRow, 'platform' | 'readiness'>[],
+    bundleExists: boolean,
+): PublishLaunchGate {
+    if (!bundleExists) return { ok: false, reason: 'Freeze the bundle before publishing.' };
+    if (selectedChannels.length === 0) return { ok: false, reason: 'Select at least one channel.' };
+    if (mode !== 'live') return { ok: true };
+    const unready = selectedChannels
+        .filter((channel) => channel.readiness.status !== 'ready')
+        .map((channel) => channel.platform);
+    if (unready.length > 0) {
+        return { ok: false, reason: `Live mode needs every selected channel ready: ${unready.join(', ')}` };
+    }
+    return { ok: true };
+}
+
+/** True only for a public `http:`/`https:` URL — never localhost, loopback, `file:` or `javascript:`. */
+export function isSafePublicUrl(raw: string): boolean {
+    try {
+        const parsed = new URL(raw);
+        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+        return parsed.hostname !== 'localhost' && parsed.hostname !== '127.0.0.1' && parsed.hostname !== '[::1]';
+    } catch {
+        return false;
+    }
+}
+
+/** The nine nodes of `kk-publish.yaml`, in execution order. */
+export const PUBLISH_DAG_NODE_IDS = [
+    'plan',
+    'check',
+    'send-confirm',
+    'send',
+    'send-retry',
+    'diagnose',
+    'repair',
+    'settle',
+    'report',
+] as const;
+
+/** One node id of the publish DAG strip. */
+export type PublishDagNodeId = (typeof PUBLISH_DAG_NODE_IDS)[number];
+
+/** Visual state of one DAG node. */
+export type PublishDagNodeState = 'pending' | 'running' | 'paused' | 'succeeded' | 'failed' | 'skipped';
+
+/** One node of the `kk-publish` DAG progress strip. */
+export interface PublishDagNode {
+    id: PublishDagNodeId;
+    /** 1-based position in the strip. */
+    index: number;
+    state: PublishDagNodeState;
+}
+
+/**
+ * Project the 9-node `kk-publish` DAG strip from the Run Inspector detail (or all-pending without one).
+ *
+ * A timeline row matches its node by exact id or the `publish-<node>` step alias; the `send` node
+ * also folds the per-target `publish:<key>` receipt rows when the engine recorded no `send` step.
+ */
+export function buildPublishDagNodes(runDetail?: Pick<DeskRunDetail, 'timeline'> | null): PublishDagNode[] {
+    const timeline = runDetail?.timeline ?? [];
+    return PUBLISH_DAG_NODE_IDS.map((id, position) => ({
+        id,
+        index: position + 1,
+        state: publishDagNodeState(id, timeline),
+    }));
+}
+
+function publishDagNodeState(id: PublishDagNodeId, timeline: readonly DeskRunStep[]): PublishDagNodeState {
+    const step = timeline.find((candidate) => candidate.id === id || candidate.id === `publish-${id}`);
+    if (step !== undefined) return step.status;
+    if (id !== 'send') return 'pending';
+    const receiptSteps = timeline.filter((candidate) => candidate.id.startsWith('publish:'));
+    if (receiptSteps.some((candidate) => candidate.status === 'failed')) return 'failed';
+    if (receiptSteps.some((candidate) => candidate.status === 'running')) return 'running';
+    if (receiptSteps.length > 0 && receiptSteps.every((candidate) => candidate.status === 'succeeded')) {
+        return 'succeeded';
+    }
+    return 'pending';
 }

@@ -68,6 +68,8 @@ export interface DeskClient {
         productions?: DeskProductionRow[];
         /** Every launched workflow run with the status the desk recorded (G867 R4). */
         workflowRuns?: { runId: string; kind: string; status: string }[];
+        /** Frozen bundle + delivery receipts (G87 R1, 0560); absent on a pre-0560 server. */
+        publishSummary?: DeskPublishSummary;
         /** The item's Studio chat turns (`desk_chat_messages`, oldest first). */
         chat: readonly DeskChatMessage[];
         /** The item's recorded field edits (`desk_undo_entries`, newest first — `ORDER BY seq DESC`). */
@@ -81,12 +83,15 @@ export interface DeskClient {
     promoteStoryboardToVideo(payload: DeskPromoteVideoPayload): Promise<DeskMutation<DeskPromoteVideoResult>>;
     /** The Board's run-detail URL for a recorded run id — where a publish receipt links (G867 R4). */
     runUrl(runId: string): string;
-    /** GET the manifest-driven channel catalog with bot readiness (G867 R2). */
+    /** GET the manifest-driven channel catalog with bot readiness (G867 R2) and publish presets (0560). */
     channels(): Promise<{
         schemaVersion: number;
         platforms: string[];
         channels: DeskChannelRow[];
+        presets?: DeskPublishPresetRow[];
     }>;
+    /** POST `publish`: launch `kk-publish.yaml` over the frozen bundle (G87 R1). */
+    publish(payload: DeskPublishPayload): Promise<DeskMutation<DeskPublishResult>>;
     /** GET the read-only preset catalog for the Styles tab (G868 R5). */
     presets(): Promise<DeskPresetCatalog>;
     /** GET the capture templates (`GET /api/desk/templates`) the Quick Capture hint names (0556 R3). */
@@ -122,6 +127,76 @@ export interface DeskChannelRow {
     profiles: string[];
     bot: { name: string; exists: boolean; loggedIn: boolean | null; checkedAt: string } | null;
     readiness: { status: 'ready' | 'needs-login' | 'unavailable' | 'unknown'; reason?: string };
+}
+
+/** One target row of `GET /api/desk/channels` `presets` (G87 R1a, 0560). */
+export interface DeskPresetTargetRow {
+    /** Target id used by `--channels` and the receipt `target` field. */
+    id: string;
+    plugin: string;
+    profile: string | null;
+    variant: string | null;
+    tier: number;
+    mode: 'off' | 'dummy' | 'draft' | 'live';
+    required: boolean;
+    transport: 'fanout' | 'browser';
+}
+
+/** One shipped publish preset projected from `plugins/kk/publish-presets/*.json` (G87 R1a, 0560). */
+export interface DeskPublishPresetRow {
+    name: string;
+    digest: string;
+    targets: DeskPresetTargetRow[];
+}
+
+/** One `4-publish/receipts/*.json` row on `GET /api/desk/items/:id` (G87 R1b, 0560). */
+export interface DeskPublishReceiptSummary {
+    key: string;
+    target: string;
+    plugin: string;
+    profile: string;
+    mode: 'draft' | 'live';
+    status: 'succeeded' | 'failed' | 'uncertain';
+    effect: 'none' | 'confirmed' | 'unknown';
+    attemptId: string;
+    publicUrlVerified: boolean;
+    /** Present only when the persisted URL is `http(s)` and non-loopback. */
+    url?: string;
+    error?: string;
+    finishedAt?: string;
+}
+
+/** Frozen-bundle status and delivery receipts on `GET /api/desk/items/:id` (G87 R1b, 0560). */
+export interface DeskPublishSummary {
+    bundle: {
+        exists: boolean;
+        /** workDir-relative bundle path (`4-publish/bundle.json`). */
+        path?: string;
+        sha256?: string;
+        safetyStatus?: 'pass' | 'escalate' | 'exclude';
+        variants: string[];
+    };
+    receipts: DeskPublishReceiptSummary[];
+}
+
+/** Body of `POST /api/desk/publish` (G87 R1c, 0560). */
+export interface DeskPublishPayload {
+    id: string;
+    preset?: string;
+    channels?: string;
+    mode?: 'dummy' | 'draft' | 'live';
+    /** Legacy spelling kept for older callers; an explicit `mode` wins when both are sent. */
+    live?: boolean;
+}
+
+/** 202 answer of `POST /api/desk/publish`. */
+export interface DeskPublishResult {
+    workDir: string;
+    bundlePath: string;
+    runId: string;
+    status: string;
+    mode: 'dummy' | 'draft' | 'live';
+    dummy: boolean;
 }
 
 /** One production row as the item detail returns it. */
@@ -478,7 +553,17 @@ export function createDeskClient(options: DeskClientOptions): DeskClient {
                 schemaVersion: number;
                 platforms: string[];
                 channels: DeskChannelRow[];
+                presets?: DeskPublishPresetRow[];
             };
+        },
+        async publish(payload) {
+            return readJson<DeskPublishResult>(
+                await doFetch(`${base}/api/desk/publish`, {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json', 'x-kk-action': '1' },
+                    body: JSON.stringify(payload),
+                }),
+            );
         },
         async refreshBot(name) {
             return readJson<DeskChannelRow>(
@@ -509,6 +594,7 @@ export function createDeskClient(options: DeskClientOptions): DeskClient {
                 item: DeskState['items'][number];
                 productions?: DeskProductionRow[];
                 workflowRuns?: { runId: string; kind: string; status: string }[];
+                publishSummary?: DeskPublishSummary;
                 chat: readonly DeskChatMessage[];
                 undo: readonly DeskUndoEntry[];
             };

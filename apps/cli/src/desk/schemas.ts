@@ -286,12 +286,14 @@ export const DeskFreezeSchema = z
     .object({ id: z.string().min(1), locales: z.array(z.string().min(2).max(20)).max(6).optional() })
     .strict();
 
-/** `POST /api/desk/publish` — launch the shared publish workflow (draft unless `live`). */
+/** `POST /api/desk/publish` — launch the shared publish workflow (rehearsal unless a mode says otherwise). */
 export const DeskPublishSchema = z
     .object({
         id: z.string().min(1),
         preset: z.string().min(1).max(80).optional(),
         channels: z.string().max(400).optional(),
+        /** Rehearsal (`dummy`), draft, or live send; `live: true` stays the legacy live spelling. */
+        mode: z.enum(['dummy', 'draft', 'live']).optional(),
         live: z.boolean().optional(),
     })
     .strict();

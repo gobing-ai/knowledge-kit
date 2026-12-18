@@ -1,7 +1,8 @@
 import { afterAll, describe, expect, it } from 'bun:test';
 import { join } from 'node:path';
+import type { ProcessRunner } from '../../src/desk/agent';
 import { freezeDeskArticle } from '../../src/desk/freeze';
-import { type PublishLauncher, publishDeskArticle } from '../../src/desk/publish';
+import { createWorkflowPublishLauncher, type PublishLauncher, publishDeskArticle } from '../../src/desk/publish';
 import { cleanupEnv, fs, openEnv } from './helpers';
 
 afterAll(cleanupEnv);
@@ -64,6 +65,151 @@ describe('publishDeskArticle', () => {
         await expect(publishDeskArticle(env.store, { itemId: item.id, articlesDir, fs, launcher })).rejects.toThrow(
             /no frozen bundle/,
         );
+    });
+});
+
+describe('publishDeskArticle modes (0560 R1c)', () => {
+    it('forwards distinct dummy, draft and live vars', async () => {
+        const { env, item, articlesDir } = await frozenItem();
+        const { launcher, calls } = launcherSpy();
+
+        const draft = await publishDeskArticle(env.store, {
+            itemId: item.id,
+            articlesDir,
+            fs,
+            launcher,
+            mode: 'draft',
+            channels: 'xhs',
+        });
+        expect(draft).toMatchObject({ mode: 'draft', dummy: false });
+        expect(calls[0]).toMatchObject({ dummy: '', liveChannels: '', liveConfirm: false });
+
+        const live = await publishDeskArticle(env.store, {
+            itemId: item.id,
+            articlesDir,
+            fs,
+            launcher,
+            mode: 'live',
+            channels: 'xhs,medium',
+        });
+        expect(live).toMatchObject({ mode: 'live', dummy: false });
+        expect(calls[1]).toMatchObject({
+            dummy: '',
+            channels: 'xhs,medium',
+            liveChannels: 'xhs,medium',
+            liveConfirm: true,
+        });
+
+        const rehearsal = await publishDeskArticle(env.store, {
+            itemId: item.id,
+            articlesDir,
+            fs,
+            launcher,
+            mode: 'dummy',
+            channels: 'xhs',
+        });
+        expect(rehearsal).toMatchObject({ mode: 'dummy', dummy: true });
+        expect(calls[2]).toMatchObject({ dummy: '--dummy', liveChannels: '', liveConfirm: false });
+    });
+
+    it('maps the legacy live boolean to live and lets an explicit mode win', async () => {
+        const { env, item, articlesDir } = await frozenItem();
+        const { launcher, calls } = launcherSpy();
+        const legacy = await publishDeskArticle(env.store, {
+            itemId: item.id,
+            articlesDir,
+            fs,
+            launcher,
+            live: true,
+            channels: 'xhs',
+        });
+        expect(legacy.mode).toBe('live');
+        expect(calls[0]).toMatchObject({ dummy: '', liveChannels: 'xhs', liveConfirm: true });
+
+        const overridden = await publishDeskArticle(env.store, {
+            itemId: item.id,
+            articlesDir,
+            fs,
+            launcher,
+            live: true,
+            mode: 'draft',
+        });
+        expect(overridden).toMatchObject({ mode: 'draft', dummy: false });
+        expect(calls[1]).toMatchObject({ dummy: '', liveChannels: '', liveConfirm: false });
+    });
+
+    it('maps every output type to its shipped desk preset and noun', async () => {
+        const cases: [string, string, string][] = [
+            ['article', 'article', 'desk-article'],
+            ['image', 'image', 'desk-image'],
+            ['song', 'music', 'desk-music'],
+            ['podcast', 'podcast', 'desk-podcast'],
+            ['video', 'video', 'desk-video'],
+            ['storyboard', 'article', 'desk-article'],
+        ];
+        for (const [outputType, noun, preset] of cases) {
+            const env = await openEnv();
+            const articlesDir = join(env.worksDir, 'kk-desk', 'articles');
+            const item = await env.store.createItem({
+                title: outputType,
+                body: '# t',
+                slug: `fmt-${outputType}`,
+                outputType,
+            });
+            const workDir = join(articlesDir, item.slug);
+            await fs.ensureDir(join(workDir, '4-publish'));
+            await fs.writeFile(
+                join(workDir, '4-publish', 'bundle.json'),
+                JSON.stringify({
+                    schemaVersion: 1,
+                    runId: item.id,
+                    runDate: '20261207',
+                    contentType: outputType,
+                    variants: {},
+                }),
+            );
+            const { launcher, calls } = launcherSpy();
+            await publishDeskArticle(env.store, { itemId: item.id, articlesDir, fs, launcher });
+            expect(calls[0]).toMatchObject({ noun, preset });
+        }
+    });
+});
+
+describe('createWorkflowPublishLauncher (0560 R1c)', () => {
+    it('passes live_channels and live_confirm vars into kk-publish', async () => {
+        const captured: string[][] = [];
+        const executor: ProcessRunner = {
+            run: async (input) => {
+                captured.push(input.args);
+                return { exitCode: 0, stdout: '{"runId":"run-7","status":"queued"}', stderr: '' };
+            },
+        };
+        const launcher = createWorkflowPublishLauncher({ executor });
+        const launched = await launcher.launch({
+            workDir: '/tmp/article',
+            noun: 'article',
+            preset: 'desk-article',
+            channels: 'xhs',
+            dummy: '',
+            liveChannels: 'xhs',
+            liveConfirm: true,
+        });
+        expect(launched).toEqual({ runId: 'run-7', status: 'launched' });
+        const varsIndex = captured[0]?.indexOf('--vars') ?? -1;
+        const vars = JSON.parse(captured[0]?.[varsIndex + 1] ?? '{}');
+        expect(vars).toMatchObject({
+            work_dir: '/tmp/article',
+            noun: 'article',
+            preset: 'desk-article',
+            channels: 'xhs',
+            live_channels: 'xhs',
+            live_confirm: 'true',
+            dummy: '',
+        });
+
+        await launcher.launch({ workDir: '/tmp/article', noun: 'image', preset: 'desk-image', dummy: '--dummy' });
+        const draftVars = JSON.parse(captured[1]?.[varsIndex + 1] ?? '{}');
+        expect(draftVars).toMatchObject({ live_channels: '', live_confirm: 'false', dummy: '--dummy' });
     });
 });
 

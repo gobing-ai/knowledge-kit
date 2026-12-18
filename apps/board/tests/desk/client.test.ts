@@ -94,6 +94,29 @@ describe('createDeskClient', () => {
                             createdAt: 3,
                         },
                     ],
+                    publishSummary: {
+                        bundle: {
+                            exists: true,
+                            path: '4-publish/bundle.json',
+                            sha256: 'a'.repeat(64),
+                            safetyStatus: 'pass',
+                            variants: ['article', 'en-article'],
+                        },
+                        receipts: [
+                            {
+                                key: 'surfdash-pub',
+                                target: 'surfdash-pub',
+                                plugin: 'surfdash-pub',
+                                profile: 'article',
+                                mode: 'live',
+                                status: 'succeeded',
+                                effect: 'confirmed',
+                                attemptId: 'attempt-1',
+                                publicUrlVerified: true,
+                                url: 'https://example.com/post-1',
+                            },
+                        ],
+                    },
                 });
             }
             if (url.endsWith('/accounts')) {
@@ -107,6 +130,16 @@ describe('createDeskClient', () => {
         expect(detail.item.id).toBe('item-1');
         expect(detail.chat[0]?.body).toBe('tighten');
         expect(detail.undo[0]?.field).toBe('title');
+        expect(detail.publishSummary?.bundle).toMatchObject({
+            exists: true,
+            safetyStatus: 'pass',
+            variants: ['article', 'en-article'],
+        });
+        expect(detail.publishSummary?.receipts[0]).toMatchObject({
+            target: 'surfdash-pub',
+            status: 'succeeded',
+            url: 'https://example.com/post-1',
+        });
         expect((await client.accounts()).accounts).toEqual([]);
         await expect(client.item('missing')).rejects.toThrow(/desk item failed \(404\)/);
         const failClient = createDeskClient({
@@ -205,6 +238,24 @@ describe('channels() and refreshBot() (G867 R2)', () => {
                                 readiness: { status: 'ready' },
                             },
                         ],
+                        presets: [
+                            {
+                                name: 'desk-article',
+                                digest: 'b'.repeat(64),
+                                targets: [
+                                    {
+                                        id: 'surfdash-pub',
+                                        plugin: 'surfdash-pub',
+                                        profile: 'article',
+                                        variant: 'article',
+                                        tier: 0,
+                                        mode: 'draft',
+                                        required: false,
+                                        transport: 'fanout',
+                                    },
+                                ],
+                            },
+                        ],
                     });
                 }
                 return Response.json({
@@ -220,6 +271,10 @@ describe('channels() and refreshBot() (G867 R2)', () => {
         const catalog = await client.channels();
         expect(catalog.platforms).toEqual(['manual', 'xhs']);
         expect(catalog.channels[0]?.readiness.status).toBe('ready');
+        expect(catalog.presets?.[0]).toMatchObject({
+            name: 'desk-article',
+            targets: [expect.objectContaining({ plugin: 'surfdash-pub', tier: 0, mode: 'draft' })],
+        });
         expect(calls[0]?.url).toBe('http://127.0.0.1:4310/api/modules/kk-desk/api/desk/channels');
 
         const refreshed = await client.refreshBot('xhs');
@@ -419,6 +474,38 @@ describe('generate() and promoteStoryboardToVideo() (0559 R1)', () => {
             ok: false,
             code: 'desk.video.audio_required',
             message: 'audio missing',
+        });
+    });
+});
+
+describe('publish() (0560 R1)', () => {
+    it('posts the mode-carrying publish payload with the action header and returns the launch result', async () => {
+        const result = {
+            workDir: '/w/article',
+            bundlePath: '/w/article/4-publish/bundle.json',
+            runId: 'run-1',
+            status: 'launched',
+            mode: 'draft' as const,
+            dummy: false,
+        };
+        const { calls, fetchImpl } = recorder(() => Response.json(result, { status: 202 }));
+        const client = createDeskClient({ boardOrigin: 'http://127.0.0.1:4310', fetchImpl });
+        const payload = { id: 'item-1', preset: 'desk-article', channels: 'surfdash-pub', mode: 'draft' as const };
+        expect(await client.publish(payload)).toEqual({ ok: true, body: result });
+        expect(calls[0]?.url).toBe('http://127.0.0.1:4310/api/modules/kk-desk/api/desk/publish');
+        expect(calls[0]?.init?.method).toBe('POST');
+        expect((calls[0]?.init?.headers as Record<string, string> | undefined)?.['x-kk-action']).toBe('1');
+        expect(JSON.parse(String(calls[0]?.init?.body))).toEqual(payload);
+
+        const refused = createDeskClient({
+            boardOrigin: 'http://h:1',
+            fetchImpl: async () =>
+                Response.json({ code: 'desk.action.disabled', message: 'disabled' }, { status: 403 }),
+        });
+        expect(await refused.publish({ id: 'item-1', mode: 'live' })).toEqual({
+            ok: false,
+            code: 'desk.action.disabled',
+            message: 'disabled',
         });
     });
 });

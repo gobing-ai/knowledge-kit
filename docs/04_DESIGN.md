@@ -2061,7 +2061,7 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
 | `kk desk revise --item <id\|slug> --message <text> [--quote <passage>] [--json]` | write | One scoped chat turn as surgical `{find, replace}` patches: one undo entry, only changed images regenerated, an ambiguous patch refuses the whole turn |
 | `kk desk quality --item <id\|slug> [--json]` | write | `kk:taste-unslop` → `kk:content-judge` → `kk:content-safety`; verdicts land on a production row; any non-PASS is `exclude` |
 | `kk desk freeze --item <id\|slug> [--locale <l>]... [--json]` | write | Adapts requested locales, hashes each `ContentSchema` variant written under `4-publish/variants/<key>.json`, and references them from `4-publish/bundle.json` (`BundleSchema`); a non-passing quality outcome cannot freeze |
-| `kk desk publish --item <id\|slug> [--preset <name>] [--channels <list>] [--live] [--json]` | write | Launches the shared `kk-publish.yaml` over the frozen bundle; defaults to the shipped `desk-article` (`desk-image` for an image item); `--dummy` is the default window (ADR-022) |
+| `kk desk publish --item <id\|slug> [--preset <name>] [--channels <list>] [--mode dummy\|draft\|live] [--live] [--json]` | write | Launches the shared `kk-publish.yaml` over the frozen bundle; the default preset follows the item format (`desk-article`, `desk-image`, `desk-music`, `desk-podcast`, `desk-video`; storyboard → `desk-article`); the default window is Rehearsal (`mode: dummy`, ADR-022) — `--mode draft`, `--mode live` or `--live` choose the other windows and the result names the mode |
 | `kk desk export --item <id\|slug> [--out <dir>] [--json]` | write | Writes `article.md` + figures with per-file SHA-256 into `<works_dir>/kk-desk/exports/<slug>/` (or `--out`), never into a frozen `articles/<slug>/4-publish/` workspace; a hand-edited file is `*.backup-<ts>`-renamed first |
 | `kk desk style list \| add \| extract [--sample/--url]` | read/write | Merged card catalog (12 shipped bilingual presets + operator cards) and extraction from samples or a public URL |
 | `kk desk insights import --csv <path\|-> \| learn \| rule --id --text [--activate] \| sync --platform <p> --handle <h> [--importer bot-readback\|external-cli --bin --arg]` | read/write | CSV metrics upsert, edit-ratio/platform rule proposals (stored INACTIVE), rule activation, and pluggable account sync. `import`ed counters are CUMULATIVE (newest snapshot wins); `manual`/CSV rows are ADDITIVE. Accounts dedupe posts by `(platform, external_id)`; a paid-credential `external-cli` adapter is argv-only (no shell) and reports `unavailable` with a reason instead of failing the sync |
@@ -2129,6 +2129,26 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
   as every other desk mutation (403 without `X-KK-Action: 1`, from another origin, or when
   `board.actions.enabled` is false), and `DeskClient.continueRun(runId, payload)` is its browser
   boundary.
+- **Consolidated Publish Center backend (G87 R1, task 0560):** `POST /api/desk/publish`
+  (`DeskPublishSchema`) accepts `mode: 'dummy' | 'draft' | 'live'` beside the legacy `live: boolean`
+  (effective mode = `mode ?? (live === true ? 'live' : 'dummy')`). `publishDeskArticle` dispatches the
+  three distinct `kk-publish.yaml` shapes: `dummy` → `dummy: '--dummy', live_channels: '',
+  live_confirm: 'false'`; `draft` → `dummy: '', live_channels: '', live_confirm: 'false'`; `live` →
+  `dummy: '', live_channels: <channels>, live_confirm: 'true'` (ADR-022's send-confirm pause stays
+  armed; live is never auto-confirmed). The result carries `mode` beside the compatibility `dummy`
+  boolean. Default preset/noun by `item.outputType`: `article → desk-article/article`, `image →
+  desk-image/image`, `song → desk-music/music`, `podcast → desk-podcast/podcast`, `video →
+  desk-video/video`, `storyboard → desk-article/article`. `GET /api/desk/channels` gains additive
+  `presets: [{ name, digest, targets: [{ id, plugin, profile, variant, tier, mode, required,
+  transport }] }]`, loaded by `collectPublishPresets` through `resolvePresetFromRoots` over
+  `itc-main`, `desk-article`, `desk-image`, `desk-music`, `desk-podcast`, `desk-video` (project
+  overrides first; a missing preset is skipped, never a second hand-coded table). `GET
+  /api/desk/items/:id` gains additive `publishSummary: { bundle: { exists, path?, sha256?,
+  safetyStatus?, variants: string[] }, receipts: [{ key, target, plugin, profile, mode, status,
+  effect, attemptId, publicUrlVerified, url?, error?, finishedAt? }] }`: the bundle is read via
+  `resolveBundlePath` + `BundleSchema` with the file's SHA-256 and variant keys, and receipts are the
+  `ReceiptSchema`-validated rows under `4-publish/receipts/*.json`; `url` is projected only when it
+  is an `http(s)` non-loopback URL.
 - **One store for the workbench (G869 0527):** `openDeskStore` now opens `<works>/kk.db` — the same
   file `openStore` opens — with `journal_mode = WAL` and the shared `SQLITE_BUSY_TIMEOUT_MS = 30000`, and applies the
   **store's** migration journal (the desk tables arrive through `0005_desk_merge`). A caller passes
@@ -2150,7 +2170,7 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
   `BEGIN IMMEDIATE` transaction that also records the marker. A pre-0510 database with unprefixed
   table names is accepted, and only the columns both schemas share are copied.
 - **Format-adaptive Studio (G868 R6; 0559 A/V studio):** `studio-panel.tsx` keeps only what all formats share — the
-  title/save header, the action row, the revision rail and the publish drawer — and delegates the body
+  title/save header, the action row and the revision rail — and delegates the body
   by `studioFormatOf(item)`: `studio-article.tsx` (editor with a live Markdown **preview built from
   parsed blocks**, never `dangerouslySetInnerHTML`; selecting text seeds the rail's quote; the 1920×1080
   cover compositor and the figure list), `studio-image.tsx` (prompt + `format`/`style` preset pickers
@@ -2294,20 +2314,36 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
   one). Status notices are dismissible and each failure renders a classified hint (`offline`,
   `board.actions.enabled` lock, 400 payload, 503 unconfigured runner) keyed on the refusal's `code`,
   which the shell keeps beside the message.
-- **Channel-aware Publish drawer (G867 R4):** `apps/board/src/desk/publish-drawer.tsx` mounts inside
-  Studio (`studio-panel.tsx`) and renders the channel catalog from `client.channels()`: one readiness
-  badge per channel (`ready` / `needs-login` / `unavailable` / `unknown`, with the reason), a
-  per-bot **Refresh** button calling `client.refreshBot(name)`, target-channel checkboxes, and the
-  `dummy` (default) / `draft` / `live` mode selector. `live` is refused structurally unless every
-  selected channel reports `ready` — a public post cannot be undone — and the launch posts
-  `{id, channels, live}` through the shell's guarded `run`, so `board.actions.enabled` locks every
-  mutating control. Recorded publish receipts (run id, status, working directory) list below the
-  form from the same item-detail read. Every rule lives in the kit-free
+- **Publish Center and channel catalog (G867 R4; consolidated 0560):** the `publish` tab renders
+  `apps/board/src/desk/publish-center.tsx` for the hash-selected item (item `<select
+  aria-label="Publish item">` + `[data-testid="publish-empty"]` until one is chosen), anchored to
+  `docs/design/prototypes/kk-desk/publish-center.html`: the Freeze Gate card (`publish-freeze-gate`:
+  bundle existence, truncated SHA-256, safety badge, variant chips, `Re-freeze Bundle`/`Freeze
+  Bundle` → `POST /api/desk/freeze` and `Export Local Bundle` → `POST /api/desk/export`), the
+  format-filtered Tier 0 (`Tier 0 — Canonical & Blocking`) / Tier 1-2 (`Tier 1–2 — Syndication`)
+  channel matrix with live `kk bot` readiness badges and a per-channel `Refresh bot`
+  (`client.refreshBot`), the preset dropdown defaulted by `outputType`, the Rehearsal (`dummy`) |
+  Draft (`draft`) | Live (`live`) selector, the 9-node `kk-publish` DAG strip
+  (`publish-dag`/`publish-dag-node` with `data-node-id`/`data-state`), and the Delivery Receipts
+  table (`publish-receipts`): status/effect badges, clickable URLs only when `isSafePublicUrl`,
+  per-row `Retry` and `Retry Failed (effect: none)` → `client.retryRun(runId, target)` only for
+  `status: 'failed' && effect: 'none'` receipts of a tracked publish run, and `Inspect Run` links to
+  `#tab=inspector&run=<runId>`. The launch button (`publish-launch`) posts `launchPayload` (now
+  carrying `mode`) with the chosen preset through `client.publish`/the shell's guarded `run`, and is
+  disabled whenever `canLaunchPublish` refuses (no frozen bundle, no selected channel, or live with
+  any selected channel not `ready`); every freeze/export/refresh/retry control is disabled when
+  `board.actions.enabled` is off, so the 403 lock covers every mutation. Studio's duplicate top-bar
+  `Publish (draft)` button (`studio-panel.tsx` action row is now Save, Plan & Produce, Undo, Quality
+  gates, Freeze, Export) and bottom `PublishDrawer` mount are removed; Studio's header links to
+  `#tab=publish&item=<id>` (`kk-desk-publish-link`). Every rule lives in the kit-free
   `apps/board/src/desk/publish-drawer-view.ts` (`modeOptions`, `selectionValid`, `launchPayload`,
-  `channelBadgeLabel`, `readyChannels`, `platformChoices`, `publishReceipts`) because the component's
-  `@gobing-ai/spur/board/ui` import is a types-only host module that `bun test` cannot load. Voice
-  Insights' platform selector reads the same `platformChoices(catalog.platforms)` instead of the
-  retired six-name literal, falling back to the canonical list while loading; the catalog is read
+  `channelBadgeLabel`, `readyChannels`, `platformChoices`, `publishReceipts`, plus
+  `defaultPresetForFormat`, `filterChannelsByPreset`, `groupChannelsByTier`, `canLaunchPublish`,
+  `isSafePublicUrl`, `buildPublishDagNodes`) because the component's `@gobing-ai/spur/board/ui` import
+  is a types-only host module that `bun test` cannot load. `publish-drawer.tsx` was removed after the consolidation
+  (superseded by `publish-center.tsx`); the view helpers stay exported.
+  Voice Insights' platform selector reads the same `platformChoices(catalog.platforms)` instead of
+  the retired six-name literal, falling back to the canonical list while loading; the catalog is read
   once per client, not on every selection. A recorded publish receipt's run id links to the Board's
   run detail (`DeskClient.runUrl` → `<board>/api/runs/<runId>`, gateway prefix kept).
 - **First-party bot readback (G867 R3):** `botReadbackImporter` keeps its in-process `readPosts`

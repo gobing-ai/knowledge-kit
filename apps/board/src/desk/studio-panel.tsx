@@ -1,7 +1,6 @@
 import { Badge, Button } from '@gobing-ai/spur/board/ui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { DeskChatMessage, DeskClient, DeskGenerateParams, DeskProductionRow, DeskUndoEntry } from './client';
-import { PublishDrawer } from './publish-drawer';
 import { StudioArticle, type StudioStyleOption } from './studio-article';
 import { type AvContinuePayload, type AvWorkflowRunRow, StudioAv } from './studio-av';
 import { audioAssetPaths } from './studio-av-view';
@@ -17,7 +16,15 @@ import {
 import { StudioImage } from './studio-image';
 import { StudioMedia } from './studio-media';
 import { type StoryboardPromotePayload, StudioStoryboard } from './studio-storyboard';
-import { clampShotCount, type DeskTab, type DeskViewItem, type DeskViewShot, MAX_SHOTS, studioFormatOf } from './view';
+import {
+    clampShotCount,
+    type DeskTab,
+    type DeskViewItem,
+    type DeskViewShot,
+    formatDeskHash,
+    MAX_SHOTS,
+    studioFormatOf,
+} from './view';
 
 /**
  * Studio — the format-adaptive workbench (G864/0509 R1; G868 R6; 0558 v3).
@@ -26,9 +33,11 @@ import { clampShotCount, type DeskTab, type DeskViewItem, type DeskViewShot, MAX
  * switching items can never leak a half-edited draft into the next one. Every mutation goes back
  * through the shell's guarded `run`, which keeps the lock mapping and the refresh in one place.
  *
- * Row 1 of the header is the title + the seven primary actions (Save, Plan & Produce, Undo, Quality
- * gates, Freeze, Publish (draft), Export); row 2 is the 6-step lifecycle stepper whose position is
- * `computeLifecycleStep(item, productions)`. The body is chosen by `studioFormatOf(item)`.
+ * Row 1 of the header is the title + the six primary actions (Save, Plan & Produce, Undo, Quality
+ * gates, Freeze, Export); row 2 is the 6-step lifecycle stepper whose position is
+ * `computeLifecycleStep(item, productions)`. The body is chosen by `studioFormatOf(item)`. The
+ * duplicate draft-publish button and channel drawer are gone (0560): publication lives in the
+ * dedicated Publish Center tab, reachable by the header's `Publish Center →` link.
  */
 
 /** What the shell reports back for one mutation. */
@@ -475,6 +484,14 @@ export function StudioPanel(props: StudioPanelProps) {
                     ← Back to {props.backLabel}
                 </Button>
                 <h2>Studio</h2>
+                <Button variant="ghost" size="sm" asChild>
+                    <a
+                        className="kk-desk-publish-link"
+                        href={formatDeskHash({ tab: 'publish', itemId: props.item.id })}
+                    >
+                        Publish Center →
+                    </a>
+                </Button>
             </header>
 
             {/* The 2-row Editorial header: title + actions, then the 6-step lifecycle stepper. */}
@@ -526,14 +543,6 @@ export function StudioPanel(props: StudioPanelProps) {
                             variant="ghost"
                             size="sm"
                             disabled={props.disabled}
-                            onClick={() => void act('publish', 'draft publish launched')}
-                        >
-                            Publish (draft)
-                        </Button>
-                        <Button
-                            variant="ghost"
-                            size="sm"
-                            disabled={props.disabled}
                             onClick={() => void act('export', 'exported locally')}
                         >
                             Export
@@ -561,14 +570,6 @@ export function StudioPanel(props: StudioPanelProps) {
 
             <div className="kk-desk-studio-main">
                 <div className="kk-desk-studio-body">{body()}</div>
-
-                <PublishDrawer
-                    client={props.client}
-                    itemId={props.item.id}
-                    disabled={props.disabled}
-                    run={props.run}
-                    productions={productions}
-                />
             </div>
         </section>
     );

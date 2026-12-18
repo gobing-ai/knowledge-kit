@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, it } from 'bun:test';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -1519,5 +1520,254 @@ describe('styles, rules and presets (G868 R5)', () => {
         });
         const refused = await handler.handleRequest(post('/api/desk/ops', { op: 'rule.delete', id: 'x' }));
         expect((refused as Response).status).toBe(403);
+    });
+});
+
+describe('publish center backend projections (0560 R1)', () => {
+    function publishHarness() {
+        const projectPath = tempDir();
+        const launched: Parameters<
+            NonNullable<Parameters<typeof createDeskBoardHandler>[0]['publishLauncher']>['launch']
+        >[0][] = [];
+        const handler = createDeskBoardHandler({
+            projectPath,
+            worksDir: join(projectPath, '.works'),
+            ideasRoot: join(projectPath, 'ideas'),
+            configPath: join(projectPath, 'config.yaml'),
+            boardOrigin: ORIGIN,
+            allowActions: true,
+            fs,
+            listBots: async () => [],
+            pluginCheck: async () => ({ ok: true }),
+            publishLauncher: {
+                launch: async (input) => {
+                    launched.push(input);
+                    return { runId: 'run-1', status: 'launched' };
+                },
+            },
+        });
+        return { handler, worksDir: join(projectPath, '.works'), launched };
+    }
+
+    it('includes the shipped publish presets on GET /api/desk/channels', async () => {
+        const { handler } = publishHarness();
+        const answer = await handler.handleRequest(get('/api/desk/channels'));
+        expect((answer as Response).status).toBe(200);
+        const payload = await body<{
+            schemaVersion: number;
+            platforms: string[];
+            presets: {
+                name: string;
+                digest: string;
+                targets: { id: string; plugin: string; tier: number; mode: string; transport: string }[];
+            }[];
+        }>(answer as Response);
+        expect(payload.schemaVersion).toBe(1);
+        expect(payload.platforms.length).toBeGreaterThan(0);
+        expect(payload.presets.map((preset) => preset.name)).toEqual([
+            'itc-main',
+            'desk-article',
+            'desk-image',
+            'desk-music',
+            'desk-podcast',
+            'desk-video',
+        ]);
+        for (const preset of payload.presets) expect(preset.digest).toMatch(/^[0-9a-f]{64}$/);
+        const music = payload.presets.find((preset) => preset.name === 'desk-music');
+        expect(music?.targets).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({ plugin: 'bilibili-pub', tier: 2, mode: 'draft', transport: 'browser' }),
+            ]),
+        );
+    });
+
+    it('accepts mode on POST /api/desk/publish and forwards it with the legacy live flag', async () => {
+        const { handler, launched } = publishHarness();
+        const created = await handler.handleRequest(post('/api/desk/ops', { op: 'item.create', title: 'modes' }));
+        const item = await body<{ item: { id: string } }>(created);
+        await handler.handleRequest(
+            post('/api/desk/ops', { op: 'item.update', id: item.item.id, patch: { body: '# t\n\nbody\n' } }),
+        );
+        const freeze = await handler.handleRequest(post('/api/desk/freeze', { id: item.item.id }));
+        expect((freeze as Response).status).toBe(201);
+
+        const draft = await handler.handleRequest(
+            post('/api/desk/publish', { id: item.item.id, mode: 'draft', channels: 'xhs' }),
+        );
+        expect((draft as Response).status).toBe(202);
+        expect(await body<{ mode: string; dummy: boolean }>(draft as Response)).toMatchObject({
+            mode: 'draft',
+            dummy: false,
+        });
+        expect(launched[0]).toMatchObject({ dummy: '', liveChannels: '', liveConfirm: false });
+
+        const live = await handler.handleRequest(
+            post('/api/desk/publish', { id: item.item.id, mode: 'live', channels: 'xhs' }),
+        );
+        expect(await body<{ mode: string }>(live as Response)).toMatchObject({ mode: 'live' });
+        expect(launched[1]).toMatchObject({ dummy: '', liveChannels: 'xhs', liveConfirm: true });
+
+        const rejected = await handler.handleRequest(post('/api/desk/publish', { id: item.item.id, mode: 'nonsense' }));
+        expect((rejected as Response).status).toBe(400);
+    });
+
+    it('projects frozen bundle status and validated receipts on GET /api/desk/items/:id', async () => {
+        const { handler, worksDir } = publishHarness();
+        const created = await handler.handleRequest(post('/api/desk/ops', { op: 'item.create', title: 'summary' }));
+        const item = await body<{ item: { id: string; slug: string } }>(created);
+        const id = item.item.id;
+        const slug = item.item.slug === '' ? id : item.item.slug;
+
+        const unfrozen = await handler.handleRequest(get(`/api/desk/items/${id}`));
+        const unfrozenBody = await body<{
+            publishSummary: { bundle: { exists: boolean; variants: string[] }; receipts: unknown[] };
+        }>(unfrozen as Response);
+        expect(unfrozenBody.publishSummary).toEqual({ bundle: { exists: false, variants: [] }, receipts: [] });
+
+        const workDir = join(worksDir, 'kk-desk', 'articles', slug);
+        const receiptsDir = join(workDir, '4-publish', 'receipts');
+        await fs.ensureDir(receiptsDir);
+        const bundleText = `${JSON.stringify(
+            {
+                schemaVersion: 1,
+                runId: id,
+                runDate: '20261207',
+                contentType: 'article',
+                variants: {
+                    article: { path: 'variants/article.json', sha256: 'a'.repeat(64) },
+                    'en-article': { path: 'variants/en-article.json', sha256: 'b'.repeat(64) },
+                },
+                safety: {
+                    status: 'pass',
+                    digest: 'c'.repeat(64),
+                    excludedPlatforms: [],
+                    variants: { article: 'a'.repeat(64) },
+                },
+            },
+            null,
+            2,
+        )}\n`;
+        await fs.writeFile(join(workDir, '4-publish', 'bundle.json'), bundleText);
+        await fs.writeFile(
+            join(receiptsDir, 'surfdash-pub.json'),
+            JSON.stringify({
+                schemaVersion: 1,
+                parentRunId: 'run-1',
+                planDigest: 'd'.repeat(64),
+                plugin: 'surfdash-pub',
+                profile: 'article',
+                mode: 'live',
+                attemptId: 'attempt-1',
+                status: 'succeeded',
+                effect: 'confirmed',
+                url: 'https://example.com/post-1',
+                target: 'surfdash-pub',
+                finishedAt: '2026-12-17T00:00:00Z',
+            }),
+        );
+        await fs.writeFile(
+            join(receiptsDir, 'xhs-pub.json'),
+            JSON.stringify({
+                schemaVersion: 1,
+                parentRunId: 'run-1',
+                planDigest: 'd'.repeat(64),
+                plugin: 'xhs-pub',
+                profile: 'note',
+                mode: 'draft',
+                attemptId: 'attempt-1',
+                status: 'failed',
+                effect: 'none',
+                url: 'http://127.0.0.1:4319/local',
+                error: 'refused',
+            }),
+        );
+        await fs.writeFile(
+            join(receiptsDir, 'medium-pub.json'),
+            JSON.stringify({
+                schemaVersion: 1,
+                parentRunId: 'run-1',
+                planDigest: 'd'.repeat(64),
+                plugin: 'medium-pub',
+                profile: 'article',
+                mode: 'live',
+                attemptId: 'attempt-1',
+                status: 'succeeded',
+                effect: 'confirmed',
+                url: 'javascript:alert(1)',
+            }),
+        );
+        await fs.writeFile(
+            join(receiptsDir, 'substack-pub.json'),
+            JSON.stringify({
+                schemaVersion: 1,
+                parentRunId: 'run-1',
+                planDigest: 'd'.repeat(64),
+                plugin: 'substack-pub',
+                profile: 'article',
+                mode: 'live',
+                attemptId: 'attempt-1',
+                status: 'succeeded',
+                effect: 'confirmed',
+                url: 'not a url',
+            }),
+        );
+        await fs.writeFile(join(receiptsDir, 'bad.json'), '{"not":"a receipt"}');
+        await fs.writeFile(join(receiptsDir, 'broken.json'), '{not json');
+
+        const frozen = await handler.handleRequest(get(`/api/desk/items/${id}`));
+        const frozenBody = await body<{
+            item: { id: string };
+            publishSummary: {
+                bundle: { exists: boolean; path: string; sha256: string; safetyStatus: string; variants: string[] };
+                receipts: {
+                    key: string;
+                    target: string;
+                    status: string;
+                    effect: string;
+                    url?: string;
+                    error?: string;
+                }[];
+            };
+        }>(frozen as Response);
+        expect(frozenBody.item.id).toBe(id);
+        expect(frozenBody.publishSummary.bundle).toMatchObject({
+            exists: true,
+            path: '4-publish/bundle.json',
+            sha256: createHash('sha256').update(bundleText).digest('hex'),
+            safetyStatus: 'pass',
+            variants: ['article', 'en-article'],
+        });
+        expect(frozenBody.publishSummary.receipts.map((receipt) => receipt.key)).toEqual([
+            'medium-pub',
+            'substack-pub',
+            'surfdash-pub',
+            'xhs-pub',
+        ]);
+        const byKey = new Map(frozenBody.publishSummary.receipts.map((receipt) => [receipt.key, receipt]));
+        expect(byKey.get('surfdash-pub')).toMatchObject({
+            target: 'surfdash-pub',
+            status: 'succeeded',
+            effect: 'confirmed',
+            url: 'https://example.com/post-1',
+        });
+        expect(byKey.get('xhs-pub')).toMatchObject({
+            target: 'xhs-pub',
+            status: 'failed',
+            effect: 'none',
+            error: 'refused',
+        });
+        expect(byKey.get('xhs-pub')?.url).toBeUndefined();
+        expect(byKey.get('medium-pub')?.url).toBeUndefined();
+        expect(byKey.get('substack-pub')?.url).toBeUndefined();
+
+        // A malformed bundle still reports existence + digest rather than failing the item detail.
+        await fs.writeFile(join(workDir, '4-publish', 'bundle.json'), '{not json');
+        const broken = await handler.handleRequest(get(`/api/desk/items/${id}`));
+        const brokenBody = await body<{
+            publishSummary: { bundle: { exists: boolean; sha256?: string; variants: string[] } };
+        }>(broken as Response);
+        expect(brokenBody.publishSummary.bundle.exists).toBe(true);
+        expect(brokenBody.publishSummary.bundle.sha256).toMatch(/^[0-9a-f]{64}$/);
+        expect(brokenBody.publishSummary.bundle.variants).toEqual([]);
     });
 });

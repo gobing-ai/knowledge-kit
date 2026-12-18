@@ -16,6 +16,9 @@ import { safeArticleDir } from './roots';
  * (ADR-022) still runs.
  */
 
+/** Publish window shape: rehearsal, draft, or a live send. */
+export type DeskPublishMode = 'dummy' | 'draft' | 'live';
+
 /** The launcher seam: whatever actually starts `kk-publish.yaml`. */
 export interface PublishLauncher {
     launch(input: {
@@ -23,8 +26,12 @@ export interface PublishLauncher {
         noun: string;
         preset: string;
         channels?: string;
-        /** The `--dummy` flag word, or empty for a live window (the engine rejects `:+` conditionals). */
+        /** The `--dummy` flag word, or empty for a draft/live window (the engine rejects `:+` conditionals). */
         dummy: string;
+        /** `live_channels` var: the channels promoted to live, or empty outside live mode. */
+        liveChannels?: string;
+        /** `live_confirm` var: true only in live mode, keeping ADR-022's send-confirm pause armed. */
+        liveConfirm?: boolean;
     }): Promise<{ runId: string; status: string }>;
 }
 
@@ -35,11 +42,13 @@ export interface PublishOptions {
     articlesDir: string;
     fs: FileSystem;
     launcher: PublishLauncher;
-    /** Publish preset name; `desk-article` (or `desk-image` for an image item) unless overridden. */
+    /** Publish preset name; the output type's desk preset unless overridden. */
     preset?: string;
     /** Comma-separated channel override, passed through to the matrix. */
     channels?: string;
-    /** True only for a real send; anything else launches a dummy window. */
+    /** Explicit window shape. Omitted, `live: true` means live and anything else means `dummy`. */
+    mode?: DeskPublishMode;
+    /** Legacy live switch, kept for callers that predate `mode`. */
     live?: boolean;
 }
 
@@ -49,9 +58,24 @@ export interface PublishResult {
     bundlePath: string;
     runId: string;
     status: string;
+    /** The window shape the launch actually used. */
+    mode: DeskPublishMode;
     /** True when the launch was a rehearsal (`--dummy`). */
     dummy: boolean;
 }
+
+/** Default publish target for an unknown output type: the plain article preset. */
+const DEFAULT_PUBLISH_TARGET = { noun: 'article', preset: 'desk-article' };
+
+/** Per-output-type default preset and the `kk-publish` noun whose step verbs consume it. */
+const PUBLISH_TARGET_BY_OUTPUT_TYPE: Readonly<Record<string, { noun: string; preset: string }>> = {
+    article: DEFAULT_PUBLISH_TARGET,
+    image: { noun: 'image', preset: 'desk-image' },
+    song: { noun: 'music', preset: 'desk-music' },
+    podcast: { noun: 'podcast', preset: 'desk-podcast' },
+    video: { noun: 'video', preset: 'desk-video' },
+    storyboard: DEFAULT_PUBLISH_TARGET,
+};
 
 /**
  * Launch the shared publish workflow over a frozen bundle.
@@ -71,20 +95,24 @@ export async function publishDeskArticle(store: DeskStore, options: PublishOptio
         throw new Error(`kk.desk.publish: no frozen bundle at ${bundlePath} — run freeze first`);
     }
 
-    const dummy = options.live === true ? '' : '--dummy';
+    const mode: DeskPublishMode = options.mode ?? (options.live === true ? 'live' : 'dummy');
+    const target = PUBLISH_TARGET_BY_OUTPUT_TYPE[item.outputType] ?? DEFAULT_PUBLISH_TARGET;
+    const dummy = mode === 'dummy' ? '--dummy' : '';
     const launched = await options.launcher.launch({
         workDir,
-        noun: item.outputType === 'image' ? 'image' : 'article',
-        preset: options.preset ?? (item.outputType === 'image' ? 'desk-image' : 'desk-article'),
+        noun: target.noun,
+        preset: options.preset ?? target.preset,
         ...(options.channels === undefined ? {} : { channels: options.channels }),
         dummy,
+        liveChannels: mode === 'live' ? (options.channels ?? '') : '',
+        liveConfirm: mode === 'live',
     });
     const production = await store.createProduction(options.itemId, 'publish');
     // The run link is the async handoff's durable half (G866 R4): a Board can resolve the production
     // from the run id the launch returned, and the item detail surfaces it without a Spur round trip.
     if (launched.runId !== '') await store.setProductionRunId(production.id, launched.runId);
-    await store.completeProduction(production.id, JSON.stringify({ ...launched, workDir, dummy }));
-    return { workDir, bundlePath, runId: launched.runId, status: launched.status, dummy: dummy !== '' };
+    await store.completeProduction(production.id, JSON.stringify({ ...launched, workDir, mode, dummy }));
+    return { workDir, bundlePath, runId: launched.runId, status: launched.status, mode, dummy: dummy !== '' };
 }
 
 /** Options for {@link createWorkflowPublishLauncher}. */
@@ -116,6 +144,8 @@ export function createWorkflowPublishLauncher(options: WorkflowPublishLauncherOp
                 noun: input.noun,
                 preset: input.preset,
                 channels: input.channels ?? '',
+                live_channels: input.liveChannels ?? '',
+                live_confirm: input.liveConfirm === true ? 'true' : 'false',
                 dummy: input.dummy,
             });
             const child = await executor.run({

@@ -484,11 +484,12 @@ export function registerDeskCommand(parent: Command): void {
         });
 
     common(desk.command('publish'))
-        .description('Launch the shared kk-publish workflow over the frozen bundle (draft by default)')
+        .description('Launch the shared kk-publish workflow over the frozen bundle (Rehearsal by default)')
         .requiredOption('--item <id>', 'Item id')
-        .option('--preset <name>', 'Publish preset', 'desk')
+        .option('--preset <name>', "Publish preset (default: the item format's desk-* preset)")
         .option('--channels <list>', 'Comma-separated channel override')
-        .option('--live', 'Send for real (default is a dummy window)')
+        .option('--mode <mode>', 'Publish window: dummy (Rehearsal), draft, or live')
+        .option('--live', 'Shorthand for a live window (send for real)')
         .option('--agent-bin <bin>', 'spur binary to launch the workflow with', 'spur')
         .action(
             async (
@@ -496,10 +497,15 @@ export function registerDeskCommand(parent: Command): void {
                     item: string;
                     preset?: string;
                     channels?: string;
+                    mode?: string;
                     live?: boolean;
                     agentBin?: string;
                 },
             ) => {
+                const mode = options.mode;
+                if (mode !== undefined && mode !== 'dummy' && mode !== 'draft' && mode !== 'live') {
+                    throw new Error(`publish: --mode must be dummy, draft or live (got '${mode}')`);
+                }
                 const launcher: PublishLauncher = createWorkflowPublishLauncher({
                     ...(options.agentBin === undefined ? {} : { bin: options.agentBin }),
                 });
@@ -511,10 +517,11 @@ export function registerDeskCommand(parent: Command): void {
                         launcher,
                         ...(options.preset === undefined ? {} : { preset: options.preset }),
                         ...(options.channels === undefined ? {} : { channels: options.channels }),
+                        ...(mode === undefined ? {} : { mode }),
                         ...(options.live === undefined ? {} : { live: options.live }),
                     }),
                 );
-                emit(options, result, `launched ${result.runId} (${result.dummy ? 'dummy' : 'live'})`);
+                emit(options, result, `launched ${result.runId} (${result.mode})`);
             },
         );
 

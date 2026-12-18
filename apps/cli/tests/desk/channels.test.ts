@@ -11,15 +11,21 @@
  *    and a refresh does not invalidate it.
  */
 import { describe, expect, it } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { PluginRecord } from '@gobing-ai/kk-core';
 import type { BotInventoryEntry } from '@gobing-ai/publish-harness/browser';
+import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import {
     canonicalPlatformId,
     collectChannelReadiness,
+    collectPublishPresets,
     createChannelProbeCache,
     discoverPlatformIds,
     isCanonicalPlatformId,
 } from '../../src/desk/channels';
+import { resolvePackageRoot } from '../../src/package-root';
 
 function plugin(name: string, extra: Record<string, unknown> = {}): PluginRecord {
     return {
@@ -151,6 +157,16 @@ describe('channel readiness aggregation (G867 R2)', () => {
         expect(threw[0]?.readiness).toEqual({ status: 'unknown', reason: 'probe crashed' });
     });
 
+    it('uses the shipped probe and clock defaults when seams are omitted', async () => {
+        const rows = await collectChannelReadiness({
+            plugins: [plugin('medium-pub')],
+            listBots: async () => [],
+        });
+        expect(rows[0]?.readiness).toEqual({ status: 'ready' });
+        const cache = createChannelProbeCache({ ttlMs: 5_000 });
+        expect(await cache.probe('a-pub', async () => ({ ok: true }))).toEqual({ ok: true });
+    });
+
     it('degrades a bot inventory failure to no bot rather than failing the route', async () => {
         const rows = await collectChannelReadiness({
             plugins: [plugin('xhs-pub', { browserSession: { profileName: 'xhs', homeUrl: 'https://xhs.test' } })],
@@ -201,6 +217,77 @@ describe('channel probe cache (G867 R2)', () => {
         ).rejects.toThrow('boom');
         // A thrown probe is not cached: the next call runs again.
         expect(await cache.probe('c-pub', async () => ({ ok: true }))).toEqual({ ok: true });
+    });
+});
+
+describe('publish preset catalog (0560 R1a)', () => {
+    const packageRoot = async (): Promise<string> => resolvePackageRoot(createNodeFileSystem());
+
+    it('loads the shipped presets through resolvePresetFromRoots with their target matrix', async () => {
+        const rows = await collectPublishPresets(
+            createNodeFileSystem(),
+            join(tmpdir(), 'kk-desk-no-project'),
+            await packageRoot(),
+        );
+        expect(rows.map((row) => row.name)).toEqual([
+            'itc-main',
+            'desk-article',
+            'desk-image',
+            'desk-music',
+            'desk-podcast',
+            'desk-video',
+        ]);
+        for (const row of rows) expect(row.digest).toMatch(/^[0-9a-f]{64}$/);
+        const article = rows.find((row) => row.name === 'desk-article');
+        expect(article?.targets).toEqual([
+            {
+                id: 'surfdash-pub',
+                plugin: 'surfdash-pub',
+                profile: 'article',
+                variant: 'article',
+                tier: 0,
+                mode: 'draft',
+                required: false,
+                transport: 'fanout',
+            },
+        ]);
+        const music = rows.find((row) => row.name === 'desk-music');
+        expect(music?.targets.map((target) => target.id)).toEqual(['surfdash-pub', 'bilibili-pub']);
+        expect(music?.targets[1]).toMatchObject({ tier: 2, mode: 'draft', transport: 'browser' });
+    });
+
+    it('prefers a project override and skips missing presets without failing', async () => {
+        const projectRoot = mkdtempSync(join(tmpdir(), 'kk-desk-presets-'));
+        try {
+            mkdirSync(join(projectRoot, '.kk', 'publish-presets'), { recursive: true });
+            writeFileSync(
+                join(projectRoot, '.kk', 'publish-presets', 'desk-article.json'),
+                JSON.stringify({ schemaVersion: 1, name: 'custom-article', targets: [{ plugin: 'xhs-pub' }] }),
+            );
+            const rows = await collectPublishPresets(createNodeFileSystem(), projectRoot, await packageRoot());
+            const article = rows.find((row) => row.name === 'custom-article');
+            expect(article?.targets).toEqual([
+                {
+                    id: 'xhs-pub',
+                    plugin: 'xhs-pub',
+                    profile: null,
+                    variant: null,
+                    tier: 3,
+                    mode: 'draft',
+                    required: false,
+                    transport: 'fanout',
+                },
+            ]);
+        } finally {
+            rmSync(projectRoot, { recursive: true, force: true });
+        }
+
+        const empty = mkdtempSync(join(tmpdir(), 'kk-desk-empty-'));
+        try {
+            expect(await collectPublishPresets(createNodeFileSystem(), empty, empty)).toEqual([]);
+        } finally {
+            rmSync(empty, { recursive: true, force: true });
+        }
     });
 });
 
