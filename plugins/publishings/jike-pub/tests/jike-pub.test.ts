@@ -14,7 +14,7 @@
  * except the synthetic page it serves itself. No test ever calls okjike.com.
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { type Content, ResultSchema } from '@gobing-ai/kk-core';
@@ -39,6 +39,9 @@ import {
 } from '../src/index';
 import { launchChromium, REAL_POST_URL, RECOVERY_HINT, runComposerScenario } from './fixtures/jike-composer-runner';
 
+// Disposable scratch, deliberately never deleted between tests: bun caps hooks at a fixed 5s, and an
+// afterEach rm that timed out on a loaded CI runner kept running and wiped the NEXT test's fixture
+// (`photo.png`), producing a metadata-less "file does not exist" refusal (run 50232439242).
 const TMP_DIR = join(process.cwd(), '.works/tmp/test-jike-pub');
 const DEFAULT_DIR = join(homedir(), '.config', 'kk', 'browser-profiles', 'jike');
 const LOGIN_URL = 'https://passport.okjike.com/login?fallback=web';
@@ -247,7 +250,6 @@ afterEach(async () => {
     else process.env.KK_BROWSER_PROFILE_DIR = originalSharedDir;
     if (originalFake === undefined) delete process.env.KNOWLEDGE_KIT_PUBLISH_TRANSPORT;
     else process.env.KNOWLEDGE_KIT_PUBLISH_TRANSPORT = originalFake;
-    await rm(TMP_DIR, { recursive: true, force: true });
 });
 
 describe('jike-pub declared surface', () => {
