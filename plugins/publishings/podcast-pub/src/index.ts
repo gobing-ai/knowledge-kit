@@ -1000,14 +1000,14 @@ async function publishEpisode(
             url: hostedUrl,
             id: itemId,
             message: 'Published successfully to microfeed (hosted audio, single-call create)',
-            ...(fields.warnings.length > 0 || corrections !== null
-                ? {
-                      metadata: {
-                          ...(corrections !== null ? { corrections } : {}),
-                          ...(fields.warnings.length > 0 ? { warnings: fields.warnings } : {}),
-                      },
-                  }
-                : {}),
+            // The created item's id is the episode identity the publish matrix's RSS gate binds to
+            // (0555 R1). A warning-free result used to carry no metadata, so the receipt forgot the
+            // guid and the gate fell back to a title match that no shipped title form satisfied.
+            metadata: {
+                guid: itemId,
+                ...(corrections !== null ? { corrections } : {}),
+                ...(fields.warnings.length > 0 ? { warnings: fields.warnings } : {}),
+            },
         });
     }
 
@@ -1082,6 +1082,8 @@ async function publishEpisode(
         // (no re-upload); null when the episode carried no local cover.
         metadata: {
             itemId,
+            // Same identity under the name the publish matrix's RSS gate reads (0555 R1).
+            guid: itemId,
             imageUrl: imageUrl ?? null,
             ...(corrections !== null ? { corrections } : {}),
             ...(fields.warnings.length > 0 ? { warnings: fields.warnings } : {}),

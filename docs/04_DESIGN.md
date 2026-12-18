@@ -3,9 +3,9 @@ name: Design
 doc: 04_DESIGN
 owns: "SURFACE — concrete shapes: every CLI command, flag, config key, env var, table, DTO"
 authority: derived
-version: 2.85.0
+version: 2.86.0
 created_at: 2026-07-22
-updated_at: 2026-12-15
+updated_at: 2026-12-18
 derived_from: [00_ADR, 01_PRD, 03_ARCHITECTURE]
 edit_rules: 99 §6.5
 sync: [T3]
@@ -4023,7 +4023,7 @@ Nodes and their gating rule:
 | Node | Window | Notes |
 | --- | --- | --- |
 | `wait-until` | cn-peak | `publish-matrix-wait-until 09:00 Asia/Shanghai`; the schedule fires 17:00 local and this node sleeps the remainder (DST-safe, no-op when past) |
-| `rss-gate` | every window (no-op outside overseas) | `publish-matrix-rss-gate --date <run_date>`; a miss is a **verdict in `4-publish/rss-gate.json`**, not a node failure (an HTTP error status or a 30 s fetch timeout is reason `fetch-failed`) |
+| `rss-gate` | every window (no-op outside overseas) | `publish-matrix-rss-gate [--date <YYYY-MM-DD|YYYYMMDD>] [--feed <url>]`; a miss is a **verdict in `4-publish/rss-gate.json`**, not a node failure (an HTTP error status or a 30 s fetch timeout is reason `fetch-failed`) |
 | `plan` | hit or non-overseas | `publish-matrix-plan --bundle … --window …` (+ `--channels/--live-channels/--dummy` when set) |
 | `check` | every planned window | `publish-matrix-check --window …`, warn-only |
 | `send-confirm` | `pause: true`, condition = the plan has a live row **and** `live_confirm=true` (default `false`) | resume = approval; a scheduled run with live rows sends without stopping (ADR-022 amendment 2026-11-12); a draft window and a rehearsal never pause |
@@ -4049,6 +4049,19 @@ records its verdict, instead of failing and cascade-skipping the incident path.
 itself writes the deterministic incident floor (`class: rss-lag`, the feed URL, the miss reason)
 before `diagnose` refines it from the bundle and receipts. `repair` may only resend tier-0 rows whose
 receipt is `effect: none`; regenerating content stays an operator action (design §5a).
+
+**Gate match rule (task 0555).** *Day:* the gate checks the bundle's own calendar day. `--date`
+accepts `YYYY-MM-DD` or `YYYYMMDD` and must agree with every plan's `runDate` (a disagreement
+exits 1 without a verdict — a wrong day never authorizes a send). Omitted, the day derives from each
+plan's `runDate` when present, else `4-publish/run-date.txt`. The overseas entry runs the morning
+after generation and passes that previous day's `run_date`. *Identity:* a known guid is
+authoritative in both directions — `reason: guid` only when an item's `<guid>` equals the podcast
+receipt's `guid`, and a different guid is `missing` even under a same-day title. Both podcast-pub
+episode paths (hosted `audioUrl` and the two-phase local upload) record the created item id as
+`metadata.guid`, which fanout copies into `receipt.guid` without dropping `itemId`/`imageUrl`.
+*Fallback* (receipt without a guid, or no tier-0 receipt yet): the title must carry the run day as
+`第YYMMDD期`, or `YYYYMMDD` / `YYYY-MM-DD` at non-digit boundaries — the three shipped title forms;
+bare `YYMMDD` is never a day. A missing bundle is a `missing` verdict (exit 3), not an input error.
 
 **Outcomes, retries and settlement (task 0333).** `classify` emits `full\|partial\|none\|dummy` and
 keeps policy drops **visible**: plan and outcome carry an `excluded[]` (reasons

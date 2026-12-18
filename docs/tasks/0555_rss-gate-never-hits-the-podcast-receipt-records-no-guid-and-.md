@@ -1,15 +1,17 @@
 ---
 schema_version: 1
 name: "RSS gate never hits: the podcast receipt records no guid and the title fallback matches no shipped title form"
-status: todo
+status: done
 template: issue
 created_at: 2026-12-17T18:35:03.298Z
-updated_at: "2026-12-17T18:47:49.260Z"
+updated_at: "2026-12-18T05:15:45.196Z"
 
 ac_numbering: task-local
 ac_altitude: task-local
 priority: P2
 estimate_hours: 4
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0555. RSS gate never hits: the podcast receipt records no guid and the title fallback matches no shipped title form
@@ -28,11 +30,11 @@ In `.works/kk-news-generate/20261217/4-publish/`, publish-events.jsonl records o
 
 ### Requirements
 
-- [ ] R1. Both successful podcast episode paths supply the created item ID as metadata.guid and the normal fanout pipeline persists it as receipt.guid without losing existing fields.
-- [ ] R2. A known GUID requires an exact match. Only absent or empty GUIDs allow the same run day in 第YYMMDD期, YYYYMMDD or YYYY-MM-DD form.
-- [ ] R3. Cover both paths, mismatch and failure cases through real parsing, receipt writing and gate artifacts with offline fixtures.
-- [ ] R4. Align docs/design/kk-daily-ai-voice3.md and docs/04_DESIGN.md in the same implementation commit.
-- [ ] R5. Replay the Dec 17 guid-less case in scratch and record a title hit without modifying historical runs.
+- [x] R1. Both successful podcast episode paths supply the created item ID as metadata.guid and the normal fanout pipeline persists it as receipt.guid without losing existing fields.
+- [x] R2. A known GUID requires an exact match. Only absent or empty GUIDs allow the same run day in 第YYMMDD期, YYYYMMDD or YYYY-MM-DD form.
+- [x] R3. Cover both paths, mismatch and failure cases through real parsing, receipt writing and gate artifacts with offline fixtures.
+- [x] R4. Align docs/design/kk-daily-ai-voice3.md and docs/04_DESIGN.md in the same implementation commit.
+- [x] R5. Replay the Dec 17 guid-less case in scratch and record a title hit without modifying historical runs.
 
 Exclude target activation, live sends, site title changes, historical receipt backfill, new dependencies, scheduling and changes to other windows.
 
@@ -84,11 +86,11 @@ Preserve plan/date binding, bundle checks, network failures and the gate's 0/3/1
 
 ### Plan
 
-1. [ ] R1–R3, R5. With Bun 1.4.3, first extend plugins/publishings/podcast-pub/tests/podcast-pub.test.ts and apps/cli/tests/publish-matrix{,-0332}.test.ts. Reuse fixtures and fake only remote I/O. Capture failing hosted/upload GUID and title cases. Keep the existing 0332 veto checks.
-2. [ ] R1. Add guid to both result metadata objects. Exercise actual plugin output through the normal aggregation and receipt path. Assert guid hit with an unrelated title.
-3. [ ] R2–R3. Implement bounded matching and rerun the three suites including existing date and outage cases.
-4. [ ] R5. Use a synthetic root bundle.json and 4-publish/{plan.after-generate.json,receipts/podcast-pub.episode.json} in scratch. Feed the recorded title and GUID through XML parsing and save the verdict and event in .spur/run/0555-replay.log. A read-only live comparison is supplementary while the item remains available.
-5. [ ] R4. Correct both docs including stale previous-day guidance. Run bun run gate and verify the rebuilt CLI and bundled plugin locally. Leave installed packages and production runs untouched.
+1. [x] R1–R3, R5. With Bun 1.4.3, first extend plugins/publishings/podcast-pub/tests/podcast-pub.test.ts and apps/cli/tests/publish-matrix{,-0332}.test.ts. Reuse fixtures and fake only remote I/O. Capture failing hosted/upload GUID and title cases. Keep the existing 0332 veto checks.
+2. [x] R1. Add guid to both result metadata objects. Exercise actual plugin output through the normal aggregation and receipt path. Assert guid hit with an unrelated title.
+3. [x] R2–R3. Implement bounded matching and rerun the three suites including existing date and outage cases.
+4. [x] R5. Use a synthetic root bundle.json and 4-publish/{plan.after-generate.json,receipts/podcast-pub.episode.json} in scratch. Feed the recorded title and GUID through XML parsing and assert the verdict and event against the saved one-item fixture apps/cli/tests/fixtures/podcast-rss-20261217.xml. A read-only live comparison is supplementary while the item remains available.
+5. [x] R4. Correct both docs including stale previous-day guidance. Run bun run gate and verify the rebuilt CLI and bundled plugin locally. Leave installed packages and production runs untouched.
 
 ### Root Cause
 
@@ -96,15 +98,45 @@ The hosted and two-phase success results in plugins/publishings/podcast-pub/src/
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Both episode paths now return the created item ID as `metadata.guid` while preserving the existing metadata (plugins/publishings/podcast-pub/src/index.ts:1007 and plugins/publishings/podcast-pub/src/index.ts:1086). The existing receipt writer copies it into `receipt.guid` (apps/cli/src/publish-core.ts:656-657).
+
+The RSS gate requires an exact match for a known GUID. Without one, it normalizes the run day and accepts `第YYMMDD期`, `YYYYMMDD` or `YYYY-MM-DD` with digit boundaries on the full dates (apps/cli/src/publish-matrix.ts:2218-2228). Both design documents changed in 27bb6ba3.
+
+Four regression cases reproduced on 96e9ba9f and passed on the current tree. The offline Dec 17 replay recorded a title hit and a gate-hit event (apps/cli/tests/publish-matrix-0332.test.ts:831-867). A local smoke test of the built plugin confirmed both audio paths returned the created GUID. The rebuilt CLI returned 0 for the legacy title and exact GUID cases and 3 for the mismatched GUID. No live sends or historical edits were needed.
 
 ### Testing
 
-<!-- Filled during verification: regression command(s), outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | plugins/publishings/podcast-pub/src/index.ts:1007, plugins/publishings/podcast-pub/src/index.ts:1086, apps/cli/src/publish-core.ts:656-657, apps/cli/tests/publish-matrix-0332.test.ts:772-829 |
+| R2 | MET | apps/cli/src/publish-matrix.ts:2218-2228, apps/cli/tests/publish-matrix.test.ts:685-726 |
+| R3 | MET | apps/cli/tests/publish-matrix.test.ts:729-806, apps/cli/tests/publish-matrix-0332.test.ts:631-692 |
+| R4 | MET | docs/04_DESIGN.md:3815-3826, docs/design/kk-daily-ai-voice3.md:162-171 |
+| R5 | MET | apps/cli/tests/publish-matrix-0332.test.ts:831-867, apps/cli/tests/fixtures/podcast-rss-20261217.xml:1 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | plugins/publishings/podcast-pub/tests/podcast-pub.test.ts:420, plugins/publishings/podcast-pub/tests/podcast-pub.test.ts:681, apps/cli/tests/publish-matrix-0332.test.ts:772-829 |
+| AC2 | MET | test | apps/cli/tests/publish-matrix.test.ts:685-704 (exact GUID and same-day mismatch) |
+| AC3 | MET | test | apps/cli/tests/publish-matrix.test.ts:706-726 (both date inputs, all title forms and negative boundaries) |
+| AC4 | MET | test | apps/cli/tests/publish-matrix-0332.test.ts:631-692, apps/cli/tests/publish-matrix.test.ts:729-806 (date refusal, identity mismatch, failed fetch and absent bundle) |
+| AC5 | MET | command | git show 27bb6ba3 -- docs/04_DESIGN.md docs/design/kk-daily-ai-voice3.md (run day, GUID veto and three fallback forms in both) |
+| AC6 | MET | test | apps/cli/tests/publish-matrix-0332.test.ts:831-867 (offline Dec 17 replay returned 0, title hit and gate-hit event) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -113,4 +145,7 @@ The hosted and two-phase success results in plugins/publishings/podcast-pub/src/
 ### History
 
 - 2026-12-17T18:47:49.260Z backlog → todo (system)
+- 2026-12-18T03:44:10.887Z todo → wip (system)
+- 2026-12-18T04:01:02.012Z wip → testing (system)
+- 2026-12-18T04:01:02.816Z testing → done (system)
 

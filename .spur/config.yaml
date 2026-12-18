@@ -355,6 +355,15 @@ builder:
     # own run otherwise overwrote the repo-wide `.coverage/lcov.info` with one workspace's numbers, and
     # the NEXT gate's coverage rule then failed every file that run had not touched (task 0383).
     test-changed: bun scripts/test-changed.ts {workspace} {paths}
+  # Root-level scripts sit outside every Bun workspace, so the light gate's workspace graph never
+  # selected their tests — a changed guard and its test file ran as "related tests: 0" (task 0554),
+  # and the deferred worktree review then had no executed-test receipt row to cite. Mapped here so
+  # the light gate runs the guard's fast-tier contract; the isolated-Spur suite stays heavy.
+  scopeTestMap:
+    - when: '^scripts/(guard-news-scheduler\.ts|tests/guard-(fixture|news-scheduler\.(test|heavy\.test))\.ts)$'
+      tests:
+        - scripts/tests/guard-news-scheduler.test.ts
+        - scripts/tests/guard-news-scheduler.heavy.test.ts
   bump-ver:
     # Needs spur >= 0.3.83 (released 2026-09-16); older spur silently ignores the key.
     aggregatePackage: knowledge-kit

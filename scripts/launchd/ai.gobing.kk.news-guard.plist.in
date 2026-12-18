@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Task 0554 — companion to ai.gobing.spur.gateway. Runs scripts/guard-news-scheduler.ts every 60s so
+  the lazily-spawned knowledge-kit project server is revived after a gateway replacement without
+  Board traffic. Opt-in: never installed by `kk schedule install`. Render the substitutions below
+  (documented in AGENTS.md → "kk news schedule guard"), validate with `plutil -lint`, then bootstrap.
+-->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>{{LABEL}}</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>{{BUN}}</string>
+		<string>{{SCRIPT}}</string>
+	</array>
+	<key>WorkingDirectory</key>
+	<string>{{ROOT}}</string>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StartInterval</key>
+	<integer>60</integer>
+	<key>ThrottleInterval</key>
+	<integer>10</integer>
+	<key>StandardOutPath</key>
+	<string>{{LOG}}</string>
+	<key>StandardErrorPath</key>
+	<string>{{LOG}}</string>
+</dict>
+</plist>

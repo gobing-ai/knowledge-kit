@@ -413,6 +413,13 @@ describe('podcast-pub publish (R1/R3)', () => {
                 expect(result.target).toBe('podcast-pub');
                 expect(result.id).toBe('ITEM01');
                 expect(result.url).toBe('https://feed.example.com/items/ep-1-ground-up-ITEM01');
+                // 0555 R1: the created item's id is the episode identity the RSS gate binds to, and
+                // it must not displace the upload fields downstream consumers already read.
+                expect(result.metadata).toMatchObject({
+                    itemId: 'ITEM01',
+                    guid: 'ITEM01',
+                    imageUrl: null,
+                });
 
                 const [create, presign, bytes, finalize] = api.requests;
                 expect(create?.method).toBe('POST');
@@ -615,6 +622,8 @@ describe('podcast-pub publish (R1/R3)', () => {
                 expect(result.ok).toBe(true);
                 expect(result.id).toBe('HOSTED1');
                 expect(result.url).toBe('https://feed.example.com/items/HOSTED1');
+                // 0555 R1: the hosted result carries the guid even when the mapper warns.
+                expect(result.metadata).toMatchObject({ guid: 'HOSTED1' });
                 expect(api.requests[0]?.body).toEqual({
                     title: 'Episode 1: Ground Up',
                     content_html: '<p>Show notes body.</p>',
@@ -634,6 +643,42 @@ describe('podcast-pub publish (R1/R3)', () => {
                         },
                     },
                 });
+            } finally {
+                api.restore();
+            }
+        });
+    });
+
+    test('hosted audioUrl with a known date and summary carries the guid and nothing else (0555 R1)', async () => {
+        // Before 0555 a warning-free hosted result had NO metadata block at all, so the publish
+        // receipt recorded no guid and the RSS gate fell back to a title match. The matrix sends
+        // runDate; summary clauses long enough for the SEO description minimum (120 code points)
+        // keep the mapper from warning.
+        await withEnv({ ...VALID_ENV }, async () => {
+            const api = installFakeApi([
+                {
+                    match: (r) => r.method === 'POST' && r.url.endsWith('/api/v1/items'),
+                    respond: () => new Response(JSON.stringify({ id: 'HOSTED2' }), { status: 201 }),
+                },
+            ]);
+            try {
+                const result = await new PodcastPubTransport().publish({
+                    content: episodeContent({
+                        audioUrl: 'https://cdn.example.com/ep2.mp3',
+                        durationSeconds: 600,
+                        runDate: '20261022',
+                        podcast: {
+                            summaryClauses: [
+                                '谷歌同意支付 10 亿美元就学校限制学生使用 AI 模式的集体诉讼达成和解，学区将在九个月内收到首笔款项',
+                                '本期还梳理了开源推理框架在消费级显卡上的吞吐对比，以及三家云厂商对推理实例定价的最新调整',
+                            ],
+                        },
+                    }),
+                });
+
+                expect(result.ok).toBe(true);
+                expect(result.id).toBe('HOSTED2');
+                expect(result.metadata).toEqual({ guid: 'HOSTED2' });
             } finally {
                 api.restore();
             }
@@ -1127,7 +1172,10 @@ describe('podcast-pub process IO + CLI (R3/R4/R5)', () => {
                 plugin: 'podcast-pub',
                 inPath,
                 outPath,
-                pluginsRoot: join(process.cwd(), 'plugins'),
+                // Resolve the plugins root from this file, not `process.cwd()` (0555): the light
+                // gate ran this suite under the package dir, so cwd-relative discovery found no
+                // plugin and never wrote out.json (same fix as surfdash-pub after task 0409).
+                pluginsRoot: join(import.meta.dir, '../../../../plugins'),
             });
             const result = ResultSchema.parse(JSON.parse(await readFile(outPath, 'utf-8')));
             expect(code).toBe(0);

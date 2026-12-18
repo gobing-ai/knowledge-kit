@@ -2209,14 +2209,23 @@ export function feedItems(xml: string): FeedItem[] {
  * A known guid is authoritative in BOTH directions: the receipt names the episode this bundle
  * produced, so a feed that carries a different episode — even one with a matching title-date — is a
  * miss, never a hit. The title-date fallback remains only for receipts that recorded no guid (or
- * runs with no tier-0 receipt yet). A feed that could not be fetched is a **miss**, never a hit: an
+ * runs with no tier-0 receipt yet), and it accepts the run day in every form a shipped title
+ * carries it (0555 R2): the feed's `第YYMMDD期` marker, or the date as `YYYYMMDD` / `YYYY-MM-DD`
+ * standing alone between non-digits. A feed that could not be fetched is a **miss**, never a hit: an
  * outage must not let an unpublished episode through, and `reason` keeps the classes distinguishable
  * in the incident.
  */
 export function matchRssGate(items: readonly FeedItem[], date: string, guid: string): RssGateResult['reason'] {
     if (guid !== '') return items.some((item) => item.guid === guid) ? 'guid' : 'missing';
-    if (items.some((item) => item.title.includes(date))) return 'title';
-    return 'missing';
+    const day = normalizeRunDate(date);
+    if (day === undefined) return 'missing';
+    const compact = day.replaceAll('-', '');
+    // A date must stand alone: `261217` alone is never the day, and digits glued to `20261217`
+    // or `2026-12-17` make it a different number.
+    const isoOrCompact = new RegExp(`(?<!\\d)(?:${day}|${compact})(?!\\d)`);
+    const carriesRunDay = (title: string): boolean =>
+        title.includes(`第${compact.slice(2)}期`) || isoOrCompact.test(title);
+    return items.some((item) => carriesRunDay(item.title)) ? 'title' : 'missing';
 }
 
 /** `--flag value` already exists as `flagValue`; fetch one feed through the injected reader. */
