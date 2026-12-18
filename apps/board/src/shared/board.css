@@ -2898,10 +2898,6 @@
     object-fit: cover;
 }
 
-.kk-board-desk .kk-desk-gallery.is-cards .kk-desk-asset img {
-    aspect-ratio: 3 / 4;
-}
-
 .kk-board-desk .kk-desk-asset-meta {
     display: flex;
     align-items: center;
@@ -2915,10 +2911,6 @@
     place-items: center;
     padding: 1rem;
     background: color-mix(in srgb, var(--color-spur-bg) 70%, transparent);
-}
-
-.kk-board-desk .kk-desk-lightbox-modal .kk-desk-lightbox {
-    max-width: min(96vw, 720px);
 }
 
 .kk-board-desk .kk-desk-lightbox img {
@@ -3010,6 +3002,12 @@
     border-radius: 0.25rem;
 }
 
+/* Declared after the img rules it overrides: its four-class specificity may not sit above
+   lower-specificity img rules (Biome noDescendingSpecificity). */
+.kk-board-desk .kk-desk-gallery.is-cards .kk-desk-asset img {
+    aspect-ratio: 3 / 4;
+}
+
 .kk-board-desk .kk-desk-shot-no,
 .kk-board-desk .kk-desk-shot-voice,
 .kk-board-desk .kk-desk-shot small {
@@ -3042,6 +3040,10 @@
     background: var(--color-spur-surface);
     border: 1px solid var(--color-spur-accent);
     border-radius: 0.5rem;
+}
+
+.kk-board-desk .kk-desk-lightbox-modal .kk-desk-lightbox {
+    max-width: min(96vw, 720px);
 }
 
 .kk-board-desk .kk-desk-lightbox h3 {
@@ -3221,14 +3223,14 @@
     font-size: 0.6875rem;
 }
 
-.kk-board-desk .kk-desk-av-table th,
-.kk-board-desk .kk-desk-av-table td {
+.kk-board-desk .kk-desk-av-table tr th,
+.kk-board-desk .kk-desk-av-table tr td {
     padding: 0.25rem 0.375rem;
     text-align: left;
     border-bottom: 1px solid var(--color-spur-border);
 }
 
-.kk-board-desk .kk-desk-av-table th {
+.kk-board-desk .kk-desk-av-table tr th {
     font-weight: 600;
     color: var(--color-spur-text-muted);
 }

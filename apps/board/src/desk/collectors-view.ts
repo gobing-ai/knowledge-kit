@@ -94,7 +94,7 @@ function botStateFor(bot: string, bots: readonly DeskBotProfileRow[], now: numbe
 function traceForPlatform(recentRuns: readonly DeskRunSummary[], platform: string): CollectorTrace | null {
     for (const run of recentRuns) {
         const failedStep = run.failedStep;
-        const named = failedStep !== undefined && failedStep.startsWith(`fetch:${platform}:`);
+        const named = failedStep?.startsWith(`fetch:${platform}:`);
         if (!named && !(run.platforms ?? []).includes(platform)) continue;
         return { runId: run.runId, status: run.status, ...(failedStep === undefined ? {} : { failedStep }) };
     }
