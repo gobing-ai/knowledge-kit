@@ -147,6 +147,27 @@ describe('guard-news-scheduler visible failures (AC2)', () => {
         detail: string;
     }[] = [
         {
+            name: 'a gateway ok flag cannot override the project identity',
+            path: '/kk/api/project',
+            reply: () => Response.json({ ok: true, path: '/srv/other' }),
+            stage: 'project',
+            detail: 'wrong project',
+        },
+        {
+            name: 'a gateway ok flag cannot override an unavailable database',
+            path: '/kk/api/health/ready',
+            reply: () => Response.json({ ok: true, status: 'ok', db: 'unreachable' }),
+            stage: 'ready',
+            detail: 'db=unreachable',
+        },
+        {
+            name: 'a JSON null body reports a stage failure with recovery instructions',
+            path: '/kk/api/project',
+            reply: () => Response.json(null),
+            stage: 'project',
+            detail: 'expected a JSON object',
+        },
+        {
             name: 'F1: a redirect is not followed',
             path: '/kk/api/project',
             reply: () => new Response(null, { status: 302, headers: { location: '/login' } }),

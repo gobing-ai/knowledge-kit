@@ -4,7 +4,7 @@ name: Guard the kk news schedule against a silently dead project server (lazy ga
 status: done
 template: issue
 created_at: 2026-12-17T17:25:22.063Z
-updated_at: "2026-12-17T23:41:32.779Z"
+updated_at: "2026-12-18T05:15:44.694Z"
 
 ac_numbering: task-local
 ac_altitude: task-local
@@ -72,10 +72,10 @@ Ship `scripts/launchd/ai.gobing.kk.news-guard.plist.in` with RunAtLoad, StartInt
 
 ### Plan
 
-1. [ ] R1–R3. Confirm Bun 1.4.3, Spur registry prefix and endpoint shapes. Build scripts/tests/guard-news-scheduler.test.ts first with loopback failure cases and a disposable HOME, registry, database, ports and unique agent label. Refuse production paths. Capture the unguarded restart gap.
-2. [ ] R1–R2. Implement the one-shot and companion template. Validate rendered plist with plutil. Exercise delayed gateway availability and a second healthy probe.
-3. [ ] R3. Use a harmless once-per-minute marker job. Stop only the fixture gateway across one tick, restart soon after the boundary, then capture supervisor ownership, listener, queue timestamps and marker count through the next tick. Save a redacted transcript in .spur/run/0554-guard.log and unload the fixture in teardown.
-4. [ ] R4. Record the companion decision in docs/00_ADR.md, sync docs/03_ARCHITECTURE.md and document setup, log location, `bun scripts/guard-news-scheduler.ts` and removal in AGENTS.md. Run the documented drill in isolation and bun run gate before implementation verification.
+1. [x] R1–R3. Confirm Bun 1.4.3, Spur registry prefix and endpoint shapes. Build scripts/tests/guard-news-scheduler.test.ts first with loopback failure cases and a disposable HOME, registry, database, ports and unique agent label. Refuse production paths. Capture the unguarded restart gap.
+2. [x] R1–R2. Implement the one-shot and companion template. Validate rendered plist with plutil. Exercise delayed gateway availability and a second healthy probe.
+3. [x] R3. Use a harmless once-per-minute marker job. Stop only the fixture gateway across one tick, restart soon after the boundary, then capture supervisor ownership, listener, queue timestamps and marker count through the next tick. Save a redacted transcript in .spur/run/0554-guard.log and unload the fixture in teardown.
+4. [x] R4. Record the companion decision in docs/00_ADR.md, sync docs/03_ARCHITECTURE.md and document setup, log location, `bun scripts/guard-news-scheduler.ts` and removal in AGENTS.md. Run the documented drill in isolation and bun run gate before implementation verification.
 
 ### Root Cause
 
@@ -85,7 +85,7 @@ A registered project can remain idle after gateway replacement. The proxy calls 
 
 Change map (worktree `knowledge-kit-dev-runall-0554-0555-7ee7`, branch `sp/dev-runall-0554-0555-7ee7`):
 
-- `scripts/guard-news-scheduler.ts` (new, R1–R2): one-shot probe. `parseArgs` — `--origin`, `--root`, `--prefix`, `--deadline-ms` are internal test inputs; defaults `http://localhost:3070`, this checkout, `/<basename>`, 20 000 ms; anything else is a usage error (exit 1, no probe). `runGuard` — stage `project`: `GET <origin><prefix>/api/project` with `redirect: 'manual'`, requires 200, JSON, `path === realpath(root)`; stage `ready`: `GET …/api/health/ready` requires 200, `status: ok`, `db: connected`; both share one `AbortController` deadline; every failure writes `<ISO> kk-news-guard <stage> FAILED <detail> (<elapsed>ms of <deadline>ms deadline) gateway=… project=…` plus a `recovery:` line to stderr and returns exit 1. `main` maps `ok → 0`. Pure HTTP client — no spawn, no pid, no queue write; recovery is the project request itself (never `spur projects start`, which would move ownership away from the gateway).
+- `scripts/guard-news-scheduler.ts` (new, R1–R2): one-shot probe. `parseArgs` — `--origin`, `--root`, `--prefix`, `--deadline-ms` are internal test inputs; defaults `http://localhost:3070`, this checkout, the project name slug (directory fallback), 20 000 ms; anything else is a usage error (exit 1, no probe). `runGuard` — stage `project`: `GET <origin><prefix>/api/project` with `redirect: 'manual'`, requires 200, JSON, `path === realpath(root)`; stage `ready`: `GET …/api/health/ready` requires 200, `status: ok`, `db: connected`; both share one `AbortController` deadline; every failure writes `<ISO> kk-news-guard <stage> FAILED <detail> (<elapsed>ms of <deadline>ms deadline) gateway=… project=…` plus a `recovery:` line to stderr and returns exit 1. `main` maps `ok → 0`. Pure HTTP client — no spawn, no pid, no queue write; recovery is the project request itself (never `spur projects start`, which would move ownership away from the gateway).
 - `scripts/launchd/ai.gobing.kk.news-guard.plist.in` (new, R4): opt-in companion template — Label `{{LABEL}}` (install as `ai.gobing.kk.news-guard`), ProgramArguments `{{BUN}} {{SCRIPT}}`, WorkingDirectory `{{ROOT}}`, RunAtLoad, StartInterval 60, stdout+stderr `{{LOG}}`. Not installed by `kk schedule install`.
 - `scripts/tests/guard-fixture.ts` (new): isolated Spur instance — mkdtemp HOME, projects registry, `.spur/spur.db`, free ports, unique label; `assertDisposable` refuses the real HOME, the real registry file and port 3070; processes are killed by pid only (the real gateway shares the exact `spur.js self serve` command line).
 - `scripts/tests/guard-news-scheduler.test.ts` (new, written first — red on the missing module): F1–F10 contract (redirect, wrong project, non-JSON, 502, deadline at both stages, refused connection from a real child process, recovery line, ready/db failures, defaults, usage, symlinked root, template) and AC1 (guard alone revives the registered idle project under an isolated gateway).
@@ -103,6 +103,9 @@ Rationale: the gateway already owns lazy revival (`ensureUpstream` on the first 
 
 Out of scope, untouched: production restarts, automatic installation, upstream spur edits, schedule/job definitions, job replay, CI.
 
+
+Reverification caught a false success when a gateway JSON body included its own `ok` field. The guard now projects only the project path, status and database fields and reports non-object JSON through the normal failure diagnostic (scripts/guard-news-scheduler.ts:144-156). All three regression cases failed before the fix and passed afterward (scripts/tests/guard-news-scheduler.test.ts:149-169). The isolated launchd drill recovered in 1.002 seconds, recorded one future execution with no replay, and removed the temporary agent and processes.
+
 ### Testing
 
 **Pipeline verify results**
@@ -111,17 +114,17 @@ Out of scope, untouched: production restarts, automatic installation, upstream s
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | scripts/tests/guard-news-scheduler.heavy.test.ts:23, scripts/tests/guard-news-scheduler.drill.ts:124 |
-| R2 | MET | scripts/guard-news-scheduler.ts:115, scripts/guard-news-scheduler.ts:126, scripts/guard-news-scheduler.ts:130, scripts/tests/guard-news-scheduler.test.ts:141, scripts/tests/guard-news-scheduler.test.ts:230, scripts/tests/guard-news-scheduler.test.ts:251, scripts/tests/guard-news-scheduler.test.ts:265 |
-| R3 | MET | scripts/tests/guard-news-scheduler.drill.ts:222, scripts/tests/guard-news-scheduler.drill.ts:229, scripts/tests/guard-news-scheduler.drill.ts:236, scripts/tests/guard-news-scheduler.drill.ts:243 |
-| R4 | MET | AGENTS.md:251, AGENTS.md:274, docs/00_ADR.md:2405, docs/03_ARCHITECTURE.md:911, scripts/tests/guard-news-scheduler.test.ts:380 |
+| R1 | MET | scripts/tests/guard-news-scheduler.heavy.test.ts:23, scripts/tests/guard-news-scheduler.drill.ts:176-198 |
+| R2 | MET | scripts/guard-news-scheduler.ts:115-191, scripts/tests/guard-news-scheduler.test.ts:141-323 |
+| R3 | MET | scripts/tests/guard-news-scheduler.drill.ts:200-255 |
+| R4 | MET | AGENTS.md:251-269, scripts/tests/guard-news-scheduler.test.ts:393-416 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bun scripts/lint-changed.ts .spur/config.yaml bunfig.toml scripts/guard-news-scheduler.ts scripts/launchd/ai.gobing.kk.news-guard.plist.in scripts/test-suites.ts scripts/tests/guard-fixture.ts scripts/tests/guard-news-scheduler.drill.ts scripts/tests/guard-news-scheduler.heavy.test.ts scripts/tests/guard-news-scheduler.test.ts (PASS), bun run test-pre-check (PASS), bun scripts/test-changed.ts scripts tests/guard-news-scheduler.heavy.test.ts tests/guard-news-scheduler.test.ts (PASS) |
-| AC2 | MET | command | bun scripts/lint-changed.ts .spur/config.yaml bunfig.toml scripts/guard-news-scheduler.ts scripts/launchd/ai.gobing.kk.news-guard.plist.in scripts/test-suites.ts scripts/tests/guard-fixture.ts scripts/tests/guard-news-scheduler.drill.ts scripts/tests/guard-news-scheduler.heavy.test.ts scripts/tests/guard-news-scheduler.test.ts (PASS), bun run test-pre-check (PASS), bun scripts/test-changed.ts scripts tests/guard-news-scheduler.heavy.test.ts tests/guard-news-scheduler.test.ts (PASS) |
-| AC3 | MET | command | bun scripts/lint-changed.ts .spur/config.yaml bunfig.toml scripts/guard-news-scheduler.ts scripts/launchd/ai.gobing.kk.news-guard.plist.in scripts/test-suites.ts scripts/tests/guard-fixture.ts scripts/tests/guard-news-scheduler.drill.ts scripts/tests/guard-news-scheduler.heavy.test.ts scripts/tests/guard-news-scheduler.test.ts (PASS), bun run test-pre-check (PASS), bun scripts/test-changed.ts scripts tests/guard-news-scheduler.heavy.test.ts tests/guard-news-scheduler.test.ts (PASS) |
-| AC4 | MET | command | bun scripts/lint-changed.ts .spur/config.yaml bunfig.toml scripts/guard-news-scheduler.ts scripts/launchd/ai.gobing.kk.news-guard.plist.in scripts/test-suites.ts scripts/tests/guard-fixture.ts scripts/tests/guard-news-scheduler.drill.ts scripts/tests/guard-news-scheduler.heavy.test.ts scripts/tests/guard-news-scheduler.test.ts (PASS), bun run test-pre-check (PASS), bun scripts/test-changed.ts scripts tests/guard-news-scheduler.heavy.test.ts tests/guard-news-scheduler.test.ts (PASS) |
+| AC1 | MET | test | scripts/tests/guard-news-scheduler.heavy.test.ts:23-51, scripts/tests/guard-news-scheduler.drill.ts:176-198 (gateway-owned project recovered within 80 seconds) |
+| AC2 | MET | test | scripts/tests/guard-news-scheduler.test.ts:141-323 (deadline, refusal, redirect, wrong project, disconnected database, misleading ok fields and null JSON) |
+| AC3 | MET | command | bun scripts/tests/guard-news-scheduler.drill.ts (one future marker and completed row, no replay), scripts/tests/guard-news-scheduler.drill.ts:215-251 |
+| AC4 | MET | command | bun scripts/tests/guard-news-scheduler.drill.ts (plist validation, bootstrap, repeat probes, bootout and teardown), scripts/tests/guard-news-scheduler.drill.ts:153-175, scripts/tests/guard-news-scheduler.drill.ts:261-282 |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

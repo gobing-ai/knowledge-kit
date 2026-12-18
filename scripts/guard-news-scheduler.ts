@@ -143,7 +143,13 @@ export async function runGuard(options: GuardOptions, log: (line: string) => voi
     const isResult = (value: Reply | Body | GuardResult): value is GuardResult => 'ok' in value;
     const json = (stage: GuardStage, reply: Reply): Body | GuardResult => {
         try {
-            return JSON.parse(reply.body) as Body;
+            const parsed: unknown = JSON.parse(reply.body);
+            if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                return failed(stage, 'expected a JSON object');
+            }
+            // Keep the gateway's own "ok" field out of the internal GuardResult discriminator.
+            const { path, status, db } = parsed as Body;
+            return { path, status, db };
         } catch {
             return failed(stage, `non-JSON body from ${reply.status === 200 ? 'a 200' : `HTTP ${reply.status}`}`);
         }

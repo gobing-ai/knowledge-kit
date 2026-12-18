@@ -4,7 +4,7 @@ name: "RSS gate never hits: the podcast receipt records no guid and the title fa
 status: done
 template: issue
 created_at: 2026-12-17T18:35:03.298Z
-updated_at: "2026-12-18T04:21:58.103Z"
+updated_at: "2026-12-18T05:15:45.196Z"
 
 ac_numbering: task-local
 ac_altitude: task-local
@@ -86,11 +86,11 @@ Preserve plan/date binding, bundle checks, network failures and the gate's 0/3/1
 
 ### Plan
 
-1. [ ] R1–R3, R5. With Bun 1.4.3, first extend plugins/publishings/podcast-pub/tests/podcast-pub.test.ts and apps/cli/tests/publish-matrix{,-0332}.test.ts. Reuse fixtures and fake only remote I/O. Capture failing hosted/upload GUID and title cases. Keep the existing 0332 veto checks.
-2. [ ] R1. Add guid to both result metadata objects. Exercise actual plugin output through the normal aggregation and receipt path. Assert guid hit with an unrelated title.
-3. [ ] R2–R3. Implement bounded matching and rerun the three suites including existing date and outage cases.
-4. [ ] R5. Use a synthetic root bundle.json and 4-publish/{plan.after-generate.json,receipts/podcast-pub.episode.json} in scratch. Feed the recorded title and GUID through XML parsing and assert the verdict and event against the saved one-item fixture apps/cli/tests/fixtures/podcast-rss-20261217.xml. A read-only live comparison is supplementary while the item remains available.
-5. [ ] R4. Correct both docs including stale previous-day guidance. Run bun run gate and verify the rebuilt CLI and bundled plugin locally. Leave installed packages and production runs untouched.
+1. [x] R1–R3, R5. With Bun 1.4.3, first extend plugins/publishings/podcast-pub/tests/podcast-pub.test.ts and apps/cli/tests/publish-matrix{,-0332}.test.ts. Reuse fixtures and fake only remote I/O. Capture failing hosted/upload GUID and title cases. Keep the existing 0332 veto checks.
+2. [x] R1. Add guid to both result metadata objects. Exercise actual plugin output through the normal aggregation and receipt path. Assert guid hit with an unrelated title.
+3. [x] R2–R3. Implement bounded matching and rerun the three suites including existing date and outage cases.
+4. [x] R5. Use a synthetic root bundle.json and 4-publish/{plan.after-generate.json,receipts/podcast-pub.episode.json} in scratch. Feed the recorded title and GUID through XML parsing and assert the verdict and event against the saved one-item fixture apps/cli/tests/fixtures/podcast-rss-20261217.xml. A read-only live comparison is supplementary while the item remains available.
+5. [x] R4. Correct both docs including stale previous-day guidance. Run bun run gate and verify the rebuilt CLI and bundled plugin locally. Leave installed packages and production runs untouched.
 
 ### Root Cause
 
@@ -98,53 +98,11 @@ The hosted and two-phase success results in plugins/publishings/podcast-pub/src/
 
 ### Solution
 
-Change-map (auto-generated — implement step did not record a Solution).
-Each entry cites the first changed line per file (`file:line`).
+Both episode paths now return the created item ID as `metadata.guid` while preserving the existing metadata (plugins/publishings/podcast-pub/src/index.ts:1007 and plugins/publishings/podcast-pub/src/index.ts:1086). The existing receipt writer copies it into `receipt.guid` (apps/cli/src/publish-core.ts:656-657).
 
-| Change (`file:line`) |
-|----------------------|
-| `AGENTS.md:251` |
-| `apps/cli/src/publish-matrix.ts:2212` |
-| `apps/cli/src/publish-matrix.ts:2220` |
-| `apps/cli/tests/publish-matrix-0332.test.ts:1` |
-| `apps/cli/tests/publish-matrix-0332.test.ts:40` |
-| `apps/cli/tests/publish-matrix-0332.test.ts:59` |
-| `apps/cli/tests/publish-matrix-0332.test.ts:6` |
-| `apps/cli/tests/publish-matrix-0332.test.ts:66` |
-| `apps/cli/tests/publish-matrix-0332.test.ts:696` |
-| `apps/cli/tests/publish-matrix-0332.test.ts:83` |
-| `apps/cli/tests/publish-matrix-0332.test.ts:86` |
-| `apps/cli/tests/publish-matrix.test.ts:678` |
-| `apps/cli/tests/publish-matrix.test.ts:697` |
-| `apps/cli/tests/publish-matrix.test.ts:785` |
-| `bunfig.toml:43` |
-| `docs/00_ADR.md:2404` |
-| `docs/03_ARCHITECTURE.md:910` |
-| `docs/04_DESIGN.md:3815` |
-| `docs/design/kk-daily-ai-voice3.md:163` |
-| `docs/design/kk-daily-ai-voice3.md:173` |
-| `docs/tasks/0554_guard-the-kk-news-schedule-against-a-silently-dead-project-s.md:108` |
-| `docs/tasks/0554_guard-the-kk-news-schedule-against-a-silently-dead-project-s.md:129` |
-| `docs/tasks/0554_guard-the-kk-news-schedule-against-a-silently-dead-project-s.md:13` |
-| `docs/tasks/0554_guard-the-kk-news-schedule-against-a-silently-dead-project-s.md:142` |
-| `docs/tasks/0554_guard-the-kk-news-schedule-against-a-silently-dead-project-s.md:32` |
-| `docs/tasks/0554_guard-the-kk-news-schedule-against-a-silently-dead-project-s.md:4` |
-| `docs/tasks/0554_guard-the-kk-news-schedule-against-a-silently-dead-project-s.md:7` |
-| `docs/tasks/0554_guard-the-kk-news-schedule-against-a-silently-dead-project-s.md:86` |
-| `plugins/publishings/podcast-pub/src/index.ts:1003` |
-| `plugins/publishings/podcast-pub/src/index.ts:1085` |
-| `plugins/publishings/podcast-pub/tests/podcast-pub.test.ts:1175` |
-| `plugins/publishings/podcast-pub/tests/podcast-pub.test.ts:416` |
-| `plugins/publishings/podcast-pub/tests/podcast-pub.test.ts:625` |
-| `plugins/publishings/podcast-pub/tests/podcast-pub.test.ts:652` |
-| `scripts/test-suites.ts:78` |
-| `apps/cli/tests/fixtures/podcast-rss-20261217.xml:1` |
-| `scripts/guard-news-scheduler.ts:1` |
-| `scripts/launchd/ai.gobing.kk.news-guard.plist.in:1` |
-| `scripts/tests/guard-fixture.ts:1` |
-| `scripts/tests/guard-news-scheduler.drill.ts:1` |
-| `scripts/tests/guard-news-scheduler.heavy.test.ts:1` |
-| `scripts/tests/guard-news-scheduler.test.ts:1` |
+The RSS gate requires an exact match for a known GUID. Without one, it normalizes the run day and accepts `第YYMMDD期`, `YYYYMMDD` or `YYYY-MM-DD` with digit boundaries on the full dates (apps/cli/src/publish-matrix.ts:2218-2228). Both design documents changed in 27bb6ba3.
+
+Four regression cases reproduced on 96e9ba9f and passed on the current tree. The offline Dec 17 replay recorded a title hit and a gate-hit event (apps/cli/tests/publish-matrix-0332.test.ts:831-867). A local smoke test of the built plugin confirmed both audio paths returned the created GUID. The rebuilt CLI returned 0 for the legacy title and exact GUID cases and 3 for the mismatched GUID. No live sends or historical edits were needed.
 
 ### Testing
 
@@ -154,20 +112,20 @@ Each entry cites the first changed line per file (`file:line`).
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | plugins/publishings/podcast-pub/src/index.ts:1007, plugins/publishings/podcast-pub/src/index.ts:1086, apps/cli/src/publish-core.ts:613, plugins/publishings/podcast-pub/tests/podcast-pub.test.ts:403, plugins/publishings/podcast-pub/tests/podcast-pub.test.ts:606, plugins/publishings/podcast-pub/tests/podcast-pub.test.ts:652 |
-| R2 | MET | apps/cli/src/publish-matrix.ts:2218, apps/cli/tests/publish-matrix.test.ts:685, apps/cli/tests/publish-matrix.test.ts:706 |
-| R3 | MET | apps/cli/tests/publish-matrix.test.ts:706, apps/cli/tests/publish-matrix.test.ts:785, apps/cli/tests/publish-matrix-0332.test.ts:772, apps/cli/tests/publish-matrix-0332.test.ts:799, apps/cli/tests/publish-matrix-0332.test.ts:831 |
-| R4 | MET | docs/04_DESIGN.md:3815, docs/design/kk-daily-ai-voice3.md:162 |
-| R5 | MET | apps/cli/tests/publish-matrix-0332.test.ts:831, apps/cli/tests/fixtures/podcast-rss-20261217.xml:1 |
+| R1 | MET | plugins/publishings/podcast-pub/src/index.ts:1007, plugins/publishings/podcast-pub/src/index.ts:1086, apps/cli/src/publish-core.ts:656-657, apps/cli/tests/publish-matrix-0332.test.ts:772-829 |
+| R2 | MET | apps/cli/src/publish-matrix.ts:2218-2228, apps/cli/tests/publish-matrix.test.ts:685-726 |
+| R3 | MET | apps/cli/tests/publish-matrix.test.ts:729-806, apps/cli/tests/publish-matrix-0332.test.ts:631-692 |
+| R4 | MET | docs/04_DESIGN.md:3815-3826, docs/design/kk-daily-ai-voice3.md:162-171 |
+| R5 | MET | apps/cli/tests/publish-matrix-0332.test.ts:831-867, apps/cli/tests/fixtures/podcast-rss-20261217.xml:1 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bun scripts/lint-changed.ts .spur/config.yaml apps/cli/src/publish-matrix.ts apps/cli/tests/fixtures/podcast-rss-20261217.xml apps/cli/tests/publish-matrix-0332.test.ts apps/cli/tests/publish-matrix.test.ts bunfig.toml plugins/publishings/podcast-pub/src/index.ts plugins/publishings/podcast-pub/tests/podcast-pub.test.ts scripts/guard-news-scheduler.ts scripts/launchd/ai.gobing.kk.news-guard.plist.in scripts/test-suites.ts scripts/tests/guard-fixture.ts scripts/tests/guard-news-scheduler.drill.ts scripts/tests/guard-news-scheduler.heavy.test.ts scripts/tests/guard-news-scheduler.test.ts (PASS), bun run test-pre-check (PASS), cd apps/cli && bun run typecheck (PASS), cd plugins/publishings/podcast-pub && bun run typecheck (PASS), bun scripts/test-changed.ts apps/cli tests/publish-matrix-0330.test.ts tests/publish-matrix-0331.test.ts tests/publish-matrix-0332.test.ts tests/publish-matrix-0333.test.ts tests/publish-matrix-0431.test.ts tests/publish-matrix-0432.test.ts tests/publish-matrix-send-repair.test.ts tests/publish-matrix-stage.test.ts tests/publish-matrix-tier0-cover.test.ts tests/publish-matrix.test.ts (PASS), bun scripts/test-changed.ts plugins/publishings/podcast-pub tests/podcast-pub.test.ts (PASS), bun scripts/test-changed.ts scripts tests/guard-news-scheduler.heavy.test.ts tests/guard-news-scheduler.test.ts (PASS) |
-| AC2 | MET | command | bun scripts/lint-changed.ts .spur/config.yaml apps/cli/src/publish-matrix.ts apps/cli/tests/fixtures/podcast-rss-20261217.xml apps/cli/tests/publish-matrix-0332.test.ts apps/cli/tests/publish-matrix.test.ts bunfig.toml plugins/publishings/podcast-pub/src/index.ts plugins/publishings/podcast-pub/tests/podcast-pub.test.ts scripts/guard-news-scheduler.ts scripts/launchd/ai.gobing.kk.news-guard.plist.in scripts/test-suites.ts scripts/tests/guard-fixture.ts scripts/tests/guard-news-scheduler.drill.ts scripts/tests/guard-news-scheduler.heavy.test.ts scripts/tests/guard-news-scheduler.test.ts (PASS), bun run test-pre-check (PASS), cd apps/cli && bun run typecheck (PASS), cd plugins/publishings/podcast-pub && bun run typecheck (PASS), bun scripts/test-changed.ts apps/cli tests/publish-matrix-0330.test.ts tests/publish-matrix-0331.test.ts tests/publish-matrix-0332.test.ts tests/publish-matrix-0333.test.ts tests/publish-matrix-0431.test.ts tests/publish-matrix-0432.test.ts tests/publish-matrix-send-repair.test.ts tests/publish-matrix-stage.test.ts tests/publish-matrix-tier0-cover.test.ts tests/publish-matrix.test.ts (PASS), bun scripts/test-changed.ts plugins/publishings/podcast-pub tests/podcast-pub.test.ts (PASS), bun scripts/test-changed.ts scripts tests/guard-news-scheduler.heavy.test.ts tests/guard-news-scheduler.test.ts (PASS) |
-| AC3 | MET | command | bun scripts/lint-changed.ts .spur/config.yaml apps/cli/src/publish-matrix.ts apps/cli/tests/fixtures/podcast-rss-20261217.xml apps/cli/tests/publish-matrix-0332.test.ts apps/cli/tests/publish-matrix.test.ts bunfig.toml plugins/publishings/podcast-pub/src/index.ts plugins/publishings/podcast-pub/tests/podcast-pub.test.ts scripts/guard-news-scheduler.ts scripts/launchd/ai.gobing.kk.news-guard.plist.in scripts/test-suites.ts scripts/tests/guard-fixture.ts scripts/tests/guard-news-scheduler.drill.ts scripts/tests/guard-news-scheduler.heavy.test.ts scripts/tests/guard-news-scheduler.test.ts (PASS), bun run test-pre-check (PASS), cd apps/cli && bun run typecheck (PASS), cd plugins/publishings/podcast-pub && bun run typecheck (PASS), bun scripts/test-changed.ts apps/cli tests/publish-matrix-0330.test.ts tests/publish-matrix-0331.test.ts tests/publish-matrix-0332.test.ts tests/publish-matrix-0333.test.ts tests/publish-matrix-0431.test.ts tests/publish-matrix-0432.test.ts tests/publish-matrix-send-repair.test.ts tests/publish-matrix-stage.test.ts tests/publish-matrix-tier0-cover.test.ts tests/publish-matrix.test.ts (PASS), bun scripts/test-changed.ts plugins/publishings/podcast-pub tests/podcast-pub.test.ts (PASS), bun scripts/test-changed.ts scripts tests/guard-news-scheduler.heavy.test.ts tests/guard-news-scheduler.test.ts (PASS) |
-| AC4 | MET | command | bun scripts/lint-changed.ts .spur/config.yaml apps/cli/src/publish-matrix.ts apps/cli/tests/fixtures/podcast-rss-20261217.xml apps/cli/tests/publish-matrix-0332.test.ts apps/cli/tests/publish-matrix.test.ts bunfig.toml plugins/publishings/podcast-pub/src/index.ts plugins/publishings/podcast-pub/tests/podcast-pub.test.ts scripts/guard-news-scheduler.ts scripts/launchd/ai.gobing.kk.news-guard.plist.in scripts/test-suites.ts scripts/tests/guard-fixture.ts scripts/tests/guard-news-scheduler.drill.ts scripts/tests/guard-news-scheduler.heavy.test.ts scripts/tests/guard-news-scheduler.test.ts (PASS), bun run test-pre-check (PASS), cd apps/cli && bun run typecheck (PASS), cd plugins/publishings/podcast-pub && bun run typecheck (PASS), bun scripts/test-changed.ts apps/cli tests/publish-matrix-0330.test.ts tests/publish-matrix-0331.test.ts tests/publish-matrix-0332.test.ts tests/publish-matrix-0333.test.ts tests/publish-matrix-0431.test.ts tests/publish-matrix-0432.test.ts tests/publish-matrix-send-repair.test.ts tests/publish-matrix-stage.test.ts tests/publish-matrix-tier0-cover.test.ts tests/publish-matrix.test.ts (PASS), bun scripts/test-changed.ts plugins/publishings/podcast-pub tests/podcast-pub.test.ts (PASS), bun scripts/test-changed.ts scripts tests/guard-news-scheduler.heavy.test.ts tests/guard-news-scheduler.test.ts (PASS) |
-| AC5 | MET | command | bun scripts/lint-changed.ts .spur/config.yaml apps/cli/src/publish-matrix.ts apps/cli/tests/fixtures/podcast-rss-20261217.xml apps/cli/tests/publish-matrix-0332.test.ts apps/cli/tests/publish-matrix.test.ts bunfig.toml plugins/publishings/podcast-pub/src/index.ts plugins/publishings/podcast-pub/tests/podcast-pub.test.ts scripts/guard-news-scheduler.ts scripts/launchd/ai.gobing.kk.news-guard.plist.in scripts/test-suites.ts scripts/tests/guard-fixture.ts scripts/tests/guard-news-scheduler.drill.ts scripts/tests/guard-news-scheduler.heavy.test.ts scripts/tests/guard-news-scheduler.test.ts (PASS), bun run test-pre-check (PASS), cd apps/cli && bun run typecheck (PASS), cd plugins/publishings/podcast-pub && bun run typecheck (PASS), bun scripts/test-changed.ts apps/cli tests/publish-matrix-0330.test.ts tests/publish-matrix-0331.test.ts tests/publish-matrix-0332.test.ts tests/publish-matrix-0333.test.ts tests/publish-matrix-0431.test.ts tests/publish-matrix-0432.test.ts tests/publish-matrix-send-repair.test.ts tests/publish-matrix-stage.test.ts tests/publish-matrix-tier0-cover.test.ts tests/publish-matrix.test.ts (PASS), bun scripts/test-changed.ts plugins/publishings/podcast-pub tests/podcast-pub.test.ts (PASS), bun scripts/test-changed.ts scripts tests/guard-news-scheduler.heavy.test.ts tests/guard-news-scheduler.test.ts (PASS) |
-| AC6 | MET | command | bun scripts/lint-changed.ts .spur/config.yaml apps/cli/src/publish-matrix.ts apps/cli/tests/fixtures/podcast-rss-20261217.xml apps/cli/tests/publish-matrix-0332.test.ts apps/cli/tests/publish-matrix.test.ts bunfig.toml plugins/publishings/podcast-pub/src/index.ts plugins/publishings/podcast-pub/tests/podcast-pub.test.ts scripts/guard-news-scheduler.ts scripts/launchd/ai.gobing.kk.news-guard.plist.in scripts/test-suites.ts scripts/tests/guard-fixture.ts scripts/tests/guard-news-scheduler.drill.ts scripts/tests/guard-news-scheduler.heavy.test.ts scripts/tests/guard-news-scheduler.test.ts (PASS), bun run test-pre-check (PASS), cd apps/cli && bun run typecheck (PASS), cd plugins/publishings/podcast-pub && bun run typecheck (PASS), bun scripts/test-changed.ts apps/cli tests/publish-matrix-0330.test.ts tests/publish-matrix-0331.test.ts tests/publish-matrix-0332.test.ts tests/publish-matrix-0333.test.ts tests/publish-matrix-0431.test.ts tests/publish-matrix-0432.test.ts tests/publish-matrix-send-repair.test.ts tests/publish-matrix-stage.test.ts tests/publish-matrix-tier0-cover.test.ts tests/publish-matrix.test.ts (PASS), bun scripts/test-changed.ts plugins/publishings/podcast-pub tests/podcast-pub.test.ts (PASS), bun scripts/test-changed.ts scripts tests/guard-news-scheduler.heavy.test.ts tests/guard-news-scheduler.test.ts (PASS) |
+| AC1 | MET | test | plugins/publishings/podcast-pub/tests/podcast-pub.test.ts:420, plugins/publishings/podcast-pub/tests/podcast-pub.test.ts:681, apps/cli/tests/publish-matrix-0332.test.ts:772-829 |
+| AC2 | MET | test | apps/cli/tests/publish-matrix.test.ts:685-704 (exact GUID and same-day mismatch) |
+| AC3 | MET | test | apps/cli/tests/publish-matrix.test.ts:706-726 (both date inputs, all title forms and negative boundaries) |
+| AC4 | MET | test | apps/cli/tests/publish-matrix-0332.test.ts:631-692, apps/cli/tests/publish-matrix.test.ts:729-806 (date refusal, identity mismatch, failed fetch and absent bundle) |
+| AC5 | MET | command | git show 27bb6ba3 -- docs/04_DESIGN.md docs/design/kk-daily-ai-voice3.md (run day, GUID veto and three fallback forms in both) |
+| AC6 | MET | test | apps/cli/tests/publish-matrix-0332.test.ts:831-867 (offline Dec 17 replay returned 0, title hit and gate-hit event) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
