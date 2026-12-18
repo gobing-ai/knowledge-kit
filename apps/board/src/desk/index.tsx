@@ -262,7 +262,14 @@ function DeskModule() {
             action: () => Promise<{ ok: boolean; code?: string; message?: string }>,
             okMessage: string,
         ): Promise<boolean> => {
-            const result = await action();
+            let result: { ok: boolean; code?: string; message?: string };
+            try {
+                result = await action();
+            } catch (cause) {
+                // A transport rejection must surface as the shell error, not an unhandled rejection.
+                setError({ code: 'http.transport', message: cause instanceof Error ? cause.message : String(cause) });
+                return false;
+            }
             if (result.ok) {
                 setNotice(okMessage);
                 setError(null);
