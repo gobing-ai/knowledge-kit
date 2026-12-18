@@ -3,9 +3,9 @@ name: Architecture Decision Record
 doc: 00_ADR
 owns: WHY — which cross-cutting decision was made, and the one-line reason
 authority: authoritative
-version: 1.59.0
+version: 1.60.0
 created_at: 2026-05-28
-updated_at: 2026-12-13
+updated_at: 2026-12-18
 edit_rules: 99 §6.1
 sync: [T1, T2]
 ---
@@ -2401,3 +2401,19 @@ lifecycle, and the `desk_` prefix keeps the two object families provably separat
 editorial inputs. Pending groups stay out of packaging, including dependent video variants.
 An operator can supply decisions offline. The daily runner reserves one correction before
 rendering. Unresolved interruptions require reconciliation before further spending.
+
+## ADR-071: The kk news schedule is guarded by an opt-in launchd companion that revives the project through the gateway
+
+**Status:** Accepted · **Date:** 2026-12-17 · **Task:** 0554
+
+**Decision.** `scripts/guard-news-scheduler.ts`, run by an opt-in LaunchAgent every 60 s, is the one
+request that restores a registered idle project: it probes the project through the Spur gateway
+(`/api/project`, then `/api/health/ready`) and never spawns, kills or writes the queue itself.
+
+**Why.** The gateway spawns a project's `spur self serve` lazily on the first request through its
+prefix, and the `kk news generate` schedule makes no such request. After a gateway replacement the
+project stays idle, the 04:30 tick has no scheduler to run on, and nothing logs a failure
+(2026-12-17: no episode, no error).
+
+**Detail:** `docs/03_ARCHITECTURE.md` → "kk news schedule guard"; setup, diagnosis and removal in
+`AGENTS.md`; template `scripts/launchd/ai.gobing.kk.news-guard.plist.in`.

@@ -248,6 +248,33 @@ invisible, and `kk store label` exits at catalog load while spur's `decide` sile
 catalogs); repair with `bun scripts/link-spur.ts`. Do not export `NODE_PATH` in a shell rc instead — it
 leaks this checkout's global tree into every project on the machine.
 
+**The kk news schedule guard is opt-in (ADR-071).** The Spur gateway (`ai.gobing.spur.gateway`, `:3070`)
+spawns a project's server lazily on the first request through its prefix, and nothing in the
+`kk news generate` schedule makes one — after a gateway replacement the project stays idle and the
+04:30 tick silently never runs (2026-12-17). `bun scripts/guard-news-scheduler.ts` is that request:
+it probes `/knowledge-kit/api/project` (identity: `path` = this checkout) and `/api/health/ready`
+(`status: ok`, `db: connected`) under one 20 s deadline, and exits 1 with the failing stage plus a
+`recovery:` line on stderr. Load it as a LaunchAgent so it also runs after login:
+
+```bash
+L=~/Library/Logs/kk/news-guard.err.log; mkdir -p "$(dirname "$L")"
+sed -e "s|{{LABEL}}|ai.gobing.kk.news-guard|" -e "s|{{BUN}}|$(command -v bun)|" \
+    -e "s|{{SCRIPT}}|$PWD/scripts/guard-news-scheduler.ts|" -e "s|{{ROOT}}|$PWD|" -e "s|{{LOG}}|$L|" \
+    scripts/launchd/ai.gobing.kk.news-guard.plist.in > ~/Library/LaunchAgents/ai.gobing.kk.news-guard.plist
+plutil -lint ~/Library/LaunchAgents/ai.gobing.kk.news-guard.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ai.gobing.kk.news-guard.plist  # install: RunAtLoad + every 60 s
+launchctl print gui/$(id -u)/ai.gobing.kk.news-guard | grep 'last exit code'            # 0 = healthy
+tail -n 20 ~/Library/Logs/kk/news-guard.err.log                                        # FAILED <stage> … + recovery: line
+bun scripts/guard-news-scheduler.ts                                                     # one-command recovery
+launchctl bootout gui/$(id -u)/ai.gobing.kk.news-guard && rm ~/Library/LaunchAgents/ai.gobing.kk.news-guard.plist  # remove
+```
+
+Spur keeps ownership of every job: the guard only issues HTTP requests — never `spur projects start`
+(that would take the project away from the gateway), never a pid or the queue — and missed ticks are
+not replayed. `scripts/tests/guard-news-scheduler.test.ts` (fast tier) pins the failure contract;
+`scripts/tests/guard-news-scheduler.heavy.test.ts` proves revival against an isolated Spur instance;
+`bun scripts/tests/guard-news-scheduler.drill.ts` is the no-replay + launchd drill.
+
 **Check the sync before the next tick, not at it.** `kk news generate`'s launch preflight refuses
 (exit 5) when the checkout's `plugins/kk/{workflows,scripts}` differ from the install, because the
 executed stage body is the installed one — on 2026-11-16 the 04:30 tick was refused and the day

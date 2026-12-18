@@ -160,12 +160,18 @@ local zone. 09:00 Beijing is 18:00 PDT today but 17:00 PST after DST ends (2026-
 remainder (≤ 1 h). The overseas entry is defined in local time and needs no adjustment.
 
 **RSS gate (`overseas-rss` only).** First node: fetch `https://podcast.salty.vip/rss/` and pass
-when the feed contains today's episode — matched on the podcast-pub receipt's item `guid` when the
-bundle's T0 receipt exists, else on the `每日AI乱炖 · <YYYY-MM-DD>` title. Probe on 2026-10-22: the
+when the feed carries this bundle's episode. The run day is the bundle's own: `--date` accepts
+`YYYY-MM-DD` or `YYYYMMDD` and refuses a day that disagrees with the plan; an omitted `--date`
+derives from each plan's `runDate` when present, else `run-date.txt`. The overseas entry runs the
+morning after generation and passes that previous day's `run_date`. Match: the podcast-pub receipt's
+`guid` when the bundle's T0 receipt exists, else the title. A known guid is authoritative in both
+directions — a hit only when an item's `<guid>` equals it, whatever the titles say. The title
+fallback (guid-less receipts, runs with no tier-0 receipt yet) accepts the run day in every shipped
+form: `第YYMMDD期`, or `YYYYMMDD` / `YYYY-MM-DD` at non-digit boundaries; bare `YYMMDD` is never a
+day. Probe on 2026-10-22: the
 feed's newest items are `· 2026-10-21` (pubDate 22:22 GMT = 15:22 PDT) and `· 2026-10-20` (13:43 PDT).
 Both episodes landed after 07:00 PDT of their run date (the review pause sits before publish), so a
-same-date 07:00 gate would have missed on both observed days. The gate therefore checks the
-*previous* run date unless generation + review finish earlier — to confirm at implementation.
+same-date 07:00 gate would have missed on both observed days.
 
 On a gate miss the run cancels all overseas targets and starts `diagnose`: an `agent.run` that
 reads the day's ledger row, the voice3/publish3 traces and the bundle/receipts, classifies the miss

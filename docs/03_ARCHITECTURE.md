@@ -3,9 +3,9 @@ name: Architecture
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants, rationale-in-depth
 authority: derived
-version: 2.57.0
+version: 2.58.0
 created_at: 2026-07-22
-updated_at: 2026-12-12
+updated_at: 2026-12-18
 derived_from: [00_ADR, 01_PRD]
 edit_rules: 99 §6.4
 sync: [T1]
@@ -907,3 +907,18 @@ daemon polls from its own cwd; `kk news generate` pins it from the resolved conf
 validate` and `spur workflow run` refuse the file; without it both validate against the runtime schema
 the engine enforces. `plugins/kk/tests/video-stages.test.ts` pins that. Drop the workaround once
 upstream ships the field.
+
+## kk news schedule guard (ADR-071 — shipped, task 0554)
+
+The `kk news generate` schedule runs inside the knowledge-kit project server, which the Spur
+gateway (`ai.gobing.spur.gateway`, `:3070`) spawns lazily on the first request through the project
+prefix. Nothing in the schedule makes that request, so after a gateway replacement the project
+stays idle and the 04:30 tick silently never runs. `scripts/guard-news-scheduler.ts` is that
+request, run every 60 s by the opt-in LaunchAgent rendered from
+`scripts/launchd/ai.gobing.kk.news-guard.plist.in`: `GET <prefix>/api/project` (identity —
+`path` must equal the canonical checkout) then `GET <prefix>/api/health/ready` (`status: ok`,
+`db: connected`), under one 20 s deadline, redirects rejected. It is a pure HTTP client: Spur keeps
+ownership of the revived server (`startedBy: gateway`) and of every job; the guard never runs
+`spur projects start`, never touches a pid or the queue, and missed ticks are not replayed.
+Failures exit 1 with `<stage> FAILED <detail>` and a `recovery:` line on stderr. Setup, diagnosis
+and removal: `AGENTS.md` → "kk news schedule guard".
