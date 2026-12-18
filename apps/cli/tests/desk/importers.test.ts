@@ -34,6 +34,23 @@ describe('importer contract', () => {
         expect(ExternalCliOutputSchema.safeParse({ platform: 'x', handle: 'h', posts: [POST] }).success).toBe(true);
     });
 
+    it('keeps the integer comments count and validates optional commentItems', () => {
+        const comment = { id: 'c1', author: 'reader', text: 'great post', createdAt: '2026-12-17', likes: 2 };
+        const parsed = ImportedPostSchema.parse({ ...POST, commentItems: [comment] });
+        expect(parsed.comments).toBe(1);
+        expect(parsed.commentItems).toEqual([comment]);
+        // A post without captured comments keeps the integer count and leaves commentItems absent.
+        expect(ImportedPostSchema.parse(POST).commentItems).toBeUndefined();
+        expect(ImportedPostSchema.safeParse({ ...POST, commentItems: [{ text: '' }] }).success).toBe(false);
+        expect(ImportedPostSchema.safeParse({ ...POST, commentItems: [{ text: 'ok', extra: 1 }] }).success).toBe(false);
+        expect(
+            ImportedPostSchema.safeParse({
+                ...POST,
+                commentItems: Array.from({ length: 201 }, () => ({ text: 'x' })),
+            }).success,
+        ).toBe(false);
+    });
+
     it('reports the first-party adapter unavailable when no readback source is wired', async () => {
         const probe = await botReadbackImporter().probe();
         expect(probe.available).toBe(false);
@@ -84,6 +101,24 @@ describe('syncAccount', () => {
         const posts = await env.store.listAccountPosts();
         expect(posts).toHaveLength(1);
         expect(posts[0]?.platform).toBe('wechatmp');
+    });
+
+    it('persists captured reader commentItems into comments_json and defaults it to [] otherwise', async () => {
+        const env = await openEnv();
+        const commentItems = [{ id: 'c1', author: 'reader', text: 'great post', createdAt: '2026-12-17', likes: 2 }];
+        const withComments = botReadbackImporter({ readPosts: async () => [{ ...POST, commentItems }] });
+        await syncAccount(env.store, { importer: withComments, platform: 'xhs', handle: 'robin' });
+        const bare = botReadbackImporter({
+            readPosts: async () => [{ ...POST, platform: 'juejin', externalId: 'j1' }],
+        });
+        await syncAccount(env.store, { importer: bare, platform: 'juejin', handle: 'robin' });
+
+        const rows = await env.store.listAccountPosts();
+        const xhs = rows.find((row) => row.platform === 'xhs');
+        expect(JSON.parse(xhs?.commentsJson ?? 'null')).toEqual(commentItems);
+        // The cumulative integer count is untouched by the captured comment entries.
+        expect(xhs?.comments).toBe(1);
+        expect(rows.find((row) => row.platform === 'juejin')?.commentsJson).toBe('[]');
     });
 
     it('reports an unavailable adapter without throwing, and refuses an unsupported platform', async () => {

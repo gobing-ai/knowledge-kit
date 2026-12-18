@@ -14,10 +14,10 @@ import {
 /**
  * Interim panels for the tabs tasks 0557-0561 own (0556 Plan step 4).
  *
- * Editorial Studio and A/V Production keep the existing StudioPanel body behind an item picker, and
- * Collectors is an honest placeholder that names its own task. Each is replaced whole when its task
- * lands; nothing here is meant to grow. Publish Center (0560) moved into its own console
- * (`publish-center.tsx`) mounted by the shell's publish tab.
+ * Editorial Studio and A/V Production keep the existing StudioPanel body behind an item picker.
+ * Each is replaced whole when its task lands; nothing here is meant to grow. Publish Center (0560)
+ * moved into its own console (`publish-center.tsx`) and the Collectors fleet into
+ * `collectors-panel.tsx` (0561), both mounted by the shell's own tabs.
  */
 
 /** The Studio tabs that delegate to the existing StudioPanel until 0557/0558. */
@@ -55,18 +55,6 @@ export function StudioItemPicker(props: {
                     </ul>
                 </>
             )}
-        </section>
-    );
-}
-
-/** Collectors placeholder: the collector fleet view (kk bot batch feedback collectors) is task 0561's. */
-export function CollectorsNotice() {
-    return (
-        <section aria-label="Collectors" className="kk-desk-delegated">
-            <h3>Collectors</h3>
-            <p className="kk-desk-hint">
-                The collector fleet view arrives with a later task; runs stay on the Collect module until then.
-            </p>
         </section>
     );
 }

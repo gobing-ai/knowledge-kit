@@ -141,6 +141,8 @@ export async function migrateLegacyDeskDb(options: MigrateDeskDbOptions): Promis
                     }
                     const target = columnsOf(db, 'main', table);
                     const legacy = new Set(columnsOf(db, 'legacy', source));
+                    // Only shared columns are copied, so `comments_json` (`0006_desk_post_comments`)
+                    // is preserved when the legacy file has it and falls to its DEFAULT '[]' when not.
                     const shared = target.filter((column) => legacy.has(column));
                     const list = shared.map((column) => `"${column}"`).join(', ');
                     db.exec(`INSERT OR IGNORE INTO main."${table}" (${list}) SELECT ${list} FROM legacy."${source}"`);

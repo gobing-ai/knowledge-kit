@@ -128,6 +128,7 @@ describe('run inspector service — indexing', () => {
             status: 'failed',
             startedAt: '2026-12-17T12:00:00.000Z',
             itemTitle: 'Fetch one',
+            platforms: ['xhs'],
         });
 
         const runs = await listDeskRuns(f.deps);
@@ -153,6 +154,7 @@ describe('run inspector service — indexing', () => {
             workflow: 'kk-bot-readback',
             status: 'failed',
             itemTitle: 'Fetch one',
+            platforms: ['xhs'],
         });
 
         expect((await listDeskRuns(f.deps, { category: 'publish' })).map((run) => run.runId)).toEqual([

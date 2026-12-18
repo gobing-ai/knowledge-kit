@@ -101,8 +101,14 @@ export interface DeskClient {
     /** GET registered external social accounts and synced posts. */
     accounts(): Promise<{
         accounts: { id: string; platform: string; handle: string; importer: string; updatedAt: number }[];
-        posts: { accountId: string; title: string; views: number; likes: number }[];
+        posts: DeskAccountPostRow[];
     }>;
+    /** GET `readback.json` sources, the named-bot inventory, accounts and recent Bot Fetch runs (0561 R2). */
+    readback(): Promise<DeskReadbackState>;
+    /** POST `readback`: save sources, or probe candidate sources without saving (`probeOnly`). */
+    updateReadback(payload: DeskReadbackUpdatePayload): Promise<DeskMutation<DeskReadbackUpdateResult>>;
+    /** POST `insights/sync`: run one account or every connected account into a Bot Fetch run (0561 R2). */
+    syncInsights(payload: DeskInsightsSyncPayload): Promise<DeskMutation<DeskInsightsSyncResult>>;
     /** GET the indexed Generation, Publish and Bot Fetch runs (G87 R1). */
     runs(filter?: DeskRunFilterQuery): Promise<{ runs: DeskRunSummary[] }>;
     /** GET one run's waterfall, artifact listing, diagnostics and retry verdict (G87 R1/R2). */
@@ -345,6 +351,8 @@ export interface DeskRunSummary {
     startedAt?: string;
     finishedAt?: string;
     durationMs?: number;
+    /** The platforms a bot-fetch run collected (`run.json`), for per-collector attribution. */
+    platforms?: string[];
 }
 
 /** One node execution waterfall row. */
@@ -430,6 +438,119 @@ export interface DeskRetryResponse {
     runId: string;
     category: DeskRunCategory;
     attempts: DeskRetryAttempt[];
+}
+
+/**
+ * One imported post row (`desk_account_posts`), as `GET /api/desk/accounts` returns it (0561 R1).
+ * `comments` is the cumulative integer count; `commentsJson` is the JSON array of captured reader
+ * comments (`ImportedComment[]`) — the Captured Audience Feedback list parses it defensively.
+ */
+export interface DeskAccountPostRow {
+    id: string;
+    accountId: string;
+    platform: string;
+    externalId: string;
+    title: string;
+    body: string;
+    url: string | null;
+    publishedAt: string | null;
+    views: number;
+    likes: number;
+    comments: number;
+    shares: number;
+    commentsJson: string;
+    createdAt: number;
+}
+
+/** Where the first-party importer collects each platform's posts from (`readback.json`, 0561 R2). */
+export interface DeskReadbackSources {
+    botProfiles?: Record<string, string>;
+    plans?: Record<string, string>;
+    endpoints?: Record<string, string>;
+    /** Per-platform schedule cadence the operator expects (e.g. `daily 09:00`). */
+    cadence?: Record<string, string>;
+}
+
+/** One named-bot profile row from `GET /api/desk/readback` (a subset of the CLI inventory entry). */
+export interface DeskBotProfileRow {
+    name: string;
+    state?: string;
+    expiresAt?: string | null;
+    lastLoginAt?: string | null;
+    identity?: string | null;
+}
+
+/** `GET /api/desk/readback` answer (0561 R2). */
+export interface DeskReadbackState {
+    /** The resolved `readback.json` projection: canonical keys, relative plans anchored server-side. */
+    sources: DeskReadbackSources;
+    /** The named-bot inventory (`kk bot list`); empty when none is cached. */
+    bots: DeskBotProfileRow[];
+    accounts: { id: string; platform: string; handle: string; importer: string; updatedAt: number }[];
+    /** Recent Bot Fetch runs (`category: 'fetch'`), newest first. */
+    recentRuns: DeskRunSummary[];
+    /** Present only when `readback.json` is malformed — the GET still answers 200. */
+    configError?: string;
+}
+
+/** Body of `POST /api/desk/readback` (0561 R2). */
+export interface DeskReadbackUpdatePayload {
+    botProfiles?: Record<string, string>;
+    plans?: Record<string, string>;
+    endpoints?: Record<string, string>;
+    cadence?: Record<string, string>;
+    /** Answer the probe against the candidate sources without writing `readback.json`. */
+    probeOnly?: boolean;
+    /** Narrow the probe to one platform; omitted probes every configured platform. */
+    platform?: string;
+}
+
+/** One platform's Test Probe verdict (`probe: { available, reason? }`). */
+export interface DeskReadbackProbe {
+    available: boolean;
+    reason?: string;
+}
+
+/** Answer of `POST /api/desk/readback`: a saved write carries the anchored sources; a probe writes nothing. */
+export type DeskReadbackUpdateResult =
+    | { saved: true; sources: DeskReadbackSources; probe: DeskReadbackProbe }
+    | { saved: false; probe: DeskReadbackProbe };
+
+/** One account synced inside a Bot Fetch run (`POST /api/desk/insights/sync`, 0561 R2). */
+export interface DeskReadbackAccountResult {
+    platform: string;
+    handle: string;
+    importer: string;
+    available: boolean;
+    inserted: number;
+    updated: number;
+    posts: number;
+    reason?: string;
+    /** True when the fetch threw (a real failure, not just an unconfigured probe miss). */
+    error?: true;
+    /** The waterfall step id (`fetch:<platform>:<handle>`). */
+    step: string;
+    /** `runDir`-relative raw artifact filename. */
+    artifact: string;
+    startedAt: string;
+    endedAt: string;
+    durationMs: number;
+}
+
+/** Body of `POST /api/desk/insights/sync` (0561 R2). */
+export interface DeskInsightsSyncPayload {
+    all?: boolean;
+    platform?: string;
+    handle?: string;
+}
+
+/** Answer of `POST /api/desk/insights/sync`. */
+export interface DeskInsightsSyncResult {
+    runId: string;
+    status: 'succeeded' | 'failed';
+    results: DeskReadbackAccountResult[];
+    /** Absolute `<worksDir>/kk-desk/readback-runs/<runId>`. */
+    artifactDir: string;
 }
 
 /** Options for {@link createDeskClient}. */
@@ -613,8 +734,33 @@ export function createDeskClient(options: DeskClientOptions): DeskClient {
                     /** When the account row was last refreshed (the store column is `updated_at`). */
                     updatedAt: number;
                 }[];
-                posts: { accountId: string; title: string; views: number; likes: number }[];
+                posts: DeskAccountPostRow[];
             };
+        },
+        async readback() {
+            const response = await doFetch(`${base}/api/desk/readback`, {
+                headers: { accept: 'application/json' },
+            });
+            if (!response.ok) throw new Error(`desk readback failed (${response.status})`);
+            return (await response.json()) as DeskReadbackState;
+        },
+        async updateReadback(payload) {
+            return readJson<DeskReadbackUpdateResult>(
+                await doFetch(`${base}/api/desk/readback`, {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json', 'x-kk-action': '1' },
+                    body: JSON.stringify(payload),
+                }),
+            );
+        },
+        async syncInsights(payload) {
+            return readJson<DeskInsightsSyncResult>(
+                await doFetch(`${base}/api/desk/insights/sync`, {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json', 'x-kk-action': '1' },
+                    body: JSON.stringify(payload),
+                }),
+            );
         },
         async runs(filter = {}) {
             const params = new URLSearchParams();

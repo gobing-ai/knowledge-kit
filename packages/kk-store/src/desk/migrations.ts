@@ -152,4 +152,11 @@ CREATE INDEX IF NOT EXISTS "desk_items_source_path" ON "desk_items" ("source_pat
         sql: `CREATE INDEX IF NOT EXISTS "desk_productions_workflow_run" ON "desk_productions" ("workflow_run_id");
 `,
     },
+    {
+        // 0561 R1: the legacy desk.db half of the same column (`0006_desk_post_comments` on kk.db),
+        // so a standalone desk.db and a merged store converge on one schema.
+        id: '0007_desk_post_comments',
+        sql: `ALTER TABLE "desk_account_posts" ADD COLUMN "comments_json" text NOT NULL DEFAULT '[]';
+`,
+    },
 ];

@@ -1367,11 +1367,21 @@ describe('Media Desk shell and Studio (G864, 0556)', () => {
                 'Collectors',
                 'Brand & Styles',
             ]);
-            // Schedule: a real seven-column month table beside the publish rail.
+            // Schedule: a real seven-column month table above the horizontal queue dock (0561 R3).
             expect(await opsTabs.getByRole('tab', { name: 'Schedule' }).getAttribute('aria-selected')).toBe('true');
             expect(await target.locator('table.kk-desk-month').count()).toBe(1);
             expect(await target.locator('table.kk-desk-month th').count()).toBe(7);
             expect(await target.locator('.kk-desk-rail').count()).toBe(1);
+
+            // Collectors (0561 R3): the readback fleet panel and the captured-feedback list. With no
+            // readback.json in the throwaway config both render their empty states (read-only; the
+            // action plane stays off).
+            await opsTabs.getByRole('tab', { name: 'Collectors' }).click();
+            await target.waitForURL((url) => url.hash === '#tab=ops&ops=collectors');
+            expect(await target.locator('.kk-desk-collectors').count()).toBe(1);
+            await target.locator('[data-testid="collectors-empty"]').waitFor({ timeout: 15_000 });
+            expect(await target.locator('[data-testid="collectors-empty"]').count()).toBe(1);
+            expect(await target.locator('[data-testid="feedback-empty"]').count()).toBe(1);
 
             // Insights: the KPI cards, then the chart/table toggle.
             await opsTabs.getByRole('tab', { name: 'Insights' }).click();

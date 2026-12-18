@@ -2064,7 +2064,7 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
 | `kk desk publish --item <id\|slug> [--preset <name>] [--channels <list>] [--mode dummy\|draft\|live] [--live] [--json]` | write | Launches the shared `kk-publish.yaml` over the frozen bundle; the default preset follows the item format (`desk-article`, `desk-image`, `desk-music`, `desk-podcast`, `desk-video`; storyboard → `desk-article`); the default window is Rehearsal (`mode: dummy`, ADR-022) — `--mode draft`, `--mode live` or `--live` choose the other windows and the result names the mode |
 | `kk desk export --item <id\|slug> [--out <dir>] [--json]` | write | Writes `article.md` + figures with per-file SHA-256 into `<works_dir>/kk-desk/exports/<slug>/` (or `--out`), never into a frozen `articles/<slug>/4-publish/` workspace; a hand-edited file is `*.backup-<ts>`-renamed first |
 | `kk desk style list \| add \| extract [--sample/--url]` | read/write | Merged card catalog (12 shipped bilingual presets + operator cards) and extraction from samples or a public URL |
-| `kk desk insights import --csv <path\|-> \| learn \| rule --id --text [--activate] \| sync --platform <p> --handle <h> [--importer bot-readback\|external-cli --bin --arg]` | read/write | CSV metrics upsert, edit-ratio/platform rule proposals (stored INACTIVE), rule activation, and pluggable account sync. `import`ed counters are CUMULATIVE (newest snapshot wins); `manual`/CSV rows are ADDITIVE. Accounts dedupe posts by `(platform, external_id)`; a paid-credential `external-cli` adapter is argv-only (no shell) and reports `unavailable` with a reason instead of failing the sync |
+| `kk desk insights import --csv <path\|-> \| learn \| rule --id --text [--activate] \| sync (--all \| --platform <p> --handle <h>) [--importer bot-readback\|external-cli --bin --arg]` | read/write | CSV metrics upsert, edit-ratio/platform rule proposals (stored INACTIVE), rule activation, and pluggable account sync. `import`ed counters are CUMULATIVE (newest snapshot wins); `manual`/CSV rows are ADDITIVE. Accounts dedupe posts by `(platform, external_id)`; a paid-credential `external-cli` adapter is argv-only (no shell) and reports `unavailable` with a reason instead of failing the sync. `--all` syncs every connected account in one Bot Fetch run (`<works_dir>/kk-desk/readback-runs/<runId>/`); `--platform`/`--handle` are optional but one of `--all` or both is required (nonzero exit otherwise) |
 | `kk desk readiness [--project <path>] [--json]` | read | The G861 cutover gate: every G86 task `done` **and** `.spur/run/e2e/G86-desk-e2e.json` at `status: PASS`. Fails closed (exit 1) naming each unmet condition |
 | `kk desk migrate-itc [--apply] [--json]` | read/write | Imports legacy `<works_dir>/kk-article-generate/<slug>/` workspaces into the desk store, figures and `articles/<slug>/4-publish/` evidence. **Dry run unless `--apply`**; idempotent by slug; the legacy workspace is read, never written |
 
@@ -2086,6 +2086,30 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
   /api/desk/accounts/refresh` syncs one account now; `POST /api/desk/accounts/extract-style` feeds
   the account's top posts (engagement-sorted, 6,000-char capped) into style extraction. All three
   POST routes sit behind the same action-plane guard as every other desk mutation.
+- **Bot feedback collectors (0561 R2):** `GET /api/desk/readback` (read-only) returns
+  `{ sources, bots, accounts, recentRuns, configError? }` — `sources` is the resolved
+  `readback.json` projection, `bots` readiness comes from the named-bot inventory, `recentRuns` is
+  `listDeskRuns({ category: 'fetch' })`, and a malformed `readback.json` reports `configError`
+  instead of a 500. `POST /api/desk/readback` (guarded, `DeskReadbackUpdateSchema`: `botProfiles?`,
+  `plans?`, `endpoints?`, `cadence?` — per-platform display label (≤ 60 chars), `probeOnly?`,
+  `platform?`) either runs the Test Probe against the
+  candidate sources (`{ saved: false, probe }`, nothing written) or saves `readback.json` via
+  `writeDeskReadback` (`{ saved: true, sources, probe }`); `writeDeskReadback` canonicalizes platform
+  keys, writes plan paths under the desk config dir back relative to it (so a Configure save seeded
+  from the anchored GET projection stays portable), and refuses `..` plan paths, bad bot names, and
+  non-`http(s)` or loopback endpoints with
+  `kk.desk.config.invalid: readback.json …` (mapped to a 400 `desk.readback.invalid`). `POST
+  /api/desk/insights/sync` (guarded, `DeskInsightsSyncSchema`: `{ all?, platform?, handle? }`) runs
+  `syncDeskReadback` and answers `{ runId, status, results, artifactDir }`. Every run writes
+  `<works_dir>/kk-desk/readback-runs/<runId>/{run.json, step-timing.json,
+  <platform>-<handle>.raw.json}` (`run.json`: `runId`, `category: 'fetch'`, `workflow:
+  'desk-readback'`, `status`, `startedAt`, `finishedAt`, `durationMs`, `accounts[]`, `platforms[]`,
+  optional `failedStep`/`error`) — the 0557 Run Inspector discovers the directory as a fetch run and
+  carries `platforms` on the summary so a succeeded sync is attributed to its collector card, and a
+  failing account marks the run `failed` while the other accounts still sync. `kk desk insights sync
+  --all` and the Board route share the same runner (`apps/cli/src/desk/readback-sync.ts`); a single
+  `--platform`/`--handle` sync keeps the legacy `{ platform, handle, available, inserted, ... }` JSON
+  shape plus `runId`/`status`/`artifactDir`.
 - **Storyboard mode (G862, task 0501–0502):** `--mode script-storyboard --shots <n>` (and `POST
   /api/desk/produce` with optional `mode` and `shots`) asks the plan for a locked `characters` sheet
   plus an ordered `shots[]` list; stage 2 renders each shot 16:9 as black-and-white line art (the
@@ -2169,6 +2193,12 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
   `ATTACH`es the legacy file and copies all seven tables with `INSERT OR IGNORE` inside one
   `BEGIN IMMEDIATE` transaction that also records the marker. A pre-0510 database with unprefixed
   table names is accepted, and only the columns both schemas share are copied.
+- **Captured reader comments (0561 R1):** additive migration `0006_desk_post_comments` adds
+  `desk_account_posts.comments_json TEXT NOT NULL DEFAULT '[]'` to the store chain — the standalone
+  desk chain adds the same column as `0007_desk_post_comments`. The cumulative integer `comments`
+  count is unchanged; `ImportedPostSchema.commentItems` (`ImportedComment[]`, optional, max 200)
+  serializes into `comments_json`, and `migrateLegacyDeskDb` copies it when the legacy file has it or
+  lets the column default fill `'[]'` when it predates 0007.
 - **Format-adaptive Studio (G868 R6; 0559 A/V studio):** `studio-panel.tsx` keeps only what all formats share — the
   title/save header, the action row and the revision rail — and delegates the body
   by `studioFormatOf(item)`: `studio-article.tsx` (editor with a live Markdown **preview built from
@@ -2201,6 +2231,31 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
   durable `<config>/desk/{rules.json,styles.json}` through the same config writers the CLI uses. A
   shipped style preset is immutable: editing or deleting one answers 400 `desk.style.builtin`, and an
   unknown rule answers 400. `DeskClient.presets()` is the browser boundary.
+- **Schedule & Ops — full-width calendar and bot feedback collectors (G87 R6/R7, task 0561):** the Schedule
+  sub-tab renders a 100%-width five-week Monday-first month grid (`table.kk-desk-month`, seven `th` columns,
+  padded to five weeks and kept at six when the month needs it) inside a `Month (Full) | Week Focus` toggle
+  with format filter chips (`All | Article | Image | Storyboard | Song | Podcast | Video`), Prev/Today/Next
+  navigation and tall multi-line event cards (local `HH:MM` time, format badge, stage badge, click-to-open
+  into the item's Studio tab); events sit on `scheduled_at` then `published_at` only, and an unscheduled item
+  never lands on its edit day. Below the calendar a horizontal two-column `.kk-desk-rail` dock holds **Up Next
+  Queue** (slotted, unpublished, soonest first) and **Unscheduled Ready** (staged `ready` with no slot, oldest
+  waiting first); dragging a dock entry onto a day or picking it and pressing that day's `set` button posts
+  `{op: 'item.update', id, patch: {scheduledAt}}` through the shell's guarded seam, and non-published event
+  cards carry a clear button (`scheduledAt: null`). Published cards are inert. All geometry is pure in
+  `apps/board/src/desk/schedule-view.ts` (`buildScheduleGrid`, `buildScheduleQueues`, `scheduleSlotPayload`,
+  `focusDayFor`). The Collectors sub-tab (`collectors-panel.tsx`, replacing the interim
+  `CollectorsNotice`) reads `GET /api/desk/readback` plus `GET /api/desk/accounts` and renders one card per
+  platform from `collectors-view.ts` (`collectorCards`: bot profile + inventory readiness, `kk bot plan`/
+  `kk bot exec` source, status pill, connected handles, the attributed Trace run) with **Configure** (the
+  modal validates through `validateCollectorDraft`, saves via `POST /api/desk/readback` and offers **Test
+  Probe** through the same route with `probeOnly: true`), per-card **Sync** (`POST /api/desk/insights/sync`
+  with `{platform, handle}`), **↻ Sync All Ready Bots** (`{all: true}`), and `Trace →` links to
+  `#tab=inspector&run=<runId>`. **Captured Audience Feedback** flattens every synced post's `commentsJson`
+  (`audienceFeedback`, defensive parse + dedupe) and promotes a comment with **→ New Idea** (`item.create`)
+  or **→ Learn Rule** (`rule.upsert`, `active: false`). Every mutating control honors the action-plane lock
+  (`disabled` prop); Insights (`7d|30d|90d`, CSV/manual modals, Learn rules) and Brand & Styles (cards, rules,
+  preset tabs) stay operational unchanged on the same sub-nav. Board CSS rules are scoped under
+  `.kk-board.kk-board-desk` and consume `--color-spur-*` tokens only.
 - **Media Desk 3.0 shell (G87, task 0556):** the tab strip is `hub · editorial · av · publish · ops ·
   inspector` and the hash carries
   `#tab=<hub|editorial|av|publish|ops|inspector>[&item=<id>][&type=<article|image|storyboard|song|podcast|video>][&run=<runId>][&ops=<schedule|insights|collectors|brand>]`;

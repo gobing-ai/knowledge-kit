@@ -352,5 +352,29 @@ export const DeskAccountExtractStyleSchema = z
     .object({ accountId: z.string().min(1), limit: z.number().int().min(1).max(20).optional() })
     .strict();
 
+/** `POST /api/desk/readback` — replace `readback.json` sources, or Test Probe candidate sources only. */
+export const DeskReadbackUpdateSchema = z
+    .object({
+        botProfiles: z.record(z.string().min(1).max(120), z.string().min(1).max(120)).optional(),
+        plans: z.record(z.string().min(1).max(120), z.string().min(1).max(1000)).optional(),
+        endpoints: z.record(z.string().min(1).max(120), z.string().min(1).max(2048)).optional(),
+        /** Per-platform schedule cadence label (`readback.json` `cadence` map, display only). */
+        cadence: z.record(z.string().min(1).max(120), z.string().min(1).max(60)).optional(),
+        /** Answer the probe against the candidate sources without writing `readback.json`. */
+        probeOnly: z.boolean().optional(),
+        /** Narrow the probe to one platform; omitted probes every configured platform. */
+        platform: DeskPlatformIdSchema.optional(),
+    })
+    .strict();
+
+/** `POST /api/desk/insights/sync` — one account, or every connected account in a Bot Fetch run. */
+export const DeskInsightsSyncSchema = z
+    .object({
+        all: z.boolean().optional(),
+        platform: DeskPlatformIdSchema.optional(),
+        handle: z.string().min(1).max(120).optional(),
+    })
+    .strict();
+
 /** A parsed `ops` mutation. */
 export type DeskOp = z.infer<typeof DeskOpSchema>;

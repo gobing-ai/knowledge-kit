@@ -71,6 +71,8 @@ export interface DeskRunSummary {
     startedAt?: string;
     finishedAt?: string;
     durationMs?: number;
+    /** The platforms a bot-fetch run collected (from `run.json`), for per-collector attribution. */
+    platforms?: string[];
 }
 
 /** One node execution waterfall row. */
@@ -204,6 +206,7 @@ interface RunSeed {
     startedAt?: string;
     finishedAt?: string;
     durationMs?: number;
+    platforms?: string[];
 }
 
 interface ReceiptEntry {
@@ -364,6 +367,9 @@ async function indexRuns(deps: RunInspectorDeps): Promise<Map<string, RunSeed>> 
                 ...(typeof raw.itemId === 'string' ? { itemId: raw.itemId } : {}),
                 ...(typeof raw.itemTitle === 'string' ? { itemTitle: raw.itemTitle } : {}),
                 ...(typeof raw.failedStep === 'string' ? { failedStep: raw.failedStep } : {}),
+                ...(Array.isArray(raw.platforms)
+                    ? { platforms: raw.platforms.filter((value): value is string => typeof value === 'string') }
+                    : {}),
                 ...(typeof raw.startedAt === 'string' ? { startedAt: raw.startedAt } : {}),
                 ...(typeof raw.finishedAt === 'string' ? { finishedAt: raw.finishedAt } : {}),
                 ...(typeof raw.durationMs === 'number' ? { durationMs: raw.durationMs } : {}),
@@ -426,6 +432,7 @@ function summarize(seed: RunSeed, overrides: { status?: DeskRunStatus; failedSte
         ...(seed.itemTitle === undefined ? {} : { itemTitle: seed.itemTitle }),
         ...(seed.workDir === undefined ? {} : { workDir: seed.workDir }),
         ...(failedStep === undefined ? {} : { failedStep }),
+        ...(seed.platforms === undefined ? {} : { platforms: seed.platforms }),
         ...(seed.startedAt === undefined ? {} : { startedAt: seed.startedAt }),
         ...(seed.finishedAt === undefined ? {} : { finishedAt: seed.finishedAt }),
         ...(durationMs === undefined ? {} : { durationMs }),

@@ -22,6 +22,20 @@ import { canonicalPlatformId } from '../channels';
  * duplicates a post.
  */
 
+/** One captured reader comment on an imported post. */
+export const ImportedCommentSchema = z
+    .object({
+        id: z.string().min(1).optional(),
+        author: z.string().max(120).optional(),
+        text: z.string().min(1).max(2000),
+        createdAt: z.string().max(40).optional(),
+        likes: z.number().int().min(0).optional(),
+    })
+    .strict();
+
+/** A validated captured reader comment. */
+export type ImportedComment = z.infer<typeof ImportedCommentSchema>;
+
 /** One imported post as an adapter reports it. */
 export const ImportedPostSchema = z
     .object({
@@ -47,6 +61,9 @@ export const ImportedPostSchema = z
         likes: z.number().int().min(0).default(0),
         comments: z.number().int().min(0).default(0),
         shares: z.number().int().min(0).default(0),
+        // Captured reader comment entries; the integer `comments` count above stays untouched so
+        // existing importers and fixtures keep working.
+        commentItems: z.array(ImportedCommentSchema).max(200).optional(),
     })
     .strict();
 
@@ -413,6 +430,7 @@ export async function syncAccount(store: DeskStore, options: SyncOptions): Promi
             likes: post.likes,
             comments: post.comments,
             shares: post.shares,
+            commentsJson: JSON.stringify(post.commentItems ?? []),
         })),
     );
     return {

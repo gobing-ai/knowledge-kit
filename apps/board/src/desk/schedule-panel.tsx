@@ -1,15 +1,30 @@
-import { Badge, Card, CardBody, EmptyState } from '@gobing-ai/spur/board/ui';
+import { Badge, Button, Card, CardBody, EmptyState } from '@gobing-ai/spur/board/ui';
 import { useState } from 'react';
-import { type DeskViewItem, dayKey, monthGrid, scheduleDayOf, scheduleRail, stageOf } from './view';
+import {
+    buildScheduleGrid,
+    buildScheduleQueues,
+    cursorOf,
+    focusDayFor,
+    SCHEDULE_FORMAT_FILTERS,
+    SCHEDULE_VIEW_LABELS,
+    SCHEDULE_VIEW_MODES,
+    type ScheduleCursor,
+    type ScheduleViewMode,
+    shiftCursor,
+} from './schedule-view';
+import type { DeskOutputFilter, DeskViewItem } from './view';
 
 /**
- * Schedule — the monthly calendar beside the publish rail (G864/0508 R3; interactive in G868 R3).
+ * Schedule — the full-width Editorial Schedule calendar and queue dock (0561 R3, ADR-069 amendment
+ * 2026-12-17; anchored to `docs/design/prototypes/kk-desk/ops-schedule-insights-brand.html`).
  *
- * The grid comes from `monthGrid` (whole Monday-first weeks, streak dots on capture days) and the
- * rail from `scheduleRail` (soonest `scheduled_at` first as Up next, everything else as
- * Unscheduled). Pills sit on `scheduled_at`/`published_at` — a published pill is a record, not a
- * plan. Dragging a rail entry onto a day (or clicking a day with an entry selected) writes the slot
- * through the shell's guarded mutation seam; published pills are inert.
+ * The geometry lives in `schedule-view.ts` (`buildScheduleGrid`, `buildScheduleQueues`); this file
+ * only draws it. The calendar is a real seven-column `table.kk-desk-month` (Mon–Sun, at least five
+ * weeks), with the Up Next / Unscheduled Ready dock in a horizontal two-column `.kk-desk-rail`
+ * directly beneath it so the calendar keeps the full desktop width. Pills sit on
+ * `scheduled_at`/`published_at` — a published card is a record, not a plan: it never drags and has
+ * no clear button. Dragging a dock entry onto a day (or picking it and clicking the day's `set`
+ * button) writes the slot through the shell's guarded mutation seam.
  */
 
 /** What the Schedule panel needs from the shell. */
@@ -22,213 +37,277 @@ export interface SchedulePanelProps {
     onSchedule?: (id: string, dayKey: string | null) => Promise<void>;
 }
 
-/** True when the item has a slot or a publication day — the only items a calendar day shows. */
-function isScheduled(item: DeskViewItem): boolean {
-    const slotted = (value: string | null | undefined): boolean =>
-        value !== null && value !== undefined && value !== '';
-    return slotted(item.scheduledAt) || slotted(item.publishedAt);
-}
-
-/** A published pill records history; it is never dragged onto another day. */
-function isPublished(item: DeskViewItem): boolean {
-    const published = item.publishedAt;
-    return stageOf(item) === 'published' || (published !== null && published !== undefined && published !== '');
-}
-
-/** The month cursor: year plus zero-based month, matching `monthGrid`. */
-interface MonthCursor {
-    year: number;
-    month: number;
-}
-
-function cursorOf(timestamp: number): MonthCursor {
-    const date = new Date(timestamp);
-    return { year: date.getFullYear(), month: date.getMonth() };
-}
-
-function shift(cursor: MonthCursor, delta: number): MonthCursor {
-    const date = new Date(cursor.year, cursor.month + delta, 1);
-    return { year: date.getFullYear(), month: date.getMonth() };
-}
-
 /** The Schedule tab. */
 export function SchedulePanel(props: SchedulePanelProps) {
-    const [cursor, setCursor] = useState<MonthCursor>(() => cursorOf(Date.now()));
-    /** The item picked up from the rail — for a drag, and for the click-to-schedule fallback. */
+    const [cursor, setCursor] = useState<ScheduleCursor>(() => cursorOf(Date.now()));
+    const [view, setView] = useState<ScheduleViewMode>('month');
+    const [filter, setFilter] = useState<DeskOutputFilter>('all');
+    /** The item picked up from the dock — for a drag, and for the click-to-schedule fallback. */
     const [picked, setPicked] = useState<string | null>(null);
     const canMutate = props.disabled !== true && props.onSchedule !== undefined;
 
-    const slot = async (id: string, key: string | null): Promise<void> => {
+    const grid = buildScheduleGrid({
+        year: cursor.year,
+        month: cursor.month,
+        items: props.items,
+        view,
+        filter,
+        focusDay: focusDayFor(cursor),
+    });
+    const queues = buildScheduleQueues(props.items);
+    const cellClass = (cell: (typeof grid.weeks)[number][number]): string =>
+        [
+            'kk-desk-day',
+            cell.inMonth ? '' : 'is-outside',
+            cell.isToday ? 'is-today' : '',
+            canMutate && picked !== null && cell.inMonth ? 'is-drop-target' : '',
+        ]
+            .filter((name) => name !== '')
+            .join(' ');
+    const queueItems = [...queues.upNext, ...queues.unscheduledReady];
+    const pickedEntry = queueItems.find((entry) => entry.id === picked) ?? null;
+
+    const schedule = async (id: string, key: string | null): Promise<void> => {
         if (!canMutate) return;
         await props.onSchedule?.(id, key);
         setPicked(null);
     };
-    // The grid is built from every item so the streak dots count every capture day, then the pills
-    // are narrowed to the publishable items — the rest are the rail's job.
-    const month = monthGrid(cursor.year, cursor.month, props.items);
-    const weeks = month.weeks.map((week) => week.map((cell) => ({ ...cell, items: cell.items.filter(isScheduled) })));
-    const rail = scheduleRail(props.items);
+    const pick = (id: string): void => setPicked((prior) => (prior === id ? null : id));
 
     return (
-        <section aria-label="Schedule" className="kk-desk-schedule">
-            <div className="kk-desk-calendar-wrap">
-                <header className="kk-desk-calendar-head">
-                    <button type="button" className="btn btn-ghost btn-xs" onClick={() => setCursor(shift(cursor, -1))}>
-                        ← Prev
-                    </button>
-                    <h3>{month.label}</h3>
-                    <button
-                        type="button"
-                        className="btn btn-ghost btn-xs"
-                        onClick={() => setCursor(cursorOf(Date.now()))}
-                    >
-                        Today
-                    </button>
-                    <button type="button" className="btn btn-ghost btn-xs" onClick={() => setCursor(shift(cursor, 1))}>
-                        Next →
-                    </button>
-                </header>
-                {/* A calendar IS a table: seven columns, one row per week. Keeping it a real
-                    `table` gives screen readers the row/column headers for free. */}
-                <table className="kk-desk-month">
-                    <thead>
-                        <tr>
-                            {month.weekdayLabels.map((label) => (
-                                <th key={label} scope="col">
-                                    {label}
-                                </th>
-                            ))}
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {weeks.map((week) => (
-                            <tr key={week[0]?.key ?? 'week'}>
-                                {week.map((cell) => (
-                                    <td
-                                        key={cell.key}
-                                        className={[
-                                            'kk-desk-day',
-                                            cell.inMonth ? '' : 'is-outside',
-                                            cell.isToday ? 'is-today' : '',
-                                            picked === null ? '' : 'is-drop-target',
-                                        ]
-                                            .filter((name) => name !== '')
-                                            .join(' ')}
-                                        data-day={cell.key}
-                                        onDragOver={(event) => {
-                                            if (!canMutate || picked === null) return;
-                                            event.preventDefault();
-                                        }}
-                                        onDrop={(event) => {
-                                            event.preventDefault();
-                                            if (!canMutate || picked === null) return;
-                                            void slot(picked, cell.key);
-                                        }}
+        <section aria-label="Schedule" className={`kk-desk-schedule${view === 'week' ? ' is-week-focus' : ''}`}>
+            <Card variant="bordered" className="kk-desk-schedule-canvas">
+                <CardBody>
+                    <div className="kk-desk-calendar-head">
+                        <div className="kk-desk-calendar-title">
+                            <h3>{grid.label}</h3>
+                            <fieldset className="kk-desk-toggle kk-desk-view-toggle">
+                                <legend>Calendar zoom</legend>
+                                {SCHEDULE_VIEW_MODES.map((mode) => (
+                                    <Button
+                                        key={mode}
+                                        variant={view === mode ? 'primary' : 'ghost'}
+                                        size="xs"
+                                        aria-pressed={view === mode}
+                                        onClick={() => setView(mode)}
                                     >
-                                        <span className="kk-desk-day-no">
-                                            {cell.day}
-                                            {cell.streak ? (
-                                                <span
-                                                    role="img"
-                                                    aria-label="capture day"
-                                                    className="kk-desk-streak-dot"
-                                                />
-                                            ) : null}
-                                        </span>
-                                        {canMutate && picked !== null ? (
-                                            // The keyboard/touch path for the same drop: a real button,
-                                            // so the cell keeps its `td` semantics (G868 R3 a11y).
-                                            <button
-                                                type="button"
-                                                className="kk-desk-day-slot"
-                                                aria-label={`Schedule the picked item on ${cell.key}`}
-                                                onClick={() => void slot(picked, cell.key)}
+                                        {SCHEDULE_VIEW_LABELS[mode]}
+                                    </Button>
+                                ))}
+                            </fieldset>
+                            <fieldset className="kk-desk-toggle kk-desk-schedule-filters">
+                                <legend>Format filter</legend>
+                                {SCHEDULE_FORMAT_FILTERS.map((chip) => (
+                                    <Button
+                                        key={chip.id}
+                                        variant={filter === chip.id ? 'primary' : 'ghost'}
+                                        size="xs"
+                                        aria-pressed={filter === chip.id}
+                                        onClick={() => setFilter(chip.id)}
+                                    >
+                                        {chip.label}
+                                    </Button>
+                                ))}
+                            </fieldset>
+                        </div>
+                        <div className="kk-desk-actions">
+                            <Button variant="ghost" size="xs" onClick={() => setCursor(shiftCursor(cursor, -1))}>
+                                ← Prev
+                            </Button>
+                            <Button variant="ghost" size="xs" onClick={() => setCursor(cursorOf(Date.now()))}>
+                                Today
+                            </Button>
+                            <Button variant="ghost" size="xs" onClick={() => setCursor(shiftCursor(cursor, 1))}>
+                                Next →
+                            </Button>
+                        </div>
+                    </div>
+                    {pickedEntry === null ? null : (
+                        <div role="status" className="kk-desk-pick-banner">
+                            <span>
+                                📌 Scheduling <strong>{pickedEntry.title}</strong> — click a day&apos;s <code>set</code>{' '}
+                                button below to assign its publish date.
+                            </span>
+                            <Button variant="ghost" size="xs" onClick={() => setPicked(null)}>
+                                Cancel
+                            </Button>
+                        </div>
+                    )}
+                    <div className="kk-desk-calendar-wrap">
+                        {/* A calendar IS a table: seven columns, one row per week. Keeping it a real
+                            `table` gives screen readers the row/column headers for free. */}
+                        <table className="kk-desk-month">
+                            <thead>
+                                <tr>
+                                    {grid.weekdayLabels.map((label) => (
+                                        <th key={label} scope="col">
+                                            {label}
+                                        </th>
+                                    ))}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {grid.weeks.map((week) => (
+                                    <tr key={week[0]?.key ?? 'week'}>
+                                        {week.map((cell) => (
+                                            <td
+                                                key={cell.key}
+                                                className={cellClass(cell)}
+                                                data-day={cell.key}
+                                                onDragOver={(event) => {
+                                                    if (!canMutate || picked === null || !cell.inMonth) return;
+                                                    event.preventDefault();
+                                                }}
+                                                onDrop={(event) => {
+                                                    event.preventDefault();
+                                                    if (!canMutate || picked === null || !cell.inMonth) return;
+                                                    void schedule(picked, cell.key);
+                                                }}
                                             >
-                                                set
-                                            </button>
-                                        ) : null}
-                                        {cell.items.map((item) => {
-                                            const published = isPublished(item);
-                                            return (
-                                                <span
-                                                    key={item.id}
-                                                    className="kk-desk-pill"
-                                                    data-scheduled={dayKey(scheduleDayOf(item))}
-                                                >
-                                                    {/* The drag handle is the pill's own button: a
-                                                        static span carrying drag handlers is exactly
-                                                        what `noStaticElementInteractions` refuses. */}
+                                                <span className="kk-desk-day-no">
+                                                    <span>{cell.day}</span>
+                                                    {cell.streak ? (
+                                                        <span
+                                                            role="img"
+                                                            aria-label="capture day"
+                                                            className="kk-desk-streak-dot"
+                                                        />
+                                                    ) : null}
+                                                </span>
+                                                {canMutate && picked !== null && cell.inMonth ? (
+                                                    // The keyboard/touch path for the same drop: a real
+                                                    // button, so the cell keeps its `td` semantics.
                                                     <button
                                                         type="button"
-                                                        draggable={canMutate}
-                                                        onDragStart={(event) => {
-                                                            // Firefox starts no drag without a payload.
-                                                            event.dataTransfer.setData('text/plain', item.id);
-                                                            if (canMutate) setPicked(item.id);
-                                                        }}
-                                                        onDragEnd={() => setPicked(null)}
-                                                        onClick={(event) => {
-                                                            event.stopPropagation();
-                                                            props.onOpen(item.id);
-                                                        }}
+                                                        className="kk-desk-day-slot"
+                                                        aria-label={`Schedule the picked item on ${cell.key}`}
+                                                        onClick={() => void schedule(picked, cell.key)}
                                                     >
-                                                        {item.title === '' ? '(untitled)' : item.title}
+                                                        set
                                                     </button>
-                                                    <Badge variant={published ? 'secondary' : 'primary'} size="xs">
-                                                        {published ? 'published' : dayKey(scheduleDayOf(item))}
-                                                    </Badge>
-                                                    {published || !canMutate ? null : (
-                                                        <button
-                                                            type="button"
-                                                            className="kk-desk-pill-clear"
-                                                            aria-label={`Clear the slot for ${item.title}`}
-                                                            onClick={(event) => {
-                                                                event.stopPropagation();
-                                                                void slot(item.id, null);
-                                                            }}
+                                                ) : null}
+                                                <div className="kk-desk-events">
+                                                    {cell.events.map((entry) => (
+                                                        <article
+                                                            key={entry.id}
+                                                            className={`kk-desk-event is-${entry.format}${entry.published ? ' is-published' : ''}`}
+                                                            data-event-day={entry.day}
                                                         >
-                                                            ×
-                                                        </button>
-                                                    )}
-                                                </span>
-                                            );
-                                        })}
-                                    </td>
+                                                            <div className="kk-desk-event-meta">
+                                                                <span className="kk-desk-event-time">{entry.time}</span>
+                                                                <Badge variant="primary" size="xs">
+                                                                    {entry.formatLabel}
+                                                                </Badge>
+                                                                <Badge
+                                                                    variant={entry.published ? 'secondary' : 'neutral'}
+                                                                    size="xs"
+                                                                >
+                                                                    {entry.stageLabel}
+                                                                </Badge>
+                                                            </div>
+                                                            <div className="kk-desk-event-body">
+                                                                <button
+                                                                    type="button"
+                                                                    className="kk-desk-event-open"
+                                                                    draggable={canMutate && entry.draggable}
+                                                                    onDragStart={(event) => {
+                                                                        // Firefox starts no drag without a payload.
+                                                                        event.dataTransfer.setData(
+                                                                            'text/plain',
+                                                                            entry.id,
+                                                                        );
+                                                                        if (canMutate) setPicked(entry.id);
+                                                                    }}
+                                                                    onDragEnd={() => setPicked(null)}
+                                                                    onClick={(clickEvent) => {
+                                                                        clickEvent.stopPropagation();
+                                                                        props.onOpen(entry.id);
+                                                                    }}
+                                                                >
+                                                                    {entry.title}
+                                                                </button>
+                                                                {entry.published || !canMutate ? null : (
+                                                                    <button
+                                                                        type="button"
+                                                                        className="kk-desk-event-clear"
+                                                                        aria-label={`Clear the slot for ${entry.title}`}
+                                                                        onClick={(clickEvent) => {
+                                                                            clickEvent.stopPropagation();
+                                                                            void schedule(entry.id, null);
+                                                                        }}
+                                                                    >
+                                                                        ×
+                                                                    </button>
+                                                                )}
+                                                            </div>
+                                                        </article>
+                                                    ))}
+                                                </div>
+                                            </td>
+                                        ))}
+                                    </tr>
                                 ))}
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            </div>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div className="kk-desk-legend">
+                        <span className="kk-desk-legend-dot is-streak" /> Capture streak day
+                        <span className="kk-desk-legend-dot is-scheduled" /> Scheduled
+                        <span className="kk-desk-legend-dot is-published" /> Published
+                        <small>Click any event card to open Studio or Publish Center</small>
+                    </div>
+                </CardBody>
+            </Card>
 
             <aside className="kk-desk-rail" aria-label="Publish rail">
                 <Card variant="bordered">
                     <CardBody>
-                        <h3>Up next</h3>
-                        {rail.upNext.length === 0 ? (
-                            <p className="kk-desk-hint">Nothing is staged ready.</p>
+                        <div className="kk-desk-dock-head">
+                            <h3>Up Next Queue ({queues.upNext.length})</h3>
+                            <small>Soonest first</small>
+                        </div>
+                        {queues.upNext.length === 0 ? (
+                            <p className="kk-desk-hint">Nothing is slotted yet.</p>
                         ) : (
-                            <ul className="kk-desk-rail-list">
-                                {rail.upNext.map((item) => (
+                            <ul className="kk-desk-rail-list kk-desk-dock-grid">
+                                {queues.upNext.map((entry) => (
                                     <li
-                                        key={item.id}
-                                        draggable={canMutate}
-                                        onDragStart={(event) => {
-                                            // Firefox starts no drag without a payload.
-                                            event.dataTransfer.setData('text/plain', item.id);
-                                            if (canMutate) setPicked(item.id);
-                                        }}
-                                        onDragEnd={() => setPicked(null)}
-                                        data-picked={picked === item.id ? 'true' : undefined}
+                                        key={entry.id}
+                                        className="kk-desk-dock-item"
+                                        data-picked={picked === entry.id ? 'true' : undefined}
                                     >
-                                        <button
-                                            type="button"
-                                            aria-pressed={picked === item.id}
-                                            onClick={() => (picked === item.id ? setPicked(null) : setPicked(item.id))}
-                                        >
-                                            {item.title === '' ? '(untitled)' : item.title}
-                                        </button>
-                                        <small>{dayKey(scheduleDayOf(item))}</small>
+                                        <div className="kk-desk-dock-meta">
+                                            <span>
+                                                {entry.day} · {entry.time}
+                                            </span>
+                                            <Badge variant="neutral" size="xs">
+                                                {entry.formatLabel}
+                                            </Badge>
+                                        </div>
+                                        <div className="kk-desk-dock-row">
+                                            <button
+                                                type="button"
+                                                className="kk-desk-dock-open"
+                                                draggable={canMutate}
+                                                onDragStart={(event) => {
+                                                    event.dataTransfer.setData('text/plain', entry.id);
+                                                    if (canMutate) setPicked(entry.id);
+                                                }}
+                                                onDragEnd={() => setPicked(null)}
+                                                aria-pressed={picked === entry.id}
+                                                onClick={() => pick(entry.id)}
+                                            >
+                                                {entry.title}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="kk-desk-dock-link"
+                                                aria-label={`Open ${entry.title}`}
+                                                onClick={() => props.onOpen(entry.id)}
+                                            >
+                                                Open
+                                            </button>
+                                        </div>
                                     </li>
                                 ))}
                             </ul>
@@ -237,30 +316,50 @@ export function SchedulePanel(props: SchedulePanelProps) {
                 </Card>
                 <Card variant="bordered">
                     <CardBody>
-                        <h3>Unscheduled</h3>
-                        {rail.unscheduled.length === 0 ? (
+                        <div className="kk-desk-dock-head">
+                            <h3>Unscheduled Ready ({queues.unscheduledReady.length})</h3>
+                            <small>Drag onto a day or Pick → click a day</small>
+                        </div>
+                        {queues.unscheduledReady.length === 0 ? (
                             <EmptyState testId="no-unscheduled">Everything has a slot.</EmptyState>
                         ) : (
-                            <ul className="kk-desk-rail-list">
-                                {rail.unscheduled.map((item) => (
+                            <ul className="kk-desk-rail-list kk-desk-dock-grid">
+                                {queues.unscheduledReady.map((entry) => (
                                     <li
-                                        key={item.id}
-                                        draggable={canMutate}
-                                        onDragStart={(event) => {
-                                            // Firefox starts no drag without a payload.
-                                            event.dataTransfer.setData('text/plain', item.id);
-                                            if (canMutate) setPicked(item.id);
-                                        }}
-                                        onDragEnd={() => setPicked(null)}
-                                        data-picked={picked === item.id ? 'true' : undefined}
+                                        key={entry.id}
+                                        className="kk-desk-dock-item"
+                                        data-picked={picked === entry.id ? 'true' : undefined}
                                     >
-                                        <button
-                                            type="button"
-                                            aria-pressed={picked === item.id}
-                                            onClick={() => (picked === item.id ? setPicked(null) : setPicked(item.id))}
-                                        >
-                                            {item.title === '' ? '(untitled)' : item.title}
-                                        </button>
+                                        <div className="kk-desk-dock-meta">
+                                            <span>{entry.formatLabel}</span>
+                                            <Badge variant={picked === entry.id ? 'primary' : 'neutral'} size="xs">
+                                                {picked === entry.id ? 'Picked' : 'Ready'}
+                                            </Badge>
+                                        </div>
+                                        <div className="kk-desk-dock-row">
+                                            <button
+                                                type="button"
+                                                className="kk-desk-dock-open"
+                                                draggable={canMutate}
+                                                onDragStart={(event) => {
+                                                    event.dataTransfer.setData('text/plain', entry.id);
+                                                    if (canMutate) setPicked(entry.id);
+                                                }}
+                                                onDragEnd={() => setPicked(null)}
+                                                aria-pressed={picked === entry.id}
+                                                onClick={() => pick(entry.id)}
+                                            >
+                                                {entry.title}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="kk-desk-dock-link"
+                                                aria-label={`Open ${entry.title}`}
+                                                onClick={() => props.onOpen(entry.id)}
+                                            >
+                                                Open
+                                            </button>
+                                        </div>
                                     </li>
                                 ))}
                             </ul>

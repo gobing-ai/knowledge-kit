@@ -88,6 +88,8 @@ describe('openStore', () => {
             '0004_external_jobs',
             // G869 R1: the Media Desk tables fold into the store in one atomic migration.
             '0005_desk_merge',
+            // 0561 R1: captured reader comments beside the cumulative integer count.
+            '0006_desk_post_comments',
         ]);
         expect(tables.map((row) => row.name)).toEqual([
             '__kk_store_migrations',

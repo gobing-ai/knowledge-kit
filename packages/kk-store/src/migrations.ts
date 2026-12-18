@@ -384,6 +384,13 @@ export const KK_MIGRATIONS: readonly KkMigration[] = [
     { id: '0003_store_v2', sql: STORE_V2_SQL, atomic: true },
     { id: '0004_external_jobs', sql: EXTERNAL_JOBS_DDL, atomic: true },
     { id: '0005_desk_merge', sql: DESK_MERGE_DDL, atomic: true },
+    {
+        // 0561 R1: captured reader comments (JSON array) beside the cumulative integer `comments`.
+        // Append-only: `0005_desk_merge` already shipped, so the column arrives through its own
+        // non-atomic migration (a database that already carries it skips on duplicate column).
+        id: '0006_desk_post_comments',
+        sql: "ALTER TABLE desk_account_posts ADD COLUMN comments_json TEXT NOT NULL DEFAULT '[]';",
+    },
 ];
 
 /**

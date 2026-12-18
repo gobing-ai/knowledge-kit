@@ -118,6 +118,20 @@ function count(dbPath: string, table: string): number {
     }
 }
 
+/** The copied post's `comments_json`, or undefined when the column or row is missing. */
+function commentsJsonOf(dbPath: string): string | undefined {
+    const db = new Database(dbPath, { readonly: true });
+    try {
+        return (
+            db.query(`SELECT comments_json AS c FROM desk_account_posts WHERE id = 'ap1'`).get() as {
+                c?: string;
+            } | null
+        )?.c;
+    } finally {
+        db.close();
+    }
+}
+
 describe('0005_desk_merge migration (G869 R1)', () => {
     it('creates every desk table and leaves the kk.db schema and rows untouched', async () => {
         const dir = tempDir();
@@ -222,5 +236,47 @@ describe('migrateLegacyDeskDb (G869 R2)', () => {
         const result = await migrateLegacyDeskDb({ kkDbPath, deskDbPath });
         expect(result.status).toBe('migrated');
         expect(existsSync(`${result.backupPath as string}-wal`)).toBe(true);
+    });
+
+    it('carries comments_json across and defaults it on a legacy file that predates 0007_desk_post_comments', async () => {
+        expect(KK_MIGRATIONS.map((migration) => migration.id)).toContain('0006_desk_post_comments');
+
+        const withComments = tempDir();
+        const deskWithComments = join(withComments, 'kk-desk', 'desk.db');
+        seedLegacyDesk(deskWithComments);
+        populate(deskWithComments);
+        const legacyDb = new Database(deskWithComments);
+        try {
+            legacyDb.exec(`UPDATE desk_account_posts SET comments_json = '[{"text":"hi"}]' WHERE id = 'ap1'`);
+        } finally {
+            legacyDb.close();
+        }
+        const kkWithComments = join(withComments, 'kk.db');
+        await seedKkDb(kkWithComments);
+        await migrateLegacyDeskDb({ kkDbPath: kkWithComments, deskDbPath: deskWithComments });
+        expect(commentsJsonOf(kkWithComments)).toBe('[{"text":"hi"}]');
+
+        // A pre-0007 file has no comments_json column at all; the target's DEFAULT supplies '[]'.
+        const withoutComments = tempDir();
+        const deskWithoutComments = join(withoutComments, 'kk-desk', 'desk.db');
+        mkdirSync(dirname(deskWithoutComments), { recursive: true });
+        const oldDb = new Database(deskWithoutComments, { create: true });
+        try {
+            oldDb.exec(
+                DESK_MIGRATIONS.slice(0, -1)
+                    .map((migration) => migration.sql)
+                    .join('\n'),
+            );
+            oldDb.exec(`INSERT INTO "desk_accounts" (id, platform, handle) VALUES ('a1','xhs','robin')`);
+            oldDb.exec(
+                `INSERT INTO "desk_account_posts" (id, account_id, platform, external_id) VALUES ('ap1','a1','xhs','e1')`,
+            );
+        } finally {
+            oldDb.close();
+        }
+        const kkWithoutComments = join(withoutComments, 'kk.db');
+        await seedKkDb(kkWithoutComments);
+        await migrateLegacyDeskDb({ kkDbPath: kkWithoutComments, deskDbPath: deskWithoutComments });
+        expect(commentsJsonOf(kkWithoutComments)).toBe('[]');
     });
 });

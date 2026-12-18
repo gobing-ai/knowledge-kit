@@ -6,7 +6,7 @@
  * is pointed at a temp works dir, so no test touches the operator's real desk.
  */
 import { afterAll, describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createProgram } from '../../src/cli';
@@ -248,6 +248,36 @@ describe('kk desk surface', () => {
         const badShots = await run(['desk', 'produce', '--item', 'x', '--shots', '3', ...common]);
         expect(badShots.code).toBe(1);
         expect(badShots.err).toContain('--mode script-storyboard');
+    });
+
+    it('runs a batch Bot Fetch with --all and fails loud when targets are missing', async () => {
+        const { works, config, ideas } = workspace();
+        const common = ['--works-dir', works, '--desk-root', ideas, '--config', config, '--json'];
+
+        const missing = await run(['desk', 'insights', 'sync', ...common]);
+        expect(missing.code).toBe(1);
+        expect(missing.err).toContain('--all');
+
+        const mixed = await run(['desk', 'insights', 'sync', '--all', '--platform', 'xhs', ...common]);
+        expect(mixed.code).toBe(1);
+
+        const badAll = await run(['desk', 'insights', 'sync', '--all', '--importer', 'external-cli', ...common]);
+        expect(badAll.code).toBe(1);
+        expect(badAll.err).toContain('drop --all');
+
+        const all = await run(['desk', 'insights', 'sync', '--all', ...common]);
+        expect(all.code).toBe(0);
+        const batch = JSON.parse(all.out) as {
+            runId: string;
+            status: string;
+            results: unknown[];
+            artifactDir: string;
+        };
+        expect(batch.status).toBe('succeeded');
+        expect(batch.results).toEqual([]);
+        expect(batch.runId.startsWith('readback-')).toBe(true);
+        expect(batch.artifactDir.endsWith(join('kk-desk', 'readback-runs', batch.runId))).toBe(true);
+        expect(existsSync(join(batch.artifactDir, 'run.json'))).toBe(true);
     });
 
     it('imports an insights CSV from stdin', async () => {

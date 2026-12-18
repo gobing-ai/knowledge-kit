@@ -509,3 +509,117 @@ describe('publish() (0560 R1)', () => {
         });
     });
 });
+
+describe('readback() / updateReadback() / syncInsights() (0561 R2)', () => {
+    it('reads the readback state from the GET route and throws on a non-ok answer', async () => {
+        const state = {
+            sources: { plans: { xhs: 'plans/xhs.json' } },
+            bots: [{ name: 'xhs-main', state: 'cached', expiresAt: null }],
+            accounts: [{ id: 'a1', platform: 'xhs', handle: 'robin', importer: 'bot-readback', updatedAt: 1 }],
+            recentRuns: [],
+            configError: 'kk.desk.config.invalid: readback.json is not valid JSON',
+        };
+        const { calls, fetchImpl } = recorder(() => Response.json(state));
+        const client = createDeskClient({ boardOrigin: 'http://127.0.0.1:4310', fetchImpl });
+        expect(await client.readback()).toEqual(state);
+        expect(calls[0]?.url).toBe('http://127.0.0.1:4310/api/modules/kk-desk/api/desk/readback');
+        expect(calls[0]?.init?.method).toBeUndefined();
+        const failClient = createDeskClient({
+            boardOrigin: 'http://h:1',
+            fetchImpl: async () => new Response('err', { status: 500 }),
+        });
+        await expect(failClient.readback()).rejects.toThrow(/desk readback failed \(500\)/);
+    });
+
+    it('posts readback updates (Test Probe included) with the action header and surfaces refusals', async () => {
+        const saved = { saved: true, sources: { plans: { xhs: 'plans/xhs.json' } }, probe: { available: true } };
+        const { calls, fetchImpl } = recorder(() => Response.json(saved));
+        const client = createDeskClient({ boardOrigin: 'http://127.0.0.1:4310', fetchImpl });
+        const payload = { probeOnly: true, platform: 'xhs', plans: { xhs: 'plans/xhs.json' } };
+        expect(await client.updateReadback(payload)).toEqual({ ok: true, body: saved });
+        expect(calls[0]?.url).toBe('http://127.0.0.1:4310/api/modules/kk-desk/api/desk/readback');
+        expect(calls[0]?.init?.method).toBe('POST');
+        expect((calls[0]?.init?.headers as Record<string, string> | undefined)?.['x-kk-action']).toBe('1');
+        expect(JSON.parse(String(calls[0]?.init?.body))).toEqual(payload);
+
+        const refused = createDeskClient({
+            boardOrigin: 'http://h:1',
+            fetchImpl: async () =>
+                Response.json({ code: 'desk.readback.invalid', message: 'loopback refused' }, { status: 400 }),
+        });
+        expect(await refused.updateReadback({ endpoints: { x: 'http://127.0.0.1/x' } })).toEqual({
+            ok: false,
+            code: 'desk.readback.invalid',
+            message: 'loopback refused',
+        });
+    });
+
+    it('posts a Bot Fetch sync through insights/sync and returns the run summary', async () => {
+        const run = {
+            runId: 'readback-20261217T120000Z-abcd1234',
+            status: 'succeeded' as const,
+            results: [
+                {
+                    platform: 'xhs',
+                    handle: 'robin',
+                    importer: 'bot-readback',
+                    available: true,
+                    inserted: 1,
+                    updated: 0,
+                    posts: 1,
+                    step: 'fetch:xhs:robin',
+                    artifact: 'xhs-robin.raw.json',
+                    startedAt: '2026-12-17T12:00:00.000Z',
+                    endedAt: '2026-12-17T12:00:01.000Z',
+                    durationMs: 1000,
+                },
+            ],
+            artifactDir: '/w/kk-desk/readback-runs/readback-20261217T120000Z-abcd1234',
+        };
+        const { calls, fetchImpl } = recorder(() => Response.json(run));
+        const client = createDeskClient({ boardOrigin: 'http://127.0.0.1:4310', fetchImpl });
+        expect(await client.syncInsights({ all: true })).toEqual({ ok: true, body: run });
+        expect(calls[0]?.url).toBe('http://127.0.0.1:4310/api/modules/kk-desk/api/desk/insights/sync');
+        expect(calls[0]?.init?.method).toBe('POST');
+        expect((calls[0]?.init?.headers as Record<string, string> | undefined)?.['x-kk-action']).toBe('1');
+        expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({ all: true });
+
+        const refused = createDeskClient({
+            boardOrigin: 'http://h:1',
+            fetchImpl: async () =>
+                Response.json(
+                    { code: 'kk.desk.readback.target', message: 'kk.desk.readback.target: pass --all' },
+                    { status: 400 },
+                ),
+        });
+        expect(await refused.syncInsights({})).toEqual({
+            ok: false,
+            code: 'kk.desk.readback.target',
+            message: 'kk.desk.readback.target: pass --all',
+        });
+    });
+
+    it('keeps the account posts with their captured comments_json intact', async () => {
+        const post = {
+            id: 'ap1',
+            accountId: 'a1',
+            platform: 'xhs',
+            externalId: 'e1',
+            title: 'First post',
+            body: 'body',
+            url: null,
+            publishedAt: null,
+            views: 5,
+            likes: 1,
+            comments: 2,
+            shares: 0,
+            commentsJson: '[{"text":"great post","author":"reader","likes":3}]',
+            createdAt: 7,
+        };
+        const { fetchImpl } = recorder(() => Response.json({ accounts: [], posts: [post] }));
+        const client = createDeskClient({ boardOrigin: 'http://h:1', fetchImpl });
+        const answer = await client.accounts();
+        expect(answer.posts[0]?.commentsJson).toBe(post.commentsJson);
+        expect(answer.posts[0]?.comments).toBe(2);
+    });
+});

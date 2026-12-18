@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { createDeskBoardHandler } from '../../src/board/desk';
+import type { DeskAccountImporter } from '../../src/desk/importers';
 import type { DeskImageRequest } from '../../src/desk/produce';
 import { BUILTIN_STYLE_PRESETS } from '../../src/desk/style-presets';
 
@@ -1769,5 +1770,228 @@ describe('publish center backend projections (0560 R1)', () => {
         expect(brokenBody.publishSummary.bundle.exists).toBe(true);
         expect(brokenBody.publishSummary.bundle.sha256).toMatch(/^[0-9a-f]{64}$/);
         expect(brokenBody.publishSummary.bundle.variants).toEqual([]);
+    });
+});
+
+describe('Bot feedback collector routes (0561 R2)', () => {
+    function fakeImporter(overrides: Partial<DeskAccountImporter> = {}): DeskAccountImporter {
+        return {
+            id: 'bot-readback',
+            label: 'test readback',
+            platforms: ['xhs', 'wechatmp', 'juejin', 'x', 'medium'],
+            probe: async () => ({ available: true }),
+            fetchAccount: async (_handle, platform) => [
+                {
+                    externalId: 'p1',
+                    platform: platform ?? 'xhs',
+                    title: 'First post',
+                    body: 'body',
+                    views: 5,
+                    likes: 0,
+                    comments: 1,
+                    shares: 0,
+                },
+            ],
+            ...overrides,
+        };
+    }
+
+    function collectorsHarness(
+        options: {
+            allowActions?: boolean;
+            bots?: { name: string; state: 'cached' }[];
+            accountImporter?: DeskAccountImporter;
+        } = {},
+    ) {
+        const projectPath = tempDir();
+        const worksDir = join(projectPath, '.works');
+        const configPath = join(projectPath, 'config.yaml');
+        const handler = createDeskBoardHandler({
+            projectPath,
+            worksDir,
+            ideasRoot: join(projectPath, 'ideas'),
+            configPath,
+            boardOrigin: ORIGIN,
+            allowActions: options.allowActions ?? true,
+            fs,
+            listBots: async () =>
+                (options.bots ?? [{ name: 'xhs-main', state: 'cached' as const }]).map((entry) => ({
+                    ...entry,
+                    defaultUrl: 'https://example.test',
+                    metadata: null,
+                    lastLoginAt: null,
+                    expiresAt: null,
+                    identity: null,
+                })),
+            ...(options.accountImporter === undefined ? {} : { accountImporter: options.accountImporter }),
+        });
+        return { handler, projectPath, worksDir, configPath };
+    }
+
+    it('serves readback sources, bot inventory, accounts and recent fetch runs', async () => {
+        const { handler, configPath } = collectorsHarness();
+        const read = await handler.handleRequest(get('/api/desk/readback'));
+        expect(read?.status).toBe(200);
+        const payload = await body<{
+            sources: Record<string, unknown>;
+            bots: { name: string }[];
+            accounts: unknown[];
+            recentRuns: unknown[];
+            configError?: string;
+        }>(read);
+        expect(payload.sources).toEqual({});
+        expect(payload.bots.map((entry) => entry.name)).toEqual(['xhs-main']);
+        expect(payload.accounts).toEqual([]);
+        expect(payload.recentRuns).toEqual([]);
+        expect(payload.configError).toBeUndefined();
+
+        // A malformed readback.json is reported as data, never a 500.
+        const deskDir = join(dirname(configPath), 'desk');
+        await fs.ensureDir(deskDir);
+        await fs.writeFile(join(deskDir, 'readback.json'), '{ not json');
+        const broken = await handler.handleRequest(get('/api/desk/readback'));
+        expect(broken?.status).toBe(200);
+        const brokenPayload = await body<{ sources: unknown; configError?: string }>(broken);
+        expect(brokenPayload.sources).toEqual({});
+        expect(brokenPayload.configError).toContain('kk.desk.config.invalid');
+    });
+
+    it('guards the readback and sync POST routes with the action plane, origin and schema', async () => {
+        const { handler } = collectorsHarness();
+        const disabled = collectorsHarness({ allowActions: false });
+        const disabledPost = await disabled.handler.handleRequest(post('/api/desk/insights/sync', { all: true }));
+        expect(disabledPost?.status).toBe(403);
+        expect((await body<{ code: string }>(disabledPost)).code).toBe('desk.action.disabled');
+
+        for (const path of ['/api/desk/readback', '/api/desk/insights/sync']) {
+            const noAction = await handler.handleRequest(
+                new Request(`${ORIGIN}${path}`, {
+                    method: 'POST',
+                    headers: { origin: ORIGIN, 'content-type': 'application/json' },
+                    body: '{}',
+                }),
+            );
+            expect(noAction?.status).toBe(403);
+            expect((await body<{ code: string }>(noAction)).code).toBe('desk.csrf.refused');
+
+            const crossOrigin = await handler.handleRequest(post(path, {}, { origin: 'http://evil.test' }));
+            expect(crossOrigin?.status).toBe(403);
+
+            const unknownKey = await handler.handleRequest(post(path, { probeOnly: false, path: '/etc/passwd' }));
+            expect(unknownKey?.status).toBe(400);
+        }
+
+        const badEndpoint = await handler.handleRequest(
+            post('/api/desk/readback', { endpoints: { x: 'http://127.0.0.1:9000/feed' } }),
+        );
+        expect(badEndpoint?.status).toBe(400);
+        expect((await body<{ code: string }>(badEndpoint)).code).toBe('desk.readback.invalid');
+        const traversal = await handler.handleRequest(post('/api/desk/readback', { plans: { xhs: '../x.json' } }));
+        expect(traversal?.status).toBe(400);
+        expect((await body<{ code: string }>(traversal)).code).toBe('desk.readback.invalid');
+        const badPlatform = await handler.handleRequest(
+            post('/api/desk/readback', { probeOnly: true, platform: 'Not An Id' }),
+        );
+        expect(badPlatform?.status).toBe(400);
+    });
+
+    it('answers the Test Probe without writing disk, then saves readback.json and probes the saved map', async () => {
+        const { handler, configPath } = collectorsHarness();
+        const deskDir = join(dirname(configPath), 'desk');
+        const readbackPath = join(deskDir, 'readback.json');
+
+        const probe = await handler.handleRequest(
+            post('/api/desk/readback', {
+                probeOnly: true,
+                platform: 'xhs',
+                botProfiles: { xhs: 'xhs-main' },
+                plans: { xhs: 'plans/xhs.json' },
+            }),
+        );
+        expect(probe?.status).toBe(200);
+        expect(await body<{ saved: boolean; probe: { available: boolean } }>(probe)).toEqual({
+            saved: false,
+            probe: { available: true },
+        });
+        expect(await fs.exists(readbackPath)).toBe(false);
+
+        // A Probe for a platform with no configured source names that platform.
+        const unwired = await handler.handleRequest(
+            post('/api/desk/readback', { probeOnly: true, platform: 'juejin' }),
+        );
+        const unwiredBody = await body<{ saved: boolean; probe: { available: boolean; reason: string } }>(unwired);
+        expect(unwiredBody.saved).toBe(false);
+        expect(unwiredBody.probe.available).toBe(false);
+        expect(unwiredBody.probe.reason).toContain("'juejin'");
+
+        const saved = await handler.handleRequest(
+            post('/api/desk/readback', {
+                botProfiles: { 'xhs-pub': 'xhs-main' },
+                plans: { xhs: 'plans/xhs.json' },
+                endpoints: { x: 'https://x.test/{handle}' },
+            }),
+        );
+        expect(saved?.status).toBe(200);
+        const savedBody = await body<{
+            saved: boolean;
+            sources: Record<string, unknown>;
+            probe: { available: boolean };
+        }>(saved);
+        expect(savedBody.saved).toBe(true);
+        expect(savedBody.probe.available).toBe(true);
+        expect(savedBody.sources).toEqual({
+            botProfiles: { xhs: 'xhs-main' },
+            plans: { xhs: join(deskDir, 'plans', 'xhs.json') },
+            endpoints: { x: 'https://x.test/{handle}' },
+        });
+        const onDisk = JSON.parse(await fs.readFile(readbackPath)) as { plans: Record<string, string> };
+        expect(onDisk.plans.xhs).toBe('plans/xhs.json');
+
+        const read = await handler.handleRequest(get('/api/desk/readback'));
+        const readBody = await body<{ sources: { plans: Record<string, string> } }>(read);
+        expect(readBody.sources.plans.xhs).toBe(join(deskDir, 'plans', 'xhs.json'));
+    });
+
+    it('runs a Bot Fetch run through POST /api/desk/insights/sync and lists it on GET /api/desk/readback', async () => {
+        const { handler, worksDir } = collectorsHarness({ accountImporter: fakeImporter() });
+        const synced = await handler.handleRequest(
+            post('/api/desk/insights/sync', { platform: 'xhs', handle: 'robin' }),
+        );
+        expect(synced?.status).toBe(200);
+        const result = await body<{
+            runId: string;
+            status: string;
+            artifactDir: string;
+            results: { platform: string; handle: string; available: boolean; inserted: number }[];
+        }>(synced);
+        expect(result.status).toBe('succeeded');
+        expect(result.runId.startsWith('readback-')).toBe(true);
+        expect(result.artifactDir.startsWith(join(worksDir, 'kk-desk', 'readback-runs'))).toBe(true);
+        expect(result.results[0]).toMatchObject({ platform: 'xhs', handle: 'robin', available: true, inserted: 1 });
+        expect(await fs.exists(join(result.artifactDir, 'run.json'))).toBe(true);
+
+        // `all: true` syncs the connected account the single run registered.
+        const all = await handler.handleRequest(post('/api/desk/insights/sync', { all: true }));
+        expect(all?.status).toBe(200);
+        const allBody = await body<{ status: string; results: { platform: string }[] }>(all);
+        expect(allBody.status).toBe('succeeded');
+        expect(allBody.results.map((row) => row.platform)).toEqual(['xhs']);
+
+        const read = await handler.handleRequest(get('/api/desk/readback'));
+        const readBody = await body<{
+            accounts: { platform: string }[];
+            recentRuns: { runId: string; category: string; workflow: string }[];
+        }>(read);
+        expect(readBody.accounts.map((row) => row.platform)).toEqual(['xhs']);
+        expect(readBody.recentRuns.length).toBeGreaterThanOrEqual(2);
+        expect(readBody.recentRuns[0]).toMatchObject({ category: 'fetch', workflow: 'desk-readback' });
+        expect(readBody.recentRuns.some((run) => run.runId === result.runId)).toBe(true);
+
+        // A missing or mixed target refuses with a coded 400.
+        const missingTarget = await handler.handleRequest(post('/api/desk/insights/sync', {}));
+        expect(missingTarget?.status).toBe(400);
+        expect((await body<{ code: string }>(missingTarget)).code).toBe('kk.desk.readback.target');
+        const mixed = await handler.handleRequest(post('/api/desk/insights/sync', { all: true, platform: 'xhs' }));
+        expect(mixed?.status).toBe(400);
     });
 });

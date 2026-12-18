@@ -160,7 +160,15 @@ export interface DeskAccountPostRecord {
     likes: number;
     comments: number;
     shares: number;
+    /** The cumulative `comments` count stays a number; captured reader comments live here as a JSON array. */
+    commentsJson: string;
     createdAt: number;
+}
+
+/** One post row to upsert; `commentsJson` is optional so existing callers keep working. */
+export interface DeskAccountPostInput
+    extends Omit<DeskAccountPostRecord, 'id' | 'accountId' | 'createdAt' | 'commentsJson'> {
+    commentsJson?: string;
 }
 
 /** One recorded field edit — the undo log's row. */
@@ -307,7 +315,7 @@ export interface DeskStore {
      */
     upsertAccountPosts(
         accountId: string,
-        posts: readonly Omit<DeskAccountPostRecord, 'id' | 'accountId' | 'createdAt'>[],
+        posts: readonly DeskAccountPostInput[],
     ): Promise<{ inserted: number; updated: number }>;
     /** Posts for one account, engagement-sorted (views desc), newest first on a tie. */
     listAccountPosts(accountId?: string): Promise<DeskAccountPostRecord[]>;
@@ -832,7 +840,7 @@ function createDeskStore(adapter: DbAdapter, appliedMigrations: number): DeskSto
                 if (existing !== undefined) {
                     await adapter.run(
                         `UPDATE desk_account_posts SET account_id = ?, title = ?, body = ?, url = ?, published_at = ?,
-                             views = ?, likes = ?, comments = ?, shares = ? WHERE id = ?`,
+                             views = ?, likes = ?, comments = ?, shares = ?, comments_json = ? WHERE id = ?`,
                         accountId,
                         post.title,
                         post.body,
@@ -842,6 +850,7 @@ function createDeskStore(adapter: DbAdapter, appliedMigrations: number): DeskSto
                         post.likes,
                         post.comments,
                         post.shares,
+                        post.commentsJson ?? '[]',
                         existing.id,
                     );
                     updated += 1;
@@ -849,8 +858,8 @@ function createDeskStore(adapter: DbAdapter, appliedMigrations: number): DeskSto
                 }
                 await adapter.run(
                     `INSERT INTO desk_account_posts (id, account_id, platform, external_id, title, body, url,
-                         published_at, views, likes, comments, shares, created_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                         published_at, views, likes, comments, shares, comments_json, created_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                     randomUUID(),
                     accountId,
                     post.platform,
@@ -863,6 +872,7 @@ function createDeskStore(adapter: DbAdapter, appliedMigrations: number): DeskSto
                     post.likes,
                     post.comments,
                     post.shares,
+                    post.commentsJson ?? '[]',
                     now,
                 );
                 inserted += 1;
@@ -872,7 +882,8 @@ function createDeskStore(adapter: DbAdapter, appliedMigrations: number): DeskSto
 
         async listAccountPosts(accountId) {
             const select = `SELECT id, account_id AS accountId, platform, external_id AS externalId, title, body,
-                    url, published_at AS publishedAt, views, likes, comments, shares, created_at AS createdAt
+                    url, published_at AS publishedAt, views, likes, comments, shares,
+                    COALESCE(comments_json, '[]') AS commentsJson, created_at AS createdAt
              FROM desk_account_posts`;
             const order = 'ORDER BY views DESC, created_at DESC';
             return accountId === undefined

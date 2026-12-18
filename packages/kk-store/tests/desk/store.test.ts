@@ -21,10 +21,11 @@ async function openDeskDb(name = 'desk.db'): Promise<DeskStore> {
 
 describe('openDeskStore', () => {
     it('creates the workbench schema in the shared store and reports the migration it applied', async () => {
-        // G869: a fresh desk store is a kk.db, so the journal is the STORE's five migrations (the desk
-        // tables arrive through `0005_desk_merge`), not the desk's own pre-merge six.
+        // G869: a fresh desk store is a kk.db, so the journal is the STORE's six migrations (the desk
+        // tables arrive through `0005_desk_merge`, the reader-comment column via `0006_desk_post_comments`),
+        // not the desk's own pre-merge set.
         const store = await openDeskDb();
-        expect(store.appliedMigrations).toBe(5);
+        expect(store.appliedMigrations).toBe(6);
         expect(await store.listItems()).toEqual([]);
         expect(await store.listMetrics()).toEqual([]);
     });
@@ -380,5 +381,74 @@ describe('workflow run links (G866 R4)', () => {
         // The link is a projection of the row, not a second store: completeProduction keeps it.
         await store.completeProduction(production.id, JSON.stringify({ runId: 'run-42', status: 'launched' }));
         expect((await store.findProductionByRunId('run-42'))?.status).toBe('done');
+    });
+});
+
+describe('account post reader comments (0561 R1)', () => {
+    const BASE_POST = {
+        platform: 'xhs',
+        externalId: 'p1',
+        title: 'Post',
+        body: 'body',
+        url: null,
+        publishedAt: null,
+        views: 10,
+        likes: 2,
+        comments: 3,
+        shares: 1,
+    };
+
+    it('defaults comments_json to [] on insert and round-trips captured comments on upsert', async () => {
+        const store = await openDeskDb();
+        const account = await store.upsertAccount({ platform: 'xhs', handle: 'robin' });
+        expect(await store.upsertAccountPosts(account.id, [BASE_POST])).toEqual({ inserted: 1, updated: 0 });
+        const [first] = await store.listAccountPosts(account.id);
+        expect(first?.commentsJson).toBe('[]');
+        // The cumulative integer count is untouched by the new column.
+        expect(first?.comments).toBe(3);
+
+        const comments = [{ id: 'c1', author: 'reader', text: 'great post', createdAt: '2026-12-17', likes: 2 }];
+        expect(
+            await store.upsertAccountPosts(account.id, [
+                { ...BASE_POST, comments: 4, commentsJson: JSON.stringify(comments) },
+            ]),
+        ).toEqual({ inserted: 0, updated: 1 });
+        const [second] = await store.listAccountPosts();
+        expect(second?.commentsJson).toBe(JSON.stringify(comments));
+        expect(second?.comments).toBe(4);
+    });
+
+    it('adds comments_json to a standalone desk.db through 0007_desk_post_comments', async () => {
+        const { DESK_MIGRATIONS } = await import('../../src/desk/migrations');
+        expect(DESK_MIGRATIONS.map((migration) => migration.id)).toContain('0007_desk_post_comments');
+        const dir = makeTempDir();
+        const path = join(dir, 'desk.db');
+        const db = new Database(path, { create: true });
+        try {
+            db.exec('CREATE TABLE "__kk_desk_migrations" (id text PRIMARY KEY, applied_at integer NOT NULL DEFAULT 0)');
+            // Every desk migration but the last: the upgrade 0007 has to apply on open.
+            for (const migration of DESK_MIGRATIONS.slice(0, -1)) {
+                db.exec(migration.sql);
+                db.exec(`INSERT INTO "__kk_desk_migrations" (id) VALUES ('${migration.id}')`);
+            }
+            db.exec(`INSERT INTO "desk_accounts" (id, platform, handle) VALUES ('a1','xhs','robin')`);
+            db.exec(
+                `INSERT INTO "desk_account_posts" (id, account_id, platform, external_id) VALUES ('ap1','a1','xhs','e1')`,
+            );
+        } finally {
+            db.close();
+        }
+
+        const store = await openDeskStore({ path });
+        try {
+            expect(store.appliedMigrations).toBe(1);
+            const [row] = await store.listAccountPosts();
+            expect(row?.commentsJson).toBe('[]');
+        } finally {
+            await store.close();
+        }
+        const again = await openDeskStore({ path });
+        stores.push(again);
+        expect(again.appliedMigrations).toBe(0);
     });
 });

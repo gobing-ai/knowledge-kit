@@ -4,17 +4,17 @@ import { openDeskStore } from '@gobing-ai/kk-store';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import { type Command, CommanderError } from 'commander';
 import { deskRunnersFromAgent, spurAgentRunner } from '../desk/agent';
-import { canonicalPlatformId, isCanonicalPlatformId } from '../desk/channels';
 import { readDeskConfig, readDeskReadback, upsertDeskRule, writeDeskStyles } from '../desk/config';
 import { exportProduction } from '../desk/export';
 import { type AdaptRunner, freezeDeskArticle } from '../desk/freeze';
-import { botReadbackImporter, externalCliImporter, syncAccount } from '../desk/importers';
+import { botReadbackImporter, externalCliImporter } from '../desk/importers';
 import { importMetrics, learnRules, parseMetricsCsv } from '../desk/learn';
 import { syncDeskStore, withDeskIdeaPersistence } from '../desk/markdown-store';
 import { applyMigration, LEGACY_ITC_DIR, planMigration } from '../desk/migrate-itc';
 import { deskImageWriter, produceArticle, produceDraft, producePlan } from '../desk/produce';
 import { createWorkflowPublishLauncher, type PublishLauncher, publishDeskArticle } from '../desk/publish';
 import { runQualityGates } from '../desk/quality';
+import { syncDeskReadback } from '../desk/readback-sync';
 import { checkCutoverReadiness } from '../desk/readiness';
 import { applyRevision } from '../desk/revise';
 import { resolveDeskRoots, safeArticleDir } from '../desk/roots';
@@ -680,12 +680,10 @@ export function registerDeskCommand(parent: Command): void {
             emit(options, result, `imported ${result.imported} metric row(s)`);
         });
     common(insights.command('sync'))
-        .description('Sync one social account through a pluggable importer (bot readback by default)')
-        .requiredOption(
-            '--platform <platform>',
-            'canonical publish-plugin id: xhs | wechatmp | juejin | x | medium | …',
-        )
-        .requiredOption('--handle <handle>', 'Account handle')
+        .description('Sync one account or every connected account into a Bot Fetch run (bot readback by default)')
+        .option('--platform <platform>', 'canonical publish-plugin id: xhs | wechatmp | juejin | x | medium | …')
+        .option('--handle <handle>', 'Account handle')
+        .option('--all', 'Sync every connected account in one Bot Fetch run')
         .option('--importer <id>', 'bot-readback (default, sources from <config>/desk/readback.json) | external-cli')
         .option('--bin <bin>', 'external-cli: the vendor binary (argv only, never a shell)')
         .option(
@@ -697,38 +695,57 @@ export function registerDeskCommand(parent: Command): void {
         .action(
             async (
                 options: CommonOptions & {
-                    platform: string;
-                    handle: string;
+                    platform?: string;
+                    handle?: string;
+                    all?: boolean;
                     importer?: string;
                     bin?: string;
                     arg?: string[];
                 },
             ) => {
+                const wantsAll = options.all === true;
+                if (wantsAll && (options.platform !== undefined || options.handle !== undefined)) {
+                    fail('pass --all alone, or a single --platform and --handle');
+                }
+                if (!wantsAll && (options.platform === undefined || options.handle === undefined)) {
+                    fail('pass --all, or both --platform and --handle');
+                }
+                if (wantsAll && options.importer === 'external-cli') {
+                    fail('external-cli syncs one account at a time; drop --all');
+                }
                 const external =
                     options.importer === 'external-cli'
                         ? options.bin === undefined || (options.arg ?? []).length === 0
                             ? fail('external-cli needs --bin and at least one --arg')
                             : externalCliImporter({ bin: options.bin, args: options.arg ?? [] })
                         : null;
-                const platform = isCanonicalPlatformId(options.platform)
-                    ? canonicalPlatformId(options.platform)
-                    : fail(`kk.desk.platform.invalid: '${options.platform}' is not a canonical publish-plugin id`);
                 const result = await withContext(options, async (ctx) =>
-                    syncAccount(ctx.store, {
+                    syncDeskReadback({
+                        store: ctx.store,
+                        worksDir: ctx.worksDir,
+                        fs: ctx.fs,
                         importer:
                             external ??
                             botReadbackImporter({ loadSources: () => readDeskReadback(ctx.fs, ctx.configPath) }),
-                        platform,
-                        handle: options.handle,
+                        ...(wantsAll ? { all: true } : {}),
+                        ...(options.platform === undefined ? {} : { platform: options.platform }),
+                        ...(options.handle === undefined ? {} : { handle: options.handle }),
                     }),
                 );
-                emit(
-                    options,
-                    result,
-                    result.available
-                        ? `${result.platform}/${result.handle}: ${result.inserted} new, ${result.updated} updated`
-                        : `${result.platform}/${result.handle}: unavailable — ${result.reason ?? 'unknown reason'}`,
-                );
+                const single = result.results[0];
+                // Single-account sync keeps the `{ platform, handle, available, inserted, ... }` shape
+                // existing callers parse; `--all` adds the per-account `results` list.
+                const payload = wantsAll
+                    ? result
+                    : { runId: result.runId, status: result.status, artifactDir: result.artifactDir, ...single };
+                const line = wantsAll
+                    ? `readback ${result.runId}: ${result.results.length} account(s), ${result.status}`
+                    : single === undefined
+                      ? `readback ${result.runId}: no account synced, ${result.status}`
+                      : single.available
+                        ? `${single.platform}/${single.handle}: ${single.inserted} new, ${single.updated} updated (run ${result.runId})`
+                        : `${single.platform}/${single.handle}: unavailable — ${single.reason ?? 'unknown reason'} (run ${result.runId})`;
+                emit(options, payload, line);
             },
         );
 

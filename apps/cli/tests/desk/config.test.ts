@@ -4,7 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { deskPaths } from '../../src/board/desk';
-import { readDeskConfig, readDeskReadback, upsertDeskRule, writeDeskStyles } from '../../src/desk/config';
+import {
+    readDeskConfig,
+    readDeskReadback,
+    resolveDeskReadback,
+    upsertDeskRule,
+    writeDeskReadback,
+    writeDeskStyles,
+} from '../../src/desk/config';
 
 const fs = createNodeFileSystem();
 const dirs: string[] = [];
@@ -73,5 +80,75 @@ describe('kk-desk durable config split (R1)', () => {
         await expect(readDeskReadback(fs, configPath)).rejects.toThrow(/kk\.desk\.config\.invalid: readback\.json/);
         await fs.writeFile(join(deskDir, 'readback.json'), '{"endpoints":{"x":"ftp://x.test"}}');
         await expect(readDeskReadback(fs, configPath)).rejects.toThrow(/kk\.desk\.config\.invalid/);
+    });
+
+    it('writes readback.json with canonical keys and relative plan paths, and resolves the same projection', async () => {
+        const configPath = join(tempDir(), 'config.yaml');
+        const deskDir = join(configPath.replace(/config\.yaml$/, 'desk'));
+
+        const resolved = await writeDeskReadback(fs, configPath, {
+            botProfiles: { wechat: 'wechatmp-main' },
+            plans: { 'xhs-pub': 'plans/xhs.json', juejin: '/abs/juejin.json' },
+            endpoints: { x: 'https://x.test/{handle}' },
+        });
+        // The file keeps relative plans relative (the plans travel with readback.json) and canonical keys.
+        const onDisk = JSON.parse(await fs.readFile(join(deskDir, 'readback.json'))) as Record<string, unknown>;
+        expect(onDisk).toEqual({
+            botProfiles: { wechatmp: 'wechatmp-main' },
+            plans: { xhs: 'plans/xhs.json', juejin: '/abs/juejin.json' },
+            endpoints: { x: 'https://x.test/{handle}' },
+        });
+        const anchored = {
+            botProfiles: { wechatmp: 'wechatmp-main' },
+            plans: { xhs: join(deskDir, 'plans/xhs.json'), juejin: '/abs/juejin.json' },
+            endpoints: { x: 'https://x.test/{handle}' },
+        };
+        expect(resolved).toEqual(anchored);
+        expect(await readDeskReadback(fs, configPath)).toEqual(anchored);
+        expect(
+            resolveDeskReadback(configPath, {
+                plans: { wechat: 'plans/w.json' },
+            }),
+        ).toEqual({ plans: { wechatmp: join(deskDir, 'plans/w.json') } });
+    });
+
+    it('stores an anchored plan path under the desk dir back relative and round-trips cadence', async () => {
+        const configPath = join(tempDir(), 'config.yaml');
+        const deskDir = join(configPath.replace(/config\.yaml$/, 'desk'));
+        const anchored = join(deskDir, 'plans/xhs.json');
+        // The Configure modal seeds from the anchored GET projection: a save must not persist the
+        // machine-specific absolute path.
+        await writeDeskReadback(fs, configPath, { plans: { xhs: anchored }, cadence: { xhs: 'daily 09:00' } });
+        const onDisk = JSON.parse(await fs.readFile(join(deskDir, 'readback.json'))) as Record<string, unknown>;
+        expect(onDisk).toEqual({ plans: { xhs: 'plans/xhs.json' }, cadence: { xhs: 'daily 09:00' } });
+        expect(await readDeskReadback(fs, configPath)).toEqual({
+            plans: { xhs: anchored },
+            cadence: { xhs: 'daily 09:00' },
+        });
+        await expect(writeDeskReadback(fs, configPath, { cadence: { xhs: 'x'.repeat(61) } })).rejects.toThrow(
+            /at most 60 characters/,
+        );
+    });
+
+    it('refuses an unsafe plan path, endpoint or bot profile before anything reaches disk', async () => {
+        const configPath = join(tempDir(), 'config.yaml');
+        const deskDir = join(configPath.replace(/config\.yaml$/, 'desk'));
+        const cases: [Record<string, Record<string, string>>, RegExp][] = [
+            [{ plans: { xhs: '../escape.json' } }, /must not traverse parent directories/],
+            [{ plans: { xhs: '   ' } }, /plan path must not be empty/],
+            [{ endpoints: { x: 'http://127.0.0.1:8080/feed' } }, /must not target a loopback host/],
+            [{ endpoints: { x: 'http://localhost/feed' } }, /must not target a loopback host/],
+            [{ endpoints: { x: 'ftp://x.test/feed' } }, /must be an http\(s\) URL/],
+            [{ endpoints: { x: 'not a url' } }, /not a valid URL/],
+            [{ botProfiles: { xhs: '../bot' } }, /not a single path segment/],
+            [{ plans: { 'Not An Id': 'plans/x.json' } }, /not a canonical platform id/],
+        ];
+        for (const [sources, pattern] of cases) {
+            await expect(writeDeskReadback(fs, configPath, sources)).rejects.toThrow(
+                /kk\.desk\.config\.invalid: readback\.json/,
+            );
+            expect(() => resolveDeskReadback(configPath, sources)).toThrow(pattern);
+        }
+        expect(await fs.exists(join(deskDir, 'readback.json'))).toBe(false);
     });
 });

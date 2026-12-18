@@ -11,7 +11,8 @@ import {
 import { type ComponentType, useCallback, useEffect, useMemo, useState } from 'react';
 import { type BoardClient, boardBasePath, createBoardClient } from '../shared/api';
 import { createDeskClient, type DeskClient, type DeskState, type DeskTemplateRow } from './client';
-import { CollectorsNotice, StudioItemPicker } from './delegated-tabs';
+import { CollectorsPanel } from './collectors-panel';
+import { StudioItemPicker } from './delegated-tabs';
 import { HubPanel, type InboxItem } from './hub-panel';
 import { InsightsPanel } from './insights-panel';
 import { PublishCenter } from './publish-center';
@@ -430,7 +431,7 @@ function DeskModule() {
             );
         }
         if (ops === 'collectors') {
-            return <CollectorsNotice />;
+            return <CollectorsPanel client={client} disabled={mutationsDisabled} run={run} />;
         }
         return (
             <StylesPanel

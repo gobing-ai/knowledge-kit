@@ -15,7 +15,15 @@ import {
     type PublishPresetRow,
 } from '../desk/channels';
 import { readCollectInbox } from '../desk/collect-inbox';
-import { readDeskConfig, readDeskReadback, writeDeskRules, writeDeskStyles } from '../desk/config';
+import {
+    type DeskReadbackSources,
+    readDeskConfig,
+    readDeskReadback,
+    resolveDeskReadback,
+    writeDeskReadback,
+    writeDeskRules,
+    writeDeskStyles,
+} from '../desk/config';
 import { exportProduction } from '../desk/export';
 import { type AdaptRunner, freezeDeskArticle } from '../desk/freeze';
 import { harvestPublicUrl } from '../desk/harvest';
@@ -33,6 +41,7 @@ import type { ProduceRunners } from '../desk/produce';
 import { COVER_FILENAME, deskImageWriter, produceArticle, produceImageItem } from '../desk/produce';
 import { type PublishLauncher, publishDeskArticle } from '../desk/publish';
 import { type QualityRunners, runQualityGates } from '../desk/quality';
+import { probeDeskReadback, ReadbackSyncError, syncDeskReadback } from '../desk/readback-sync';
 import type { ReviseRunners } from '../desk/revise';
 import { applyRevision } from '../desk/revise';
 import { resolveDeskIdeasRoot, safeArticleDir } from '../desk/roots';
@@ -65,12 +74,14 @@ import {
     DeskFreezeSchema,
     DeskGenerateSchema,
     DeskInsightsImportSchema,
+    DeskInsightsSyncSchema,
     DeskOpSchema,
     DeskProduceCancelSchema,
     DeskProduceSchema,
     DeskPromoteVideoSchema,
     DeskPublishSchema,
     DeskQualitySchema,
+    DeskReadbackUpdateSchema,
     DeskRegenSchema,
     DeskReviseSchema,
     DeskRunContinueSchema,
@@ -203,6 +214,9 @@ function decodeSegment(raw: string): string | null {
  * route bypasses the cache anyway.
  */
 export const CHANNEL_PROBE_TTL_MS = 30_000;
+
+/** How many recent Bot Fetch runs `GET /api/desk/readback` projects for the Collectors panel. */
+const RECENT_READBACK_RUNS = 10;
 
 /** A named bot must be a single path segment: never a traversal, never an absolute path. */
 const BOT_NAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
@@ -560,6 +574,15 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
         return patch;
     }
 
+    /** Read `readback.json`, reporting a malformed file as data instead of failing the GET route. */
+    async function safeReadSources(): Promise<{ sources: DeskReadbackSources; configError?: string }> {
+        try {
+            return { sources: await readDeskReadback(fs, options.configPath) };
+        } catch (error) {
+            return { sources: {}, configError: error instanceof Error ? error.message : String(error) };
+        }
+    }
+
     async function readOnly(request: Request, path: string): Promise<Response | null> {
         if (path === '/api/desk/state') {
             const desk = await store();
@@ -613,6 +636,22 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
         if (path === '/api/desk/accounts') {
             const desk = await store();
             return json({ accounts: await desk.listAccounts(), posts: await desk.listAccountPosts() });
+        }
+        if (path === '/api/desk/readback') {
+            const desk = await store();
+            const read = await safeReadSources();
+            const bots = await (options.listBots ?? readBotInventory)();
+            const recentRuns = await listDeskRuns(runInspector(desk), {
+                category: 'fetch',
+                limit: RECENT_READBACK_RUNS,
+            });
+            return json({
+                sources: read.sources,
+                bots,
+                accounts: await desk.listAccounts(),
+                recentRuns,
+                ...(read.configError === undefined ? {} : { configError: read.configError }),
+            });
         }
         if (path === '/api/desk/channels') return json(await channelCatalog());
         if (path === '/api/desk/presets') {
@@ -1342,6 +1381,59 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             }
             const result = await importMetrics(await store(), metrics);
             return json(result, 201);
+        }
+
+        if (path === '/api/desk/readback') {
+            const request = parse(DeskReadbackUpdateSchema, body);
+            if (request instanceof Response) return request;
+            const candidate: DeskReadbackSources = {
+                ...(request.botProfiles === undefined ? {} : { botProfiles: request.botProfiles }),
+                ...(request.plans === undefined ? {} : { plans: request.plans }),
+                ...(request.endpoints === undefined ? {} : { endpoints: request.endpoints }),
+                ...(request.cadence === undefined ? {} : { cadence: request.cadence }),
+            };
+            let sources: DeskReadbackSources;
+            const probeOnly = request.probeOnly === true;
+            try {
+                // Test Probe validates the candidate only; a save persists it and then probes the saved map.
+                sources = probeOnly
+                    ? resolveDeskReadback(options.configPath, candidate)
+                    : await writeDeskReadback(fs, options.configPath, candidate);
+            } catch (error) {
+                return refusal('desk.readback.invalid', error instanceof Error ? error.message : String(error), 400);
+            }
+            const probe = await probeDeskReadback({
+                importer: botReadbackImporter({
+                    ...sources,
+                    ...(options.listBots === undefined ? {} : { listBots: options.listBots }),
+                }),
+                ...(request.platform === undefined ? {} : { platform: request.platform }),
+            });
+            return json(probeOnly ? { saved: false, probe } : { saved: true, sources, probe });
+        }
+
+        if (path === '/api/desk/insights/sync') {
+            const request = parse(DeskInsightsSyncSchema, body);
+            if (request instanceof Response) return request;
+            try {
+                const result = await syncDeskReadback({
+                    store: await store(),
+                    worksDir: options.worksDir,
+                    fs,
+                    importer: accountImporter(),
+                    ...(request.all === undefined ? {} : { all: request.all }),
+                    ...(request.platform === undefined ? {} : { platform: request.platform }),
+                    ...(request.handle === undefined ? {} : { handle: request.handle }),
+                });
+                return json(result);
+            } catch (error) {
+                if (error instanceof ReadbackSyncError) return refusal(error.code, error.message, 400);
+                return refusal(
+                    'desk.readback.sync_failed',
+                    error instanceof Error ? error.message : String(error),
+                    400,
+                );
+            }
         }
 
         if (path === '/api/desk/quality') {
