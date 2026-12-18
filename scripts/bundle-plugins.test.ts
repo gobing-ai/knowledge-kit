@@ -244,6 +244,80 @@ describe('bundle-plugins staging flow (in-process fixtures)', () => {
         }
     });
 
+    // Fast-tier `package.test.ts` / `board-package.test.ts` run the real prepack while parallel
+    // e2e files read apps/cli/plugins; an rm-then-copy restage left that tree missing for seconds
+    // (launch preflight exit 5, "publish preset … not found" in content-publish.e2e).
+    it('restages over an existing tree without a window where readers see it missing', async () => {
+        const root = makeScratch('swap-');
+        try {
+            const pluginSource = join(root, 'source-plugins');
+            const marketplaceSource = join(root, 'source-marketplace');
+            writePluginSource(pluginSource, 'generations', 'fixture-gen');
+            mkdirSync(marketplaceSource, { recursive: true });
+            writeFileSync(join(marketplaceSource, 'marketplace.json'), '{}\n');
+            const pluginTarget = join(root, 'staged-plugins');
+            const marketplaceTarget = join(root, 'staged-marketplace');
+            await bundlePlugins(pluginTarget, marketplaceTarget, pluginSource, marketplaceSource);
+            const probe = join(pluginTarget, 'generations', 'fixture-gen', 'plugin.json');
+
+            let polls = 0;
+            let missing = 0;
+            let done = false;
+            const restage = bundlePlugins(pluginTarget, marketplaceTarget, pluginSource, marketplaceSource).finally(
+                () => {
+                    done = true;
+                },
+            );
+            while (!done) {
+                polls += 1;
+                if (!existsSync(probe) || !existsSync(join(marketplaceTarget, 'marketplace.json'))) missing += 1;
+                await Bun.sleep(1);
+            }
+            await restage;
+            expect(polls).toBeGreaterThan(1);
+            expect(missing).toBe(0);
+            expect(existsSync(join(pluginTarget, 'generations', 'fixture-gen', 'dist', 'index.js'))).toBe(true);
+            expect(readdirSync(root).sort()).toEqual([
+                'source-marketplace',
+                'source-plugins',
+                'staged-marketplace',
+                'staged-plugins',
+            ]);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('keeps the previous tree and drops its scratch when a restage fails', async () => {
+        const root = makeScratch('keep-');
+        try {
+            const pluginTarget = join(root, 'staged-plugins');
+            const marketplaceTarget = join(root, 'staged-marketplace');
+            mkdirSync(join(pluginTarget, 'kk'), { recursive: true });
+            writeFileSync(join(pluginTarget, 'kk', 'previous.txt'), 'previous');
+            mkdirSync(marketplaceTarget, { recursive: true });
+            writeFileSync(join(marketplaceTarget, 'marketplace.json'), 'previous');
+            const pluginSource = join(root, 'source-plugins');
+            const marketplaceSource = join(root, 'source-marketplace');
+            mkdirSync(pluginSource, { recursive: true });
+            mkdirSync(marketplaceSource, { recursive: true });
+
+            await expect(
+                bundlePlugins(pluginTarget, marketplaceTarget, pluginSource, marketplaceSource),
+            ).rejects.toThrow('no product plugins found');
+            expect(readFileSync(join(pluginTarget, 'kk', 'previous.txt'), 'utf-8')).toBe('previous');
+            expect(readFileSync(join(marketplaceTarget, 'marketplace.json'), 'utf-8')).toBe('previous');
+            expect(readdirSync(root).sort()).toEqual([
+                'source-marketplace',
+                'source-plugins',
+                'staged-marketplace',
+                'staged-plugins',
+            ]);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
     it('throws when the staged copy has no product plugins', async () => {
         const root = makeScratch('empty-');
         try {

@@ -169,6 +169,9 @@ plugins/*/*/.spur/
 # Staged plugin/marketplace build artifacts (bundled into the npm tarball)
 /apps/cli/plugins/
 /apps/cli/.claude-plugin/
+# bundle-plugins.ts stages beside the live trees and swaps them in; a crashed run leaves these.
+/apps/cli/plugins.*/
+/apps/cli/.claude-plugin.*/
 
 # Spur history-anatomy analyze dumps (3.6 MiB each) — untracked 2026-09-08; keep the repo lean
 /.spur/reports/history/*/analyze-*.json

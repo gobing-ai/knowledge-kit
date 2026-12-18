@@ -12,7 +12,7 @@
  * `apps/cli/{plugins,.claude-plugin}`.
  */
 
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { treeDiffs } from './check-tool-freshness';
@@ -217,29 +217,53 @@ export async function bundlePlugins(
     pluginSource: string = PLUGIN_SOURCE,
     marketplaceSource: string = MARKETPLACE_SOURCE,
 ): Promise<{ pluginTarget: string; marketplaceTarget: string }> {
-    await rm(pluginTarget, { recursive: true, force: true });
-    await rm(marketplaceTarget, { recursive: true, force: true });
+    // Build beside the live targets and swap them in at the end: tests, `kk` and the launch
+    // preflight read apps/cli/plugins while a prepack restages it, and an rm-then-copy left that
+    // tree missing for the seconds the copy + bundle takes. A failed restage keeps the old tree.
+    const pluginStage = `${pluginTarget}.staging-${process.pid}`;
+    const marketplaceStage = `${marketplaceTarget}.staging-${process.pid}`;
+    try {
+        await rm(pluginStage, { recursive: true, force: true });
+        await rm(marketplaceStage, { recursive: true, force: true });
+        await cp(pluginSource, pluginStage, {
+            recursive: true,
+            filter: (src) => !EXCLUDE.test(src.slice(pluginSource.length)),
+        });
+        await cp(marketplaceSource, marketplaceStage, { recursive: true });
+        // The npm tarball ships plugins/ while the checkout owns the shared show
+        // emblem in assets/. Both installed compositors resolve this staged copy.
+        if (existsSync(join(pluginStage, 'kk'))) {
+            await cp(
+                join(REPO_ROOT, 'assets/general/xhxs-transparent.svg'),
+                join(pluginStage, 'kk/assets/xhxs-transparent.svg'),
+            );
+        }
 
-    await cp(pluginSource, pluginTarget, {
-        recursive: true,
-        filter: (src) => !EXCLUDE.test(src.slice(pluginSource.length)),
-    });
-    await cp(marketplaceSource, marketplaceTarget, { recursive: true });
-    // The npm tarball ships plugins/ while the checkout owns the shared show
-    // emblem in assets/. Both installed compositors resolve this staged copy.
-    if (existsSync(join(pluginTarget, 'kk'))) {
-        await cp(
-            join(REPO_ROOT, 'assets/general/xhxs-transparent.svg'),
-            join(pluginTarget, 'kk/assets/xhxs-transparent.svg'),
-        );
-    }
-
-    const bundled = await bundleStagedEntries(pluginTarget, pluginSource);
-    if (bundled === 0) {
-        throw new Error(`no product plugins found under ${pluginTarget} — staging is broken`);
+        const bundled = await bundleStagedEntries(pluginStage, pluginSource);
+        if (bundled === 0) {
+            throw new Error(`no product plugins found under ${pluginTarget} — staging is broken`);
+        }
+        swapIn(pluginStage, pluginTarget);
+        swapIn(marketplaceStage, marketplaceTarget);
+    } finally {
+        await rm(pluginStage, { recursive: true, force: true });
+        await rm(marketplaceStage, { recursive: true, force: true });
     }
 
     return { pluginTarget, marketplaceTarget };
+}
+
+/**
+ * Replace `target` with `stage` through two back-to-back renames (no await between them), so a
+ * reader sees either the old tree or the new one. ponytail: not atomic across the two renames —
+ * a reader can still miss `target` for that instant; renameat2(RENAME_EXCHANGE) is Linux-only.
+ */
+function swapIn(stage: string, target: string): void {
+    const old = `${target}.old-${process.pid}`;
+    rmSync(old, { recursive: true, force: true });
+    if (existsSync(target)) renameSync(target, old);
+    renameSync(stage, target);
+    rmSync(old, { recursive: true, force: true });
 }
 
 /** Subtrees the launch preflight compares between checkout and staged `apps/cli/plugins` (0430 R2). */
