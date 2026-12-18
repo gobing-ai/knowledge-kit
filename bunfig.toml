@@ -40,4 +40,8 @@ coveragePathIgnorePatterns = ["vendors/**", "build/**", "dist/**", "node_modules
 	# critical branches instead. Revisit only if stage logic grows unit-testable seams.
 	"plugins/kk/scripts/daily-stages.ts",
 	"plugins/kk/scripts/kk-workflow-stages.ts",
+	# scripts/tests/guard-fixture.ts is test-side code (0554): a disposable Spur instance whose only
+	# coverage comes from guard-news-scheduler.heavy.test.ts in the heavy tier, which runs without
+	# coverage; the fast tier only pins its production-path refusal and spur.js resolution.
+	"scripts/tests/guard-fixture.ts",
 ]

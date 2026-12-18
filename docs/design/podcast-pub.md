@@ -102,8 +102,11 @@ Content + metadata.audioFile
   → POST /media_files/presigned_urls {category: "audio", item_id, size, type, full_local_file_path}
   → PUT presigned_url (file bytes)
   → PUT /items/{id} {attachments: [{category: "audio", url: media_url, …}], status: "published"}
-  → Result { ok: true, target: "podcast-pub", url: <item URL>, id }
+  → Result { ok: true, target: "podcast-pub", url: <item URL>, id, metadata: { guid: <item id>, … } }
 ```
+
+Both episode success paths (hosted `audioUrl` and the two-phase upload above) record the created
+item id as `metadata.guid`; fanout copies it to `receipt.guid` for the RSS gate's identity check.
 
 Any step failure → `Result { ok: false, error }`, stderr log, exit 1
 (spec §2.5). `metadata.audioUrl` (already-hosted audio) skips the middle two

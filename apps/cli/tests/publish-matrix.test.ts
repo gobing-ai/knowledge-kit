@@ -675,6 +675,8 @@ describe('publish-matrix-send (0321 R4, R5)', () => {
 });
 
 describe('publish3 stage surface (0323 R2, R3, R5)', () => {
+    /** The Dec 17 episode title as the feed shipped it (0555): the form the old gate never matched. */
+    const DEC17_MARKER = '第261217期 · 谷歌 10 亿美元和解，学校可关 AI 模式';
     const FEED = `<?xml version="1.0"?><rss><channel>
       <item><title>每日AI乱炖 · 2026-10-20</title><guid>ep-10-20</guid></item>
       <item><title><![CDATA[每日AI乱炖 · 2026-10-21]]></title><guid>ep-10-21</guid></item>
@@ -692,6 +694,36 @@ describe('publish3 stage surface (0323 R2, R3, R5)', () => {
         // Title fallback when no receipt guid is available.
         expect(matchRssGate(items, '2026-10-20', '')).toBe('title');
         expect(matchRssGate(items, '2026-10-22', '')).toBe('missing');
+        // 0555 AC2 — a known guid is the whole identity: it needs no title date to hit, and a
+        // same-day marker under a different guid is still a miss (wrong episode).
+        const incident = feedItems(
+            `<rss><channel><item><title>${DEC17_MARKER}</title><guid>x9DSq82pp0w</guid></item></channel></rss>`,
+        );
+        expect(matchRssGate(incident, '2026-12-17', 'x9DSq82pp0w')).toBe('guid');
+        expect(matchRssGate(incident, '2026-12-17', 'some-other-episode')).toBe('missing');
+    });
+
+    it('falls back to the run day only, in 第YYMMDD期, YYYYMMDD or YYYY-MM-DD form (0555 R2)', () => {
+        // The feed item's own guid is irrelevant here: the fallback serves a receipt that recorded none.
+        const feed = (title: string) => feedItems(`<rss><channel><item><title>${title}</title></item></channel></rss>`);
+        for (const date of ['2026-12-17', '20261217']) {
+            // All three shipped title forms, for either supported run-date input.
+            expect(matchRssGate(feed(DEC17_MARKER), date, '')).toBe('title');
+            expect(matchRssGate(feed('每日AI乱炖 20261217'), date, '')).toBe('title');
+            expect(matchRssGate(feed('每日AI乱炖 · 2026-12-17'), date, '')).toBe('title');
+            // Bare six digits, extra digits glued to a full date and another day are not the run day.
+            expect(matchRssGate(feed('每日AI乱炖 261217'), date, '')).toBe('missing');
+            expect(matchRssGate(feed('每日AI乱炖 202612170'), date, '')).toBe('missing');
+            expect(matchRssGate(feed('每日AI乱炖 120261217'), date, '')).toBe('missing');
+            expect(matchRssGate(feed('每日AI乱炖 · 2026-12-171'), date, '')).toBe('missing');
+            expect(matchRssGate(feed('每日AI乱炖 · 12026-12-17'), date, '')).toBe('missing');
+            expect(matchRssGate(feed('第261218期 · 另一天'), date, '')).toBe('missing');
+            expect(matchRssGate(feed('每日AI乱炖 · 2026-12-18'), date, '')).toBe('missing');
+            expect(matchRssGate(feed('每日AI乱炖 20261218'), date, '')).toBe('missing');
+        }
+        // A date that is not a calendar day never reaches the title fallback.
+        expect(matchRssGate(feed('每日AI乱炖 · 2026-02-30'), '2026-02-30', '')).toBe('missing');
+        expect(matchRssGate(feed(DEC17_MARKER), '17/12/2026', '')).toBe('missing');
     });
 
     it('exits 0 on a gate hit and 3 on a miss, writing rss-gate.json either way', async () => {
@@ -748,6 +780,27 @@ describe('publish3 stage surface (0323 R2, R3, R5)', () => {
                 out.restore();
             }
         }, fixture);
+    });
+
+    it('records a miss, not an input error, when the bundle is absent (0555 AC4)', async () => {
+        const out = captureOutput();
+        const root = mkdtempSync(join(tmpdir(), 'kk-rss-gate-nobundle-'));
+        try {
+            expect(await runPublishMatrixRssGate([root, '--date', '2026-12-17'], { readFeed: async () => FEED })).toBe(
+                3,
+            );
+            const gate = JSON.parse(readFileSync(join(root, '4-publish/rss-gate.json'), 'utf-8')) as {
+                hit: boolean;
+                reason: string;
+                date: string;
+                detail: string;
+            };
+            expect(gate).toMatchObject({ hit: false, reason: 'missing', date: '2026-12-17' });
+            expect(gate.detail).toContain('bundle.json is absent');
+        } finally {
+            out.restore();
+            rmSync(root, { recursive: true, force: true });
+        }
     });
 
     it('reads the feed over HTTP by default and treats an error status as fetch-failed, not missing', async () => {

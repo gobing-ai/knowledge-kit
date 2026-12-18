@@ -1,8 +1,11 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, spyOn } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { ContentSchema } from '@gobing-ai/kk-core';
+import { PodcastPubTransport } from '../../../plugins/publishings/podcast-pub/src/index';
+import { fanout } from '../src/fanout';
 import {
     planPublishMatrix,
     runPublishMatrixClassify,
@@ -34,6 +37,8 @@ import { captureOutput } from './capture';
 // 18. missing required variant still refuses planning (R6)
 // 19. failed dummy payload preparation stays dummy in accounting (R6)
 // 20. the publish workflow normalizes run_date once before send and needs no late guard (F13)
+// 21. the real plugin result's item id survives fanout into receipt.guid on both episode paths (0555 R1)
+// 22. the Dec 17 guid-less incident replays as a title hit, offline (0555 R5)
 
 interface Fixture {
     root: string;
@@ -51,8 +56,18 @@ function contentJson(body: string, extra: Record<string, unknown> = {}): string 
 
 function makeFixture(
     targets: Array<Record<string, unknown>>,
-    options: { runDate?: string; safetyVariants?: string[] } = {},
+    options: {
+        runDate?: string;
+        safetyVariants?: string[];
+        /** Extra episode-variant metadata (0555: an audio reference), given the fixture root. */
+        episodeMetadata?: (root: string) => Record<string, unknown>;
+    } = {},
 ): Fixture {
+    const root = mkdtempSync(join(tmpdir(), 'kk-publish-matrix-0332-'));
+    const workDir = join(root, 'work');
+    mkdirSync(join(workDir, 'variants'), { recursive: true });
+    mkdirSync(join(root, '.kk', 'publish-presets'), { recursive: true });
+
     const variants: Record<string, string> = {
         article: contentJson('正文 {{article_url}}', {
             published: true,
@@ -65,13 +80,10 @@ function makeFixture(
             published: true,
             publishStatus: 'public',
             status: 'published',
+            ...options.episodeMetadata?.(root),
         }),
         social: contentJson('帖子 {{article_url}}', {}),
     };
-    const root = mkdtempSync(join(tmpdir(), 'kk-publish-matrix-0332-'));
-    const workDir = join(root, 'work');
-    mkdirSync(join(workDir, 'variants'), { recursive: true });
-    mkdirSync(join(root, '.kk', 'publish-presets'), { recursive: true });
 
     const variantEntries: Record<string, { path: string; sha256: string }> = {};
     for (const [name, text] of Object.entries(variants)) {
@@ -674,6 +686,183 @@ describe('episode guid and RSS binding (0332 R5)', () => {
                 });
                 expect(code).toBe(1);
                 expect(existsSync(join(fx.workDir, '4-publish/rss-gate.json'))).toBe(false);
+            } finally {
+                out.restore();
+            }
+        }, fixture);
+    });
+});
+
+describe('episode identity reaches the receipt and the gate (0555 R1, R5)', () => {
+    const ITEM = 'x9DSq82pp0w';
+    const PODCAST_T0 = [
+        { plugin: 'podcast-pub', operation: 'episode', variant: 'episode', tier: 0, mode: 'draft', required: true },
+    ];
+    /** The real transport reads its credentials from the environment; nothing leaves the process. */
+    const MICROFEED_ENV = { MICROFEED_BASE_URL: 'https://feed.test', MICROFEED_API_KEY: 'mf_test_key' };
+    /** An episode whose title carries no date at all: only the guid can match it. */
+    const UNDATED_FEED = `<rss><channel><item><title>谷歌 10 亿美元和解，学校可关 AI 模式</title><guid>${ITEM}</guid></item></channel></rss>`;
+
+    /**
+     * Offline microfeed for the REAL podcast-pub transport: create → optional item GET → audio
+     * presign → byte PUT → finalize. Modeled on the routing table in podcast-pub.test.ts.
+     */
+    function installFakeMicrofeed(): { restore: () => void } {
+        const spy = spyOn(globalThis, 'fetch').mockImplementation((async (
+            input: Parameters<typeof fetch>[0],
+            init?: Parameters<typeof fetch>[1],
+        ): Promise<Response> => {
+            const url = String(input);
+            const method = init?.method ?? 'GET';
+            const json = (body: unknown, status: number) => new Response(JSON.stringify(body), { status });
+            if (method === 'POST' && url.endsWith('/api/v1/items')) return json({ id: ITEM }, 201);
+            if (method === 'GET' && url.endsWith(`/api/v1/items/${ITEM}`))
+                return json({ version: '1.1', items: [] }, 200);
+            if (method === 'POST' && url.endsWith('/api/v1/media_files/presigned_urls')) {
+                return json(
+                    {
+                        presigned_url: `https://feed.test/presign/${ITEM}`,
+                        media_url: `https://media.test/audio/${ITEM}.mp3`,
+                    },
+                    201,
+                );
+            }
+            if (method === 'PUT' && url.includes('/presign/')) return new Response(null, { status: 200 });
+            if (method === 'PUT' && url.endsWith(`/api/v1/items/${ITEM}`)) {
+                return json({ id: ITEM, url: `https://feed.test/items/${ITEM}`, status: 'unpublished' }, 200);
+            }
+            throw new Error(`fake microfeed has no route for ${method} ${url}`);
+        }) as typeof fetch);
+        return { restore: () => spy.mockRestore() };
+    }
+
+    /**
+     * `kk fanout` stand-in (0555 AC1): the real fanout aggregation over the real podcast-pub
+     * transport, writing the aggregate where `runFanout` would — no hand-written result.
+     */
+    function realPodcastDispatch(): (argv: string[]) => Promise<number> {
+        return async (argv) => {
+            const flag = (name: string) => argv[argv.indexOf(name) + 1] ?? '';
+            const content = ContentSchema.parse(JSON.parse(readFileSync(flag('--content'), 'utf-8')));
+            const target = flag('--target');
+            const aggregate = await fanout(content, [target], () => new PodcastPubTransport().publish({ content }));
+            mkdirSync(dirname(flag('--out')), { recursive: true });
+            writeFileSync(flag('--out'), `${JSON.stringify(aggregate, null, 2)}\n`);
+            return aggregate.ok ? 0 : 1;
+        };
+    }
+
+    /** Plan + send the podcast row through the real transport; returns the podcast receipt. */
+    async function sendRealEpisode(fx: Fixture): Promise<ReceiptFile> {
+        expect(await planPublishMatrix(planArgs(fx, 'after-generate'), { projectRoot: fx.root })).toBe(0);
+        expect(
+            await sendPublishMatrix([fx.workDir, '--window', 'after-generate'], { dispatch: realPodcastDispatch() }),
+        ).toBe(0);
+        const receipt = readReceipt(fx, 'podcast-pub.episode');
+        expect(receipt.status).toBe('succeeded');
+        return receipt;
+    }
+
+    function readGate(fx: Fixture): { hit: boolean; reason: string; date: string } {
+        return JSON.parse(readFileSync(join(fx.workDir, '4-publish/rss-gate.json'), 'utf-8')) as ReturnType<
+            typeof readGate
+        >;
+    }
+
+    it('carries the hosted-audio item id through fanout into receipt.guid (AC1)', async () => {
+        const fixture = makeFixture(PODCAST_T0, {
+            episodeMetadata: () => ({ audioUrl: 'https://cdn.example.com/ep1.mp3' }),
+        });
+        await withCleanup(async (fx) => {
+            const out = captureOutput();
+            const api = installFakeMicrofeed();
+            Object.assign(process.env, MICROFEED_ENV);
+            try {
+                const receipt = await sendRealEpisode(fx);
+                expect(receipt.guid).toBe(ITEM);
+                expect(receipt.url).toBe(`https://feed.test/items/${ITEM}`);
+                // R1: a guid hit needs no title date — the feed item below carries none.
+                expect(
+                    await runPublishMatrixRssGate([fx.workDir, '--date', '2026-10-22'], {
+                        readFeed: async () => UNDATED_FEED,
+                    }),
+                ).toBe(0);
+                expect(readGate(fx)).toMatchObject({ hit: true, reason: 'guid' });
+            } finally {
+                api.restore();
+                for (const key of Object.keys(MICROFEED_ENV)) delete process.env[key];
+                out.restore();
+            }
+        }, fixture);
+    });
+
+    it('carries the two-phase upload item id into receipt.guid beside the upload metadata (AC1)', async () => {
+        const fixture = makeFixture(PODCAST_T0, {
+            episodeMetadata: (root) => ({ audioFile: join(root, 'episode.mp3') }),
+        });
+        writeFileSync(join(fixture.root, 'episode.mp3'), new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]));
+        await withCleanup(async (fx) => {
+            const out = captureOutput();
+            const api = installFakeMicrofeed();
+            Object.assign(process.env, MICROFEED_ENV);
+            try {
+                const receipt = await sendRealEpisode(fx);
+                expect(receipt.guid).toBe(ITEM);
+                expect(receipt.url).toBe(`https://feed.test/items/${ITEM}`);
+                // Existing metadata survives: the surfdash cover patch still reads itemId/imageUrl.
+                const aggregate = JSON.parse(readFileSync(receipt.aggregatePath ?? '', 'utf-8')) as {
+                    targets: Array<{ metadata?: Record<string, unknown> }>;
+                };
+                expect(aggregate.targets[0]?.metadata).toMatchObject({ itemId: ITEM, guid: ITEM, imageUrl: null });
+                expect(
+                    await runPublishMatrixRssGate([fx.workDir, '--date', '2026-10-22'], {
+                        readFeed: async () => UNDATED_FEED,
+                    }),
+                ).toBe(0);
+                expect(readGate(fx)).toMatchObject({ hit: true, reason: 'guid' });
+            } finally {
+                api.restore();
+                for (const key of Object.keys(MICROFEED_ENV)) delete process.env[key];
+                out.restore();
+            }
+        }, fixture);
+    });
+
+    it('replays the Dec 17 guid-less incident as a title hit without touching a historical run (AC6)', async () => {
+        const fixture = makeFixture(PODCAST_T0, { runDate: '2026-12-17' });
+        await withCleanup(async (fx) => {
+            const out = captureOutput();
+            try {
+                expect(await planPublishMatrix(planArgs(fx, 'after-generate'), { projectRoot: fx.root })).toBe(0);
+                // The pre-0555 plugin result: a succeeded receipt that never recorded a guid.
+                const dispatched = fakeDispatch();
+                expect(
+                    await sendPublishMatrix([fx.workDir, '--window', 'after-generate'], {
+                        dispatch: dispatched.dispatch,
+                    }),
+                ).toBe(0);
+                expect(readReceipt(fx, 'podcast-pub.episode').guid).toBeUndefined();
+
+                const savedFeed = readFileSync(join(import.meta.dir, 'fixtures', 'podcast-rss-20261217.xml'), 'utf-8');
+                expect(
+                    await runPublishMatrixRssGate([fx.workDir, '--date', '2026-12-17'], {
+                        readFeed: async () => savedFeed,
+                    }),
+                ).toBe(0);
+                expect(readGate(fx)).toMatchObject({ hit: true, reason: 'title', date: '2026-12-17' });
+                const events = readFileSync(join(fx.workDir, '4-publish/publish-events.jsonl'), 'utf-8')
+                    .trim()
+                    .split('\n')
+                    .map((line) => JSON.parse(line) as Record<string, unknown>);
+                expect(events).toContainEqual(
+                    expect.objectContaining({
+                        event: 'gate-hit',
+                        window: 'overseas-rss',
+                        reason: 'title',
+                        date: '2026-12-17',
+                    }),
+                );
+                expect(existsSync(join(fx.workDir, '4-publish/incident.json'))).toBe(false);
             } finally {
                 out.restore();
             }

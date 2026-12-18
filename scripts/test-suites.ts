@@ -75,6 +75,9 @@ export const HEAVY_TEST_PATTERNS: readonly string[] = [
     // budget on 2026-12-05 (bun then killed the hung processes). The browser-free half keeps the
     // module's fast-tier coverage; this half runs serially.
     'packages/publish-harness/tests/bot-replay-browser.test.ts',
+    // 0554: a real `spur self serve --gateway` child process plus the lazily-spawned project server
+    // (disposable HOME/registry); the fake-gateway failure contract stays in the fast tier.
+    'scripts/tests/guard-news-scheduler.heavy.test.ts',
 ];
 
 export type TestSuiteMode = 'fast' | 'heavy';
