@@ -711,6 +711,65 @@ describe('0345 R10 / AC7a — master script plan optional fields, caps and banne
         expect(validateScriptPlan(curatedPlan, [FIXTURE_DOC], style, new Set(['curate-dropped-1'])).ok).toBe(true);
     });
 
+    it('rejects visual.change that is not a verbatim excerpt of its supporting doc (unsupported-change)', () => {
+        const verbatimPlan: ScriptPlan = {
+            ...twoDocPlan(),
+            items: twoDocPlan().items.map((item, index) => ({
+                ...item,
+                card: {
+                    copy: '电力需求',
+                    points: ['数据中心推高电力需求', '基础设施成为瓶颈'],
+                    subject:
+                        index === 0
+                            ? 'A sealed report changing hands across a table'
+                            : 'A coolant loop feeding a server rack',
+                    visual: {
+                        object: 'a server rack and a power cable',
+                        action: 'the cable feeds the rack',
+                        relation: 'compute growth strains the grid',
+                        change:
+                            index === 0
+                                ? '专家警告：特朗普的对华竞争与「AI 竞赛」错觉可能危及美国'
+                                : '数据中心电力需求激增',
+                    },
+                },
+            })),
+        };
+        expect(validateScriptPlan(verbatimPlan, docs, style).ok).toBe(true);
+
+        // One inserted word turns the excerpt into a paraphrase: the scene planner would block the
+        // card downstream, so the script validator must reject it here for the fix pass.
+        const paraphrased: ScriptPlan = {
+            ...verbatimPlan,
+            items: verbatimPlan.items.map((item, index) =>
+                index === 1 && item.card?.visual !== undefined
+                    ? {
+                          ...item,
+                          card: { ...item.card, visual: { ...item.card.visual, change: '数据中心用电需求激增' } },
+                      }
+                    : item,
+            ),
+            cover: {
+                scene: 'A coolant loop feeding a server rack',
+                headline: '数据中心电力需求激增',
+                sourceIds: ['energy-doc-1'],
+                visual: {
+                    object: 'a server rack and a power cable',
+                    action: 'the cable feeds the rack',
+                    relation: 'compute growth strains the grid',
+                    change: '数据中心用电需求激增',
+                },
+            },
+        };
+        expect(validateScriptPlan(paraphrased, docs, style)).toEqual({
+            ok: false,
+            errors: [
+                { itemId: 'episode', rule: 'unsupported-change' },
+                { itemId: 'energy-doc-1', rule: 'unsupported-change' },
+            ],
+        });
+    });
+
     it('routes repeated, blank and overlong card scenes to editorial repair', () => {
         for (const [subject, rule] of [
             [' a  WAFER on a conveyor. ', 'duplicate-card-subject'],

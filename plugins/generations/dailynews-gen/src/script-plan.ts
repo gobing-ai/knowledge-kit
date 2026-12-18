@@ -219,6 +219,9 @@ export function parseStyleContract(markdown: string): StyleContract {
  * - `cap:<field>`: a field over its cap (`intro`/`outro` report `itemId: episode`)
  * - `banned:<phrase>`: a field containing a banned phrase
  * - `duplicate-insight`: the same insight text on two items in one episode
+ * - `unsupported-change`: a visual `change` excerpt that is not a verbatim substring of its
+ *   supporting doc title/body — the scene planner blocks such a card downstream, so validating
+ *   here lets the fix pass repair it before render
  * - `redundant-insight`: the insight restates the narration — ≥ 3 of its clauses each share a
  *   ≥ 14-char verbatim span with the item's spoken facts (lead + doc body). 20261014 episode: the
  *   prompt told the planner to restate facts, so the listener heard near-identical wording twice
@@ -230,6 +233,10 @@ export function parseStyleContract(markdown: string): StyleContract {
 const REDUNDANT_INSIGHT_SPAN = 14;
 /** A listener tolerates one restated clause; at this many the item reads as a second narration. */
 const REDUNDANT_INSIGHT_CLAUSE_LIMIT = 3;
+
+function visualChangeSupported(change: string, sourceDocs: Doc[]): boolean {
+    return sourceDocs.some((doc) => `${doc.title}\n${doc.body}`.includes(change));
+}
 
 function redundantInsightClauses(insight: string, reference: string): number {
     const ref = reference.replace(/[\s\p{P}\p{S}]+/gu, '');
@@ -292,6 +299,19 @@ export function validateScriptPlan(
     if (valid.cards !== undefined && valid.cards.title.length > (style.caps.cardTitle ?? 20)) {
         errors.push({ itemId: 'episode', rule: 'cap:cardTitle' });
     }
+    const coverVisual = typeof valid.cover !== 'string' ? valid.cover?.visual : undefined;
+    if (coverVisual !== undefined) {
+        const supportIds =
+            valid.cover !== undefined && typeof valid.cover !== 'string'
+                ? (valid.cover.sourceIds ?? (valid.items[0] ? [valid.items[0].id] : []))
+                : [];
+        const sourceDocs = supportIds
+            .map((id) => docs.find((entry) => entry.id === id))
+            .filter((doc): doc is Doc => doc !== undefined);
+        if (sourceDocs.length === 0 || !visualChangeSupported(coverVisual.change, sourceDocs)) {
+            errors.push({ itemId: 'episode', rule: 'unsupported-change' });
+        }
+    }
     if (valid.social !== undefined) {
         if (valid.social.short.length > (style.caps.socialShort ?? 100)) {
             errors.push({ itemId: 'episode', rule: 'cap:socialShort' });
@@ -310,6 +330,7 @@ export function validateScriptPlan(
         if (item.card !== undefined && item.card.copy.length > (style.caps.cardCopy ?? 12)) {
             errors.push({ itemId: item.id, rule: 'cap:cardCopy' });
         }
+        const doc = docs.find((entry) => entry.id === item.id);
         if (item.card) {
             const subject = item.card.subject.trim();
             const key = subject
@@ -320,8 +341,14 @@ export function validateScriptPlan(
             else if (subject.length > 240) errors.push({ itemId: item.id, rule: 'cap:cardSubject' });
             else if (cardScenes.has(key)) errors.push({ itemId: item.id, rule: 'duplicate-card-subject' });
             cardScenes.add(key);
+            if (
+                item.card.visual !== undefined &&
+                doc !== undefined &&
+                !visualChangeSupported(item.card.visual.change, [doc])
+            ) {
+                errors.push({ itemId: item.id, rule: 'unsupported-change' });
+            }
         }
-        const doc = docs.find((entry) => entry.id === item.id);
         // unknown-id is already reported above; skip the redundancy check rather than double-report.
         if (
             doc !== undefined &&
