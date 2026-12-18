@@ -231,3 +231,89 @@ describe('templates() (0556 R3)', () => {
         await expect(broken.templates()).rejects.toThrow('desk templates failed (500)');
     });
 });
+
+describe('run inspector methods (0557 R1-R3)', () => {
+    it('reads runs with query filters through the module route', async () => {
+        const { calls, fetchImpl } = recorder(() =>
+            Response.json({
+                runs: [{ runId: 'r1', category: 'publish', workflow: 'kk-publish', status: 'failed' }],
+            }),
+        );
+        const client = createDeskClient({ boardOrigin: 'http://127.0.0.1:4310', fetchImpl });
+        const listed = await client.runs({ category: 'publish', status: 'failed', itemId: 'item 1', limit: 20 });
+        expect(listed.runs).toHaveLength(1);
+        const url = calls[0]?.url ?? '';
+        expect(url).toContain('/api/modules/kk-desk/api/desk/runs?');
+        expect(url).toContain('category=publish');
+        expect(url).toContain('status=failed');
+        expect(url).toContain('itemId=item+1');
+        expect(url).toContain('limit=20');
+        await client.runs();
+        expect(calls[1]?.url).toBe('http://127.0.0.1:4310/api/modules/kk-desk/api/desk/runs');
+        const broken = createDeskClient({
+            boardOrigin: 'http://h:1',
+            fetchImpl: async () => new Response('x', { status: 500 }),
+        });
+        await expect(broken.runs()).rejects.toThrow('desk runs failed (500)');
+    });
+
+    it('reads run detail and one artifact file, throwing on refusal', async () => {
+        const { calls, fetchImpl } = recorder((url) =>
+            url.includes('?file=')
+                ? Response.json({
+                      path: '4-publish/bundle.json',
+                      availability: 'available',
+                      sizeBytes: 2,
+                      truncated: false,
+                      content: '{}',
+                  })
+                : Response.json({
+                      run: { runId: 'run 1', category: 'publish', workflow: 'kk-publish', status: 'failed' },
+                      timeline: [],
+                      artifacts: [],
+                      diagnostics: [],
+                      retry: { safe: false, code: 'desk.retry.unsafe', reason: 'x' },
+                  }),
+        );
+        const client = createDeskClient({ boardOrigin: 'http://127.0.0.1:4310', fetchImpl });
+        const detail = await client.runArtifacts('run 1');
+        expect(detail.run.runId).toBe('run 1');
+        expect(calls[0]?.url).toBe('http://127.0.0.1:4310/api/modules/kk-desk/api/desk/runs/run%201/artifacts');
+        const artifact = await client.runArtifactFile('run 1', '4-publish/bundle.json');
+        expect(artifact.content).toBe('{}');
+        expect(calls[1]?.url).toContain('/runs/run%201/artifacts?file=4-publish%2Fbundle.json');
+        const failing = createDeskClient({
+            boardOrigin: 'http://h:1',
+            fetchImpl: async () => new Response('x', { status: 403 }),
+        });
+        await expect(failing.runArtifacts('r')).rejects.toThrow('desk run artifacts failed (403)');
+        await expect(failing.runArtifactFile('r', 'a.json')).rejects.toThrow('desk run artifact failed (403)');
+    });
+
+    it('posts a retry with the action header and surfaces a 409 refusal as a code', async () => {
+        const body = {
+            runId: 'r1',
+            category: 'publish' as const,
+            attempts: [{ target: 'xhs', runId: 'r2', status: 'launched' }],
+        };
+        const { calls, fetchImpl } = recorder(() => Response.json(body));
+        const client = createDeskClient({ boardOrigin: 'http://127.0.0.1:4310', fetchImpl });
+        expect(await client.retryRun('r1', 'xhs')).toEqual({ ok: true, body });
+        expect(calls[0]?.url).toBe('http://127.0.0.1:4310/api/modules/kk-desk/api/desk/runs/r1/retry');
+        expect(calls[0]?.init?.method).toBe('POST');
+        expect((calls[0]?.init?.headers as Record<string, string> | undefined)?.['x-kk-action']).toBe('1');
+        expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({ target: 'xhs' });
+        await client.retryRun('r1');
+        expect(JSON.parse(String(calls[1]?.init?.body))).toEqual({});
+        const refused = createDeskClient({
+            boardOrigin: 'http://h:1',
+            fetchImpl: async () =>
+                Response.json({ code: 'desk.retry.unsafe', message: 'effect unknown' }, { status: 409 }),
+        });
+        expect(await refused.retryRun('r1')).toEqual({
+            ok: false,
+            code: 'desk.retry.unsafe',
+            message: 'effect unknown',
+        });
+    });
+});

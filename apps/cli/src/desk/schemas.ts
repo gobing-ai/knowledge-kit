@@ -271,6 +271,9 @@ export const DeskRunContinueSchema = z
         message: 'an answer or an answerText is required to resume a run',
     });
 
+/** `POST /api/desk/runs/:runId/retry` — resend only `effect: 'none'` failed publish targets (G87 R3). */
+export const DeskRunRetrySchema = z.object({ target: z.string().min(1).max(120).optional() }).strict();
+
 /** `POST /api/desk/freeze` — write the immutable publish bundle. */
 export const DeskFreezeSchema = z
     .object({ id: z.string().min(1), locales: z.array(z.string().min(2).max(20)).max(6).optional() })

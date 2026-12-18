@@ -2,9 +2,10 @@ import { Badge, Button, Diagnostic, Loading, ModuleHeader, ModuleShell, ModuleTa
 import { type ComponentType, useCallback, useEffect, useMemo, useState } from 'react';
 import { type BoardClient, boardBasePath, createBoardClient } from '../shared/api';
 import { createDeskClient, type DeskClient, type DeskState, type DeskTemplateRow } from './client';
-import { CollectorsNotice, PublishTab, RunInspectorTab, StudioItemPicker } from './delegated-tabs';
+import { CollectorsNotice, PublishTab, StudioItemPicker } from './delegated-tabs';
 import { HubPanel, type InboxItem } from './hub-panel';
 import { InsightsPanel } from './insights-panel';
+import { RunInspectorPanel } from './run-inspector-panel';
 import { SchedulePanel } from './schedule-panel';
 import { StudioPanel } from './studio-panel';
 import { StylesPanel } from './styles-panel';
@@ -452,7 +453,7 @@ function DeskModule() {
                     />
                 );
             case 'inspector':
-                return <RunInspectorTab client={client} runId={location.runId} />;
+                return <RunInspectorPanel client={client} runId={location.runId} />;
             case 'ops':
                 return (
                     <>

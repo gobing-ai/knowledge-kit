@@ -34,6 +34,20 @@ import type { ReviseRunners } from '../desk/revise';
 import { applyRevision } from '../desk/revise';
 import { resolveDeskIdeasRoot, safeArticleDir } from '../desk/roots';
 import {
+    classifyRetrySafety,
+    type DeskRetrySafety,
+    type DeskRunCategory,
+    type DeskRunFilter,
+    DeskRunInspectorError,
+    type DeskRunStatus,
+    inspectDeskRun,
+    listDeskRuns,
+    type RetryFetch,
+    type RetryPublish,
+    type RunInspectorDeps,
+    readRunArtifact,
+} from '../desk/run-inspector';
+import {
     createSpurWorkflowRunner,
     launchDeskGeneration,
     type WorkflowLauncher,
@@ -56,6 +70,7 @@ import {
     DeskRegenSchema,
     DeskReviseSchema,
     DeskRunContinueSchema,
+    DeskRunRetrySchema,
     DeskStyleExtractSchema,
     DeskUndoSchema,
     DeskUploadSchema,
@@ -136,6 +151,10 @@ export interface DeskBoardOptions {
      * `spur workflow continue`; tests inject a fake so no child process runs.
      */
     workflowRunner?: WorkflowRunner;
+    /** Safe publish retry seam (`POST /api/desk/runs/:runId/retry`); defaults to `publishLauncher`. */
+    retryPublish?: RetryPublish;
+    /** Safe bot-fetch retry seam (`POST /api/desk/runs/:runId/retry`); absent answers 503. */
+    retryFetch?: RetryFetch;
     /** First-party account importer; defaults to the bot-readback adapter. */
     accountImporter?: DeskAccountImporter;
     /**
@@ -276,6 +295,10 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
     const accountImporter = (): DeskAccountImporter =>
         options.accountImporter ?? botReadbackImporter({ loadSources: () => readDeskReadback(fs, options.configPath) });
     const paths = deskPaths(options.worksDir);
+    /** The Run Inspector's read model over the same fs, store and allowlisted roots. */
+    function runInspector(desk: DeskStore): RunInspectorDeps {
+        return { fs, store: desk, worksDir: options.worksDir, projectPath: options.projectPath };
+    }
     const ideasRoot =
         options.ideasRoot ?? resolveDeskIdeasRoot({ configPath: options.configPath, worksDir: options.worksDir });
     const openStore =
@@ -514,7 +537,26 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
                 },
             });
         }
-        void request;
+        if (path === '/api/desk/runs') {
+            const filter = parseRunFilter(new URL(request.url).searchParams);
+            if (filter instanceof Response) return filter;
+            return json({ runs: await listDeskRuns(runInspector(await store()), filter) });
+        }
+        const artifactsMatch = /^\/api\/desk\/runs\/([^/]+)\/artifacts$/.exec(path);
+        if (artifactsMatch !== null) {
+            const runId = decodeSegment(artifactsMatch[1] ?? '');
+            if (runId === null) return refusal('desk.path.invalid', 'Malformed run id', 400);
+            const file = new URL(request.url).searchParams.get('file');
+            const deps = runInspector(await store());
+            try {
+                return json(
+                    file === null ? await inspectDeskRun(deps, runId) : await readRunArtifact(deps, runId, file),
+                );
+            } catch (error) {
+                if (error instanceof DeskRunInspectorError) return refusal(error.code, error.message, error.status);
+                throw error;
+            }
+        }
         return null;
     }
 
@@ -1197,6 +1239,66 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             }
         }
 
+        const retryMatch = /^\/api\/desk\/runs\/([^/]+)\/retry$/.exec(path);
+        if (retryMatch !== null) {
+            const runId = decodeSegment(retryMatch[1] ?? '');
+            if (runId === null) return refusal('desk.path.invalid', 'Malformed run id', 400);
+            const request = parse(DeskRunRetrySchema, body);
+            if (request instanceof Response) return request;
+            const desk = await store();
+            const deps = runInspector(desk);
+            let safety: DeskRetrySafety;
+            try {
+                safety = await classifyRetrySafety(deps, runId, request.target);
+            } catch (error) {
+                if (error instanceof DeskRunInspectorError) return refusal(error.code, error.message, error.status);
+                throw error;
+            }
+            if (!safety.safe) {
+                const status =
+                    safety.code === 'desk.run.unknown' ? 404 : safety.code === 'desk.artifact.outside_root' ? 403 : 409;
+                return refusal(safety.code, safety.reason, status);
+            }
+            if (safety.category === 'fetch') {
+                const seam = options.retryFetch;
+                if (seam === undefined) {
+                    return refusal('desk.runner.unavailable', 'No fetch retry seam is configured', 503);
+                }
+                try {
+                    const dispatch = await seam({ runId, workDir: safety.workDir });
+                    return json(
+                        { runId: dispatch.runId, category: 'fetch', attempts: [{ target: 'fetch', ...dispatch }] },
+                        202,
+                    );
+                } catch (error) {
+                    return refusal(
+                        'desk.run.retry_failed',
+                        error instanceof Error ? error.message : String(error),
+                        502,
+                    );
+                }
+            }
+            const seam = options.retryPublish ?? defaultRetryPublish(desk, options.publishLauncher);
+            if (seam === undefined) {
+                return refusal('desk.runner.unavailable', 'No publish retry seam is configured', 503);
+            }
+            try {
+                const attempts: { target: string; runId: string; status: string }[] = [];
+                for (const target of safety.targets) {
+                    const dispatch = await seam({
+                        runId,
+                        workDir: safety.workDir,
+                        target: target.target,
+                        mode: target.mode,
+                    });
+                    attempts.push({ target: target.target, ...dispatch });
+                }
+                return json({ runId, category: 'publish', attempts }, 202);
+            } catch (error) {
+                return refusal('desk.run.retry_failed', error instanceof Error ? error.message : String(error), 502);
+            }
+        }
+
         return refusal('desk.route.unknown', 'Unknown desk action route', 404);
     }
 
@@ -1225,6 +1327,62 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             }
             return writeAction(request, path);
         },
+    };
+}
+
+/** Accepted `GET /api/desk/runs` filter domains. */
+const RUN_CATEGORIES: readonly DeskRunCategory[] = ['generation', 'publish', 'fetch'];
+const RUN_STATUSES: readonly DeskRunStatus[] = ['running', 'paused', 'failed', 'succeeded'];
+
+/** Parse `GET /api/desk/runs` query parameters; any out-of-domain value is a 400. */
+function parseRunFilter(params: URLSearchParams): DeskRunFilter | Response {
+    const filter: DeskRunFilter = {};
+    const category = params.get('category');
+    if (category !== null && category !== '') {
+        const matched = RUN_CATEGORIES.find((candidate) => candidate === category);
+        if (matched === undefined) {
+            return refusal('desk.runs.filter_invalid', `category must be one of ${RUN_CATEGORIES.join(', ')}`, 400);
+        }
+        filter.category = matched;
+    }
+    const status = params.get('status');
+    if (status !== null && status !== '') {
+        const matched = RUN_STATUSES.find((candidate) => candidate === status);
+        if (matched === undefined) {
+            return refusal('desk.runs.filter_invalid', `status must be one of ${RUN_STATUSES.join(', ')}`, 400);
+        }
+        filter.status = matched;
+    }
+    const itemId = params.get('itemId');
+    if (itemId !== null && itemId !== '') filter.itemId = itemId;
+    const limit = params.get('limit');
+    if (limit !== null && limit !== '') {
+        const parsed = Number(limit);
+        if (!Number.isInteger(parsed) || parsed < 1 || parsed > 100) {
+            return refusal('desk.runs.filter_invalid', 'limit must be an integer between 1 and 100', 400);
+        }
+        filter.limit = parsed;
+    }
+    return filter;
+}
+
+/**
+ * The production publish-retry seam: re-launch `kk-publish` over the same bundle constrained to the
+ * one retryable target's channel, so a retry can never resend a target that already sent.
+ */
+function defaultRetryPublish(desk: DeskStore, launcher: PublishLauncher | undefined): RetryPublish | undefined {
+    if (launcher === undefined) return undefined;
+    return async (input) => {
+        const production = await desk.findProductionByRunId(input.runId);
+        const item = production === null ? null : await desk.getItem(production.itemId);
+        const image = item?.outputType === 'image';
+        return launcher.launch({
+            workDir: input.workDir,
+            noun: image ? 'image' : 'article',
+            preset: image ? 'desk-image' : 'desk-article',
+            channels: input.target,
+            dummy: input.mode === 'live' ? '' : '--dummy',
+        });
     };
 }
 

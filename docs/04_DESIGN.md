@@ -2173,6 +2173,61 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
   `waiting` — so each shows `—` with *Not reported yet* rather than a `0` that would read as all
   clear (`NeedsAttentionCard.reported`); the card keeps its link. An item whose detail read fails is
   left out of the strip and the quality pills, and the shell names it (`1 item unreadable`).
+- **Run Trace & Artifact Inspector (G87 R8, task 0557):** the `inspector` tab reads three run
+  families through `apps/cli/src/desk/run-inspector.ts` (`listDeskRuns`, `inspectDeskRun`,
+  `readRunArtifact`, `classifyRetrySafety`): **Generation** and **Publish** from
+  `desk_productions.workflow_run_id` (plus the JSON output's `workDir` or the item's
+  `kk-desk/articles/<slug>` dir), **Bot Fetch** from `<worksDir>/kk-desk/readback-runs/<runId>/run.json`
+  (an absent `readback-runs/` tree yields zero fetch runs, never `ENOENT`), and matching Spur states
+  under `<projectPath>/.spur/memory/runs/*.state.json` (desk workflow names or already-indexed run
+  ids), with `.spur/run/<runId>` as the last-resort `workDir`. `GET /api/desk/runs` (read-only,
+  same-origin, no `X-KK-Action`) answers `{runs: DeskRunSummary[]}` newest first, applying the query
+  filters `category=generation|publish|fetch`, `status=running|paused|failed|succeeded`, `itemId` and
+  `limit` (1–100, default 50); an out-of-domain value is 400 `desk.runs.filter_invalid`.
+  `GET /api/desk/runs/:runId/artifacts` answers the run detail
+  `{run, workDir?, timeline, artifacts, diagnostics, retry}` — the waterfall from `step-timing.json`
+  plus one `publish:<key>` step per `4-publish/receipts/*.json` (and a synthetic `publish` step when
+  `4-publish/` files exist without receipts), artifact rows carrying explicit
+  `availability: 'available' | 'missing'` and their `stepId`, and deterministic diagnostics for
+  missing expected artifacts, non-zero step exits, retryable (`status: 'failed' && effect: 'none'`)
+  vs unsafe receipts, an invalid receipt, an expired bot profile (`kk bot login`) and a missing
+  `brief.yaml` on a `kk-video-generate` run. With `?file=<relPath>` the same route answers one
+  `DeskArtifactContent` `{path, availability, sizeBytes, truncated, content?, parsedJson?}`. Every
+  artifact read is bounded and jailed: the run's `workDir` must resolve (symlinks followed through the
+  `realpath` seam) under one of the allowlisted root families `<worksDir>/kk-desk/articles/*`,
+  `<worksDir>/kk-desk/readback-runs/*`, `<worksDir>/(kk-music|kk-solo-podcast|kk-video-generate|kk-article-generate|kk-news-generate)/*`
+  and `<projectPath>/.spur/run/*` (otherwise 403 `desk.artifact.outside_root`); the path must be
+  relative with no leading `/`, no `\`, no NUL byte and no empty, `.` or `..` segment (400
+  `desk.artifact.invalid_path`); its lowercase extension must be one of `.json`, `.md`, `.yaml`,
+  `.yml`, `.txt`, `.log`, `.vtt` (403 `desk.artifact.forbidden`); the resolved realpath must stay
+  inside that `workDir` (403 `desk.artifact.outside_root` on a symlink escape); a file missing on disk
+  answers 200 with `availability: 'missing'`, `sizeBytes: 0` and no body, never a synthesized one; and
+  the body is capped at `MAX_ARTIFACT_BYTES = 262144` bytes with `truncated: true` — a truncated
+  `.json` returns raw text and is never `JSON.parse`d (`parsedJson` is set only for a complete
+  `.json` body that parses). An unknown `runId` is 404 `desk.run.unknown` and a malformed encoded id
+  400 `desk.path.invalid`. `POST /api/desk/runs/:runId/retry` sits behind the full action-plane guard
+  (`board.actions.enabled`, same-origin `Origin`/`Host`, `X-KK-Action: 1`) and the strict
+  `DeskRunRetrySchema` (`{target?: string(1–120)}`), and dispatches only what `classifyRetrySafety`
+  proves safe: a publish receipt validated by `ReceiptSchema` with `status: 'failed' && effect: 'none'`
+  (matched by receipt key or `receipt.target`), re-launched through the injectable `retryPublish`
+  seam whose default narrows `publishLauncher` to `channels: target` with `dummy` from the receipt's
+  `mode`; or a read-only Bot Fetch re-run through the injectable `retryFetch` seam. Any other publish
+  receipt (`effect: 'unknown'` or `'confirmed'`, `status: 'uncertain'`, a malformed receipt, or no
+  failed/`none` receipt at all) is 409 `desk.retry.unsafe`; a generation run is 409
+  `desk.retry.use_resume` (resume it through `/api/desk/runs/:runId/continue` or Studio); a `workDir`
+  outside the allowlisted roots is 403 `desk.artifact.outside_root`, an unknown run 404
+  `desk.run.unknown`, a missing seam 503 `desk.runner.unavailable` and a seam failure 502
+  `desk.run.retry_failed`. A dispatch answers 202
+  `{runId, category, attempts: [{target, runId, status}]}` (`target: 'fetch'` for a fetch re-run).
+  `DeskClient.runs(filter?)`, `runArtifacts(runId)`, `runArtifactFile(runId, file)` and
+  `retryRun(runId, target?)` are the browser boundary; `run-inspector-panel.tsx` renders the 2-pane
+  console (Run History sidebar with category pills `All | Generation | Publish | Bot Fetch`, a
+  `Failed runs only` toggle and status badges; Node Execution Waterfall; artifact tree beside the
+  `Structured JSON/File` | `Stdout/Stderr Log` | `Input → Output Diff` viewer with truncation/missing
+  banners; diagnostics; `Copy Repro CLI`; and one Retry button per safe target only when the retry
+  verdict is safe) over the kit-free `run-inspector-view.ts` (`filterRuns`, `buildStepWaterfall`,
+  `computeLineDiff`, `buildReproCliCommand`, `canRetryRun`). `#tab=inspector` with no `run=` renders
+  the `inspector-empty` empty state; `#tab=inspector&run=<runId>` opens that run.
 - **Media Desk 2.0 UI surfaces (G868):** the 2.0 shell state lived in the module's hash as
   `#tab=<ideas|content|schedule|insights|styles>[&item=<id>][&type=<all|article|image|storyboard|song|podcast|video>]`
   (historical: the 3.0 shell above rewrites it on load);
@@ -2254,10 +2309,10 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
   It refuses with 400 `desk.generate.refused` for in-process formats (`article`/`image`/`storyboard`
   use `produce`) and for `video`, whose `kk-video-generate` needs an authored `brief.yaml`.
 - Board parity: `/api/desk/*` exposes `state, items, items/:id, collect-inbox, templates, presets,
-  insights, channels, files/:path` (GET) and
+  insights, channels, runs, runs/:runId/artifacts, files/:path` (GET) and
   `ops, undo, capture-url, upload, produce, produce/regen, revise, export, style/extract,
   insights/import, insights/learn, quality, freeze, publish, generate, runs/:runId/continue,
-  bots/:name/refresh` (POST). Every POST
+  runs/:runId/retry, bots/:name/refresh` (POST). Every POST
   fails closed with 403 when `board.actions.enabled` is false, requires `X-KK-Action: 1`, refuses a cross-origin request or
   a `Host` ≠ `Origin`, parses its body through a strict Zod schema under a 512 KB cap, and serves
   media only through a `realpath` jail (403 on escape, 404 on absence). A model/launcher seam that is
@@ -2271,11 +2326,12 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
   Studio workbench opened by selecting an item
   (the panel element persists so `ModuleTabs`' `aria-controls` never orphans). `#tab=<tab>&item=<id>`
   is the module's state, so reload and Back preserve both. One file per view —
-  `hub-panel`/`content-panel`/`delegated-tabs`/`schedule-panel`/`insights-panel`/`styles-panel`/
-  `studio-panel`, plus
+  `hub-panel`/`content-panel`/`delegated-tabs`/`run-inspector-panel`/`schedule-panel`/
+  `insights-panel`/`styles-panel`/`studio-panel`, plus
   `voice-insights` — over the pure projections in `view.ts` (`monthGrid`, `dailyViewBuckets`,
-  `platformShares`, `topPieces`, `scheduleRail`, stage/series/cover rules) and the single HTTP seam
-  `client.ts`. All layout rules live in `apps/board/src/shared/board.css` scoped to
+  `platformShares`, `topPieces`, `scheduleRail`, stage/series/cover rules) and
+  `run-inspector-view.ts` (the Run Inspector's filter, waterfall, diff, repro and retry rules), and
+  the single HTTP seam `client.ts`. All layout rules live in `apps/board/src/shared/board.css` scoped to
   `.kk-board-desk` and consume only `--color-spur-*` tokens, so light and dark follow the host theme;
   `vendors/dsh-media-desk` is a UX reference only and `scripts/tests/board-package.test.ts` asserts
   neither the emitted bundle nor its stylesheet mentions it.

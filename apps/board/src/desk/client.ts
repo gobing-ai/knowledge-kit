@@ -88,6 +88,14 @@ export interface DeskClient {
         accounts: { id: string; platform: string; handle: string; importer: string; updatedAt: number }[];
         posts: { accountId: string; title: string; views: number; likes: number }[];
     }>;
+    /** GET the indexed Generation, Publish and Bot Fetch runs (G87 R1). */
+    runs(filter?: DeskRunFilterQuery): Promise<{ runs: DeskRunSummary[] }>;
+    /** GET one run's waterfall, artifact listing, diagnostics and retry verdict (G87 R1/R2). */
+    runArtifacts(runId: string): Promise<DeskRunDetail>;
+    /** GET one `workDir`-relative artifact body, capped and jailed server-side (G87 R2). */
+    runArtifactFile(runId: string, file: string): Promise<DeskArtifactContent>;
+    /** POST a bounded retry for a safe target (publish `effect: none` receipt or bot fetch, G87 R3). */
+    retryRun(runId: string, target?: string): Promise<DeskMutation<DeskRetryResponse>>;
 }
 
 /**
@@ -138,6 +146,118 @@ export interface DeskTemplateRow {
     outputType: string;
     name: string;
     builtin: boolean;
+}
+
+/** Run families the Run Inspector indexes (mirrors `apps/cli/src/desk/run-inspector.ts`). */
+export type DeskRunCategory = 'generation' | 'publish' | 'fetch';
+
+/** Run-level status shown on the Run History row. */
+export type DeskRunStatus = 'running' | 'paused' | 'failed' | 'succeeded';
+
+/** One step's status in the node execution waterfall. */
+export type DeskStepStatus = 'succeeded' | 'failed' | 'paused' | 'skipped' | 'running';
+
+/** Classified artifact kind (drives the viewer tab). */
+export type DeskArtifactKind = 'json' | 'markdown' | 'yaml' | 'log' | 'text';
+
+/** One row of the Run History sidebar. */
+export interface DeskRunSummary {
+    runId: string;
+    category: DeskRunCategory;
+    workflow: string;
+    status: DeskRunStatus;
+    itemId?: string;
+    itemTitle?: string;
+    workDir?: string;
+    failedStep?: string;
+    startedAt?: string;
+    finishedAt?: string;
+    durationMs?: number;
+}
+
+/** One node execution waterfall row. */
+export interface DeskRunStep {
+    id: string;
+    status: DeskStepStatus;
+    durationMs?: number;
+    startedAt?: string;
+    finishedAt?: string;
+    error?: string;
+    artifacts: readonly string[];
+}
+
+/** One artifact listing row (`availability: 'missing'` is explicit, never synthesized). */
+export interface DeskArtifactEntry {
+    /** `workDir`-relative POSIX path. */
+    path: string;
+    kind: DeskArtifactKind;
+    availability: 'available' | 'missing';
+    sizeBytes?: number;
+    stepId?: string;
+}
+
+/** One artifact body: the capped text plus parsed JSON only when the whole body was read. */
+export interface DeskArtifactContent {
+    path: string;
+    availability: 'available' | 'missing';
+    sizeBytes: number;
+    truncated: boolean;
+    content?: string;
+    parsedJson?: unknown;
+}
+
+/** One deterministic diagnostic banner row. */
+export interface DeskRunDiagnostic {
+    code: string;
+    severity: 'error' | 'warning' | 'info';
+    message: string;
+    stepId?: string;
+}
+
+/** One publish target that passed the `ReceiptSchema` retry gate. */
+export interface DeskRetryTarget {
+    target: string;
+    receiptPath: string;
+    plugin: string;
+    profile: string;
+    mode: 'draft' | 'live';
+}
+
+/** Retry verdict for a run: `safe` carries the targets; otherwise a refusal code. */
+export type DeskRetrySafety =
+    | { safe: true; category: DeskRunCategory; workDir: string; targets: DeskRetryTarget[] }
+    | { safe: false; code: string; reason: string };
+
+/** Full Run Inspector detail for one run (`GET /api/desk/runs/:runId/artifacts`). */
+export interface DeskRunDetail {
+    run: DeskRunSummary;
+    workDir?: string;
+    timeline: DeskRunStep[];
+    artifacts: DeskArtifactEntry[];
+    diagnostics: DeskRunDiagnostic[];
+    retry: DeskRetrySafety;
+}
+
+/** Query filters for `GET /api/desk/runs`. */
+export interface DeskRunFilterQuery {
+    category?: DeskRunCategory;
+    status?: DeskRunStatus;
+    itemId?: string;
+    limit?: number;
+}
+
+/** One retry attempt the route dispatched (`POST /api/desk/runs/:runId/retry`). */
+export interface DeskRetryAttempt {
+    target: string;
+    runId: string;
+    status: string;
+}
+
+/** Body of a successful retry dispatch. */
+export interface DeskRetryResponse {
+    runId: string;
+    category: DeskRunCategory;
+    attempts: DeskRetryAttempt[];
 }
 
 /** Options for {@link createDeskClient}. */
@@ -283,6 +403,43 @@ export function createDeskClient(options: DeskClientOptions): DeskClient {
                 }[];
                 posts: { accountId: string; title: string; views: number; likes: number }[];
             };
+        },
+        async runs(filter = {}) {
+            const params = new URLSearchParams();
+            if (filter.category !== undefined) params.set('category', filter.category);
+            if (filter.status !== undefined) params.set('status', filter.status);
+            if (filter.itemId !== undefined) params.set('itemId', filter.itemId);
+            if (filter.limit !== undefined) params.set('limit', String(filter.limit));
+            const query = params.toString();
+            const response = await doFetch(`${base}/api/desk/runs${query === '' ? '' : `?${query}`}`, {
+                headers: { accept: 'application/json' },
+            });
+            if (!response.ok) throw new Error(`desk runs failed (${response.status})`);
+            return (await response.json()) as { runs: DeskRunSummary[] };
+        },
+        async runArtifacts(runId) {
+            const response = await doFetch(`${base}/api/desk/runs/${encodeURIComponent(runId)}/artifacts`, {
+                headers: { accept: 'application/json' },
+            });
+            if (!response.ok) throw new Error(`desk run artifacts failed (${response.status})`);
+            return (await response.json()) as DeskRunDetail;
+        },
+        async runArtifactFile(runId, file) {
+            const response = await doFetch(
+                `${base}/api/desk/runs/${encodeURIComponent(runId)}/artifacts?file=${encodeURIComponent(file)}`,
+                { headers: { accept: 'application/json' } },
+            );
+            if (!response.ok) throw new Error(`desk run artifact failed (${response.status})`);
+            return (await response.json()) as DeskArtifactContent;
+        },
+        async retryRun(runId, target) {
+            return readJson<DeskRetryResponse>(
+                await doFetch(`${base}/api/desk/runs/${encodeURIComponent(runId)}/retry`, {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json', 'x-kk-action': '1' },
+                    body: JSON.stringify(target === undefined ? {} : { target }),
+                }),
+            );
         },
     };
 }

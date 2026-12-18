@@ -140,28 +140,6 @@ export function PublishTab(props: PublishTabProps) {
     );
 }
 
-/** Run Inspector placeholder: names the run the hash selected until 0557 builds the timeline. */
-export function RunInspectorTab(props: { client: DeskClient; runId: string | undefined }) {
-    return (
-        <section aria-label="Run Inspector" className="kk-desk-delegated">
-            <h3>Run Inspector</h3>
-            {props.runId === undefined ? (
-                <EmptyState testId="inspector-empty">
-                    No run selected. Failed Runs on Hub &amp; Pipeline lead here.
-                </EmptyState>
-            ) : (
-                <>
-                    <p>
-                        Run <code>{props.runId}</code> is selected.{' '}
-                        <a href={props.client.runUrl(props.runId)}>Open it on the Board</a>.
-                    </p>
-                    <p className="kk-desk-hint">The run timeline, retries and gate answers arrive with a later task.</p>
-                </>
-            )}
-        </section>
-    );
-}
-
 /** Collectors placeholder: the collector fleet view (kk bot batch feedback collectors) is task 0561's. */
 export function CollectorsNotice() {
     return (
