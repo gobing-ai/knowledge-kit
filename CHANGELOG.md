@@ -1,5 +1,65 @@
 ## [Unreleased]
 
+## [0.2.11] - 2026-12-18
+
+### Added
+
+- feat(board): add the full-width editorial schedule calendar, kk bot feedback collectors and Brand Studio (fda1fe13c)
+<!-- src: apps/cli/src/desk/readback-sync.ts:22 · confidence: HIGH -->
+
+- feat(board): consolidate publish into the Publish Center with freeze gate, tiered channel matrix and delivery receipts (1367547fe)
+<!-- src: apps/board/src/desk/publish-center.tsx:194 · confidence: HIGH -->
+
+- feat(news): guard the kk news schedule and bind the RSS gate to the episode guid (27bb6ba33)
+<!-- src: scripts/guard-news-scheduler.ts:4 · confidence: HIGH -->
+
+- feat(board): build the format-adaptive A/V production studio with answerText HITL and the storyboard-to-video brief bridge (2752dbe0b)
+<!-- src: apps/board/src/desk/studio-av.tsx:579 · confidence: HIGH -->
+
+- feat(board): build the Editorial & Visual Studio 3-column workbench and 4-branch image studio (bfa1068e5)
+<!-- src: apps/board/src/desk/studio-editorial-view.ts:53 · confidence: HIGH -->
+
+- feat(board): add the Run Inspector with run trace, artifact viewer and safe recovery actions (0eafff0cd)
+<!-- src: apps/cli/src/desk/run-inspector.ts:803 · confidence: HIGH -->
+
+- feat(board): build the Desk v3 six-tab shell with Command Hub and Needs Attention strip (d8d3c21a2)
+<!-- src: apps/board/src/desk/hub-panel.tsx:22 · confidence: HIGH -->
+
+### Fixed
+
+- fix(board): satisfy Biome specificity and optional-chain lint on desk css and collectors (35e16ba8e)
+<!-- src: apps/board/src/desk/collectors-view.ts:97 · confidence: HIGH -->
+
+- fix(jike-pub): stop the test afterEach rm from deleting the next test's fixture (b33454f46)
+<!-- src: plugins/publishings/jike-pub/tests/jike-pub.test.ts:43 · confidence: HIGH -->
+
+- fix(news): keep gateway ok flags out of the guard result and record 0554/0555 evidence (1ca307712)
+<!-- src: scripts/guard-news-scheduler.ts:150 · confidence: HIGH -->
+
+### Other
+
+- docs(tasks): rewrite 0556-0561 acceptance evidence rows with file:line anchors (828ac252d)
+
+- chore: merge b33454f46 into main (48b772a90)
+
+- chore(wrap): close G87 feature status and evidence note (d108f3596)
+
+- chore: merge b8db37fea into sp/runall-g87-b283 (e5ec2c327)
+
+- chore: merge 1ca307712 into main (b8db37fea)
+
+- docs(desk): document the exported inspector and A/V view symbols (372d4c278)
+
+- docs(tasks): drop stale scratch artifact citation from 0555 Plan (a531a1e50)
+
+- chore(wrap): dev-runall 0554,0555 close-out learnings (6c4ae6077)
+
+- chore(project): keep design prototypes out of Biome and ignore the Board scratch store (be7f3f20d)
+
+- docs(tasks): plan G87 media desk v3 desktop and bot feedback loop (46c8240b9)
+
+- docs(tasks): add scheduler guard and RSS-gate diagnosis tasks (96e9ba9f2)
+
 ## [0.2.10] - 2026-12-16
 
 ### Fixed
