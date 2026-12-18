@@ -258,9 +258,13 @@ export function parseMusicChecks(json: string | null | undefined): MusicChecks {
 
 /** H.264 9:16 @30fps target `video-verify` enforces (`plugins/kk/scripts/video-stages.ts`). */
 export const VIDEO_VERIFY_WIDTH = 1080;
+/** Frame height of the verified 9:16 H.264 target. */
 export const VIDEO_VERIFY_HEIGHT = 1920;
+/** Target frame rate of the verified H.264 render. */
 export const VIDEO_VERIFY_FPS = 30;
+/** Allowed frame-rate deviation when checking `verification.json`. */
 export const VIDEO_VERIFY_FPS_TOLERANCE = 0.5;
+/** Allowed duration deviation (seconds) when checking `verification.json`. */
 export const VIDEO_VERIFY_DURATION_TOLERANCE_SEC = 0.25;
 
 /** The `verification.json` probe the Video Studio renders. */
@@ -529,6 +533,7 @@ export function buildHitlPrompt(outputType: string, pausedStep: string): HitlPro
 
 /** The storyboard item-body section headings the Studio edits (0559 R3). */
 export const STORYBOARD_LOGLINE_HEADING = 'Logline';
+/** The body heading of the locked character/palette sheet section. */
 export const STORYBOARD_CHARACTERS_HEADING = 'Characters & Setting';
 
 /** The single-line `## <heading>` matcher source: spaces/tabs only, never a newline. */
@@ -632,6 +637,7 @@ export function audioAssetPaths(productions: readonly { outputJson: string | nul
     return paths;
 }
 
+/** The step id a run is paused on (else the failed step, else the fallback), or `''` when unknown. */
 export function pausedStepOf(
     timeline: readonly { id: string; status: string }[] | undefined,
     failedStep?: string,

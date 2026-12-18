@@ -41,6 +41,7 @@ const DESK_WORKFLOW_NAMES: ReadonlySet<string> = new Set<string>([...DESK_WORKFL
 
 /** Board-side ceiling for `GET /api/desk/runs` (bounds the response). */
 export const DESK_RUN_LIMIT_DEFAULT = 50;
+/** Largest `limit` the runs route accepts. */
 export const DESK_RUN_LIMIT_MAX = 100;
 
 /** Most files one artifact walk will list. */
@@ -178,7 +179,9 @@ export interface DeskRetryDispatch {
     status: string;
 }
 
+/** Injected publish-retry seam (defaults to the publish launcher). */
 export type RetryPublish = (input: DeskRetryInput) => Promise<DeskRetryDispatch>;
+/** Injected bot-fetch retry seam (defaults to the readback runner). */
 export type RetryFetch = (input: DeskFetchRetryInput) => Promise<DeskRetryDispatch>;
 
 /** A refusal the Board route maps straight to its HTTP status (`400`/`403`/`404`). */
