@@ -1,8 +1,10 @@
 import { Badge, Button } from '@gobing-ai/spur/board/ui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { DeskChatMessage, DeskClient, DeskProductionRow, DeskUndoEntry } from './client';
+import type { DeskChatMessage, DeskClient, DeskGenerateParams, DeskProductionRow, DeskUndoEntry } from './client';
 import { PublishDrawer } from './publish-drawer';
 import { StudioArticle, type StudioStyleOption } from './studio-article';
+import { type AvContinuePayload, type AvWorkflowRunRow, StudioAv } from './studio-av';
+import { audioAssetPaths } from './studio-av-view';
 import {
     computeLifecycleStep,
     type GalleryAsset,
@@ -14,8 +16,8 @@ import {
 } from './studio-editorial-view';
 import { StudioImage } from './studio-image';
 import { StudioMedia } from './studio-media';
-import { StudioStoryboard } from './studio-storyboard';
-import { clampShotCount, type DeskViewItem, type DeskViewShot, MAX_SHOTS, mediaFileOf, studioFormatOf } from './view';
+import { type StoryboardPromotePayload, StudioStoryboard } from './studio-storyboard';
+import { clampShotCount, type DeskTab, type DeskViewItem, type DeskViewShot, MAX_SHOTS, studioFormatOf } from './view';
 
 /**
  * Studio — the format-adaptive workbench (G864/0509 R1; G868 R6; 0558 v3).
@@ -52,6 +54,8 @@ export interface StudioPanelProps {
     frameUrl: (frame: string) => string;
     /** The Style Card catalog (`GET /api/desk/state` → `styles`). */
     styles: readonly StudioStyleOption[];
+    /** The active tab: `av` hosts the A/V Production Studio for storyboard items. */
+    tab?: DeskTab;
 }
 
 /** The cover asset name the `image` cover branch and `produce/regen target: 'cover'` both write. */
@@ -83,6 +87,8 @@ export function StudioPanel(props: StudioPanelProps) {
     const [shotCount, setShotCount] = useState(0);
     const [shots, setShots] = useState<DeskViewShot[]>([]);
     const [productions, setProductions] = useState<DeskProductionRow[]>([]);
+    const [workflowRuns, setWorkflowRuns] = useState<readonly AvWorkflowRunRow[]>([]);
+    const [characters, setCharacters] = useState('');
     const [chat, setChat] = useState<readonly DeskChatMessage[]>([]);
     const [undo, setUndo] = useState<readonly DeskUndoEntry[]>([]);
     /** The item revision whose detail is already on screen, so a refresh cannot re-read it twice. */
@@ -104,15 +110,19 @@ export function StudioPanel(props: StudioPanelProps) {
         try {
             const detail = await props.client.item(props.item.id);
             setProductions(detail.productions ?? []);
+            setWorkflowRuns(detail.workflowRuns ?? []);
             setChat(detail.chat ?? []);
             setUndo(detail.undo ?? []);
             const storyboard = (detail.productions ?? []).find(
                 (row) => row.kind === 'storyboard' && row.shotsJson !== null,
             );
             setShots(storyboard?.shotsJson == null ? [] : (JSON.parse(storyboard.shotsJson) as DeskViewShot[]));
+            setCharacters((detail.productions ?? []).find((row) => row.kind === 'storyboard')?.characters ?? '');
         } catch {
             setShots([]);
             setProductions([]);
+            setWorkflowRuns([]);
+            setCharacters('');
             setChat([]);
             setUndo([]);
         }
@@ -294,17 +304,33 @@ export function StudioPanel(props: StudioPanelProps) {
         await loadDetail();
     };
 
-    const generateMedia = async (): Promise<void> => {
-        await props.run(() => props.client.post('generate', { id: props.item.id }), 'generation launched');
+    const generateMedia = async (params: DeskGenerateParams | undefined): Promise<void> => {
+        await props.run(() => props.client.generate(props.item.id, params), 'generation launched');
         await loadDetail();
     };
 
-    const continueRun = async (runId: string, answer: 'yes' | 'no'): Promise<void> => {
+    const continueRun = async (runId: string, payload: AvContinuePayload): Promise<void> => {
         await props.run(
-            () => props.client.continueRun(runId, { answer }),
-            answer === 'yes' ? `run ${runId} continued` : `run ${runId} cancelled`,
+            () => props.client.continueRun(runId, payload),
+            payload.answer === 'cancel'
+                ? `run ${runId} cancelled`
+                : payload.answerText === undefined
+                  ? `run ${runId} continued`
+                  : `run ${runId} answered`,
         );
         await loadDetail();
+    };
+
+    /** Promote the storyboard to a `kk-video-generate` brief.yaml and refresh the brief card. */
+    const promoteVideo = async (payload: StoryboardPromotePayload): Promise<MutationResult> => {
+        let outcome: MutationResult = { ok: true };
+        await props.run(async () => {
+            const result = await props.client.promoteStoryboardToVideo({ id: props.item.id, ...payload });
+            outcome = result.ok ? { ok: true } : { ok: false, code: result.code, message: result.message };
+            return result;
+        }, 'video brief promoted');
+        await loadDetail();
+        return outcome;
     };
 
     const reviseShot = async (shot: DeskViewShot, prompt: string): Promise<void> => {
@@ -331,7 +357,6 @@ export function StudioPanel(props: StudioPanelProps) {
     /** The image gallery: every image file the item's productions rendered, with its source job. */
     const gallery = useMemo(() => imageGalleryOf(productions), [productions]);
 
-    const hasMedia = productions.some((row) => mediaFileOf(row.outputJson) !== null);
     const step = useMemo(() => computeLifecycleStep(props.item, productions), [props.item, productions]);
 
     const body = () => {
@@ -350,6 +375,34 @@ export function StudioPanel(props: StudioPanelProps) {
             );
         }
         if (format === 'storyboard') {
+            if (props.tab === 'av') {
+                return (
+                    <StudioAv
+                        item={props.item}
+                        client={props.client}
+                        disabled={props.disabled}
+                        productions={productions}
+                        workflowRuns={workflowRuns}
+                        frameUrl={props.frameUrl}
+                        draftBody={draftBody}
+                        onDraftBody={setDraftBody}
+                        onGenerate={generateMedia}
+                        onContinueRun={continueRun}
+                        storyboard={{
+                            shots,
+                            disabled: props.disabled,
+                            onRevise: reviseShot,
+                            onRegenerate: regenerateShot,
+                            onProduce: produceStoryboard,
+                            shotCount,
+                            onShotCount: (count) => setShotCount(clampShotCount(count)),
+                            maxShots: MAX_SHOTS,
+                            characters,
+                            onPromote: promoteVideo,
+                        }}
+                    />
+                );
+            }
             return (
                 <StudioStoryboard
                     shots={shots}
@@ -361,6 +414,13 @@ export function StudioPanel(props: StudioPanelProps) {
                     shotCount={shotCount}
                     onShotCount={(count) => setShotCount(clampShotCount(count))}
                     maxShots={MAX_SHOTS}
+                    body={draftBody}
+                    onBody={setDraftBody}
+                    client={props.client}
+                    productions={productions}
+                    audioAssets={audioAssetPaths(productions, props.item.id)}
+                    characters={characters}
+                    onPromote={promoteVideo}
                 />
             );
         }
@@ -371,10 +431,12 @@ export function StudioPanel(props: StudioPanelProps) {
                     client={props.client}
                     disabled={props.disabled}
                     productions={productions}
+                    workflowRuns={workflowRuns}
                     fileUrl={props.frameUrl}
-                    onContinue={continueRun}
+                    draftBody={draftBody}
+                    onDraftBody={setDraftBody}
+                    onContinueRun={continueRun}
                     onGenerate={generateMedia}
-                    hasMedia={hasMedia}
                 />
             );
         }

@@ -7,7 +7,7 @@ import {
     launchDeskGeneration,
     type WorkflowLauncher,
 } from '../../src/desk/runs';
-import { cleanupEnv, openEnv } from './helpers';
+import { cleanupEnv, fs, openEnv } from './helpers';
 
 afterAll(cleanupEnv);
 
@@ -137,6 +137,157 @@ describe('launchDeskGeneration (G866 R4 — async multi-format generation)', () 
             launchDeskGeneration(env.store, { itemId: item.id, worksDir: env.worksDir, launcher }),
         ).rejects.toThrow('spur down');
         expect(await env.store.listProductions(item.id)).toEqual([]);
+    });
+
+    it('forwards song and podcast params into the shipped workflow var names (0559 R1)', async () => {
+        const env = await openEnv();
+        const song = await env.store.createItem({ title: 'rain', slug: 'rain', outputType: 'song' });
+        const podcast = await env.store.createItem({ title: 'AI weekly', outputType: 'podcast' });
+        const fake = fakeLauncher();
+        await launchDeskGeneration(env.store, {
+            itemId: song.id,
+            worksDir: env.worksDir,
+            launcher: fake.launcher,
+            params: { format: 'lofi', theme: 'rainy-night', directions: 3, deliveryProfile: 'loud', dryRun: true },
+        });
+        expect(fake.calls[0]).toEqual({
+            workflow: 'kk-music',
+            vars: {
+                topic: 'rain',
+                idea_file: '',
+                format: 'lofi',
+                works: env.worksDir,
+                theme: 'rainy-night',
+                directions: '3',
+                delivery_profile: 'loud',
+                dry_run: 'true',
+            },
+        });
+        await launchDeskGeneration(env.store, {
+            itemId: podcast.id,
+            worksDir: env.worksDir,
+            launcher: fake.launcher,
+            params: { voiceProfile: 'narrator-en', language: 'ja', targetDurationMin: 12 },
+        });
+        expect(fake.calls[1]).toEqual({
+            workflow: 'kk-solo-podcast',
+            vars: {
+                topic: 'AI weekly',
+                input_file: '',
+                work_dir: join(env.worksDir, 'kk-solo-podcast', podcast.id),
+                voice_profile: 'narrator-en',
+                language: 'ja',
+                target_duration_min: '12',
+            },
+        });
+    });
+
+    it('launches kk-video-generate with an explicit briefFile and optional runtime_file inside worksDir (0559 R1)', async () => {
+        const env = await openEnv();
+        const item = await env.store.createItem({ title: 'v', outputType: 'video' });
+        const briefDir = join(env.worksDir, 'kk-video-generate', 'v');
+        await fs.ensureDir(briefDir);
+        const briefFile = join(briefDir, 'brief.yaml');
+        const runtimeFile = join(briefDir, 'runtime.yaml');
+        await fs.writeFile(briefFile, 'title: v\naudio: a.mp3\n');
+        await fs.writeFile(runtimeFile, 'provider: musetalk\n');
+        const fake = fakeLauncher('gen-video');
+        const result = await launchDeskGeneration(env.store, {
+            itemId: item.id,
+            worksDir: env.worksDir,
+            launcher: fake.launcher,
+            params: { briefFile, runtimeFile },
+        });
+        expect(result).toMatchObject({ workflow: 'kk-video-generate', runId: 'gen-video', status: 'launched' });
+        expect(fake.calls[0]).toEqual({
+            workflow: 'kk-video-generate',
+            vars: { brief_file: briefFile, run_dir: briefDir, works_root: env.worksDir, runtime_file: runtimeFile },
+        });
+        expect(await env.store.findProductionByRunId('gen-video')).toMatchObject({ kind: 'generate' });
+    });
+
+    it('resolves the video brief from the latest video-brief production, refusing missing or escaping paths', async () => {
+        const env = await openEnv();
+        const item = await env.store.createItem({ title: 'v', outputType: 'video' });
+        const fake = fakeLauncher('gen-from-prod');
+        await expect(
+            launchDeskGeneration(env.store, { itemId: item.id, worksDir: env.worksDir, launcher: fake.launcher }),
+        ).rejects.toThrow(/kk\.desk\.generate\.brief_required/);
+
+        const missing = join(env.worksDir, 'kk-video-generate', 'gone', 'brief.yaml');
+        await expect(
+            launchDeskGeneration(env.store, {
+                itemId: item.id,
+                worksDir: env.worksDir,
+                launcher: fake.launcher,
+                params: { briefFile: missing },
+            }),
+        ).rejects.toThrow(/kk\.desk\.generate\.brief_required/);
+        await expect(
+            launchDeskGeneration(env.store, {
+                itemId: item.id,
+                worksDir: env.worksDir,
+                launcher: fake.launcher,
+                params: { briefFile: '../outside-brief.yaml' },
+            }),
+        ).rejects.toThrow(/kk\.desk\.generate\.brief_refused/);
+        await expect(
+            launchDeskGeneration(env.store, {
+                itemId: item.id,
+                worksDir: env.worksDir,
+                launcher: fake.launcher,
+                params: { briefFile: '../outside.yaml' },
+            }),
+        ).rejects.toThrow(/kk\.desk\.generate\.brief_refused/);
+
+        const briefDir = join(env.worksDir, 'kk-video-generate', 'v');
+        await fs.ensureDir(briefDir);
+        const briefFile = join(briefDir, 'brief.yaml');
+        await fs.writeFile(briefFile, 'title: v\naudio: a.mp3\n');
+        const older = await env.store.createProduction(item.id, 'video-brief');
+        await env.store.completeProduction(older.id, JSON.stringify({ briefFile: join(briefDir, 'old.yaml') }));
+        const latest = await env.store.createProduction(item.id, 'video-brief');
+        await env.store.completeProduction(latest.id, JSON.stringify({ briefFile }));
+        // A newer unrelated production must not shadow the latest video-brief row.
+        const generateRow = await env.store.createProduction(item.id, 'generate', 'video');
+        await env.store.completeProduction(generateRow.id, JSON.stringify({}));
+
+        await launchDeskGeneration(env.store, {
+            itemId: item.id,
+            worksDir: env.worksDir,
+            launcher: fake.launcher,
+        });
+        expect(fake.calls[0]).toEqual({
+            workflow: 'kk-video-generate',
+            vars: { brief_file: briefFile, run_dir: briefDir, works_root: env.worksDir },
+        });
+    });
+
+    it('refuses a runtime file outside worksDir', async () => {
+        const env = await openEnv();
+        const item = await env.store.createItem({ title: 'v', outputType: 'video' });
+        const briefDir = join(env.worksDir, 'kk-video-generate', 'v');
+        await fs.ensureDir(briefDir);
+        const briefFile = join(briefDir, 'brief.yaml');
+        await fs.writeFile(briefFile, 'title: v\naudio: a.mp3\n');
+        const fake = fakeLauncher();
+        await expect(
+            launchDeskGeneration(env.store, {
+                itemId: item.id,
+                worksDir: env.worksDir,
+                launcher: fake.launcher,
+                params: { briefFile, runtimeFile: '../runtime.yaml' },
+            }),
+        ).rejects.toThrow(/kk\.desk\.generate\.brief_refused: runtime file escapes/);
+        await expect(
+            launchDeskGeneration(env.store, {
+                itemId: item.id,
+                worksDir: env.worksDir,
+                launcher: fake.launcher,
+                params: { briefFile, runtimeFile: join(briefDir, 'missing.yaml') },
+            }),
+        ).rejects.toThrow(/kk\.desk\.generate\.brief_refused: runtime file .* is missing/);
+        expect(fake.calls).toEqual([]);
     });
 });
 

@@ -2149,17 +2149,24 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
   `ATTACH`es the legacy file and copies all seven tables with `INSERT OR IGNORE` inside one
   `BEGIN IMMEDIATE` transaction that also records the marker. A pre-0510 database with unprefixed
   table names is accepted, and only the columns both schemas share are copied.
-- **Format-adaptive Studio (G868 R6):** `studio-panel.tsx` keeps only what all formats share — the
+- **Format-adaptive Studio (G868 R6; 0559 A/V studio):** `studio-panel.tsx` keeps only what all formats share — the
   title/save header, the action row, the revision rail and the publish drawer — and delegates the body
   by `studioFormatOf(item)`: `studio-article.tsx` (editor with a live Markdown **preview built from
   parsed blocks**, never `dangerouslySetInnerHTML`; selecting text seeds the rail's quote; the 1920×1080
   cover compositor and the figure list), `studio-image.tsx` (prompt + `format`/`style` preset pickers
   read from `GET /api/desk/presets`, plus the rendered gallery), `studio-storyboard.tsx` (**every**
-  recorded shot — the 6-tile cap is gone — with the rendered frame inside the lightbox beside
-  Revise/Regenerate), and `studio-media.tsx` (`song`/`podcast`/`video`: an HTML5 `<audio>`/`<video>`
-  player bound to `/api/desk/files/…` with the run's `.vtt` as its caption track, the launched
-  `workflow_run_id` rows with HITL Continue/Cancel through `client.continueRun`, and the shared
-  `ExternalJobsPanel` filtered to the desk's media workflows).
+  recorded shot — the 6-tile cap is gone — with an editable Logline and Locked Character Sheet beside
+  the grid, a daisyUI `<dialog class="modal">` Shot Lightbox beside Revise/Regenerate, and the Promote
+  Storyboard → Video `brief.yaml` form), and `studio-media.tsx`/`studio-av.tsx` (`song`/`podcast`/
+  `video`: the format-adaptive A/V production studio — live workflow stepper from
+  `workflowStepsForFormat`, per-format pre-launch parameter form, editable brief/lyrics/script, an
+  HTML5 `<audio>`/`<video>` player bound to `/api/desk/files/…` with the run's `.vtt` caption track, a
+  contextual HITL decision card built by `buildHitlPrompt` that posts `answer`/`answerText` through
+  `client.continueRun`, Take 01/02 players with `checks.json` LUFS/peak/verdict telemetry for
+  `kk-music`, `verification.json` H.264/AAC/geometry/fps/duration probe for `kk-video-generate`, and
+  `Inspect run` deep links to `#tab=inspector&run=<runId>` — **no** duplicate `ExternalJobsPanel`, which
+  renders only in the Hub Needs Attention strip). The pure rules live in `studio-av-view.ts`; `av` tab
+  hosts the A/V studio for `song`/`podcast`/`storyboard`/`video` items.
 - **Insights controls (G868 R4):** the tab's `7d | 30d | 90d` presets drive `dailyViewBuckets`, the KPI cards (views, likes and the platform count), the top-pieces table and the chart/table from one `windowDays` — `metricsInWindow` folds cumulative rows first, then keeps the window's days, so every surface sums the same rows; **Import CSV** posts `POST /api/desk/insights/import` (`{csv}`, refused above the 200 000-character `CSV_IMPORT_LIMIT`) and **Add manual metrics** posts the ops plane `{op: 'metric.upsert', ...}` (non-negative integer `views`/`likes`/`comments`/`shares`, blank = 0); **Learn rules** posts `/api/desk/insights/learn` and lists the proposals, which stay inactive until the Styles tab activates them; the **Channels & Bots** grid projects `GET /api/desk/channels` verbatim (`channelCards`) and degrades to a hint when the route fails or is empty.
 - **Styles, rules and the preset catalog (G868 R5):** `GET /api/desk/presets` (read-only) projects the
   four preset families the Styles tab browses — `image`, `music` and `video` as the YAML files under
@@ -2344,20 +2351,41 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
   same-origin and `X-KK-Action: 1`, with the name validated as one path segment) drops that plugin's
   cached verdict, re-probes, and answers the fresh row; an unbound name is 404 `desk.bot.unknown`.
   `DeskClient.channels()` / `refreshBot(name)` are the browser boundary.
-  `POST /api/desk/generate` (`DeskGenerateSchema`: `{id}`) launches the long-running generation
-  workflow the item's output type is registered to (`song` → `kk-music` with `idea_file` = the
-  item's desk-idea Markdown or `topic` = its title; `podcast` → `kk-solo-podcast` with
-  `work_dir = <works>/kk-solo-podcast/<slug>`) through the `createSpurWorkflowLauncher` seam
-  (`spur workflow run <workflow>.yaml --vars … --async --json`), writes a `generate` production
-  carrying the `runId` after a successful launch, and answers 202
+  `POST /api/desk/generate` (`DeskGenerateSchema`: `{id, params?}` with a strict optional `params`
+  block — `format`, `theme`, `directions` 1–6, `deliveryProfile`, `dryRun`, `voiceProfile`, `language`
+  (`zh-CN`/`en`/`ja`), `targetDurationMin` 1–90, `briefFile`, `runtimeFile`) launches the long-running
+  generation workflow the item's output type is registered to: `song` → `kk-music` with `idea_file` =
+  the item's desk-idea Markdown or `topic` = its title (`format` defaults `song`; `theme`,
+  `directions`, `delivery_profile`, `dry_run` forwarded when supplied); `podcast` → `kk-solo-podcast`
+  with `work_dir = <works>/kk-solo-podcast/<slug>` (`voice_profile`, `language`,
+  `target_duration_min` forwarded); `video` → `kk-video-generate` with `brief_file` resolved from
+  `params.briefFile` else the latest completed `video-brief` production, verified inside `worksDir` and
+  required to exist (still `kk.desk.generate.brief_required` when absent, `kk.desk.generate.brief_refused`
+  when a path escapes the works root), plus `run_dir`, `works_root` and an optional `runtime_file`
+  (`params.runtimeFile` else the promoted runtime beside the brief). It goes through the
+  `createSpurWorkflowLauncher` seam (`spur workflow run <workflow>.yaml --vars … --async --json`),
+  writes a `generate` production carrying the `runId` after a successful launch, and answers 202
   `{productionId, workflow, runId, status}`, so the continue route can resume the run's HITL gates.
   It refuses with 400 `desk.generate.refused` for in-process formats (`article`/`image`/`storyboard`
-  use `produce`) and for `video`, whose `kk-video-generate` needs an authored `brief.yaml`.
+  use `produce`) and for a `video` item with no promoted brief.
+  `POST /api/desk/storyboard/promote-video` (`DeskPromoteVideoSchema`: `{id, audioPath, format?`
+  (`editorial`|`avatar`|`hybrid-pip`, default `editorial`), `style?` (`neutral`|`daily-ai`|`salty-pilot`,
+  default `neutral`), `provider?` (`local-ken-burns`|`wan21-i2v`|`comfyui-minimax-h3`|`musetalk`|
+  `echomimic-v2`), `allowEditorialFallback?`, `createVideoItem?` (default `false`)}) materializes
+  `<works>/kk-video-generate/<slug>/brief.yaml` from a `storyboard`/`video` item's shots: the audio
+  path is realpath-jailed inside `worksDir` (403 `desk.video.audio_refused` on escape, 400
+  `desk.video.audio_required` when missing), the brief carries only `VideoBriefSchema` keys (`title`,
+  brief-relative `audio`, existing shot `images`, `format`, `style`, `description` from the `## Logline`
+  section), and a sibling `runtime.yaml` matching `VideoRuntimeSchema` is written only when `provider`
+  or `allowEditorialFallback` is given (local editorial stays the default). It records a completed
+  `video-brief` production `{briefFile, runtimeFile, format, style, shotCount}` on the target item
+  (a new `video` item when `createVideoItem` is true) and answers 201 `{briefFile, runtimeFile,
+  targetItemId}`; `DeskClient.promoteStoryboardToVideo(payload)` is the browser boundary.
 - Board parity: `/api/desk/*` exposes `state, items, items/:id, collect-inbox, templates, presets,
   insights, channels, runs, runs/:runId/artifacts, files/:path` (GET) and
   `ops, undo, capture-url, upload, produce, produce/regen, revise, export, style/extract,
-  insights/import, insights/learn, quality, freeze, publish, generate, runs/:runId/continue,
-  runs/:runId/retry, bots/:name/refresh` (POST). Every POST
+  insights/import, insights/learn, quality, freeze, publish, generate,
+  storyboard/promote-video, runs/:runId/continue, runs/:runId/retry, bots/:name/refresh` (POST). Every POST
   fails closed with 403 when `board.actions.enabled` is false, requires `X-KK-Action: 1`, refuses a cross-origin request or
   a `Host` ≠ `Origin`, parses its body through a strict Zod schema under a 512 KB cap, and serves
   media only through a `realpath` jail (403 on escape, 404 on absence). A model/launcher seam that is

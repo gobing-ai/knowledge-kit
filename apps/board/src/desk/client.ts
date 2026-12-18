@@ -75,6 +75,10 @@ export interface DeskClient {
     }>;
     /** POST `produce/regen`: re-render the cover, one asset (`filename`), one figure (`anchor`) or one shot (`index`). */
     regen(payload: DeskRegenPayload): Promise<DeskMutation<DeskRegenResult>>;
+    /** POST `generate`: launch the format's long-running workflow with optional pre-launch params (0559 R1). */
+    generate(id: string, params?: DeskGenerateParams): Promise<DeskMutation<DeskGenerateResult>>;
+    /** POST `storyboard/promote-video`: materialize a `kk-video-generate` brief.yaml (0559 R1). */
+    promoteStoryboardToVideo(payload: DeskPromoteVideoPayload): Promise<DeskMutation<DeskPromoteVideoResult>>;
     /** The Board's run-detail URL for a recorded run id — where a publish receipt links (G867 R4). */
     runUrl(runId: string): string;
     /** GET the manifest-driven channel catalog with bot readiness (G867 R2). */
@@ -125,6 +129,8 @@ export interface DeskProductionRow {
     kind: string;
     status: string;
     shotsJson: string | null;
+    /** The locked character/setting sheet the storyboard production rendered with. */
+    characters?: string | null;
     outputJson: string | null;
     /** Spur workflow run the production launched, when it was launched asynchronously. */
     workflowRunId?: string | null;
@@ -173,6 +179,47 @@ export type DeskRegenResult =
     | { regenerated: string; target: 'asset'; prompt: string }
     | { regenerated: string; anchor: string }
     | { regenerated: string; index: number; rendered: number };
+
+/** Strict per-format pre-launch parameters for `POST /api/desk/generate` (0559 R1). */
+export interface DeskGenerateParams {
+    format?: string;
+    theme?: string;
+    directions?: number;
+    deliveryProfile?: string;
+    dryRun?: boolean;
+    voiceProfile?: string;
+    language?: 'zh-CN' | 'en' | 'ja';
+    targetDurationMin?: number;
+    briefFile?: string;
+    runtimeFile?: string;
+}
+
+/** What `POST /api/desk/generate` answers 202 with. */
+export interface DeskGenerateResult {
+    productionId: string;
+    workflow: string;
+    runId: string;
+    status: string;
+}
+
+/** Body of `POST /api/desk/storyboard/promote-video` (0559 R1). */
+export interface DeskPromoteVideoPayload {
+    id: string;
+    /** Existing audio file inside `worksDir` (absolute, works-relative or `files/<item>/<name>`). */
+    audioPath: string;
+    format?: 'editorial' | 'avatar' | 'hybrid-pip';
+    style?: 'neutral' | 'daily-ai' | 'salty-pilot';
+    provider?: 'local-ken-burns' | 'wan21-i2v' | 'comfyui-minimax-h3' | 'musetalk' | 'echomimic-v2';
+    allowEditorialFallback?: boolean;
+    createVideoItem?: boolean;
+}
+
+/** What `POST /api/desk/storyboard/promote-video` answers 201 with. */
+export interface DeskPromoteVideoResult {
+    briefFile: string;
+    runtimeFile: string | null;
+    targetItemId: string;
+}
 
 /** One browsable preset: name, where it came from, and the file that holds it. */
 export interface DeskPresetEntry {
@@ -381,6 +428,24 @@ export function createDeskClient(options: DeskClientOptions): DeskClient {
         async regen(payload) {
             return readJson<DeskRegenResult>(
                 await doFetch(`${base}/api/desk/produce/regen`, {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json', 'x-kk-action': '1' },
+                    body: JSON.stringify(payload),
+                }),
+            );
+        },
+        async generate(id, params) {
+            return readJson<DeskGenerateResult>(
+                await doFetch(`${base}/api/desk/generate`, {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json', 'x-kk-action': '1' },
+                    body: JSON.stringify(params === undefined ? { id } : { id, params }),
+                }),
+            );
+        },
+        async promoteStoryboardToVideo(payload) {
+            return readJson<DeskPromoteVideoResult>(
+                await doFetch(`${base}/api/desk/storyboard/promote-video`, {
                     method: 'POST',
                     headers: { 'content-type': 'application/json', 'x-kk-action': '1' },
                     body: JSON.stringify(payload),

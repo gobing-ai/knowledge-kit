@@ -356,6 +356,7 @@ function DeskModule() {
                 onBack={() => setLocation({ ...studioOrigin, itemId: undefined })}
                 run={run}
                 styles={state?.styles ?? []}
+                tab={location.tab}
                 frameUrl={(frame) =>
                     `${boardBasePath(window.location.pathname)}/api/modules/kk-desk/api/desk/files/${encodeURIComponent(`${selected.id}/${frame}`)}`
                 }

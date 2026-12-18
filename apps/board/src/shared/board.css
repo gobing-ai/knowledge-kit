@@ -2611,6 +2611,289 @@
     font-size: 0.9375rem;
 }
 
+/* ── A/V Production Studio (0559 R2/R3) ─────────────────────────────────────── */
+
+.kk-board-desk .kk-desk-av {
+    display: grid;
+    grid-template-columns: 360px minmax(0, 1fr);
+    align-items: start;
+    gap: 0.75rem;
+    min-width: 0;
+}
+
+/* The storyboard body carries its own two-column layout (.kk-desk-storyboard-layout); the A/V studio
+   grid would otherwise place it in the 360px rail column and collapse the shot deck to 0px. */
+.kk-board-desk .kk-desk-av.kk-desk-av-storyboard {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.kk-board-desk .kk-desk-av-rail,
+.kk-board-desk .kk-desk-av-stage {
+    display: grid;
+    gap: 0.75rem;
+    align-content: start;
+    min-width: 0;
+}
+
+.kk-board-desk .kk-desk-av-block,
+.kk-board-desk .kk-desk-av-decision {
+    display: grid;
+    gap: 0.5rem;
+    min-width: 0;
+    padding: 0.75rem;
+    background: var(--color-spur-surface-2);
+    border: 1px solid var(--color-spur-border);
+    border-radius: 0.5rem;
+}
+
+.kk-board-desk .kk-desk-av-decision {
+    border-color: var(--color-spur-warning);
+}
+
+.kk-board-desk .kk-desk-av-steps {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr));
+    gap: 0.375rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+    font-size: 0.6875rem;
+}
+
+.kk-board-desk .kk-desk-av-step {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.25rem;
+    padding: 0.375rem 0.5rem;
+    color: var(--color-spur-text-muted);
+    background: var(--color-spur-surface);
+    border: 1px solid var(--color-spur-border);
+    border-radius: 0.375rem;
+}
+
+.kk-board-desk .kk-desk-av-step.is-done {
+    color: var(--color-spur-text);
+    border-color: var(--color-spur-success);
+}
+
+.kk-board-desk .kk-desk-av-step.is-active,
+.kk-board-desk .kk-desk-av-step.is-paused {
+    color: var(--color-spur-text);
+    border-color: var(--color-spur-warning);
+    font-weight: 600;
+}
+
+.kk-board-desk .kk-desk-av-step.is-failed {
+    color: var(--color-spur-error);
+    border-color: var(--color-spur-error);
+}
+
+.kk-board-desk .kk-desk-av-step.is-skipped {
+    border-style: dashed;
+}
+
+.kk-board-desk .kk-desk-av-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+}
+
+.kk-board-desk .kk-desk-av-field,
+.kk-board-desk .kk-desk-field {
+    display: grid;
+    gap: 0.25rem;
+    font-size: 0.6875rem;
+    color: var(--color-spur-text-muted);
+}
+
+.kk-board-desk .kk-desk-av-check {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    font-size: 0.75rem;
+    color: var(--color-spur-text);
+}
+
+.kk-board-desk .kk-desk-av-choices {
+    display: grid;
+    gap: 0.375rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.kk-board-desk .kk-desk-av-choice {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    font-size: 0.8125rem;
+}
+
+.kk-board-desk .kk-desk-av-takes {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.625rem;
+}
+
+.kk-board-desk .kk-desk-av-take {
+    display: grid;
+    gap: 0.5rem;
+    align-content: start;
+    min-width: 0;
+    padding: 0.625rem;
+    background: var(--color-spur-surface);
+    border: 1px solid var(--color-spur-border);
+    border-radius: 0.375rem;
+}
+
+.kk-board-desk .kk-desk-av-take h4,
+.kk-board-desk .kk-desk-av-checks h4 {
+    margin: 0;
+    font-size: 0.8125rem;
+    font-weight: 600;
+}
+
+.kk-board-desk .kk-desk-av-player {
+    width: 100%;
+    max-width: 100%;
+}
+
+.kk-board-desk .kk-desk-av-checks {
+    display: grid;
+    gap: 0.375rem;
+    min-width: 0;
+}
+
+.kk-board-desk .kk-desk-av-badges,
+.kk-board-desk .kk-desk-av-verdicts,
+.kk-board-desk .kk-desk-av-outlines {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.kk-board-desk .kk-desk-av-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.6875rem;
+}
+
+.kk-board-desk .kk-desk-av-table th,
+.kk-board-desk .kk-desk-av-table td {
+    padding: 0.25rem 0.375rem;
+    text-align: left;
+    border-bottom: 1px solid var(--color-spur-border);
+}
+
+.kk-board-desk .kk-desk-av-table th {
+    font-weight: 600;
+    color: var(--color-spur-text-muted);
+}
+
+.kk-board-desk .kk-desk-av-table .is-pass {
+    color: var(--color-spur-success);
+}
+
+.kk-board-desk .kk-desk-av-table .is-warn {
+    color: var(--color-spur-warning);
+}
+
+.kk-board-desk .kk-desk-av-table .is-fail {
+    color: var(--color-spur-error);
+}
+
+.kk-board-desk .kk-desk-av-table .is-unknown {
+    color: var(--color-spur-text-muted);
+}
+
+.kk-board-desk .kk-desk-av-runbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.kk-board-desk .kk-desk-av-inspect {
+    font-size: 0.75rem;
+    color: var(--color-spur-accent);
+    text-decoration: none;
+}
+
+.kk-board-desk .kk-desk-av-inspect:hover {
+    text-decoration: underline;
+}
+
+.kk-board-desk .kk-desk-av-summary {
+    margin: 0;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--color-spur-text);
+}
+
+.kk-board-desk .kk-desk-av-runs {
+    display: grid;
+    gap: 0.375rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.75rem;
+}
+
+.kk-board-desk .kk-desk-av-runs li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.kk-board-desk .kk-desk-av-brief-card {
+    display: grid;
+    gap: 0.375rem;
+    padding: 0.625rem;
+    background: var(--color-spur-surface);
+    border: 1px solid var(--color-spur-border);
+    border-radius: 0.375rem;
+}
+
+.kk-board-desk .kk-desk-av-brief-card h4 {
+    margin: 0;
+    font-size: 0.8125rem;
+    font-weight: 600;
+}
+
+.kk-board-desk .kk-desk-storyboard-layout {
+    display: grid;
+    grid-template-columns: 360px minmax(0, 1fr);
+    align-items: start;
+    gap: 0.75rem;
+    min-width: 0;
+}
+
+.kk-board-desk .kk-desk-storyboard-notes,
+.kk-board-desk .kk-desk-storyboard-deck {
+    display: grid;
+    gap: 0.5rem;
+    align-content: start;
+    min-width: 0;
+}
+
+.kk-board-desk .kk-desk-storyboard-notes {
+    padding: 0.75rem;
+    background: var(--color-spur-surface-2);
+    border: 1px solid var(--color-spur-border);
+    border-radius: 0.5rem;
+}
+
+.kk-board-desk .kk-desk-promote-modal {
+    max-width: min(96vw, 640px);
+}
+
 /* ── Run Trace & Artifact Inspector (0557 R8) ───────────────────────────────── */
 
 .kk-board-desk .kk-desk-inspector {
@@ -2961,9 +3244,15 @@
     .kk-board-desk .kk-desk-article-workbench,
     .kk-board-desk .kk-desk-canvas-panes.is-split,
     .kk-board-desk .kk-desk-studio-image,
+    .kk-board-desk .kk-desk-av,
+    .kk-board-desk .kk-desk-storyboard-layout,
     .kk-board-desk .kk-desk-hero-header,
     .kk-board-desk .kk-desk-schedule,
     .kk-board-desk .kk-desk-extract {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .kk-board-desk .kk-desk-av-takes {
         grid-template-columns: minmax(0, 1fr);
     }
 

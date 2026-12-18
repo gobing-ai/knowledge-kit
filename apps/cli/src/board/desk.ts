@@ -65,6 +65,7 @@ import {
     DeskOpSchema,
     DeskProduceCancelSchema,
     DeskProduceSchema,
+    DeskPromoteVideoSchema,
     DeskPublishSchema,
     DeskQualitySchema,
     DeskRegenSchema,
@@ -85,6 +86,7 @@ import {
     type StyleRunners,
 } from '../desk/style-extract';
 import { listDeskTemplates, pickDeskTemplate, renderDeskTemplate } from '../desk/templates';
+import { DeskVideoHandoffError, promoteStoryboardToVideo } from '../desk/video-handoff';
 import { resolvePackageRoot } from '../package-root';
 
 /**
@@ -1284,6 +1286,31 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             }
         }
 
+        if (path === '/api/desk/storyboard/promote-video') {
+            const request = parse(DeskPromoteVideoSchema, body);
+            if (request instanceof Response) return request;
+            try {
+                const result = await promoteStoryboardToVideo({
+                    store: await store(),
+                    itemId: request.id,
+                    worksDir: options.worksDir,
+                    audioPath: request.audioPath,
+                    format: request.format,
+                    style: request.style,
+                    ...(request.provider === undefined ? {} : { provider: request.provider }),
+                    ...(request.allowEditorialFallback === undefined
+                        ? {}
+                        : { allowEditorialFallback: request.allowEditorialFallback }),
+                    createVideoItem: request.createVideoItem,
+                    fs,
+                });
+                return json(result, 201);
+            } catch (error) {
+                if (error instanceof DeskVideoHandoffError) return refusal(error.code, error.message, error.status);
+                throw error;
+            }
+        }
+
         if (path === '/api/desk/generate') {
             const request = parse(DeskGenerateSchema, body);
             if (request instanceof Response) return request;
@@ -1295,6 +1322,7 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
                     itemId: request.id,
                     worksDir: options.worksDir,
                     launcher,
+                    ...(request.params === undefined ? {} : { params: request.params }),
                 });
                 return json(result, 202);
             } catch (error) {

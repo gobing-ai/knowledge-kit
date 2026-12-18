@@ -1051,6 +1051,177 @@ describe('async workflow launches and the guarded continue route (G866 R4/R5)', 
     });
 });
 
+describe('storyboard promote-video route and generation params (0559 R1)', () => {
+    function promoteHarness(options: { allowActions?: boolean } = {}) {
+        const projectPath = tempDir();
+        const worksDir = join(projectPath, '.works');
+        const launched: { workflow: string; vars: Record<string, string> }[] = [];
+        const handler = createDeskBoardHandler({
+            projectPath,
+            worksDir,
+            ideasRoot: join(projectPath, 'ideas'),
+            configPath: join(projectPath, 'config.yaml'),
+            boardOrigin: ORIGIN,
+            allowActions: options.allowActions ?? true,
+            fs,
+            generationLauncher: {
+                launch: async (input) => {
+                    launched.push(input);
+                    return { runId: 'run-vid-1', status: 'launched' };
+                },
+            },
+        });
+        return { handler, worksDir, launched };
+    }
+
+    async function storyboardWithAudio(handler: ReturnType<typeof promoteHarness>['handler']) {
+        const created = await handler.handleRequest(
+            post('/api/desk/ops', {
+                op: 'item.create',
+                title: '雨夜',
+                slug: 'rainy',
+                outputType: 'storyboard',
+                body: '# 雨夜\n\n## Logline\nRain on the Bund.\n',
+            }),
+        );
+        const item = (await body<{ item: { id: string } }>(created)).item;
+        // RIFF/WAVE magic so the upload passes the declared-vs-actual audio check.
+        const wav = Buffer.from('RIFF\0\0\0\0WAVEfmt ').toString('base64');
+        const uploaded = await handler.handleRequest(
+            post('/api/desk/upload', { id: item.id, name: 'take.wav', kind: 'audio', dataBase64: wav }),
+        );
+        expect((uploaded as Response).status).toBe(201);
+        const media = await body<{ path: string }>(uploaded as Response);
+        return { item, audioPath: media.path };
+    }
+
+    it('promotes a storyboard into brief.yaml + optional runtime.yaml and forwards strict generate params', async () => {
+        const { handler, worksDir, launched } = promoteHarness();
+        const { item, audioPath } = await storyboardWithAudio(handler);
+
+        const promoted = await handler.handleRequest(
+            post('/api/desk/storyboard/promote-video', { id: item.id, audioPath }),
+        );
+        expect((promoted as Response).status).toBe(201);
+        const result = await body<{ briefFile: string; runtimeFile: string | null; targetItemId: string }>(
+            promoted as Response,
+        );
+        expect(result.targetItemId).toBe(item.id);
+        expect(result.runtimeFile).toBeNull();
+        expect(result.briefFile).toBe(join(worksDir, 'kk-video-generate', 'rainy', 'brief.yaml'));
+        expect(existsSync(result.briefFile)).toBe(true);
+
+        // createVideoItem + provider gives a video target item and a sibling runtime.yaml.
+        const promotedVideo = await handler.handleRequest(
+            post('/api/desk/storyboard/promote-video', {
+                id: item.id,
+                audioPath,
+                format: 'avatar',
+                provider: 'musetalk',
+                createVideoItem: true,
+            }),
+        );
+        expect((promotedVideo as Response).status).toBe(201);
+        const video = await body<{ briefFile: string; runtimeFile: string | null; targetItemId: string }>(
+            promotedVideo as Response,
+        );
+        expect(video.targetItemId).not.toBe(item.id);
+        expect(video.runtimeFile).toBe(join(worksDir, 'kk-video-generate', 'rainy', 'runtime.yaml'));
+        expect(existsSync(video.runtimeFile as string)).toBe(true);
+
+        // The promoted video item launches kk-video-generate without brief_required.
+        const launchedResponse = await handler.handleRequest(post('/api/desk/generate', { id: video.targetItemId }));
+        expect((launchedResponse as Response).status).toBe(202);
+        expect(await body<{ workflow: string }>(launchedResponse as Response)).toMatchObject({
+            workflow: 'kk-video-generate',
+        });
+        expect(launched[0]).toEqual({
+            workflow: 'kk-video-generate',
+            vars: {
+                brief_file: video.briefFile,
+                run_dir: join(worksDir, 'kk-video-generate', 'rainy'),
+                works_root: worksDir,
+                runtime_file: video.runtimeFile as string,
+            },
+        });
+
+        // Song generate forwards strict per-format params (and rejects unknown keys / bad ranges).
+        const song = await handler.handleRequest(
+            post('/api/desk/ops', { op: 'item.create', title: 'rain', outputType: 'song' }),
+        );
+        const songId = (await body<{ item: { id: string } }>(song)).item.id;
+        const started = await handler.handleRequest(
+            post('/api/desk/generate', {
+                id: songId,
+                params: { theme: 'rainy', directions: 3, deliveryProfile: 'loud', dryRun: true },
+            }),
+        );
+        expect((started as Response).status).toBe(202);
+        expect(launched[1]?.vars).toMatchObject({
+            format: 'song',
+            theme: 'rainy',
+            directions: '3',
+            delivery_profile: 'loud',
+            dry_run: 'true',
+        });
+        const unknownParam = await handler.handleRequest(
+            post('/api/desk/generate', { id: songId, params: { nope: 1 } }),
+        );
+        expect((unknownParam as Response).status).toBe(400);
+        const badRange = await handler.handleRequest(
+            post('/api/desk/generate', { id: songId, params: { directions: 9 } }),
+        );
+        expect((badRange as Response).status).toBe(400);
+    });
+
+    it('guards promote-video with the action plane and refuses missing/escaping audio and unknown items', async () => {
+        const { handler } = promoteHarness();
+        const { item, audioPath } = await storyboardWithAudio(handler);
+
+        const noHeader = await handler.handleRequest(
+            new Request(`${ORIGIN}/api/desk/storyboard/promote-video`, {
+                method: 'POST',
+                headers: { origin: ORIGIN, 'content-type': 'application/json' },
+                body: JSON.stringify({ id: item.id, audioPath }),
+            }),
+        );
+        expect((noHeader as Response).status).toBe(403);
+        const foreign = await handler.handleRequest(
+            post('/api/desk/storyboard/promote-video', { id: item.id, audioPath }, { origin: 'https://evil.example' }),
+        );
+        expect((foreign as Response).status).toBe(403);
+        const disabled = promoteHarness({ allowActions: false });
+        const off = await disabled.handler.handleRequest(
+            post('/api/desk/storyboard/promote-video', { id: item.id, audioPath }),
+        );
+        expect((off as Response).status).toBe(403);
+
+        const missingAudio = await handler.handleRequest(
+            post('/api/desk/storyboard/promote-video', { id: item.id, audioPath: 'files/nope/missing.wav' }),
+        );
+        expect((missingAudio as Response).status).toBe(400);
+        expect(await body<{ code: string }>(missingAudio as Response)).toMatchObject({
+            code: 'desk.video.audio_required',
+        });
+        const traversal = await handler.handleRequest(
+            post('/api/desk/storyboard/promote-video', { id: item.id, audioPath: '../../outside.wav' }),
+        );
+        expect((traversal as Response).status).toBe(403);
+        expect(await body<{ code: string }>(traversal as Response)).toMatchObject({
+            code: 'desk.video.audio_refused',
+        });
+        const unknown = await handler.handleRequest(
+            post('/api/desk/storyboard/promote-video', { id: 'missing', audioPath }),
+        );
+        expect((unknown as Response).status).toBe(404);
+        expect(await body<{ code: string }>(unknown as Response)).toMatchObject({ code: 'desk.item.unknown' });
+        const extraKey = await handler.handleRequest(
+            post('/api/desk/storyboard/promote-video', { id: item.id, audioPath, nope: true }),
+        );
+        expect((extraKey as Response).status).toBe(400);
+    });
+});
+
 describe('channel readiness routes (G867 R1/R2)', () => {
     function channelHarness(
         options: {

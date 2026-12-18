@@ -366,3 +366,59 @@ describe('run inspector methods (0557 R1-R3)', () => {
         });
     });
 });
+
+describe('generate() and promoteStoryboardToVideo() (0559 R1)', () => {
+    it('posts generate with strict params when given, omits params otherwise, and surfaces a refusal', async () => {
+        const result = { productionId: 'p1', workflow: 'kk-music', runId: 'run-1', status: 'launched' };
+        const { calls, fetchImpl } = recorder(() => Response.json(result, { status: 202 }));
+        const client = createDeskClient({ boardOrigin: 'http://127.0.0.1:4310', fetchImpl });
+        expect(await client.generate('item-1')).toEqual({ ok: true, body: result });
+        expect(calls[0]?.url).toBe('http://127.0.0.1:4310/api/modules/kk-desk/api/desk/generate');
+        expect(calls[0]?.init?.method).toBe('POST');
+        expect((calls[0]?.init?.headers as Record<string, string> | undefined)?.['x-kk-action']).toBe('1');
+        expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({ id: 'item-1' });
+
+        await client.generate('item-1', { theme: 'rainy', directions: 2, dryRun: true });
+        expect(JSON.parse(String(calls[1]?.init?.body))).toEqual({
+            id: 'item-1',
+            params: { theme: 'rainy', directions: 2, dryRun: true },
+        });
+
+        const refused = createDeskClient({
+            boardOrigin: 'http://h:1',
+            fetchImpl: async () =>
+                Response.json(
+                    { code: 'desk.generate.refused', message: 'kk.desk.generate.brief_required: no brief' },
+                    { status: 400 },
+                ),
+        });
+        expect(await refused.generate('item-2')).toEqual({
+            ok: false,
+            code: 'desk.generate.refused',
+            message: 'kk.desk.generate.brief_required: no brief',
+        });
+    });
+
+    it('posts promote-video with the action header and returns brief/runtime/target', async () => {
+        const result = { briefFile: '/w/brief.yaml', runtimeFile: null, targetItemId: 'item-2' };
+        const { calls, fetchImpl } = recorder(() => Response.json(result, { status: 201 }));
+        const client = createDeskClient({ boardOrigin: 'http://127.0.0.1:4310', fetchImpl });
+        const payload = { id: 'item-1', audioPath: 'files/item-1/take.wav', provider: 'musetalk' as const };
+        expect(await client.promoteStoryboardToVideo(payload)).toEqual({ ok: true, body: result });
+        expect(calls[0]?.url).toBe('http://127.0.0.1:4310/api/modules/kk-desk/api/desk/storyboard/promote-video');
+        expect(calls[0]?.init?.method).toBe('POST');
+        expect((calls[0]?.init?.headers as Record<string, string> | undefined)?.['x-kk-action']).toBe('1');
+        expect(JSON.parse(String(calls[0]?.init?.body))).toEqual(payload);
+
+        const refused = createDeskClient({
+            boardOrigin: 'http://h:1',
+            fetchImpl: async () =>
+                Response.json({ code: 'desk.video.audio_required', message: 'audio missing' }, { status: 400 }),
+        });
+        expect(await refused.promoteStoryboardToVideo({ id: 'item-1', audioPath: 'x.wav' })).toEqual({
+            ok: false,
+            code: 'desk.video.audio_required',
+            message: 'audio missing',
+        });
+    });
+});

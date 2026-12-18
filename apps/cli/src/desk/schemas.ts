@@ -296,8 +296,41 @@ export const DeskPublishSchema = z
     })
     .strict();
 
-/** `POST /api/desk/generate` — launch the item's long-running generation workflow (G866 R4). */
-export const DeskGenerateSchema = z.object({ id: z.string().min(1) }).strict();
+/** `POST /api/desk/generate` — launch the item's long-running generation workflow (G866 R4/R1 0559). */
+export const DeskGenerateSchema = z
+    .object({
+        id: z.string().min(1),
+        /** Strict per-format pre-launch parameters (`kk-music`, `kk-solo-podcast`, `kk-video-generate`). */
+        params: z
+            .object({
+                format: z.string().min(1).max(60).optional(),
+                theme: z.string().min(1).max(200).optional(),
+                directions: z.number().int().min(1).max(6).optional(),
+                deliveryProfile: z.string().min(1).max(60).optional(),
+                dryRun: z.boolean().optional(),
+                voiceProfile: z.string().min(1).max(120).optional(),
+                language: z.enum(['zh-CN', 'en', 'ja']).optional(),
+                targetDurationMin: z.number().int().min(1).max(90).optional(),
+                briefFile: z.string().min(1).max(1000).optional(),
+                runtimeFile: z.string().min(1).max(1000).optional(),
+            })
+            .strict()
+            .optional(),
+    })
+    .strict();
+
+/** `POST /api/desk/storyboard/promote-video` — materialize a `kk-video-generate` brief.yaml (0559 R1). */
+export const DeskPromoteVideoSchema = z
+    .object({
+        id: z.string().min(1),
+        audioPath: z.string().min(1).max(1000),
+        format: z.enum(['editorial', 'avatar', 'hybrid-pip']).default('editorial'),
+        style: z.enum(['neutral', 'daily-ai', 'salty-pilot']).default('neutral'),
+        provider: z.enum(['local-ken-burns', 'wan21-i2v', 'comfyui-minimax-h3', 'musetalk', 'echomimic-v2']).optional(),
+        allowEditorialFallback: z.boolean().optional(),
+        createVideoItem: z.boolean().default(false),
+    })
+    .strict();
 
 /** `POST /api/desk/accounts/connect` — register an account for sync. */
 export const DeskAccountConnectSchema = z

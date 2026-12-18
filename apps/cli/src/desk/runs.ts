@@ -1,9 +1,10 @@
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import type { DeskStore } from '@gobing-ai/kk-store';
 import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { BUILTIN_CONTENT_TYPES } from '../content-types';
 import { resolvePackageRoot } from '../package-root';
 import { extractJson, type ProcessRunner } from './agent';
+import { resolveWorksFile, VIDEO_BRIEF_PRODUCTION_KIND } from './video-handoff';
 
 /**
  * The HITL resume seam for Media Desk (G866 R5).
@@ -96,12 +97,27 @@ export function createSpurWorkflowLauncher(options: SpurWorkflowLauncherOptions 
     };
 }
 
+/** Optional per-format pre-launch parameters (`POST /api/desk/generate` params, 0559 R1). */
+export interface DeskGenerationParams {
+    format?: string;
+    theme?: string;
+    directions?: number;
+    deliveryProfile?: string;
+    dryRun?: boolean;
+    voiceProfile?: string;
+    language?: 'zh-CN' | 'en' | 'ja';
+    targetDurationMin?: number;
+    briefFile?: string;
+    runtimeFile?: string;
+}
+
 /** Options for {@link launchDeskGeneration}. */
 export interface DeskGenerationOptions {
     itemId: string;
     /** Works root; each workflow's run directory lives under it. */
     worksDir: string;
     launcher: WorkflowLauncher;
+    params?: DeskGenerationParams;
 }
 
 /** What an async generation launch returns. */
@@ -132,17 +148,39 @@ export async function launchDeskGeneration(
     const ideaFile = item.sourcePath ?? '';
     // Each workflow takes the idea XOR a topic: the durable desk-idea file when there is one.
     const topic = ideaFile === '' ? item.title : '';
+    const params = options.params;
     let vars: Record<string, string>;
     if (workflow === 'kk-music') {
-        vars = { topic, idea_file: ideaFile, format: 'song', works: options.worksDir };
+        vars = {
+            topic,
+            idea_file: ideaFile,
+            format: params?.format ?? 'song',
+            works: options.worksDir,
+            ...(params?.theme === undefined ? {} : { theme: params.theme }),
+            ...(params?.directions === undefined ? {} : { directions: String(params.directions) }),
+            ...(params?.deliveryProfile === undefined ? {} : { delivery_profile: params.deliveryProfile }),
+            ...(params?.dryRun === undefined ? {} : { dry_run: String(params.dryRun) }),
+        };
     } else if (workflow === 'kk-solo-podcast') {
         const slug = item.slug === '' ? item.id : item.slug;
-        vars = { topic, input_file: ideaFile, work_dir: join(options.worksDir, 'kk-solo-podcast', slug) };
+        vars = {
+            topic,
+            input_file: ideaFile,
+            work_dir: join(options.worksDir, 'kk-solo-podcast', slug),
+            ...(params?.voiceProfile === undefined ? {} : { voice_profile: params.voiceProfile }),
+            ...(params?.language === undefined ? {} : { language: params.language }),
+            ...(params?.targetDurationMin === undefined
+                ? {}
+                : { target_duration_min: String(params.targetDurationMin) }),
+        };
     } else if (workflow === 'kk-video-generate') {
-        // kk-video-generate renders from an authored brief.yaml, which a desk idea is not.
-        throw new Error(
-            'kk.desk.generate.brief_required: kk-video-generate needs an authored brief.yaml — produce the storyboard here, then run the workflow with brief_file',
-        );
+        const brief = await resolveVideoBriefFiles(store, item.id, options.worksDir, params);
+        vars = {
+            brief_file: brief.briefFile,
+            run_dir: dirname(brief.briefFile),
+            works_root: resolve(options.worksDir),
+        };
+        if (brief.runtimeFile !== undefined) vars.runtime_file = brief.runtimeFile;
     } else {
         throw new Error(`kk.desk.generate.in_process: '${item.outputType}' renders in-process — use /api/desk/produce`);
     }
@@ -150,4 +188,59 @@ export async function launchDeskGeneration(
     const production = await store.createProduction(item.id, 'generate', item.outputType);
     if (launched.runId !== '') await store.setProductionRunId(production.id, launched.runId);
     return { productionId: production.id, workflow, runId: launched.runId, status: launched.status };
+}
+
+/**
+ * Resolve the authored brief for `kk-video-generate`: an explicit `params.briefFile` wins over the
+ * item's latest completed `video-brief` production. Either way the file must exist inside `worksDir`.
+ * `params.runtimeFile` wins over the runtime file the promotion recorded beside the brief.
+ */
+async function resolveVideoBriefFiles(
+    store: DeskStore,
+    itemId: string,
+    worksDir: string,
+    params: DeskGenerationParams | undefined,
+): Promise<{ briefFile: string; runtimeFile?: string }> {
+    const missing =
+        'kk.desk.generate.brief_required: kk-video-generate needs an authored brief.yaml — promote a storyboard to a video brief first';
+    let briefCandidate = params?.briefFile;
+    let runtimeCandidate = params?.runtimeFile;
+    if (briefCandidate === undefined) {
+        const productions = await store.listProductions(itemId);
+        const recorded = productions.find(
+            (row) => row.kind === VIDEO_BRIEF_PRODUCTION_KIND && row.status === 'done' && row.outputJson !== null,
+        );
+        if (recorded?.outputJson != null) {
+            try {
+                const parsed = JSON.parse(recorded.outputJson) as { briefFile?: unknown; runtimeFile?: unknown };
+                if (typeof parsed.briefFile === 'string' && parsed.briefFile !== '') briefCandidate = parsed.briefFile;
+                if (
+                    runtimeCandidate === undefined &&
+                    typeof parsed.runtimeFile === 'string' &&
+                    parsed.runtimeFile !== ''
+                ) {
+                    runtimeCandidate = parsed.runtimeFile;
+                }
+            } catch {}
+        }
+    }
+    if (briefCandidate === undefined) throw new Error(missing);
+    const resolved = await resolveWorksFile(worksDir, briefCandidate);
+    if (!resolved.ok) {
+        throw new Error(
+            resolved.reason === 'escape'
+                ? 'kk.desk.generate.brief_refused: brief path escapes the works root'
+                : missing,
+        );
+    }
+    if (runtimeCandidate === undefined) return { briefFile: resolved.path };
+    const runtime = await resolveWorksFile(worksDir, runtimeCandidate);
+    if (!runtime.ok) {
+        throw new Error(
+            runtime.reason === 'escape'
+                ? 'kk.desk.generate.brief_refused: runtime file escapes the works root'
+                : `kk.desk.generate.brief_refused: runtime file '${runtimeCandidate}' is missing`,
+        );
+    }
+    return { briefFile: resolved.path, runtimeFile: runtime.path };
 }
