@@ -579,6 +579,7 @@ async function publishRun(settings: PublishRunSettings): Promise<LaunchReceipt> 
         const failed = generateReceipt === null || generateReceipt.status === 'failed';
         if (failed) {
             const workflowPath = await resolveWorkflowPath(resolved.workflow, settings.config, fs);
+            const packageRoot = await resolvePackageRoot(fs);
             const generated = await launchWorkflow({
                 type,
                 workflow: resolved.workflow,
@@ -586,12 +587,20 @@ async function publishRun(settings: PublishRunSettings): Promise<LaunchReceipt> 
                 run: run.run,
                 workDir: run.workDir,
                 worksDir,
-                harnessRoot: await resolvePackageRoot(fs),
+                harnessRoot: packageRoot,
                 identityVar: type === 'news' ? 'run_date' : 'slug',
                 vars: {
                     skill_dir: resolved.skillDir,
                     preset: resolved.publish_preset,
-                    ...(type === 'news' ? { works_root: resolveAbsoluteWorksDir() } : {}),
+                    // The unattended leg mirrors the 04:30 job: no operator review pause, and the
+                    // shipped visual skills resolve from the package, not the launch cwd.
+                    ...(type === 'news'
+                        ? {
+                              works_root: resolveAbsoluteWorksDir(),
+                              visual_skill_root: join(packageRoot, 'plugins', 'kk', 'skills'),
+                              skip_review: 'true',
+                          }
+                        : {}),
                 },
                 writerSkill: { dir: resolved.skillDir, sha256: resolved.skillSha256 },
                 ...(settings.agent === undefined ? {} : { agent: settings.agent }),

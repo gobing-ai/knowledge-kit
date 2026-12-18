@@ -396,6 +396,9 @@ describe('content launch — AC4 publish finds or refuses the bundle (0365 R6, R
             expect(runs.filter((line) => line.includes('kk-news-generate.yaml'))).toHaveLength(1);
             expect(runs.filter((line) => line.includes('kk-publish.yaml'))).toHaveLength(1);
             expect(String(runs[0])).toContain('kk-news-generate.yaml');
+            // Unattended regeneration mirrors the 04:30 job: it must not pause at the operator review.
+            expect(String(runs[0])).toContain('"skip_review":"true"');
+            expect(String(runs[0])).toContain('"visual_skill_root":"');
             expect(String(runs[1])).toContain('kk-publish.yaml');
             const published = receipt(
                 sandbox,
