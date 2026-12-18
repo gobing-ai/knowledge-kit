@@ -4,7 +4,7 @@ name: "RSS gate never hits: the podcast receipt records no guid and the title fa
 status: done
 template: issue
 created_at: 2026-12-17T18:35:03.298Z
-updated_at: "2026-12-18T04:01:02.825Z"
+updated_at: "2026-12-18T04:21:58.103Z"
 
 ac_numbering: task-local
 ac_altitude: task-local
@@ -89,7 +89,7 @@ Preserve plan/date binding, bundle checks, network failures and the gate's 0/3/1
 1. [ ] R1–R3, R5. With Bun 1.4.3, first extend plugins/publishings/podcast-pub/tests/podcast-pub.test.ts and apps/cli/tests/publish-matrix{,-0332}.test.ts. Reuse fixtures and fake only remote I/O. Capture failing hosted/upload GUID and title cases. Keep the existing 0332 veto checks.
 2. [ ] R1. Add guid to both result metadata objects. Exercise actual plugin output through the normal aggregation and receipt path. Assert guid hit with an unrelated title.
 3. [ ] R2–R3. Implement bounded matching and rerun the three suites including existing date and outage cases.
-4. [ ] R5. Use a synthetic root bundle.json and 4-publish/{plan.after-generate.json,receipts/podcast-pub.episode.json} in scratch. Feed the recorded title and GUID through XML parsing and save the verdict and event in .spur/run/0555-replay.log. A read-only live comparison is supplementary while the item remains available.
+4. [ ] R5. Use a synthetic root bundle.json and 4-publish/{plan.after-generate.json,receipts/podcast-pub.episode.json} in scratch. Feed the recorded title and GUID through XML parsing and assert the verdict and event against the saved one-item fixture apps/cli/tests/fixtures/podcast-rss-20261217.xml. A read-only live comparison is supplementary while the item remains available.
 5. [ ] R4. Correct both docs including stale previous-day guidance. Run bun run gate and verify the rebuilt CLI and bundled plugin locally. Leave installed packages and production runs untouched.
 
 ### Root Cause
