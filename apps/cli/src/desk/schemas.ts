@@ -216,15 +216,22 @@ export const DeskProduceSchema = z
     })
     .strict();
 
-/** `POST /api/desk/produce/regen` — regenerate one figure (`anchor`) or one storyboard shot (`index`). */
+/** `POST /api/desk/produce/regen` — regenerate the cover, one figure (`anchor`) or one storyboard shot (`index`). */
 export const DeskRegenSchema = z
     .object({
         id: z.string().min(1),
-        target: z.enum(['figure', 'shot']).default('figure'),
+        target: z.enum(['figure', 'shot', 'cover', 'asset']).default('figure'),
         /** The figure anchor (`target: 'figure'`). */
         anchor: z.string().min(1).max(200).optional(),
         /** The shot number (`target: 'shot'`). */
         index: z.number().int().positive().max(99).optional(),
+        /** The rendered asset filename (`target: 'asset'`). */
+        filename: z.string().min(1).max(200).optional(),
+        /** Override prompt for a regenerated cover or asset (`target: 'cover' | 'asset'`). */
+        prompt: z.string().min(1).max(4000).optional(),
+        /** Preset overrides for a regenerated cover or asset (`target: 'cover' | 'asset'`). */
+        format: z.string().min(1).max(80).optional(),
+        style: z.string().min(1).max(80).optional(),
     })
     .strict();
 

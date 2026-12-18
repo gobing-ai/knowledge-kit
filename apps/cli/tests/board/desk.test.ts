@@ -391,6 +391,232 @@ describe('kk-desk action plane (R11/R12)', () => {
         expect((regen as Response).status).toBe(404);
     });
 
+    it('regenerates the cover from a custom prompt, the stored cover prompt, or the title (0558 R3)', async () => {
+        const projectPath = tempDir();
+        const worksDir = join(projectPath, '.works');
+        const imageRequests: DeskImageRequest[] = [];
+        const handler = createDeskBoardHandler({
+            projectPath,
+            worksDir,
+            ideasRoot: join(projectPath, 'ideas'),
+            configPath: join(projectPath, 'config.yaml'),
+            boardOrigin: ORIGIN,
+            allowActions: true,
+            fs,
+            runners: {
+                produce: {
+                    plan: async () => ({
+                        title: 't',
+                        coverText: 'c',
+                        facts: [],
+                        outline: [],
+                        cover: 'x',
+                        images: [],
+                    }),
+                    draft: async () => '',
+                    image: async (input) => {
+                        imageRequests.push(input);
+                        return new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+                    },
+                },
+            },
+        });
+        const created = await body<{ item: { id: string } }>(
+            await handler.handleRequest(post('/api/desk/ops', { op: 'item.create', title: 'Desk lamp' })),
+        );
+        const itemId = created.item.id;
+
+        const custom = await handler.handleRequest(
+            post('/api/desk/produce/regen', {
+                id: itemId,
+                target: 'cover',
+                prompt: 'warm desk lamp',
+                format: 'article',
+                style: 'ink',
+            }),
+        );
+        expect((custom as Response).status).toBe(202);
+        expect(await body<{ regenerated: string; target: string; prompt: string }>(custom as Response)).toEqual({
+            regenerated: 'cover-raw.png',
+            target: 'cover',
+            prompt: 'warm desk lamp',
+        });
+        expect(imageRequests[imageRequests.length - 1]).toMatchObject({
+            prompt: 'warm desk lamp',
+            filename: 'cover-raw.png',
+            format: 'article',
+            style: 'ink',
+            job: 'cover',
+        });
+        expect(existsSync(join(worksDir, 'kk-desk', 'files', itemId, 'cover-raw.png'))).toBe(true);
+
+        // 0558: the regenerated cover is persisted (coverJson, with the picked presets) and recorded as a
+        // `cover` production carrying the same format/style.
+        const afterRegen = await body<{
+            item: { coverJson: string | null };
+            productions: { kind: string; status: string; outputJson: string | null }[];
+        }>(await handler.handleRequest(get(`/api/desk/items/${itemId}`)));
+        const savedCover = JSON.parse(afterRegen.item.coverJson ?? '{}') as {
+            cover?: string;
+            coverFilename?: string;
+            format?: string;
+            style?: string;
+        };
+        expect(savedCover.cover).toBe('warm desk lamp');
+        expect(savedCover.coverFilename).toBe('cover-raw.png');
+        expect(savedCover.format).toBe('article');
+        expect(savedCover.style).toBe('ink');
+        const coverProduction = afterRegen.productions.find((row) => row.kind === 'cover');
+        expect(coverProduction?.status).toBe('done');
+        expect(JSON.parse(coverProduction?.outputJson ?? '{}')).toMatchObject({
+            images: ['cover-raw.png'],
+            job: { kind: 'cover', prompt: 'warm desk lamp', format: 'article', style: 'ink' },
+        });
+
+        // No request prompt and no stored cover prompt: the item title is the fallback.
+        // The previous regen persisted `cover: 'warm desk lamp'`, so clear the cover first.
+        await handler.handleRequest(post('/api/desk/ops', { op: 'item.update', id: itemId, patch: { cover: null } }));
+        const byTitle = await handler.handleRequest(post('/api/desk/produce/regen', { id: itemId, target: 'cover' }));
+        expect((byTitle as Response).status).toBe(202);
+        expect(imageRequests[imageRequests.length - 1]?.prompt).toBe('Desk lamp');
+
+        // A stored cover prompt beats the title.
+        await handler.handleRequest(
+            post('/api/desk/ops', {
+                op: 'item.update',
+                id: itemId,
+                patch: { cover: { cover: 'stored cover prompt', coverText: 'Overlay' } },
+            }),
+        );
+        const stored = await handler.handleRequest(post('/api/desk/produce/regen', { id: itemId, target: 'cover' }));
+        expect((stored as Response).status).toBe(202);
+        // With no request presets, the recorded cover job's format/style still reach the runner.
+        expect(imageRequests[imageRequests.length - 1]).toMatchObject({
+            prompt: 'stored cover prompt',
+            format: 'article',
+            style: 'ink',
+        });
+
+        const badTarget = await handler.handleRequest(
+            post('/api/desk/produce/regen', { id: itemId, target: 'gallery' }),
+        );
+        expect((badTarget as Response).status).toBe(400);
+        const longPrompt = await handler.handleRequest(
+            post('/api/desk/produce/regen', { id: itemId, target: 'cover', prompt: 'x'.repeat(4001) }),
+        );
+        expect((longPrompt as Response).status).toBe(400);
+
+        // No request prompt, no stored cover prompt and no title: genuinely nothing to render.
+        await handler.handleRequest(
+            post('/api/desk/ops', { op: 'item.update', id: itemId, patch: { title: '', cover: null } }),
+        );
+        const empty = await handler.handleRequest(post('/api/desk/produce/regen', { id: itemId, target: 'cover' }));
+        expect((empty as Response).status).toBe(400);
+        expect(await body<{ code: string }>(empty as Response)).toMatchObject({ code: 'desk.regen.invalid' });
+    });
+
+    it('re-renders one named asset in place from its recorded job (0558 R4)', async () => {
+        const projectPath = tempDir();
+        const worksDir = join(projectPath, '.works');
+        const imageRequests: DeskImageRequest[] = [];
+        const handler = createDeskBoardHandler({
+            projectPath,
+            worksDir,
+            ideasRoot: join(projectPath, 'ideas'),
+            configPath: join(projectPath, 'config.yaml'),
+            boardOrigin: ORIGIN,
+            allowActions: true,
+            fs,
+            runners: {
+                produce: {
+                    plan: async () => ({
+                        title: 't',
+                        coverText: 'c',
+                        facts: [],
+                        outline: [],
+                        cover: 'x',
+                        images: [],
+                    }),
+                    draft: async () => '',
+                    image: async (input) => {
+                        imageRequests.push(input);
+                        return new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+                    },
+                },
+            },
+        });
+        const created = await body<{ item: { id: string } }>(
+            await handler.handleRequest(post('/api/desk/ops', { op: 'item.create', title: 'Desk lamp' })),
+        );
+        const itemId = created.item.id;
+
+        // Produce a two-card series: card-1.png and card-2.png with a recorded job.
+        const produced = await handler.handleRequest(
+            post('/api/desk/produce', {
+                id: itemId,
+                mode: 'image',
+                imageJob: { kind: 'cards', prompt: 'two checks', format: 'xhs-card', style: 'ink', count: 2 },
+            }),
+        );
+        expect((produced as Response).status).toBe(200);
+        expect(existsSync(join(worksDir, 'kk-desk', 'files', itemId, 'card-2.png'))).toBe(true);
+
+        // Re-render the SECOND card: the seeded prompt is reused and the named file is the one written.
+        const before = imageRequests.length;
+        const regen = await handler.handleRequest(
+            post('/api/desk/produce/regen', { id: itemId, target: 'asset', filename: 'card-2.png' }),
+        );
+        expect((regen as Response).status).toBe(202);
+        expect(await body<{ regenerated: string; target: string; prompt: string }>(regen as Response)).toEqual({
+            regenerated: 'card-2.png',
+            target: 'asset',
+            prompt: 'two checks',
+        });
+        expect(imageRequests.length).toBe(before + 1);
+        // The recorded preset, style and cards kind survive: cards renders through the illustration
+        // job with the same format/style, and the new production keeps the cards kind.
+        expect(imageRequests[imageRequests.length - 1]).toMatchObject({
+            filename: 'card-2.png',
+            prompt: 'two checks',
+            format: 'xhs-card',
+            style: 'ink',
+            job: 'illustration',
+        });
+        const afterAsset = await body<{
+            productions: { kind: string; outputJson: string | null }[];
+        }>(await handler.handleRequest(get(`/api/desk/items/${itemId}`)));
+        const regenRow = afterAsset.productions.find((row) => {
+            if (row.outputJson === null) return false;
+            const parsed = JSON.parse(row.outputJson) as { images?: unknown };
+            return Array.isArray(parsed.images) && parsed.images.includes('card-2.png') && row.kind === 'image';
+        });
+        expect(regenRow).toBeDefined();
+        const regenJob = (JSON.parse(regenRow?.outputJson ?? '{}') as { job?: unknown }).job;
+        expect(regenJob).toMatchObject({ kind: 'cards', prompt: 'two checks', format: 'xhs-card', style: 'ink' });
+
+        // A request prompt overrides the recorded one; an unknown asset is 404; a path is 400.
+        const override = await handler.handleRequest(
+            post('/api/desk/produce/regen', {
+                id: itemId,
+                target: 'asset',
+                filename: 'card-2.png',
+                prompt: 'brighter',
+            }),
+        );
+        expect((override as Response).status).toBe(202);
+        expect(imageRequests[imageRequests.length - 1]?.prompt).toBe('brighter');
+        const unknown = await handler.handleRequest(
+            post('/api/desk/produce/regen', { id: itemId, target: 'asset', filename: 'nope.png' }),
+        );
+        expect((unknown as Response).status).toBe(404);
+        const bad = await handler.handleRequest(
+            post('/api/desk/produce/regen', { id: itemId, target: 'asset', filename: '../escape.png' }),
+        );
+        expect((bad as Response).status).toBe(400);
+        const missing = await handler.handleRequest(post('/api/desk/produce/regen', { id: itemId, target: 'asset' }));
+        expect((missing as Response).status).toBe(400);
+    });
+
     it('wires quality/freeze/publish: 503 without a seam, 400 on a refusal', async () => {
         const { handler } = harness();
         for (const [path, payload] of [

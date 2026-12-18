@@ -81,6 +81,19 @@ describe('createDeskClient', () => {
                         updatedAt: 1,
                     },
                     productions: [],
+                    chat: [
+                        { id: 'c1', itemId: 'item-1', role: 'user', body: 'tighten', patchJson: null, createdAt: 2 },
+                    ],
+                    undo: [
+                        {
+                            seq: 1,
+                            itemId: 'item-1',
+                            field: 'title',
+                            beforeJson: null,
+                            afterJson: '"t"',
+                            createdAt: 3,
+                        },
+                    ],
                 });
             }
             if (url.endsWith('/accounts')) {
@@ -90,7 +103,10 @@ describe('createDeskClient', () => {
         });
         const client = createDeskClient({ boardOrigin: 'http://h:1', fetchImpl: rec.fetchImpl });
         expect((await client.collectInbox()).items).toHaveLength(1);
-        expect((await client.item('item-1')).item.id).toBe('item-1');
+        const detail = await client.item('item-1');
+        expect(detail.item.id).toBe('item-1');
+        expect(detail.chat[0]?.body).toBe('tighten');
+        expect(detail.undo[0]?.field).toBe('title');
         expect((await client.accounts()).accounts).toEqual([]);
         await expect(client.item('missing')).rejects.toThrow(/desk item failed \(404\)/);
         const failClient = createDeskClient({
@@ -98,6 +114,39 @@ describe('createDeskClient', () => {
             fetchImpl: async () => new Response('err', { status: 500 }),
         });
         await expect(failClient.accounts()).rejects.toThrow(/desk accounts failed \(500\)/);
+    });
+});
+
+describe('regen() (0558 R3)', () => {
+    it('posts a cover regen with its prompt and the action header, and surfaces a refusal as a code', async () => {
+        const { calls, fetchImpl } = recorder(() =>
+            Response.json({ regenerated: 'cover-raw.png', target: 'cover', prompt: 'warm lamp' }, { status: 202 }),
+        );
+        const client = createDeskClient({ boardOrigin: 'http://127.0.0.1:4310', fetchImpl });
+        const result = await client.regen({ id: 'item-1', target: 'cover', prompt: 'warm lamp' });
+        expect(result).toEqual({
+            ok: true,
+            body: { regenerated: 'cover-raw.png', target: 'cover', prompt: 'warm lamp' },
+        });
+        expect(calls[0]?.url).toBe('http://127.0.0.1:4310/api/modules/kk-desk/api/desk/produce/regen');
+        expect(calls[0]?.init?.method).toBe('POST');
+        expect((calls[0]?.init?.headers as Record<string, string> | undefined)?.['x-kk-action']).toBe('1');
+        expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({
+            id: 'item-1',
+            target: 'cover',
+            prompt: 'warm lamp',
+        });
+
+        const refused = createDeskClient({
+            boardOrigin: 'http://h:1',
+            fetchImpl: async () =>
+                Response.json({ code: 'desk.regen.invalid', message: 'target figure needs `anchor`' }, { status: 400 }),
+        });
+        expect(await refused.regen({ id: 'item-1' })).toEqual({
+            ok: false,
+            code: 'desk.regen.invalid',
+            message: 'target figure needs `anchor`',
+        });
     });
 });
 

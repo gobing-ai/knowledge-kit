@@ -68,7 +68,13 @@ export interface DeskClient {
         productions?: DeskProductionRow[];
         /** Every launched workflow run with the status the desk recorded (G867 R4). */
         workflowRuns?: { runId: string; kind: string; status: string }[];
+        /** The item's Studio chat turns (`desk_chat_messages`, oldest first). */
+        chat: readonly DeskChatMessage[];
+        /** The item's recorded field edits (`desk_undo_entries`, newest first — `ORDER BY seq DESC`). */
+        undo: readonly DeskUndoEntry[];
     }>;
+    /** POST `produce/regen`: re-render the cover, one asset (`filename`), one figure (`anchor`) or one shot (`index`). */
+    regen(payload: DeskRegenPayload): Promise<DeskMutation<DeskRegenResult>>;
     /** The Board's run-detail URL for a recorded run id — where a publish receipt links (G867 R4). */
     runUrl(runId: string): string;
     /** GET the manifest-driven channel catalog with bot readiness (G867 R2). */
@@ -123,6 +129,50 @@ export interface DeskProductionRow {
     /** Spur workflow run the production launched, when it was launched asynchronously. */
     workflowRunId?: string | null;
 }
+
+/** One chat turn in the item's Studio thread (`desk_chat_messages`). */
+export interface DeskChatMessage {
+    id: string;
+    itemId: string;
+    role: string;
+    body: string;
+    patchJson: string | null;
+    createdAt: number;
+}
+
+/** One recorded field edit in the item's undo log (`desk_undo_entries`). */
+export interface DeskUndoEntry {
+    seq: number;
+    itemId: string;
+    field: string;
+    beforeJson: string | null;
+    afterJson: string;
+    createdAt: number;
+}
+
+/** One `POST /api/desk/produce/regen` body (0558 R3). */
+export interface DeskRegenPayload {
+    id: string;
+    target?: 'figure' | 'shot' | 'cover' | 'asset';
+    /** The figure anchor (`target: 'figure'`). */
+    anchor?: string;
+    /** The shot number (`target: 'shot'`). */
+    index?: number;
+    /** The rendered asset filename (`target: 'asset'`). */
+    filename?: string;
+    /** Override prompt for a regenerated cover or asset (`target: 'cover' | 'asset'`). */
+    prompt?: string;
+    /** Preset overrides for a regenerated cover or asset (`target: 'cover' | 'asset'`). */
+    format?: string;
+    style?: string;
+}
+
+/** What `produce/regen` answers 202 with, per target. */
+export type DeskRegenResult =
+    | { regenerated: string; target: 'cover'; prompt: string }
+    | { regenerated: string; target: 'asset'; prompt: string }
+    | { regenerated: string; anchor: string }
+    | { regenerated: string; index: number; rendered: number };
 
 /** One browsable preset: name, where it came from, and the file that holds it. */
 export interface DeskPresetEntry {
@@ -328,6 +378,15 @@ export function createDeskClient(options: DeskClientOptions): DeskClient {
                 }),
             );
         },
+        async regen(payload) {
+            return readJson<DeskRegenResult>(
+                await doFetch(`${base}/api/desk/produce/regen`, {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json', 'x-kk-action': '1' },
+                    body: JSON.stringify(payload),
+                }),
+            );
+        },
         async continueRun(runId, payload) {
             return readJson<{ runId: string; status: string }>(
                 await doFetch(`${base}/api/desk/runs/${encodeURIComponent(runId)}/continue`, {
@@ -385,6 +444,8 @@ export function createDeskClient(options: DeskClientOptions): DeskClient {
                 item: DeskState['items'][number];
                 productions?: DeskProductionRow[];
                 workflowRuns?: { runId: string; kind: string; status: string }[];
+                chat: readonly DeskChatMessage[];
+                undo: readonly DeskUndoEntry[];
             };
         },
         async accounts() {

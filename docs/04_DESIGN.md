@@ -2094,6 +2094,21 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
   `storyboard.md` (shot / visual / voice / seconds / frame) beside the frames. `POST
   /api/desk/produce/regen {target: 'shot', index}` re-renders ONE frame against the same characters
   sheet. Default `article` mode is unchanged: no chars sheet, no shots.
+- **Cover regen (G87 R3, task 0558):** `POST /api/desk/produce/regen` accepts `target: 'cover'` with an
+  optional `prompt` (1–4000 chars), `format` and `style` (1–80) beside `'figure'` (`anchor`), `'shot'`
+  (`index`) and `'asset'` (`filename`). The cover prompt is the request's, else the item's stored
+  `coverJson.cover`, else the item title; `format`/`style` fall back to the recorded cover job and then
+  the stored `coverJson`, so a re-render never drops the picked presets. The image runner renders it
+  through the `cover` job at `cover-raw.png` and the route persists the result: `coverJson` gains
+  `cover` + `coverFilename` (+ `format`/`style` when known, other fields preserved) and a completed
+  `cover` production `{job: {kind: 'cover', prompt, format?, style?}, images: ['cover-raw.png']}` is
+  recorded. It answers 202 `{regenerated: 'cover-raw.png', target: 'cover', prompt}`; a cover with neither
+  prompt nor title is 400 `desk.regen.invalid`. `target: 'asset'` re-renders ONE named rendered file in
+  place from the job its producing production recorded (404 `desk.image.unknown` when no production lists
+  it, 400 on a missing or path-like `filename`), forwards the recorded `format`/`style` (and keeps the
+  `cards` kind) and records an `image` production. Runner failures on cover/asset regen answer 400
+  `desk.produce.failed`. `DeskClient.regen(payload)` is the browser boundary; it also carries
+  `target: 'figure' | 'shot'` with `anchor` / `index`.
 - Roots: `--works-dir` / `--config` override the resolved workspace and kk config; `resolveDeskRoots`
   is the one resolver the CLI and the Board share.
 - Text and prompt stages go through `spur agent run` (`apps/cli/src/desk/agent.ts`); image stages
@@ -2228,6 +2243,36 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
   verdict is safe) over the kit-free `run-inspector-view.ts` (`filterRuns`, `buildStepWaterfall`,
   `computeLineDiff`, `buildReproCliCommand`, `canRetryRun`). `#tab=inspector` with no `run=` renders
   the `inspector-empty` empty state; `#tab=inspector&run=<runId>` opens that run.
+- **Editorial & Visual Studio workbench (G87, task 0558):** `studio-panel.tsx` renders a two-row
+  Editorial header — row 1 is the format badge, editable title and the seven actions `Save`,
+  `Plan & Produce` (`POST /api/desk/produce` with the rail's selected `styleId`), `Undo`, `Quality
+  gates`, `Freeze`, `Publish (draft)`, `Export`; row 2 is the six-step daisyUI stepper
+  `Idea → Plan → Draft → Quality → Freeze → Publish` whose position is `computeLifecycleStep(item,
+  productions)`. `.kk-desk-studio-body` is a single full-width column (the old `1.6fr 1fr` pair left an
+  empty right column). `studio-article.tsx` is the 3-column Article Workbench (`260px` rail | `1fr`
+  canvas | `320px` inspector): the rail holds the Document Outline (click scrolls the editor),
+  attached refs, Style Card selector, a selection-triggered AI Passage Revision (quote chip + custom
+  instruction textarea → `POST /api/desk/revise`), the persisted `chat` history and the `undo` stack
+  (revert newest or one `seq`); the canvas holds the `Editor | Split | Preview` toggle, the locale
+  tabs (`Source` plus frozen `ZH`/`JA`/`EN` from `detectLocaleVariants`), word/char counts, the
+  Markdown editor and a sanitized block preview rendered as React elements (no HTML string, zero
+  `dangerouslySetInnerHTML`); the inspector holds the three Quality & Safety judge cards
+  (`kk:taste-unslop`, `kk:content-judge`, `kk:content-safety` with expandable `findings[]`, from
+  `parseQualityVerdicts`), the editable 16:9 Cover Compositor (`canvas` preview, overlay headline,
+  cover prompt, **Regenerate Cover** → `client.regen({id, target: 'cover', prompt?})`, **Upload
+  Image** → `POST /api/desk/upload`), and the H2-anchored figure strip with per-figure
+  `client.regen({id, target: 'figure', anchor})`. `studio-image.tsx` exposes all four `imageJob.kind`
+  branches (`cover`, `illustration`, `cards`, `free`) with Format/Style preset pickers from
+  `/api/desk/presets`, a `1..4` count selector for `cards`, the visual brief editor, and the
+  gallery / XHS card strip with a keyboard-closable (`Escape`) `<dialog class="modal">` lightbox and
+  per-asset re-render (`cover-raw.png` → `produce/regen target: 'cover'`, any other asset →
+  `produce/regen target: 'asset'` with its own `filename`). Every pure projection lives in the kit-free `apps/board/src/desk/studio-editorial-view.ts`
+  (`extractMarkdownOutline`, `parseMarkdownBlocks`, `parseQualityVerdicts`, `detectLocaleVariants`,
+  `parseDeskCover`, `buildImageJobRequest`, `computeLifecycleStep`); `DeskClient.item()` exposes the
+  existing `chat` and `undo` arrays and `DeskClient.regen(payload)` carries `target: 'figure' | 'shot'
+  | 'cover' | 'asset'` (`apps/cli/src/desk/schemas.ts` `DeskRegenSchema`). Image views address files through
+  a per-file revision tag (`?v=<n>`) the panel bumps on every successful in-place regen/upload, so the
+  cover compositor, figure strip and gallery thumbnails reload the rewritten bitmap.
 - **Media Desk 2.0 UI surfaces (G868):** the 2.0 shell state lived in the module's hash as
   `#tab=<ideas|content|schedule|insights|styles>[&item=<id>][&type=<all|article|image|storyboard|song|podcast|video>]`
   (historical: the 3.0 shell above rewrites it on load);

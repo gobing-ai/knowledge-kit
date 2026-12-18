@@ -1,24 +1,32 @@
 import { Badge, Button } from '@gobing-ai/spur/board/ui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { DeskClient, DeskProductionRow } from './client';
+import type { DeskChatMessage, DeskClient, DeskProductionRow, DeskUndoEntry } from './client';
 import { PublishDrawer } from './publish-drawer';
-import { StudioArticle } from './studio-article';
+import { StudioArticle, type StudioStyleOption } from './studio-article';
+import {
+    computeLifecycleStep,
+    type GalleryAsset,
+    type ImageJobRequest,
+    imageGalleryOf,
+    LIFECYCLE_STEPS,
+    mergeCoverEdits,
+    parseDeskCover,
+} from './studio-editorial-view';
 import { StudioImage } from './studio-image';
 import { StudioMedia } from './studio-media';
 import { StudioStoryboard } from './studio-storyboard';
 import { clampShotCount, type DeskViewItem, type DeskViewShot, MAX_SHOTS, mediaFileOf, studioFormatOf } from './view';
 
 /**
- * Studio — the split workbench: conversational revision rail beside the format's own body
- * (G864/0509 R1; format-adaptive in G868 R6).
+ * Studio — the format-adaptive workbench (G864/0509 R1; G868 R6; 0558 v3).
  *
  * The panel owns the state for exactly one item and the shell mounts it with `key={item.id}`, so
  * switching items can never leak a half-edited draft into the next one. Every mutation goes back
  * through the shell's guarded `run`, which keeps the lock mapping and the refresh in one place.
  *
- * The body is chosen by `studioFormatOf(item)` and delegated to `studio-article`, `studio-image`,
- * `studio-storyboard` or `studio-media`; this file keeps only what all four share — the title/save
- * header, the action row, the revision rail and the publish drawer.
+ * Row 1 of the header is the title + the seven primary actions (Save, Plan & Produce, Undo, Quality
+ * gates, Freeze, Publish (draft), Export); row 2 is the 6-step lifecycle stepper whose position is
+ * `computeLifecycleStep(item, productions)`. The body is chosen by `studioFormatOf(item)`.
  */
 
 /** What the shell reports back for one mutation. */
@@ -42,19 +50,41 @@ export interface StudioPanelProps {
     run: (action: () => Promise<MutationResult>, okMessage: string) => Promise<boolean>;
     /** Gateway-prefixed URL for a storyboard frame file. */
     frameUrl: (frame: string) => string;
+    /** The Style Card catalog (`GET /api/desk/state` → `styles`). */
+    styles: readonly StudioStyleOption[];
 }
+
+/** The cover asset name the `image` cover branch and `produce/regen target: 'cover'` both write. */
+const COVER_ASSET = 'cover-raw.png';
 
 /** The Studio workbench for one item. */
 export function StudioPanel(props: StudioPanelProps) {
     const format = studioFormatOf(props.item);
     const [draftTitle, setDraftTitle] = useState(props.item.title);
     const [draftBody, setDraftBody] = useState(props.item.body);
-    const [quote, setQuote] = useState('');
-    const [revising, setRevising] = useState(false);
-    const [preview, setPreview] = useState(false);
+    const cover = useMemo(() => parseDeskCover(props.item.coverJson), [props.item.coverJson]);
+    const [coverText, setCoverText] = useState(cover.coverText);
+    const [coverPrompt, setCoverPrompt] = useState(cover.prompt);
+    /**
+     * Per-filename revision tags. An in-place image regen keeps the filename, so its `<img>` / canvas
+     * needs a URL that changes: every successful regen or upload bumps the file it rewrote.
+     */
+    const [assetRevisions, setAssetRevisions] = useState<Record<string, number>>({});
+    const bumpAsset = useCallback((filename: string): void => {
+        setAssetRevisions((prior) => ({ ...prior, [filename]: (prior[filename] ?? 0) + 1 }));
+    }, []);
+    /** Bumps after any produce, whose deterministic cover/figure/card filenames rewrite in place. */
+    const [assetEpoch, setAssetEpoch] = useState(0);
+    const studioFileUrl = useCallback(
+        (filename: string): string => `${props.frameUrl(filename)}?v=${assetEpoch}-${assetRevisions[filename] ?? 0}`,
+        [props.frameUrl, assetEpoch, assetRevisions],
+    );
+    const [styleId, setStyleId] = useState('');
     const [shotCount, setShotCount] = useState(0);
     const [shots, setShots] = useState<DeskViewShot[]>([]);
     const [productions, setProductions] = useState<DeskProductionRow[]>([]);
+    const [chat, setChat] = useState<readonly DeskChatMessage[]>([]);
+    const [undo, setUndo] = useState<readonly DeskUndoEntry[]>([]);
     /** The item revision whose detail is already on screen, so a refresh cannot re-read it twice. */
     const [loadedRevision, setLoadedRevision] = useState<number | null>(null);
 
@@ -64,10 +94,18 @@ export function StudioPanel(props: StudioPanelProps) {
         setDraftBody(props.item.body);
     }, [props.item.title, props.item.body]);
 
+    // A re-read coverJson (regen, upload, save) refreshes the compositor's headline and prompt drafts.
+    useEffect(() => {
+        setCoverText(cover.coverText);
+        setCoverPrompt(cover.prompt);
+    }, [cover.coverText, cover.prompt]);
+
     const loadDetail = useCallback(async (): Promise<void> => {
         try {
             const detail = await props.client.item(props.item.id);
             setProductions(detail.productions ?? []);
+            setChat(detail.chat ?? []);
+            setUndo(detail.undo ?? []);
             const storyboard = (detail.productions ?? []).find(
                 (row) => row.kind === 'storyboard' && row.shotsJson !== null,
             );
@@ -75,6 +113,8 @@ export function StudioPanel(props: StudioPanelProps) {
         } catch {
             setShots([]);
             setProductions([]);
+            setChat([]);
+            setUndo([]);
         }
     }, [props.client, props.item.id]);
 
@@ -92,7 +132,11 @@ export function StudioPanel(props: StudioPanelProps) {
                 props.client.op({
                     op: 'item.update',
                     id: props.item.id,
-                    patch: { title: draftTitle, body: draftBody },
+                    patch: {
+                        title: draftTitle,
+                        body: draftBody,
+                        cover: mergeCoverEdits(props.item.coverJson, { coverText, coverPrompt }),
+                    },
                 }),
             'saved',
         );
@@ -100,22 +144,97 @@ export function StudioPanel(props: StudioPanelProps) {
 
     const act = async (path: string, okMessage: string): Promise<void> => {
         await props.run(() => props.client.post(path, { id: props.item.id }), okMessage);
+        await loadDetail();
     };
 
-    const reviseSelection = async (): Promise<void> => {
-        if (quote.trim() === '') return;
-        setRevising(true);
+    /** Plan & Produce: one `POST /api/desk/produce` with the rail's selected Style Card. */
+    const planAndProduce = async (): Promise<void> => {
+        const ok = await props.run(
+            () =>
+                props.client.post('produce', {
+                    id: props.item.id,
+                    ...(styleId === '' ? {} : { styleId }),
+                }),
+            'planned and produced',
+        );
+        // Produce rewrites the deterministic cover/figure filenames in place: bump every asset URL.
+        if (ok) setAssetEpoch((prior) => prior + 1);
+        await loadDetail();
+    };
+
+    /** Revert the newest edit, or one undo entry when the rail names its `seq`. */
+    const undoEdit = async (seq?: number): Promise<void> => {
         await props.run(
+            () => props.client.post('undo', { id: props.item.id, ...(seq === undefined ? {} : { seq }) }),
+            seq === undefined ? 'reverted the last edit' : `reverted undo #${seq}`,
+        );
+        await loadDetail();
+    };
+
+    /** Revise the selected passage; the custom instruction rides as the turn's message. */
+    const revisePassage = async (quote: string, instruction: string): Promise<boolean> => {
+        const ok = await props.run(
             () =>
                 props.client.post('revise', {
                     id: props.item.id,
-                    message: `Revise this passage: ${quote}`,
+                    message: instruction === '' ? `Revise this passage: ${quote}` : instruction,
                     quote,
                 }),
             'revision applied',
         );
-        setRevising(false);
-        setQuote('');
+        await loadDetail();
+        return ok;
+    };
+
+    const regenCover = async (prompt?: string): Promise<boolean> => {
+        const ok = await props.run(
+            () =>
+                props.client.regen({
+                    id: props.item.id,
+                    target: 'cover',
+                    ...(prompt === undefined ? {} : { prompt }),
+                }),
+            'cover regenerated',
+        );
+        // WHY: an identical coverJson leaves the item revision unchanged, so the compositor needs its own
+        // counter to re-run its paint effect and re-fetch the rewritten cover-raw.png.
+        if (ok) bumpAsset(COVER_ASSET);
+        await loadDetail();
+        return ok;
+    };
+
+    const uploadCover = async (name: string, dataBase64: string): Promise<string | null> => {
+        // The server stores `safeFileName(name)` and answers `{ path: "files/<dir>/<fileName>" }`; the
+        // preview must address that stored basename, not the raw browser filename.
+        const stored: { name: string | null } = { name: null };
+        const ok = await props.run(async () => {
+            const result = await props.client.post<{ path?: string }>('upload', {
+                id: props.item.id,
+                name,
+                kind: 'image',
+                dataBase64,
+            });
+            if (result.ok) {
+                const base = result.body.path?.split('/').pop() ?? '';
+                stored.name = base === '' ? null : base;
+            }
+            return result;
+        }, `${name} uploaded`);
+        if (!ok) return null;
+        bumpAsset(stored.name ?? name);
+        await loadDetail();
+        return stored.name ?? name;
+    };
+
+    const regenFigure = async (anchor: string): Promise<void> => {
+        const ok = await props.run(
+            () => props.client.regen({ id: props.item.id, target: 'figure', anchor }),
+            `figure at '${anchor}' regenerated`,
+        );
+        // The figure file keeps its name across a regen, so bump its revision for the strip's <img>.
+        const figure = parseDeskCover(props.item.coverJson).images.find((image) => image.anchor === anchor);
+        if (ok && figure !== undefined) bumpAsset(figure.filename);
+        await loadDetail();
     };
 
     const produceStoryboard = async (): Promise<void> => {
@@ -126,16 +245,52 @@ export function StudioPanel(props: StudioPanelProps) {
         await loadDetail();
     };
 
-    const produceImage = async (job: {
-        kind: 'cover' | 'illustration' | 'free';
-        prompt?: string;
-        format?: string;
-        style?: string;
-    }): Promise<void> => {
-        await props.run(
-            () => props.client.post('produce', { id: props.item.id, mode: 'image', imageJob: job }),
-            'image rendered',
+    const produceImageJob = async (request: ImageJobRequest): Promise<void> => {
+        const ok = await props.run(
+            () => props.client.post('produce', { id: props.item.id, ...request }),
+            request.imageJob.kind === 'cards' ? 'card series rendered' : 'image rendered',
         );
+        // A repeated Generate rewrites card-N.png/figure-N.png: bump every asset URL so thumbnails reload.
+        if (ok) setAssetEpoch((prior) => prior + 1);
+        await loadDetail();
+    };
+
+    /**
+     * Per-asset re-render: the cover file goes through `produce/regen target: 'cover'`; any other asset
+     * goes through `produce/regen target: 'asset'` with its own filename, so exactly the clicked file
+     * is rewritten in place from the job its producing production recorded.
+     */
+    const regenerateImageAsset = async (asset: GalleryAsset): Promise<void> => {
+        const job = asset.job;
+        if (asset.filename === COVER_ASSET) {
+            const ok = await props.run(
+                () =>
+                    props.client.regen({
+                        id: props.item.id,
+                        target: 'cover',
+                        ...(job?.prompt === undefined ? {} : { prompt: job.prompt }),
+                        ...(job?.format === undefined ? {} : { format: job.format }),
+                        ...(job?.style === undefined ? {} : { style: job.style }),
+                    }),
+                `${asset.filename} regenerated`,
+            );
+            if (ok) bumpAsset(COVER_ASSET);
+            await loadDetail();
+            return;
+        }
+        const ok = await props.run(
+            () =>
+                props.client.regen({
+                    id: props.item.id,
+                    target: 'asset',
+                    filename: asset.filename,
+                    ...(job?.prompt === undefined ? {} : { prompt: job.prompt }),
+                    ...(job?.format === undefined ? {} : { format: job.format }),
+                    ...(job?.style === undefined ? {} : { style: job.style }),
+                }),
+            `${asset.filename} re-rendered`,
+        );
+        if (ok) bumpAsset(asset.filename);
         await loadDetail();
     };
 
@@ -173,34 +328,11 @@ export function StudioPanel(props: StudioPanelProps) {
         await loadDetail();
     };
 
-    /** The image gallery: every image file the item's productions rendered. */
-    const gallery = useMemo(
-        () =>
-            productions
-                .map((row) => mediaFileOf(row.outputJson))
-                .filter((file): file is string => file !== null && /\.(png|jpe?g|webp)$/i.test(file)),
-        [productions],
-    );
-    /** The article's figures: the plan's rendered files, unless the item produced an image gallery. */
-    const figures = useMemo(
-        () =>
-            productions
-                .flatMap((row) => {
-                    if (row.outputJson === null) return [];
-                    try {
-                        const parsed = JSON.parse(row.outputJson) as { images?: unknown };
-                        return Array.isArray(parsed.images)
-                            ? parsed.images.filter((entry): entry is string => typeof entry === 'string')
-                            : [];
-                    } catch {
-                        return [];
-                    }
-                })
-                .map((filename) => ({ filename })),
-        [productions],
-    );
+    /** The image gallery: every image file the item's productions rendered, with its source job. */
+    const gallery = useMemo(() => imageGalleryOf(productions), [productions]);
 
     const hasMedia = productions.some((row) => mediaFileOf(row.outputJson) !== null);
+    const step = useMemo(() => computeLifecycleStep(props.item, productions), [props.item, productions]);
 
     const body = () => {
         if (format === 'image') {
@@ -210,9 +342,10 @@ export function StudioPanel(props: StudioPanelProps) {
                     title={draftTitle}
                     client={props.client}
                     disabled={props.disabled}
-                    fileUrl={props.frameUrl}
+                    fileUrl={studioFileUrl}
                     gallery={gallery}
-                    onProduce={produceImage}
+                    onProduce={produceImageJob}
+                    onRegenerateAsset={regenerateImageAsset}
                 />
             );
         }
@@ -247,15 +380,28 @@ export function StudioPanel(props: StudioPanelProps) {
         }
         return (
             <StudioArticle
+                item={props.item}
                 title={draftTitle}
                 body={draftBody}
                 onChange={setDraftBody}
-                onSelectQuote={setQuote}
-                figures={figures}
-                fileUrl={props.frameUrl}
-                preview={preview}
-                onTogglePreview={() => setPreview((prior) => !prior)}
                 disabled={props.disabled}
+                fileUrl={studioFileUrl}
+                productions={productions}
+                chat={chat}
+                undo={undo}
+                styles={props.styles}
+                styleId={styleId}
+                onStyleId={setStyleId}
+                coverText={coverText}
+                coverPrompt={coverPrompt}
+                onCoverText={setCoverText}
+                onCoverPrompt={setCoverPrompt}
+                onRevise={revisePassage}
+                onRegenCover={regenCover}
+                onUploadCover={uploadCover}
+                onRegenFigure={regenFigure}
+                onUndo={undoEdit}
+                onRunQuality={() => act('quality', 'quality gates ran')}
             />
         );
     };
@@ -267,104 +413,91 @@ export function StudioPanel(props: StudioPanelProps) {
                     ← Back to {props.backLabel}
                 </Button>
                 <h2>Studio</h2>
-                <Badge variant="outline" size="xs">
-                    {props.item.outputType ?? 'article'}
-                </Badge>
             </header>
 
-            {/* Left rail: the conversational revision surface. */}
-            <aside className="kk-desk-studio-rail" aria-label="Revision rail">
-                <h3>Revise a passage</h3>
-                <label>
-                    Selected passage
-                    <textarea
-                        className="textarea textarea-sm"
-                        value={quote}
-                        onChange={(event) => setQuote(event.target.value)}
-                        rows={3}
-                        placeholder="Select a sentence in the editor, or paste one here…"
-                        aria-label="Selected passage"
-                    />
-                </label>
-                <Button
-                    variant="primary"
-                    size="sm"
-                    disabled={props.disabled || revising || quote.trim() === ''}
-                    onClick={() => void reviseSelection()}
-                >
-                    {revising ? 'Revising…' : 'Revise selection'}
-                </Button>
-                <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={props.disabled}
-                    onClick={() => void act('undo', 'reverted')}
-                >
-                    Undo last edit
-                </Button>
-                <p className="kk-desk-hint">
-                    A revision rewrites only the quoted passage and is recorded as one undo step.
-                </p>
-            </aside>
-
-            {/* Right workspace: the shared header, then the format's own body. */}
-            <div className="kk-desk-studio-main">
-                <header className="kk-desk-hero-header">
-                    <div className="kk-desk-hero-fields">
+            {/* The 2-row Editorial header: title + actions, then the 6-step lifecycle stepper. */}
+            <header className="kk-desk-hero-header kk-desk-studio-header">
+                <div className="kk-desk-hero-fields">
+                    <div className="kk-desk-studio-title-row">
+                        <Badge variant="outline" size="xs">
+                            {props.item.outputType ?? 'article'}
+                        </Badge>
                         <input
                             className="input input-sm kk-desk-title"
                             value={draftTitle}
                             onChange={(event) => setDraftTitle(event.target.value)}
                             aria-label="Title"
                         />
-                        <div className="kk-desk-actions">
-                            <Button variant="primary" size="sm" disabled={props.disabled} onClick={() => void save()}>
-                                Save
-                            </Button>
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                disabled={props.disabled}
-                                onClick={() => void act('undo', 'reverted the last edit')}
-                            >
-                                Undo
-                            </Button>
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                disabled={props.disabled}
-                                onClick={() => void act('quality', 'quality gates ran')}
-                            >
-                                Quality gates
-                            </Button>
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                disabled={props.disabled}
-                                onClick={() => void act('freeze', 'article frozen')}
-                            >
-                                Freeze
-                            </Button>
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                disabled={props.disabled}
-                                onClick={() => void act('publish', 'draft publish launched')}
-                            >
-                                Publish (draft)
-                            </Button>
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                disabled={props.disabled}
-                                onClick={() => void act('export', 'exported locally')}
-                            >
-                                Export
-                            </Button>
-                        </div>
                     </div>
-                </header>
+                    <div className="kk-desk-actions">
+                        <Button variant="ghost" size="sm" disabled={props.disabled} onClick={() => void save()}>
+                            Save
+                        </Button>
+                        <Button
+                            variant="primary"
+                            size="sm"
+                            disabled={props.disabled}
+                            onClick={() => void planAndProduce()}
+                        >
+                            Plan &amp; Produce
+                        </Button>
+                        <Button variant="ghost" size="sm" disabled={props.disabled} onClick={() => void undoEdit()}>
+                            Undo
+                        </Button>
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={props.disabled}
+                            onClick={() => void act('quality', 'quality gates ran')}
+                        >
+                            Quality gates
+                        </Button>
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={props.disabled}
+                            onClick={() => void act('freeze', 'article frozen')}
+                        >
+                            Freeze
+                        </Button>
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={props.disabled}
+                            onClick={() => void act('publish', 'draft publish launched')}
+                        >
+                            Publish (draft)
+                        </Button>
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={props.disabled}
+                            onClick={() => void act('export', 'exported locally')}
+                        >
+                            Export
+                        </Button>
+                    </div>
+                </div>
 
+                <ol className="steps steps-horizontal kk-desk-studio-steps" aria-label="Lifecycle">
+                    {LIFECYCLE_STEPS.map((label, index) => {
+                        const state = index < step ? 'is-done' : index === step ? 'is-current' : 'is-todo';
+                        return (
+                            <li
+                                key={label}
+                                className={`step ${index <= step ? 'step-primary' : ''} ${state}`}
+                                aria-current={index === step ? 'step' : undefined}
+                                data-step={index}
+                                data-state={state}
+                            >
+                                {index + 1}. {label}
+                            </li>
+                        );
+                    })}
+                </ol>
+            </header>
+
+            <div className="kk-desk-studio-main">
                 <div className="kk-desk-studio-body">{body()}</div>
 
                 <PublishDrawer

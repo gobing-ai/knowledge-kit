@@ -27,7 +27,7 @@ import { importMetrics, learnRules, parseMetricsCsv } from '../desk/learn';
 import { withDeskIdeaPersistence } from '../desk/markdown-store';
 import { collectPresets } from '../desk/presets';
 import type { ProduceRunners } from '../desk/produce';
-import { deskImageWriter, produceArticle, produceImageItem } from '../desk/produce';
+import { COVER_FILENAME, deskImageWriter, produceArticle, produceImageItem } from '../desk/produce';
 import { type PublishLauncher, publishDeskArticle } from '../desk/publish';
 import { type QualityRunners, runQualityGates } from '../desk/quality';
 import type { ReviseRunners } from '../desk/revise';
@@ -916,6 +916,118 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
                 return json({ regenerated: shot.src, index: shot.no, rendered: rendered.rendered }, 202);
             }
 
+            // Per-asset regen (0558): re-render ONE named rendered asset in place with the job its
+            // producing production recorded, so a card series or figure strip never rewrites its first file.
+            if (request.target === 'asset') {
+                const filename = request.filename ?? '';
+                if (filename === '' || filename.includes('/') || filename.includes('\\') || filename.includes('..')) {
+                    return refusal('desk.regen.invalid', 'target asset needs a plain `filename`', 400);
+                }
+                const recorded = recordedImageJob(await desk.listProductions(request.id), filename);
+                if (recorded === null) {
+                    return refusal('desk.image.unknown', `No recorded asset '${filename}'`, 404);
+                }
+                const prompt = request.prompt ?? (recorded.prompt === undefined ? item.title : recorded.prompt);
+                if (prompt.trim() === '') {
+                    return refusal('desk.regen.invalid', 'target asset needs a prompt or a non-empty title', 400);
+                }
+                const kind = recorded.kind ?? 'illustration';
+                const format = request.format ?? recorded.format;
+                const style = request.style ?? recorded.style;
+                let bytes: Uint8Array;
+                try {
+                    bytes = await runners.image({
+                        prompt,
+                        filename,
+                        // A `cards` card renders through the illustration job (image-gen has no card branch).
+                        job: kind === 'cards' ? 'illustration' : kind,
+                        ...(format === undefined ? {} : { format }),
+                        ...(style === undefined ? {} : { style }),
+                    });
+                } catch (error) {
+                    return refusal('desk.produce.failed', error instanceof Error ? error.message : String(error), 400);
+                }
+                await deskImageWriter(paths.files, fs)(request.id, { filename, bytes });
+                const production = await desk.createProduction(request.id, 'image', 'image');
+                await desk.completeProduction(
+                    production.id,
+                    JSON.stringify({
+                        job: {
+                            kind,
+                            prompt,
+                            ...(format === undefined ? {} : { format }),
+                            ...(style === undefined ? {} : { style }),
+                        },
+                        images: [filename],
+                    }),
+                );
+                return json({ regenerated: filename, target: 'asset', prompt }, 202);
+            }
+
+            // Cover regen (0558 R3): one fresh cover image at the cover writer's own filename, prompted
+            // by the request override, else the item's stored cover prompt, else its title. Presets come
+            // from the request, else the recorded cover job, else the stored coverJson, so a re-render
+            // from Image Studio never drops the picked format/style (review #1b P3).
+            if (request.target === 'cover') {
+                const stored = parseCover(item.coverJson).cover.trim();
+                const prompt = request.prompt ?? (stored === '' ? item.title : stored);
+                if (prompt.trim() === '') {
+                    return refusal('desk.regen.invalid', 'target cover needs a prompt or a non-empty title', 400);
+                }
+                const existing = parseCoverRecord(item.coverJson);
+                const recorded = recordedImageJob(await desk.listProductions(request.id), COVER_FILENAME);
+                const format =
+                    request.format ??
+                    recorded?.format ??
+                    (typeof existing.format === 'string' && existing.format !== '' ? existing.format : undefined);
+                const style =
+                    request.style ??
+                    recorded?.style ??
+                    (typeof existing.style === 'string' && existing.style !== '' ? existing.style : undefined);
+                let bytes: Uint8Array;
+                try {
+                    bytes = await runners.image({
+                        prompt,
+                        filename: COVER_FILENAME,
+                        job: 'cover',
+                        ...(format === undefined ? {} : { format }),
+                        ...(style === undefined ? {} : { style }),
+                    });
+                } catch (error) {
+                    return refusal('desk.produce.failed', error instanceof Error ? error.message : String(error), 400);
+                }
+                await deskImageWriter(paths.files, fs)(request.id, { filename: COVER_FILENAME, bytes });
+                // 0558: a regenerated cover must be visible to the compositor and auditable, so persist
+                // the prompt + filename on coverJson and record the `cover` production row.
+                const production = await desk.createProduction(request.id, 'cover');
+                await desk.updateItem(
+                    request.id,
+                    {
+                        coverJson: JSON.stringify({
+                            ...existing,
+                            cover: prompt,
+                            coverFilename: COVER_FILENAME,
+                            ...(format === undefined ? {} : { format }),
+                            ...(style === undefined ? {} : { style }),
+                        }),
+                    },
+                    { recordUndo: false },
+                );
+                await desk.completeProduction(
+                    production.id,
+                    JSON.stringify({
+                        job: {
+                            kind: 'cover',
+                            prompt,
+                            ...(format === undefined ? {} : { format }),
+                            ...(style === undefined ? {} : { style }),
+                        },
+                        images: [COVER_FILENAME],
+                    }),
+                );
+                return json({ regenerated: COVER_FILENAME, target: 'cover', prompt }, 202);
+            }
+
             if (request.anchor === undefined) {
                 return refusal('desk.regen.invalid', 'target figure needs `anchor`', 400);
             }
@@ -1384,6 +1496,52 @@ function defaultRetryPublish(desk: DeskStore, launcher: PublishLauncher | undefi
             dummy: input.mode === 'live' ? '' : '--dummy',
         });
     };
+}
+
+/** The recorded image job of the production that rendered `filename`, or null when none lists it. */
+function recordedImageJob(
+    productions: readonly { outputJson: string | null }[],
+    filename: string,
+): {
+    kind?: 'cover' | 'illustration' | 'cards' | 'free';
+    prompt?: string;
+    format?: string;
+    style?: string;
+} | null {
+    for (const row of productions) {
+        if (row.outputJson === null || row.outputJson === '') continue;
+        try {
+            const parsed = JSON.parse(row.outputJson) as { images?: unknown; job?: unknown };
+            if (!Array.isArray(parsed.images) || !parsed.images.includes(filename)) continue;
+            const raw = parsed.job;
+            if (typeof raw !== 'object' || raw === null) return {};
+            const job = raw as { kind?: unknown; prompt?: unknown; format?: unknown; style?: unknown };
+            return {
+                ...(job.kind === 'cover' || job.kind === 'illustration' || job.kind === 'cards' || job.kind === 'free'
+                    ? { kind: job.kind }
+                    : {}),
+                ...(typeof job.prompt === 'string' && job.prompt.trim() !== '' ? { prompt: job.prompt } : {}),
+                ...(typeof job.format === 'string' && job.format.trim() !== '' ? { format: job.format } : {}),
+                ...(typeof job.style === 'string' && job.style.trim() !== '' ? { style: job.style } : {}),
+            };
+        } catch {
+            /* a malformed production carries no asset it owns */
+        }
+    }
+    return null;
+}
+
+/** The raw coverJson object so a partial cover update keeps every other field it carried. */
+function parseCoverRecord(raw: string | null): Record<string, unknown> {
+    if (raw === null || raw === '') return {};
+    try {
+        const parsed: unknown = JSON.parse(raw);
+        return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+            ? (parsed as Record<string, unknown>)
+            : {};
+    } catch {
+        return {};
+    }
 }
 
 /** Read the `{ cover, images[] }` blob `produce.ts` writes; malformed reads as empty. */

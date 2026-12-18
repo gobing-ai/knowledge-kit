@@ -1425,11 +1425,19 @@ describe('Media Desk shell and Studio (G864, 0556)', () => {
                 (await target.locator('.kk-desk-hero-header .kk-desk-actions button').allTextContents()).map((text) =>
                     text.trim(),
                 ),
-            ).toEqual(['Save', 'Undo', 'Quality gates', 'Freeze', 'Publish (draft)', 'Export']);
-            expect(await target.locator('.kk-desk-studio-body textarea').count()).toBe(1);
-            // An article item renders the editor/preview toggle; the production mode picker is gone
-            // because the body itself is chosen by the item's format (G868 R6).
-            expect(await target.locator('.kk-desk-studio-article .kk-desk-toggle button').count()).toBe(2);
+            ).toEqual(['Save', 'Plan & Produce', 'Undo', 'Quality gates', 'Freeze', 'Publish (draft)', 'Export']);
+            // 0558: the body is the 3-column Article Workbench, so its two textareas are the rail's
+            // revision instruction beside the Markdown editor.
+            expect(await target.locator('.kk-desk-studio-body textarea').count()).toBe(2);
+            expect(await target.locator('.kk-desk-studio-article .kk-desk-editor').count()).toBe(1);
+            // An article item renders the Editor | Split | Preview toggle; the production mode picker is
+            // gone because the body itself is chosen by the item's format (G868 R6).
+            expect(await target.locator('.kk-desk-studio-article .kk-desk-toggle button').count()).toBe(3);
+            // 0558: the 6-step lifecycle stepper and the three Quality & Safety judge cards render
+            // even before a production or a verdict exists (UNKNOWN, never a silent pass).
+            expect(await target.locator('.kk-desk-studio-steps .step').count()).toBe(6);
+            expect(await target.locator('.kk-desk-judges .kk-desk-judge').count()).toBe(3);
+            expect(await target.locator('.kk-desk-locale-tabs button').count()).toBe(1);
             await target.screenshot({ path: join(REPO, '.spur/run/G869-board-studio.png') });
 
             // The action plane is off in this fixture, so the lock banner is the visible contract.
