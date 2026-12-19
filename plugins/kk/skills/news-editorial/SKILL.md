@@ -165,6 +165,7 @@ validator). Change only what the errors name and copy everything else unchanged.
 |---|---|
 | `cap:<field>` | Shorten that field (`intro`, `outro`, `lead`, `insight`, `cover`, `coverHeadline`, `cardCopy`, `cardSubject`, `cardTitle`, `socialShort`, `socialLong`) below its cap in the contract. Cut opinion, not the actor |
 | `duplicate-card-subject` / `empty-card-subject` | Re-read the flagged item and compose a distinct subject from its own action and affected object using `../daily-news-illustrations/SKILL.md`. Keep the other cards intact. |
+| `unsupported-change` | Replace that `visual.change` with a character-for-character excerpt from the supporting item's `title` or `body` (no paraphrase, no added or dropped word); keep the same `object`/`action`/`relation`. |
 | `banned:<phrase>` | Rephrase without the phrase (applies to spoken, card and social fields alike) |
 | `redundant-insight` | Rewrite the insight as commentary; drop the restated facts |
 | `duplicate-insight` | Make each insight specific to its own item |

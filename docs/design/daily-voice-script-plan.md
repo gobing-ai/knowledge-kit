@@ -85,6 +85,7 @@ Rewiring: in voice3, `curate` -> `curate-check` -> `curate-fix` -> `curate-final
 - `cap:<field>`: a field over its char cap.
 - `banned:<phrase>`: a field containing a banned phrase.
 - `duplicate-insight`: the same insight text on two items in one episode.
+- `unsupported-change`: a visual `change` excerpt is not a verbatim substring of its supporting doc's title or body.
 
 When validation passes, `buildNewsVoiceScript(docs, { ...options, scriptPlan })` substitutes the plan text into the same segment slots. It does not change the order, the tokens, or the chunking. The facts still come from the docs. `synthesizePersonalUnderstanding` is used only on the template path.
 
