@@ -406,6 +406,7 @@ async function indexRuns(deps: RunInspectorDeps): Promise<Map<string, RunSeed>> 
                 ...(existing?.itemTitle === undefined ? {} : { itemTitle: existing.itemTitle }),
                 ...(existing?.workDir === undefined ? {} : { workDir: existing.workDir }),
                 ...(existing?.failedStep === undefined ? {} : { failedStep: existing.failedStep }),
+                ...(existing?.platforms === undefined ? {} : { platforms: existing.platforms }),
                 ...(startedAt === undefined ? {} : { startedAt }),
                 ...(finishedAt === undefined ? {} : { finishedAt }),
                 ...(existing?.durationMs === undefined ? {} : { durationMs: existing.durationMs }),

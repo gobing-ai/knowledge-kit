@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { join } from 'node:path';
+import { videoGenTestEnv } from '../../../../scripts/tests/video-gen-env';
 import { runtimeRunProcess } from '../src/process';
 
 /**
@@ -11,6 +12,7 @@ import { runtimeRunProcess } from '../src/process';
  * Heavy tier (it spawns the plugin's `uv` environment), registered in `scripts/test-suites.ts`.
  */
 const PLUGIN_ROOT = join(import.meta.dir, '..');
+const REPO_ROOT = join(import.meta.dir, '..', '..', '..', '..');
 
 describe('ComfyUI model cache (python fixture)', () => {
     it('passes the populate/restore fixture suite', async () => {
@@ -33,7 +35,7 @@ describe('ComfyUI model cache (python fixture)', () => {
                 '-v',
             ],
             // The suite's discovery path is plugin-relative; run it from the plugin, not the repo root.
-            { timeoutMs: 300_000, cwd: PLUGIN_ROOT },
+            { timeoutMs: 300_000, cwd: PLUGIN_ROOT, env: videoGenTestEnv(REPO_ROOT) },
         );
         // One assertion on the outcome, one on the scenario count: a silently skipped suite would
         // otherwise read as green. The suites are the cache fixture (0458) and the H3 worker (0459).

@@ -3,7 +3,7 @@ name: Architecture
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants, rationale-in-depth
 authority: derived
-version: 2.58.0
+version: 2.59.0
 created_at: 2026-07-22
 updated_at: 2026-12-18
 derived_from: [00_ADR, 01_PRD]
@@ -740,6 +740,19 @@ still `fast ∩ heavy = ∅` and `fast ∪ heavy =` every workspace `*.test.ts` 
 alone must clear `>= 90%` per-file line and function coverage (`bunfig.toml` `coverageThreshold`,
 `.spur/rules/quality/coverage-gate.yaml`), and `test:heavy` must leave `.coverage/lcov.info`
 byte-identical.
+
+Pre-check resolves `every-export-has-tsdoc` over production exports through the
+`quality/tsdoc-exports` rule-file selector so the light gate catches undocumented exports; the
+coverage rules (`coverage-gate`, `coverage-cert`) stay post-check because they read fresh test
+coverage output (task 0562).
+
+**Worktree test environment (task 0562).** Video-gen and wiki audio tests resolve a provisioned
+local video-gen `.venv` (`pyvenv.cfg` + resolvable `bin/python`), else a linked worktree's
+primary-checkout `.venv` only when `pyproject.toml` and `uv.lock` are byte-identical
+(`scripts/tests/video-gen-env.ts`). A caller-set `UV_PROJECT_ENVIRONMENT` (including an empty
+value) wins unchanged; the helper passes the value only to those uv calls, never mutates the input
+env or `process.env`, and leaves the key absent when no valid candidate exists. Other uv projects
+keep their own environments.
 
 ## Security boundary
 

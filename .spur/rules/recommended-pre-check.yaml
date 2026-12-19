@@ -3,7 +3,9 @@ $schema: "@gobing-ai/spur/schemas/preset.schema.json"
 # Use with: spur rule run --preset recommended-pre-check
 #
 # Categories: TypeScript quality, structure, DB/config boundaries, CLI surface,
-# and runtime/HTTP boundaries (`strict`).
+# and runtime/HTTP boundaries (`strict`). `quality/tsdoc-exports` is selected
+# by rule file (cheap, no test artifact needed) so an undocumented production
+# export fails the light gate too; the coverage rules stay post-check only.
 #
 # `strict` joined the gate on 2026-08-17. It had been authored, tuned for this
 # repo, and then never run — the preset did not extend it, so ts-runtime and
@@ -25,5 +27,6 @@ extends:
   - boundary
   - surface
   - strict
+  - quality/tsdoc-exports
 disable:
   - env-var-hygiene

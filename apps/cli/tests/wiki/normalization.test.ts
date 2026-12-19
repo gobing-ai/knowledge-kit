@@ -16,7 +16,10 @@ import { captureWikiFile, readWikiEvents, reduceWikiInputs } from '@gobing-ai/kk
 import { normalizeAudio } from '../../../../plugins/kk/scripts/wiki-normalize-audio';
 import { normalizeText, runProcessDefault } from '../../../../plugins/kk/scripts/wiki-normalize-document';
 import { runWikiNormalizeStage } from '../../../../plugins/kk/scripts/wiki-normalize-stages';
+import { videoGenTestEnv } from '../../../../scripts/tests/video-gen-env';
 import { runCapture } from '../../src/wiki/inputs';
+
+const REPO_ROOT = join(import.meta.dir, '..', '..', '..', '..');
 
 // Failure list: changed originals accepted, bypassed recovery/validation, concurrent normalizers,
 // missing release on failure, and unbounded converter stdout.
@@ -150,7 +153,7 @@ test('audio phases share one job deadline and do not start another phase after e
             { manifest: { ...cap.manifest, mediaKind: 'audio', format: 'wav' }, originalPath: cap.payloadPath },
             {
                 env: {
-                    ...process.env,
+                    ...videoGenTestEnv(REPO_ROOT),
                     KK_WIKI_ASR_MODEL_DIR: join(
                         homedir(),
                         '.cache/huggingface/hub/models--Systran--faster-whisper-tiny/snapshots/d90ca5fe260221311c53c58e660288d3deb8d356',
