@@ -1,5 +1,25 @@
 ## [Unreleased]
 
+## [0.2.12] - 2026-12-18
+
+### Fixed
+
+- fix(harness): run link-spur in post-checkout and record 0562 evidence (daf041379)
+<!-- src: .lefthook.yml:34 · confidence: HIGH -->
+
+- fix(harness): tighten worktree video venv resolution and landing notes (069a2dd9d)
+<!-- src: scripts/tests/video-gen-env.ts:25 · confidence: HIGH -->
+
+- fix(harness): run TSDoc rule in light gate and resolve worktree video venv (74ccbf9f9)
+<!-- src: .spur/rules/recommended-pre-check.yaml:30 · confidence: HIGH -->
+
+- fix(board): surface shell mutation transport errors and keep fetch platforms through the run seed merge (0a2b8281a)
+<!-- src: apps/board/src/desk/index.tsx:270 · confidence: HIGH -->
+
+### Other
+
+- docs(tasks): update tasks after refinment (47a985685)
+
 ## [0.2.11] - 2026-12-18
 
 ### Added
