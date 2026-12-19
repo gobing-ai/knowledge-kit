@@ -1,16 +1,18 @@
 ---
 schema_version: 1
 name: "Worktree batch harness hygiene: run the cheap post-check rules in the light gate and give worktrees the video-gen venv"
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-18T18:15:13.174Z
-updated_at: "2026-12-19T00:42:16.856Z"
+updated_at: "2026-12-19T01:04:25.706Z"
 feature_id: G7
 
 ac_altitude: task-local
 ac_numbering: task-local
 priority: P2
 estimate_hours: 5
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0562. Worktree batch harness hygiene: run the cheap post-check rules in the light gate and give worktrees the video-gen venv
@@ -35,10 +37,10 @@ Already-landed repairs: `be7f3f20d` ignores static prototypes in Biome and Board
 
 ### Requirements
 
-- [ ] R1. The pre-check preset runs every-export-has-tsdoc for production exports in its existing scope and excludes coverage-gate and coverage-cert. Both coverage rules retain their post-check position. The light gate's rules:pre fails on an eligible undocumented export.
-- [ ] R2. Video-gen and wiki audio tests resolve a valid local video-gen venv, otherwise a compatible primary-checkout venv in a linked worktree, and pass the absolute path as UV_PROJECT_ENVIRONMENT only to the video test/worker context. Caller-set values are preserved; without a valid candidate the variable stays unset and existing capability failures remain visible. Both full and changed-scope tests work without manual exports; unrelated uv projects keep their environments.
-- [ ] R3. AGENTS.md Build & verification documents the automatic test venv resolution and requires portable evidence citations in Solution/Testing (owner-retained evidence confirmed present or tracked Testing; OWED/LOST for genuinely missing pointers).
-- [ ] R4. The task's durable record introduces no new concrete run-scoped receipt or UUID citation.
+- [x] R1. The pre-check preset runs every-export-has-tsdoc for production exports in its existing scope and excludes coverage-gate and coverage-cert. Both coverage rules retain their post-check position. The light gate's rules:pre fails on an eligible undocumented export.
+- [x] R2. Video-gen and wiki audio tests resolve a valid local video-gen venv, otherwise a compatible primary-checkout venv in a linked worktree, and pass the absolute path as UV_PROJECT_ENVIRONMENT only to the video test/worker context. Caller-set values are preserved; without a valid candidate the variable stays unset and existing capability failures remain visible. Both full and changed-scope tests work without manual exports; unrelated uv projects keep their environments.
+- [x] R3. AGENTS.md Build & verification documents the automatic test venv resolution and requires portable evidence citations in Solution/Testing (owner-retained evidence confirmed present or tracked Testing; OWED/LOST for genuinely missing pointers).
+- [x] R4. The task's durable record introduces no new concrete run-scoped receipt or UUID citation.
 
 Scope excludes production plugin discovery, Python dependency changes, changes to the scratch checker, upstream Spur implementation, desk cache and feature relinking.
 
@@ -109,15 +111,54 @@ Dependencies: no prerequisite WBS. No concurrent worktrees or wip tasks were lis
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+Goal: run the cheap TSDoc-on-exports rule in the light pre-check gate and give linked worktrees a compatible provisioned video-gen venv for the video/wiki audio tests, with the convention documented. Non-goals: production plugin discovery, Python dependency or lock changes, scratch-checker scope, upstream Spur, desk cache, feature relinking. ACs addressed: AC1 (R1), AC2/AC3 (R2), AC4 (R3/R4).
+
+| File | Change |
+| --- | --- |
+| `.spur/rules/recommended-pre-check.yaml:30` | Add `quality/tsdoc-exports` (single rule-file selector) to `extends` so `test-pre-check` runs `every-export-has-tsdoc`; header comment names the split. |
+| `.spur/rules/recommended-post-check.yaml:3` | Header comment describes the pre/post split; the `quality` category (including both coverage rules) stays post-check. |
+| `.spur/rules/quality/tsdoc-exports.yaml:2` | Header comment notes both tiers. |
+| `scripts/tests/video-gen-env.ts:53` | `videoGenTestEnv(repoRoot, env)` copies env: defined caller `UV_PROJECT_ENVIRONMENT` wins unchanged (including `""`), else the root's provisioned `.venv` (pyvenv.cfg + resolvable `bin/python`), else a byte-identical `pyproject.toml`/`uv.lock` primary checkout's provisioned `.venv` via `git rev-parse --path-format=absolute --git-common-dir`, else the key stays absent; never mutates env/process.env. |
+| `scripts/tests/video-gen-env.test.ts:72` | Failure-first contract test: local, primary fallback, caller override/empty, incomplete local, broken python symlink, mismatched/unreadable lock or manifest, missing git, unusual common-dir layout, no parent/child leak. |
+| `plugins/generations/video-gen/tests/captions.test.ts:154` | Pass helper env via `runtimeRunProcess` options to the real caption uv call. |
+| `plugins/generations/video-gen/tests/comfyui-cache.test.ts:38` | Pass helper env to the heavy uv fixture call. |
+| `apps/cli/tests/wiki/normalization.test.ts:156` | Pass helper env to `normalizeAudio`'s existing `env` option. |
+| `apps/cli/tests/wiki-normalize-audio.e2e.test.ts:168` | Replace the hard-coded sibling-checkout venv fallback with the helper in the capability case. |
+| `apps/cli/tests/wiki-normalize-audio.e2e.test.ts:324` | Real recognition case selects `UV_PROJECT_ENVIRONMENT` from the helper (caller override preserved) with the existing save/restore in `finally`. |
+| `.spur/config.yaml:368` | `builder.scopeTestMap` entry maps helper/test changes to `scripts/tests/video-gen-env.test.ts`. |
+| `AGENTS.md:220` | Document automatic worktree video-gen venv resolution and portable evidence citations (owner-retained or tracked Testing; `OWED`/`LOST` for missing scratch pointers). |
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | bun run test-pre-check (PASS) |
+| R2 | MET | bun scripts/test-changed.ts apps/cli tests/wiki-normalize-audio.e2e.test.ts tests/wiki/normalization.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/video-gen tests/captions.test.ts tests/comfyui-cache.test.ts (PASS), bun scripts/test-changed.ts scripts tests/video-gen-env.test.ts (PASS) |
+| R3 | MET | AGENTS.md:220 |
+| R4 | MET | bun run test-pre-check (PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | bun run test-pre-check (PASS) |
+| AC2 | MET | command | bun scripts/test-changed.ts apps/cli tests/wiki-normalize-audio.e2e.test.ts tests/wiki/normalization.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/video-gen tests/captions.test.ts tests/comfyui-cache.test.ts (PASS), bun scripts/test-changed.ts scripts tests/video-gen-env.test.ts (PASS), cd apps/cli && bun run typecheck (PASS), cd plugins/generations/video-gen && bun run typecheck (PASS) |
+| AC3 | MET | command | bun scripts/test-changed.ts scripts tests/video-gen-env.test.ts (PASS) |
+| AC4 | MET | command | bun run test-pre-check (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+**Verdict: PASS**
+
+| Severity | File | Finding | Recommendation |
+|----------|------|---------|----------------|
+| P4 | `scripts/tests/video-gen-env.ts:35` | The non-directory `.git` common-dir rejection branch has no dedicated fixture (fail-closed; helper at 95.83% lines) | Add a fake `.git`-file fixture if the branch becomes reachable in practice |
+| P4 | `scripts/tests/video-gen-env.ts:63` | The helper hard-codes the `plugins/generations/video-gen` relative layout for both roots | Revisit if the plugin moves |
+
+Requirements R1–R4 and AC1–AC4 are MET (typed review cert derived verdict: PASS). The full integrated gate remains owed at landing because the per-task gate is `DEFERRED` under the default incremental policy.
 
 ### References
 
@@ -126,4 +167,7 @@ Dependencies: no prerequisite WBS. No concurrent worktrees or wip tasks were lis
 ### History
 
 - 2026-12-18T18:18:00.894Z backlog → todo (system)
+- 2026-12-19T01:00:01.895Z todo → wip (system)
+- 2026-12-19T01:04:23.609Z wip → testing (system)
+- 2026-12-19T01:04:25.694Z testing → done (system)
 

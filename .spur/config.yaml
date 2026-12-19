@@ -364,6 +364,10 @@ builder:
       tests:
         - scripts/tests/guard-news-scheduler.test.ts
         - scripts/tests/guard-news-scheduler.heavy.test.ts
+    # The shared video-gen test env resolver (task 0562) sits beside its own contract test.
+    - when: '^scripts/tests/video-gen-env(\.test)?\.ts$'
+      tests:
+        - scripts/tests/video-gen-env.test.ts
   bump-ver:
     # Needs spur >= 0.3.83 (released 2026-09-16); older spur silently ignores the key.
     aggregatePackage: knowledge-kit

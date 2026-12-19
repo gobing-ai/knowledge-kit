@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { videoGenTestEnv } from '../../../../scripts/tests/video-gen-env';
 import {
     ALIGN_TIMEOUT_MS,
     DEFAULT_ALIGN_MODEL,
@@ -118,6 +119,7 @@ describe('transcribeWords', () => {
 
 describe('Simplified Chinese normalization through the real Python worker (0549 AC5)', () => {
     const PLUGIN_ROOT = join(import.meta.dir, '..');
+    const REPO_ROOT = join(import.meta.dir, '..', '..', '..', '..');
 
     /** Run align_captions.normalize_words in the plugin's locked uv env and write words.json. */
     async function convert(payload: unknown): Promise<Record<string, unknown>> {
@@ -149,7 +151,7 @@ describe('Simplified Chinese normalization through the real Python worker (0549 
                 inputPath,
                 outputPath,
             ],
-            { timeoutMs: 300_000, cwd: PLUGIN_ROOT },
+            { timeoutMs: 300_000, cwd: PLUGIN_ROOT, env: videoGenTestEnv(REPO_ROOT) },
         );
         expect(result.stderr).not.toContain('Traceback');
         expect(result.code).toBe(0);

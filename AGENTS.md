@@ -217,6 +217,15 @@ If a check fails, fix the root cause. **Never** bypass with `--no-verify`, `--fo
 (`docs/99_PROJECT_CONSTITUTION.md` §5.1). Run `bun run gate` on the merged tree **before** the batch's
 FF-merge; a red result blocks the merge and goes back to the task that owns the failing scope.
 
+**Worktree test environment and portable evidence.** Video-gen and wiki audio tests resolve a
+provisioned local video-gen venv (`scripts/tests/video-gen-env.ts`), or a compatible
+primary-checkout venv (byte-identical `pyproject.toml` and `uv.lock`) in a linked worktree; the
+helper passes `UV_PROJECT_ENVIRONMENT` only to those uv calls, so caller overrides and other uv
+projects stay untouched and no manual export is needed. Cite durable evidence in `## Solution` /
+`## Testing`: an owner-retained file confirmed present in the tree, or the tracked Testing section;
+label a genuinely missing scratch pointer `OWED` / `LOST` instead of citing a `.spur/run/` receipt
+or UUID that travels only in a disposable worktree.
+
 ### Editing `plugins/kk/scripts/` (stage bodies)
 
 `kk stage <name>` resolves its runner from the **installed** package that the `kk` on PATH belongs
