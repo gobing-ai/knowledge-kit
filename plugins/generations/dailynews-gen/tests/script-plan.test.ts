@@ -770,6 +770,25 @@ describe('0345 R10 / AC7a — master script plan optional fields, caps and banne
         });
     });
 
+    it('defaults an omitted cover sourceIds to the first doc-backed item in doc order, like the renderer', () => {
+        const [fixtureItem, energyItem] = twoDocPlan().items;
+        const reordered: ScriptPlan = {
+            ...twoDocPlan(),
+            items: [energyItem as ScriptPlan['items'][number], fixtureItem as ScriptPlan['items'][number]],
+            cover: {
+                scene: 'A sealed report changing hands across a conference table',
+                headline: '安全会谈',
+                visual: {
+                    object: 'a sealed report',
+                    action: 'the report passes across a table',
+                    relation: 'safety talks open between competitors',
+                    change: '专家警告：特朗普的对华竞争与「AI 竞赛」错觉可能危及美国',
+                },
+            },
+        };
+        expect(validateScriptPlan(reordered, docs, style).ok).toBe(true);
+    });
+
     it('routes repeated, blank and overlong card scenes to editorial repair', () => {
         for (const [subject, rule] of [
             [' a  WAFER on a conveyor. ', 'duplicate-card-subject'],

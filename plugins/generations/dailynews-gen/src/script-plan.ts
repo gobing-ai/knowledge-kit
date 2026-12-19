@@ -299,17 +299,18 @@ export function validateScriptPlan(
     if (valid.cards !== undefined && valid.cards.title.length > (style.caps.cardTitle ?? 20)) {
         errors.push({ itemId: 'episode', rule: 'cap:cardTitle' });
     }
-    const coverVisual = typeof valid.cover !== 'string' ? valid.cover?.visual : undefined;
-    if (coverVisual !== undefined) {
-        const supportIds =
-            valid.cover !== undefined && typeof valid.cover !== 'string'
-                ? (valid.cover.sourceIds ?? (valid.items[0] ? [valid.items[0].id] : []))
-                : [];
-        const sourceDocs = supportIds
-            .map((id) => docs.find((entry) => entry.id === id))
-            .filter((doc): doc is Doc => doc !== undefined);
-        if (sourceDocs.length === 0 || !visualChangeSupported(coverVisual.change, sourceDocs)) {
-            errors.push({ itemId: 'episode', rule: 'unsupported-change' });
+    if (valid.cover !== undefined && typeof valid.cover !== 'string') {
+        const cover = valid.cover;
+        const coverVisual = cover.visual;
+        if (coverVisual !== undefined) {
+            const leadId = docs.find((doc) => plannedIds.has(doc.id))?.id;
+            const supportIds = cover.sourceIds ?? (leadId !== undefined ? [leadId] : []);
+            const sourceDocs = supportIds
+                .map((id) => docs.find((entry) => entry.id === id))
+                .filter((doc): doc is Doc => doc !== undefined);
+            if (sourceDocs.length === 0 || !visualChangeSupported(coverVisual.change, sourceDocs)) {
+                errors.push({ itemId: 'episode', rule: 'unsupported-change' });
+            }
         }
     }
     if (valid.social !== undefined) {
