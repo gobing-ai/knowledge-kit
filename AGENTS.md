@@ -226,6 +226,14 @@ projects stay untouched and no manual export is needed. Cite durable evidence in
 label a genuinely missing scratch pointer `OWED` / `LOST` instead of citing a `.spur/run/` receipt
 or UUID that travels only in a disposable worktree.
 
+**Worktree landing validates every file in the worktree's `.spur/memory/evidence/`.**
+`spur workflow persist-out` classifies durable evidence strictly (`<wbs>-verdict.json`,
+`*-feature-verification.json`), so WT-2's `*-verdict.json` staging copies of legacy-named evidence
+(e.g. `0085-verify-verdict.json`) halt the landing with `unclassified durable evidence`. Those
+worktree copies duplicate the invoking tree — delete the byte-identical worktree copies (in
+`.spur/memory/evidence/` and `.spur/run/`) before re-running `persist-out`; never touch the
+invoking copies.
+
 ### Editing `plugins/kk/scripts/` (stage bodies)
 
 `kk stage <name>` resolves its runner from the **installed** package that the `kk` on PATH belongs
@@ -255,7 +263,10 @@ get it from the `kk schedule render` plist; an operator's own shell gets the sym
 it. Diagnose with `spur --no-logo decision list | grep -c plugins/kk/decisions` (0 = the layer is
 invisible, and `kk store label` exits at catalog load while spur's `decide` silently loads zero project
 catalogs); repair with `bun scripts/link-spur.ts`. Do not export `NODE_PATH` in a shell rc instead — it
-leaks this checkout's global tree into every project on the machine.
+leaks this checkout's global tree into every project on the machine. A linked worktree's
+`post-checkout` setup runs `bun install --frozen-lockfile --ignore-scripts` and then explicitly runs
+`bun scripts/link-spur.ts` before building the Board. This restores the symlink without invoking
+`prepare`; without it, typecheck fails to resolve `@gobing-ai/spur/board` (task 0562).
 
 **The kk news schedule guard is opt-in (ADR-071).** The Spur gateway (`ai.gobing.spur.gateway`, `:3070`)
 spawns a project's server lazily on the first request through its prefix, and nothing in the

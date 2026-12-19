@@ -98,7 +98,7 @@ describe('videoGenTestEnv', () => {
 
     it('leaves the variable absent when no candidate exists anywhere', () => {
         const { linked } = primaryAndLinked();
-        const env = videoGenTestEnv(linked, { PATH: 'x' });
+        const env = videoGenTestEnv(linked, { PATH: 'x', UV_PROJECT_ENVIRONMENT: undefined });
         expect('UV_PROJECT_ENVIRONMENT' in env).toBe(false);
         expect(env.PATH).toBe('x');
     });
@@ -118,6 +118,19 @@ describe('videoGenTestEnv', () => {
         const venv = provisionVenv(root);
         rmSync(join(venv, 'bin', 'python'));
         symlinkSync(join(root, 'missing-python'), join(venv, 'bin', 'python'));
+        expect('UV_PROJECT_ENVIRONMENT' in videoGenTestEnv(root, {})).toBe(false);
+    });
+
+    it('ignores a local venv whose python or config is a directory', () => {
+        const root = tempDir('kk-video-env-directory-');
+        const venv = provisionVenv(root);
+        rmSync(join(venv, 'bin', 'python'));
+        mkdirSync(join(venv, 'bin', 'python'));
+        expect('UV_PROJECT_ENVIRONMENT' in videoGenTestEnv(root, {})).toBe(false);
+        rmSync(join(venv, 'bin', 'python'), { recursive: true });
+        writeFileSync(join(venv, 'bin', 'python'), '#!/bin/sh\nexit 0\n');
+        rmSync(join(venv, 'pyvenv.cfg'));
+        mkdirSync(join(venv, 'pyvenv.cfg'));
         expect('UV_PROJECT_ENVIRONMENT' in videoGenTestEnv(root, {})).toBe(false);
     });
 
@@ -150,6 +163,13 @@ describe('videoGenTestEnv', () => {
         const env = videoGenTestEnv(root, {});
         expect(env.UV_PROJECT_ENVIRONMENT).not.toBe(parentVenv);
         expect('UV_PROJECT_ENVIRONMENT' in env).toBe(false);
+    });
+
+    it('rejects a bare common directory named .git even with a matching parent venv', () => {
+        const { primary, linked } = primaryAndLinked();
+        provisionVenv(primary);
+        git(primary, ['config', 'core.bare', 'true']);
+        expect('UV_PROJECT_ENVIRONMENT' in videoGenTestEnv(linked, {})).toBe(false);
     });
 
     it('does not mutate the parent environment or leak into an unrelated child', () => {

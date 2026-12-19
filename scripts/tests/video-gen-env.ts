@@ -11,7 +11,7 @@
  * Test-only: this never provisions a venv, never mutates the input env or `process.env`, and is
  * applied by callers only to the specific video/wiki uv calls — other uv projects keep their own.
  */
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 
 const UV_KEY = 'UV_PROJECT_ENVIRONMENT';
@@ -20,8 +20,14 @@ const VIDEO_GEN_REL = join('plugins', 'generations', 'video-gen');
 /** Absolute provisioned venv path for a root, or undefined when its config or interpreter is absent. */
 function provisionedVenv(root: string): string | undefined {
     const venv = join(root, VIDEO_GEN_REL, '.venv');
-    // existsSync follows symlinks, so a dangling bin/python symlink reads as invalid.
-    return existsSync(join(venv, 'pyvenv.cfg')) && existsSync(join(venv, 'bin', 'python')) ? venv : undefined;
+    // stat follows symlinks and rejects missing files and directory placeholders.
+    try {
+        return statSync(join(venv, 'pyvenv.cfg')).isFile() && statSync(join(venv, 'bin', 'python')).isFile()
+            ? venv
+            : undefined;
+    } catch {
+        return undefined;
+    }
 }
 
 /** Absolute `--git-common-dir` for a normal or linked checkout; undefined on failure or odd layouts. */
@@ -31,7 +37,9 @@ function gitCommonDir(root: string): string | undefined {
         if (result.exitCode !== 0) return undefined;
         const dir = result.stdout.toString().trim();
         if (!dir || !isAbsolute(dir) || basename(dir) !== '.git') return undefined;
-        return statSync(dir).isDirectory() ? dir : undefined;
+        if (!statSync(dir).isDirectory()) return undefined;
+        const bare = Bun.spawnSync(['git', '--git-dir', dir, 'rev-parse', '--is-bare-repository']);
+        return bare.exitCode === 0 && bare.stdout.toString().trim() === 'false' ? dir : undefined;
     } catch {
         return undefined;
     }
@@ -56,6 +64,7 @@ export function videoGenTestEnv(
 ): Record<string, string | undefined> {
     const out = { ...env };
     if (env[UV_KEY] !== undefined) return out;
+    delete out[UV_KEY];
     const root = resolve(repoRoot);
     let venv = provisionedVenv(root);
     if (venv === undefined) {

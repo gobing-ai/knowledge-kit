@@ -4,7 +4,7 @@ name: "Worktree batch harness hygiene: run the cheap post-check rules in the lig
 status: done
 template: feature-impl
 created_at: 2026-12-18T18:15:13.174Z
-updated_at: "2026-12-19T01:04:25.706Z"
+updated_at: "2026-12-19T02:01:39.041Z"
 feature_id: G7
 
 ac_altitude: task-local
@@ -128,6 +128,8 @@ Goal: run the cheap TSDoc-on-exports rule in the light pre-check gate and give l
 | `.spur/config.yaml:368` | `builder.scopeTestMap` entry maps helper/test changes to `scripts/tests/video-gen-env.test.ts`. |
 | `AGENTS.md:220` | Document automatic worktree video-gen venv resolution and portable evidence citations (owner-retained or tracked Testing; `OWED`/`LOST` for missing scratch pointers). |
 
+Forced re-verification (`--fix all`, 2026-12-18): `scripts/tests/video-gen-env.ts:21` now checks real files (including valid symlink targets) for the config and interpreter; `:34` rejects bare common directories even when named `.git`; `:67` removes the unset key from the returned copy. Failure-first cases in `scripts/tests/video-gen-env.test.ts:99`, `:124` and `:168` reproduced all three defects before the fix. The helper suite then passed 12/12, with 96.43% line and 100% function coverage. These changes preserve the original caller-first contract.
+
 ### Testing
 
 **Pipeline verify results**
@@ -136,17 +138,17 @@ Goal: run the cheap TSDoc-on-exports rule in the light pre-check gate and give l
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | bun run test-pre-check (PASS) |
-| R2 | MET | bun scripts/test-changed.ts apps/cli tests/wiki-normalize-audio.e2e.test.ts tests/wiki/normalization.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/video-gen tests/captions.test.ts tests/comfyui-cache.test.ts (PASS), bun scripts/test-changed.ts scripts tests/video-gen-env.test.ts (PASS) |
-| R3 | MET | AGENTS.md:220 |
-| R4 | MET | bun run test-pre-check (PASS) |
+| R1 | MET | `.spur/rules/recommended-pre-check.yaml:30`; linked-worktree planted export failed with every-export-has-tsdoc at the probe file, clean pre-check 61/61, preset listings confirmed coverage-gate and coverage-cert only post-check. |
+| R2 | MET | `scripts/tests/video-gen-env.ts:21`, `scripts/tests/video-gen-env.ts:61`, `scripts/tests/video-gen-env.test.ts:99`; linked-worktree resolver selected primary venv; env-unset full gate 7625 pass/0 fail; changed-scope wiki 9/0, video including heavy cache 9/0, helper 12/0; helper coverage 96.43% lines, 100% functions. |
+| R3 | MET | `AGENTS.md:220`: portable evidence and scoped video/wiki env convention confirmed. |
+| R4 | MET | `sh .spur/rules/structure/scratch-citation-existence.sh` exit 0 and task diff contains no concrete scratch receipt or UUID pointer. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bun run test-pre-check (PASS) |
-| AC2 | MET | command | bun scripts/test-changed.ts apps/cli tests/wiki-normalize-audio.e2e.test.ts tests/wiki/normalization.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/video-gen tests/captions.test.ts tests/comfyui-cache.test.ts (PASS), bun scripts/test-changed.ts scripts tests/video-gen-env.test.ts (PASS), cd apps/cli && bun run typecheck (PASS), cd plugins/generations/video-gen && bun run typecheck (PASS) |
-| AC3 | MET | command | bun scripts/test-changed.ts scripts tests/video-gen-env.test.ts (PASS) |
-| AC4 | MET | command | bun run test-pre-check (PASS) |
+| AC1 | MET | command | Linked worktree: bun run test-pre-check failed on planted undocumented export naming rule and file; removed probe, clean gate 61/61; pre/post preset list confirmed TSDoc and both coverage rules in correct tiers. |
+| AC2 | MET | command | Linked worktree with no local venv: env -u UV_PROJECT_ENVIRONMENT bun run gate exited 0 (7625 tests/487 files, 0 fail; build/lint/typecheck and pre/post rules passed). Resolver selected primary checkout venv. env -u UV_PROJECT_ENVIRONMENT bun scripts/test-changed.ts apps/cli tests/wiki-normalize-audio.e2e.test.ts tests/wiki/normalization.test.ts (9 pass); analogous video changed-scope captions and comfyui-cache (9 pass). |
+| AC3 | MET | test | `scripts/tests/video-gen-env.test.ts:99`, `scripts/tests/video-gen-env.test.ts:124`, `scripts/tests/video-gen-env.test.ts:168`; changed-scope helper 12 pass/0 fail, includes caller override, bare checkout, invalid directory, undefined key, mismatched lock and unrelated child isolation. |
+| AC4 | MET | command | `AGENTS.md:220`; scratch citation checker exit 0 and git diff review confirms no new concrete run-scoped pointer. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
