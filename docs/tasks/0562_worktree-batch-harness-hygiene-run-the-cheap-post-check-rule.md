@@ -4,7 +4,7 @@ name: "Worktree batch harness hygiene: run the cheap post-check rules in the lig
 status: done
 template: feature-impl
 created_at: 2026-12-18T18:15:13.174Z
-updated_at: "2026-12-19T02:01:39.041Z"
+updated_at: "2026-12-19T04:20:23.788Z"
 feature_id: G7
 
 ac_altitude: task-local
@@ -130,6 +130,8 @@ Goal: run the cheap TSDoc-on-exports rule in the light pre-check gate and give l
 
 Forced re-verification (`--fix all`, 2026-12-18): `scripts/tests/video-gen-env.ts:21` now checks real files (including valid symlink targets) for the config and interpreter; `:34` rejects bare common directories even when named `.git`; `:67` removes the unset key from the returned copy. Failure-first cases in `scripts/tests/video-gen-env.test.ts:99`, `:124` and `:168` reproduced all three defects before the fix. The helper suite then passed 12/12, with 96.43% line and 100% function coverage. These changes preserve the original caller-first contract.
 
+Session-review follow-up: `.lefthook.yml:34` explicitly restores the Spur module link before the post-checkout build, using the existing `scripts/link-spur.ts`. In a fresh linked checkout the former hook left the link absent and the CLI typecheck reproduced TS2307 at `apps/cli/src/board/reader.ts:12`. Running the corrected `lefthook run post-checkout` restored the link, rebuilt the Board, and `bun run --filter @gobing-ai/knowledge-kit typecheck` exited 0. `AGENTS.md` records the automatic recovery. The earlier Review's deferred full-gate obligation was fulfilled by the forced verification recorded in Testing.
+
 ### Testing
 
 **Pipeline verify results**
@@ -139,14 +141,14 @@ Forced re-verification (`--fix all`, 2026-12-18): `scripts/tests/video-gen-env.t
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
 | R1 | MET | `.spur/rules/recommended-pre-check.yaml:30`; linked-worktree planted export failed with every-export-has-tsdoc at the probe file, clean pre-check 61/61, preset listings confirmed coverage-gate and coverage-cert only post-check. |
-| R2 | MET | `scripts/tests/video-gen-env.ts:21`, `scripts/tests/video-gen-env.ts:61`, `scripts/tests/video-gen-env.test.ts:99`; linked-worktree resolver selected primary venv; env-unset full gate 7625 pass/0 fail; changed-scope wiki 9/0, video including heavy cache 9/0, helper 12/0; helper coverage 96.43% lines, 100% functions. |
+| R2 | MET | `scripts/tests/video-gen-env.ts:21`, `scripts/tests/video-gen-env.ts:61`, `scripts/tests/video-gen-env.test.ts:99`; linked-worktree resolver selected primary venv; env-unset full gate 7625 pass/0 fail; changed-scope wiki 9/0, video including heavy cache 9/0, helper 12/0; helper coverage 96.43% lines, 100% functions. Session-review hook repair: fresh linked checkout reproduced TS2307 without the Spur link; corrected post-checkout and CLI typecheck passed; repeat full worktree gate 7625 pass/0 fail. |
 | R3 | MET | `AGENTS.md:220`: portable evidence and scoped video/wiki env convention confirmed. |
 | R4 | MET | `sh .spur/rules/structure/scratch-citation-existence.sh` exit 0 and task diff contains no concrete scratch receipt or UUID pointer. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
 | AC1 | MET | command | Linked worktree: bun run test-pre-check failed on planted undocumented export naming rule and file; removed probe, clean gate 61/61; pre/post preset list confirmed TSDoc and both coverage rules in correct tiers. |
-| AC2 | MET | command | Linked worktree with no local venv: env -u UV_PROJECT_ENVIRONMENT bun run gate exited 0 (7625 tests/487 files, 0 fail; build/lint/typecheck and pre/post rules passed). Resolver selected primary checkout venv. env -u UV_PROJECT_ENVIRONMENT bun scripts/test-changed.ts apps/cli tests/wiki-normalize-audio.e2e.test.ts tests/wiki/normalization.test.ts (9 pass); analogous video changed-scope captions and comfyui-cache (9 pass). |
+| AC2 | MET | command | Linked worktree with no local venv: env -u UV_PROJECT_ENVIRONMENT bun run gate exited 0 (7625 tests/487 files, 0 fail; build/lint/typecheck and pre/post rules passed). Resolver selected primary checkout venv. env -u UV_PROJECT_ENVIRONMENT bun scripts/test-changed.ts apps/cli tests/wiki-normalize-audio.e2e.test.ts tests/wiki/normalization.test.ts (9 pass); analogous video changed-scope captions and comfyui-cache (9 pass). Fresh-worktree hook repair verified by lefthook run post-checkout and CLI typecheck, then repeat full gate exit 0. |
 | AC3 | MET | test | `scripts/tests/video-gen-env.test.ts:99`, `scripts/tests/video-gen-env.test.ts:124`, `scripts/tests/video-gen-env.test.ts:168`; changed-scope helper 12 pass/0 fail, includes caller override, bare checkout, invalid directory, undefined key, mismatched lock and unrelated child isolation. |
 | AC4 | MET | command | `AGENTS.md:220`; scratch citation checker exit 0 and git diff review confirms no new concrete run-scoped pointer. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
