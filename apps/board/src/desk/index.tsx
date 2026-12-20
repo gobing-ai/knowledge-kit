@@ -505,21 +505,42 @@ function DeskModule() {
                 return publishPanel();
             case 'inspector':
                 return <RunInspectorPanel client={client} runId={location.runId} />;
-            case 'ops':
+            case 'ops': {
+                const scheduledCount = activeItems.filter((item) =>
+                    Boolean(item.scheduledAt || item.publishedAt),
+                ).length;
+                const activeRuleCount = (state?.rules ?? []).filter((rule) => rule.active).length;
                 return (
-                    <>
-                        <ModuleTabs
-                            tabs={DESK_OPS_SUBTABS.map((id) => ({ id, label: OPS_SUBTAB_LABELS[id] }))}
-                            value={location.ops ?? 'schedule'}
-                            onChange={(id) => setLocation((prior) => ({ ...prior, tab: 'ops', ops: id as OpsSubTab }))}
-                            label="Schedule & Ops views"
-                            idPrefix={OPS_TABS_ID}
-                        />
+                    <div className="kk-desk-ops">
+                        <div className="kk-desk-ops-bar">
+                            <ModuleTabs
+                                tabs={DESK_OPS_SUBTABS.map((id) => ({ id, label: OPS_SUBTAB_LABELS[id] }))}
+                                value={location.ops ?? 'schedule'}
+                                onChange={(id) =>
+                                    setLocation((prior) => ({ ...prior, tab: 'ops', ops: id as OpsSubTab }))
+                                }
+                                label="Schedule & Ops views"
+                                idPrefix={OPS_TABS_ID}
+                                className="kk-desk-ops-tabs"
+                            />
+                            <div className="kk-desk-ops-summary">
+                                <Badge variant="neutral" size="xs" className="badge-soft font-mono">
+                                    {scheduledCount} scheduled
+                                </Badge>
+                                <Badge variant="neutral" size="xs" className="badge-soft font-mono">
+                                    {state?.styles.length ?? 0} styles
+                                </Badge>
+                                <Badge variant="neutral" size="xs" className="badge-soft font-mono">
+                                    {activeRuleCount} active rules
+                                </Badge>
+                            </div>
+                        </div>
                         <div role="tabpanel" id={`${OPS_TABS_ID}-panel-${location.ops ?? 'schedule'}`}>
                             {opsPanel(location.ops ?? 'schedule')}
                         </div>
-                    </>
+                    </div>
                 );
+            }
         }
     };
 

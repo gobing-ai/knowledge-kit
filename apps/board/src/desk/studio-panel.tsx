@@ -23,6 +23,10 @@ import {
     type DeskViewShot,
     formatDeskHash,
     MAX_SHOTS,
+    OUTPUT_TYPE_LABELS,
+    outputTypeOf,
+    STAGE_LABELS,
+    stageOf,
     studioFormatOf,
 } from './view';
 
@@ -477,14 +481,24 @@ export function StudioPanel(props: StudioPanelProps) {
         );
     };
 
+    const itemType = outputTypeOf(props.item);
+    const itemStage = stageOf(props.item);
+
     return (
         <section className="kk-desk-studio" aria-label="Studio">
             <header className="kk-desk-studio-head">
-                <Button variant="ghost" size="sm" onClick={props.onBack}>
-                    ← Back to {props.backLabel}
-                </Button>
-                <h2>Studio</h2>
-                <Button variant="ghost" size="sm" asChild>
+                <div className="kk-desk-studio-head-left">
+                    <Button variant="ghost" size="xs" onClick={props.onBack}>
+                        ← Back to {props.backLabel}
+                    </Button>
+                    <Badge variant="primary" size="xs" className="badge-soft">
+                        {OUTPUT_TYPE_LABELS[itemType]}
+                    </Badge>
+                    <Badge variant="neutral" size="xs" className="badge-soft">
+                        {STAGE_LABELS[itemStage]}
+                    </Badge>
+                </div>
+                <Button variant="outline" size="xs" asChild>
                     <a
                         className="kk-desk-publish-link"
                         href={formatDeskHash({ tab: 'publish', itemId: props.item.id })}
@@ -494,13 +508,10 @@ export function StudioPanel(props: StudioPanelProps) {
                 </Button>
             </header>
 
-            {/* The 2-row Editorial header: title + actions, then the 6-step lifecycle stepper. */}
-            <header className="kk-desk-hero-header kk-desk-studio-header">
+            {/* The compact 2-row Editorial header: title + 6 primary actions, then the 6-step stepper. */}
+            <header className="card card-border bg-base-100 shadow-sm kk-desk-hero-header kk-desk-studio-header">
                 <div className="kk-desk-hero-fields">
                     <div className="kk-desk-studio-title-row">
-                        <Badge variant="outline" size="xs">
-                            {props.item.outputType ?? 'article'}
-                        </Badge>
                         <input
                             className="input input-sm kk-desk-title"
                             value={draftTitle}
@@ -509,31 +520,31 @@ export function StudioPanel(props: StudioPanelProps) {
                         />
                     </div>
                     <div className="kk-desk-actions">
-                        <Button variant="ghost" size="sm" disabled={props.disabled} onClick={() => void save()}>
+                        <Button variant="outline" size="xs" disabled={props.disabled} onClick={() => void save()}>
                             Save
                         </Button>
                         <Button
                             variant="primary"
-                            size="sm"
+                            size="xs"
                             disabled={props.disabled}
                             onClick={() => void planAndProduce()}
                         >
                             Plan &amp; Produce
                         </Button>
-                        <Button variant="ghost" size="sm" disabled={props.disabled} onClick={() => void undoEdit()}>
+                        <Button variant="ghost" size="xs" disabled={props.disabled} onClick={() => void undoEdit()}>
                             Undo
                         </Button>
                         <Button
-                            variant="ghost"
-                            size="sm"
+                            variant="outline"
+                            size="xs"
                             disabled={props.disabled}
                             onClick={() => void act('quality', 'quality gates ran')}
                         >
                             Quality gates
                         </Button>
                         <Button
-                            variant="ghost"
-                            size="sm"
+                            variant="outline"
+                            size="xs"
                             disabled={props.disabled}
                             onClick={() => void act('freeze', 'article frozen')}
                         >
@@ -541,7 +552,7 @@ export function StudioPanel(props: StudioPanelProps) {
                         </Button>
                         <Button
                             variant="ghost"
-                            size="sm"
+                            size="xs"
                             disabled={props.disabled}
                             onClick={() => void act('export', 'exported locally')}
                         >

@@ -125,10 +125,12 @@ export function StudioImage(props: StudioImageProps) {
 
     return (
         <div className="kk-desk-studio-image">
-            <aside className="kk-desk-image-brief" aria-label="Image job">
+            <aside className="card card-border bg-base-100 shadow-sm kk-desk-image-brief" aria-label="Image job">
                 <div className="kk-desk-section-head">
                     <h3>Image / XHS Cards Job</h3>
-                    <span className="kk-desk-hint">image-gen</span>
+                    <Badge variant="ghost" size="xs" className="font-mono">
+                        image-gen
+                    </Badge>
                 </div>
 
                 <fieldset className="kk-desk-branch-switch kk-desk-fieldset" aria-label="Job branch">
@@ -137,6 +139,7 @@ export function StudioImage(props: StudioImageProps) {
                             key={branch}
                             variant={kind === branch ? 'primary' : 'ghost'}
                             size="xs"
+                            className={kind === branch ? '' : 'kk-desk-chip-idle'}
                             aria-pressed={kind === branch}
                             disabled={props.disabled || busy}
                             onClick={() => setKind(branch)}
@@ -147,10 +150,10 @@ export function StudioImage(props: StudioImageProps) {
                 </fieldset>
 
                 <div className="kk-desk-preset-pickers">
-                    <label>
-                        Format
+                    <label className="kk-desk-field">
+                        <span>Format</span>
                         <select
-                            className="select select-xs"
+                            className="select select-xs w-full"
                             value={format}
                             onChange={(event) => setFormat(event.target.value)}
                             aria-label="Image format preset"
@@ -164,10 +167,10 @@ export function StudioImage(props: StudioImageProps) {
                             ))}
                         </select>
                     </label>
-                    <label>
-                        Style
+                    <label className="kk-desk-field">
+                        <span>Style</span>
                         <select
-                            className="select select-xs"
+                            className="select select-xs w-full"
                             value={style}
                             onChange={(event) => setStyle(event.target.value)}
                             aria-label="Image style preset"
@@ -182,10 +185,10 @@ export function StudioImage(props: StudioImageProps) {
                         </select>
                     </label>
                     {kind === 'cards' ? (
-                        <label>
-                            Count
+                        <label className="kk-desk-field">
+                            <span>Count</span>
                             <select
-                                className="select select-xs"
+                                className="select select-xs w-full"
                                 value={String(count)}
                                 onChange={(event) => setCount(Number(event.target.value))}
                                 aria-label="Image count"
@@ -201,10 +204,10 @@ export function StudioImage(props: StudioImageProps) {
                     ) : null}
                 </div>
 
-                <label className="kk-desk-brief-field">
-                    Visual brief &amp; prompt
+                <label className="kk-desk-field">
+                    <span>Visual brief &amp; prompt</span>
                     <textarea
-                        className="textarea textarea-xs kk-desk-editor"
+                        className="textarea textarea-xs w-full kk-desk-editor"
                         rows={6}
                         value={prompt}
                         onChange={(event) => setPrompt(event.target.value)}
@@ -219,12 +222,20 @@ export function StudioImage(props: StudioImageProps) {
                 </Button>
             </aside>
 
-            <section className="kk-desk-image-gallery" aria-label="Rendered assets">
+            <section
+                className="card card-border bg-base-100 shadow-sm kk-desk-image-gallery"
+                aria-label="Rendered assets"
+            >
                 <div className="kk-desk-section-head">
-                    <h3>
-                        Rendered {kind === 'cards' ? 'Series' : 'Assets'} ({props.gallery.length})
-                    </h3>
-                    <span className="kk-desk-hint">desk-image</span>
+                    <div className="kk-desk-ops-heading">
+                        <h3>Rendered {kind === 'cards' ? 'Series' : 'Assets'}</h3>
+                        <Badge variant="neutral" size="xs" className="badge-soft font-mono">
+                            {props.gallery.length}
+                        </Badge>
+                    </div>
+                    <Badge variant="ghost" size="xs" className="font-mono">
+                        desk-image
+                    </Badge>
                 </div>
                 {props.gallery.length === 0 ? (
                     <p className="kk-desk-hint">Nothing rendered yet for this item.</p>

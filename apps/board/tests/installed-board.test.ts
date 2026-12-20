@@ -1442,19 +1442,28 @@ describe('Media Desk shell and Studio (G864, 0556)', () => {
                 await target.locator('.kk-desk-studio-head a', { hasText: 'Publish Center' }).getAttribute('href'),
             ).toBe(`#tab=publish&item=${encodeURIComponent(itemId)}`);
             expect(await target.locator('[data-testid="publish-drawer"]').count()).toBe(0);
-            // 0558: the body is the 3-column Article Workbench, so its two textareas are the rail's
-            // revision instruction beside the Markdown editor.
+            // An article item renders the Editor | Split | Preview toggle defaulting to Preview-only;
+            // the production mode picker is gone because the body itself is chosen by the item's format (G868 R6).
+            expect(await target.locator('.kk-desk-studio-article .kk-desk-toggle button').count()).toBe(3);
+            expect(
+                await target
+                    .locator('.kk-desk-studio-article button[aria-label="Preview"]')
+                    .getAttribute('aria-pressed'),
+            ).toBe('true');
+            expect(await target.locator('[data-testid="desk-preview"]').count()).toBe(1);
+            expect(await target.locator('.kk-desk-studio-body textarea').count()).toBe(1);
+            expect(await target.locator('.kk-desk-studio-article .kk-desk-editor').count()).toBe(0);
+            await target.screenshot({ path: join(REPO, '.spur/run/G869-board-studio.png') });
+            // Switching to Split mounts the Markdown editor beside the preview.
+            await target.locator('.kk-desk-studio-article button[aria-label="Split"]').click();
             expect(await target.locator('.kk-desk-studio-body textarea').count()).toBe(2);
             expect(await target.locator('.kk-desk-studio-article .kk-desk-editor').count()).toBe(1);
-            // An article item renders the Editor | Split | Preview toggle; the production mode picker is
-            // gone because the body itself is chosen by the item's format (G868 R6).
-            expect(await target.locator('.kk-desk-studio-article .kk-desk-toggle button').count()).toBe(3);
+            await target.locator('.kk-desk-studio-article button[aria-label="Preview"]').click();
             // 0558: the 6-step lifecycle stepper and the three Quality & Safety judge cards render
             // even before a production or a verdict exists (UNKNOWN, never a silent pass).
             expect(await target.locator('.kk-desk-studio-steps .step').count()).toBe(6);
             expect(await target.locator('.kk-desk-judges .kk-desk-judge').count()).toBe(3);
             expect(await target.locator('.kk-desk-locale-tabs button').count()).toBe(1);
-            await target.screenshot({ path: join(REPO, '.spur/run/G869-board-studio.png') });
 
             // The action plane is off in this fixture, so the lock banner is the visible contract.
             expect((await target.locator('.kk-board-desk').innerText()).replace(/\s+/g, ' ')).toContain(

@@ -21,7 +21,8 @@ import { formatDeskHash } from './view';
  * feedback loop (0561 R2/R3, ADR-069 amendment 2026-12-17).
  *
  * Every rule lives in `collectors-view.ts` (card readiness, comment flattening, draft validation,
- * promotion payloads); this file only draws it. The Configure modal writes `readback.json` through
+ * promotion payloads); this file only draws it using DaisyUI v5 components (`card-border`, `badge-soft`,
+ * `status`, `alert`, `modal`). The Configure modal writes `readback.json` through
  * `POST /api/desk/readback` via the shell's guarded `run` seam (403 → the shell's lock banner), and
  * its Test Probe asks the same route with `probeOnly: true` so nothing reaches disk.
  */
@@ -41,19 +42,32 @@ export interface CollectorsPanelProps {
 /** The empty form "+ Connect Collector" opens with. */
 const NEW_DRAFT: CollectorDraft = { platform: '', botProfile: '', mode: 'plan', source: '', cadence: '' };
 
-/** A `role="dialog"` modal shell, matching the Insights modals (no DOM library). */
-function Modal(props: { title: string; onClose: () => void; children: ReactNode }) {
+/** A DaisyUI v5 `modal modal-open` shell, matching the Insights modals. */
+function Modal(props: { title: string; onClose: () => void; footer?: ReactNode; children: ReactNode }) {
     return (
-        <div className="kk-desk-modal-backdrop">
-            <div className="kk-desk-modal" role="dialog" aria-modal="true" aria-label={props.title}>
+        <div className="modal modal-open kk-desk-modal-root">
+            <div className="modal-box kk-desk-modal-box" role="dialog" aria-modal="true" aria-label={props.title}>
                 <header className="kk-desk-modal-head">
                     <h3>{props.title}</h3>
-                    <Button variant="ghost" size="xs" aria-label={`Close ${props.title}`} onClick={props.onClose}>
-                        Close
+                    <Button
+                        variant="ghost"
+                        size="xs"
+                        className="kk-desk-btn-circle"
+                        aria-label={`Close ${props.title}`}
+                        onClick={props.onClose}
+                    >
+                        ✕
                     </Button>
                 </header>
-                {props.children}
+                <div className="kk-desk-modal-body">{props.children}</div>
+                {props.footer === undefined ? null : <div className="modal-action">{props.footer}</div>}
             </div>
+            <button
+                type="button"
+                className="modal-backdrop kk-desk-modal-backdrop-btn"
+                aria-label={`Dismiss ${props.title}`}
+                onClick={props.onClose}
+            />
         </div>
     );
 }
@@ -72,25 +86,34 @@ function CollectorCardView(props: {
 }) {
     const { card } = props;
     const statusVariant = card.status === 'ready' ? 'success' : card.status === 'expired' ? 'error' : 'neutral';
+    const dotClass =
+        card.status === 'ready'
+            ? 'kk-desk-status-success'
+            : card.status === 'expired'
+              ? 'kk-desk-status-error'
+              : 'kk-desk-status-muted';
     const canSync = !props.disabled && !props.busy && card.handles.length > 0;
     return (
         <Card
             variant="bordered"
-            className={`kk-desk-collector${card.status === 'expired' ? ' is-expired' : ''}`}
+            className={`card-border bg-base-100 shadow-sm kk-desk-collector${card.status === 'expired' ? ' is-expired' : ''}`}
             data-testid={`collector-card-${card.platform}`}
         >
             <CardBody>
                 <header className="kk-desk-collector-head">
-                    <strong>{card.platform}</strong>
-                    <Badge variant={statusVariant} size="xs">
+                    <span className="kk-desk-channel-name">
+                        <span className={`status ${dotClass}`} aria-hidden="true" />
+                        <strong className="font-mono">{card.platform}</strong>
+                    </span>
+                    <Badge variant={statusVariant} size="xs" className="badge-soft font-mono">
                         {card.status}
                     </Badge>
                 </header>
                 <div className="kk-desk-collector-meta">
-                    <Badge variant="ghost" size="xs">
+                    <Badge variant="ghost" size="xs" className="font-mono">
                         bot: {card.bot}
                     </Badge>
-                    <span>
+                    <span className="font-mono">
                         {card.mode === 'plan' ? 'kk bot plan' : card.mode === 'endpoint' ? 'kk bot exec' : 'no source'}
                     </span>
                     {card.handles.length > 0 ? <span>· {card.handles.join(', ')}</span> : null}
@@ -98,36 +121,41 @@ function CollectorCardView(props: {
                         · cadence: {card.cadence ?? 'not set'}
                     </span>
                 </div>
-                <p className="kk-desk-collector-source" title={card.source ?? ''}>
+                <p className="kk-desk-collector-source font-mono" title={card.source ?? ''}>
                     {card.source ?? 'Add a plan or endpoint in readback.json'}
                 </p>
                 {card.reason === undefined ? null : (
-                    <p className="kk-desk-collector-reason" role="note">
-                        {card.reason}
-                    </p>
+                    <div role="note" className="alert alert-soft kk-desk-alert-error kk-desk-collector-alert">
+                        <span>{card.reason}</span>
+                    </div>
                 )}
                 <footer className="kk-desk-collector-actions">
                     <div className="kk-desk-collector-buttons">
-                        <Button variant="ghost" size="xs" disabled={!canSync} onClick={props.onSync}>
+                        <Button variant="outline" size="xs" disabled={!canSync} onClick={props.onSync}>
                             {card.status === 'expired' ? 'Re-probe' : 'Sync'}
                         </Button>
                         <Button variant="ghost" size="xs" disabled={props.disabled} onClick={props.onConfigure}>
                             Configure
                         </Button>
                     </div>
-                    {card.lastRun === null ? null : (
-                        <span className="kk-desk-hint" data-testid={`collector-last-run-${card.platform}`}>
-                            last run: {card.lastRun.status}
-                        </span>
-                    )}
-                    {card.traceRunId === null ? null : (
-                        <a
-                            href={formatDeskHash({ tab: 'inspector', runId: card.traceRunId })}
-                            className="kk-desk-trace-link"
-                        >
-                            Trace →
-                        </a>
-                    )}
+                    <div className="kk-desk-collector-tail">
+                        {card.lastRun === null ? null : (
+                            <span
+                                className="kk-desk-hint font-mono"
+                                data-testid={`collector-last-run-${card.platform}`}
+                            >
+                                last: {card.lastRun.status}
+                            </span>
+                        )}
+                        {card.traceRunId === null ? null : (
+                            <a
+                                href={formatDeskHash({ tab: 'inspector', runId: card.traceRunId })}
+                                className="kk-desk-trace-link"
+                            >
+                                Trace →
+                            </a>
+                        )}
+                    </div>
                 </footer>
             </CardBody>
         </Card>
@@ -304,23 +332,34 @@ export function CollectorsPanel(props: CollectorsPanelProps) {
     return (
         <section aria-label="Collectors" className="kk-desk-collectors">
             <div className="kk-desk-content-head">
-                <div>
-                    <h3>
-                        Platform Feedback Collectors (<code>kk bot</code> readback)
-                    </h3>
+                <div className="kk-desk-ops-title-block">
+                    <div className="kk-desk-ops-heading">
+                        <h3>
+                            Platform Feedback Collectors (<code>kk bot</code> readback)
+                        </h3>
+                        {overview === null ? null : (
+                            <Badge
+                                variant={overview.readyCount > 0 ? 'success' : 'neutral'}
+                                size="xs"
+                                className="badge-soft font-mono"
+                            >
+                                {overview.readyCount} / {overview.cards.length} ready
+                            </Badge>
+                        )}
+                    </div>
                     <p className="kk-desk-hint">
                         Fetch views, likes, comments and reader questions via <code>readback.json</code> and{' '}
                         <code>kk bot plan</code> / <code>kk bot exec</code>.
                     </p>
                     {readback?.recentRuns[0] === undefined ? null : (
-                        <p className="kk-desk-hint" data-testid="collectors-latest-run">
+                        <p className="kk-desk-hint font-mono" data-testid="collectors-latest-run">
                             Latest Bot Fetch run: <strong>{readback.recentRuns[0].status}</strong>
                         </p>
                     )}
                 </div>
                 <div className="kk-desk-actions">
                     <Button
-                        variant="ghost"
+                        variant="outline"
                         size="xs"
                         disabled={props.disabled || busy}
                         onClick={() => openConfigure('')}
@@ -340,24 +379,24 @@ export function CollectorsPanel(props: CollectorsPanelProps) {
             </div>
 
             {loadError === null ? null : (
-                <p role="alert" className="kk-board-state kk-desk-error">
-                    {loadError}
-                </p>
+                <div role="alert" className="alert alert-soft kk-desk-alert-error">
+                    <span>{loadError}</span>
+                </div>
             )}
             {configError === null ? null : (
-                <p role="alert" className="kk-board-state kk-desk-error">
-                    {configError}
-                </p>
+                <div role="alert" className="alert alert-soft kk-desk-alert-warning">
+                    <span>{configError}</span>
+                </div>
             )}
             {error === null ? null : (
-                <p role="alert" className="kk-board-state kk-desk-error">
-                    {error}
-                </p>
+                <div role="alert" className="alert alert-soft kk-desk-alert-error">
+                    <span>{error}</span>
+                </div>
             )}
             {notice === null ? null : (
-                <p role="status" className="kk-board-state">
-                    {notice}
-                </p>
+                <div role="status" className="alert alert-soft kk-desk-alert-info">
+                    <span>{notice}</span>
+                </div>
             )}
 
             {overview === null ? (
@@ -365,9 +404,13 @@ export function CollectorsPanel(props: CollectorsPanelProps) {
                     <p className="kk-desk-hint">Reading collectors…</p>
                 ) : null
             ) : overview.cards.length === 0 ? (
-                <EmptyState testId="collectors-empty">
-                    No collectors yet. Connect one from a plan or endpoint in readback.json.
-                </EmptyState>
+                <Card variant="bordered" className="card-border bg-base-100 shadow-sm">
+                    <CardBody>
+                        <EmptyState testId="collectors-empty">
+                            No collectors yet. Connect one from a plan or endpoint in readback.json.
+                        </EmptyState>
+                    </CardBody>
+                </Card>
             ) : (
                 <div className="kk-desk-collector-grid">
                     {overview.cards.map((card) => (
@@ -383,11 +426,20 @@ export function CollectorsPanel(props: CollectorsPanelProps) {
                 </div>
             )}
 
-            <Card variant="bordered" className="kk-desk-feedback">
+            <Card variant="bordered" className="card-border bg-base-100 shadow-sm kk-desk-feedback">
                 <CardBody>
                     <div className="kk-desk-feedback-head">
                         <div>
-                            <h3>Captured Audience Feedback &amp; Reader Questions</h3>
+                            <div className="kk-desk-ops-heading">
+                                <h3>Captured Audience Feedback &amp; Reader Questions</h3>
+                                <Badge
+                                    variant={feedback.length > 0 ? 'primary' : 'neutral'}
+                                    size="xs"
+                                    className="badge-soft font-mono"
+                                >
+                                    {feedback.length}
+                                </Badge>
+                            </div>
                             <p className="kk-desk-hint">
                                 High-signal comments pulled by <code>kk bot plan</code> — promote directly into your
                                 next idea or writing rule.
@@ -396,7 +448,7 @@ export function CollectorsPanel(props: CollectorsPanelProps) {
                         {latestRunId === null ? null : (
                             <a
                                 href={formatDeskHash({ tab: 'inspector', runId: latestRunId })}
-                                className="kk-desk-trace-link"
+                                className="btn btn-ghost btn-xs kk-desk-trace-link"
                             >
                                 Inspect Bot Fetch Traces →
                             </a>
@@ -412,40 +464,42 @@ export function CollectorsPanel(props: CollectorsPanelProps) {
                             {feedback.map((entry) => (
                                 <article
                                     key={entry.key}
-                                    className="kk-desk-feedback-card"
+                                    className="card card-border bg-base-200 kk-desk-feedback-card"
                                     data-testid={`feedback-${entry.platform}-${entry.postExternalId}`}
                                 >
-                                    <header className="kk-desk-feedback-meta">
-                                        <Badge variant="neutral" size="xs">
-                                            {entry.platform}
-                                        </Badge>
-                                        <small>On: {entry.postTitle}</small>
-                                    </header>
-                                    <p className="kk-desk-feedback-text">“{entry.text}”</p>
-                                    <footer className="kk-desk-feedback-actions">
-                                        <span className="kk-desk-feedback-author">
-                                            {entry.likes > 0 ? `👍 ${entry.likes} · ` : ''}
-                                            {entry.author === null ? 'reader' : `@${entry.author}`}
-                                        </span>
-                                        <div className="kk-desk-collector-buttons">
-                                            <Button
-                                                variant="primary"
-                                                size="xs"
-                                                disabled={props.disabled || busy}
-                                                onClick={() => void promoteIdea(entry)}
-                                            >
-                                                → New Idea
-                                            </Button>
-                                            <Button
-                                                variant="ghost"
-                                                size="xs"
-                                                disabled={props.disabled || busy}
-                                                onClick={() => void promoteRule(entry)}
-                                            >
-                                                → Learn Rule
-                                            </Button>
-                                        </div>
-                                    </footer>
+                                    <div className="card-body kk-desk-feedback-body">
+                                        <header className="kk-desk-feedback-meta">
+                                            <Badge variant="primary" size="xs" className="badge-soft font-mono">
+                                                {entry.platform}
+                                            </Badge>
+                                            <small>On: {entry.postTitle}</small>
+                                        </header>
+                                        <p className="kk-desk-feedback-text">“{entry.text}”</p>
+                                        <footer className="kk-desk-feedback-actions">
+                                            <span className="kk-desk-feedback-author font-mono">
+                                                {entry.likes > 0 ? `👍 ${entry.likes} · ` : ''}
+                                                {entry.author === null ? 'reader' : `@${entry.author}`}
+                                            </span>
+                                            <div className="kk-desk-collector-buttons">
+                                                <Button
+                                                    variant="primary"
+                                                    size="xs"
+                                                    disabled={props.disabled || busy}
+                                                    onClick={() => void promoteIdea(entry)}
+                                                >
+                                                    → New Idea
+                                                </Button>
+                                                <Button
+                                                    variant="ghost"
+                                                    size="xs"
+                                                    disabled={props.disabled || busy}
+                                                    onClick={() => void promoteRule(entry)}
+                                                >
+                                                    → Learn Rule
+                                                </Button>
+                                            </div>
+                                        </footer>
+                                    </div>
                                 </article>
                             ))}
                         </div>
@@ -461,32 +515,55 @@ export function CollectorsPanel(props: CollectorsPanelProps) {
                             : `Configure ${modal.draft.platform} collector`
                     }
                     onClose={() => setModal(null)}
+                    footer={
+                        <>
+                            <Button
+                                variant="outline"
+                                size="xs"
+                                disabled={props.disabled || busy}
+                                onClick={() => void testProbe()}
+                            >
+                                Test Probe
+                            </Button>
+                            <Button
+                                variant="primary"
+                                size="xs"
+                                disabled={props.disabled || busy}
+                                onClick={() => void saveCollector()}
+                            >
+                                Save Collector
+                            </Button>
+                            <Button variant="ghost" size="xs" onClick={() => setModal(null)}>
+                                Cancel
+                            </Button>
+                        </>
+                    }
                 >
                     <div className="kk-desk-collector-form">
-                        <label>
+                        <label className="kk-desk-field">
                             <span>Platform (canonical)</span>
                             <input
-                                className="input input-sm"
+                                className="input input-sm w-full"
                                 aria-label="Collector platform"
                                 value={modal.draft.platform}
                                 onChange={(event) => editDraft({ platform: event.target.value })}
                                 placeholder="xhs, wechatmp, juejin, x …"
                             />
                         </label>
-                        <label>
+                        <label className="kk-desk-field">
                             <span>Bound kk bot profile</span>
                             <input
-                                className="input input-sm"
+                                className="input input-sm w-full font-mono"
                                 aria-label="Collector bot profile"
                                 value={modal.draft.botProfile}
                                 onChange={(event) => editDraft({ botProfile: event.target.value })}
                                 placeholder="defaults to the platform id"
                             />
                         </label>
-                        <label>
+                        <label className="kk-desk-field kk-desk-field-span">
                             <span>Readback source</span>
                             <select
-                                className="select select-sm"
+                                className="select select-sm w-full"
                                 aria-label="Collector source mode"
                                 value={modal.draft.mode}
                                 onChange={(event) => editDraft({ mode: event.target.value as CollectorDraft['mode'] })}
@@ -497,14 +574,14 @@ export function CollectorsPanel(props: CollectorsPanelProps) {
                             </select>
                         </label>
                         {modal.draft.mode === 'none' ? null : (
-                            <label>
+                            <label className="kk-desk-field kk-desk-field-span">
                                 <span>
                                     {modal.draft.mode === 'plan'
                                         ? 'Readback plan path (relative paths anchor at desk/)'
                                         : 'Readback endpoint URL'}
                                 </span>
                                 <input
-                                    className="input input-sm"
+                                    className="input input-sm w-full font-mono"
                                     aria-label="Collector source"
                                     value={modal.draft.source}
                                     onChange={(event) => editDraft({ source: event.target.value })}
@@ -516,10 +593,10 @@ export function CollectorsPanel(props: CollectorsPanelProps) {
                                 />
                             </label>
                         )}
-                        <label>
+                        <label className="kk-desk-field kk-desk-field-span">
                             <span>Schedule cadence (display only, e.g. daily 09:00)</span>
                             <input
-                                className="input input-sm"
+                                className="input input-sm w-full"
                                 aria-label="Collector schedule cadence"
                                 value={modal.draft.cadence}
                                 onChange={(event) => editDraft({ cadence: event.target.value })}
@@ -528,40 +605,26 @@ export function CollectorsPanel(props: CollectorsPanelProps) {
                         </label>
                     </div>
                     {draftErrors.length > 0 ? (
-                        <ul role="alert" className="kk-desk-collector-errors">
-                            {draftErrors.map((line) => (
-                                <li key={line}>{line}</li>
-                            ))}
-                        </ul>
+                        <div role="alert" className="alert alert-soft kk-desk-alert-error">
+                            <ul className="kk-desk-collector-errors">
+                                {draftErrors.map((line) => (
+                                    <li key={line}>{line}</li>
+                                ))}
+                            </ul>
+                        </div>
                     ) : null}
                     {probe === null ? null : (
-                        <p role="status" className="kk-desk-collector-probe">
-                            {probe.available
-                                ? 'Probe PASS — bot profile active and source validated.'
-                                : `Probe FAIL — ${probe.reason ?? 'no reason reported'}`}
-                        </p>
+                        <div
+                            role="status"
+                            className={`alert alert-soft ${probe.available ? 'kk-desk-alert-success' : 'kk-desk-alert-error'}`}
+                        >
+                            <span>
+                                {probe.available
+                                    ? 'Probe PASS — bot profile active and source validated.'
+                                    : `Probe FAIL — ${probe.reason ?? 'no reason reported'}`}
+                            </span>
+                        </div>
                     )}
-                    <footer className="kk-desk-modal-actions">
-                        <Button
-                            variant="ghost"
-                            size="xs"
-                            disabled={props.disabled || busy}
-                            onClick={() => void testProbe()}
-                        >
-                            Test Probe
-                        </Button>
-                        <Button
-                            variant="primary"
-                            size="xs"
-                            disabled={props.disabled || busy}
-                            onClick={() => void saveCollector()}
-                        >
-                            Save Collector
-                        </Button>
-                        <Button variant="ghost" size="xs" onClick={() => setModal(null)}>
-                            Cancel
-                        </Button>
-                    </footer>
                 </Modal>
             )}
         </section>

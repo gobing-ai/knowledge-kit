@@ -9,6 +9,7 @@ import {
     imageGalleryOf,
     mergeCoverEdits,
     parseDeskCover,
+    parseInlineMarkdown,
     parseMarkdownBlocks,
     parseQualityVerdicts,
 } from '../../src/desk/studio-editorial-view';
@@ -131,6 +132,17 @@ describe('parseMarkdownBlocks (0558 R1)', () => {
         expect(parseMarkdownBlocks('<!-- kk-figure:anchor-one -->\n![alt text](figure-1.png)')).toEqual([
             { kind: 'figure', anchor: 'anchor-one', alt: null, src: null, line: 1 },
             { kind: 'figure', anchor: null, alt: 'alt text', src: 'figure-1.png', line: 2 },
+        ]);
+    });
+
+    it('parses horizontal rules between paragraphs', () => {
+        expect(parseMarkdownBlocks('above\n---\nmiddle\n***\n___\nbelow')).toEqual([
+            { kind: 'paragraph', text: 'above', line: 1 },
+            { kind: 'hr', line: 2 },
+            { kind: 'paragraph', text: 'middle', line: 3 },
+            { kind: 'hr', line: 4 },
+            { kind: 'hr', line: 5 },
+            { kind: 'paragraph', text: 'below', line: 6 },
         ]);
     });
 
@@ -474,5 +486,37 @@ describe('computeLifecycleStep (0558 R1)', () => {
             5,
         );
         expect(computeLifecycleStep({ stage: 'idea', status: 'ready', publishedAt: '' }, [])).toBe(0);
+    });
+});
+
+describe('parseInlineMarkdown', () => {
+    it('returns empty for an empty string and plain text when no markers exist', () => {
+        expect(parseInlineMarkdown('')).toEqual([]);
+        expect(parseInlineMarkdown('Plain prose only.')).toEqual([{ kind: 'text', text: 'Plain prose only.' }]);
+    });
+
+    it('tokenizes inline code, markdown links, bare URLs, bold, strikethrough and italics', () => {
+        const line =
+            'Use `kk bot`, **bold**, *em*, ~~old~~, [docs](https://example.com/a) and https://example.org/b now.';
+        expect(parseInlineMarkdown(line)).toEqual([
+            { kind: 'text', text: 'Use ' },
+            { kind: 'code', text: 'kk bot' },
+            { kind: 'text', text: ', ' },
+            { kind: 'strong', text: 'bold' },
+            { kind: 'text', text: ', ' },
+            { kind: 'em', text: 'em' },
+            { kind: 'text', text: ', ' },
+            { kind: 'del', text: 'old' },
+            { kind: 'text', text: ', ' },
+            { kind: 'link', label: 'docs', href: 'https://example.com/a' },
+            { kind: 'text', text: ' and ' },
+            { kind: 'link', label: 'https://example.org/b', href: 'https://example.org/b' },
+            { kind: 'text', text: ' now.' },
+        ]);
+    });
+
+    it('leaves unsafe javascript: links and raw HTML as plain text', () => {
+        const line = '[bad](javascript:alert(1)) <script>x</script>';
+        expect(parseInlineMarkdown(line)).toEqual([{ kind: 'text', text: line }]);
     });
 });

@@ -4,6 +4,7 @@ import type { BoardClient } from '../shared/api';
 import { ExternalJobsPanel } from '../shared/external-jobs-panel';
 import type { DeskTemplateRow } from './client';
 import { ContentPanel, type ContentPanelProps } from './content-panel';
+import { isSafePublicUrl } from './publish-drawer-view';
 import {
     captureRoute,
     DESK_JOB_WORKFLOWS,
@@ -22,9 +23,10 @@ import {
  * Hub & Pipeline — Needs Attention, Quick Capture, the Reference Inbox and the Multi-Format
  * Pipeline on one screen (0556 R2/R3; capture and inbox from 0514 R1-R3).
  *
- * Pure presentation over `view.ts` projections: the panel owns local form state only, and every
- * mutation is handed back to the shell so the desk keeps a single writer. The capture form resets
- * ONLY when the shell reports success, so a refused mutation never eats the operator's text.
+ * Pure presentation over `view.ts` projections using DaisyUI v5 components (`card-border`, `status`,
+ * `badge-soft`, `list`) while preserving every layout alignment and selector contract asserted by
+ * `installed-board.test.ts`. The capture form resets ONLY when the shell reports success, so a
+ * refused mutation never eats the operator's text.
  */
 
 /** One collect-inbox candidate the operator can promote or attach. */
@@ -46,11 +48,17 @@ const TEMPLATE_HINTS: Record<DeskOutputType, string> = {
     video: 'concept, script, beats',
 };
 
+type AttentionTone = 'error' | 'warning' | 'primary' | 'success';
+
 /** The computed Needs Attention cards in strip order; the GPU render panel and the Frozen Bundles card follow. */
-const ATTENTION_CARDS = [
-    { key: 'failedRuns', label: 'Failed Runs' },
-    { key: 'pausedGates', label: 'Paused Operator Gates' },
-] as const;
+const ATTENTION_CARDS: readonly {
+    key: 'failedRuns' | 'pausedGates';
+    label: string;
+    tone: AttentionTone;
+}[] = [
+    { key: 'failedRuns', label: 'Failed Runs', tone: 'error' },
+    { key: 'pausedGates', label: 'Paused Operator Gates', tone: 'warning' },
+];
 
 /** What the Hub needs from the shell: the Pipeline's props plus the Hub-only blocks. */
 export interface HubPanelProps extends ContentPanelProps {
@@ -119,6 +127,7 @@ export function HubPanel(props: HubPanelProps) {
     // A URL in the title box harvests through the server instead of creating an idea (0514 R1).
     const isUrl = captureRoute(title.trim()) === 'url';
     const templateNames = (props.templates ?? []).filter((row) => row.outputType === outputType).map((row) => row.name);
+    const inboxCount = props.inbox?.items.length ?? 0;
 
     async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
         event.preventDefault();
@@ -132,43 +141,60 @@ export function HubPanel(props: HubPanelProps) {
     return (
         <section aria-label="Hub & Pipeline" className="kk-desk-hub">
             <section aria-label="Needs attention" className="kk-desk-hero kk-desk-attention">
-                {ATTENTION_CARDS.map(({ key, label }) => (
-                    <AttentionCard key={key} label={label} card={props.attention?.[key] ?? null} />
+                {ATTENTION_CARDS.map(({ key, label, tone }) => (
+                    <AttentionCard key={key} label={label} tone={tone} card={props.attention?.[key] ?? null} />
                 ))}
                 {/* The one shell-level mount of the GPU render panel (0556 R2); the A/V studio keeps its
                     own because it renders a different workflow set. */}
-                <Card variant="bordered">
+                <Card
+                    variant="bordered"
+                    className="card-border bg-base-100 shadow-sm kk-desk-attention-card is-primary"
+                >
                     <CardBody>
-                        <span className="kk-desk-kpi-label">GPU renders in flight</span>
+                        <div className="kk-desk-attention-head">
+                            <span className="status kk-desk-status-primary" aria-hidden="true" />
+                            <span className="kk-desk-kpi-label">GPU renders in flight</span>
+                        </div>
                         <div className="kk-desk-attention-jobs">
                             <ExternalJobsPanel client={props.boardClient} workflows={DESK_JOB_WORKFLOWS} />
                         </div>
                     </CardBody>
                 </Card>
-                <AttentionCard label="Frozen Bundles Ready" card={props.attention?.frozenReady ?? null} />
+                <AttentionCard
+                    label="Frozen Bundles Ready"
+                    tone="success"
+                    card={props.attention?.frozenReady ?? null}
+                />
             </section>
 
-            <h3>Quick Capture</h3>
-            <form className="kk-desk-capture" onSubmit={(event) => void submit(event)}>
-                <fieldset className="kk-desk-segment">
-                    <legend className="sr-only">Output format</legend>
-                    {DESK_OUTPUT_TYPES.map((type) => (
-                        <Button
-                            key={type}
-                            // Inside the capture form: a format click must not submit.
-                            type="button"
-                            variant={outputType === type ? 'primary' : 'ghost'}
-                            size="xs"
-                            aria-pressed={outputType === type}
-                            onClick={() => setOutputType(type)}
-                        >
-                            <span aria-hidden="true">{OUTPUT_TYPE_ICONS[type]}</span>
-                            {OUTPUT_TYPE_LABELS[type]}
-                        </Button>
-                    ))}
-                </fieldset>
+            {/* Card chrome sits directly on the form so `.kk-desk-capture` stays flush with ModuleHeader. */}
+            <form
+                className="card card-border bg-base-100 shadow-sm kk-desk-capture"
+                onSubmit={(event) => void submit(event)}
+            >
+                <div className="kk-desk-capture-head">
+                    <h3 className="kk-desk-card-title">Quick Capture</h3>
+                    <fieldset className="kk-desk-fieldset kk-desk-segment">
+                        <legend className="sr-only">Output format</legend>
+                        {DESK_OUTPUT_TYPES.map((type) => (
+                            <Button
+                                key={type}
+                                // Inside the capture form: a format click must not submit.
+                                type="button"
+                                variant={outputType === type ? 'primary' : 'ghost'}
+                                size="xs"
+                                className={outputType === type ? '' : 'kk-desk-chip-idle'}
+                                aria-pressed={outputType === type}
+                                onClick={() => setOutputType(type)}
+                            >
+                                <span aria-hidden="true">{OUTPUT_TYPE_ICONS[type]}</span>
+                                {OUTPUT_TYPE_LABELS[type]}
+                            </Button>
+                        ))}
+                    </fieldset>
+                </div>
                 <select
-                    className="input input-sm"
+                    className="input input-sm kk-desk-capture-select"
                     aria-label="Output type"
                     value={outputType}
                     onChange={(event) => setOutputType(event.target.value as DeskOutputType)}
@@ -199,7 +225,7 @@ export function HubPanel(props: HubPanelProps) {
                     Capture
                 </Button>
                 <p className="kk-desk-template-hint">
-                    <Badge variant="ghost" size="xs">
+                    <Badge variant="primary" size="xs" className="badge-soft font-mono">
                         Template
                     </Badge>
                     <span>
@@ -207,7 +233,7 @@ export function HubPanel(props: HubPanelProps) {
                         {templateNames.length > 0 ? templateNames.join(' · ') : TEMPLATE_HINTS[outputType]}
                     </span>
                     {isUrl ? (
-                        <Badge variant="success" size="xs" data-testid="capture-url-detected">
+                        <Badge variant="success" size="xs" className="badge-soft" data-testid="capture-url-detected">
                             URL detected — harvests as a reference
                         </Badge>
                     ) : null}
@@ -217,19 +243,31 @@ export function HubPanel(props: HubPanelProps) {
             <section aria-label="Reference Inbox" className="kk-desk-ref-inbox">
                 <button
                     type="button"
-                    className="kk-desk-inbox-toggle"
+                    className="card card-border bg-base-100 shadow-sm kk-desk-inbox-toggle"
                     aria-expanded={inboxOpen}
                     aria-controls={inboxId}
                     data-testid="ref-inbox-toggle"
                     onClick={() => setInboxOverride(!inboxOpen)}
                 >
-                    Reference Inbox
-                    <Badge variant="ghost" size="xs">
-                        {props.inbox?.items.length ?? 0}
-                    </Badge>
+                    <span className="kk-desk-inbox-title">
+                        <span className="kk-desk-inbox-chevron" aria-hidden="true">
+                            {inboxOpen ? '▾' : '▸'}
+                        </span>
+                        <span>Reference Inbox</span>
+                        <Badge
+                            variant={inboxCount > 0 ? 'primary' : 'neutral'}
+                            size="xs"
+                            className="badge-soft font-mono"
+                        >
+                            {inboxCount}
+                        </Badge>
+                    </span>
+                    <span className="kk-desk-inbox-meta font-mono">
+                        {inboxOpen ? 'Hide collected items' : 'Collect store · click to expand'}
+                    </span>
                 </button>
                 {inboxOpen ? (
-                    <div id={inboxId}>
+                    <div id={inboxId} className="kk-desk-inbox-body">
                         <div className="kk-desk-inbox-filters">
                             <input
                                 className="input input-sm"
@@ -239,7 +277,7 @@ export function HubPanel(props: HubPanelProps) {
                                 onChange={(event) => setInboxSearch(event.target.value)}
                             />
                             <select
-                                className="input input-sm"
+                                className="select select-sm"
                                 aria-label="Reference source"
                                 value={inboxSource}
                                 onChange={(event) => setInboxSource(event.target.value)}
@@ -264,7 +302,7 @@ export function HubPanel(props: HubPanelProps) {
                                 Nothing new collected. `kk collect run` fills this inbox.
                             </EmptyState>
                         ) : (
-                            <ul className="kk-desk-inbox">
+                            <ul className="list kk-desk-inbox">
                                 {inboxRows.map((item) => {
                                     const promoted = ideas.some(
                                         (idea) =>
@@ -272,54 +310,82 @@ export function HubPanel(props: HubPanelProps) {
                                             idea.body === (item.canonicalUrl ?? item.source),
                                     );
                                     const attached = [...attachedRefs.values()].some((ids) => ids.includes(item.id));
+                                    const label = item.title === '' ? '(untitled)' : item.title;
+                                    const href =
+                                        item.canonicalUrl !== null && isSafePublicUrl(item.canonicalUrl)
+                                            ? item.canonicalUrl
+                                            : null;
                                     return (
-                                        <li key={item.id}>
-                                            <strong>{item.title === '' ? '(untitled)' : item.title}</strong>
-                                            <small title={item.canonicalUrl ?? item.source}>
-                                                {item.canonicalUrl ?? item.source}
-                                            </small>
-                                            {promoted ? (
-                                                <Badge variant="ghost" size="xs">
-                                                    promoted
-                                                </Badge>
-                                            ) : null}
-                                            {attached ? (
-                                                <Badge variant="ghost" size="xs">
-                                                    attached
-                                                </Badge>
-                                            ) : null}
-                                            <Button
-                                                variant="ghost"
-                                                size="xs"
-                                                disabled={props.disabled}
-                                                onClick={() => void props.onPromote(item, outputType)}
-                                            >
-                                                Promote to Idea
-                                            </Button>
-                                            {ideas.length > 0 ? (
-                                                <span className="kk-desk-attach">
-                                                    <select
-                                                        className="input input-sm"
-                                                        aria-label={`Attach target for ${item.title}`}
-                                                        value={target}
-                                                        onChange={(event) => setAttachTarget(event.target.value)}
+                                        <li
+                                            key={item.id}
+                                            className="card card-border bg-base-100 shadow-sm kk-desk-inbox-row"
+                                        >
+                                            <strong className="kk-desk-inbox-item-title">
+                                                {href === null ? (
+                                                    label
+                                                ) : (
+                                                    <a
+                                                        href={href}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        className="kk-desk-inbox-link"
+                                                        title={href}
                                                     >
-                                                        {ideas.map((idea) => (
-                                                            <option key={idea.id} value={idea.id}>
-                                                                {idea.title === '' ? '(untitled)' : idea.title}
-                                                            </option>
-                                                        ))}
-                                                    </select>
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="xs"
-                                                        disabled={props.disabled || target === ''}
-                                                        onClick={() => void props.onAttachRef(target, item)}
-                                                    >
-                                                        Attach Ref
-                                                    </Button>
-                                                </span>
-                                            ) : null}
+                                                        {label}
+                                                    </a>
+                                                )}
+                                            </strong>
+                                            <span className="kk-desk-inbox-badges">
+                                                {item.source === '' ? null : (
+                                                    <Badge variant="ghost" size="xs" className="font-mono">
+                                                        {item.source}
+                                                    </Badge>
+                                                )}
+                                                {promoted ? (
+                                                    <Badge variant="success" size="xs" className="badge-soft">
+                                                        promoted
+                                                    </Badge>
+                                                ) : null}
+                                                {attached ? (
+                                                    <Badge variant="info" size="xs" className="badge-soft">
+                                                        attached
+                                                    </Badge>
+                                                ) : null}
+                                            </span>
+                                            <span className="kk-desk-inbox-actions">
+                                                <Button
+                                                    variant="primary"
+                                                    size="xs"
+                                                    disabled={props.disabled}
+                                                    onClick={() => void props.onPromote(item, outputType)}
+                                                >
+                                                    Promote to Idea
+                                                </Button>
+                                                {ideas.length > 0 ? (
+                                                    <span className="kk-desk-attach">
+                                                        <select
+                                                            className="select select-xs kk-desk-attach-select"
+                                                            aria-label={`Attach target for ${item.title}`}
+                                                            value={target}
+                                                            onChange={(event) => setAttachTarget(event.target.value)}
+                                                        >
+                                                            {ideas.map((idea) => (
+                                                                <option key={idea.id} value={idea.id}>
+                                                                    {idea.title === '' ? '(untitled)' : idea.title}
+                                                                </option>
+                                                            ))}
+                                                        </select>
+                                                        <Button
+                                                            variant="outline"
+                                                            size="xs"
+                                                            disabled={props.disabled || target === ''}
+                                                            onClick={() => void props.onAttachRef(target, item)}
+                                                        >
+                                                            Attach Ref
+                                                        </Button>
+                                                    </span>
+                                                ) : null}
+                                            </span>
                                         </li>
                                     );
                                 })}
@@ -337,13 +403,17 @@ export function HubPanel(props: HubPanelProps) {
 /** One computed Needs Attention card: the count, its first entries, and where the card leads.
  * `card === null` means the runs have not been read yet: the count is unknown, not zero. A card no
  * producer records yet prints an em dash instead of a zero that would read as "all clear" (0556 F1). */
-function AttentionCard({ label, card }: { label: string; card: NeedsAttentionCard | null }) {
+function AttentionCard({ label, tone, card }: { label: string; tone: AttentionTone; card: NeedsAttentionCard | null }) {
+    const dotClass = `status kk-desk-status-${tone}`;
     if (card === null) {
         return (
-            <Card variant="bordered">
+            <Card variant="bordered" className={`card-border bg-base-100 shadow-sm kk-desk-attention-card is-${tone}`}>
                 <CardBody>
-                    <span className="kk-desk-kpi-label">{label}</span>
-                    <strong className="kk-desk-kpi-value">…</strong>
+                    <div className="kk-desk-attention-head">
+                        <span className={dotClass} aria-hidden="true" />
+                        <span className="kk-desk-kpi-label">{label}</span>
+                    </div>
+                    <strong className="kk-desk-kpi-value font-mono">…</strong>
                 </CardBody>
             </Card>
         );
@@ -351,20 +421,27 @@ function AttentionCard({ label, card }: { label: string; card: NeedsAttentionCar
     const shown = card.entries.slice(0, 3);
     const unreported = !card.reported && card.count === 0;
     return (
-        <Card variant="bordered">
+        <Card variant="bordered" className={`card-border bg-base-100 shadow-sm kk-desk-attention-card is-${tone}`}>
             <CardBody>
-                <span className="kk-desk-kpi-label">{label}</span>
-                <strong className="kk-desk-kpi-value">{unreported ? '—' : card.count}</strong>
+                <div className="kk-desk-attention-head">
+                    <span className={dotClass} aria-hidden="true" />
+                    <span className="kk-desk-kpi-label">{label}</span>
+                </div>
+                <strong className="kk-desk-kpi-value font-mono">{unreported ? '—' : card.count}</strong>
                 {unreported ? <p className="kk-desk-hint">Not reported yet — nothing records this.</p> : null}
-                <ul className="kk-desk-attention-entries">
-                    {shown.map((entry) => (
-                        // Entries are unique by link + label (`needsAttentionCard` dedupes on that pair).
-                        <li key={`${entry.href}#${entry.label}`}>
-                            <a href={entry.href}>{entry.label}</a>
-                        </li>
-                    ))}
-                </ul>
-                {card.count > shown.length ? <small>+{card.count - shown.length} more</small> : null}
+                {shown.length > 0 ? (
+                    <ul className="kk-desk-attention-entries">
+                        {shown.map((entry) => (
+                            // Entries are unique by link + label (`needsAttentionCard` dedupes on that pair).
+                            <li key={`${entry.href}#${entry.label}`}>
+                                <a href={entry.href}>{entry.label}</a>
+                            </li>
+                        ))}
+                    </ul>
+                ) : null}
+                {card.count > shown.length ? (
+                    <small className="kk-desk-attention-more font-mono">+{card.count - shown.length} more</small>
+                ) : null}
                 <a className="kk-desk-attention-link" href={card.href}>
                     {card.count === 0 ? 'Open tab' : 'Review'}
                 </a>

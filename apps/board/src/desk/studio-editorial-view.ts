@@ -33,6 +33,7 @@ const FENCE_LINE = /^\s*(```|~~~)/;
 const HEADING_LINE = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 const FIGURE_COMMENT = /^<!--\s*kk-figure:(.+?)\s*-->$/;
 const IMAGE_LINE = /^!\[([^\]]*)\]\(([^)]+)\)\s*$/;
+const HR_LINE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
 const LIST_MARKER = /^\s*([-*+]|\d+[.)])\s+(.*)$/;
 
 function openFence(line: string): string | null {
@@ -96,6 +97,7 @@ export type MarkdownBlock =
     | { kind: 'list'; ordered: boolean; items: string[]; line: number }
     | { kind: 'code'; lang: string; text: string; line: number }
     | { kind: 'blockquote'; text: string; line: number }
+    | { kind: 'hr'; line: number }
     | { kind: 'figure'; anchor: string | null; alt: string | null; src: string | null; line: number };
 
 function isBlockBoundary(line: string): boolean {
@@ -106,6 +108,7 @@ function isBlockBoundary(line: string): boolean {
         HEADING_LINE.test(line) ||
         FIGURE_COMMENT.test(trimmed) ||
         IMAGE_LINE.test(trimmed) ||
+        HR_LINE.test(line) ||
         trimmed.startsWith('>') ||
         LIST_MARKER.test(line)
     );
@@ -176,6 +179,12 @@ export function parseMarkdownBlocks(body: string): MarkdownBlock[] {
                 src: (image[2] ?? '').trim(),
                 line: index + 1,
             });
+            index += 1;
+            continue;
+        }
+
+        if (HR_LINE.test(line)) {
+            blocks.push({ kind: 'hr', line: index + 1 });
             index += 1;
             continue;
         }
@@ -643,4 +652,59 @@ export function computeLifecycleStep(
     if (DRAFT_KINDS.some((kind) => done.has(kind)) || DRAFTED_STAGES.includes(item.stage ?? '')) return 2;
     if (done.has('plan')) return 1;
     return 0;
+}
+
+// ── Inline Markdown tokens (zero HTML strings) ────────────────────────────────────────────────────
+
+/** One inline token the sanitized Markdown preview renders as React children. */
+export type InlineToken =
+    | { kind: 'text'; text: string }
+    | { kind: 'code'; text: string }
+    | { kind: 'strong'; text: string }
+    | { kind: 'em'; text: string }
+    | { kind: 'del'; text: string }
+    | { kind: 'link'; label: string; href: string };
+
+const INLINE_PATTERN =
+    /(`([^`]+)`)|(\[([^\]]+)\]\((https?:\/\/[^)\s]+)\))|(https?:\/\/[^\s<>()]+)|(\*\*([^*]+)\*\*)|(~~([^~]+)~~)|(\*([^*]+)\*)/g;
+
+/**
+ * Tokenize inline Markdown for safe React rendering (`Features`-style inline code, links, bold,
+ * strike, and italics). Only `http://` and `https://` URLs become links — any other scheme
+ * (such as `javascript:`) stays literal plain text.
+ *
+ * @param text - one line or block of plain text.
+ */
+export function parseInlineMarkdown(text: string): InlineToken[] {
+    if (text === '') return [];
+    const tokens: InlineToken[] = [];
+    let cursor = 0;
+
+    for (const match of text.matchAll(INLINE_PATTERN)) {
+        const index = match.index ?? 0;
+        if (index > cursor) {
+            tokens.push({ kind: 'text', text: text.slice(cursor, index) });
+        }
+        const [full, codeWrap, codeText, linkWrap, linkLabel, linkHref, bareUrl, boldWrap, boldText, delWrap, delText] =
+            match;
+        if (codeWrap !== undefined) {
+            tokens.push({ kind: 'code', text: codeText ?? '' });
+        } else if (linkWrap !== undefined) {
+            tokens.push({ kind: 'link', label: linkLabel ?? '', href: linkHref ?? '' });
+        } else if (bareUrl !== undefined) {
+            tokens.push({ kind: 'link', label: bareUrl, href: bareUrl });
+        } else if (boldWrap !== undefined) {
+            tokens.push({ kind: 'strong', text: boldText ?? '' });
+        } else if (delWrap !== undefined) {
+            tokens.push({ kind: 'del', text: delText ?? '' });
+        } else {
+            tokens.push({ kind: 'em', text: match[12] ?? '' });
+        }
+        cursor = index + full.length;
+    }
+
+    if (cursor < text.length) {
+        tokens.push({ kind: 'text', text: text.slice(cursor) });
+    }
+    return tokens;
 }

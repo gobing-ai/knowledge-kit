@@ -1,4 +1,4 @@
-import { Badge, Button } from '@gobing-ai/spur/board/ui';
+import { Badge, type BadgeVariant, Button, Card, CardBody } from '@gobing-ai/spur/board/ui';
 import { useEffect, useRef, useState } from 'react';
 import type { DeskClient, DeskProductionRow, DeskPromoteVideoPayload } from './client';
 import {
@@ -60,6 +60,20 @@ export interface StudioStoryboardProps {
 const VIDEO_FORMATS = ['editorial', 'avatar', 'hybrid-pip'] as const;
 const VIDEO_STYLES = ['neutral', 'daily-ai', 'salty-pilot'] as const;
 const VIDEO_PROVIDERS = ['local-ken-burns', 'wan21-i2v', 'comfyui-minimax-h3', 'musetalk', 'echomimic-v2'] as const;
+
+function shotStatusVariant(status: string): BadgeVariant {
+    if (status === 'done' || status === 'rendered' || status === 'succeeded') return 'success';
+    if (status === 'failed' || status === 'error') return 'error';
+    if (status === 'running' || status === 'active') return 'primary';
+    return 'neutral';
+}
+
+function shotStatusDot(status: string): string {
+    if (status === 'done' || status === 'rendered' || status === 'succeeded') return 'kk-desk-status-success';
+    if (status === 'failed' || status === 'error') return 'kk-desk-status-error';
+    if (status === 'running' || status === 'active') return 'kk-desk-status-primary';
+    return 'kk-desk-status-muted';
+}
 
 /** The storyboard body. */
 export function StudioStoryboard(props: StudioStoryboardProps) {
@@ -144,131 +158,216 @@ export function StudioStoryboard(props: StudioStoryboardProps) {
         }
     };
 
+    const renderedCount = tiles.filter((tile) => tile.frame !== null).length;
+    const failedCount = tiles.filter((tile) => tile.status === 'failed').length;
+
     return (
         <div className="kk-desk-studio-storyboard">
             <div className="kk-desk-storyboard-layout">
                 <aside className="kk-desk-storyboard-notes" aria-label="Storyboard notes">
-                    <div className="kk-desk-section-head">
-                        <h3>Logline &amp; Locked Characters</h3>
-                        <Badge variant="ghost" size="xs">
-                            Consistency lock
-                        </Badge>
-                    </div>
-                    <label className="kk-desk-brief-field">
-                        Logline
-                        <textarea
-                            className="textarea textarea-xs"
-                            rows={2}
-                            aria-label="Logline"
-                            data-testid="storyboard-logline"
-                            value={logline}
-                            disabled={props.disabled || busy}
-                            onChange={(event) =>
-                                props.onBody(
-                                    setStoryboardSection(props.body, STORYBOARD_LOGLINE_HEADING, event.target.value),
-                                )
-                            }
-                        />
-                    </label>
-                    <label className="kk-desk-brief-field">
-                        Locked Character &amp; Palette Sheet
-                        <textarea
-                            className="textarea textarea-xs kk-desk-editor"
-                            rows={5}
-                            aria-label="Locked Character Sheet"
-                            data-testid="storyboard-characters"
-                            value={charactersSheet}
-                            disabled={props.disabled || busy}
-                            onChange={(event) =>
-                                props.onBody(
-                                    setStoryboardSection(props.body, STORYBOARD_CHARACTERS_HEADING, event.target.value),
-                                )
-                            }
-                        />
-                    </label>
-                    <div className="kk-desk-content-head">
-                        <label>
-                            Shots
-                            <input
-                                className="input input-xs"
-                                type="number"
-                                min={0}
-                                max={props.maxShots}
-                                value={props.shotCount}
-                                onChange={(event) => props.onShotCount(Number(event.target.value))}
-                                aria-label="Shot count"
+                    <Card variant="bordered" className="card-border bg-base-100 shadow-sm kk-desk-av-card">
+                        <CardBody>
+                            <div className="kk-desk-section-head">
+                                <h3>Logline &amp; Characters</h3>
+                                <Badge variant="primary" size="xs" className="badge-soft kk-desk-badge-nowrap">
+                                    Consistency lock
+                                </Badge>
+                            </div>
+                            <label className="kk-desk-brief-field">
+                                <span>Logline</span>
+                                <textarea
+                                    className="textarea textarea-sm w-full"
+                                    rows={2}
+                                    aria-label="Logline"
+                                    data-testid="storyboard-logline"
+                                    value={logline}
+                                    disabled={props.disabled || busy}
+                                    onChange={(event) =>
+                                        props.onBody(
+                                            setStoryboardSection(
+                                                props.body,
+                                                STORYBOARD_LOGLINE_HEADING,
+                                                event.target.value,
+                                            ),
+                                        )
+                                    }
+                                />
+                            </label>
+                            <label className="kk-desk-brief-field">
+                                <span>Locked Character &amp; Palette Sheet</span>
+                                <textarea
+                                    className="textarea textarea-sm w-full kk-desk-editor font-mono"
+                                    rows={5}
+                                    aria-label="Locked Character Sheet"
+                                    data-testid="storyboard-characters"
+                                    value={charactersSheet}
+                                    disabled={props.disabled || busy}
+                                    onChange={(event) =>
+                                        props.onBody(
+                                            setStoryboardSection(
+                                                props.body,
+                                                STORYBOARD_CHARACTERS_HEADING,
+                                                event.target.value,
+                                            ),
+                                        )
+                                    }
+                                />
+                            </label>
+                            <div className="kk-desk-storyboard-produce-row">
+                                <label className="kk-desk-storyboard-count">
+                                    <span>Shots</span>
+                                    <input
+                                        className="input input-sm"
+                                        type="number"
+                                        min={0}
+                                        max={props.maxShots}
+                                        value={props.shotCount}
+                                        onChange={(event) => props.onShotCount(Number(event.target.value))}
+                                        aria-label="Shot count"
+                                        disabled={props.disabled || busy}
+                                    />
+                                </label>
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={props.disabled || busy}
+                                    onClick={() => void run(props.onProduce)}
+                                >
+                                    Produce storyboard
+                                </Button>
+                            </div>
+                            <Button
+                                variant="primary"
+                                size="sm"
+                                className="w-full"
+                                data-testid="storyboard-promote"
                                 disabled={props.disabled || busy}
-                            />
-                        </label>
-                        <Button
-                            variant="ghost"
-                            size="sm"
-                            disabled={props.disabled || busy}
-                            onClick={() => void run(props.onProduce)}
-                        >
-                            Produce storyboard
-                        </Button>
-                    </div>
-                    <Button
-                        variant="primary"
-                        size="sm"
-                        data-testid="storyboard-promote"
-                        disabled={props.disabled || busy}
-                        onClick={() => setPromoteOpen(true)}
-                    >
-                        Promote Storyboard → Video brief.yaml
-                    </Button>
+                                onClick={() => setPromoteOpen(true)}
+                            >
+                                Promote Storyboard → Video brief.yaml
+                            </Button>
+                        </CardBody>
+                    </Card>
+
                     {brief === null ? null : (
-                        <div className="kk-desk-av-brief-card" data-testid="storyboard-video-brief">
-                            <div className="kk-desk-section-head">
-                                <h4>Promoted video brief</h4>
-                                <Badge variant="ghost" size="xs">
-                                    {brief.format} · {brief.style}
-                                </Badge>
-                            </div>
-                            <p className="kk-desk-hint">
-                                {brief.briefFile} · {brief.shotCount} shot(s)
-                                {brief.runtimeFile === null ? ' · local editorial' : ` · ${brief.runtimeFile}`}
-                            </p>
-                        </div>
+                        <Card
+                            variant="bordered"
+                            className="card-border bg-base-100 shadow-sm kk-desk-av-card"
+                            data-testid="storyboard-video-brief"
+                        >
+                            <CardBody>
+                                <div className="kk-desk-section-head">
+                                    <h3>Promoted video brief</h3>
+                                    <Badge variant="primary" size="xs" className="badge-soft font-mono">
+                                        {brief.format} · {brief.style}
+                                    </Badge>
+                                </div>
+                                <p className="kk-desk-hint font-mono">
+                                    {brief.briefFile} · {brief.shotCount} shot(s)
+                                    {brief.runtimeFile === null ? ' · local editorial' : ` · ${brief.runtimeFile}`}
+                                </p>
+                            </CardBody>
+                        </Card>
                     )}
+
                     {props.verification === undefined || !props.verification.available ? null : (
-                        <div className="kk-desk-av-brief-card" data-testid="storyboard-verification">
-                            <div className="kk-desk-section-head">
-                                <h4>MP4 verification</h4>
-                                <Badge variant="ghost" size="xs">
-                                    verification.json
-                                </Badge>
-                            </div>
-                            <p className="kk-desk-hint">{verificationSummaryLine(props.verification)}</p>
-                        </div>
+                        <Card
+                            variant="bordered"
+                            className="card-border bg-base-100 shadow-sm kk-desk-av-card"
+                            data-testid="storyboard-verification"
+                        >
+                            <CardBody>
+                                <div className="kk-desk-section-head">
+                                    <div className="kk-desk-av-title-group">
+                                        <span
+                                            className={`status ${props.verification.passed ? 'kk-desk-status-success' : 'kk-desk-status-error'}`}
+                                            aria-hidden="true"
+                                        />
+                                        <h3>MP4 verification</h3>
+                                    </div>
+                                    <Badge variant="neutral" size="xs" className="badge-soft font-mono">
+                                        verification.json
+                                    </Badge>
+                                </div>
+                                <p className="kk-desk-hint">{verificationSummaryLine(props.verification)}</p>
+                            </CardBody>
+                        </Card>
                     )}
                 </aside>
 
                 <section className="kk-desk-storyboard-deck" aria-label="Shot deck">
-                    <div className="kk-desk-content-head">
-                        <h3>Storyboard ({props.shots.length} shots)</h3>
-                    </div>
-                    {tiles.length === 0 ? (
-                        <p className="kk-desk-hint">No shots yet — produce the storyboard to render the grid.</p>
-                    ) : (
-                        <ul className="kk-desk-bento" aria-label="Shots">
-                            {tiles.map((tile) => (
-                                <li key={tile.no} className={`kk-desk-shot is-${tile.status}`}>
-                                    <button type="button" onClick={() => setOpen(tile.no)}>
-                                        <span className="kk-desk-shot-no">{tile.label}</span>
-                                        <strong>{tile.shot}</strong>
-                                        <p>{tile.visual}</p>
-                                        {tile.voice === '' ? null : <p className="kk-desk-shot-voice">{tile.voice}</p>}
-                                        {tile.frame === null ? null : (
-                                            <img src={props.frameUrl(tile.frame)} alt={`Shot ${tile.no}`} />
-                                        )}
-                                        <small>{tile.status}</small>
-                                    </button>
-                                </li>
-                            ))}
-                        </ul>
-                    )}
+                    <Card variant="bordered" className="card-border bg-base-100 shadow-sm kk-desk-av-card">
+                        <CardBody>
+                            <div className="kk-desk-content-head">
+                                <div className="kk-desk-av-title-group">
+                                    <h3>Storyboard</h3>
+                                    <Badge variant="neutral" size="xs" className="badge-soft font-mono">
+                                        {props.shots.length} shots
+                                    </Badge>
+                                </div>
+                                {tiles.length === 0 ? null : (
+                                    <div className="kk-desk-av-badges">
+                                        <Badge variant="success" size="xs" className="badge-soft font-mono">
+                                            {renderedCount} rendered
+                                        </Badge>
+                                        {failedCount > 0 ? (
+                                            <Badge variant="error" size="xs" className="badge-soft font-mono">
+                                                {failedCount} failed
+                                            </Badge>
+                                        ) : null}
+                                    </div>
+                                )}
+                            </div>
+                            {tiles.length === 0 ? (
+                                <p className="kk-desk-hint">
+                                    No shots yet — produce the storyboard to render the grid.
+                                </p>
+                            ) : (
+                                <ul className="kk-desk-bento" aria-label="Shots">
+                                    {tiles.map((tile) => (
+                                        <li key={tile.no} className={`kk-desk-shot is-${tile.status}`}>
+                                            <button
+                                                type="button"
+                                                className="kk-desk-shot-btn"
+                                                onClick={() => setOpen(tile.no)}
+                                            >
+                                                {tile.frame === null ? (
+                                                    <span className="kk-desk-shot-placeholder font-mono">No frame</span>
+                                                ) : (
+                                                    <img src={props.frameUrl(tile.frame)} alt={`Shot ${tile.no}`} />
+                                                )}
+                                                <span className="kk-desk-shot-body">
+                                                    <span className="kk-desk-shot-meta">
+                                                        <Badge variant="ghost" size="xs" className="font-mono">
+                                                            {tile.label}
+                                                        </Badge>
+                                                        <span className="kk-desk-shot-status">
+                                                            <span
+                                                                className={`status ${shotStatusDot(tile.status)}`}
+                                                                aria-hidden="true"
+                                                            />
+                                                            <Badge
+                                                                variant={shotStatusVariant(tile.status)}
+                                                                size="xs"
+                                                                className="badge-soft font-mono"
+                                                            >
+                                                                {tile.status}
+                                                            </Badge>
+                                                        </span>
+                                                    </span>
+                                                    <strong className="kk-desk-shot-title">{tile.shot}</strong>
+                                                    <span className="kk-desk-shot-visual">{tile.visual}</span>
+                                                    {tile.voice === '' ? null : (
+                                                        <span className="kk-desk-shot-voice">{tile.voice}</span>
+                                                    )}
+                                                </span>
+                                            </button>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </CardBody>
+                    </Card>
                 </section>
             </div>
 
@@ -283,20 +382,31 @@ export function StudioStoryboard(props: StudioStoryboardProps) {
             >
                 {lightbox === null ? null : (
                     <div className="modal-box kk-desk-lightbox">
-                        <h3>
-                            Shot {lightbox.no} · {lightbox.seconds}s
-                        </h3>
+                        <div className="kk-desk-section-head">
+                            <h3>
+                                Shot {lightbox.no} · {lightbox.seconds}s
+                            </h3>
+                            <Button variant="ghost" size="xs" onClick={() => setOpen(null)} aria-label="Close">
+                                ×
+                            </Button>
+                        </div>
                         {openFrame === null ? (
-                            <p className="kk-desk-hint">No frame rendered for this shot yet.</p>
+                            <div className="kk-desk-shot-placeholder font-mono">
+                                No frame rendered for this shot yet.
+                            </div>
                         ) : (
-                            <img src={props.frameUrl(openFrame)} alt={`Shot ${lightbox.no} frame`} />
+                            <img
+                                className="kk-desk-lightbox-img"
+                                src={props.frameUrl(openFrame)}
+                                alt={`Shot ${lightbox.no} frame`}
+                            />
                         )}
-                        <p>{lightbox.visual}</p>
-                        <p>{lightbox.voice}</p>
+                        <p className="kk-desk-lightbox-copy">{lightbox.visual}</p>
+                        {lightbox.voice === '' ? null : <p className="kk-desk-hint">{lightbox.voice}</p>}
                         <label className="kk-desk-brief-field">
-                            Revise this shot
+                            <span>Revise this shot</span>
                             <textarea
-                                className="textarea textarea-sm"
+                                className="textarea textarea-sm w-full"
                                 value={prompt}
                                 rows={2}
                                 onChange={(event) => setPrompt(event.target.value)}
@@ -304,10 +414,11 @@ export function StudioStoryboard(props: StudioStoryboardProps) {
                                 disabled={props.disabled || busy}
                             />
                         </label>
-                        <div className="kk-desk-actions">
+                        <div className="kk-desk-lightbox-actions">
                             <Button
-                                variant="ghost"
+                                variant="primary"
                                 size="sm"
+                                loading={busy}
                                 disabled={props.disabled || busy || prompt.trim() === ''}
                                 onClick={() =>
                                     void run(async () => props.onRevise(lightbox, prompt)).then(() => setPrompt(''))
@@ -316,7 +427,7 @@ export function StudioStoryboard(props: StudioStoryboardProps) {
                                 Revise shot
                             </Button>
                             <Button
-                                variant="ghost"
+                                variant="outline"
                                 size="sm"
                                 disabled={props.disabled || busy}
                                 onClick={() => void run(() => props.onRegenerate(lightbox))}
@@ -344,8 +455,8 @@ export function StudioStoryboard(props: StudioStoryboardProps) {
                     <div className="modal-box kk-desk-lightbox kk-desk-promote-modal">
                         <div className="kk-desk-section-head">
                             <h3>Promote Storyboard → Video brief.yaml</h3>
-                            <Button variant="ghost" size="xs" onClick={() => setPromoteOpen(false)}>
-                                Close
+                            <Button variant="ghost" size="xs" onClick={() => setPromoteOpen(false)} aria-label="Close">
+                                ×
                             </Button>
                         </div>
                         <p className="kk-desk-hint">
@@ -354,15 +465,15 @@ export function StudioStoryboard(props: StudioStoryboardProps) {
                             runtime.yaml only when chosen here.
                         </p>
                         {promoteError === null ? null : (
-                            <p role="alert" className="kk-board-state kk-desk-error">
-                                {promoteError}
-                            </p>
+                            <div role="alert" className="alert alert-soft kk-desk-alert-error">
+                                <span>{promoteError}</span>
+                            </div>
                         )}
                         {props.audioAssets !== undefined && props.audioAssets.length > 0 ? (
                             <label className="kk-desk-field">
-                                Audio asset
+                                <span>Audio asset</span>
                                 <select
-                                    className="select select-xs"
+                                    className="select select-sm w-full"
                                     aria-label="Audio asset"
                                     data-testid="promote-audio-select"
                                     value={props.audioAssets.includes(audioPath) ? audioPath : ''}
@@ -379,9 +490,9 @@ export function StudioStoryboard(props: StudioStoryboardProps) {
                             </label>
                         ) : null}
                         <label className="kk-desk-brief-field">
-                            Audio asset path
+                            <span>Audio asset path</span>
                             <input
-                                className="input input-xs"
+                                className="input input-sm w-full"
                                 type="text"
                                 aria-label="Audio path"
                                 data-testid="promote-audio-path"
@@ -393,9 +504,9 @@ export function StudioStoryboard(props: StudioStoryboardProps) {
                         </label>
                         <div className="kk-desk-av-fields">
                             <label className="kk-desk-field">
-                                Format
+                                <span>Format</span>
                                 <select
-                                    className="select select-xs"
+                                    className="select select-sm w-full"
                                     aria-label="Video format"
                                     data-testid="promote-format"
                                     value={videoFormat}
@@ -412,9 +523,9 @@ export function StudioStoryboard(props: StudioStoryboardProps) {
                                 </select>
                             </label>
                             <label className="kk-desk-field">
-                                Style
+                                <span>Style</span>
                                 <select
-                                    className="select select-xs"
+                                    className="select select-sm w-full"
                                     aria-label="Video style"
                                     data-testid="promote-style"
                                     value={videoStyle}
@@ -431,9 +542,9 @@ export function StudioStoryboard(props: StudioStoryboardProps) {
                                 </select>
                             </label>
                             <label className="kk-desk-field">
-                                Runtime provider
+                                <span>Runtime provider</span>
                                 <select
-                                    className="select select-xs"
+                                    className="select select-sm w-full"
                                     aria-label="Runtime provider"
                                     data-testid="promote-provider"
                                     value={provider}
@@ -452,7 +563,7 @@ export function StudioStoryboard(props: StudioStoryboardProps) {
                         <label className="kk-desk-av-check">
                             <input
                                 type="checkbox"
-                                className="checkbox checkbox-xs"
+                                className="checkbox checkbox-xs checkbox-primary"
                                 aria-label="Allow editorial fallback"
                                 data-testid="promote-fallback"
                                 checked={allowEditorialFallback}
@@ -464,7 +575,7 @@ export function StudioStoryboard(props: StudioStoryboardProps) {
                         <label className="kk-desk-av-check">
                             <input
                                 type="checkbox"
-                                className="checkbox checkbox-xs"
+                                className="checkbox checkbox-xs checkbox-primary"
                                 aria-label="Create video item"
                                 data-testid="promote-create-item"
                                 checked={createVideoItem}
@@ -473,10 +584,14 @@ export function StudioStoryboard(props: StudioStoryboardProps) {
                             />
                             <span>Create a video item to launch kk-video-generate on</span>
                         </label>
-                        <div className="kk-desk-actions">
+                        <div className="kk-desk-lightbox-actions">
+                            <Button variant="ghost" size="sm" onClick={() => setPromoteOpen(false)}>
+                                Cancel
+                            </Button>
                             <Button
                                 variant="primary"
                                 size="sm"
+                                loading={busy}
                                 data-testid="promote-submit"
                                 disabled={props.disabled || busy || audioPath.trim() === ''}
                                 onClick={() => void promote()}

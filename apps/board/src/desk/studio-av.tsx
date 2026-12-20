@@ -1,4 +1,4 @@
-import { Badge, Button } from '@gobing-ai/spur/board/ui';
+import { Badge, type BadgeVariant, Button, Card, CardBody } from '@gobing-ai/spur/board/ui';
 import { useEffect, useState } from 'react';
 import type { DeskClient, DeskGenerateParams, DeskProductionRow, DeskRunDetail } from './client';
 import {
@@ -70,42 +70,88 @@ export interface StudioAvProps {
     storyboard?: AvStoryboardExtras;
 }
 
-const STEP_ICONS: Record<string, string> = {
-    done: '✓',
-    active: '●',
-    paused: '●',
-    failed: '✕',
-    skipped: '—',
-    pending: '',
+const STEP_VARIANT_CLASS: Record<string, string> = {
+    done: 'step-success is-done',
+    active: 'step-primary is-active',
+    paused: 'step-warning is-paused',
+    failed: 'step-error is-failed',
+    skipped: 'is-skipped',
+    pending: 'is-pending',
 };
 
-/** The live state-machine stepper for the format's workflow steps. */
-export function AvStepper(props: { steps: readonly AvWorkflowStep[]; run: AvStepRunInfo | null }) {
+function runStatusDotClass(status: string): string {
+    if (status === 'succeeded' || status === 'done') return 'kk-desk-status-success';
+    if (status === 'paused' || status === 'waiting') return 'kk-desk-status-warning';
+    if (status === 'failed' || status === 'error') return 'kk-desk-status-error';
+    if (status === 'running' || status === 'active') return 'kk-desk-status-primary';
+    return 'kk-desk-status-muted';
+}
+
+function checkBadgeVariant(result: 'pass' | 'warn' | 'fail' | 'unknown'): BadgeVariant {
+    if (result === 'pass') return 'success';
+    if (result === 'warn') return 'warning';
+    if (result === 'fail') return 'error';
+    return 'neutral';
+}
+
+/** The live state-machine stepper card for the format's workflow steps, with the active run header. */
+export function AvStepper(props: {
+    steps: readonly AvWorkflowStep[];
+    run: AvStepRunInfo | null;
+    runId?: string | null;
+    runStatus?: string;
+}) {
     const rows = mapStepStates(props.steps, props.run);
     if (rows.length === 0) return null;
+    const hasRun = props.runId !== undefined && props.runId !== null && props.runId !== '';
     return (
-        <section className="kk-desk-av-block" aria-label="Workflow steps">
-            <div className="kk-desk-section-head">
-                <h3>Live workflow steps</h3>
-                <Badge variant="ghost" size="xs">
-                    {props.steps.length} steps
-                </Badge>
-            </div>
-            <ol className="kk-desk-av-steps" data-testid="av-stepper">
-                {rows.map((row) => (
-                    <li
-                        key={row.step.id}
-                        className={`kk-desk-av-step is-${row.state}`}
-                        data-step={row.step.id}
-                        data-state={row.state}
-                        aria-current={row.state === 'paused' || row.state === 'active' ? 'step' : undefined}
-                    >
-                        <span>{row.step.label}</span>
-                        <span aria-hidden="true">{STEP_ICONS[row.state] ?? ''}</span>
-                    </li>
-                ))}
-            </ol>
-        </section>
+        <Card variant="bordered" className="card-border bg-base-100 shadow-sm kk-desk-av-card">
+            <CardBody>
+                <div className="kk-desk-section-head kk-desk-av-stepper-head">
+                    <div className="kk-desk-av-title-group">
+                        <h3>Live workflow steps</h3>
+                        <Badge variant="neutral" size="xs" className="badge-soft font-mono">
+                            {props.steps.length} steps
+                        </Badge>
+                    </div>
+                    {hasRun ? (
+                        <div className="kk-desk-av-runmeta">
+                            <span
+                                className={`status ${runStatusDotClass(props.runStatus ?? 'queued')}`}
+                                aria-hidden="true"
+                            />
+                            <Badge variant="neutral" size="xs" className="badge-soft font-mono">
+                                {props.runId} · {props.runStatus ?? 'queued'}
+                            </Badge>
+                            <a
+                                className="btn btn-outline btn-xs kk-desk-av-inspect"
+                                data-testid="av-inspect-run"
+                                href={`#tab=inspector&run=${encodeURIComponent(props.runId ?? '')}`}
+                            >
+                                Inspect run ↗
+                            </a>
+                        </div>
+                    ) : null}
+                </div>
+                <ol
+                    className="steps steps-horizontal kk-desk-av-steps"
+                    data-testid="av-stepper"
+                    aria-label="Workflow steps"
+                >
+                    {rows.map((row) => (
+                        <li
+                            key={row.step.id}
+                            className={`step kk-desk-av-step ${STEP_VARIANT_CLASS[row.state] ?? 'is-pending'}`}
+                            data-step={row.step.id}
+                            data-state={row.state}
+                            aria-current={row.state === 'paused' || row.state === 'active' ? 'step' : undefined}
+                        >
+                            <span>{row.step.label}</span>
+                        </li>
+                    ))}
+                </ol>
+            </CardBody>
+        </Card>
     );
 }
 
@@ -157,86 +203,90 @@ export function AvParamsForm(props: {
         await props.onGenerate(Object.keys(params).length === 0 ? undefined : params);
     };
     return (
-        <section className="kk-desk-av-block" aria-label="Launch parameters">
-            <div className="kk-desk-section-head">
-                <h3>Launch parameters</h3>
-                <Badge variant="outline" size="xs">
-                    {props.outputType}
-                </Badge>
-            </div>
-            {fields.length === 0 ? null : (
-                <div className="kk-desk-av-fields">
-                    {fields.map((field) => {
-                        const value = values[field.id];
-                        const onChange = (next: string | boolean): void =>
-                            setValues((prior) => ({ ...prior, [field.id]: next }));
-                        if (field.kind === 'checkbox') {
-                            return (
-                                <label key={field.id} className="kk-desk-av-check">
-                                    <input
-                                        type="checkbox"
-                                        className="checkbox checkbox-xs"
-                                        aria-label={field.label}
-                                        data-testid={`av-param-${field.id}`}
-                                        checked={value === true}
-                                        disabled={props.disabled || props.busy}
-                                        onChange={(event) => onChange(event.target.checked)}
-                                    />
-                                    <span>{field.label}</span>
-                                </label>
-                            );
-                        }
-                        if (field.kind === 'select') {
+        <Card variant="bordered" className="card-border bg-base-100 shadow-sm kk-desk-av-card">
+            <CardBody>
+                <div className="kk-desk-section-head">
+                    <h3>Launch parameters</h3>
+                    <Badge variant="primary" size="xs" className="badge-soft font-mono">
+                        {props.outputType}
+                    </Badge>
+                </div>
+                {fields.length === 0 ? null : (
+                    <div className="kk-desk-av-fields">
+                        {fields.map((field) => {
+                            const value = values[field.id];
+                            const onChange = (next: string | boolean): void =>
+                                setValues((prior) => ({ ...prior, [field.id]: next }));
+                            if (field.kind === 'checkbox') {
+                                return (
+                                    <label key={field.id} className="kk-desk-av-check">
+                                        <input
+                                            type="checkbox"
+                                            className="checkbox checkbox-xs checkbox-primary"
+                                            aria-label={field.label}
+                                            data-testid={`av-param-${field.id}`}
+                                            checked={value === true}
+                                            disabled={props.disabled || props.busy}
+                                            onChange={(event) => onChange(event.target.checked)}
+                                        />
+                                        <span>{field.label}</span>
+                                    </label>
+                                );
+                            }
+                            if (field.kind === 'select') {
+                                return (
+                                    <label key={field.id} className="kk-desk-av-field">
+                                        <span>{field.label}</span>
+                                        <select
+                                            className="select select-sm w-full"
+                                            aria-label={field.label}
+                                            data-testid={`av-param-${field.id}`}
+                                            value={typeof value === 'string' ? value : ''}
+                                            disabled={props.disabled || props.busy}
+                                            onChange={(event) => onChange(event.target.value)}
+                                        >
+                                            <option value="">default</option>
+                                            {(field.options ?? []).map((option) => (
+                                                <option key={option} value={option}>
+                                                    {option}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </label>
+                                );
+                            }
                             return (
                                 <label key={field.id} className="kk-desk-av-field">
                                     <span>{field.label}</span>
-                                    <select
-                                        className="select select-xs"
+                                    <input
+                                        className="input input-sm w-full"
+                                        type={field.kind === 'number' ? 'number' : 'text'}
                                         aria-label={field.label}
                                         data-testid={`av-param-${field.id}`}
                                         value={typeof value === 'string' ? value : ''}
+                                        {...(field.min === undefined ? {} : { min: field.min })}
+                                        {...(field.max === undefined ? {} : { max: field.max })}
                                         disabled={props.disabled || props.busy}
                                         onChange={(event) => onChange(event.target.value)}
-                                    >
-                                        <option value="">default</option>
-                                        {(field.options ?? []).map((option) => (
-                                            <option key={option} value={option}>
-                                                {option}
-                                            </option>
-                                        ))}
-                                    </select>
+                                    />
                                 </label>
                             );
-                        }
-                        return (
-                            <label key={field.id} className="kk-desk-av-field">
-                                <span>{field.label}</span>
-                                <input
-                                    className="input input-xs"
-                                    type={field.kind === 'number' ? 'number' : 'text'}
-                                    aria-label={field.label}
-                                    data-testid={`av-param-${field.id}`}
-                                    value={typeof value === 'string' ? value : ''}
-                                    {...(field.min === undefined ? {} : { min: field.min })}
-                                    {...(field.max === undefined ? {} : { max: field.max })}
-                                    disabled={props.disabled || props.busy}
-                                    onChange={(event) => onChange(event.target.value)}
-                                />
-                            </label>
-                        );
-                    })}
-                </div>
-            )}
-            <Button
-                variant="primary"
-                size="sm"
-                data-testid="av-generate"
-                disabled={props.disabled || props.busy}
-                onClick={() => void launch()}
-            >
-                {props.busy ? 'Launching…' : 'Launch new run'}
-            </Button>
-        </section>
+                        })}
+                    </div>
+                )}
+                <Button
+                    variant="primary"
+                    size="sm"
+                    className="w-full"
+                    loading={props.busy}
+                    data-testid="av-generate"
+                    disabled={props.disabled || props.busy}
+                    onClick={() => void launch()}
+                >
+                    {props.busy ? 'Launching…' : 'Launch new run'}
+                </Button>
+            </CardBody>
+        </Card>
     );
 }
 
@@ -253,6 +303,10 @@ export function AvDecisionCard(props: {
     const [choice, setChoice] = useState<string>(prompt.choices[0]?.value ?? '');
     const [feedback, setFeedback] = useState('');
     const [localBusy, setLocalBusy] = useState(false);
+    // Keep the default choice synced when `pausedStep` resolves after mount (avoids empty selection).
+    const activeChoice = prompt.choices.some((option) => option.value === choice)
+        ? choice
+        : (prompt.choices[0]?.value ?? '');
     const busy = props.disabled || props.busy || localBusy;
     const needsText = prompt.submitAs === 'answerText' && prompt.choices.length === 0;
     const ready = !needsText || feedback.trim() !== '';
@@ -266,87 +320,97 @@ export function AvDecisionCard(props: {
     };
     const decide = async (): Promise<void> => {
         if (prompt.submitAs === 'answer') {
-            const answer = choice === 'no' ? 'no' : 'yes';
+            const answer = activeChoice === 'no' ? 'no' : 'yes';
             await submit({
                 answer,
                 ...(prompt.allowFeedback && feedback.trim() !== '' ? { answerText: feedback.trim() } : {}),
             });
             return;
         }
-        const text = prompt.choices.length > 0 ? choice : feedback.trim();
+        const text = prompt.choices.length > 0 ? activeChoice : feedback.trim();
         await submit({ answerText: text });
     };
     return (
-        <section className="kk-desk-av-decision" data-testid="av-decision-card" aria-label="Operator decision">
-            <div className="kk-desk-section-head">
-                <h3>{prompt.title}</h3>
-                <Badge variant="outline" size="xs">
-                    HITL_REQUIRED
-                </Badge>
-            </div>
-            <p className="kk-desk-hint">{prompt.description}</p>
-            {prompt.choices.length === 0 ? null : (
-                <fieldset className="kk-desk-av-choices" aria-label={prompt.title}>
-                    {prompt.choices.map((option) => (
-                        <label key={option.value} className="kk-desk-av-choice">
-                            <input
-                                type="radio"
-                                className="radio radio-xs"
-                                name={`hitl-${props.runId}`}
-                                value={option.value}
-                                data-testid={`av-hitl-choice-${option.value}`}
-                                checked={choice === option.value}
-                                disabled={busy}
-                                onChange={() => setChoice(option.value)}
-                            />
-                            <span>{option.label}</span>
-                        </label>
-                    ))}
-                </fieldset>
-            )}
-            {prompt.allowFeedback || needsText ? (
-                <label className="kk-desk-av-field">
-                    <span>{needsText ? 'Revision feedback' : 'Feedback (optional)'}</span>
-                    <textarea
-                        className="textarea textarea-xs"
-                        rows={2}
-                        aria-label="Gate feedback"
-                        data-testid="av-hitl-feedback"
-                        value={feedback}
+        <section
+            className="card card-border bg-base-100 shadow-sm kk-desk-av-card kk-desk-av-decision"
+            data-testid="av-decision-card"
+            aria-label="Operator decision"
+        >
+            <div className="card-body">
+                <div className="kk-desk-section-head">
+                    <div className="kk-desk-av-title-group">
+                        <span className="status kk-desk-status-warning" aria-hidden="true" />
+                        <h3>{prompt.title}</h3>
+                    </div>
+                    <Badge variant="warning" size="xs" className="badge-soft font-mono">
+                        HITL_REQUIRED
+                    </Badge>
+                </div>
+                <p className="kk-desk-hint">{prompt.description}</p>
+                {prompt.choices.length === 0 ? null : (
+                    <fieldset className="kk-desk-av-choices" aria-label={prompt.title}>
+                        {prompt.choices.map((option) => (
+                            <label key={option.value} className="kk-desk-av-choice">
+                                <input
+                                    type="radio"
+                                    className="radio radio-xs radio-primary"
+                                    name={`hitl-${props.runId}`}
+                                    value={option.value}
+                                    data-testid={`av-hitl-choice-${option.value}`}
+                                    checked={activeChoice === option.value}
+                                    disabled={busy}
+                                    onChange={() => setChoice(option.value)}
+                                />
+                                <span>{option.label}</span>
+                            </label>
+                        ))}
+                    </fieldset>
+                )}
+                {prompt.allowFeedback || needsText ? (
+                    <label className="kk-desk-av-field">
+                        <span>{needsText ? 'Revision feedback' : 'Feedback (optional)'}</span>
+                        <textarea
+                            className="textarea textarea-sm w-full"
+                            rows={2}
+                            aria-label="Gate feedback"
+                            data-testid="av-hitl-feedback"
+                            value={feedback}
+                            disabled={busy}
+                            onChange={(event) => setFeedback(event.target.value)}
+                        />
+                    </label>
+                ) : null}
+                <div className="kk-desk-actions">
+                    <Button
+                        variant="primary"
+                        size="sm"
+                        loading={localBusy}
+                        data-testid="av-hitl-submit"
+                        disabled={busy || !ready}
+                        onClick={() => void decide()}
+                    >
+                        {prompt.kind === 'take-select'
+                            ? `Approve & resume with Take ${activeChoice}`
+                            : prompt.kind === 'outline-select'
+                              ? `Approve Option ${activeChoice.toUpperCase()}`
+                              : prompt.kind === 'script-review'
+                                ? activeChoice === 'no'
+                                    ? 'Request revision'
+                                    : 'Approve & continue'
+                                : prompt.kind === 'script-feedback'
+                                  ? 'Send feedback'
+                                  : 'Confirm & continue'}
+                    </Button>
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        data-testid="av-hitl-cancel"
                         disabled={busy}
-                        onChange={(event) => setFeedback(event.target.value)}
-                    />
-                </label>
-            ) : null}
-            <div className="kk-desk-actions">
-                <Button
-                    variant="primary"
-                    size="sm"
-                    data-testid="av-hitl-submit"
-                    disabled={busy || !ready}
-                    onClick={() => void decide()}
-                >
-                    {prompt.kind === 'take-select'
-                        ? `Approve & resume with Take ${choice}`
-                        : prompt.kind === 'outline-select'
-                          ? `Approve Option ${choice.toUpperCase()}`
-                          : prompt.kind === 'script-review'
-                            ? choice === 'no'
-                                ? 'Request revision'
-                                : 'Approve & continue'
-                            : prompt.kind === 'script-feedback'
-                              ? 'Send feedback'
-                              : 'Confirm & continue'}
-                </Button>
-                <Button
-                    variant="ghost"
-                    size="sm"
-                    data-testid="av-hitl-cancel"
-                    disabled={busy}
-                    onClick={() => void submit({ answer: 'cancel' })}
-                >
-                    Cancel run
-                </Button>
+                        onClick={() => void submit({ answer: 'cancel' })}
+                    >
+                        Cancel run
+                    </Button>
+                </div>
             </div>
         </section>
     );
@@ -394,17 +458,17 @@ function MusicChecksCard(props: { take: string; checks: MusicChecks }) {
                 <h4>checks.json · Take {props.take}</h4>
                 <div className="kk-desk-av-badges">
                     {checks.lufs === null ? null : (
-                        <Badge variant="ghost" size="xs">
+                        <Badge variant="info" size="xs" className="badge-soft font-mono">
                             {checks.lufs} LUFS
                         </Badge>
                     )}
                     {checks.peakDbfs === null ? null : (
-                        <Badge variant="ghost" size="xs">
+                        <Badge variant="neutral" size="xs" className="badge-soft font-mono">
                             {checks.peakDbfs} dBFS peak
                         </Badge>
                     )}
                     {checks.durationSec === null ? null : (
-                        <Badge variant="ghost" size="xs">
+                        <Badge variant="neutral" size="xs" className="badge-soft font-mono">
                             {checks.durationSec}s
                         </Badge>
                     )}
@@ -413,30 +477,40 @@ function MusicChecksCard(props: { take: string; checks: MusicChecks }) {
             {checks.rows.length === 0 && checks.verdicts.length === 0 ? (
                 <p className="kk-desk-hint">No checks recorded for this take yet.</p>
             ) : (
-                <table className="kk-desk-av-table" aria-label={`Take ${props.take} checks`}>
-                    <thead>
-                        <tr>
-                            <th scope="col">Check</th>
-                            <th scope="col">Measured</th>
-                            <th scope="col">Result</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {checks.rows.map((row) => (
-                            <tr key={row.id}>
-                                <td>{row.id}</td>
-                                <td>{row.measured === null ? '—' : String(row.measured)}</td>
-                                <td className={`is-${row.result}`}>{row.result.toUpperCase()}</td>
+                <div className="kk-desk-av-table-wrap">
+                    <table className="table table-xs kk-desk-av-table" aria-label={`Take ${props.take} checks`}>
+                        <thead>
+                            <tr>
+                                <th scope="col">Check</th>
+                                <th scope="col">Measured</th>
+                                <th scope="col">Result</th>
                             </tr>
-                        ))}
-                    </tbody>
-                </table>
+                        </thead>
+                        <tbody>
+                            {checks.rows.map((row) => (
+                                <tr key={row.id}>
+                                    <td className="font-mono">{row.id}</td>
+                                    <td className="font-mono">{row.measured === null ? '—' : String(row.measured)}</td>
+                                    <td>
+                                        <Badge
+                                            variant={checkBadgeVariant(row.result)}
+                                            size="xs"
+                                            className="badge-soft font-mono"
+                                        >
+                                            {row.result.toUpperCase()}
+                                        </Badge>
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
             )}
             {checks.verdicts.length === 0 ? null : (
                 <ul className="kk-desk-av-verdicts" aria-label="Judge verdicts">
                     {checks.verdicts.map((verdict) => (
                         <li key={`${verdict.take}:${verdict.verdict}`}>
-                            <Badge variant="ghost" size="xs">
+                            <Badge variant="primary" size="xs" className="badge-soft font-mono">
                                 Take {verdict.take} · {verdict.verdict}
                             </Badge>
                         </li>
@@ -457,53 +531,63 @@ function MusicStage(props: {
     const labels = ['01', '02'] as const;
     const parsed = props.checksArtifacts.map((entry) => parseMusicChecks(entry.content));
     return (
-        <section className="kk-desk-av-block" data-testid="av-music-stage" aria-label="Takes and checks">
-            <div className="kk-desk-section-head">
-                <h3>Take comparison &amp; music checks</h3>
-                <Badge variant="ghost" size="xs">
-                    checks.json
-                </Badge>
-            </div>
-            <div className="kk-desk-av-takes">
-                {labels.map((label, index) => {
-                    const file = takes[index] ?? null;
-                    const checks = parsed[index];
-                    if (file === null && checks === undefined) return null;
-                    return (
-                        <div key={label} className="kk-desk-av-take" data-testid={`av-take-${label}`}>
-                            <div className="kk-desk-section-head">
-                                <h4>Take {label}</h4>
-                                {file === null ? null : (
-                                    <Badge variant="ghost" size="xs">
-                                        {file}
-                                    </Badge>
+        <section
+            className="card card-border bg-base-100 shadow-sm kk-desk-av-card"
+            data-testid="av-music-stage"
+            aria-label="Takes and checks"
+        >
+            <div className="card-body">
+                <div className="kk-desk-section-head">
+                    <h3>Take comparison &amp; music checks</h3>
+                    <Badge variant="neutral" size="xs" className="badge-soft font-mono">
+                        checks.json
+                    </Badge>
+                </div>
+                <div className="kk-desk-av-takes">
+                    {labels.map((label, index) => {
+                        const file = takes[index] ?? null;
+                        const checks = parsed[index];
+                        if (file === null && checks === undefined) return null;
+                        return (
+                            <div key={label} className="kk-desk-av-take" data-testid={`av-take-${label}`}>
+                                <div className="kk-desk-section-head">
+                                    <h4>Take {label}</h4>
+                                    {file === null ? null : (
+                                        <Badge variant="ghost" size="xs" className="font-mono">
+                                            {file}
+                                        </Badge>
+                                    )}
+                                </div>
+                                {file === null ? (
+                                    <p className="kk-desk-hint">No audio file recorded for this take yet.</p>
+                                ) : (
+                                    <div className="kk-desk-av-player-wrap">
+                                        <audio
+                                            controls
+                                            src={props.frameUrl(file)}
+                                            aria-label={`Take ${label} audio`}
+                                            className="kk-desk-av-player"
+                                        >
+                                            <track
+                                                kind="captions"
+                                                src="data:text/vtt;charset=utf-8,WEBVTT%0A"
+                                                srcLang="en"
+                                                label="none"
+                                            />
+                                        </audio>
+                                    </div>
                                 )}
+                                {checks === undefined ? null : <MusicChecksCard take={label} checks={checks} />}
                             </div>
-                            {file === null ? (
-                                <p className="kk-desk-hint">No audio file recorded for this take yet.</p>
-                            ) : (
-                                <audio
-                                    controls
-                                    src={props.frameUrl(file)}
-                                    aria-label={`Take ${label} audio`}
-                                    className="kk-desk-av-player"
-                                >
-                                    <track
-                                        kind="captions"
-                                        src="data:text/vtt;charset=utf-8,WEBVTT%0A"
-                                        srcLang="en"
-                                        label="none"
-                                    />
-                                </audio>
-                            )}
-                            {checks === undefined ? null : <MusicChecksCard take={label} checks={checks} />}
-                        </div>
-                    );
-                })}
+                        );
+                    })}
+                </div>
+                {takes.every((file) => file === null) && parsed.length === 0 ? (
+                    <p className="kk-desk-hint">
+                        Takes and their checks.json appear here once `kk-music` renders them.
+                    </p>
+                ) : null}
             </div>
-            {takes.every((file) => file === null) && parsed.length === 0 ? (
-                <p className="kk-desk-hint">Takes and their checks.json appear here once `kk-music` renders them.</p>
-            ) : null}
         </section>
     );
 }
@@ -541,31 +625,62 @@ function VideoStage(props: { verification: VideoVerification }) {
         },
     ];
     return (
-        <section className="kk-desk-av-block" data-testid="av-video-stage" aria-label="Video verification">
-            <div className="kk-desk-section-head">
-                <h3>MP4 verification probe</h3>
-                <Badge variant="ghost" size="xs">
-                    verification.json
-                </Badge>
+        <section
+            className="card card-border bg-base-100 shadow-sm kk-desk-av-card"
+            data-testid="av-video-stage"
+            aria-label="Video verification"
+        >
+            <div className="card-body">
+                <div className="kk-desk-section-head">
+                    <div className="kk-desk-av-title-group">
+                        <h3>MP4 verification probe</h3>
+                        {verification.available ? (
+                            <span
+                                className={`status ${verification.passed ? 'kk-desk-status-success' : 'kk-desk-status-error'}`}
+                                aria-hidden="true"
+                            />
+                        ) : null}
+                    </div>
+                    <Badge variant="neutral" size="xs" className="badge-soft font-mono">
+                        verification.json
+                    </Badge>
+                </div>
+                <div
+                    className={`alert alert-soft kk-desk-av-summary ${verification.passed ? 'kk-desk-alert-success' : 'kk-desk-alert-info'}`}
+                    data-testid="av-verification-summary"
+                >
+                    <span>{verificationSummaryLine(verification)}</span>
+                </div>
+                {verification.available ? (
+                    <div className="kk-desk-av-table-wrap">
+                        <table
+                            className="table table-xs kk-desk-av-table"
+                            aria-label="verification.json"
+                            data-testid="av-verification"
+                        >
+                            <tbody>
+                                {rows.map((row) => (
+                                    <tr key={row.label}>
+                                        <th scope="row">{row.label}</th>
+                                        <td className="font-mono">{row.value}</td>
+                                        <td>
+                                            <Badge
+                                                variant={row.pass ? 'success' : 'error'}
+                                                size="xs"
+                                                className="badge-soft font-mono"
+                                            >
+                                                {row.pass ? 'PASS' : 'FAIL'}
+                                            </Badge>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                ) : (
+                    <p className="kk-desk-hint">No verification.json yet — it is written after the render verifies.</p>
+                )}
             </div>
-            <p className="kk-desk-av-summary" data-testid="av-verification-summary">
-                {verificationSummaryLine(verification)}
-            </p>
-            {verification.available ? (
-                <table className="kk-desk-av-table" aria-label="verification.json" data-testid="av-verification">
-                    <tbody>
-                        {rows.map((row) => (
-                            <tr key={row.label}>
-                                <th scope="row">{row.label}</th>
-                                <td>{row.value}</td>
-                                <td className={row.pass ? 'is-pass' : 'is-fail'}>{row.pass ? 'PASS' : 'FAIL'}</td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            ) : (
-                <p className="kk-desk-hint">No verification.json yet — it is written after the render verifies.</p>
-            )}
         </section>
     );
 }
@@ -710,51 +825,44 @@ export function StudioAv(props: StudioAvProps) {
         .map((artifact) => /outline-option-([abc])\.md$/.exec(artifact.path)?.[1])
         .filter((option): option is string => option !== undefined);
 
+    const briefWords = props.draftBody.split(/\s+/).filter((word) => word !== '').length;
+
     return (
         <div className="kk-desk-av" data-testid="av-studio">
             <aside className="kk-desk-av-rail" aria-label="A/V production rail">
-                <AvStepper steps={steps} run={stepRun} />
                 <AvParamsForm outputType={outputType} disabled={props.disabled} busy={busy} onGenerate={generate} />
-                <section className="kk-desk-av-block" aria-label="Editable brief">
-                    <div className="kk-desk-section-head">
-                        <h3>
-                            {outputType === 'song'
-                                ? 'Brief & lyrics'
-                                : outputType === 'podcast'
-                                  ? 'Brief & script'
-                                  : 'Brief'}
-                        </h3>
-                        <Badge variant="ghost" size="xs">
-                            autosaved on Save
-                        </Badge>
-                    </div>
-                    <textarea
-                        className="textarea textarea-xs kk-desk-editor"
-                        rows={10}
-                        aria-label="Brief, lyrics or script"
-                        data-testid="av-brief-editor"
-                        value={props.draftBody}
-                        disabled={props.disabled}
-                        onChange={(event) => props.onDraftBody(event.target.value)}
-                    />
-                </section>
+                <Card variant="bordered" className="card-border bg-base-100 shadow-sm kk-desk-av-card">
+                    <CardBody>
+                        <div className="kk-desk-section-head">
+                            <h3>
+                                {outputType === 'song'
+                                    ? 'Brief & lyrics'
+                                    : outputType === 'podcast'
+                                      ? 'Brief & script'
+                                      : 'Brief'}
+                            </h3>
+                            <Badge variant="neutral" size="xs" className="badge-soft">
+                                autosaved on Save
+                            </Badge>
+                        </div>
+                        <textarea
+                            className="textarea textarea-sm w-full kk-desk-editor font-mono"
+                            rows={10}
+                            aria-label="Brief, lyrics or script"
+                            data-testid="av-brief-editor"
+                            value={props.draftBody}
+                            disabled={props.disabled}
+                            onChange={(event) => props.onDraftBody(event.target.value)}
+                        />
+                        <div className="kk-desk-av-brief-foot font-mono">
+                            {briefWords} words · {props.draftBody.length} chars
+                        </div>
+                    </CardBody>
+                </Card>
             </aside>
 
             <section className="kk-desk-av-stage" aria-label="A/V stage">
-                {runId === null ? null : (
-                    <div className="kk-desk-av-runbar">
-                        <Badge variant="ghost" size="xs">
-                            {runId} · {runStatus}
-                        </Badge>
-                        <a
-                            className="kk-desk-av-inspect"
-                            data-testid="av-inspect-run"
-                            href={`#tab=inspector&run=${encodeURIComponent(runId)}`}
-                        >
-                            Inspect run ↗
-                        </a>
-                    </div>
-                )}
+                <AvStepper steps={steps} run={stepRun} runId={runId} runStatus={runStatus} />
                 {paused && runId !== null ? (
                     <AvDecisionCard
                         outputType={outputType}
@@ -773,92 +881,131 @@ export function StudioAv(props: StudioAvProps) {
                     />
                 ) : null}
                 {outputType === 'podcast' ? (
-                    <section className="kk-desk-av-block" data-testid="av-podcast-stage" aria-label="Podcast review">
-                        <div className="kk-desk-section-head">
-                            <h3>Podcast outline &amp; script</h3>
-                            <Badge variant="ghost" size="xs">
-                                kk-solo-podcast
-                            </Badge>
+                    <section
+                        className="card card-border bg-base-100 shadow-sm kk-desk-av-card"
+                        data-testid="av-podcast-stage"
+                        aria-label="Podcast review"
+                    >
+                        <div className="card-body">
+                            <div className="kk-desk-section-head">
+                                <h3>Podcast outline &amp; script</h3>
+                                <Badge variant="info" size="xs" className="badge-soft font-mono">
+                                    kk-solo-podcast
+                                </Badge>
+                            </div>
+                            <p className="kk-desk-hint">
+                                Review the outline options and script in the run artifacts, then answer the gate above
+                                (outline a/b/c or script approval with optional revision feedback).
+                            </p>
+                            {outlineOptions.length === 0 ? null : (
+                                <ul className="kk-desk-av-outlines" aria-label="Outline options">
+                                    {outlineOptions.map((option) => (
+                                        <li key={option}>
+                                            <Badge variant="primary" size="xs" className="badge-soft font-mono">
+                                                outline-option-{option}.md
+                                            </Badge>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
                         </div>
-                        <p className="kk-desk-hint">
-                            Review the outline options and script in the run artifacts, then answer the gate above
-                            (outline a/b/c or script approval with optional revision feedback).
-                        </p>
-                        {outlineOptions.length === 0 ? null : (
-                            <ul className="kk-desk-av-outlines" aria-label="Outline options">
-                                {outlineOptions.map((option) => (
-                                    <li key={option}>
-                                        <Badge variant="ghost" size="xs">
-                                            outline-option-{option}.md
-                                        </Badge>
-                                    </li>
-                                ))}
-                            </ul>
-                        )}
                     </section>
                 ) : null}
                 {outputType === 'video' ? (
                     <>
                         <VideoStage verification={verification} />
                         {latestBrief === undefined ? null : (
-                            <section className="kk-desk-av-block" data-testid="av-video-brief" aria-label="Video brief">
-                                <div className="kk-desk-section-head">
-                                    <h3>Authored brief.yaml</h3>
-                                    <Badge variant="ghost" size="xs">
-                                        {latestBrief.format} · {latestBrief.style}
-                                    </Badge>
+                            <section
+                                className="card card-border bg-base-100 shadow-sm kk-desk-av-card"
+                                data-testid="av-video-brief"
+                                aria-label="Video brief"
+                            >
+                                <div className="card-body">
+                                    <div className="kk-desk-section-head">
+                                        <h3>Authored brief.yaml</h3>
+                                        <Badge variant="primary" size="xs" className="badge-soft font-mono">
+                                            {latestBrief.format} · {latestBrief.style}
+                                        </Badge>
+                                    </div>
+                                    <p className="kk-desk-hint font-mono">
+                                        {latestBrief.briefFile} · {latestBrief.shotCount} shot(s)
+                                        {latestBrief.runtimeFile === null
+                                            ? ' · local editorial'
+                                            : ` · ${latestBrief.runtimeFile}`}
+                                    </p>
                                 </div>
-                                <p className="kk-desk-hint">
-                                    {latestBrief.briefFile} · {latestBrief.shotCount} shot(s)
-                                    {latestBrief.runtimeFile === null
-                                        ? ' · local editorial'
-                                        : ` · ${latestBrief.runtimeFile}`}
-                                </p>
                             </section>
                         )}
                     </>
                 ) : null}
-                <section className="kk-desk-av-block" aria-label="Rendered media">
-                    <div className="kk-desk-section-head">
-                        <h3>{outputType === 'video' ? 'MP4 preview' : 'Audio preview'}</h3>
-                    </div>
-                    <AvPlayer
-                        item={props.item}
-                        files={playbackFiles}
-                        transcript={transcript}
-                        frameUrl={props.frameUrl}
-                    />
-                </section>
-                <section className="kk-desk-av-block" aria-label="Launched runs">
-                    <div className="kk-desk-section-head">
-                        <h3>Launched runs</h3>
-                        <Badge variant="ghost" size="xs">
-                            {runProductions.length}
-                        </Badge>
-                    </div>
-                    {runProductions.length === 0 ? (
-                        <p className="kk-desk-hint">This item has no launched run yet.</p>
-                    ) : (
-                        <ul className="kk-desk-av-runs">
-                            {runProductions.map((row) => {
-                                const status =
-                                    props.workflowRuns.find((run) => run.runId === row.workflowRunId)?.status ??
-                                    row.status;
-                                return (
-                                    <li key={`${row.kind}:${row.workflowRunId}`}>
-                                        <code>{row.workflowRunId}</code>
-                                        <Badge variant="ghost" size="xs">
-                                            {row.kind} · {status}
-                                        </Badge>
-                                        <a href={`#tab=inspector&run=${encodeURIComponent(row.workflowRunId)}`}>
-                                            Inspect ↗
-                                        </a>
-                                    </li>
-                                );
-                            })}
-                        </ul>
-                    )}
-                </section>
+                <Card variant="bordered" className="card-border bg-base-100 shadow-sm kk-desk-av-card">
+                    <CardBody>
+                        <div className="kk-desk-section-head">
+                            <h3>{outputType === 'video' ? 'MP4 preview' : 'Audio preview'}</h3>
+                            {playbackFiles.length > 0 ? (
+                                <Badge variant="success" size="xs" className="badge-soft font-mono">
+                                    {playbackFiles.length} file(s)
+                                </Badge>
+                            ) : null}
+                        </div>
+                        {playbackFiles.length === 0 ? (
+                            <AvPlayer
+                                item={props.item}
+                                files={playbackFiles}
+                                transcript={transcript}
+                                frameUrl={props.frameUrl}
+                            />
+                        ) : (
+                            <div className="kk-desk-av-player-wrap">
+                                <AvPlayer
+                                    item={props.item}
+                                    files={playbackFiles}
+                                    transcript={transcript}
+                                    frameUrl={props.frameUrl}
+                                />
+                            </div>
+                        )}
+                    </CardBody>
+                </Card>
+                <Card variant="bordered" className="card-border bg-base-100 shadow-sm kk-desk-av-card">
+                    <CardBody>
+                        <div className="kk-desk-section-head">
+                            <h3>Launched runs</h3>
+                            <Badge variant="neutral" size="xs" className="badge-soft font-mono">
+                                {runProductions.length}
+                            </Badge>
+                        </div>
+                        {runProductions.length === 0 ? (
+                            <p className="kk-desk-hint">This item has no launched run yet.</p>
+                        ) : (
+                            <ul className="kk-desk-av-runs">
+                                {runProductions.map((row) => {
+                                    const status =
+                                        props.workflowRuns.find((run) => run.runId === row.workflowRunId)?.status ??
+                                        row.status;
+                                    return (
+                                        <li key={`${row.kind}:${row.workflowRunId}`}>
+                                            <span
+                                                className={`status ${runStatusDotClass(status)}`}
+                                                aria-hidden="true"
+                                            />
+                                            <code className="kk-desk-av-run-id">{row.workflowRunId}</code>
+                                            <Badge variant="neutral" size="xs" className="badge-soft font-mono">
+                                                {row.kind} · {status}
+                                            </Badge>
+                                            <a
+                                                className="btn btn-ghost btn-xs kk-desk-av-run-link"
+                                                href={`#tab=inspector&run=${encodeURIComponent(row.workflowRunId)}`}
+                                            >
+                                                Inspect ↗
+                                            </a>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        )}
+                    </CardBody>
+                </Card>
             </section>
         </div>
     );
