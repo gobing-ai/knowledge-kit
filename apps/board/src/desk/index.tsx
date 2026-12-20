@@ -1,6 +1,8 @@
 import {
     Badge,
     Button,
+    Card,
+    CardBody,
     Diagnostic,
     EmptyState,
     Loading,
@@ -43,14 +45,18 @@ import {
     isArchived,
     OPS_SUBTAB_LABELS,
     type OpsSubTab,
+    OUTPUT_TYPE_ICONS,
+    OUTPUT_TYPE_LABELS,
     outputTypeOf,
     parseDeskHash,
     parseRefs,
     type QualityOutcome,
     qualityOf,
     runsOfItem,
+    STAGE_LABELS,
     schedulePatch,
     stageCounts,
+    stageOf,
     studioTabForOutputType,
 } from './view';
 
@@ -454,32 +460,103 @@ function DeskModule() {
 
     const publishPanel = () => (
         <section aria-label="Publish Center" className="kk-desk-delegated">
-            <h3>Publish Center</h3>
-            <label>
-                Item
-                <select
-                    className="select select-sm"
-                    aria-label="Publish item"
-                    value={location.itemId ?? ''}
-                    onChange={(event) =>
-                        setLocation((prior) => ({
-                            ...prior,
-                            itemId: event.target.value === '' ? undefined : event.target.value,
-                        }))
-                    }
-                >
-                    <option value="">Choose an item…</option>
-                    {activeItems.map((item) => (
-                        <option key={item.id} value={item.id}>
-                            {item.title === '' ? '(untitled)' : item.title}
-                        </option>
-                    ))}
-                </select>
-            </label>
+            <div className="kk-desk-content-head kk-desk-publish-topbar">
+                <div className="kk-desk-ops-heading">
+                    <h3 className="kk-desk-card-title">Publish Center</h3>
+                    <Badge
+                        variant={activeItems.length > 0 ? 'primary' : 'neutral'}
+                        size="xs"
+                        className="badge-soft font-mono"
+                    >
+                        {activeItems.length}
+                    </Badge>
+                </div>
+                <div className="kk-desk-publish-topbar-right">
+                    <label className="kk-desk-publish-picker-label">
+                        <span>Item</span>
+                        <select
+                            className="select select-sm kk-desk-publish-item-select"
+                            aria-label="Publish item"
+                            value={location.itemId ?? ''}
+                            onChange={(event) =>
+                                setLocation((prior) => ({
+                                    ...prior,
+                                    itemId: event.target.value === '' ? undefined : event.target.value,
+                                }))
+                            }
+                        >
+                            <option value="">Choose an item…</option>
+                            {activeItems.map((item) => (
+                                <option key={item.id} value={item.id}>
+                                    {item.title === '' ? '(untitled)' : item.title}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                    {selected === null ? null : (
+                        <Button variant="outline" size="xs" asChild>
+                            <a
+                                href={formatDeskHash({
+                                    tab: studioTabForOutputType(outputTypeOf(selected)),
+                                    itemId: selected.id,
+                                })}
+                            >
+                                ← Open in Studio
+                            </a>
+                        </Button>
+                    )}
+                </div>
+            </div>
             {selected === null ? (
-                <EmptyState testId="publish-empty">
-                    Choose an item to see its freeze gate, channel matrix, publish DAG, and delivery receipts.
-                </EmptyState>
+                <>
+                    <Card variant="bordered" className="card-border bg-base-100 shadow-sm">
+                        <CardBody>
+                            <EmptyState testId="publish-empty">
+                                Choose an item to see its freeze gate, channel matrix, publish DAG, and delivery
+                                receipts.
+                            </EmptyState>
+                        </CardBody>
+                    </Card>
+                    {activeItems.length === 0 ? null : (
+                        <ul className="kk-desk-item-picker" aria-label="Quick pick publish item">
+                            {activeItems.map((item) => {
+                                const type = outputTypeOf(item);
+                                const stage = stageOf(item);
+                                return (
+                                    <li
+                                        key={item.id}
+                                        className={`card card-border bg-base-100 shadow-sm kk-desk-picker-card is-${type}`}
+                                    >
+                                        <button
+                                            type="button"
+                                            className="kk-desk-picker-btn"
+                                            onClick={() => setLocation((prior) => ({ ...prior, itemId: item.id }))}
+                                        >
+                                            <span className="kk-desk-picker-meta">
+                                                <span className="kk-desk-picker-format">
+                                                    <span aria-hidden="true">{OUTPUT_TYPE_ICONS[type]}</span>
+                                                    <Badge variant="primary" size="xs" className="badge-soft">
+                                                        {OUTPUT_TYPE_LABELS[type]}
+                                                    </Badge>
+                                                </span>
+                                                <Badge variant="neutral" size="xs" className="badge-soft">
+                                                    {STAGE_LABELS[stage]}
+                                                </Badge>
+                                            </span>
+                                            <strong className="kk-desk-picker-title">
+                                                {item.title === '' ? '(untitled)' : item.title}
+                                            </strong>
+                                            <span className="kk-desk-picker-foot font-mono">
+                                                <span>{new Date(item.updatedAt).toLocaleDateString()}</span>
+                                                <span className="kk-desk-picker-open">Open →</span>
+                                            </span>
+                                        </button>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    )}
+                </>
             ) : (
                 <PublishCenter
                     key={selected.id}

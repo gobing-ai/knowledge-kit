@@ -4891,12 +4891,21 @@
     max-width: min(96vw, 640px);
 }
 
-/* ── Run Trace & Artifact Inspector (0557 R8) ───────────────────────────────── */
+/* ── Run Trace & Artifact Inspector (0557 R8; DaisyUI v5 cards) ─────────────── */
+
+.kk-board-desk .kk-desk-inspector-topbar {
+    gap: 0.75rem;
+}
+
+.kk-board-desk .kk-desk-inspector-search {
+    width: 15rem;
+    max-width: 100%;
+}
 
 .kk-board-desk .kk-desk-inspector {
     display: grid;
-    grid-template-columns: 310px minmax(0, 1fr);
-    gap: 1rem;
+    grid-template-columns: 320px minmax(0, 1fr);
+    gap: 0.75rem;
     align-items: start;
 }
 
@@ -4907,6 +4916,34 @@
     flex-direction: column;
     gap: 0.75rem;
     min-width: 0;
+}
+
+.kk-board-desk .kk-desk-inspector-card > .card-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+    padding: 0.875rem 1rem;
+    min-width: 0;
+}
+
+.kk-board-desk .kk-desk-inspector-hero {
+    border-left-width: 3px;
+}
+
+.kk-board-desk .kk-desk-inspector-hero.is-failed {
+    border-left-color: var(--color-error);
+}
+
+.kk-board-desk .kk-desk-inspector-hero.is-paused {
+    border-left-color: var(--color-warning);
+}
+
+.kk-board-desk .kk-desk-inspector-hero.is-running {
+    border-left-color: var(--color-primary);
+}
+
+.kk-board-desk .kk-desk-inspector-hero.is-succeeded {
+    border-left-color: var(--color-success);
 }
 
 .kk-board-desk .kk-desk-inspector-row,
@@ -4930,7 +4967,7 @@
 .kk-board-desk .kk-desk-inspector-title {
     display: flex;
     flex-direction: column;
-    gap: 0.25rem;
+    gap: 0.3125rem;
     min-width: 0;
 }
 
@@ -4951,6 +4988,15 @@
     gap: 0.375rem;
 }
 
+.kk-board-desk .kk-desk-inspector-pill {
+    padding: 0.0625rem 0.375rem;
+    font-size: 0.6875rem;
+    color: var(--color-spur-text-muted);
+    background: var(--color-base-200);
+    border: 1px solid var(--color-spur-border);
+    border-radius: var(--radius-field, 0.25rem);
+}
+
 .kk-board-desk .kk-desk-inspector-pills,
 .kk-board-desk .kk-desk-waterfall {
     min-width: 0;
@@ -4964,26 +5010,40 @@
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
+    padding: 0.4375rem 0.625rem;
     font-size: 0.75rem;
     color: var(--color-spur-text-muted);
+    background: var(--color-base-200);
+    border: 1px solid var(--color-spur-border);
+    border-radius: var(--radius-field, 0.375rem);
     cursor: pointer;
 }
 
 .kk-board-desk .kk-desk-inspector-notice {
-    padding: 0.375rem 0.625rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.4375rem 0.75rem;
     font-size: 0.75rem;
-    color: var(--color-spur-text);
-    background: var(--color-spur-surface-2);
-    border: 1px solid var(--color-spur-border);
-    border-radius: 0.375rem;
 }
 
-.kk-board-desk .kk-desk-run-list,
+.kk-board-desk .kk-desk-run-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4375rem;
+    max-height: 40rem;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+}
+
 .kk-board-desk .kk-desk-artifact-list,
 .kk-board-desk .kk-desk-inspector-diag-list {
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
+    gap: 0.375rem;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -4992,24 +5052,64 @@
 .kk-board-desk .kk-desk-run-card {
     display: flex;
     flex-direction: column;
-    gap: 0.375rem;
+    gap: 0.3125rem;
     width: 100%;
-    padding: 0.625rem;
+    padding: 0.5625rem 0.6875rem;
     text-align: left;
     color: var(--color-spur-text);
-    background: var(--color-spur-surface-2);
+    background: var(--color-base-100);
     border: 1px solid var(--color-spur-border);
-    border-radius: 0.5rem;
+    border-left-width: 3px;
+    border-radius: var(--radius-field, 0.375rem);
     cursor: pointer;
+    transition:
+        border-color 0.12s ease,
+        background-color 0.12s ease;
 }
 
-.kk-board-desk .kk-desk-run-card:hover,
+.kk-board-desk .kk-desk-run-card.is-failed {
+    border-left-color: var(--color-error);
+}
+
+.kk-board-desk .kk-desk-run-card.is-paused {
+    border-left-color: var(--color-warning);
+}
+
+.kk-board-desk .kk-desk-run-card.is-running {
+    border-left-color: var(--color-primary);
+}
+
+.kk-board-desk .kk-desk-run-card.is-succeeded {
+    border-left-color: var(--color-success);
+}
+
+.kk-board-desk .kk-desk-run-card:hover {
+    background: var(--color-base-200);
+}
+
 .kk-board-desk .kk-desk-run-card.is-active {
-    border-color: var(--color-spur-accent);
+    border-color: var(--color-primary);
+    background: color-mix(in oklab, var(--color-primary) 7%, var(--color-base-100));
+}
+
+.kk-board-desk .kk-desk-run-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+.kk-board-desk .kk-desk-run-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3125rem;
+    flex-shrink: 0;
 }
 
 .kk-board-desk .kk-desk-run-title {
-    font-size: 0.75rem;
+    min-width: 0;
+    font-size: 0.78125rem;
     font-weight: 600;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -5017,8 +5117,7 @@
 }
 
 .kk-board-desk .kk-desk-run-meta {
-    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-    font-size: 0.625rem;
+    font-size: 0.65625rem;
     color: var(--color-spur-text-muted);
     overflow-wrap: anywhere;
 }
@@ -5027,7 +5126,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.4375rem;
 }
 
 .kk-board-desk .kk-desk-waterfall-arrow {
@@ -5040,39 +5139,52 @@
     display: flex;
     flex-direction: column;
     gap: 0.375rem;
-    min-width: 104px;
-    padding: 0.5rem 0.75rem;
+    min-width: 7.25rem;
+    padding: 0.5rem 0.6875rem;
     font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
     font-size: 0.6875rem;
     text-align: left;
     color: var(--color-spur-text);
-    background: var(--color-spur-surface-2);
+    background: var(--color-base-100);
     border: 1px solid var(--color-spur-border);
-    border-radius: 0.5rem;
+    border-radius: var(--radius-field, 0.375rem);
     cursor: pointer;
+    transition:
+        border-color 0.12s ease,
+        background-color 0.12s ease;
+}
+
+.kk-board-desk .kk-desk-waterfall-node.is-succeeded {
+    background: color-mix(in oklab, var(--color-success) 6%, var(--color-base-100));
+    border-color: color-mix(in oklab, var(--color-success) 40%, var(--color-spur-border));
 }
 
 .kk-board-desk .kk-desk-waterfall-node.is-failed {
-    border-color: var(--color-spur-error);
-    color: var(--color-spur-error);
+    color: var(--color-error);
+    background: color-mix(in oklab, var(--color-error) 8%, var(--color-base-100));
+    border-color: color-mix(in oklab, var(--color-error) 45%, var(--color-spur-border));
 }
 
 .kk-board-desk .kk-desk-waterfall-node.is-paused {
-    border-color: var(--color-spur-warning);
-    color: var(--color-spur-warning);
+    color: var(--color-warning);
+    background: color-mix(in oklab, var(--color-warning) 8%, var(--color-base-100));
+    border-color: color-mix(in oklab, var(--color-warning) 45%, var(--color-spur-border));
 }
 
-.kk-board-desk .kk-desk-waterfall-node.is-running,
-.kk-board-desk .kk-desk-waterfall-node.is-selected {
-    border-color: var(--color-spur-accent);
+.kk-board-desk .kk-desk-waterfall-node.is-running {
+    color: var(--color-primary);
+    background: color-mix(in oklab, var(--color-primary) 8%, var(--color-base-100));
+    border-color: color-mix(in oklab, var(--color-primary) 45%, var(--color-spur-border));
 }
 
 .kk-board-desk .kk-desk-waterfall-node.is-selected {
-    box-shadow: 0 0 0 2px var(--color-spur-accent);
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-primary) 35%, transparent);
 }
 
 .kk-board-desk .kk-desk-waterfall-node.is-skipped {
     color: var(--color-spur-text-muted);
+    background: var(--color-base-200);
 }
 
 .kk-board-desk .kk-desk-waterfall-label {
@@ -5087,27 +5199,27 @@
     width: 100%;
     height: 0.25rem;
     overflow: hidden;
-    background: var(--color-spur-border);
+    background: var(--color-base-200);
     border-radius: 999px;
 }
 
 .kk-board-desk .kk-desk-waterfall-fill {
     display: block;
     height: 100%;
-    background: var(--color-spur-success);
+    background: var(--color-success);
     border-radius: 999px;
 }
 
 .kk-board-desk .kk-desk-waterfall-fill.is-failed {
-    background: var(--color-spur-error);
+    background: var(--color-error);
 }
 
 .kk-board-desk .kk-desk-waterfall-fill.is-paused {
-    background: var(--color-spur-warning);
+    background: var(--color-warning);
 }
 
 .kk-board-desk .kk-desk-waterfall-fill.is-running {
-    background: var(--color-spur-accent);
+    background: var(--color-primary);
 }
 
 .kk-board-desk .kk-desk-waterfall-fill.is-skipped {
@@ -5126,6 +5238,8 @@
     flex-direction: column;
     gap: 0.5rem;
     min-width: 0;
+    padding-right: 0.75rem;
+    border-right: 1px solid var(--color-spur-border);
 }
 
 .kk-board-desk .kk-desk-artifact-row {
@@ -5141,14 +5255,20 @@
     color: var(--color-spur-text);
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 0.375rem;
+    border-radius: var(--radius-field, 0.375rem);
     cursor: pointer;
+    transition:
+        background-color 0.12s ease,
+        border-color 0.12s ease;
 }
 
-.kk-board-desk .kk-desk-artifact-row:hover,
+.kk-board-desk .kk-desk-artifact-row:hover {
+    background: var(--color-base-200);
+}
+
 .kk-board-desk .kk-desk-artifact-row.is-active {
-    background: var(--color-spur-surface-2);
-    border-color: var(--color-spur-accent);
+    background: color-mix(in oklab, var(--color-primary) 10%, var(--color-base-100));
+    border-color: color-mix(in oklab, var(--color-primary) 45%, var(--color-spur-border));
 }
 
 .kk-board-desk .kk-desk-artifact-row.is-missing {
@@ -5162,11 +5282,16 @@
 }
 
 .kk-board-desk .kk-desk-viewer-path {
+    padding: 0.125rem 0.4375rem;
     font-size: 0.6875rem;
     color: var(--color-spur-text-muted);
+    background: var(--color-base-200);
+    border: 1px solid var(--color-spur-border);
+    border-radius: var(--radius-field, 0.25rem);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    max-width: 100%;
 }
 
 .kk-board-desk .kk-desk-viewer-pane {
@@ -5177,58 +5302,77 @@
 }
 
 .kk-board-desk .kk-desk-viewer-banner {
-    margin: 0;
-    padding: 0.5rem 0.625rem;
+    padding: 0.5rem 0.75rem;
     font-size: 0.75rem;
-    color: var(--color-spur-text);
-    background: var(--color-spur-surface-2);
-    border: 1px solid var(--color-spur-warning);
-    border-radius: 0.375rem;
 }
 
 .kk-board-desk .kk-desk-viewer-pre {
-    max-height: 340px;
+    max-height: 26rem;
     margin: 0;
-    padding: 0.875rem;
+    padding: 0.875rem 1rem;
     overflow: auto;
+    font-size: 0.75rem;
     line-height: 1.6;
     color: var(--color-spur-text);
-    background: var(--color-spur-surface);
+    background: var(--color-base-200);
     border: 1px solid var(--color-spur-border);
-    border-radius: 0.5rem;
+    border-radius: var(--radius-field, 0.5rem);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+}
+
+.kk-board-desk .kk-desk-diff-pre {
+    padding: 0.5rem 0;
+}
+
+.kk-board-desk .kk-desk-diff-line {
+    display: block;
+    padding: 0 0.875rem;
+}
+
+.kk-board-desk .kk-desk-diff-line.is-added {
+    color: var(--color-success);
+    background: color-mix(in oklab, var(--color-success) 12%, transparent);
+}
+
+.kk-board-desk .kk-desk-diff-line.is-removed {
+    color: var(--color-error);
+    background: color-mix(in oklab, var(--color-error) 12%, transparent);
 }
 
 .kk-board-desk .kk-desk-diag {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
+    align-items: center;
     gap: 0.5rem;
-    padding: 0.5rem 0.625rem;
+    padding: 0.5rem 0.75rem;
     font-size: 0.75rem;
-    color: var(--color-spur-text);
-    background: var(--color-spur-surface-2);
-    border: 1px solid var(--color-spur-border);
-    border-radius: 0.375rem;
+    border-left-width: 3px;
 }
 
 .kk-board-desk .kk-desk-diag.is-error {
-    border-color: var(--color-spur-error);
+    border-left-color: var(--color-error);
 }
 
 .kk-board-desk .kk-desk-diag.is-warning {
-    border-color: var(--color-spur-warning);
+    border-left-color: var(--color-warning);
 }
 
 .kk-board-desk .kk-desk-diag.is-info {
-    border-color: var(--color-spur-success);
+    border-left-color: var(--color-info);
 }
 
 @media (max-width: 960px) {
     .kk-board-desk .kk-desk-inspector,
     .kk-board-desk .kk-desk-artifact-browser {
         grid-template-columns: minmax(0, 1fr);
+    }
+
+    .kk-board-desk .kk-desk-artifact-tree {
+        padding-right: 0;
+        border-right: 0;
+        padding-bottom: 0.75rem;
+        border-bottom: 1px solid var(--color-spur-border);
     }
 }
 
@@ -5279,11 +5423,62 @@
 
 /* ── Publish Center: freeze gate, format-filtered tier matrix, DAG strip, receipts (0560) ── */
 
+.kk-board-desk .kk-desk-publish-topbar {
+    gap: 0.75rem;
+}
+
+.kk-board-desk .kk-desk-publish-topbar-right {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+.kk-board-desk .kk-desk-publish-picker-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--color-spur-text-muted);
+}
+
+.kk-board-desk .kk-desk-publish-item-select {
+    min-width: 15rem;
+    max-width: 24rem;
+}
+
 .kk-board-desk .kk-desk-publish {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 0.75rem;
     min-width: 0;
+}
+
+.kk-board-desk .kk-desk-publish-card > .card-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+    padding: 0.875rem 1rem;
+    min-width: 0;
+}
+
+.kk-board-desk .kk-desk-publish-freeze-card {
+    border-left-width: 3px;
+}
+
+.kk-board-desk .kk-desk-publish-freeze-card.is-frozen {
+    border-left-color: var(--color-success);
+}
+
+.kk-board-desk .kk-desk-publish-freeze-card.is-unfrozen {
+    border-left-color: var(--color-warning);
+}
+
+.kk-board-desk .kk-desk-publish-dispatch.is-live {
+    border-left-width: 3px;
+    border-left-color: var(--color-warning);
 }
 
 .kk-board-desk .kk-desk-publish-body {
@@ -5301,18 +5496,12 @@
     min-width: 0;
 }
 
-.kk-board-desk .kk-desk-publish-freeze {
-    display: grid;
-    gap: 0.375rem;
-    min-width: 0;
-}
-
+.kk-board-desk .kk-desk-publish-freeze-top,
 .kk-board-desk .kk-desk-publish-freeze-head,
 .kk-board-desk .kk-desk-publish-badges,
 .kk-board-desk .kk-desk-publish-variants,
 .kk-board-desk .kk-desk-publish-actions,
 .kk-board-desk .kk-desk-publish-presetbar,
-.kk-board-desk .kk-desk-publish-modes,
 .kk-board-desk .kk-desk-publish-receiptfoot {
     display: flex;
     flex-wrap: wrap;
@@ -5321,16 +5510,19 @@
     min-width: 0;
 }
 
+.kk-board-desk .kk-desk-publish-freeze-top {
+    justify-content: space-between;
+}
+
 .kk-board-desk .kk-desk-publish-freeze-head h4 {
     margin: 0;
-    font-size: 1rem;
+    font-size: 0.9375rem;
     font-weight: 700;
     color: var(--color-spur-text);
 }
 
 .kk-board-desk .kk-desk-publish-actions {
     justify-content: flex-end;
-    margin-top: 0.375rem;
 }
 
 .kk-board-desk .kk-desk-publish-row {
@@ -5344,7 +5536,7 @@
 
 .kk-board-desk .kk-desk-publish-row h4 {
     margin: 0;
-    font-size: 0.875rem;
+    font-size: 0.8125rem;
     font-weight: 600;
     color: var(--color-spur-text);
 }
@@ -5357,8 +5549,16 @@
 }
 
 .kk-board-desk .kk-desk-publish-path {
+    padding: 0.125rem 0.4375rem;
     font-size: 0.6875rem;
-    color: var(--color-spur-text-faint);
+    color: var(--color-spur-text-muted);
+    background: var(--color-base-200);
+    border: 1px solid var(--color-spur-border);
+    border-radius: var(--radius-field, 0.25rem);
+}
+
+.kk-board-desk .kk-desk-publish-matrix-head {
+    align-items: flex-start;
 }
 
 .kk-board-desk .kk-desk-publish-presetbar label {
@@ -5366,26 +5566,39 @@
     align-items: center;
     gap: 0.375rem;
     font-size: 0.75rem;
+    font-weight: 500;
     color: var(--color-spur-text-muted);
+}
+
+.kk-board-desk .kk-desk-publish-selbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.375rem 0.625rem;
+    background: var(--color-base-200);
+    border: 1px solid var(--color-spur-border);
+    border-radius: var(--radius-field, 0.375rem);
 }
 
 .kk-board-desk .kk-desk-publish-tiers {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 0.75rem;
+    gap: 0.875rem;
     min-width: 0;
 }
 
 .kk-board-desk .kk-desk-publish-tier {
     display: grid;
-    gap: 0.375rem;
+    gap: 0.4375rem;
     min-width: 0;
 }
 
 .kk-board-desk .kk-desk-publish-channels {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 0.375rem;
+    gap: 0.4375rem;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -5395,25 +5608,43 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0.5rem;
-    background: var(--color-spur-surface-2);
+    justify-content: space-between;
+    gap: 0.5rem 0.75rem;
+    padding: 0.625rem 0.75rem;
+    background: var(--color-base-100);
     border: 1px solid var(--color-spur-border);
-    border-radius: 0.375rem;
+    border-radius: var(--radius-field, 0.375rem);
+    transition:
+        border-color 0.12s ease,
+        background-color 0.12s ease;
+}
+
+.kk-board-desk .kk-desk-publish-channel:hover {
+    border-color: color-mix(in oklab, var(--color-primary) 45%, var(--color-spur-border));
+}
+
+.kk-board-desk .kk-desk-publish-channel:has(input:checked) {
+    border-color: color-mix(in oklab, var(--color-primary) 55%, var(--color-spur-border));
+    background: color-mix(in oklab, var(--color-primary) 5%, var(--color-base-100));
 }
 
 .kk-board-desk .kk-desk-publish-channel > label {
     display: flex;
     flex: 1 1 12rem;
     align-items: flex-start;
-    gap: 0.5rem;
+    gap: 0.5625rem;
     min-width: 0;
     cursor: pointer;
 }
 
+.kk-board-desk .kk-desk-publish-channel > label input {
+    flex: 0 0 auto;
+    margin-top: 0.125rem;
+}
+
 .kk-board-desk .kk-desk-pubchan-body {
     display: grid;
-    gap: 0.125rem;
+    gap: 0.1875rem;
     min-width: 0;
 }
 
@@ -5424,48 +5655,61 @@
     gap: 0.375rem;
 }
 
+.kk-board-desk .kk-desk-pubchan-plugin {
+    font-size: 0.78125rem;
+    font-weight: 600;
+    color: var(--color-spur-text);
+}
+
+.kk-board-desk .kk-desk-pubchan-actions {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.kk-board-desk .kk-desk-pubchan-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+}
+
+.kk-board-desk .kk-desk-pubchan-status .badge,
+.kk-board-desk .kk-desk-pubchan-head .badge {
+    white-space: nowrap;
+}
+
 .kk-board-desk .kk-desk-publish-modes {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
     margin: 0;
     padding: 0;
     border: 0;
 }
 
+.kk-board-desk .kk-desk-publish-modes .join-item {
+    min-width: 0;
+    white-space: nowrap;
+}
+
 .kk-board-desk .kk-desk-publish-alert {
-    margin: 0;
-    padding: 0.625rem;
+    padding: 0.5625rem 0.75rem;
     font-size: 0.75rem;
-    line-height: 1.4;
-    color: var(--color-spur-text-muted);
-    background: var(--color-spur-surface-2);
-    border: 1px solid var(--color-spur-border);
-    border-radius: 0.375rem;
-}
-
-.kk-board-desk .kk-desk-publish-gate-state {
-    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
-    font-size: 0.6875rem;
-    font-weight: 600;
-}
-
-.kk-board-desk .kk-desk-publish-gate-state.is-clear {
-    color: var(--color-spur-success);
-}
-
-.kk-board-desk .kk-desk-publish-gate-state.is-blocked {
-    color: var(--color-spur-warning);
+    line-height: 1.45;
 }
 
 .kk-board-desk .kk-desk-publish-dag {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.25rem;
+    gap: 0.3125rem;
     margin: 0;
-    padding: 0.5rem;
+    padding: 0.625rem;
     list-style: none;
-    background: var(--color-spur-surface);
+    background: var(--color-base-200);
     border: 1px solid var(--color-spur-border);
-    border-radius: 0.375rem;
+    border-radius: var(--radius-field, 0.375rem);
 }
 
 .kk-board-desk .kk-desk-publish-dag-item {
@@ -5480,52 +5724,70 @@
 }
 
 .kk-board-desk .kk-desk-publish-dag-node {
-    padding: 0.125rem 0.375rem;
+    padding: 0.1875rem 0.4375rem;
     font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
     font-size: 0.6875rem;
+    font-weight: 500;
     color: var(--color-spur-text-muted);
-    background: var(--color-spur-surface-2);
+    background: var(--color-base-100);
     border: 1px solid var(--color-spur-border);
-    border-radius: 0.375rem;
+    border-radius: var(--radius-field, 0.375rem);
     white-space: nowrap;
 }
 
 .kk-board-desk .kk-desk-publish-dag-node.is-succeeded {
-    color: var(--color-spur-success);
-    border-color: var(--color-spur-success);
+    color: var(--color-success);
+    background: color-mix(in oklab, var(--color-success) 10%, var(--color-base-100));
+    border-color: color-mix(in oklab, var(--color-success) 40%, var(--color-spur-border));
 }
 
 .kk-board-desk .kk-desk-publish-dag-node.is-failed {
-    color: var(--color-spur-error);
-    border-color: var(--color-spur-error);
+    color: var(--color-error);
+    background: color-mix(in oklab, var(--color-error) 10%, var(--color-base-100));
+    border-color: color-mix(in oklab, var(--color-error) 40%, var(--color-spur-border));
 }
 
 .kk-board-desk .kk-desk-publish-dag-node.is-running,
 .kk-board-desk .kk-desk-publish-dag-node.is-paused {
-    color: var(--color-spur-warning);
-    border-color: var(--color-spur-warning);
+    color: var(--color-warning);
+    background: color-mix(in oklab, var(--color-warning) 12%, var(--color-base-100));
+    border-color: color-mix(in oklab, var(--color-warning) 45%, var(--color-spur-border));
+    font-weight: 600;
 }
 
 .kk-board-desk .kk-desk-publish-runlink {
     font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
     font-size: 0.6875rem;
-    color: var(--color-spur-accent);
     text-decoration: none;
-}
-
-.kk-board-desk .kk-desk-publish-runlink:hover {
-    text-decoration: underline;
 }
 
 .kk-board-desk .kk-desk-publish-tablewrap {
     overflow-x: auto;
     min-width: 0;
+    background: var(--color-base-100);
+    border: 1px solid var(--color-spur-border);
+    border-radius: var(--radius-field, 0.375rem);
 }
 
 .kk-board-desk .kk-desk-publish-receipts {
     width: 100%;
     font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
     font-size: 0.6875rem;
+}
+
+.kk-board-desk .kk-desk-publish-receipts thead th {
+    color: var(--color-spur-text-muted);
+    background: var(--color-base-200);
+}
+
+.kk-board-desk .kk-desk-publish-receipt-link {
+    color: var(--color-primary);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.kk-board-desk .kk-desk-publish-receipt-link:hover {
+    text-decoration: underline;
 }
 
 .kk-board-desk .kk-desk-publish-receiptfoot {
@@ -5538,6 +5800,10 @@
 
 @media (max-width: 960px) {
     .kk-board-desk .kk-desk-publish-body {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .kk-board-desk .kk-desk-publish-modes {
         grid-template-columns: minmax(0, 1fr);
     }
 }
