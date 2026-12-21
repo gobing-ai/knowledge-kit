@@ -1,5 +1,31 @@
 ## [Unreleased]
 
+## [0.2.13] - 2026-12-20
+
+### Added
+
+- feat(board): add reload icon button and JSON syntax highlighting (bb2b566fa)
+<!-- src: apps/board/src/desk/run-inspector-view.ts:347 · confidence: HIGH -->
+
+- feat(board): restyle publish center and run inspector on daisyui v5 (e14fb84c7)
+<!-- src: apps/board/src/desk/publish-center.tsx:408 · confidence: HIGH -->
+
+- feat(board): restyle desk panels and studio on daisyui v5 (36f449d8f)
+<!-- src: apps/board/src/desk/hub-panel.tsx:151 · confidence: HIGH -->
+
+### Changed
+
+- refactor(board): remove wiki reader and daily ai voice modules (5d8328ad4)
+<!-- src: AGENTS.md:368 · confidence: HIGH -->
+
+### Other
+
+- chore(config): disable kk-session-refresh schedule job (73b46e4ed)
+<!-- src: .spur/config.yaml:272 · confidence: HIGH -->
+
+- chore(project): upgrade project dependencies (236addd9b)
+<!-- src: package.json:15 · confidence: HIGH -->
+
 ## [0.2.12] - 2026-12-18
 
 ### Fixed
