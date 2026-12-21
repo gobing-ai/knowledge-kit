@@ -4,7 +4,6 @@ import { parseArgs } from 'node:util';
 import {
     type BrowserLauncher,
     BrowserProfileBusyError,
-    BrowserProfileMissingError,
     InvalidProfileDirError,
     type IsAuthenticatedPredicate,
     loginWithProfile,
@@ -611,7 +610,8 @@ export async function checkChannelSession(
                 } via profile ${opts.profileDir} (read-only)`,
             };
         } catch (error) {
-            if (error instanceof BrowserProfileMissingError) {
+            // Injected launchers can load a separate copy of the upstream error class.
+            if (error instanceof Error && error.name === 'BrowserProfileMissingError') {
                 return {
                     status: 'refused',
                     profileDir: opts.profileDir,

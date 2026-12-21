@@ -233,6 +233,19 @@ describe('checkChannelSession', () => {
         expect(result.detail).toContain(DEFAULT_DIR);
     });
 
+    test('missing profile errors from another module instance refuse without a headed retry', async () => {
+        const error = new Error('Profile directory does not exist');
+        error.name = 'BrowserProfileMissingError';
+        const { launcher, requests } = makeLauncher(() => {
+            throw error;
+        });
+        const result = await checkChannelSession(CONFIG, { profileDir: DEFAULT_DIR, launcher });
+
+        expect(result.status).toBe('refused');
+        expect(result.detail).toContain(`no infoq browser profile at ${DEFAULT_DIR}`);
+        expect(requests.map((request) => request.headless)).toEqual([true]);
+    });
+
     test('retries headed once when the headless probe refuses', async () => {
         const { launcher, requests } = makeLauncher((request) => {
             if (request.headless) throw new LoginTimeoutError('headless console never confirmed');
