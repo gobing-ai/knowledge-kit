@@ -781,7 +781,7 @@ export function PublishCenter(props: PublishCenterProps) {
                                                                 href={receipt.url}
                                                                 target="_blank"
                                                                 rel="noreferrer"
-                                                                className="kk-desk-publish-receipt-link"
+                                                                className="kk-desk-pub-receipt-url"
                                                                 data-testid="publish-receipt-url"
                                                             >
                                                                 ↗

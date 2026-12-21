@@ -213,7 +213,7 @@ export function StudioStoryboard(props: StudioStoryboardProps) {
                                     }
                                 />
                             </label>
-                            <div className="kk-desk-storyboard-produce-row">
+                            <div className="kk-desk-sb-produce-row">
                                 <label className="kk-desk-storyboard-count">
                                     <span>Shots</span>
                                     <input

@@ -616,7 +616,7 @@ function JudgeCard(props: { card: QualityJudgeCard }) {
             </div>
             {card.findings.length > 0 ? (
                 <details className="kk-desk-judge-findings">
-                    <summary className="kk-desk-judge-findings-summary">{card.findings.length} finding(s)</summary>
+                    <summary className="kk-desk-judge-summary">{card.findings.length} finding(s)</summary>
                     <ul>
                         {card.findings.map((finding) => (
                             <li key={finding}>{finding}</li>

@@ -471,8 +471,8 @@ function DeskModule() {
                         {activeItems.length}
                     </Badge>
                 </div>
-                <div className="kk-desk-publish-topbar-right">
-                    <label className="kk-desk-publish-picker-label">
+                <div className="kk-desk-pub-topbar-end">
+                    <label className="kk-desk-pub-picker">
                         <span>Item</span>
                         <select
                             className="select select-sm kk-desk-publish-item-select"
