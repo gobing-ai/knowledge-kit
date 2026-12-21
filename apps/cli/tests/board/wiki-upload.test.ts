@@ -176,6 +176,18 @@ describe('wiki guarded file upload and capabilities (task 0485)', () => {
         expect(calls).toBe(2);
     });
 
+    test('GET capabilities falls back to the stage probe when none is injected', async () => {
+        const { vault } = setupVault();
+        const reader = createWikiBoardReader({ vaults: [vault] });
+        const res = await reader.handleRequest(
+            new Request('http://127.0.0.1:4321/api/wiki/vaults/main/inbox/capabilities'),
+        );
+        expect(res?.status).toBe(200);
+        const body = (await res?.json()) as { kinds: Record<string, { available: boolean }> };
+        // Real probe or its fallback both answer every media kind.
+        expect(Object.keys(body.kinds).sort()).toEqual(['audio', 'image', 'pdf', 'text']);
+    });
+
     test('POST /inbox/files enforces guards, captures durable bytes, deduplicates, and serves attachment', async () => {
         const { vault } = setupVault();
         let launches = 0;

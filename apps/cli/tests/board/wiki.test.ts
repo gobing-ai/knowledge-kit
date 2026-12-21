@@ -85,6 +85,13 @@ describe('Board wiki reader API', () => {
         expect(detail.sources).toEqual(['raw/url/s2']);
         expect(detail.trust.advisory).toBe('unverified');
 
+        // Outgoing links resolve against the live index; unresolved targets stay null.
+        const alphaRes = await reader.handleRequest(
+            new Request('http://localhost/api/wiki/vaults/main/page?path=concepts/a.md'),
+        );
+        const alphaDetail = (await alphaRes?.json()) as { outgoingLinks: { resolvedPath: string | null }[] };
+        expect(alphaDetail.outgoingLinks.map((link) => link.resolvedPath)).toEqual(['concepts/beta.md']);
+
         const escapeTraversal = await reader.handleRequest(
             new Request('http://localhost/api/wiki/vaults/main/page?path=../secret.md'),
         );
