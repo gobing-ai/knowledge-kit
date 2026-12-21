@@ -33,20 +33,14 @@ export interface BoardEntry {
 }
 
 /**
- * The registered entries. 0252 ships Collect; 0253/0254 append `daily-voice`/`itc` here, and a
- * module must not be declared in `spur.yaml` until its assets exist (§9).
+ * The registered entries (`collect` and `desk`). A module must not be declared in `spur.yaml`
+ * until its assets exist (§9).
  */
 export const BOARD_ENTRIES: readonly BoardEntry[] = [
     // Every module shares `shared/board.css`: one tokenized design system over the host's
     // `spur-*` variables so all contributed pages match the native modules in both themes.
     // Per-module structural extras live in that file, scoped by `.kk-board-<module>`.
     { name: 'collect', entry: 'apps/board/src/collect/index.tsx', css: 'apps/board/src/shared/board.css' },
-    {
-        name: 'daily-voice',
-        entry: 'apps/board/src/daily-voice/index.tsx',
-        css: 'apps/board/src/shared/board.css',
-    },
-    { name: 'wiki', entry: 'apps/board/src/wiki/index.tsx', css: 'apps/board/src/shared/board.css' },
     { name: 'desk', entry: 'apps/board/src/desk/index.tsx', css: 'apps/board/src/shared/board.css' },
 ];
 

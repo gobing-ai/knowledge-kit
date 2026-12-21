@@ -26,7 +26,6 @@ import {
     mkdirSync,
     mkdtempSync,
     openSync,
-    readFileSync,
     realpathSync,
     rmSync,
     writeFileSync,
@@ -37,11 +36,8 @@ import { type Browser, chromium, type Page } from 'playwright';
 
 const REPO = resolve(import.meta.dir, '../../..');
 const FIXTURE = join(REPO, 'apps/cli/tests/fixtures/job');
-const DAYS_FIXTURE = join(REPO, 'apps/board/tests/fixtures/daily-voice-days');
 const EVIDENCE = join(REPO, '.spur/run/0464-evidence');
-const MODULE_ID = 'kk-daily-ai-voice2';
-/** The fixture day this proof opens (its capture record names the run created below). */
-const DAY = '20261115';
+const MODULE_ID = 'kk-desk';
 
 const tempDirs: string[] = [];
 const children: { kill(signal?: number | NodeJS.Signals): void; exited?: Promise<number> }[] = [];
@@ -156,18 +152,9 @@ function writeProject(): void {
     project = realTempDir('kk-extjobs-project-');
     works = join(project, '.works');
     mkdirSync(join(project, '.spur'), { recursive: true });
-    // The day projection the Generation tab needs, straight from the console fixture.
-    cpSync(DAYS_FIXTURE, works, { recursive: true });
-    const runs = join(works, '.board/runs');
-    for (const name of new Bun.Glob('*.json').scanSync({ cwd: runs })) {
-        const path = join(runs, name);
-        writeFileSync(
-            path,
-            readFileSync(path, 'utf-8').split('__PROJECT_ROOT__').join(project).split('__WORKS_ROOT__').join(works),
-        );
-    }
-    const moduleRoot = join(project, 'modules/daily-voice');
-    cpSync(join(REPO, 'apps/cli/dist/board/daily-voice'), moduleRoot, { recursive: true });
+    mkdirSync(works, { recursive: true });
+    const moduleRoot = join(project, 'modules/desk');
+    cpSync(join(REPO, 'apps/cli/dist/board/desk'), moduleRoot, { recursive: true });
     cpSync(join(REPO, 'apps/cli/dist/board/api.js'), join(project, 'modules/api.js'));
     writeFileSync(
         join(project, '.spur/config.yaml'),
@@ -183,54 +170,16 @@ function writeProject(): void {
             '  scheduler: { enabled: false }',
             '  modules:',
             `    - id: ${MODULE_ID}`,
-            '      name: Daily AI Voice',
-            '      icon: "🎙️"',
+            '      name: Media Desk',
+            '      icon: "🗒️"',
             '      type: react',
-            '      directory: modules/daily-voice',
+            '      directory: modules/desk',
             '      api: modules/api.js',
             '      entry: index.js',
             '      styles: [index.css]',
             '',
         ].join('\n'),
     );
-}
-
-/** The day's run row: the digest names it, so the Generation tab needs it to exist. */
-function writeDayRun(): void {
-    const workflowDir = join(project, '.spur/workflows');
-    mkdirSync(workflowDir, { recursive: true });
-    writeFileSync(
-        join(workflowDir, 'kk-news-generate.yaml'),
-        [
-            '---',
-            'name: kk-news-generate',
-            'kind: state-machine',
-            'initialState: prepare',
-            'terminalStates: [done]',
-            'states:',
-            '    - id: prepare',
-            '      onEnter:',
-            '          - { kind: shell, options: { command: "true" } }',
-            '    - id: done',
-            'transitions:',
-            '    - { from: prepare, to: done, guard: { kind: always } }',
-            '',
-        ].join('\n'),
-    );
-    const run = spawnSync(
-        'spur',
-        [
-            '--no-logo',
-            'workflow',
-            'run',
-            join(workflowDir, 'kk-news-generate.yaml'),
-            '--run-id',
-            `kk-news-generate-${DAY}-1`,
-            '--quiet',
-        ],
-        { cwd: project, encoding: 'utf-8', env: childEnv(KK_ENV) },
-    );
-    if (run.status !== 0) throw new Error(`fixture day run failed: ${run.stderr || run.stdout}`);
 }
 
 /** Submit a real external job through the shipped `job.await`, then pause the run for the daemon. */
@@ -293,16 +242,14 @@ async function waitReady(url: string, timeoutMs = 60_000): Promise<void> {
  * hash-only change is a same-document jump, so the panel would never re-fetch.
  */
 let navigation = 0;
-function moduleUrl(tab: string): string {
-    navigation += 1;
-    return `${boardOrigin}/board/modules/${MODULE_ID}?n=${navigation}#${new URLSearchParams({ day: DAY, tab }).toString()}`;
-}
-
-async function openGeneration(): Promise<void> {
+async function openHub(): Promise<void> {
     if (page === null) throw new Error('browser page not ready');
-    await page.goto(moduleUrl('generation'), { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('.kk-board-daily-voice', { timeout: 30_000 });
-    await page.waitForSelector('[data-testid="generation-panel"]', { timeout: 30_000 });
+    navigation += 1;
+    await page.goto(`${boardOrigin}/board/modules/${MODULE_ID}?n=${navigation}#tab=hub`, {
+        waitUntil: 'domcontentloaded',
+    });
+    await page.waitForSelector('.kk-board-desk', { timeout: 30_000 });
+    await page.waitForSelector('[data-testid="external-jobs"]', { timeout: 30_000 });
 }
 
 async function shot(name: string): Promise<void> {
@@ -322,14 +269,13 @@ beforeAll(async () => {
         if (built.status !== 0) throw new Error(`build-board failed: ${built.stderr || built.stdout}`);
         return true;
     });
-    if (!existsSync(join(REPO, 'apps/cli/dist/board/daily-voice/index.js'))) {
-        throw new Error('build-board did not produce the daily-voice module bundle');
+    if (!existsSync(join(REPO, 'apps/cli/dist/board/desk/index.js'))) {
+        throw new Error('build-board did not produce the desk module bundle');
     }
     fakeRoot = join(realTempDir('kk-extjobs-fake-'), 'fake');
     mkdirSync(fakeRoot, { recursive: true });
     writeProject();
     writeShims();
-    writeDayRun();
 
     const port = freePort();
     boardOrigin = `http://127.0.0.1:${port}`;
@@ -364,15 +310,15 @@ afterAll(async () => {
     for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
 });
 
-describe('active external jobs in the Daily AI Voice Generation view (AC5)', () => {
+describe('active external jobs in the Media Desk Hub view (AC5)', () => {
     it('shows the explicit empty state when the upstream reports no active job', async () => {
-        await openGeneration();
+        await openHub();
         if (page === null) throw new Error('browser page not ready');
         await page.waitForSelector('[data-testid="external-jobs-empty"]', { timeout: 30_000 });
         const upstream = await fetch(`${boardOrigin}/api/runs/external-jobs?status=active`).then((r) => r.json());
         expect((upstream as { items?: unknown[] }).items ?? []).toHaveLength(0);
         await shot('board-external-jobs-empty');
-        receipt('board-external-jobs-empty', { day: DAY, upstreamItemCount: 0, requestedUrls: requests });
+        receipt('board-external-jobs-empty', { upstreamItemCount: 0, requestedUrls: requests });
     });
 
     it('renders the real upstream job and asks only Spur’s own projection', async () => {
@@ -391,7 +337,7 @@ describe('active external jobs in the Daily AI Voice Generation view (AC5)', () 
             if (items === 0) await Bun.sleep(250);
         }
         expect(items).toBeGreaterThan(0);
-        await openGeneration();
+        await openHub();
         if (page === null) throw new Error('browser page not ready');
         await page.waitForSelector('[data-testid="external-jobs-table"]', { timeout: 30_000 });
         const table = (await page.textContent('[data-testid="external-jobs-table"]')) ?? '';
@@ -410,7 +356,6 @@ describe('active external jobs in the Daily AI Voice Generation view (AC5)', () 
         };
         await shot('board-external-jobs-active');
         receipt('board-external-jobs', {
-            day: DAY,
             runId,
             jobId,
             tableText: table.replace(/\s+/g, ' ').trim(),
@@ -420,17 +365,17 @@ describe('active external jobs in the Daily AI Voice Generation view (AC5)', () 
         });
     });
 
-    it('keeps the Generation tab alive when the upstream answer fails', async () => {
+    it('keeps the Hub view alive when the upstream answer fails', async () => {
         if (page === null) throw new Error('browser page not ready');
         failUpstream = true;
-        await openGeneration();
+        await openHub();
         await page.waitForSelector('[data-testid="external-jobs"]', { timeout: 30_000 });
         // The rest of the tab is still there: only the jobs section reports the failure.
-        expect(await page.$('[data-testid="generation-panel"]')).not.toBeNull();
+        expect(await page.$('.kk-desk-hub')).not.toBeNull();
         const text = (await page.textContent('[data-testid="external-jobs"]')) ?? '';
         expect(text.toLowerCase()).toContain('external jobs could not be read');
         await shot('board-external-jobs-unavailable');
         failUpstream = false;
-        receipt('board-external-jobs-unavailable', { day: DAY, injectedStatus: 500 });
+        receipt('board-external-jobs-unavailable', { injectedStatus: 500 });
     });
 });

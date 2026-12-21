@@ -10,10 +10,11 @@ name: knowledge-kit
 # repo-local spur source, so the global install is the canonical binary.
 bootstrap:
   # ── Board contribution modules (G8/0255) ──
-  # The three native KK workflow modules, declared enabled because the assets are guaranteed to
-  # exist: the host validates each `directory` at server start, and `apps/cli/dist/board` is a
-  # gitignored build tree, so the root `prepare` script builds it on every `bun install` (CI's
-  # `--ignore-scripts` install is covered by its own explicit `bun run build`).
+  # The two native KK workflow modules (`kk-collect`, `kk-desk`), declared enabled because the
+  # assets are guaranteed to exist: the host validates each `directory` at server start, and
+  # `apps/cli/dist/board` is a gitignored build tree, so the root `prepare` script builds it on
+  # every `bun install` (CI's `--ignore-scripts` install is covered by its own explicit
+  # `bun run build`).
   # A checkout that skipped lifecycle scripts or ran `git clean -xdf` needs one
   # `bun scripts/build-board.ts` before `spur serve`, else the host refuses to start with
   # "module directory ... was not found"; declaration and build wiring are pinned by
@@ -28,27 +29,9 @@ bootstrap:
       api: apps/cli/dist/board/api.js
       entry: index.js
       styles: [index.css]
-    - id: kk-daily-ai-voice2
-      name: Daily AI Voice
-      icon: "🎙️"
-      enabled: true
-      type: react
-      directory: apps/cli/dist/board/daily-voice
-      api: apps/cli/dist/board/api.js
-      entry: index.js
-      styles: [index.css]
-    - id: kk-wiki
-      name: Wiki
-      icon: "📚"
-      enabled: true
-      type: react
-      directory: apps/cli/dist/board/wiki
-      api: apps/cli/dist/board/api.js
-      entry: index.js
-      styles: [index.css]
-    # Media Desk (ADR-069): the article workbench that replaced `IT Content` (`kk-itc`), retired in
-    # task 0500 after the G861 readiness gate passed. `kk-article-generate` and `kk-publish.yaml`
-    # remain live workflows.
+    # Media Desk (ADR-069): the workbench that replaced `IT Content` (`kk-itc`), retired in
+    # task 0500 after the G861 readiness gate passed. `kk-daily-ai-voice2` and `kk-wiki` Board UI
+    # modules were also retired; their CLI workflows (`kk-news-generate`, `kk wiki`) remain live.
     - id: kk-desk
       name: "Media Desk"
       icon: "🗒️"

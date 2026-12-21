@@ -518,7 +518,8 @@ empty; run rows are still served). Messages are bounded and never carry raw SQLi
 2. Declare each module in `.spur/config.yaml` under `bootstrap.modules`: `type: react`,
    `directory: apps/cli/dist/board/<entry>`, `api: apps/cli/dist/board/api.js`,
    `entry: index.js`, `styles: [index.css]`, and one of
-   `id: kk-collect | kk-daily-ai-voice2 | kk-wiki | kk-desk` (the four post-G861 modules). This
+   `id: kk-collect | kk-desk` (the two surviving modules; `kk-itc`, `kk-daily-ai-voice2`, and
+   `kk-wiki` Board UI modules are retired while their CLI/workflows remain live). This
    checkout ships the declarations **enabled**
    — G8/0255, made safe by step 1. The host validates every `directory` at *server start*, so a
    checkout that skipped lifecycle scripts (or ran `git clean -xdf`) still needs one

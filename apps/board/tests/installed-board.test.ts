@@ -42,9 +42,8 @@ const INSTALLED = '@gobing-ai/knowledge-kit';
 const PROJECT_NAME = 'kk-installed-board-fixture';
 const MODULES = [
     { id: 'kk-collect', name: 'Collect', icon: '📥', entry: 'collect' },
-    { id: 'kk-daily-ai-voice2', name: 'Daily AI Voice', icon: '🎙️', entry: 'daily-voice' },
-    // Media Desk (ADR-069) replaced `IT Content`; task 0500 retired `kk-itc` after the G861
-    // readiness gate passed, so the roster is the four post-cutover modules.
+    // Media Desk (ADR-069) replaced `IT Content`; `kk-daily-ai-voice2` and `kk-wiki` Board UI
+    // modules are also retired, leaving `kk-collect` and `kk-desk`.
     { id: 'kk-desk', name: 'Media Desk', icon: '🗒️', entry: 'desk' },
 ] as const;
 
@@ -974,7 +973,7 @@ function moduleApi(id: string = 'kk-collect'): string {
 
 /** A reader request carrying the correct Board origin header. */
 function readerFetch(path: string, init: RequestInit = {}): Promise<Response> {
-    return fetch(`${moduleApi(/^\/api\/workflows\/([^/]+)/.exec(path)?.[1])}${path}`, {
+    return fetch(`${moduleApi('kk-collect')}${path}`, {
         ...init,
         headers: { origin: boardOrigin, ...(init.headers as Record<string, string> | undefined) },
     });
@@ -1001,23 +1000,18 @@ afterAll(async () => {
 });
 
 describe('installed Board native modules (AC1/AC7)', () => {
-    it('serves all four post-cutover modules at distinct host routes', async () => {
+    it('serves the two surviving modules at distinct host routes', async () => {
         if (!ready || page === null) throw new Error('setup did not complete');
         for (const module of MODULES) {
             await openModule(module.id, query());
             expect(await page.locator(`.kk-board-${module.entry}`).count(), module.id).toBe(1);
             const heading = await page.locator('h1').first().textContent();
             expect(heading?.trim(), module.id).toBe(module.name);
-            // Collect and ITC keep the legacy four-tab strip; the day-centric Daily Voice console
-            // and Media Desk ship the kit's append-only strip on the same `ModuleTabs` component:
-            // Daily Voice five tabs (G83/0440: Today, Generation, Publishing, History, Actions log)
-            // and Media Desk six (0556: Hub & Pipeline, Editorial Studio, A/V Production, Publish
-            // Center, Schedule & Ops, Run Inspector).
-            const tabCount = module.id === 'kk-daily-ai-voice2' ? 5 : module.id === 'kk-desk' ? 6 : 4;
-            const selector =
-                module.id === 'kk-daily-ai-voice2' || module.id === 'kk-desk'
-                    ? '[role="tab"]'
-                    : '.kk-board-tabs button';
+            // Collect keeps the legacy four-tab strip; Media Desk ships six tabs on `ModuleTabs`
+            // (0556: Hub & Pipeline, Editorial Studio, A/V Production, Publish Center, Schedule &
+            // Ops, Run Inspector).
+            const tabCount = module.id === 'kk-desk' ? 6 : 4;
+            const selector = module.id === 'kk-desk' ? '[role="tab"]' : '.kk-board-tabs button';
             expect(await page.locator(selector).count(), module.id).toBe(tabCount);
         }
     }, 30_000);

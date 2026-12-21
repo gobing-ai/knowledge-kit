@@ -224,7 +224,7 @@ function packCli(dest: string): { files: string[]; read: (entry: string) => stri
 describe('packed CLI distribution (G8/0255 AC1/AC7)', () => {
     let packDir = '';
     let packed: { files: string[]; read: (entry: string) => string };
-    const ENTRIES = ['collect', 'daily-voice', 'desk', 'wiki'];
+    const ENTRIES = ['collect', 'desk'];
 
     beforeAll(async () => {
         packDir = realpathSync(mkdtempSync(join(tmpdir(), 'kk-cli-pack-')));
@@ -235,7 +235,7 @@ describe('packed CLI distribution (G8/0255 AC1/AC7)', () => {
         if (packDir !== '') rmSync(packDir, { recursive: true, force: true, maxRetries: 3 });
     });
 
-    it.serial('ships the four native board entry trees (assets + CSS) and the native API bundle', () => {
+    it.serial('ships the two native board entry trees (assets + CSS) and the native API bundle', () => {
         for (const entry of ENTRIES) {
             expect(packed.files, entry).toContain(`package/dist/board/${entry}/index.js`);
             expect(packed.files, entry).toContain(`package/dist/board/${entry}/index.css`);

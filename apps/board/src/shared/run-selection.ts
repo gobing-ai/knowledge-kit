@@ -161,7 +161,7 @@ export const COLLECT_MODULE_PATH = '/board/modules/kk-collect';
 
 /**
  * The address-bar target the selection deep-links to: a module route plus its query. `modulePath`
- * defaults to the Collect route; the daily-voice/itc entries pass their own host route.
+ * defaults to the Collect route.
  */
 export function selectionPath(selection: RunSelection<string>, search = '', modulePath = COLLECT_MODULE_PATH): string {
     return `${modulePath}${selectionQuery(selection, search)}`;

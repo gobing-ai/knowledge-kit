@@ -27,34 +27,29 @@ describe('createBoardClient', () => {
         );
     });
 
-    it('routes module reads, writes and Spur runs through the project gateway prefix', async () => {
+    it('routes module reads and Spur runs through the project gateway prefix', async () => {
         const seen: Array<[string, RequestInit | undefined]> = [];
         const client = createBoardClient({
-            moduleId: 'kk-daily-ai-voice2',
+            moduleId: 'kk-collect',
             boardOrigin: 'https://board.example',
-            pathname: '/knowledge-kit/board/modules/kk-daily-ai-voice2',
+            pathname: '/knowledge-kit/board/modules/kk-collect',
             fetchImpl: async (url, init) => {
                 seen.push([String(url), init]);
                 return Response.json({ schemaVersion: 1 });
             },
         });
         await client.health();
-        await client.days('20261101', '20261127');
-        await client.day('20261127');
-        await client.dayArtifact('20261127', 'article');
-        await client.action('publish-retry', { params: { day: '20261127' } });
-        await client.runs('kk-daily-ai-voice2');
+        await client.storeOverview(['r-1']);
+        await client.storeRun('r-1');
+        await client.runs('kk-collect');
         const base = 'https://board.example/knowledge-kit';
-        const moduleBase = `${base}/api/modules/kk-daily-ai-voice2`;
+        const moduleBase = `${base}/api/modules/kk-collect`;
         expect(seen.map(([url]) => url)).toEqual([
             `${moduleBase}/api/health`,
-            `${moduleBase}/api/days?from=20261101&until=20261127`,
-            `${moduleBase}/api/days/20261127`,
-            `${moduleBase}/api/days/20261127/artifacts/article`,
-            `${moduleBase}/api/actions/publish-retry`,
-            `${base}/api/runs?workflow=kk-daily-ai-voice2&limit=25`,
+            `${moduleBase}/api/workflows/kk-collect/store/overview?runs=r-1`,
+            `${moduleBase}/api/workflows/kk-collect/runs/r-1/store`,
+            `${base}/api/runs?workflow=kk-collect&limit=25`,
         ]);
-        expect(seen[4]?.[1]).toMatchObject({ method: 'POST', headers: { 'x-kk-action': '1' } });
     });
 
     it('builds reader and board URLs through the injected fetch', async () => {
