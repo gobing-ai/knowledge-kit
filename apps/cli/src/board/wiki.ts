@@ -174,7 +174,6 @@ export function createWikiBoardReader(options: {
     probeCapabilities?: () => Promise<WikiCapabilitiesMap>;
 }): {
     handleRequest(req: Request): Promise<Response | null>;
-    invalidateCapabilitiesCache(): void;
 } {
     const fs = options.fileSystem ?? createNodeFileSystem();
     const vaultMap = new Map(options.vaults.map((v) => [v.id, v]));
@@ -245,9 +244,6 @@ export function createWikiBoardReader(options: {
     }
 
     return {
-        invalidateCapabilitiesCache() {
-            cachedCaps = null;
-        },
         async handleRequest(req: Request): Promise<Response | null> {
             const url = new URL(req.url);
             const path = url.pathname;
