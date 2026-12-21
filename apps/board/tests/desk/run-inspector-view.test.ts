@@ -30,6 +30,7 @@ import {
     retryActions,
     runStatusLabel,
     runTitle,
+    tokenizeJson,
 } from '../../src/desk/run-inspector-view';
 
 function run(overrides: Partial<DeskRunSummary> & { runId: string }): DeskRunSummary {
@@ -435,5 +436,52 @@ describe('runTitle and runStatusLabel', () => {
         expect(runStatusLabel(run({ runId: 'r2', status: 'failed', failedStep: 'publish:xhs' }))).toBe(
             'FAILED @ publish:xhs',
         );
+    });
+});
+
+describe('tokenizeJson', () => {
+    it('returns no tokens for empty input', () => {
+        expect(tokenizeJson('')).toEqual([]);
+    });
+
+    it('classifies keys, spaced colons, strings with escapes/colons, numbers, booleans, null, punctuation and plain gaps', () => {
+        const sample = [
+            '{',
+            '  "url": "https://example.com:8080",',
+            '  "spaced" : "say \\"hi\\" \\\\ ok",',
+            '  "count": 42,',
+            '  "temp": -1.5e-3,',
+            '  "ok": true,',
+            '  "bad": false,',
+            '  "empty": null,',
+            '  "list": [1, 2]',
+            '}  ',
+        ].join('\n');
+
+        const tokens = tokenizeJson(sample);
+        expect(tokens.map((token) => token.text).join('')).toBe(sample);
+
+        for (let i = 1; i < tokens.length; i += 1) {
+            const prev = tokens[i - 1];
+            const curr = tokens[i];
+            if (prev === undefined || curr === undefined) throw new Error('expected contiguous tokens');
+            expect(curr.start).toBeGreaterThan(prev.start);
+            expect(curr.start).toBe(prev.start + prev.text.length);
+        }
+
+        const ofKind = (kind: string) => tokens.filter((token) => token.kind === kind).map((token) => token.text);
+        expect(ofKind('key')).toEqual(['"url"', '"spaced"', '"count"', '"temp"', '"ok"', '"bad"', '"empty"', '"list"']);
+        expect(ofKind('string')).toEqual(['"https://example.com:8080"', '"say \\"hi\\" \\\\ ok"']);
+        expect(ofKind('number')).toEqual(['42', '-1.5e-3', '1', '2']);
+        expect(ofKind('boolean')).toEqual(['true', 'false']);
+        expect(ofKind('null')).toEqual(['null']);
+        expect(ofKind('punct')).toContain('{');
+        expect(ofKind('punct')).toContain('}');
+        expect(ofKind('punct')).toContain('[');
+        expect(ofKind('punct')).toContain(']');
+        expect(ofKind('punct')).toContain(':');
+        expect(ofKind('punct')).toContain(',');
+        expect(ofKind('plain').some((text) => text === ' ')).toBe(true);
+        expect(ofKind('plain').at(-1)).toBe('  ');
     });
 });

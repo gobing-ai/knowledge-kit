@@ -638,8 +638,29 @@ function DeskModule() {
                         )
                     }
                     filters={
-                        <Button variant="ghost" size="xs" onClick={() => void refresh()}>
-                            Reload
+                        <Button
+                            variant="ghost"
+                            size="xs"
+                            className="btn-square kk-desk-reload-btn"
+                            aria-label="Reload"
+                            title="Reload"
+                            data-testid="desk-reload-btn"
+                            onClick={() => void refresh()}
+                        >
+                            <svg
+                                aria-hidden="true"
+                                width="14"
+                                height="14"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                            >
+                                <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                                <path d="M21 3v6h-6" />
+                            </svg>
                         </Button>
                     }
                     tabs={

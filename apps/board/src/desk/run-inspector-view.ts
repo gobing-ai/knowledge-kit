@@ -326,3 +326,59 @@ export function runStatusLabel(run: DeskRunSummary): string {
         ? RUN_STATUS_LABELS[run.status]
         : `${RUN_STATUS_LABELS[run.status]} @ ${run.failedStep}`;
 }
+
+/** Syntax token category emitted by `tokenizeJson`. */
+export type JsonTokenKind = 'key' | 'string' | 'number' | 'boolean' | 'null' | 'punct' | 'plain';
+
+/** One contiguous slice of formatted JSON text. */
+export interface JsonToken {
+    kind: JsonTokenKind;
+    text: string;
+    start: number;
+}
+
+const JSON_TOKEN_PATTERN =
+    /("(?:\\.|[^"\\])*")(\s*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false)\b|\b(null)\b|([{}[\],:])/g;
+
+/**
+ * Lossless zero-dependency JSON tokenizer for syntax highlighting inside the Inspector viewer.
+ * Concatenating every returned token's `text` always reproduces the input byte for byte.
+ */
+export function tokenizeJson(text: string): JsonToken[] {
+    if (text.length === 0) return [];
+    const tokens: JsonToken[] = [];
+    let cursor = 0;
+    JSON_TOKEN_PATTERN.lastIndex = 0;
+    let match = JSON_TOKEN_PATTERN.exec(text);
+    while (match !== null) {
+        if (match.index > cursor) {
+            tokens.push({ kind: 'plain', text: text.slice(cursor, match.index), start: cursor });
+        }
+        if (match[1] !== undefined) {
+            if (match[2] !== undefined) {
+                tokens.push({ kind: 'key', text: match[1], start: match.index });
+                const afterKey = match.index + match[1].length;
+                if (match[2].length > 1) {
+                    tokens.push({ kind: 'plain', text: match[2].slice(0, -1), start: afterKey });
+                }
+                tokens.push({ kind: 'punct', text: ':', start: afterKey + match[2].length - 1 });
+            } else {
+                tokens.push({ kind: 'string', text: match[1], start: match.index });
+            }
+        } else if (match[3] !== undefined) {
+            tokens.push({ kind: 'number', text: match[3], start: match.index });
+        } else if (match[4] !== undefined) {
+            tokens.push({ kind: 'boolean', text: match[4], start: match.index });
+        } else if (match[5] !== undefined) {
+            tokens.push({ kind: 'null', text: match[5], start: match.index });
+        } else {
+            tokens.push({ kind: 'punct', text: match[6] ?? match[0], start: match.index });
+        }
+        cursor = match.index + match[0].length;
+        match = JSON_TOKEN_PATTERN.exec(text);
+    }
+    if (cursor < text.length) {
+        tokens.push({ kind: 'plain', text: text.slice(cursor), start: cursor });
+    }
+    return tokens;
+}

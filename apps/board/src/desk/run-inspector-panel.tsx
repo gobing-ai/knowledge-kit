@@ -17,6 +17,7 @@ import {
     retryActions,
     runStatusLabel,
     runTitle,
+    tokenizeJson,
 } from './run-inspector-view';
 import { formatDeskHash } from './view';
 
@@ -285,6 +286,7 @@ function RunInspectorDetail(props: {
             : previousArtifactPath(detail.artifacts, activeArtifact);
     const waterfall = useMemo(() => (detail === null ? null : buildStepWaterfall(detail)), [detail]);
     const display = useMemo(() => artifactDisplay(content), [content]);
+    const jsonTokens = useMemo(() => (display.mode === 'json' ? tokenizeJson(display.text) : []), [display]);
     const diffLines = useMemo(() => {
         if (viewerTab !== 'diff' || content === null) return [];
         const counts = new Map<string, number>();
@@ -659,7 +661,22 @@ function RunInspectorDetail(props: {
                                         </div>
                                     )}
                                     {display.mode === 'loading' ? <Loading size="xs" /> : null}
-                                    {display.mode === 'loading' || display.mode === 'missing' ? null : (
+                                    {display.mode === 'json' ? (
+                                        <pre
+                                            className="kk-desk-viewer-pre kk-desk-json-pre font-mono"
+                                            data-testid="inspector-json-highlighted"
+                                        >
+                                            {jsonTokens.map((token) =>
+                                                token.kind === 'plain' ? (
+                                                    <Fragment key={token.start}>{token.text}</Fragment>
+                                                ) : (
+                                                    <span key={token.start} className={`kk-desk-json-${token.kind}`}>
+                                                        {token.text}
+                                                    </span>
+                                                ),
+                                            )}
+                                        </pre>
+                                    ) : display.mode === 'loading' || display.mode === 'missing' ? null : (
                                         <pre className="kk-desk-viewer-pre font-mono">{display.text}</pre>
                                     )}
                                 </div>
