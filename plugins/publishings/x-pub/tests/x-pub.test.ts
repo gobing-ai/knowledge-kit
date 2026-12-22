@@ -76,6 +76,42 @@ const APPLY_SELECTOR = '[role="dialog"] button:has-text("Apply") >> visible=true
 /** Signal the fake editor emits when scripted; `'none'` leaves the page on its current URL. */
 type PublisherSignal = 'url' | 'none';
 
+function decodeEntities(value: string): string {
+    return value
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/&amp;/g, '&')
+        .replace(/&nbsp;/g, ' ');
+}
+
+/** The visible blocks the rendered clipboard HTML pastes into the fake composer. */
+function visibleBlocks(html: string): string[] {
+    const blocks: string[] = [];
+    const blockRe = /<(pre|blockquote|h[1-6]|p|li)[^>]*>([\s\S]*?)<\/\1>/gi;
+    let match: RegExpExecArray | null = blockRe.exec(html);
+    while (match !== null) {
+        const text = decodeEntities(match[2] ?? '')
+            .replace(/<br\s*\/?>/gi, ' ')
+            .replace(/<[^>]*>/g, '')
+            .replace(/\u00a0/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+        if (text !== '') blocks.push(text);
+        match = blockRe.exec(html);
+    }
+    if (blocks.length === 0) {
+        const text = decodeEntities(html)
+            .replace(/<[^>]*>/g, ' ')
+            .replace(/\u00a0/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+        if (text !== '') blocks.push(text);
+    }
+    return blocks;
+}
+
 interface FakePageOptions {
     /** URL the readiness predicate sees after `goto` — a login URL means the session expired. */
     landedUrl?: string;
@@ -93,6 +129,16 @@ interface FakePageOptions {
     onPublish?: PublisherSignal;
     /** Article media rail: enables the Insert -> Media file input (optionally failing to attach). */
     articleMedia?: { fail?: boolean };
+    /** 0-based paste attempt whose rendered blocks are dropped from the composer. */
+    dropPaste?: number;
+    /** 0-based paste attempt whose last rendered block is dropped. */
+    dropLastBlockOfPaste?: number;
+    /** Reverse the cumulative composer blocks after every paste (reordered readback). */
+    reverseBlocks?: boolean;
+    /** Reverse the cumulative composer blocks once this 0-based paste has landed. */
+    reverseBlocksAtPaste?: number;
+    /** Readback returns the blocks before the last paste (stale DOM text). */
+    staleReadback?: boolean;
 }
 
 /**
@@ -104,6 +150,10 @@ interface FakePageOptions {
 function makeFakePage(options: FakePageOptions, calls: string[]): Page {
     let url = 'about:blank';
     let composerImages = 0;
+    const pastedHtmls: string[] = [];
+    const editorBlocks: string[] = [];
+    let previousBlocks: string[] = [];
+    let pasteCount = 0;
 
     const attached = (selector: string): number => {
         if (WRITE_SELECTORS.includes(selector)) return options.missingWrite === true ? 0 : 1;
@@ -131,6 +181,20 @@ function makeFakePage(options: FakePageOptions, calls: string[]): Page {
         },
     });
 
+    const appendPaste = (html: string): void => {
+        const index = pasteCount;
+        pasteCount += 1;
+        pastedHtmls.push(html);
+        previousBlocks = editorBlocks.slice();
+        if (options.emptyBody === true || options.dropPaste === index) return;
+        let blocks = visibleBlocks(html);
+        if (options.dropLastBlockOfPaste === index) blocks = blocks.slice(0, -1);
+        editorBlocks.push(...blocks);
+        if (options.reverseBlocks === true || options.reverseBlocksAtPaste === index) {
+            editorBlocks.reverse();
+        }
+    };
+
     const page = {
         async goto(target: string) {
             calls.push(`goto:${target}`);
@@ -145,19 +209,32 @@ function makeFakePage(options: FakePageOptions, calls: string[]): Page {
             if (options.articleMedia !== undefined && options.articleMedia.fail !== true) composerImages += 1;
         },
         waitForTimeout: async () => undefined,
-        // The caret-to-end shortcut before pasting and the paste keystroke itself; unobservable here.
-        keyboard: { press: async () => {} },
+        // The caret-to-end shortcut and the paste keystroke; the paste effect is the clipboard write.
+        keyboard: {
+            press: async (key: string) => {
+                calls.push(`press:${key}`);
+            },
+        },
         async evaluate(expression: string) {
             calls.push(`evaluate:${expression}`);
-            // The clipboard write is the only expression carrying the paste; the post-condition
-            // read is the only one that reads the editor's text back.
             if (expression.includes('navigator.clipboard.write')) {
+                const htmlMatch = /'text\/html': ("(?:\\.|[^"\\])*")/.exec(expression);
+                const html = htmlMatch?.[1] === undefined ? '' : (JSON.parse(htmlMatch[1]) as string);
+                appendPaste(html);
                 if (options.onPaste === 'url') url = DRAFT_URL;
                 return true;
             }
+            if (expression.includes('expectedGroups')) {
+                return JSON.stringify({
+                    missingEditor: false,
+                    expectedGroups: pastedHtmls.map(visibleBlocks),
+                    actualBlocks: options.staleReadback === true ? previousBlocks : editorBlocks,
+                });
+            }
             // The cover-attachment probe is the only expression that asks for a rendered image.
             if (expression.includes('twimg')) return options.coverAttached !== false;
-            return options.emptyBody === true ? '' : 'Body.';
+            if (expression.includes('composerChars')) return '{}';
+            return '{}';
         },
     };
     return page as unknown as Page;
@@ -437,6 +514,46 @@ describe('x-pub plugin', () => {
             expect(result.ok).toBe(false);
             expect(result.error).toContain('did not land in the composer');
             expect(fake.calls).not.toContain(`click:${PUBLISH_SELECTOR}`);
+        });
+
+        test('a dropped append with repeated and short CJK text fails despite a visible edit URL and never clicks Publish', async () => {
+            const body = `第一段 ${'甲'.repeat(2100)}\n\n短\n\n重复段落`;
+            // The edit URL is already visible before any paste, exactly like X's draft row.
+            const draftFake = makeFakeLauncher({ page: { landedUrl: DRAFT_URL, dropPaste: 1 } });
+            const draftResult = await transport(draftFake).publish({ content: { ...content, body } });
+            expect(draftResult.ok).toBe(false);
+            expect(draftResult.error).toContain('did not land in the composer');
+            expect(draftResult.error).toContain('block 2');
+            expect(draftResult.error).toContain('短');
+            expect(draftResult.error).toContain('chunk 2/2');
+
+            const publicFake = makeFakeLauncher({ page: { landedUrl: DRAFT_URL, dropPaste: 1, onPublish: 'url' } });
+            const publicResult = await transport(publicFake).publish({
+                content: { ...content, body, metadata: { publishStatus: 'public' } },
+            });
+            expect(publicResult.ok).toBe(false);
+            expect(publicFake.calls).not.toContain(`click:${PUBLISH_SELECTOR}`);
+        });
+
+        test('a reordered composer readback fails at the first mismatching block', async () => {
+            const body = 'First paragraph here.\n\nSecond paragraph here.';
+            const fake = makeFakeLauncher({ page: { onPaste: 'url', reverseBlocks: true } });
+            const result = await transport(fake).publish({ content: { ...content, body } });
+
+            expect(result.ok).toBe(false);
+            expect(result.error).toContain('first mismatch at block 1');
+            expect(result.error).toContain('Second paragraph here.');
+            expect(fake.calls).not.toContain(`click:${PUBLISH_SELECTOR}`);
+        });
+
+        test('a stale composer readback fails the run', async () => {
+            const body = `First paragraph.\n\n${'长'.repeat(2100)}`;
+            const fake = makeFakeLauncher({ page: { onPaste: 'url', staleReadback: true } });
+            const result = await transport(fake).publish({ content: { ...content, body } });
+
+            expect(result.ok).toBe(false);
+            expect(result.error).toContain('did not land in the composer');
+            expect(result.error).toContain('first mismatch at block 1');
         });
 
         test('a mermaid fence inserts its cached PNG through Insert -> Media, and upload failure blocks the draft', async () => {

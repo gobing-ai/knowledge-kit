@@ -32,6 +32,7 @@ import { echoError } from '@gobing-ai/ts-utils';
 import type { Page } from 'playwright';
 import {
     assertComposerComplete,
+    createArticlePasteLog,
     humanRest,
     insertArticleMedia,
     insertArticleTable,
@@ -403,11 +404,12 @@ export class XArticleBrowserTransport implements PublishTransport {
         });
         const segments = splitArticleBodySegments(content.body);
         const hasRichBlocks = segments.some((seg) => seg.kind === 'image' || seg.kind === 'table');
+        const pasteLog = createArticlePasteLog();
         if (!hasRichBlocks) {
-            // X's article editor is Draft.js rich text: paste in line-safe chunks (long single pastes
-            // truncate the tail) and read the body back before the draft/publish signal.
+            // X's article editor is Draft.js rich text: paste in block-safe chunks and verify the
+            // cumulative readback after every append before the draft/publish signal.
             await page.locator(bodySelector).first().click({ timeout: this.stepTimeoutMs });
-            await pasteArticleMarkdown(page, bodySelector, content.body, this.stepTimeoutMs);
+            await pasteArticleMarkdown(page, bodySelector, content.body, this.stepTimeoutMs, { log: pasteLog });
             if (typeof page.waitForTimeout === 'function') {
                 await page.waitForTimeout(Math.min(3_000, this.stepTimeoutMs));
             }
@@ -415,10 +417,15 @@ export class XArticleBrowserTransport implements PublishTransport {
             const restRangeMs: readonly [number, number] =
                 process.env.X_ARTICLE_REST_MS === '0' ? [0, 0] : [5_000, 20_000];
             let tableIndex = 0;
-            for (const seg of segments) {
+            for (let segmentIndex = 0; segmentIndex < segments.length; segmentIndex += 1) {
+                const seg = segments[segmentIndex];
+                if (seg === undefined) continue;
                 await moveComposerCursorToEnd(page, bodySelector);
                 if (seg.kind === 'markdown') {
-                    await pasteArticleMarkdown(page, bodySelector, seg.text, this.stepTimeoutMs);
+                    await pasteArticleMarkdown(page, bodySelector, seg.text, this.stepTimeoutMs, {
+                        log: pasteLog,
+                        position: `segment ${segmentIndex + 1}`,
+                    });
                     await page.keyboard.press('Enter');
                 } else if (seg.kind === 'image') {
                     const imgPath = resolveArticleImagePath(seg.src, { content, coverPath });
@@ -438,10 +445,6 @@ export class XArticleBrowserTransport implements PublishTransport {
                 await page.waitForTimeout(Math.min(4_000, this.stepTimeoutMs));
             }
         }
-
-        // Guardrail: an editor that dropped the tail must fail loud, never save/publish a truncated
-        // article (the silent-truncation incident on the JEPA article, 2026-12-15).
-        await assertComposerComplete(page, bodySelector, content.body);
 
         if (coverPath !== undefined) {
             // The base `fileInput` handles a set file directly: X itself opens an "Edit media" crop
@@ -466,6 +469,11 @@ export class XArticleBrowserTransport implements PublishTransport {
             );
             if (!attached.ok) return fail(attached.error);
         }
+
+        // Guardrail: an editor that dropped, altered or reordered body text must fail loud, never
+        // save/publish a truncated article (silent truncation incident, 2026-12-15). Runs after
+        // every append and once more here, before accepting the draft signal or clicking Publish.
+        await assertComposerComplete(page, bodySelector, pasteLog, this.stepTimeoutMs);
 
         const draft = await expectOutcome(() => probeDraft(page), {
             timeoutMs: this.stepTimeoutMs,
