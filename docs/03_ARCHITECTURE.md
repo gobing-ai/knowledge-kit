@@ -3,9 +3,9 @@ name: Architecture
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants, rationale-in-depth
 authority: derived
-version: 2.59.0
+version: 2.60.0
 created_at: 2026-07-22
-updated_at: 2026-12-18
+updated_at: 2026-12-22
 derived_from: [00_ADR, 01_PRD]
 edit_rules: 99 §6.4
 sync: [T1]
@@ -123,7 +123,7 @@ apps/
 packages/
   kk-core/          # @gobing-ai/kk-core — Doc/Content/Result Zod contracts + kindContract
   kk-store/         # @gobing-ai/kk-store — SQLite store: items/labels/stories DAOs, profiles, current-label resolution, config reader
-  publish-harness/  # @gobing-ai/publish-harness — publish transport abstraction + fake transports (E2); shared `./browser` command library (E91, ADR-027)
+  publish-harness/  # @gobing-ai/publish-harness — publish transport abstraction + fake transports (E2); shared `./browser` command library (E91, ADR-027); `./mermaid-images` offline diagram transform (0552)
 plugins/
   ingestions/
     aihot-ingest/     # @gobing-ai/aihot-ingest — curated Aihot news → Doc[] (F6)
@@ -326,6 +326,14 @@ the missing artifact instead of reporting an unobservable save.
 Live per-mode evidence, including the drift lists the fix work consumes:
 `docs/design/xhs-ui-discovery.md`, `docs/design/wechatmp-ui-discovery.md`.
 
+**Article diagram and composer guards (E92, 0552/0553).** Listed article channels replace fenced
+Mermaid diagrams with cached PNGs before body submission (target matrix and cache shapes in
+`04` §Mermaid diagram images); unlisted operations and Zenn/Qiita never render. X `article` inserts
+rendered HTML through a real clipboard paste in block-safe chunks at complete top-level Markdown
+blocks with exact source reassembly, and checks cumulative ordered visible blocks after every paste
+and before accepting a draft or clicking Publish; a removed/reordered block, stale readback or
+missing editor fails the run with paste position and first mismatch (shapes in `04`).
+
 ### Generator input dispatch (accepted design — not yet built)
 
 The shipped input is a bare `Doc[]` (`kindContract('generator')`). `BriefSchema`,
@@ -407,7 +415,7 @@ implemented them with regression coverage. The executor now enforces:
 
 | Boundary / owner | Required behavior | Shipped mechanism (task issue) |
 | --- | --- | --- |
-| Distribution / `scripts/bundle-plugins.ts` | Every discovered shipped entry resolves dependencies from the installed distribution | Product entries are Bun-bundled to `dist/index.js` at staging; manifests rewritten to `./dist/index.js`; `node_modules` is pruned so workspace symlinks do not ship; missing entry / failed build / zero plugins fail loud (I1, 0111). `--if-stale` re-stages only when `plugins/kk/{scripts,workflows}` or a product `plugin.json` drifts from `apps/cli/plugins`, wired into `prepare` and the globbed `pre-commit` / `post-checkout` / `post-merge` hooks (0430); `apps/cli/src/launch.ts` `runPreflight` stays read-only and still refuses a diverged copy (exit 5) |
+| Distribution / `scripts/bundle-plugins.ts` | Every discovered shipped entry resolves dependencies from the installed distribution | Product entries are Bun-bundled to `dist/index.js` at staging; manifests rewritten to `./dist/index.js`; `node_modules` is pruned so workspace symlinks do not ship; missing entry / failed build / zero plugins fail loud (I1, 0111). The pinned Mermaid browser IIFE is bundled once to `dist/mermaid.browser.js` beside every targeted publish plugin's staged entry, so an installed plugin resolves the renderer beside its runner with no checkout path or network (0552). `--if-stale` re-stages only when `plugins/kk/{scripts,workflows}` or a product `plugin.json` drifts from `apps/cli/plugins`, wired into `prepare` and the globbed `pre-commit` / `post-checkout` / `post-merge` hooks (0430); `apps/cli/src/launch.ts` `runPreflight` stays read-only and still refuses a diverged copy (exit 5) |
 | Cancellation / `apps/cli/src/invoke.ts` | Source timeout terminates and reaps owned descendants without affecting siblings | `killProcessTree` (descendants first, then entry) on a self-managed `timeoutMs` timer so the walk runs while the entry is alive (I2) |
 | Kind contract / `kk-core` + executor | Plugin-specific render operations preserve generic kind validation | Publish input is `Content` again; non-`Content` inputs require a manifest-declared `operations` entry, validated and dispatched by declaration (I3) |
 | Retry persistence / `apps/cli/src/fanout.ts` | Preserve validated per-target metadata through read and carry-forward | Prior ledgers validate through kk-core `AggregateResultSchema`/`TargetOutcomeSchema` (0157 R11); `TargetOutcome.metadata` round-trips; a wrong-typed or primitive field is a named input error, exit 2 (I4) |
@@ -524,7 +532,7 @@ Full spec: `docs/design/storm-evidence-cache.md`.
 | `apps/cli` | `@gobing-ai/knowledge-kit` | Commander surface (`executor`, `plugin`; hidden aliases `invoke`/`fanin`/`fanout`/`plugins *`), arg coercion, wiring | `@gobing-ai/kk-core`, `@gobing-ai/ts-utils`, `@gobing-ai/ts-infra`, `commander` |
 | `packages/kk-core` | `@gobing-ai/kk-core` | Doc/Content/Result + fan-out aggregate schemas (`TargetOutcomeSchema` / `AggregateResultSchema`, 0157 R11), `PluginKind` / `kindContract`, filesystem plugin discovery | `zod` + `node:fs` / `node:path` (discovery only) |
 | `packages/kk-wiki` | `@gobing-ai/kk-wiki` | Implemented I1 (ADR-048): vault page model, Markdown-link graph, link/lint, merge with redirect, index/MAP compile, gc, `user_edited` guard, raw snapshot writer, Quartz publish projection | `@gobing-ai/kk-core`, `zod`, `node:fs` / `node:path` |
-| `packages/publish-harness` | `@gobing-ai/publish-harness` | Publish transport abstraction; `FakeFileCliTransport` / `FakeBrowserTransport`; browser session helpers (`resolveBrowserProfileDir`, `trySelectors`; browser launch moved upstream to `@gobing-ai/ts-browser-automation`, task 0177); shared `./browser` command library — channel profile-dir precedence, `login\|check` profile CLI, poll/editor-input/observed-outcome helpers (E91, ADR-027) | `@gobing-ai/kk-core`, `@gobing-ai/ts-browser-automation`, `@gobing-ai/ts-utils` |
+| `packages/publish-harness` | `@gobing-ai/publish-harness` | Publish transport abstraction; `FakeFileCliTransport` / `FakeBrowserTransport`; browser session helpers (`resolveBrowserProfileDir`, `trySelectors`; browser launch moved upstream to `@gobing-ai/ts-browser-automation`, task 0177); shared `./browser` command library — channel profile-dir precedence, `login\|check` profile CLI, poll/editor-input/observed-outcome helpers (E91, ADR-027); `./mermaid-images` fenced-Mermaid to cached PNG transform over isolated offline Chromium (0552) | `@gobing-ai/kk-core`, `@gobing-ai/ts-browser-automation`, `@gobing-ai/ts-utils`, `mermaid` (bundled browser asset) |
 | `plugins/ingestions/aihot-ingest` | `@gobing-ai/aihot-ingest` | Aihot selected snapshot/changes → attributed `Doc[]`; atomic cursor state (F6) | `@gobing-ai/kk-core`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `zod` |
 | `plugins/ingestions/karakeep-local` | `@gobing-ai/karakeep-local` | Ingestion plugin: rclone-synced folder → `Doc[]` | `@gobing-ai/kk-core`, `@gobing-ai/ts-utils`, `@gobing-ai/ts-infra` |
 | `plugins/ingestions/web-search` | `@gobing-ai/web-search` | Ingestion plugin: topic `--in` JSON → `Doc[]`; live Firecrawl client (`FIRECRAWL_API_KEY`) + offline fixture stub (0057, C4) | `@gobing-ai/kk-core`, `@gobing-ai/ts-utils`, `@gobing-ai/ts-infra` |

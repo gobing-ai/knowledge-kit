@@ -33,6 +33,8 @@ has no console UI, entry URL or draft affordance to measure.
 | Live/publish | `Publish` button + `Preview` in the editor header — **located, never clicked** | article publish affordance recorded |
 | Cover | The add-photos picker (`"Add photos or video"`) **swallows a programmatically set file**; set `[data-testid="fileInput"]` directly — X opens its own **"Edit media" crop dialog** and the image renders only after **Apply** (media-edit confirm, not a publish control) | measured 2026-10-07 (0194): picker click removed from the flow; attachment is asserted via a rendered non-avatar `img[src*="twimg"]` |
 
+**2026-12-22 (0553).** The `pasteHtml` body measurement above is historical. X `article` body insertion now uses a clipboard write plus paste keystroke in block-safe Markdown chunks, with cumulative rendered-HTML readback after every paste and before draft/Publish acceptance; the offline composer fixture (`plugins/publishings/x-pub/tests/article-composer.e2e.test.ts`) is the current test rail. See `04_DESIGN.md` §`x-pub` `article`.
+
 ## Draft-save signal (R3) — proven end to end
 
 Typed title + body on the edit URL → `Last saved just now` → hard reload read back identical content
