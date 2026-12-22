@@ -68,7 +68,7 @@ sync: [T3]
 | [workflow-board-modules.md](design/workflow-board-modules.md) | Native Collect / Daily AI Voice / IT Content Board modules; recorded run settings with Settings → Workflows reuse; local reader and run capture surface | shipped (G8; 0252–0255) |
 | [collect-store-views.md](design/collect-store-views.md) | Collect module read-only store views: cadence overview, run funnel, label quality, items browser and downstream yield over `.works/kk.db` | accepted design (G81) |
 | [daily-voice-ops-console.md](design/daily-voice-ops-console.md) | Day-centric Daily AI Voice ops console: `projectDay()` digest, `/api/days*` routes, `kk news digest`, Today/Generation/Publishing/History tabs, guarded `POST /api/actions/<kind>` action plane, committed browser E2E; `kk news edit` artifact editor (G84); `kk news digest --push` webhook (G85) | shipped (G83; 0439–0443); planned (G84, G85) |
-| [kk-desk-interim-consoles.md](design/kk-desk-interim-consoles.md) | Media Desk interim `Daily AI News` / `IT Content` tabs over run folders: `/api/articles*` projector, article-family action kinds, `kk article edit`, Media Desk extension recipe | planned (G88) |
+| [kk-desk-interim-consoles.md](design/kk-desk-interim-consoles.md) | Media Desk interim `Daily AI News` / `IT Content` tabs over run folders: `/api/articles*` projector, article-family action kinds, `kk article edit`, Media Desk extension recipe | shipped (G88) |
 | [daily-news-podcast-cover.md](design/daily-news-podcast-cover.md) | Quasi-news podcast cover rendering via layered generation and deterministic typography compositing (ADR-046) | done (L2; tasks 0347–0349, 2026-11-10) |
 | [daily-news-visual-skills.md](design/daily-news-visual-skills.md) | Daily AI news cover, card and optional inline illustration authoring (ADR-057) | shipped (L4; 0424–0427, packaged replay verifies installed skill discovery) |
 | [music-gen.md](design/music-gen.md) | Music brief → prompt text → `POST /api/lyria/generate`: brief schema and render order, request mapping with no instance defaults, preset precedence over portable data, non-idempotent paid-call policy, digest input, artifact record | shipped (D8; 0397 contract, 0398 plugin, 0399 presets, 0400 spend guard, 0401 `kk music`, 0402 authoring + judge, 0403 `kk-music` workflow, 0405 checks/delivery; 0404 dogfooded one accepted track 2026-11-20) |
@@ -2283,7 +2283,10 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
   `ops` is read only under `tab=ops` and `type` is omitted at `all`. G88/0565 appends the interim content consoles
   `daily` (`Daily AI News · interim`, `&day=<YYYYMMDD>`, defaulting to the newest day of the last 31
   local days) and `itc` (`IT Content · interim`, `&slug=<slug>`); `day`/`slug` are kept only on their
-  own tab and dropped when malformed (`docs/design/kk-desk-interim-consoles.md`). 2.0 tabs still resolve —
+  own tab and dropped when malformed (`docs/design/kk-desk-interim-consoles.md`). The `itc` picker reads
+  `slug · state · title`, defaults to the newest folder, and its "New run from brief" form previews then
+  launches `article-new`, selecting the folder once `/api/articles` lists it (G88/0566); both consoles read
+  the configured works root (`KK_WORKS_DIR` > `works_dir`), not the Board's cwd. 2.0 tabs still resolve —
   `ideas`/`content` → `hub`; `schedule`/`insights`/`styles` → `ops` with `ops=schedule|insights|brand` —
   so saved links keep working. A hash that is only another spelling of the current state (a 2.0
   tab, a dropped `type=all`) is rewritten in place with `history.replaceState`, so it adds no

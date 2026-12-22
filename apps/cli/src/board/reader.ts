@@ -169,6 +169,12 @@ export interface BoardRoutingOptions {
     /** Pin the Board origin; omitted, each request's own origin is the Board. */
     boardOrigin?: string;
     projectPath?: string;
+    /**
+     * The works root the Daily / IT Content consoles read; omitted, `<projectPath>/.works`. The Spur
+     * entry passes the configured one (`KK_WORKS_DIR` > `works_dir`), the root every `kk` run and the
+     * Desk shell use, so a Board served from another cwd still sees the runs.
+     */
+    worksDir?: string;
     fs?: FileSystem;
     fetchImpl?: FetchLike;
     actionPlane?: (deps: { projectPath: string; fs: FileSystem; boardOrigin: string }) => Promise<ActionPlane>;
@@ -639,9 +645,11 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
      */
     const actionsEnabled = actionsEnabledFromConfig(fs);
 
+    const worksDir = options.worksDir;
+
     /** The day digest (G83): one file-backed projection, no Board call. */
     async function dayFor(day: string): Promise<BoardResponse> {
-        const digest = await projectDay({ projectPath, fs, actionsEnabled: await actionsEnabled }, day);
+        const digest = await projectDay({ projectPath, worksDir, fs, actionsEnabled: await actionsEnabled }, day);
         if ('notFound' in digest) {
             return {
                 status: 404,
@@ -671,7 +679,11 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
                 },
             };
         }
-        const document = await dayArtifact({ projectPath, fs, actionsEnabled: await actionsEnabled }, day, artifact);
+        const document = await dayArtifact(
+            { projectPath, worksDir, fs, actionsEnabled: await actionsEnabled },
+            day,
+            artifact,
+        );
         if ('notFound' in document) {
             return {
                 status: 404,
@@ -695,7 +707,7 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
                 body: { code: 'board.article.slug.invalid', message: 'slug must be a lowercase slug.' },
             };
         }
-        const ctx = { projectPath, fs, actionsEnabled: await actionsEnabled };
+        const ctx = { projectPath, worksDir, fs, actionsEnabled: await actionsEnabled };
         const answer =
             artifact === undefined ? await projectArticleRun(ctx, slug) : await articleArtifact(ctx, slug, artifact);
         if (answer === null) {
@@ -723,7 +735,11 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
     async function daysFor(query: { from: string; until: string }): Promise<BoardResponse> {
         return {
             status: 200,
-            body: await listDays({ projectPath, fs, actionsEnabled: await actionsEnabled }, query.from, query.until),
+            body: await listDays(
+                { projectPath, worksDir, fs, actionsEnabled: await actionsEnabled },
+                query.from,
+                query.until,
+            ),
         };
     }
 
@@ -882,7 +898,7 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
             if (refused !== null) return jsonResponse(refused.body, refused.status);
             if (articleMatch[1] === undefined) {
                 return jsonResponse(
-                    await listArticleRuns({ projectPath, fs, actionsEnabled: await actionsEnabled }),
+                    await listArticleRuns({ projectPath, worksDir, fs, actionsEnabled: await actionsEnabled }),
                     200,
                 );
             }
@@ -1066,7 +1082,7 @@ export default {
     fetch: (request, { projectPath }) => {
         let handler = handlers.get(projectPath);
         if (handler === undefined) {
-            handler = createBoardHandler({ projectPath });
+            handler = createBoardHandler({ projectPath, worksDir: resolveWorksDir() });
             handlers.set(projectPath, handler);
         }
         return handler.fetch(request);

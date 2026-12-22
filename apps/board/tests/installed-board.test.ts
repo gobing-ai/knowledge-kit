@@ -17,6 +17,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import {
     closeSync,
+    cpSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
@@ -27,6 +28,7 @@ import {
     rmSync,
     statSync,
     symlinkSync,
+    utimesSync,
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -93,6 +95,8 @@ let project = '';
 let installedPkg = '';
 let cliEntry = '';
 let boardOrigin = '';
+/** G88/0566: a second Board over the same project with the action plane ON (previews only). */
+let actionsOrigin = '';
 let browser: Browser | null = null;
 let page: Page | null = null;
 let spur: string[] = [];
@@ -876,6 +880,8 @@ async function setup(): Promise<void> {
     await seedChannelTicks();
     // 4d. G88/0565: two Daily AI News days — today still running, yesterday settled.
     seedNewsDays();
+    // 4e. G88/0566: two IT Content runs (one settled with a publish window, one still running).
+    seedArticleRuns();
 
     // 5. The installed Board serves the browser contributions and their module API.
     const boardPort = freePort();
@@ -892,6 +898,42 @@ async function setup(): Promise<void> {
     for (const module of MODULES) {
         await waitFor(`${moduleApi(module.id)}/api/health`, boardServer);
     }
+    // 5a. G88/0566: Spur allows one server per project, so a sibling project (same modules, same
+    // installed package, `KK_WORKS_DIR` pinned to THIS project's works root) serves the plane-ON Board.
+    // The IT Content case previews real actions there without unlocking the plane-off Board every other
+    // case asserts. A `kk` shim runs this packed CLI: the plane spawns `kk` from PATH, and an operator's
+    // global install may predate the verbs under test. The case previews; `article-new` is its one launch.
+    const twin = realTempDir('kk-installed-actions-');
+    // A copy, not a symlink: Spur refuses module paths that resolve outside the project root.
+    cpSync(join(installedPkg, 'dist/board'), join(twin, 'node_modules', INSTALLED, 'dist/board'), { recursive: true });
+    mkdirSync(join(twin, '.spur'), { recursive: true });
+    writeFileSync(
+        join(twin, '.spur/config.yaml'),
+        readFileSync(join(project, '.spur/config.yaml'), 'utf-8').replace(
+            `name: ${PROJECT_NAME}`,
+            `name: ${PROJECT_NAME}-actions`,
+        ),
+    );
+    mkdirSync(join(twin, 'briefs'), { recursive: true });
+    writeFileSync(join(twin, 'briefs/e2e-brief.md'), '# Zig build system\n\nA short brief for the E2E.\n');
+    writeFileSync(join(twin, 'kk-config.yaml'), 'board:\n  actions:\n    enabled: true\n');
+    const shimDir = join(twin, 'bin');
+    mkdirSync(shimDir);
+    writeFileSync(join(shimDir, 'kk'), `#!/bin/sh\nexec "${process.execPath}" "${cliEntry}" "$@"\n`, { mode: 0o755 });
+    const actionsPort = freePort();
+    actionsOrigin = `http://127.0.0.1:${actionsPort}`;
+    const actionsServer = spawnServer(
+        'board-actions',
+        'installed Board with the action plane on',
+        [...spur, 'self', 'serve', '--port', String(actionsPort), '--host', '127.0.0.1', '--no-open', '--cwd', twin],
+        twin,
+        {
+            KK_CONFIG: join(twin, 'kk-config.yaml'),
+            KK_WORKS_DIR: join(project, '.works'),
+            PATH: `${shimDir}:${process.env.PATH ?? ''}`,
+        },
+    );
+    await waitFor(`${actionsOrigin}/api/modules/kk-desk/api/health`, actionsServer);
     // 5b. G82/0320: in-window supply for d-funnel — a tick plus items BACKDATED to 2 h before the
     // run's own start, through the real DAOs (no raw SQL).
     await seedDailySupply();
@@ -936,6 +978,115 @@ function seedNewsDays(): void {
         writeFileSync(join(dir, 'step-timing.json'), `${JSON.stringify(step)}\n`);
         writeFileSync(join(dir, '3-draft-article.md'), `# ${day}\n\nseeded draft\n`);
     }
+}
+
+/**
+ * G88/0566: `bun-workspaces` — settled, judged, one after-generate window with two receipts and a
+ * check (same shape as `apps/cli/tests/board/article.test.ts`); `rust-async` — older, still running.
+ */
+function seedArticleRuns(): void {
+    const root = join(project, '.works/kk-article-generate');
+    const json = (path: string, value: unknown) => {
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, JSON.stringify(value));
+    };
+    const running = join(root, 'rust-async');
+    json(join(running, 'request.json'), { title: 'Rust async without tears' });
+    writeFileSync(
+        join(running, 'step-timing.json'),
+        `${JSON.stringify({ step: 'outline', startedAt: '2026-12-20T09:00:00Z' })}\n`,
+    );
+    const past = new Date('2026-12-01T00:00:00Z');
+    utimesSync(running, past, past);
+
+    const dir = join(root, 'bun-workspaces');
+    json(join(dir, 'request.json'), { title: 'Bun workspaces in practice', locale: 'en' });
+    json(join(dir, 'schedule-receipt.json'), {
+        schemaVersion: 1,
+        runId: 'kk-article-generate-bun-workspaces-1',
+        status: 'done',
+    });
+    writeFileSync(
+        join(dir, 'step-timing.json'),
+        `${[
+            { step: 'draft', startedAt: '2026-12-20T10:00:00Z', endedAt: '2026-12-20T10:05:00Z' },
+            { step: 'publish', startedAt: '2026-12-20T10:06:00Z', endedAt: '2026-12-20T10:07:00Z' },
+        ]
+            .map((row) => JSON.stringify(row))
+            .join('\n')}\n`,
+    );
+    writeFileSync(join(dir, '3-draft-draft-article.md'), '# Bun workspaces\n\nseeded draft\n');
+    json(join(dir, '.itc-verdict.json'), {
+        verdict: 'PASS',
+        confidence: 'MEDIUM',
+        rubric: 'tech-accuracy',
+        score: 0.8,
+    });
+    const parentRunId = 'kk-content-bun-workspaces';
+    json(join(dir, '4-publish/bundle.json'), {
+        runId: parentRunId,
+        parentRunId,
+        runDate: '2026-12-20',
+        contentType: 'itc',
+        variants: { article: {} },
+    });
+    writeFileSync(join(dir, '4-publish/run-date.txt'), '2026-12-20\n');
+    const plan = JSON.stringify({
+        schemaVersion: 1,
+        window: 'after-generate',
+        runDate: '2026-12-20',
+        parentRunId,
+        bundleRunId: parentRunId,
+        presetName: 'itc',
+        presetDigest: 'd',
+        rows: ['medium-pub', 'infoq-pub'].map((id, index) => ({
+            id,
+            plugin: id,
+            variant: 'article',
+            tier: index + 1,
+            window: 'after-generate',
+            mode: index === 0 ? 'live' : 'draft',
+            required: index === 0,
+            approval: 'none',
+            status: 'planned',
+            payloadPath: `4-publish/payloads/${id}.json`,
+            payloadDigest: 'p',
+        })),
+        excluded: [],
+    });
+    writeFileSync(join(dir, '4-publish/plan.after-generate.json'), plan);
+    const planDigest = new Bun.CryptoHasher('sha256').update(plan).digest('hex');
+    const receipt = (target: string, status: string, url: string) => ({
+        schemaVersion: 1,
+        target,
+        plugin: target,
+        window: 'after-generate',
+        parentRunId,
+        planDigest,
+        payloadDigest: 'p',
+        profile: 'article',
+        mode: 'live',
+        status,
+        effect: status === 'succeeded' ? 'confirmed' : 'none',
+        url,
+        attemptId: 'attempt-1',
+    });
+    json(
+        join(dir, '4-publish/receipts/medium-pub.json'),
+        receipt('medium-pub', 'succeeded', 'https://medium.com/p/e2e'),
+    );
+    json(
+        join(dir, '4-publish/receipts/infoq-pub.json'),
+        receipt('infoq-pub', 'succeeded', 'https://www.infoq.com/e2e'),
+    );
+    json(join(dir, '4-publish/check.after-generate.json'), {
+        schemaVersion: 1,
+        window: 'after-generate',
+        plugins: [
+            { plugin: 'medium-pub', ok: true },
+            { plugin: 'infoq-pub', ok: true },
+        ],
+    });
 }
 
 /** Open one module route (optionally with a query and a hash) and wait for its shell to mount. */
@@ -1768,6 +1919,131 @@ describe('judge confidence vocabulary (AC3/AC7)', () => {
         // retired Summary view's "Safety confidence" fact is gone with the run-centric module, so
         // the browser half of this case retires here and 0441 re-covers it on the per-run tabs.
     }, 30_000);
+});
+
+describe('Media Desk IT Content interim console (G88/0566)', () => {
+    /** Open the Desk on the plane-ON Board (same project) at one hash, and wait for the shell. */
+    async function openActionsDesk(view: Page, hash: string): Promise<void> {
+        await view.goto('about:blank');
+        await view.goto(`${actionsOrigin}/board/modules/kk-desk#${hash}`, { waitUntil: 'domcontentloaded' });
+        await view.waitForSelector('.kk-board', { timeout: 15_000 });
+    }
+
+    it('picks a content folder, opens every pane, previews a live publish without sending it, creates a run from a brief, and reloads from the hash', async () => {
+        if (!ready || page === null) throw new Error('setup did not complete');
+        const view: Page = page;
+        const artifacts = join(REPO, '.works/test-artifacts/g88');
+        mkdirSync(artifacts, { recursive: true });
+        const transcript: Record<string, unknown> = {};
+        const sent: { url: string; body: unknown }[] = [];
+        const onRequest = (request: Request): void => {
+            if (request.method() === 'POST' && request.url().includes('/api/actions/')) {
+                sent.push({ url: new URL(request.url()).pathname, body: request.postDataJSON() });
+            }
+        };
+        view.on('request', onRequest);
+        try {
+            const errors = await consoleErrorsDuring(async () => {
+                // 1. Plane-off Board: both interim tabs route; IT Content defaults to the newest folder.
+                await openModule('kk-desk', query(), 'tab=itc');
+                await view.getByTestId('console-header').waitFor();
+                expect(await view.locator('#desk-itc-slug').inputValue()).toBe('bun-workspaces');
+                expect(await view.locator('#desk-itc-slug option').allTextContents()).toEqual([
+                    'bun-workspaces · settled · Bun workspaces in practice',
+                    'rust-async · running · Rust async without tears',
+                ]);
+                expect(await view.getByTestId('console-actions').innerText()).toContain('Mutations are disabled');
+                const lockedForm = view.getByTestId('itc-new-run');
+                await lockedForm.locator('summary').click();
+                expect(await lockedForm.getByRole('button', { name: 'Create run' }).isDisabled()).toBe(true);
+                expect(await lockedForm.innerText()).toContain('Mutations are disabled.');
+                await view.locator('#desk-itc-slug').selectOption('rust-async');
+                await view.waitForFunction(() => globalThis.location.hash.includes('slug=rust-async'));
+                await view.getByTestId('console-header').filter({ hasText: 'running' }).waitFor();
+                transcript.runningHeader = await view.getByTestId('console-header').innerText();
+
+                // 2. Plane-on Board, deep-linked to the settled run: header, timeline, verification, artifacts.
+                await openActionsDesk(view, 'tab=itc&slug=bun-workspaces');
+                const header = view.getByTestId('console-header');
+                await header.waitFor();
+                const headerText = await header.innerText();
+                expect(headerText).toContain('all clear');
+                expect(headerText).toContain('2/2');
+                expect(await header.getByRole('link', { name: 'View trace' }).getAttribute('href')).toBe(
+                    '#tab=inspector&run=kk-article-generate-bun-workspaces-1',
+                );
+                const timeline = await view.getByTestId('console-timeline').innerText();
+                expect(timeline).toContain('draft');
+                expect(timeline).toContain('publish');
+                const verification = view.getByTestId('console-verification');
+                const verificationText = await verification.innerText();
+                expect(verificationText).toContain('PASS (MEDIUM, 0.8)');
+                expect(verificationText).toContain('check 2/2 ok');
+                expect(await verification.getByRole('link', { name: 'medium-pub' }).getAttribute('href')).toBe(
+                    'https://medium.com/p/e2e',
+                );
+                const artifactPane = view.getByTestId('console-artifacts');
+                await artifactPane.getByRole('button', { name: 'judge · verdict' }).click();
+                await view.getByTestId('console-editor-verdict').waitFor();
+                expect(await view.getByTestId('console-editor-verdict').innerText()).toContain('tech-accuracy');
+                await artifactPane.getByRole('button', { name: 'draft · draft' }).click();
+                const editor = view.getByTestId('console-editor-draft');
+                await editor.waitFor();
+                expect(await editor.locator('textarea').inputValue()).toContain('seeded draft');
+                transcript.header = headerText;
+                transcript.verification = verificationText;
+
+                // 3. Preview the LIVE publish: a real server preview (dry-run argv + minted token); the
+                //    run button stays locked until the slug is typed, and it is never clicked.
+                const live = view
+                    .getByTestId('console-action-article-publish')
+                    .filter({ has: view.getByText('publish after-generate', { exact: true }) });
+                const previewStarted = Date.now();
+                await live.getByRole('button', { name: 'preview' }).click();
+                // The plane spawns the real `kk … --dry-run` (cold bundle load): seconds, not a click away.
+                await live.getByTestId('console-preview-argv').waitFor({ timeout: 45_000 });
+                transcript.previewMs = Date.now() - previewStarted;
+                expect(await live.getByTestId('console-preview-argv').innerText()).toBe(
+                    'kk article publish --slug bun-workspaces --window after-generate',
+                );
+                expect(await live.getByRole('button', { name: 'run' }).isDisabled()).toBe(true);
+                transcript.livePreviewDryRun = await live.locator('pre').allInnerTexts();
+                await view.screenshot({ path: join(artifacts, 'itc-console-preview.png'), fullPage: true });
+                await live.getByRole('button', { name: 'cancel' }).click();
+
+                // 4. New run from a brief: the one launch in this case (local `kk article new`, no publish).
+                const form = view.getByTestId('itc-new-run');
+                await form.locator('summary').click();
+                await form.getByRole('textbox', { name: 'slug' }).fill('Bad Slug');
+                await form.getByRole('textbox', { name: 'brief (project-relative .md)' }).fill('briefs/e2e-brief.md');
+                expect(await form.innerText()).toContain('slug must be lowercase');
+                await form.getByRole('textbox', { name: 'slug' }).fill('zig-build');
+                await form.getByRole('button', { name: 'Create run' }).click();
+                await form.getByText('kk article new --slug zig-build --from briefs/e2e-brief.md accepted').waitFor();
+                await view.waitForFunction(() => globalThis.location.hash.includes('slug=zig-build'));
+                const created = join(project, '.works/kk-article-generate/zig-build/request.json');
+                const deadline = Date.now() + 20_000;
+                while (!existsSync(created) && Date.now() < deadline) await Bun.sleep(200);
+                expect(existsSync(created)).toBe(true);
+                transcript.createdRequest = JSON.parse(readFileSync(created, 'utf-8'));
+
+                // 5. Hash reload lands on the same folder.
+                await view.reload({ waitUntil: 'domcontentloaded' });
+                await view.getByTestId('console-header').waitFor();
+                expect(await view.locator('#desk-itc-slug').inputValue()).toBe('zig-build');
+                await view.screenshot({ path: join(artifacts, 'itc-console-created.png'), fullPage: true });
+            });
+            expect(errors).toEqual([]);
+        } finally {
+            view.off('request', onRequest);
+        }
+        // Exactly one launch was sent, and it was the local `article-new`: every publish POST was a preview.
+        const launches = sent.filter((entry) => typeof (entry.body as { token?: unknown }).token === 'string');
+        expect(launches.map((entry) => entry.url.split('/').at(-1))).toEqual(['article-new']);
+        expect(sent.filter((entry) => entry.url.endsWith('/article-publish')).length).toBe(1);
+        transcript.actionPosts = sent;
+        writeFileSync(join(artifacts, 'itc-console.json'), `${JSON.stringify(transcript, null, 4)}\n`);
+    }, 150_000);
 });
 
 // Runs before the Collect store blocks below: they move kk.db away and back, after which the Desk

@@ -108,15 +108,16 @@ Every new Desk capability touches at most five places; the interim consoles are 
 
 | # | Touch point | File | Test |
 | --- | --- | --- | --- |
-| 1 | Panel (rendering only) | `apps/board/src/desk/<name>-panel.tsx` or `<name>-tab.tsx` | browser E2E through Board |
-| 2 | Pure view (all rules) | `apps/board/src/desk/<name>-view.ts` | `apps/board/tests/desk/<name>-view.test.ts` |
-| 3 | Client methods | `apps/board/src/desk/client.ts` | client URL/prefix test |
+| 1 | Panel (rendering only) | `apps/board/src/desk/<name>-panel.tsx` or `<name>-tab.tsx` (shipped: `console-panel.tsx`, `daily-tab.tsx`, `itc-tab.tsx`) | browser E2E through the packed install (`apps/board/tests/installed-board.test.ts`, G88 cases) |
+| 2 | Pure view (all rules) | `apps/board/src/desk/<name>-view.ts` (shipped: `console-view.ts`) | `apps/board/tests/desk/<name>-view.test.ts` (`console-view`, `itc-view`) |
+| 3 | Client methods | `apps/board/src/desk/client.ts` for `/api/desk/*`; `apps/board/src/shared/api.ts` (`BoardClient`) for run-folder routes and actions | client URL/prefix test (`apps/board/tests/shared/api.test.ts`) |
 | 4 | Reader route (read) | `apps/cli/src/board/desk.ts` for Desk items; `reader.ts` + a projector module for run-folder families | `apps/cli/tests/board/<name>.test.ts` against a fixture run dir |
 | 5 | Action kind (mutation) | `apps/cli/src/board/actions.ts` (+ contracts `ActionKind`) for CLI-verb launches; `/api/desk/*` for Desk item mutations | argv + refusal tests in `apps/cli/tests/board/actions.test.ts` |
 
 Rules: `index.tsx` only wires tabs and state; a tab id joins `DESK_TABS` with hash parsing in
 `view.ts`; mutations never bypass the action plane or the Desk mutation seam; read routes import no
-plugin runtime.
+plugin runtime. Run-folder projections read the configured works root (`KK_WORKS_DIR` > `works_dir`,
+the Spur entry passes it), never a cwd-relative `.works`.
 
 ## 7. Why inside kk-desk (not re-registered modules)
 

@@ -1,11 +1,13 @@
 /**
  * G88/0565 — the interim run consoles' pure view model.
  *
- * One `RunConsoleModel` feeds both consoles (Daily AI News now, IT Content in 0566): only the
+ * One `RunConsoleModel` feeds both consoles (Daily AI News, IT Content since 0566): only the
  * adapter differs. Every rule the panels apply lives here so `bun test` can assert it without JSX.
  * Restored from the retired `daily-voice/day-view.ts` (`5d8328ad4^`), generalised over the family.
  */
 import type {
+    ArticleRunDigest,
+    ArticleWindow,
     DailyActionLine,
     DailyDigest,
     DayNodeDuration,
@@ -15,7 +17,7 @@ import type {
     Recipe,
 } from '../contracts';
 import { formatDuration } from './run-inspector-view';
-import { formatDeskHash } from './view';
+import { formatDeskHash, RUN_SLUG } from './view';
 
 /** A text tone; the panel always renders the word too, never colour alone. */
 export type ConsoleTone = 'success' | 'warn' | 'error' | 'info' | 'neutral';
@@ -171,6 +173,91 @@ export function fromDailyDigest(digest: DailyDigest): RunConsoleModel {
         runId: digest.generation.runId,
         diagnostics: digest.diagnostics.map((entry) => ({ code: entry.code, message: entry.message })),
     };
+}
+
+/** Per-window row for an article run: the recorded outcome and the pre-flight check, as recorded. */
+function articleWindowRow(window: ArticleWindow): ConsoleWindowRow {
+    const launch = window.recordedStatus ?? 'not-run';
+    const tone: ConsoleTone =
+        launch === 'full' ? 'success' : launch === 'partial' ? 'warn' : launch === 'not-run' ? 'neutral' : 'info';
+    const passed = window.checks?.filter((check) => check.ok === true).length ?? 0;
+    return {
+        window: window.window,
+        launch,
+        recorded: window.checks === null ? 'no check recorded' : `check ${passed}/${window.checks.length} ok`,
+        tone,
+        unknownReason: null,
+        targets: window.targets,
+    };
+}
+
+/**
+ * Adapt one IT Content run (0566 R1). Worst-of status: running, a failed target, a judge that did
+ * not pass or any diagnostic, a settled run; anything else — no receipt, no timing — is `unknown`.
+ */
+export function fromArticleDigest(digest: ArticleRunDigest): RunConsoleModel {
+    const progress = record(digest.status.progress);
+    const running = progress?.state === 'running';
+    const judge = digest.judge;
+    const failed = digest.windows.some((window) => window.targets.some((target) => target.status === 'failed'));
+    const judged = judge?.verdict ?? null;
+    const status =
+        STATUS_WORDS[
+            running
+                ? 'running'
+                : failed
+                  ? 'failed'
+                  : (judged !== null && judged !== 'PASS') || digest.diagnostics.length > 0
+                    ? 'attention'
+                    : progress?.state === 'settled'
+                      ? 'ok'
+                      : 'unknown'
+        ];
+    const judgeDetail = judge === null ? [] : [judge.confidence, judge.score?.toString() ?? null].filter(Boolean);
+    return {
+        family: 'itc',
+        key: digest.slug,
+        title: digest.title ?? digest.slug,
+        status,
+        facts: summaryFacts(digest.status),
+        running,
+        timeline: digest.timeline,
+        windows: digest.windows.map(articleWindowRow),
+        gates: [
+            {
+                label: 'judge',
+                value:
+                    judged === null
+                        ? 'unknown (no verdict)'
+                        : `${judged}${judgeDetail.length === 0 ? '' : ` (${judgeDetail.join(', ')})`}`,
+                tone: judged === null ? 'neutral' : judged === 'PASS' ? 'success' : 'warn',
+            },
+        ],
+        attention: [],
+        // An absent artifact has nothing to open; only the drafts (any locale) have `kk article edit`.
+        artifacts: digest.artifacts
+            .filter((artifact) => artifact.state !== 'absent')
+            .map((artifact) => ({
+                id: artifact.id,
+                label: `${artifact.stage} · ${artifact.id}`,
+                editable: artifact.stage === 'draft',
+            })),
+        recipes: mergeRecipes([digest.recipes]),
+        actionsEnabled: digest.actions.enabled,
+        actionLog: digest.actions.lines,
+        runId: digest.runId,
+        diagnostics: digest.diagnostics.map((entry) => ({ code: entry.code, message: entry.message })),
+    };
+}
+
+/** The server's `article-new` brief rule (`actions.ts` BRIEF_PATTERN): a project-relative `.md` path. */
+const BRIEF_PATH = /^(?:[A-Za-z0-9_][A-Za-z0-9._-]*\/)*[A-Za-z0-9_][A-Za-z0-9._-]*\.md$/;
+
+/** Client-side check for the new-run form (0566 R2); the server stays the authority. */
+export function briefFormError(slug: string, from: string): string | null {
+    if (!RUN_SLUG.test(slug)) return 'slug must be lowercase words joined by single hyphens (at most 96 characters)';
+    if (!BRIEF_PATH.test(from)) return 'brief must be a project-relative .md path (no leading / or ..)';
+    return null;
 }
 
 /** Refresh while the selected run is non-terminal; stop once it settles (R5). */

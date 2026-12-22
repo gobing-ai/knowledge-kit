@@ -18,6 +18,7 @@ import { DailyTab } from './daily-tab';
 import { StudioItemPicker } from './delegated-tabs';
 import { HubPanel, type InboxItem } from './hub-panel';
 import { InsightsPanel } from './insights-panel';
+import { ItcTab } from './itc-tab';
 import { PublishCenter } from './publish-center';
 import { RunInspectorPanel } from './run-inspector-panel';
 import { SchedulePanel } from './schedule-panel';
@@ -593,7 +594,14 @@ function DeskModule() {
                     />
                 );
             case 'itc':
-                return <EmptyState>IT Content console lands with task 0566.</EmptyState>;
+                return (
+                    <ItcTab
+                        client={boardClient}
+                        slug={location.slug}
+                        disabled={mutationsDisabled}
+                        onSelectSlug={(slug) => setLocation({ tab: 'itc', slug })}
+                    />
+                );
             case 'ops': {
                 const scheduledCount = activeItems.filter((item) =>
                     Boolean(item.scheduledAt || item.publishedAt),

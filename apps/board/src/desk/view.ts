@@ -705,7 +705,8 @@ export interface DeskLocation {
 
 /** The reader's own day and slug shapes: anything else never reaches a request (G88/0565 R1). */
 const DAY_KEY = /^\d{8}$/;
-const RUN_SLUG = /^(?=.{1,96}$)[a-z0-9]+(?:-[a-z0-9]+)*$/;
+/** The article run slug the reader accepts; the IT Content form validates against it too (G88/0566). */
+export const RUN_SLUG = /^(?=.{1,96}$)[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /** `value` when it is one of `allowed`, else `undefined`. */
 function oneOf<T extends string>(value: string | null, allowed: readonly T[]): T | undefined {
