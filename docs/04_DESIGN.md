@@ -456,6 +456,9 @@ refuse everything outside the day directory.
 | `/api/days/<YYYYMMDD>` | none | `DailyDigest` for one day; `404 board.day.not-found` names the looked-up directory, `400 board.day.invalid` for a non-`YYYYMMDD` key |
 | `/api/days` | `from`/`until` (required `YYYYMMDD`, `from <= until`, at most 31 days) | `DaySummary[]`, newest first |
 | `/api/days/<YYYYMMDD>/artifacts/<article\|script>` | none | `DayArtifactDocument` for the Generation tab's editor: the current bytes, their sha256, and both argv recipes computed server-side (`edit-artifact` against the current sha, `revert-artifact` when a backup exists). `400 board.day.artifact.unknown`, `404 board.day.not-found`. Read-only — the write is the action plane |
+| `/api/articles` | none (any query → `400`) | `ArticleRunSummary[]` for the IT Content picker: every `kk-article-generate/<slug>/` folder, newest first by folder mtime, at most 200 (G88/0563) |
+| `/api/articles/<slug>` | none | `ArticleRunDigest`: request fields, `status` (byte-identical to `kk article status`), `step-timing.json` timeline, allowlisted artifacts by stage, `.itc-verdict.json` judge, per-window plan/receipt/check evidence (receipt URLs shown only when credential-free `http(s)`), `5-report/` ids, action log and server-built recipes. `400 board.article.slug.invalid`, `404 board.article.not-found` |
+| `/api/articles/<slug>/artifacts/<id>` | none | `ArticleArtifactDocument` for an allowlisted id (`request`, `brief`, `docs`, `outline`, `draft[-ja\|-zh]`, `verdict`, `bundle`, `plan\|check\|outcome.<window>`, `report.<name>`); drafts carry `article-edit`/`article-revert` recipes. `400 board.article.artifact.unknown` (never echoes the id). Read-only; non-GET → `405` |
 
 The digest routes carry the action plane's `board.actions.enabled` switch into the digest (`actions.enabled`),
 read from `resolveKkConfigPath`, so the console renders recipes-only with a

@@ -136,7 +136,7 @@ function parseReceipt(text: string | undefined): LaunchReceipt | null {
 }
 
 /** Recorded step durations from `step-timing.json` (one JSON object per line). */
-function parseDurations(text: string | undefined): { durations: DayNodeDuration[]; openStep: string | null } {
+export function parseDurations(text: string | undefined): { durations: DayNodeDuration[]; openStep: string | null } {
     if (text === undefined) return { durations: [], openStep: null };
     const rows: DayNodeDuration[] = [];
     let openStep: string | null = null;
