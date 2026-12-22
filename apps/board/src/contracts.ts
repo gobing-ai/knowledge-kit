@@ -303,7 +303,15 @@ export type ActionKind =
     | 'cancel-run'
     | 'store-release'
     | 'edit-artifact'
-    | 'revert-artifact';
+    | 'revert-artifact'
+    | 'news-publish-check'
+    | 'article-new'
+    | 'article-generate'
+    | 'article-publish'
+    | 'article-publish-retry'
+    | 'article-publish-check'
+    | 'article-edit'
+    | 'article-revert';
 
 /** A redo/render recipe: the argv is resolved server-side by the same function that executes it. */
 export interface Recipe {
@@ -414,6 +422,8 @@ export interface DailyActionLine {
     kind: string;
     /** The day the line belongs to; null for a run-scoped action whose id carries no day. */
     day?: string | null;
+    /** The article run the line belongs to (G88 article kinds); absent for news kinds. */
+    slug?: string | null;
     argv: string[];
     origin: string | null;
     /** `sha256(kind + argv)`, never the token itself. */

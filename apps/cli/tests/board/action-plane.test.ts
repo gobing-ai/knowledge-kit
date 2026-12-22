@@ -437,12 +437,21 @@ describe('the production wiring (R5/R6)', () => {
 
 describe('plane helpers', () => {
     it('scopes a day-bound kind to its day and a run-scoped kind to its run', () => {
-        expect(scopeOf('publish-retry', WINDOW_PARAMS)).toEqual({ day: '20261125', lock: 'ops-console:20261125' });
+        expect(scopeOf('publish-retry', WINDOW_PARAMS)).toEqual({
+            day: '20261125',
+            lock: 'ops-console:20261125',
+            subject: '20261125',
+        });
         expect(scopeOf('generate-from-node', { node: 'voice', runId: 'kk-news-generate-20261125-1' })).toEqual({
             day: '20261125',
             lock: 'ops-console:20261125',
+            subject: '20261125',
         });
-        expect(scopeOf('cancel-run', { runId: 'other-run' })).toEqual({ day: null, lock: 'ops-console:run-other-run' });
+        expect(scopeOf('cancel-run', { runId: 'other-run' })).toEqual({
+            day: null,
+            lock: 'ops-console:run-other-run',
+            subject: null,
+        });
     });
 
     it('reads a launched run id out of JSON stdout, and tolerates a non-JSON tail', () => {

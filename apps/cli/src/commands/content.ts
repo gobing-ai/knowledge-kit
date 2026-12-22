@@ -640,8 +640,8 @@ export function registerContentVerbs(program: Command, noun: string, defaultType
     configureStatus(group.command('status').description('inspect a content run'), noun, defaultType);
     if (noun === 'news') {
         configureDigest(group.command('digest').description('render the day digest (G83)'));
-        registerContentEditCommand(group, noun, defaultType);
     }
+    registerContentEditCommand(group, noun, defaultType);
     registerContentLaunchVerbs(group, noun, defaultType);
     registerContentPublishVerbs(group, defaultType);
     registerContentGenerateVerbs(group, noun, defaultType);

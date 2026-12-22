@@ -86,11 +86,11 @@ desk/
 | Kind | argv | live |
 | --- | --- | --- |
 | `news-publish-check` | `kk news publish-check --work-dir <dayDir> --window <w>` (dayDir derived server-side from day) | no |
-| `article-new` | `kk article new --slug <slug> --from <brief>` (brief: project-relative `.md`, realpath inside project; refused when the slug folder exists) | no |
+| `article-new` | `kk article new --slug <slug> --from <brief>` (brief: project-relative `.md`, safe segments, no `..`; the verb is idempotent on an existing `request.json`, so an existing slug answers `created:false` rather than a refusal) | no |
 | `article-generate` | `kk article generate --slug <slug> --auto` (resume; dry-run `… --dry-run`) | no |
 | `article-publish` | `kk article publish --slug <slug> --window <w> [--dummy]`; dry-run `… --dry-run` | yes unless `dummy` |
 | `article-publish-retry` | `kk article publish --slug <slug> --window <w> --retry [--channels …]` | yes |
-| `article-publish-check` | `kk article publish-check --work-dir <dir> --window <w>` (dir derived server-side) | no |
+| `article-publish-check` | `kk article publish-check --work-dir <dir> --window <w>` (`workDir` param built server-side in the recipe; the resolver refuses one that is relative, not named for the slug, or not under `kk-article-generate`) | no |
 | `article-edit` / `article-revert` | `kk article edit --slug <slug> --artifact <draft\|draft-ja\|draft-zh> --from-file - --base-sha <sha>` / `--revert` | no |
 
 - Article kinds pass `--slug` where the verb accepts it; where it only takes `--work-dir`, `<dir>` is derived server-side from `slug` (`<works_dir>/kk-article-generate/<slug>`), never

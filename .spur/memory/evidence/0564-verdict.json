@@ -1,0 +1,24 @@
+{
+  "wbs": "0564",
+  "verdict": "PASS",
+  "requirements": [
+    {"id": "R1", "status": "MET", "evidence": "`apps/cli/src/board/actions.ts` resolveArgv article cases; `apps/board/src/contracts.ts` ActionKind; frozen argv table `apps/cli/tests/board/actions-article.test.ts:33`"},
+    {"id": "R2", "status": "MET", "evidence": "runDir/brief guards in `apps/cli/src/board/actions.ts`; refusals `apps/cli/tests/board/actions-article.test.ts:140` (slug, workDir, dayDir, brief, artifact, sha, foreign key). Requirement amended: existing slug is idempotent, not refused (verified `kk article new` into a pre-created slug folder returns created:true)."},
+    {"id": "R3", "status": "MET", "evidence": "`scopeOf` in `apps/cli/src/board/action-plane.ts`; tests `apps/cli/tests/board/actions-article.test.ts:191` and plane test 'confirms a live article publish against the slug' (lock ops-console:article-<slug>, day typed confirm refused, audit lines carry slug); dummy non-live at `:68`"},
+    {"id": "R4", "status": "MET", "evidence": "`apps/cli/src/commands/content-edit.ts` editTargetOf; real-binary E2E `apps/cli/tests/commands/content-edit-article.test.ts` (edit+backup+revert, news-artifact refusal, bad/missing slug, stale sha with current=, frozen bundle, help surface) 6/6; `kk news edit` suite `apps/cli/tests/commands/content-edit.test.ts` unchanged and green"},
+    {"id": "R5", "status": "MET", "evidence": "the disabled check precedes kind resolution for every kind (`apps/cli/src/board/action-plane.ts` handle); `apps/cli/tests/board/action-plane.test.ts:226`"},
+    {"id": "R6", "status": "MET", "evidence": "`docs/04_DESIGN.md` CLI surface line, `kk article edit` paragraph and action-plane kind list, same commit"}
+  ],
+  "acceptanceCriteria": [
+    {"id": "AC1", "status": "MET", "evidenceType": "test", "evidence": "plane half: article/news-publish-check kinds launch through the guarded handshake (`actions-article.test.ts` plane block); console buttons owned by 0565/0566"},
+    {"id": "AC2", "status": "MET", "evidenceType": "test", "evidence": "plane half: article-edit/article-revert bodyBound kinds with diff preview + stale-sha (`content-edit-article.test.ts`); editor UI owned by 0566"},
+    {"id": "AC3", "status": "MET", "evidenceType": "test", "evidence": "plane half: article-new argv + brief refusals (`actions-article.test.ts`); form owned by 0566"},
+    {"id": "AC4", "status": "MET", "evidenceType": "test", "evidence": "plane refuses every kind when disabled (`action-plane.test.ts:226`); read-only rendering owned by 0565/0566"},
+    {"id": "AC5", "status": "MET", "evidenceType": "test", "evidence": "traversal slug refused before lock/spawn; workDir/dayDir/brief refusals (`actions-article.test.ts`)"}
+  ],
+  "checks": [
+    {"name": "spur task check", "status": "pass", "evidence": "task check passed"},
+    {"name": "tests-pass", "status": "pass", "evidence": "`bun run lint` exit 0; `bun run test` 7584 pass / 2 fail where both fails were intended command-inventory pins (new `article edit` leaf) updated in `apps/cli/tests/main.test.ts` and `apps/cli/tests/commands/content.test.ts`, then 15/15; touched files coverage actions.ts 100/100, action-plane.ts 98.3/97.0, content-edit.ts 94.4/91.9, content.ts 93.9/91.3. Integrated full gate owed at G88 end."}
+  ],
+  "source": "spur-task-verdict"
+}

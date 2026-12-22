@@ -4,7 +4,14 @@ import type { ActionKind } from '@gobing-ai/kk-board/contracts';
 import { openStore, resolveStorePath } from '@gobing-ai/kk-store';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import { type Command, CommanderError } from 'commander';
-import { EDIT_ARTIFACTS, EDIT_BODY_CAP_BYTES, editArtifactRelative } from '../board/actions';
+import {
+    ARTICLE_EDIT_ARTIFACTS,
+    articleDraftRelative,
+    EDIT_ARTIFACTS,
+    EDIT_BODY_CAP_BYTES,
+    editArtifactRelative,
+    SLUG_PATTERN,
+} from '../board/actions';
 import { resolveKkConfigPath } from '../invoke';
 import { consoleOutput } from '../output';
 import { resolveBundlePath } from '../publish-matrix';
@@ -37,8 +44,8 @@ const parseJson = JSON.parse.bind(JSON);
 /** The closed artifact allowlist: the two drafts an operator may correct before a re-render. */
 export const EDITABLE_ARTIFACTS = EDIT_ARTIFACTS;
 
-/** One editable artifact id. */
-export type EditableArtifact = (typeof EDITABLE_ARTIFACTS)[number];
+/** One editable artifact id: a news draft or an article draft (G88, `kk article edit`). */
+export type EditableArtifact = (typeof EDITABLE_ARTIFACTS)[number] | (typeof ARTICLE_EDIT_ARTIFACTS)[number];
 
 /** The closed refusal vocabulary; each is a `news.edit.*` code the CLI and the plane share. */
 export const EDIT_REFUSALS = [
@@ -100,13 +107,13 @@ export function byteLengthOf(text: string): number {
  * Script: `24-script/<day>_08_script_voicescript.yaml`, which the render stage never overwrites
  * (`daily-stages.ts:5650-5656`), so an edit survives a re-render.
  */
-export function artifactPath(dayDir: string, day: string, artifact: EditableArtifact): string {
+export function artifactPath(dayDir: string, day: string, artifact: (typeof EDITABLE_ARTIFACTS)[number]): string {
     return join(dayDir, editArtifactRelative(day, artifact));
 }
 
 /** The artifact's extension, used for backup names. */
 function extensionOf(artifact: EditableArtifact): string {
-    return artifact === 'article' ? 'md' : 'yaml';
+    return artifact === 'script' ? 'yaml' : 'md';
 }
 
 /** The day's edit-backup directory. */
@@ -219,9 +226,8 @@ async function frozenReason(fs: FileSystem, dayDir: string): Promise<string | nu
         : null;
 }
 
-/** Direct edits serialize with each other and with the Board's lock-held child. */
-async function withEditLock(day: string, edit: () => Promise<void>): Promise<void> {
-    const name = `ops-console:${day}`;
+/** Direct edits serialize with each other and with the Board's lock-held child (same lock name). */
+async function withEditLock(name: string, edit: () => Promise<void>): Promise<void> {
     const store = await openStore({ path: await resolveStorePath(resolveKkConfigPath()) });
     const mine = process.env.KK_LOCK_HOLDER;
     const holder = `kk-news-edit:${crypto.randomUUID()}`;
@@ -242,9 +248,12 @@ async function withEditLock(day: string, edit: () => Promise<void>): Promise<voi
     }
 }
 
-/** Options accepted by `kk news edit`. */
+/** Options accepted by `kk news edit` / `kk article edit`. */
 export interface EditOptions {
-    runDate: string;
+    /** `news` (default) keys the run by `--run-date`; `article` keys it by `--slug`. */
+    noun?: 'news' | 'article';
+    runDate?: string;
+    slug?: string;
     artifact: string;
     fromFile?: string;
     baseSha?: string;
@@ -254,17 +263,59 @@ export interface EditOptions {
 /** The `{code,message}` refusal the CLI prints and `main()` maps to an exit code. */
 function refuse(code: EditRefusal, message: string, currentSha: string | null = null): never {
     const suffix = currentSha === null ? '' : ` current=${currentSha}`;
+    // The refusal vocabulary is shared by both nouns (`news.edit.*`), so the plane maps one set.
     const text = `kk.news.edit.failed: ${code}: ${message}${suffix}`;
     consoleOutput.error(text);
     throw new CommanderError(1, code, text);
 }
 
-/** Parse `--artifact` against the closed enum. */
-function artifactOf(raw: string): EditableArtifact {
-    if (!(EDITABLE_ARTIFACTS as readonly string[]).includes(raw)) {
-        refuse('news.edit.artifact.unknown', `--artifact must be one of ${EDITABLE_ARTIFACTS.join('|')}, got '${raw}'`);
+/** Parse `--artifact` against the noun's closed enum. */
+function artifactOf(raw: string, allowed: readonly string[]): EditableArtifact {
+    if (!allowed.includes(raw)) {
+        refuse('news.edit.artifact.unknown', `--artifact must be one of ${allowed.join('|')}, got '${raw}'`);
     }
     return raw as EditableArtifact;
+}
+
+/** Where one edit lands: the run directory, the artifact file and the lock both writers share. */
+interface EditTarget {
+    runDir: string;
+    path: string;
+    lock: string;
+}
+
+/** Resolve the noun's run directory and artifact path; nothing caller-supplied reaches the path. */
+async function editTargetOf(
+    fs: FileSystem,
+    options: EditOptions,
+): Promise<{ target: EditTarget; artifact: EditableArtifact }> {
+    const configFile = configPath();
+    if (options.noun === 'article') {
+        const artifact = artifactOf(options.artifact, ARTICLE_EDIT_ARTIFACTS);
+        const slug = options.slug ?? '';
+        if (!SLUG_PATTERN.test(slug)) refuse('news.edit.day.invalid', '--slug must be a lowercase article slug');
+        const config = await readConfig(configFile, fs);
+        const runDir = join(resolveWorksDir(config, configFile), 'kk-article-generate', slug);
+        if (!(await fs.exists(runDir)))
+            refuse('news.edit.source.unreadable', `no kk-article-generate run at ${runDir}`);
+        return {
+            artifact,
+            target: { runDir, path: join(runDir, articleDraftRelative(artifact)), lock: `ops-console:article-${slug}` },
+        };
+    }
+    const artifact = artifactOf(options.artifact, EDITABLE_ARTIFACTS);
+    const day = normalizeRunDate(options.runDate ?? '');
+    if (day === undefined) refuse('news.edit.day.invalid', '--run-date must be a calendar date');
+    const { dayDir, exists } = await resolveEditDayDir(fs, configFile, day);
+    if (!exists) refuse('news.edit.source.unreadable', `no kk-news-generate day directory at ${dayDir}`);
+    return {
+        artifact,
+        target: {
+            runDir: dayDir,
+            path: artifactPath(dayDir, day, artifact as (typeof EDITABLE_ARTIFACTS)[number]),
+            lock: `ops-console:${day}`,
+        },
+    };
 }
 
 /** The new body text: from `--from-file`, or stdin for `-`, capped before anything consumes it. */
@@ -320,13 +371,8 @@ export async function currentArtifact(fs: FileSystem, path: string): Promise<str
  */
 export async function editAction(options: EditOptions): Promise<void> {
     const fs = createNodeFileSystem();
-    const configFile = configPath();
-    const artifact = artifactOf(options.artifact);
-    const day = normalizeRunDate(options.runDate);
-    if (day === undefined) refuse('news.edit.day.invalid', '--run-date must be a calendar date');
-    const { dayDir, exists } = await resolveEditDayDir(fs, configFile, day);
-    if (!exists) refuse('news.edit.source.unreadable', `no kk-news-generate day directory at ${dayDir}`);
-    const path = artifactPath(dayDir, day, artifact);
+    const { target, artifact } = await editTargetOf(fs, options);
+    const { runDir: dayDir, path } = target;
 
     const reverting = options.revert === true;
     let body: string | undefined;
@@ -337,7 +383,7 @@ export async function editAction(options: EditOptions): Promise<void> {
         body = await readBody(fs, options.fromFile);
     }
 
-    await withEditLock(day, async () => {
+    await withEditLock(target.lock, async () => {
         const before = await currentArtifact(fs, path);
         const frozen = await frozenReason(fs, dayDir);
         if (frozen !== null) refuse('news.edit.frozen', frozen);
@@ -379,35 +425,53 @@ function emit(record: EditRecord): void {
 
 /** Options accepted by the registered command. */
 interface RegisteredEditOptions {
-    runDate: string;
+    runDate?: string;
+    slug?: string;
     artifact: string;
     fromFile?: string;
     baseSha?: string;
     revert?: boolean;
 }
 
-/** The two action kinds this verb backs (`edit-artifact`, `revert-artifact`). */
-export const EDIT_ACTION_KINDS: readonly ActionKind[] = ['edit-artifact', 'revert-artifact'];
+/** The action kinds this verb backs (news `edit-artifact`/`revert-artifact`, `article-edit`/`article-revert`). */
+export const EDIT_ACTION_KINDS: readonly ActionKind[] = [
+    'edit-artifact',
+    'revert-artifact',
+    'article-edit',
+    'article-revert',
+];
 
 /**
- * Register `kk news edit` for the news noun (design §1.3, after the publish-step verbs).
+ * Register `kk news edit` / `kk article edit` (design §1.3, after the publish-step verbs).
  *
- * The module registers through `registerContentVerbs` only for `noun === 'news'`; it parses nothing
+ * The module registers through `registerContentVerbs` for `news` and `article`; it parses nothing
  * at module scope and never terminates the process directly (surface rule §1).
  */
 export function registerContentEditCommand(group: Command, noun: string, _defaultType: string): void {
-    if (noun !== 'news') return;
-    group
+    if (noun !== 'news' && noun !== 'article') return;
+    const article = noun === 'article';
+    const command = group
         .command('edit')
-        .description('replace or revert an allowlisted day artifact (G84)')
-        .option('--run-date <YYYYMMDD>', 'news run date')
-        .option(`--artifact <${EDITABLE_ARTIFACTS.join('|')}>`, 'which draft to edit')
+        .description(
+            article
+                ? 'replace or revert an allowlisted article draft (G88)'
+                : 'replace or revert an allowlisted day artifact (G84)',
+        );
+    if (article) command.option('--slug <slug>', 'article run slug');
+    else command.option('--run-date <YYYYMMDD>', 'news run date');
+    command
+        .option(
+            `--artifact <${(article ? ARTICLE_EDIT_ARTIFACTS : EDITABLE_ARTIFACTS).join('|')}>`,
+            'which draft to edit',
+        )
         .option('--from-file <path|->', 'new body; `-` reads stdin')
         .option('--base-sha <hex>', 'sha256 the body was written against (conflict when it moved)')
         .option('--revert', 'restore the newest backup of that artifact')
         .action(async (options: RegisteredEditOptions) => {
             await editAction({
-                runDate: options.runDate,
+                noun: article ? 'article' : 'news',
+                ...(options.runDate === undefined ? {} : { runDate: options.runDate }),
+                ...(options.slug === undefined ? {} : { slug: options.slug }),
                 artifact: options.artifact,
                 ...(options.fromFile === undefined ? {} : { fromFile: options.fromFile }),
                 ...(options.baseSha === undefined ? {} : { baseSha: options.baseSha }),

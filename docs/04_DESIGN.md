@@ -556,8 +556,13 @@ served. Workflow Config Summary shows only sanitized recorded run values — cur
 defaults live in Settings → Workflows, and uncaptured historical keys stay explicitly unknown.
 
 **Guarded action plane (G83, task 0442).** The module API has one write route,
-`POST /api/actions/<kind>`, over the closed six-kind allowlist (`publish-retry`, `publish-window`,
-`generate-from-node`, `rerender-step`, `cancel-run`, `store-release`). Off by default:
+`POST /api/actions/<kind>`, over the closed kind allowlist (`publish-retry`, `publish-window`,
+`generate-from-node`, `rerender-step`, `cancel-run`, `store-release`, G84's `edit-artifact`/`revert-artifact`,
+and G88's `news-publish-check` plus the article family `article-new` `{slug, from}`, `article-generate`
+`{slug}`, `article-publish` `{slug, window, dummy?}`, `article-publish-retry` `{slug, window, channels?}`,
+`article-publish-check` `{slug, workDir, window}`, `article-edit`/`article-revert` — argv table in
+`docs/design/kk-desk-interim-consoles.md` §5). An article kind locks `ops-console:article-<slug>`, a live
+one confirms by typing the slug, and its audit lines land in `<works>/kk-article-generate/<slug>/actions.jsonl`. Off by default:
 `board.actions.enabled: true` in `~/.config/kk/config.yaml` (resolved through `resolveKkConfigPath`) —
 a Board restart picks it up. A POST requires the exact Board `Origin`, the matching `Host`, and
 `X-KK-Action: 1`. The gateway validates the public request and rewrites Origin and Host to the
@@ -1731,6 +1736,8 @@ kk news digest       --run-date <YYYYMMDD> [--json]
 kk news digest       --days --from <YYYYMMDD> --until <YYYYMMDD> [--json]
 kk news edit         --run-date <YYYYMMDD> --artifact article|script
                      (--from-file <path|-> --base-sha <sha256> | --revert)
+kk article edit      --slug <slug> --artifact draft|draft-ja|draft-zh
+                     (--from-file <path|-> --base-sha <sha256> | --revert)              # G88 (0564)
 kk news digest       --run-date <YYYYMMDD> --push [--trigger generate|after-generate|cn-peak|overseas-rss]
                      [--dry-run]
 kk article publish-plan | publish-check | publish-send | publish-settle | publish-report
@@ -1765,7 +1772,12 @@ revert is itself revertible. The plane exposes the two matching kinds — `edit-
 `{day, artifact, baseSha}` (preview returns the unified diff, execute writes the body to the child's
 stdin) and `revert-artifact` `{day, artifact}` — with the token binding
 `sha256(kind + argv + sha256(body))` and a stale `baseSha` answered as `409 actions.artifact.stale`
-carrying the current sha, before any child exists. `projectDay()` re-arms the gate: a recorded safety
+carrying the current sha, before any child exists. **`kk article edit` (G88, task 0564)** is the same
+machinery keyed by `--slug` (a lowercase slug whose run folder `<works>/kk-article-generate/<slug>`
+must exist): `draft` → `3-draft-draft-article.md`, `draft-ja`/`draft-zh` → `.ja.md`/`.zh.md`, backups
+under `<slug>/edits/`, lock `ops-console:article-<slug>`, `news.edit.frozen` when
+`4-publish/bundle.json` carries `contentType`; it shares the `news.edit.*` refusal vocabulary so the
+plane maps one set. `projectDay()` re-arms the gate: a recorded safety
 verdict whose digest no longer matches the draft (mirroring `safety-artifact-check.ts`'s
 `draftDigest`), or an article body newer than `content.json`, reads `safety.stale` and raises the
 `artifact-edited` attention rule with the ordered re-render recipes.
