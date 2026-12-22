@@ -5268,14 +5268,18 @@ function voicescriptToBlockYaml(script: Record<string, unknown>): string {
  * pre-spend script floor gate wants the opposite: a slow rate over-predicts minutes and passes a
  * thin script into the 1-2 h synthesis, which the measured gate refuses after the spend
  * (20261111 a17: 4,805-char script estimated 16.3 min at 4.95, rendered 14.2 min at a measured
- * 5.64 chars/s; band 5.33-5.88 across 20261004/07 + the 0237 live dry run). 5.6 — the band center
+ * 5.64 chars/s; band 5.24-5.94 across the measured history). 5.6 — the band center
  * and the voicebox default — refuses a17-class days before any spend; slow-mix days near the
  * floor may be refused early, the cheaper error per the ceiling gate's own economics.
  * voxcpm joined the band 2026-11-25: 5.31-5.70 chars/s over 20261118-25 (median 5.6). At its 5.2 fit
  * rate, 20261124's 4,200-char script estimated 13.6 min, passed the 13 min floor, then rendered 12.6.
+ * 2026-12-22: the band-center 5.6 let a 4,456-char voxcpm script pass script-check at 13.4 min and
+ * render 12.96 min (5.79 chars/s) — refused after 23 min of TTS, script-fix never fired. The floor
+ * gate now assumes the fast end of the band (5.94 → 6.0): an under-floor script is flagged by
+ * script-check (one targeted script-fix lengthening pass) or refused pre-spend.
  * Every measured driver now sits in the same band, so the floor rate is driver-independent.
  */
-const SCRIPT_FLOOR_CHAR_RATE = 5.6;
+const SCRIPT_FLOOR_CHAR_RATE = 6.0;
 
 /** Measured driver rates from dailyGenerate. Unknown drivers reuse the voicebox rate. */
 function spokenCharRate(vdriver: string): number {
