@@ -874,6 +874,8 @@ async function setup(): Promise<void> {
     await seedCollectStore();
     // 4c. G81/0319: 35 extra tick days so the All channel-yield aggregate spans multiple pages.
     await seedChannelTicks();
+    // 4d. G88/0565: two Daily AI News days — today still running, yesterday settled.
+    seedNewsDays();
 
     // 5. The installed Board serves the browser contributions and their module API.
     const boardPort = freePort();
@@ -903,6 +905,37 @@ async function setup(): Promise<void> {
     }
     page = await browser.newPage();
     page.setDefaultTimeout(15_000);
+}
+
+/**
+ * A `YYYYMMDD` key `offset` days from today. `bun test` runs in UTC while Chromium uses the machine's
+ * zone, so the seeded days sit one day back: inside the browser's last-31-local-days range either way.
+ */
+function localDayKey(offset: number): string {
+    const now = new Date();
+    const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+    return `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}`;
+}
+
+/** G88/0565: a running day (receipt + one open step) and a settled day with a publish plan. */
+function seedNewsDays(): void {
+    const days = [
+        { day: localDayKey(-1), status: 'running', ended: false },
+        { day: localDayKey(-2), status: 'done', ended: true },
+    ];
+    for (const { day, status, ended } of days) {
+        const dir = join(project, '.works/kk-news-generate', day);
+        mkdirSync(join(dir, '4-publish'), { recursive: true });
+        const runId = `kk-news-generate-${day}-e2e`;
+        writeFileSync(join(dir, 'schedule-receipt.json'), JSON.stringify({ schemaVersion: 1, runId, status }));
+        const step = {
+            step: 'extract',
+            startedAt: '2026-12-20T12:00:00Z',
+            ...(ended ? { endedAt: '2026-12-20T12:00:40Z' } : {}),
+        };
+        writeFileSync(join(dir, 'step-timing.json'), `${JSON.stringify(step)}\n`);
+        writeFileSync(join(dir, '3-draft-article.md'), `# ${day}\n\nseeded draft\n`);
+    }
 }
 
 /** Open one module route (optionally with a query and a hash) and wait for its shell to mount. */
@@ -1007,10 +1040,10 @@ describe('installed Board native modules (AC1/AC7)', () => {
             expect(await page.locator(`.kk-board-${module.entry}`).count(), module.id).toBe(1);
             const heading = await page.locator('h1').first().textContent();
             expect(heading?.trim(), module.id).toBe(module.name);
-            // Collect keeps the legacy four-tab strip; Media Desk ships six tabs on `ModuleTabs`
+            // Collect keeps the legacy four-tab strip; Media Desk ships eight tabs on `ModuleTabs`
             // (0556: Hub & Pipeline, Editorial Studio, A/V Production, Publish Center, Schedule &
-            // Ops, Run Inspector).
-            const tabCount = module.id === 'kk-desk' ? 6 : 4;
+            // Ops, Run Inspector; G88/0565: the two interim content consoles).
+            const tabCount = module.id === 'kk-desk' ? 8 : 4;
             const selector = module.id === 'kk-desk' ? '[role="tab"]' : '.kk-board-tabs button';
             expect(await page.locator(selector).count(), module.id).toBe(tabCount);
         }
@@ -1246,6 +1279,8 @@ describe('Media Desk shell and Studio (G864, 0556)', () => {
                 'Publish Center',
                 'Schedule & Ops',
                 'Run Inspector',
+                'Daily AI News · interim',
+                'IT Content · interim',
             ]);
             // The Hub is the default tab; the seeded item's card is what settles the default state.
             expect(await selectedTab('Hub & Pipeline')).toBe('true');
@@ -1733,6 +1768,59 @@ describe('judge confidence vocabulary (AC3/AC7)', () => {
         // retired Summary view's "Safety confidence" fact is gone with the run-centric module, so
         // the browser half of this case retires here and 0441 re-covers it on the per-run tabs.
     }, 30_000);
+});
+
+// Runs before the Collect store blocks below: they move kk.db away and back, after which the Desk
+// shell's own /desk/state and /desk/accounts reads answer 500 (pre-existing, unrelated to the console).
+describe('Media Desk Daily AI News interim console (G88/0565)', () => {
+    it('defaults to the newest day, shows the running header and copy-only routine actions, and survives a missing day', async () => {
+        if (!ready || page === null) throw new Error('setup did not complete');
+        const view: Page = page;
+        const today = localDayKey(-1);
+        const yesterday = localDayKey(-2);
+        const artifacts = join(REPO, '.works/test-artifacts/g88');
+        mkdirSync(artifacts, { recursive: true });
+        const evidence: Record<string, unknown> = { today, yesterday };
+        const errors = await consoleErrorsDuring(async () => {
+            await openModule('kk-desk', query(), 'tab=daily');
+            const header = view.getByTestId('console-header');
+            await header.waitFor();
+            expect(await view.locator('#desk-daily-day').inputValue()).toBe(today);
+            const headerText = await header.innerText();
+            expect(headerText).toContain('running');
+            expect(headerText).toContain('extract');
+            expect(await header.getByRole('link', { name: 'View trace' }).getAttribute('href')).toBe(
+                `#tab=inspector&run=kk-news-generate-${today}-e2e`,
+            );
+            const actions = view.getByTestId('console-actions');
+            const actionsText = await actions.innerText();
+            // The fixture keeps the plane off: every routine command renders, none can be previewed.
+            expect(actionsText).toContain('Mutations are disabled');
+            expect(actionsText).toContain(`kk news publish --run-date ${today} --window cn-peak`);
+            expect(actionsText).toContain('cancel run');
+            expect(await actions.getByRole('button', { name: 'preview' }).count()).toBe(0);
+            evidence.headerToday = headerText;
+            evidence.routineActions = await view.locator('[data-testid^="console-action-"]').count();
+            await view.screenshot({ path: join(artifacts, 'daily-console-today.png'), fullPage: true });
+
+            await view.locator('#desk-daily-day').selectOption(yesterday);
+            await view.waitForFunction((day) => globalThis.location.hash.includes(`day=${day}`), yesterday);
+            await view.waitForFunction(
+                () => !document.querySelector('[data-testid="console-header"]')?.textContent?.includes('refreshing'),
+            );
+            const settled = await view.getByTestId('console-header').innerText();
+            expect(settled).toContain('settled');
+            expect(await view.getByTestId('console-actions').innerText()).not.toContain('cancel run');
+            evidence.headerYesterday = settled;
+
+            await openModule('kk-desk', query(), 'tab=daily&day=19990101');
+            await view.getByText('Could not load 19990101').waitFor();
+            expect(await view.locator('#desk-daily-day').isEnabled()).toBe(true);
+            await view.screenshot({ path: join(artifacts, 'daily-console-missing-day.png'), fullPage: true });
+        });
+        expect(errors.filter((message) => !message.includes('404'))).toEqual([]);
+        writeFileSync(join(artifacts, 'daily-console.json'), `${JSON.stringify(evidence, null, 4)}\n`);
+    }, 60_000);
 });
 
 describe('Collect store views over a seeded store (G81/0309 R1)', () => {

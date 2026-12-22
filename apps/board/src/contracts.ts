@@ -456,6 +456,10 @@ export interface DailyDigest {
     /** Figure → the artifact path or run id that supplied it (R2). */
     sources: Record<string, string>;
     diagnostics: BoardDiagnostic[];
+    /** Exactly the summary `kk news status --run-date <day>` prints (G88/0565); absent from an older reader. */
+    summary?: Record<string, unknown>;
+    /** Server-built routine recipes for the console buttons (G88/0565); absent from an older reader. */
+    recipes?: Recipe[];
 }
 
 /**

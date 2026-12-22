@@ -1,10 +1,16 @@
 import type {
+    ArticleArtifactDocument,
+    ArticleRunDigest,
+    ArticleRunSummary,
     BoardHealth,
     CollectChannelYield,
     CollectRunStore,
     CollectStoreItems,
     CollectStoreOverview,
     CollectStoreSelections,
+    DailyDigest,
+    DayArtifactDocument,
+    DaySummary,
     RunConfig,
     RunEvidence,
     RunResults,
@@ -138,6 +144,23 @@ export interface BoardClient {
      * gateway prefix. `null` when the payload does not match the shipped contract.
      */
     externalJobs(status?: 'active' | 'all'): Promise<ExternalJobsResponse | null>;
+    /** The day list for the Daily AI News console (G88/0565): `from..until`, at most 31 days. */
+    days(from: string, until: string): Promise<DaySummary[]>;
+    /** One day's digest. */
+    day(day: string): Promise<DailyDigest>;
+    /** One editable draft of a day. */
+    dayArtifact(day: string, artifact: string): Promise<DayArtifactDocument>;
+    /** The IT Content run list (G88/0566). */
+    articles(): Promise<ArticleRunSummary[]>;
+    /** One IT Content run's digest. */
+    article(slug: string): Promise<ArticleRunDigest>;
+    /** One IT Content run artifact. */
+    articleArtifact(slug: string, artifact: string): Promise<ArticleArtifactDocument>;
+    /**
+     * POST one action-plane request (preview `{params}` or launch `{params, token, typedConfirm?}`).
+     * Resolves with the status and body on a refusal too: the console shows the refusal code.
+     */
+    action(kind: string, body: Record<string, unknown>): Promise<{ status: number; body: unknown }>;
 }
 
 /**
@@ -307,6 +330,29 @@ export function createBoardClient(options: BoardClientOptions): BoardClient {
                 `${moduleApi}/api/workflows/${encodeURIComponent(workflow)}/runs/${encodeURIComponent(runId)}/evidence`,
             ),
         progress: (runId) => getJson<unknown>(`${board}/api/runs/${encodeURIComponent(runId)}/progress`),
+        days: (from, until) =>
+            getJson<DaySummary[]>(
+                `${moduleApi}/api/days?from=${encodeURIComponent(from)}&until=${encodeURIComponent(until)}`,
+            ),
+        day: (day) => getJson<DailyDigest>(`${moduleApi}/api/days/${encodeURIComponent(day)}`),
+        dayArtifact: (day, artifact) =>
+            getJson<DayArtifactDocument>(
+                `${moduleApi}/api/days/${encodeURIComponent(day)}/artifacts/${encodeURIComponent(artifact)}`,
+            ),
+        articles: () => getJson<ArticleRunSummary[]>(`${moduleApi}/api/articles`),
+        article: (slug) => getJson<ArticleRunDigest>(`${moduleApi}/api/articles/${encodeURIComponent(slug)}`),
+        articleArtifact: (slug, artifact) =>
+            getJson<ArticleArtifactDocument>(
+                `${moduleApi}/api/articles/${encodeURIComponent(slug)}/artifacts/${encodeURIComponent(artifact)}`,
+            ),
+        action: async (kind, body) => {
+            const response = await doFetch(`${moduleApi}/api/actions/${encodeURIComponent(kind)}`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json', 'x-kk-action': '1' },
+                body: JSON.stringify(body),
+            });
+            return { status: response.status, body: await response.json().catch(() => null) };
+        },
         externalJobs: async (status = 'active') => {
             const params = new URLSearchParams({ status });
             return parseExternalJobs(await getJson<unknown>(`${board}/api/runs/external-jobs?${params.toString()}`));

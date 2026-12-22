@@ -624,12 +624,12 @@ export function accountCards(rows: AccountRows): AccountCard[] {
 /* ── G864 / task 0507 + G87 / task 0556: shell navigation and panel projections ───────────────── */
 
 /**
- * The six top-level Desk tabs, in contract order (0556 R1).
+ * The top-level Desk tabs, in contract order (0556 R1).
  *
  * Append-only: `ModuleTabs` renders this order verbatim and the hash stores the id, so reordering
  * rewrites every bookmarked `#tab=` link.
  */
-export const DESK_TABS = ['hub', 'editorial', 'av', 'publish', 'ops', 'inspector'] as const;
+export const DESK_TABS = ['hub', 'editorial', 'av', 'publish', 'ops', 'inspector', 'daily', 'itc'] as const;
 
 /** One Desk tab id. */
 export type DeskTab = (typeof DESK_TABS)[number];
@@ -643,10 +643,15 @@ export type OpsSubTab = (typeof DESK_OPS_SUBTABS)[number];
 /**
  * The workflows Media Desk renders in the shared external-jobs panel (G866 R6).
  *
- * The desk's own GPU-bound formats: video renders, song takes, and the desk generation workflow.
- * `kk-news-generate` is deliberately absent — its jobs belong to the Daily AI Voice view.
+ * The desk's own GPU-bound formats plus the two content families the interim consoles drive (G88/0565 R5).
  */
-export const DESK_JOB_WORKFLOWS = ['kk-video-generate', 'kk-music', 'kk-desk-generate'] as const;
+export const DESK_JOB_WORKFLOWS = [
+    'kk-video-generate',
+    'kk-music',
+    'kk-desk-generate',
+    'kk-news-generate',
+    'kk-article-generate',
+] as const;
 
 /** Tab labels as `ModuleTabs` shows them. */
 export const DESK_TAB_LABELS: Record<DeskTab, string> = {
@@ -656,6 +661,8 @@ export const DESK_TAB_LABELS: Record<DeskTab, string> = {
     publish: 'Publish Center',
     ops: 'Schedule & Ops',
     inspector: 'Run Inspector',
+    daily: 'Daily AI News · interim',
+    itc: 'IT Content · interim',
 };
 
 /** Sub-tab labels for the Schedule & Ops nav. */
@@ -690,7 +697,15 @@ export interface DeskLocation {
     runId?: string;
     /** The Schedule & Ops sub-tab; only kept while `tab` is `ops`. */
     ops?: OpsSubTab;
+    /** The `YYYYMMDD` day the Daily AI News console shows; only kept while `tab` is `daily`. */
+    day?: string;
+    /** The IT Content run slug; only kept while `tab` is `itc`. */
+    slug?: string;
 }
+
+/** The reader's own day and slug shapes: anything else never reaches a request (G88/0565 R1). */
+const DAY_KEY = /^\d{8}$/;
+const RUN_SLUG = /^(?=.{1,96}$)[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /** `value` when it is one of `allowed`, else `undefined`. */
 function oneOf<T extends string>(value: string | null, allowed: readonly T[]): T | undefined {
@@ -715,12 +730,18 @@ export function parseDeskHash(hash: string): DeskLocation {
     const type = oneOf(params.get('type'), DESK_OUTPUT_TYPES);
     const runId = params.get('run') || undefined;
     const ops = tab === 'ops' ? (oneOf(params.get('ops'), DESK_OPS_SUBTABS) ?? legacy?.ops) : undefined;
+    const rawDay = params.get('day');
+    const day = tab === 'daily' && rawDay !== null && DAY_KEY.test(rawDay) ? rawDay : undefined;
+    const rawSlug = params.get('slug');
+    const slug = tab === 'itc' && rawSlug !== null && RUN_SLUG.test(rawSlug) ? rawSlug : undefined;
     return {
         tab,
         ...(itemId === undefined ? {} : { itemId }),
         ...(type === undefined ? {} : { type }),
         ...(runId === undefined ? {} : { runId }),
         ...(ops === undefined ? {} : { ops }),
+        ...(day === undefined ? {} : { day }),
+        ...(slug === undefined ? {} : { slug }),
     };
 }
 
@@ -737,6 +758,8 @@ export function formatDeskHash(loc: DeskLocation): string {
     if (loc.type) params.set('type', loc.type);
     if (loc.runId) params.set('run', loc.runId);
     if (loc.ops) params.set('ops', loc.ops);
+    if (loc.day) params.set('day', loc.day);
+    if (loc.slug) params.set('slug', loc.slug);
     return `#${params.toString()}`;
 }
 

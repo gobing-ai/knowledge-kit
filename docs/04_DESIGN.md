@@ -468,7 +468,11 @@ reason when launches are off. `kk news digest` resolves the same switch through
 
 With the two day routes and the four Collect store routes taking declared parameters, every other
 route still refuses all of them. Shapes: `DailyDigest` (`{schemaVersion: 1, day, status,
-generation, windows[], safety, attention[], sources, diagnostics}`) and `DaySummary` (`{day, status,
+generation, windows[], safety, attention[], sources, diagnostics, summary?, recipes?}`; G88/0565
+added `summary` — exactly the object `kk news status --run-date <day>` prints — and `recipes`, the
+server-built routine buttons: per window `news-publish-check`, dummy and live `publish-window` and
+`publish-retry`, `rerender-step` voice/cards/render, and `cancel-run` only while the launch receipt
+says `running`) and `DaySummary` (`{day, status,
 runId, windows[], durations[]}`) in `apps/board/src/contracts.ts`; `DayStatus` is
 `ok|attention|failed|running|unknown`, worst-of in that order, and `unknown` is what a day with no
 recorded evidence answers — never `ok`.
@@ -2276,7 +2280,10 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
 - **Media Desk 3.0 shell (G87, task 0556):** the tab strip is `hub · editorial · av · publish · ops ·
   inspector` and the hash carries
   `#tab=<hub|editorial|av|publish|ops|inspector>[&item=<id>][&type=<article|image|storyboard|song|podcast|video>][&run=<runId>][&ops=<schedule|insights|collectors|brand>]`;
-  `ops` is read only under `tab=ops` and `type` is omitted at `all`. 2.0 tabs still resolve —
+  `ops` is read only under `tab=ops` and `type` is omitted at `all`. G88/0565 appends the interim content consoles
+  `daily` (`Daily AI News · interim`, `&day=<YYYYMMDD>`, defaulting to the newest day of the last 31
+  local days) and `itc` (`IT Content · interim`, `&slug=<slug>`); `day`/`slug` are kept only on their
+  own tab and dropped when malformed (`docs/design/kk-desk-interim-consoles.md`). 2.0 tabs still resolve —
   `ideas`/`content` → `hub`; `schedule`/`insights`/`styles` → `ops` with `ops=schedule|insights|brand` —
   so saved links keep working. A hash that is only another spelling of the current state (a 2.0
   tab, a dropped `type=all`) is rewritten in place with `history.replaceState`, so it adds no

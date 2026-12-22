@@ -14,6 +14,7 @@ import { type ComponentType, useCallback, useEffect, useMemo, useState } from 'r
 import { type BoardClient, boardBasePath, createBoardClient } from '../shared/api';
 import { createDeskClient, type DeskClient, type DeskState, type DeskTemplateRow } from './client';
 import { CollectorsPanel } from './collectors-panel';
+import { DailyTab } from './daily-tab';
 import { StudioItemPicker } from './delegated-tabs';
 import { HubPanel, type InboxItem } from './hub-panel';
 import { InsightsPanel } from './insights-panel';
@@ -582,6 +583,17 @@ function DeskModule() {
                 return publishPanel();
             case 'inspector':
                 return <RunInspectorPanel client={client} runId={location.runId} />;
+            case 'daily':
+                return (
+                    <DailyTab
+                        client={boardClient}
+                        day={location.day}
+                        disabled={mutationsDisabled}
+                        onSelectDay={(day) => setLocation({ tab: 'daily', day })}
+                    />
+                );
+            case 'itc':
+                return <EmptyState>IT Content console lands with task 0566.</EmptyState>;
             case 'ops': {
                 const scheduledCount = activeItems.filter((item) =>
                     Boolean(item.scheduledAt || item.publishedAt),
