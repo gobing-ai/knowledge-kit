@@ -2423,3 +2423,26 @@ project stays idle, the 04:30 tick has no scheduler to run on, and nothing logs 
 
 **Detail:** `docs/03_ARCHITECTURE.md` → "kk news schedule guard"; setup, diagnosis and removal in
 `AGENTS.md`; template `scripts/launchd/ai.gobing.kk.news-guard.plist.in`.
+
+## ADR-072: Interim run consoles for daily news and IT articles live as Media Desk tabs over run folders
+
+**Status:** Accepted · **Date:** 2026-12-21 · **Feature:** G88
+
+**Decision.** The daily podcast and IT articles get operator consoles as two top-level Media Desk
+tabs (`Daily AI News`, keyed by `kk-news-generate/<YYYYMMDD>`; `IT Content`, keyed by
+`kk-article-generate/<slug>`), not as re-registered Board modules. Both tabs are read-only
+projections of the run folders the workflows already write — no new table, no second state model —
+and every mutation is a closed-allowlist kind on the existing guarded action plane
+(`POST /api/actions/<kind>`), extended with article-family kinds. The tabs are explicitly interim and
+are retired once Media Desk items operate both families (G881).
+
+**Why.** Media Desk items (ADR-069) do not yet run these two families end to end, and their previous
+consoles were retired (`kk-itc` in G861, the Daily AI Voice module in `5d8328ad4`), leaving the
+daily run operable only from the CLI. Re-registering modules would undo the single-workbench
+convergence; projecting run folders keeps the consoles disposable and the run folder the only truth.
+
+**Rejected.** Restoring `kk-itc` / `kk-daily-ai-voice2` as modules (re-fragments the Board);
+importing runs into `desk_*` tables now (a second state model to reconcile before Desk is ready).
+
+**Detail:** [design satellite](design/kk-desk-interim-consoles.md), including the Media Desk
+extension recipe (§6).

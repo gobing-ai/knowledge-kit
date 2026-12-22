@@ -97,6 +97,8 @@ I7 gives the vault's `tags` field its first writer. The authoring agent states t
 
 Mechanism, DDL and route detail: [design satellite](design/kk-desk-v2-media-desktop.md); surface §1.18.
 
+- **Interim run consoles project run folders (ADR-072, G88).** The `Daily AI News` and `IT Content` tabs read `kk-news-generate/<YYYYMMDD>` and `kk-article-generate/<slug>` through reader routes (`/api/days*`, `/api/articles*`) and mutate only through the guarded action plane's closed kinds; they own no `desk_*` row and are removed by G881. Detail: [design satellite](design/kk-desk-interim-consoles.md).
+
 ## System shape
 
 **VoxCPM adapter (G14, ADR-036 — shipped).** `voxcpm-tts` supplies a `VoiceboxClient` to the
