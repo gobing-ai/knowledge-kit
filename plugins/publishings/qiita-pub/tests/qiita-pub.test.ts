@@ -529,7 +529,7 @@ describe('qiita-pub plugin', () => {
 
         await writeFile(inPath, JSON.stringify(inputContent), 'utf-8');
 
-        const pluginsRoot = join(process.cwd(), 'plugins');
+        const pluginsRoot = join(import.meta.dir, '../../..');
         process.env.KNOWLEDGE_KIT_PUBLISH_TRANSPORT = 'fake';
         try {
             const code = await runInvoke({
@@ -550,5 +550,12 @@ describe('qiita-pub plugin', () => {
         }
 
         await rm(tmpDir, { recursive: true, force: true });
+    });
+
+    test('a mermaid fence stays verbatim Markdown (no diagram renderer on this channel)', () => {
+        const body = '# 見出し\n\n```mermaid\ngraph TD\n  A-->B\n```\n\n説明\n';
+        const markdown = mapContentToQiitaMarkdown({ title: 'Mermaid Qiita', body, format: 'markdown' });
+        expect(markdown).toContain('```mermaid\ngraph TD\n  A-->B\n```');
+        expect(markdown).not.toContain('kk-mermaid');
     });
 });

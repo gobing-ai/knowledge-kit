@@ -24,6 +24,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { parseArgs } from 'node:util';
 import { type Content, ContentSchema, type Result, ResultSchema } from '@gobing-ai/kk-core';
 import type { PublishTransport, PublishTransportPayload } from '@gobing-ai/publish-harness';
+import { prepareMermaidImages } from '@gobing-ai/publish-harness/mermaid-images';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { echoError } from '@gobing-ai/ts-utils';
 // The plugin's public digest-contract surface (2026-10-24).
@@ -87,6 +88,14 @@ interface SurfdashPubOptions {
     episodeTitle?: unknown;
     /** `patch`: the live page URL, named in the cover-skip warning (0432 R2). */
     pageUrl?: unknown;
+}
+
+/** Injectable site-collaborator seams for tests and dry-run hosting. */
+export interface SurfdashPublishDeps {
+    /** Upload one local image to Microfeed and return its `https://` media URL. */
+    uploadImage?: (filePath: string) => Promise<string>;
+    /** Override the Mermaid PNG cache directory (tests). */
+    mermaidCacheDir?: string;
 }
 
 /**
@@ -1049,7 +1058,7 @@ function strOption(
  * deploy must not be patched, and the failure leaves the tree untouched), and the re-sync runs even
  * when no file changed, so a re-run heals rows an earlier run left stale.
  */
-async function patchPost(options: SurfdashPubOptions): Promise<Result> {
+async function patchPost(options: SurfdashPubOptions, deps: SurfdashPublishDeps = {}): Promise<Result> {
     const postPath = resolvePostPath(options);
     if ('error' in postPath) return fail(postPath.error);
     const surfdashRoot = resolveSurfdashRoot();
@@ -1071,7 +1080,7 @@ async function patchPost(options: SurfdashPubOptions): Promise<Result> {
             dateIso: strOption(options, 'dateIso'),
             episodeTitle: strOption(options, 'episodeTitle'),
             pageUrl: strOption(options, 'pageUrl'),
-            uploadLocalCover: uploadCoverToMicrofeed,
+            uploadLocalCover: deps.uploadImage ?? uploadCoverToMicrofeed,
         });
     } catch (error: unknown) {
         return fail(`patch error: ${error instanceof Error ? error.message : String(error)}`);
@@ -1380,7 +1389,7 @@ async function mintLocalePost(options: {
  * Locale scaffolding and translation must happen before Surfdash's strict sync gate runs. The
  * normal `publish` operation uses the same preparation path before refine, CMS sync and deploy.
  */
-async function preparePost(payload: PublishTransportPayload): Promise<PrepareOutcome> {
+async function preparePost(payload: PublishTransportPayload, deps: SurfdashPublishDeps = {}): Promise<PrepareOutcome> {
     const surfdashRoot = resolveSurfdashRoot();
     if (!surfdashRoot) {
         return {
@@ -1445,6 +1454,12 @@ async function preparePost(payload: PublishTransportPayload): Promise<PrepareOut
         return { ok: false, result: failNotSent(`post path escapes ${articlesRoot}`) };
     }
 
+    const optionsObj =
+        payload.options !== undefined && typeof payload.options === 'object' && payload.options !== null
+            ? (payload.options as Record<string, unknown>)
+            : {};
+    const isDryRun = optionsObj.dryRun === true || process.env.KNOWLEDGE_KIT_PUBLISH_TRANSPORT === 'fake';
+
     const rawCover = payload.content.metadata?.coverImage;
     let coverUrl: string | undefined;
     if (typeof rawCover === 'string' && rawCover.trim() !== '') {
@@ -1461,11 +1476,6 @@ async function preparePost(payload: PublishTransportPayload): Promise<PrepareOut
                     result: failNotSent(`metadata.coverImage must be one of ${[...COVER_EXTS].join(', ')}`),
                 };
             }
-            const optsObj =
-                payload.options !== undefined && typeof payload.options === 'object' && payload.options !== null
-                    ? (payload.options as Record<string, unknown>)
-                    : {};
-            const isDryRun = optsObj.dryRun === true || process.env.KNOWLEDGE_KIT_PUBLISH_TRANSPORT === 'fake';
             if (isDryRun) {
                 const safeName = basename(trimmedCover).replace(/[^a-zA-Z0-9._-]/g, '_') || 'cover.png';
                 coverUrl = `https://podcast-media.salty.vip/production/images/dry-run-${safeName}`;
@@ -1506,34 +1516,131 @@ async function preparePost(payload: PublishTransportPayload): Promise<PrepareOut
     const filePath = join(postDir, 'index.md');
     const publishDate = runDate ? `${runDate.slice(0, 4)}-${runDate.slice(4, 6)}-${runDate.slice(6, 8)}` : undefined;
     const mintedDirs = [join('content', 'posts', 'articles', locale, slug)];
-    try {
-        // A post the site's own refine step already marked is not ours to clobber: re-minting it
-        // replaces the refined canonical frontmatter (refine owns `refined`, `seo_title`, …) with
-        // generator defaults and flips an already-published day back to a draft. Keep the file and
-        // reuse it; only genuinely fresh days (no marker) get minted (2026-11-05 tier-0 rerun).
-        await mintLocalePost({ postDir, content: payload.content, coverUrl, locale, publishDate });
-        // An explicit locale on a non-digest prepares exactly one file (0461 R2): a sibling map in the
-        // same Content must not write the other locale dirs. Digests and the env/default path keep the
-        // 0409 bundled-sibling contract.
-        const siblingLocales = explicitLocale ? [] : LOCAL_DRAFTS;
-        for (const draftLocale of siblingLocales) {
+    // R1/R3/R4: prepare and host every diagram before mutating any locale's Markdown. A refined post
+    // is kept as-is by mintLocalePost, so it is not prepared or re-hosted either.
+    interface MintCandidate {
+        postDir: string;
+        content: Content;
+        locale: SupportedLocale;
+    }
+    const candidates: MintCandidate[] = [{ postDir, content: payload.content, locale }];
+    if (!explicitLocale) {
+        for (const draftLocale of LOCAL_DRAFTS) {
             const draft = drafts[draftLocale];
             if (draft === undefined) continue;
             const siblingDir = resolve(articlesRoot, draftLocale, slug);
             if (dirname(resolve(siblingDir)) !== resolve(articlesRoot, draftLocale)) {
                 return { ok: false, result: failNotSent(`post path escapes ${articlesRoot}`) };
             }
+            candidates.push({
+                postDir: siblingDir,
+                content: { ...payload.content, title: draft.title, body: draft.body },
+                locale: draftLocale,
+            });
+        }
+    }
+    const hostedUrls = new Map<string, string>();
+    const preparedCandidates: MintCandidate[] = [];
+    for (const candidate of candidates) {
+        if (readRefinedSnapshot(join(candidate.postDir, 'index.md')) !== undefined) {
+            preparedCandidates.push(candidate);
+            continue;
+        }
+        let prepared: Awaited<ReturnType<typeof prepareMermaidImages>>;
+        try {
+            prepared = await prepareMermaidImages(candidate.content.body, {
+                channel: 'surfdash-pub',
+                ...(deps.mermaidCacheDir === undefined ? {} : { cacheDir: deps.mermaidCacheDir }),
+            });
+        } catch (error: unknown) {
+            return {
+                ok: false,
+                result: failNotSent(error instanceof Error ? error.message : String(error)),
+            };
+        }
+        if (prepared.images.length === 0) {
+            preparedCandidates.push(candidate);
+            continue;
+        }
+        for (const image of prepared.images) {
+            if (hostedUrls.has(image.path)) continue;
+            try {
+                let url: string;
+                if (deps.uploadImage !== undefined) {
+                    url = await deps.uploadImage(image.path);
+                } else if (isDryRun) {
+                    const safeName = basename(image.path).replace(/[^a-zA-Z0-9._-]/g, '_') || 'diagram.png';
+                    url = `https://podcast-media.salty.vip/production/images/dry-run-${safeName}`;
+                } else {
+                    url = await uploadCoverToMicrofeed(image.path);
+                }
+                if (!/^https:\/\//.test(url)) {
+                    throw new Error(`host returned a non-https URL: ${url}`);
+                }
+                hostedUrls.set(image.path, url);
+            } catch (error: unknown) {
+                return {
+                    ok: false,
+                    result: failNotSent(
+                        `surfdash-pub mermaid diagram ${image.index}: image hosting failed (${error instanceof Error ? error.message : String(error)})`,
+                    ),
+                };
+            }
+        }
+        let body = prepared.markdown;
+        for (const image of prepared.images) {
+            const url = hostedUrls.get(image.path);
+            if (url === undefined) {
+                return {
+                    ok: false,
+                    result: failNotSent(`surfdash-pub mermaid diagram ${image.index}: hosted URL is missing`),
+                };
+            }
+            body = body.split(`(${image.path})`).join(`(${url})`);
+        }
+        for (const image of prepared.images) {
+            if (body.includes(image.path)) {
+                return {
+                    ok: false,
+                    result: failNotSent(
+                        `surfdash-pub mermaid diagram ${image.index}: local diagram path survived rewriting`,
+                    ),
+                };
+            }
+        }
+        preparedCandidates.push({ ...candidate, content: { ...candidate.content, body } });
+    }
+    try {
+        // A post the site's own refine step already marked is not ours to clobber: re-minting it
+        // replaces the refined canonical frontmatter (refine owns `refined`, `seo_title`, …) with
+        // generator defaults and flips an already-published day back to a draft. Keep the file and
+        // reuse it; only genuinely fresh days (no marker) get minted (2026-11-05 tier-0 rerun).
+        const primaryCandidate = preparedCandidates[0];
+        if (primaryCandidate === undefined) {
+            return { ok: false, result: failNotSent('no post candidate to mint') };
+        }
+        await mintLocalePost({
+            postDir,
+            content: primaryCandidate.content,
+            coverUrl,
+            locale,
+            publishDate,
+        });
+        // An explicit locale on a non-digest prepares exactly one file (0461 R2): a sibling map in the
+        // same Content must not write the other locale dirs. Digests and the env/default path keep the
+        // 0409 bundled-sibling contract.
+        for (const sibling of preparedCandidates.slice(1)) {
             // The zh Body and title are replaced by the translation; the frontmatter fields the
             // site owns (refined, seo_title, …) are rewritten by its own refine/retitle, exactly as
             // for zh — so a locale file is the same Content shape with a localized title/body.
             await mintLocalePost({
-                postDir: siblingDir,
-                content: { ...payload.content, title: draft.title, body: draft.body },
+                postDir: sibling.postDir,
+                content: sibling.content,
                 coverUrl,
-                locale: draftLocale,
+                locale: sibling.locale,
                 publishDate,
             });
-            mintedDirs.push(join('content', 'posts', 'articles', draftLocale, slug));
+            mintedDirs.push(join('content', 'posts', 'articles', sibling.locale, slug));
         }
     } catch (err: unknown) {
         return {
@@ -1563,8 +1670,8 @@ async function preparePost(payload: PublishTransportPayload): Promise<PrepareOut
 }
 
 /** `prepare` operation: write the local post and return its path for locale scaffolding. */
-async function preparePostResult(payload: PublishTransportPayload): Promise<Result> {
-    const outcome = await preparePost(payload);
+async function preparePostResult(payload: PublishTransportPayload, deps: SurfdashPublishDeps = {}): Promise<Result> {
+    const outcome = await preparePost(payload, deps);
     if (!outcome.ok) return outcome.result;
     return ResultSchema.parse({
         ok: true,
@@ -1695,8 +1802,8 @@ async function publishPreparedFile(
  * Publish path (behavior unchanged since E3): maps Content into surfdash markdown under
  * `content/posts/<collection>/<locale>/<slug>/index.md` and invokes the postsurfing CLI.
  */
-async function publishPost(payload: PublishTransportPayload): Promise<Result> {
-    const outcome = await preparePost(payload);
+async function publishPost(payload: PublishTransportPayload, deps: SurfdashPublishDeps = {}): Promise<Result> {
+    const outcome = await preparePost(payload, deps);
     if (!outcome.ok) return outcome.result;
     return publishPreparedFile(outcome.prepared);
 }
@@ -1771,6 +1878,8 @@ async function publishPreparedPost(options: SurfdashPubOptions): Promise<Result>
 export class PostsurfingFileCliTransport implements PublishTransport {
     public readonly kind = 'file-cli';
 
+    constructor(private readonly deps: SurfdashPublishDeps = {}) {}
+
     public async publish(payload: PublishTransportPayload): Promise<Result> {
         const options: SurfdashPubOptions =
             payload.options !== undefined && typeof payload.options === 'object' && payload.options !== null
@@ -1782,7 +1891,7 @@ export class PostsurfingFileCliTransport implements PublishTransport {
 
         switch (routed.operation) {
             case 'prepare':
-                return preparePostResult(payload);
+                return preparePostResult(payload, this.deps);
             case 'refine-prepared':
                 return refinePreparedPost(options);
             case 'publish-prepared':
@@ -1792,9 +1901,9 @@ export class PostsurfingFileCliTransport implements PublishTransport {
             case 'sync':
                 return syncPost(options);
             case 'patch':
-                return patchPost(options);
+                return patchPost(options, this.deps);
             case 'publish':
-                return publishPost(payload);
+                return publishPost(payload, this.deps);
         }
     }
 }

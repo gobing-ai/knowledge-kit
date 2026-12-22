@@ -457,6 +457,28 @@ describe('bundle-plugins declared check staging (0249 — real staged tree)', ()
         }
     });
 
+    it('stages the bundled Mermaid browser asset beside every targeted publish plugin', () => {
+        const targets = [
+            'wechatmp-pub',
+            'wechatmp2-pub',
+            'linkedin-pub',
+            'medium-pub',
+            'substack-pub',
+            'x-pub',
+            'weibo-pub',
+            'infoq-pub',
+            'juejin-pub',
+            'surfdash-pub',
+        ];
+        for (const name of targets) {
+            const asset = join(stagedPlugins, 'publishings', name, 'dist', 'mermaid.browser.js');
+            expect(existsSync(asset), `${name} mermaid asset`).toBe(true);
+            const text = readFileSync(asset, 'utf-8');
+            expect(text.length, `${name} asset size`).toBeGreaterThan(100_000);
+            expect(text, `${name} no checkout path`).not.toContain(REPO_ROOT);
+        }
+    });
+
     it('runs a staged browser probe outside the checkout and gets the ADR-032 usage refusal', () => {
         const pluginDir = join(stagedPlugins, 'publishings', 'substack-pub');
         const staged = JSON.parse(readFileSync(join(pluginDir, 'plugin.json'), 'utf-8')) as { check?: string };

@@ -22,6 +22,43 @@ const PLUGIN_SOURCE = join(REPO_ROOT, 'plugins');
 const PLUGIN_TARGET = join(REPO_ROOT, 'apps/cli/plugins');
 const MARKETPLACE_SOURCE = join(REPO_ROOT, '.claude-plugin');
 const MARKETPLACE_TARGET = join(REPO_ROOT, 'apps/cli/.claude-plugin');
+/** Source entry for the bundled browser Mermaid renderer (pinned `mermaid` dependency). */
+const MERMAID_BROWSER_ENTRY = join(REPO_ROOT, 'packages/publish-harness/src/mermaid-browser-entry.ts');
+const MERMAID_ASSET_NAME = 'mermaid.browser.js';
+/** Product publish plugins whose article path uses `@gobing-ai/publish-harness/mermaid-images`. */
+const MERMAID_ASSET_PLUGINS = new Set([
+    'wechatmp-pub',
+    'wechatmp2-pub',
+    'linkedin-pub',
+    'medium-pub',
+    'substack-pub',
+    'x-pub',
+    'weibo-pub',
+    'infoq-pub',
+    'juejin-pub',
+    'surfdash-pub',
+]);
+let mermaidAssetPromise: Promise<string> | undefined;
+
+/** Build the browser Mermaid asset once per staging run (IIFE exposing `globalThis.mermaid`). */
+function buildMermaidBrowserAsset(): Promise<string> {
+    if (mermaidAssetPromise !== undefined) return mermaidAssetPromise;
+    mermaidAssetPromise = (async () => {
+        const result = await Bun.build({
+            entrypoints: [MERMAID_BROWSER_ENTRY],
+            target: 'browser',
+            format: 'iife',
+            minify: true,
+        });
+        const output = result.outputs[0];
+        if (!result.success || output === undefined) {
+            const details = result.logs.map((log) => log.message).join('; ');
+            throw new Error(`bundling ${MERMAID_ASSET_NAME} failed: ${details || 'unknown build error'}`);
+        }
+        return await output.text();
+    })();
+    return mermaidAssetPromise;
+}
 
 /**
  * Prune anything that is not distribution content. `cp`'s filter runs per
@@ -175,6 +212,12 @@ async function bundleStagedEntry(pluginDir: string, sourceDir: string): Promise<
     }
     // Only the staged copy is rewritten; source manifests keep their source paths.
     await writeFile(manifestPath, `${JSON.stringify(manifest, null, 4)}\n`);
+    // The bundled browser Mermaid asset travels beside the staged entry so the installed plugin
+    // resolves it without checkout paths or network (task 0552).
+    if (MERMAID_ASSET_PLUGINS.has(pluginName)) {
+        await mkdir(join(pluginDir, 'dist'), { recursive: true });
+        await writeFile(join(pluginDir, 'dist', MERMAID_ASSET_NAME), await buildMermaidBrowserAsset());
+    }
 }
 
 /** Bundle every staged product plugin entry and declared check (0110 I1, 0249 R1). */

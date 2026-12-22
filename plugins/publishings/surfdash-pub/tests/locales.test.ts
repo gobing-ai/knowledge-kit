@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type Content, parsePluginManifest } from '@gobing-ai/kk-core';
+import { mermaidCachePath } from '@gobing-ai/publish-harness/mermaid-images';
 import { PostsurfingFileCliTransport } from '../src/index';
 
 /**
@@ -55,6 +56,23 @@ function digestContent(coverPath: string, locales: Record<string, { title: strin
 
 const EN = { title: 'Daily AI Stew · 2026-11-19', body: '# Daily AI Stew\n\nEnglish body.\n' };
 const JA = { title: 'デイリーAIシチュー · 2026-11-19', body: '# デイリーAIシチュー\n\n日本語の本文。\n' };
+
+/** Minimal artifact satisfying the cached-PNG check (signature + IHDR + IEND). */
+function seedMermaidCache(source: string, cacheDir: string): string {
+    const path = mermaidCachePath(source, cacheDir);
+    mkdirSync(cacheDir, { recursive: true });
+    writeFileSync(
+        path,
+        Buffer.concat([
+            Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+            Buffer.from([0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]),
+            Buffer.alloc(13),
+            Buffer.from([0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44]),
+            Buffer.alloc(4),
+        ]),
+    );
+    return path;
+}
 
 function localePath(locale: string): string {
     return join(ROOT, 'content', 'posts', 'articles', locale, SLUG, 'index.md');
@@ -294,6 +312,158 @@ describe('per-locale profiles and metadata.locale precedence (0461)', () => {
         });
         expect(result.ok).toBe(true);
         expect(String(result.metadata?.postPath)).toContain(join('articles', 'zh', '20261119-shared-article-slug'));
+    });
+});
+
+describe('mermaid diagram hosting for Surfdash posts (0552)', () => {
+    const SOURCE = 'graph TD\n  Zh[中文] --> Host[Hosted]';
+    const SOURCE_JA = 'graph LR\n  Ja[日本語] --> Site[Surfdash]';
+
+    test('prepare hosts one shared diagram PNG and rewrites every minted locale with the https URL', async () => {
+        const { bin, coverUrl } = writeStubRoot(ROOT);
+        process.env.SURFDASH_ROOT = ROOT;
+        process.env.POSTSURFING_BIN = bin;
+        const cacheDir = join(ROOT, 'mermaid-cache');
+        const pngPath = seedMermaidCache(SOURCE, cacheDir);
+        seedMermaidCache(SOURCE_JA, cacheDir);
+        const uploaded: string[] = [];
+        const uploader = async (filePath: string): Promise<string> => {
+            uploaded.push(filePath);
+            return `https://podcast-media.salty.vip/production/images/mermaid-${uploaded.length}.png`;
+        };
+        const translation = (body: string) => ({ title: 'It', body });
+        const zhBody = `# 中文\n\n\`\`\`mermaid\n${SOURCE}\n\`\`\`\n\n图一说明\n\n\`\`\`mermaid\n${SOURCE_JA}\n\`\`\`\n\n图二说明\n`;
+        const enBody = `# English\n\n\`\`\`mermaid\n${SOURCE}\n\`\`\`\n\nCaption EN\n`;
+        const jaBody = `# 日本語\n\n\`\`\`mermaid\n${SOURCE}\n\`\`\`\n\nキャプション\n`;
+        const content: Content = {
+            title: 'Mermaid article',
+            body: zhBody,
+            format: 'markdown',
+            metadata: {
+                runDate: '20261119',
+                coverImage: coverUrl,
+                slug: 'mermaid-article',
+                surfdash: { locales: { en: translation(enBody), ja: translation(jaBody) } },
+            },
+        };
+        const transport = new PostsurfingFileCliTransport({ uploadImage: uploader, mermaidCacheDir: cacheDir });
+        const result = await transport.publish({ content, options: { operation: 'prepare' } });
+
+        expect(result.ok).toBe(true);
+        // Two distinct sources -> two uploads; the shared diagram is hosted once across locales.
+        expect(uploaded).toEqual([mermaidCachePath(SOURCE, cacheDir), mermaidCachePath(SOURCE_JA, cacheDir)]);
+        const articlePath = (locale: string) =>
+            join(ROOT, 'content', 'posts', 'articles', locale, '20261119-mermaid-article', 'index.md');
+        for (const locale of ['zh', 'en', 'ja']) {
+            const md = readFileSync(articlePath(locale), 'utf-8');
+            expect(md).not.toContain('```mermaid');
+            expect(md).not.toContain(cacheDir);
+            expect(md).toContain('https://podcast-media.salty.vip/production/images/mermaid-');
+        }
+        const zh = readFileSync(articlePath('zh'), 'utf-8');
+        expect(zh).toContain('图一说明');
+        expect(zh).toContain('图二说明');
+        expect(readFileSync(articlePath('en'), 'utf-8')).toContain('Caption EN');
+        expect(readFileSync(articlePath('ja'), 'utf-8')).toContain('キャプション');
+        // The input Content is untouched (R2).
+        expect(content.body).toBe(zhBody);
+        expect(pngPath).toContain(cacheDir);
+    });
+
+    test('diagram preparation failure returns effect none before any write or spawn', async () => {
+        const { bin, spawnLog, coverUrl } = writeStubRoot(ROOT);
+        process.env.SURFDASH_ROOT = ROOT;
+        process.env.POSTSURFING_BIN = bin;
+        const cacheDir = join(ROOT, 'mermaid-cache-err');
+        const brokenBody = 'Intro\n\n```mermaid\ngraph TD\n  A-->B\n```\n\n```mermaid\ngraph LR\n  C-->D\n';
+        const content = digestContent(coverUrl, {
+            en: { title: 'EN', body: brokenBody },
+            ja: { title: 'JA', body: JA.body },
+        });
+        const result = await new PostsurfingFileCliTransport({
+            uploadImage: async () => 'https://podcast-media.salty.vip/production/images/none.png',
+            mermaidCacheDir: cacheDir,
+        }).publish({ content, options: { operation: 'prepare' } });
+
+        expect(result.ok).toBe(false);
+        expect(result.error).toContain('surfdash-pub mermaid diagram 2: unterminated mermaid fence');
+        expect((result.metadata?.itcDelivery as { effect?: string } | undefined)?.effect).toBe('none');
+        expect(existsSync(spawnLog)).toBe(false);
+        expect(existsSync(join(ROOT, 'content'))).toBe(false);
+    });
+
+    test('hosting failure prevents success before any file write or spawn', async () => {
+        const { bin, spawnLog, coverUrl } = writeStubRoot(ROOT);
+        process.env.SURFDASH_ROOT = ROOT;
+        process.env.POSTSURFING_BIN = bin;
+        const cacheDir = join(ROOT, 'mermaid-cache-hostfail');
+        seedMermaidCache(SOURCE, cacheDir);
+        const content: Content = {
+            title: 'Mermaid host failure',
+            body: `# 中文\n\n\`\`\`mermaid\n${SOURCE}\n\`\`\`\n`,
+            format: 'markdown',
+            metadata: { runDate: '20261119', coverImage: coverUrl },
+        };
+        const result = await new PostsurfingFileCliTransport({
+            uploadImage: async () => {
+                throw new Error('microfeed 503');
+            },
+            mermaidCacheDir: cacheDir,
+        }).publish({ content });
+
+        expect(result.ok).toBe(false);
+        expect(result.error).toContain('surfdash-pub mermaid diagram 1: image hosting failed');
+        expect(result.error).toContain('microfeed 503');
+        expect((result.metadata?.itcDelivery as { effect?: string } | undefined)?.effect).toBe('none');
+        expect(existsSync(spawnLog)).toBe(false);
+        expect(existsSync(join(ROOT, 'content'))).toBe(false);
+    });
+
+    test('a refined sibling post is kept byte-exact and its diagrams are not prepared or hosted', async () => {
+        const { bin, coverUrl } = writeStubRoot(ROOT);
+        process.env.SURFDASH_ROOT = ROOT;
+        process.env.POSTSURFING_BIN = bin;
+        const cacheDir = join(ROOT, 'mermaid-cache-refined');
+        seedMermaidCache(SOURCE, cacheDir);
+        const refinedPath = join(ROOT, 'content', 'posts', 'articles', 'en', '20261119-mermaid-refined', 'index.md');
+        mkdirSync(join(ROOT, 'content', 'posts', 'articles', 'en', '20261119-mermaid-refined'), { recursive: true });
+        const refined = '---\ntitle: "site-owned"\nrefined: true\n---\n\n```mermaid\nNOT A VALID DIAGRAM !!!\n```\n';
+        writeFileSync(refinedPath, refined, 'utf-8');
+        const uploaded: string[] = [];
+        const content: Content = {
+            title: 'Mermaid refined',
+            body: `# 中文\n\n\`\`\`mermaid\n${SOURCE}\n\`\`\`\n\n中文说明\n`,
+            format: 'markdown',
+            metadata: {
+                runDate: '20261119',
+                coverImage: coverUrl,
+                slug: 'mermaid-refined',
+                surfdash: {
+                    locales: {
+                        en: { title: 'EN', body: '```mermaid\nNOT A VALID DIAGRAM !!!\n```\n' },
+                        ja: { title: 'JA', body: JA.body },
+                    },
+                },
+            },
+        };
+        const result = await new PostsurfingFileCliTransport({
+            uploadImage: async (filePath: string) => {
+                uploaded.push(filePath);
+                return 'https://podcast-media.salty.vip/production/images/refined-zh.png';
+            },
+            mermaidCacheDir: cacheDir,
+        }).publish({ content, options: { operation: 'prepare' } });
+
+        expect(result.ok).toBe(true);
+        // Only the fresh zh post's diagram was hosted; the refined en file (with invalid mermaid) was skipped.
+        expect(uploaded).toEqual([mermaidCachePath(SOURCE, cacheDir)]);
+        expect(readFileSync(refinedPath, 'utf-8')).toBe(refined);
+        expect(
+            readFileSync(
+                join(ROOT, 'content', 'posts', 'articles', 'zh', '20261119-mermaid-refined', 'index.md'),
+                'utf-8',
+            ),
+        ).toContain('https://podcast-media.salty.vip/production/images/refined-zh.png');
     });
 });
 

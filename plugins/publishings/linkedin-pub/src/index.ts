@@ -31,6 +31,7 @@ import {
     stateRestoringLauncher,
     uploadFile,
 } from '@gobing-ai/publish-harness/browser';
+import { prepareMermaidImages } from '@gobing-ai/publish-harness/mermaid-images';
 import {
     type BrowserLauncher,
     BrowserProfileMissingError,
@@ -608,10 +609,19 @@ export class LinkedinBrowserTransport implements PublishTransport {
         if (payload.content.body.trim() === '') {
             return fail('linkedin article requires non-empty Content.body Markdown');
         }
-        const cover = await this.resolveArticleCover(payload.content);
+        let articleContent = payload.content;
+        try {
+            const prepared = await prepareMermaidImages(payload.content.body, { channel: 'linkedin-pub' });
+            if (prepared.markdown !== payload.content.body) {
+                articleContent = { ...payload.content, body: prepared.markdown };
+            }
+        } catch (error) {
+            return fail(errorMessage(error));
+        }
+        const cover = await this.resolveArticleCover(articleContent);
         if ('error' in cover) return fail(cover.error);
-        for (const segment of splitLinkedinBodySegments(payload.content.body)) {
-            if (segment.kind === 'image' && (await resolveLinkedinImagePath(segment.src, payload.content)) === null) {
+        for (const segment of splitLinkedinBodySegments(articleContent.body)) {
+            if (segment.kind === 'image' && (await resolveLinkedinImagePath(segment.src, articleContent)) === null) {
                 return fail(`linkedin article inline image is not a resolvable local file: '${bounded(segment.src)}'`);
             }
         }
@@ -649,7 +659,7 @@ export class LinkedinBrowserTransport implements PublishTransport {
                     timeoutMs: this.stepTimeoutMs,
                 },
                 async ({ page }) =>
-                    this.runArticleFlow(page, payload.content, publishStatus, cover.path, profileDir, tmpDir),
+                    this.runArticleFlow(page, articleContent, publishStatus, cover.path, profileDir, tmpDir),
             );
         } catch (error) {
             const detail = errorMessage(error);

@@ -466,7 +466,7 @@ describe('zenn-pub plugin', () => {
 
         await writeFile(inPath, JSON.stringify(inputContent), 'utf-8');
 
-        const pluginsRoot = join(process.cwd(), 'plugins');
+        const pluginsRoot = join(import.meta.dir, '../../..');
         process.env.KNOWLEDGE_KIT_PUBLISH_TRANSPORT = 'fake';
         try {
             const code = await runInvoke({
@@ -758,6 +758,13 @@ describe('Zenn deploy-target diagnosis', () => {
 });
 
 describe('zenn-pub topic validation', () => {
+    test('a mermaid fence stays verbatim Markdown (no diagram renderer on this channel)', () => {
+        const body = '# 図\n\n```mermaid\ngraph TD\n  A-->B\n```\n\n説明\n';
+        const markdown = mapContentToZennMarkdown({ title: 'Mermaid Zenn', body, format: 'markdown' });
+        expect(markdown).toContain('```mermaid\ngraph TD\n  A-->B\n```');
+        expect(markdown).not.toContain('kk-mermaid');
+    });
+
     test('an all-CJK tag list fails loud instead of shipping topics: [] (Zenn 404)', async () => {
         const mod = await import('../src/index');
         const content = {

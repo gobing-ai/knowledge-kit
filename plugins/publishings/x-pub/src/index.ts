@@ -19,6 +19,7 @@ import {
     resolveSelector,
     uploadFile,
 } from '@gobing-ai/publish-harness/browser';
+import { prepareMermaidImages } from '@gobing-ai/publish-harness/mermaid-images';
 import {
     type BrowserLauncher,
     BrowserProfileMissingError,
@@ -310,6 +311,15 @@ export class XArticleBrowserTransport implements PublishTransport {
         // so a bad path is a fast refusal rather than a half-built draft.
         const cover = await resolveCover(payload.options, payload.content);
         if (cover !== undefined && 'error' in cover) return fail(cover.error);
+        let articleContent = payload.content;
+        try {
+            const prepared = await prepareMermaidImages(payload.content.body, { channel: 'x-pub' });
+            if (prepared.markdown !== payload.content.body) {
+                articleContent = { ...payload.content, body: prepared.markdown };
+            }
+        } catch (error) {
+            return fail(errorMessage(error));
+        }
 
         const override = typeof payload.options?.profileDir === 'string' ? payload.options.profileDir : undefined;
         const profileDir = resolveChannelProfileDir(ARTICLE_CHANNEL, override);
@@ -341,7 +351,7 @@ export class XArticleBrowserTransport implements PublishTransport {
                     // a bounded step like every other one, not the 180s interactive login wait.
                     timeoutMs: this.stepTimeoutMs,
                 },
-                async ({ page }) => this.runArticleFlow(page, payload.content, publishStatus, cover?.path, profileDir),
+                async ({ page }) => this.runArticleFlow(page, articleContent, publishStatus, cover?.path, profileDir),
             );
         } catch (error) {
             const hint = needsLogin(error) ? ` — run: ${LOGIN_INSTRUCTION}` : '';

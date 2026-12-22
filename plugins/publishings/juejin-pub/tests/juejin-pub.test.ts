@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Content, ResultSchema } from '@gobing-ai/kk-core';
 import { FakeBrowserTransport } from '@gobing-ai/publish-harness';
+import { mermaidCachePath } from '@gobing-ai/publish-harness/mermaid-images';
 import {
     type BrowserLauncher,
     BrowserProfileMissingError,
@@ -72,6 +73,8 @@ interface FakePageOptions {
     cover?: { inputPresent?: boolean };
     /** Body images: the CDN URL bytemd writes back into CodeMirror after the fake file chooser lands. */
     bodyImage?: { uploadedUrl: string };
+    /** The bytemd upload poll rejects (an upload that never settles). */
+    bodyImageWaitThrows?: boolean;
 }
 
 /**
@@ -162,6 +165,7 @@ function makeFakePage(options: FakePageOptions, calls: string[]): Page {
             // bytemd's upload toolbar inserts `![](cdn-url)` into the editor; the body-image wait
             // reads it back through the CodeMirror API before the body fill overwrites it.
             if (expression.includes('getValue')) {
+                if (options.bodyImageWaitThrows === true) throw new Error('upload stuck');
                 return options.bodyImage === undefined ? '' : `![shot](${options.bodyImage.uploadedUrl})`;
             }
             apply(options.onBodyFill, '保存成功');
@@ -383,6 +387,52 @@ describe('juejin-pub body images (2026-12-09)', () => {
         expect(fake.calls).toContain(`setFiles:${workDir}/./shot.png`);
         // Uploaded, so no warning rides on the draft result.
         expect(result.metadata?.warnings).toBeUndefined();
+    });
+
+    test('a mermaid fence is rendered to its cached PNG, uploaded through bytemd, and invalid blocks fail loud', async () => {
+        const source = 'graph TD\n  Juejin[掘金] --> Upload[上传]';
+        const pngPath = mermaidCachePath(source);
+        mkdirSync(join(pngPath, '..'), { recursive: true });
+        writeFileSync(
+            pngPath,
+            Buffer.concat([
+                Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+                Buffer.from([0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]),
+                Buffer.alloc(13),
+                Buffer.from([0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44]),
+                Buffer.alloc(4),
+            ]),
+        );
+        try {
+            const uploadedUrl = 'https://p3-xtjj-sign.byteimg.com/tos-cn-i-mermaid.png';
+            const fake = makeFakeLauncher({ page: { onBodyFill: 'url', bodyImage: { uploadedUrl } } });
+            const body = `# 标题\n\n\`\`\`mermaid\n${source}\n\`\`\`\n\n图注 Caption\n`;
+            const result = await transport(fake).publish({ content: { ...content, body } });
+
+            expect(result.ok).toBe(true);
+            expect(fake.calls).toContain(`setFiles:${pngPath}`);
+            expect(result.metadata?.warnings).toBeUndefined();
+
+            const failing = makeFakeLauncher({ page: { onBodyFill: 'url', bodyImageWaitThrows: true } });
+            const uploadFailed = await transport(failing).publish({ content: { ...content, body } });
+            expect(uploadFailed.ok).toBe(false);
+            expect(uploadFailed.error).toContain('juejin-pub: generated mermaid diagram 1 upload failed');
+            // No body was filled after the attachment failure.
+            expect(failing.calls.some((call) => call.includes('body fill'))).toBe(false);
+        } finally {
+            rmSync(pngPath, { force: true });
+        }
+
+        const invalid = makeFakeLauncher();
+        const bad = await transport(invalid, 30, 30).publish({
+            content: {
+                ...content,
+                body: '```mermaid\ngraph TD\n  A-->B\n```\n\n```mermaid\ngraph LR\n  C-->D\n',
+            },
+        });
+        expect(bad.ok).toBe(false);
+        expect(bad.error).toContain('juejin-pub mermaid diagram 2');
+        expect(invalid.requests).toEqual([]);
     });
 });
 
@@ -643,7 +693,7 @@ describe('juejin-pub plugin surface', () => {
                     plugin: 'juejin-pub',
                     inPath,
                     outPath,
-                    pluginsRoot: join(process.cwd(), 'plugins'),
+                    pluginsRoot: join(import.meta.dir, '../../..'),
                 }),
             ).toBe(0);
         } finally {

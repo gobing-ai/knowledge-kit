@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { type Content, ResultSchema } from '@gobing-ai/kk-core';
 import { FakeBrowserTransport } from '@gobing-ai/publish-harness';
+import { mermaidCachePath } from '@gobing-ai/publish-harness/mermaid-images';
 import {
     type BrowserLauncher,
     BrowserProfileMissingError,
@@ -69,6 +71,8 @@ interface FakePageOptions {
     evaluateRejects?: boolean;
     /** Reading the title back rejects (the re-assert read is caught, not fatal). */
     titleReadRejects?: boolean;
+    /** Body image upload verdict: the default CDN URL, empty (no URL), or a rejected evaluate. */
+    bodyImageUpload?: 'ok' | 'empty' | 'reject';
 }
 
 /**
@@ -155,7 +159,8 @@ function makeFakePage(options: FakePageOptions, calls: string[]): Page {
         async evaluate(expression: string) {
             calls.push(`evaluate:${expression.slice(0, 64)}`);
             if (expression.includes('/api/v1/upload/base64')) {
-                return 'https://static001.geekbang.org/infoq/test/chart.png';
+                if (options.bodyImageUpload === 'reject') throw new Error('upload failed');
+                return options.bodyImageUpload === 'empty' ? '' : 'https://static001.geekbang.org/infoq/test/chart.png';
             }
             if (expression.includes("setData('text/html'")) {
                 calls.push(`pastedHtml:${expression}`);
@@ -240,6 +245,69 @@ afterEach(() => {
     else process.env.INFOQ_PROFILE_DIR = originalChannelDir;
     if (originalSharedDir === undefined) delete process.env.KK_BROWSER_PROFILE_DIR;
     else process.env.KK_BROWSER_PROFILE_DIR = originalSharedDir;
+});
+
+describe('infoq-pub mermaid diagram preparation (0552)', () => {
+    const SOURCE = 'graph TD\n  Infoq[信息] --> Upload[上传]';
+
+    function seedPng(): string {
+        const path = mermaidCachePath(SOURCE);
+        mkdirSync(join(path, '..'), { recursive: true });
+        writeFileSync(
+            path,
+            Buffer.concat([
+                Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+                Buffer.from([0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]),
+                Buffer.alloc(13),
+                Buffer.from([0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44]),
+                Buffer.alloc(4),
+            ]),
+        );
+        return path;
+    }
+
+    test('a mermaid fence uploads the cached PNG through the body-image rail and submits no fence', async () => {
+        const pngPath = seedPng();
+        try {
+            const fake = makeFakeLauncher();
+            const body = `Intro\n\n\`\`\`mermaid\n${SOURCE}\n\`\`\`\n\nCaption 说明\n`;
+            const result = await transport(fake).publish({ content: { ...content, body } });
+            expect(result.ok).toBe(true);
+            expect(fake.calls.some((call) => call.includes('pastedHtml:'))).toBe(true);
+            const pasted = fake.calls.find((call) => call.includes('pastedHtml:')) ?? '';
+            expect(pasted).not.toContain('```mermaid');
+            expect(pasted).toContain('static001.geekbang.org');
+            expect(pasted).toContain('Caption 说明');
+            expect(pngPath).toContain('kk-mermaid-v1');
+        } finally {
+            rmSync(pngPath, { force: true });
+        }
+    });
+
+    test('a generated PNG upload failure prevents draft success before body submission', async () => {
+        const pngPath = seedPng();
+        try {
+            const fake = makeFakeLauncher({ page: { bodyImageUpload: 'empty' } });
+            const result = await transport(fake).publish({
+                content: { ...content, body: `\`\`\`mermaid\n${SOURCE}\n\`\`\`\n` },
+            });
+            expect(result.ok).toBe(false);
+            expect(result.error).toContain('infoq-pub: generated mermaid diagram 1 upload returned no URL');
+            expect(fake.calls.some((call) => call.includes('pastedHtml:'))).toBe(false);
+        } finally {
+            rmSync(pngPath, { force: true });
+        }
+    });
+
+    test('invalid or unterminated Mermaid in the second block fails with channel and index before any browser', async () => {
+        const fake = makeFakeLauncher();
+        const body = '```mermaid\ngraph TD\n  A-->B\n```\n\n```mermaid\ngraph LR\n  C-->D\n';
+        const result = await transport(fake).publish({ content: { ...content, body } });
+        expect(result.ok).toBe(false);
+        expect(result.error).toContain('infoq-pub mermaid diagram 2');
+        expect(fake.requests).toEqual([]);
+        expect(fake.calls).toEqual([]);
+    });
 });
 
 describe('infoq-pub frozen surface (measured 0201 + 0191)', () => {
@@ -579,7 +647,7 @@ describe('infoq-pub plugin surface', () => {
                     plugin: 'infoq-pub',
                     inPath,
                     outPath,
-                    pluginsRoot: join(process.cwd(), 'plugins'),
+                    pluginsRoot: join(import.meta.dir, '../../..'),
                 }),
             ).toBe(0);
         } finally {

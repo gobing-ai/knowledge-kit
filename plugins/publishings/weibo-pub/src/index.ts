@@ -23,6 +23,7 @@ import {
     stateRestoringLauncher,
     uploadFile,
 } from '@gobing-ai/publish-harness/browser';
+import { prepareMermaidImages } from '@gobing-ai/publish-harness/mermaid-images';
 import {
     type BrowserLauncher,
     BrowserProfileMissingError,
@@ -447,6 +448,17 @@ export class WeiboBrowserTransport implements PublishTransport {
         }
         const cover = await resolveCover(payload.options, payload.content, this.operation);
         if (cover !== undefined && 'error' in cover) return refuse(cover.error);
+        let preparedContent = payload.content;
+        if (this.operation === 'article') {
+            try {
+                const prepared = await prepareMermaidImages(payload.content.body, { channel: 'weibo-pub' });
+                if (prepared.markdown !== payload.content.body) {
+                    preparedContent = { ...payload.content, body: prepared.markdown };
+                }
+            } catch (error) {
+                return refuse(errorMessage(error));
+            }
+        }
         // An episode announcement carries its cover: `post` accepts exactly one image (R9, 0246).
 
         const override = typeof payload.options?.profileDir === 'string' ? payload.options.profileDir : undefined;
@@ -484,7 +496,7 @@ export class WeiboBrowserTransport implements PublishTransport {
                 },
                 async ({ page }) =>
                     this.operation === 'article'
-                        ? this.runArticleFlow(page, payload.content, publishStatus, cover?.path, profileDir)
+                        ? this.runArticleFlow(page, preparedContent, publishStatus, cover?.path, profileDir)
                         : this.runPostFlow(page, text, profileDir, cover?.path),
             );
         } catch (error) {

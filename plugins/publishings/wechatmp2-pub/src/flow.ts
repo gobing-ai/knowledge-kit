@@ -1,5 +1,6 @@
 // transcript: 2026-12-09 live-verified against mp.weixin.qq.com draft appmsgid=100001887 (wechatmp2-pub 文档导入 + one-by-one resource upload)
 import type { Result } from '@gobing-ai/kk-core';
+import { prepareMermaidImages } from '@gobing-ai/publish-harness/mermaid-images';
 import {
     AUTHOR_INPUT,
     applyLayout,
@@ -84,9 +85,16 @@ export async function composeArticleV2(
     const page = entry.editor;
     const warnings: string[] = [];
 
+    // Mermaid diagrams become PNG image references before resource upload and 文档导入 (task 0552).
+    const preparedMermaid = await prepareMermaidImages(bodyOf(deps.content), { channel: 'wechatmp2-pub' });
+    const articleDeps: ModeRunDeps =
+        preparedMermaid.markdown === bodyOf(deps.content)
+            ? deps
+            : { ...deps, content: { ...deps.content, body: preparedMermaid.markdown } };
+
     for (const warning of [
-        await fillOptional(page, DIGEST_INPUT, input.digest ?? '', '摘要', deps),
-        await fillOptional(page, AUTHOR_INPUT, authorOf(deps.content), '作者', deps),
+        await fillOptional(page, DIGEST_INPUT, input.digest ?? '', '摘要', articleDeps),
+        await fillOptional(page, AUTHOR_INPUT, authorOf(articleDeps.content), '作者', articleDeps),
     ]) {
         if (warning !== null) warnings.push(warning);
     }
@@ -94,7 +102,7 @@ export async function composeArticleV2(
     const uploadFn = overrides.uploadResources ?? uploadResourcesOneByOne;
     const importFn = overrides.importMarkdown ?? importMarkdownFile;
 
-    const prepared = await uploadFn(page, deps.content, bodyOf(deps.content), deps);
+    const prepared = await uploadFn(page, articleDeps.content, bodyOf(articleDeps.content), articleDeps);
     warnings.push(...prepared.warnings);
 
     if (prepared.scratchImagesAttached) {
@@ -108,15 +116,15 @@ export async function composeArticleV2(
 
     // `文档导入` sets `textarea#title` to the `.md` filename stem and leaves the ProseMirror title
     // empty; always assert the real title after the import completes.
-    const titlePath = await typeTitle(page, deps);
+    const titlePath = await typeTitle(page, articleDeps);
 
     // If the article body has no images yet and `coverSource` is `'body'`, attach the cover image
     // so `从正文选择` has a usable image.
-    const coverSource = coverSourceOf(deps.content);
+    const coverSource = coverSourceOf(articleDeps.content);
     const firstImage = input.images[0];
     if (coverSource === 'body' && prepared.uploadedCount === 0 && firstImage !== undefined) {
         const attachCoverFn = overrides.attachCoverImage ?? attachImages;
-        await attachCoverFn(page, [firstImage], deps);
+        await attachCoverFn(page, [firstImage], articleDeps);
     }
 
     await closeOpenDialogs(page);
@@ -125,23 +133,23 @@ export async function composeArticleV2(
     const enrichFn = overrides.enrichArticle ?? enrichArticleDraft;
     const applyLayoutFn = overrides.applyLayout ?? applyLayout;
 
-    const audioRuns = audioBlockOf(deps.content) !== null;
+    const audioRuns = audioBlockOf(articleDeps.content) !== null;
     if (!(coverSource === 'library' && audioRuns)) {
-        const cover = await setCoverFn(page, coverSource, deps, {
-            requested: input.images[0] ?? libraryCoverFallback(deps.content),
+        const cover = await setCoverFn(page, coverSource, articleDeps, {
+            requested: input.images[0] ?? libraryCoverFallback(articleDeps.content),
         });
         if (cover !== null) warnings.push(cover);
     }
 
     const { enrichWarnings, capabilityWarnings, coverWarnings } = await enrichFn(
         page,
-        deps.content,
-        deps.stepTimeoutMs,
+        articleDeps.content,
+        articleDeps.stepTimeoutMs,
     );
     warnings.push(...coverWarnings);
 
-    if (shouldApplyLayout(deps.content)) {
-        const layout = await applyLayoutFn(page, deps);
+    if (shouldApplyLayout(articleDeps.content)) {
+        const layout = await applyLayoutFn(page, articleDeps);
         if (layout !== null) warnings.push(layout);
     }
 

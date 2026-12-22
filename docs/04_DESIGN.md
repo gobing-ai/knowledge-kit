@@ -2694,6 +2694,7 @@ one migrated from an older journaled `0001` converge on the same columns.
 | `BrowserDriver` | type | `'script' \| 'agent'` — required when `kind` is `browser` |
 | `resolveBrowserProfileDir` | function | `~/.config/kk/browser-profiles/<channel>`; optional override (env/flag), always returned absolute |
 | `trySelectors` | function | First attached (optionally visible) selector; point-in-time visibility check — `timeout` is forwarded to `isVisible` for `SelectorLocator` compatibility but Playwright ignores it (returns immediately); structural page type, no Playwright import |
+| `mermaid-images` (`@gobing-ai/publish-harness/mermaid-images`) | module | `prepareMermaidImages(markdown, { channel, timeoutMs?, cacheDir?, renderPng? }) → { markdown, images }`: replaces fenced Mermaid diagrams with standalone cached PNG references and an ordered one-based occurrence list. Full contract in §Mermaid diagram images below |
 
 > **0177:** the persistent-browser launcher moved out of this package into `@gobing-ai/ts-browser-automation` (`openPersistentBrowser` / `loginWithProfile` / `withProfilePage`); xhs-pub binds it directly. `launchPersistentBrowser` was removed — no in-repo consumer remains. **0214:** the default `BrowserLauncher` those operations receive is `kkBrowserLauncher` from `./browser` (full-Chromium channel + stealth launch); every browser channel passes it when no launcher is injected.
 
@@ -2749,6 +2750,56 @@ meaningful for `kind: 'browser'` transports.
 | `zenn-pub` | `file-cli` (zenn-cli + git sync) | Keep | Git sync is Zenn's official publishing model |
 | `xhs-pub` | browser · `script` | Migrate plumbing | Already on the package (0177/ADR-024): profile resolution, `waitUntil` and the session check come from `@gobing-ai/publish-harness/browser`; its guard-wrapped `main()` stays |
 | `wechatmp-pub` | browser · `script` | Migrate plumbing (poll only) | Only its poll loops move to `waitUntil`; login/check stay bespoke (storageState capture + cookie re-injection) and its profile dir has no `KK_BROWSER_PROFILE_DIR` tier |
+
+#### Mermaid diagram images (E92, 0552)
+
+`prepareMermaidImages(markdown, { channel })` in `packages/publish-harness/src/mermaid-images.ts`
+(exported at `@gobing-ai/publish-harness/mermaid-images`) is the single diagram transform. Bodies with
+no standalone `mermaid` fence take the no-render fast path (byte-identical Markdown, empty list).
+The scanner reads standalone backtick/tilde fences with matching delimiter and length, interprets
+only the `mermaid` info token, ignores Mermaid-looking lines inside other fences, preserves all
+surrounding bytes and the closing line's original newline, and rejects an unclosed Mermaid opener.
+Empty, unterminated, invalid and unrenderable blocks throw naming the channel and one-based diagram
+index before any article content is sent; diagram source is never logged. Each occurrence is
+replaced by `![mermaid diagram N](<absolute PNG path>)` and returned in document order so every
+diagram rides the channel's existing image rail.
+
+**Renderer.** A pinned `mermaid` release (`13.0.0`, dependency of `@gobing-ai/publish-harness`) is
+bundled to a single browser IIFE during the repository build: `scripts/bundle-plugins.ts` stages
+`dist/mermaid.browser.js` beside every targeted publish plugin's bundled entry, so an installed
+plugin resolves the asset beside its runner with no checkout path, global install or network. Direct
+source invocation builds the same asset once into `packages/publish-harness/dist/`. Rendering uses an
+isolated, ephemeral Playwright Chromium context with no channel credentials, network offline and
+all requests aborted; Mermaid runs with `securityLevel: 'strict'`, fixed light `default` theme,
+device scale factor 2, 1200×900 viewport and `secure` keys that prevent source directives from
+overriding those settings. The diagram container is captured after a bounded wait and all browser
+resources close on success and failure.
+
+**Cache.** Successful PNGs live in the OS temporary directory under `kk-mermaid-v1/` (private
+0700 directory), keyed by SHA-256 over exact diagram source plus renderer identity/settings. A hit
+is a complete valid PNG; missing, unreadable, truncated or non-PNG artifacts are misses. A render
+publishes atomically from a unique temporary file, so an identical source reuses one PNG within an
+article and across retries while the entry remains. Cache lifetime is temporary-directory retention;
+the cache is never served remotely. There is no runtime switch, automatic capability detection or
+cross-draft/account remote-upload deduplication.
+
+**Target matrix.** Every listed operation prepares all diagrams before its body is sent; upload or
+attachment failure prevents a successful draft or publish result (generated diagram index added to
+the channel's existing error convention).
+
+| Target | Seam |
+| --- | --- |
+| `wechatmp-pub` `文章` | Before `renderMarkdownTablesToPng` (DOM flow) and before CGI media preparation; generated PNGs ride the existing body-image upload paths. |
+| `wechatmp2-pub` `文章` | Before `uploadResourcesOneByOne` and `文档导入`; generated PNGs upload one by one to WeChat CDN. |
+| `linkedin-pub` `article`, `medium-pub` browser rail, `substack-pub`, `x-pub` `article`, `weibo-pub` `article` | Before each article block splitter; PNGs go through the native inline image/media control in document order. |
+| `infoq-pub`, `juejin-pub` | Before existing inline-image URL rewriting; a generated PNG must upload and replace its local reference or the target fails (ordinary-image warnings unchanged). |
+| `surfdash-pub` `prepare` / `publish` | Before mutating any locale Markdown: prepare all diagrams, host PNGs through the existing Microfeed upload (`uploadCoverToMicrofeed`), and rewrite the minted locale bodies to the returned HTTPS URLs. A refined locale post is kept byte-exact and not prepared. Preparation/hosting failure returns effect `none` with no file write or postsurfing spawn; prepared-file identity checks are unchanged. |
+
+**Unchanged operations.** `zenn-pub`, `qiita-pub` and every unlisted operation (including non-article
+modes such as X posts, Weibo posts, WeChat 贴图/视频/播客 and Surfdash `patch`/`sync`) keep their
+existing Markdown paths and invoke no diagram renderer. Live channel rendering of Mermaid PNGs remains
+unverified; the checked-in multilingual fixture under `packages/publish-harness/tests/fixtures/` and
+the channel tests cover the local transformations.
 
 ### `@gobing-ai/surfdash-pub` (`plugins/publishings/surfdash-pub`, kind `publish`)
 

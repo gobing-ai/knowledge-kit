@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Content } from '@gobing-ai/kk-core';
 import { FakeFileCliTransport } from '@gobing-ai/publish-harness';
+import { mermaidCachePath } from '@gobing-ai/publish-harness/mermaid-images';
 import type { ModeEntry, ModeRunDeps } from '@gobing-ai/wechatmp-pub/flow';
 import type { WechatLocator, WechatPage } from '@gobing-ai/wechatmp-pub/page';
 import { composeArticleV2, PLUGIN_TARGET, runModeV2 } from '../src/flow';
@@ -745,6 +746,117 @@ describe('composeArticleV2 and runModeV2', () => {
         } finally {
             if (prevAllow === undefined) delete process.env.WECHATMP_ALLOW_PARTIAL_ENRICH;
             else process.env.WECHATMP_ALLOW_PARTIAL_ENRICH = prevAllow;
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+});
+
+describe('wechatmp2-pub mermaid diagram preparation (0552)', () => {
+    it('replaces a mermaid fence with the cached PNG before resource upload and import', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'wechatmp2-mermaid-'));
+        const source = 'graph TD\n  W2[图文] --> Import[导入]';
+        const pngPath = mermaidCachePath(source);
+        mkdirSync(join(pngPath, '..'), { recursive: true });
+        writeFileSync(
+            pngPath,
+            Buffer.concat([
+                Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+                Buffer.from([0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]),
+                Buffer.alloc(13),
+                Buffer.from([0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44]),
+                Buffer.alloc(4),
+            ]),
+        );
+        try {
+            const cover = join(dir, 'cover.jpg');
+            writeFileSync(cover, 'jpg-bytes');
+            const body = `# 标题\n\n\`\`\`mermaid\n${source}\n\`\`\`\n\n图注 说明\n`;
+            const content: Content = {
+                title: 'Mermaid 图文',
+                body,
+                format: 'wechat-article',
+                metadata: { coverImage: cover },
+            };
+            const page = makeFakePage({
+                locatorFn: () =>
+                    makeLocator({ textContent: async () => 'Mermaid 图文', inputValue: async () => 'Mermaid 图文' }),
+                evaluateFn: (expr) => {
+                    if (expr.includes('textarea#title')) {
+                        return JSON.stringify({ observed: true, value: 'Mermaid 图文' });
+                    }
+                    if (expr.includes('weui-desktop-dialog')) return false;
+                    return null;
+                },
+            });
+            let uploadedMarkdown = '';
+            let importedMarkdown = '';
+            const report = await composeArticleV2(
+                { operation: '文章', images: [cover] },
+                makeDeps(content, page),
+                { editor: page, path: 'route', createType: 0 },
+                {
+                    uploadResources: async (_p, _content, markdown) => {
+                        uploadedMarkdown = markdown;
+                        return {
+                            markdown: markdown
+                                .split(`(${pngPath})`)
+                                .join('(https://mmbiz.qpic.cn/mmbiz_png/mermaid/0?wx_fmt=png)'),
+                            uploadedCount: 1,
+                            scratchImagesAttached: false,
+                            warnings: [],
+                        };
+                    },
+                    importMarkdown: async (_p, markdown) => {
+                        importedMarkdown = markdown;
+                    },
+                    attachCoverImage: async () => {},
+                    setCover: async () => null,
+                    enrichArticle: async () => ({ enrichWarnings: [], capabilityWarnings: [], coverWarnings: [] }),
+                    applyLayout: async () => null,
+                },
+            );
+            expect(report.titlePath).toBe('mirror-agreed');
+            expect(uploadedMarkdown).toContain(`![mermaid diagram 1](${pngPath})`);
+            expect(uploadedMarkdown).not.toContain('```mermaid');
+            expect(uploadedMarkdown).toContain('图注 说明');
+            expect(importedMarkdown).toContain('https://mmbiz.qpic.cn/mmbiz_png/mermaid/0?wx_fmt=png');
+            expect(importedMarkdown).not.toContain('```mermaid');
+            // Input Content is untouched (R2).
+            expect(content.body).toBe(body);
+        } finally {
+            rmSync(pngPath, { force: true });
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    it('invalid Mermaid in the second block fails runModeV2 before import with channel and index', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'wechatmp2-mermaid-err-'));
+        try {
+            const cover = join(dir, 'cover.jpg');
+            writeFileSync(cover, 'jpg-bytes');
+            const content: Content = {
+                title: 'Bad Mermaid',
+                body: '```mermaid\ngraph TD\n  A-->B\n```\n\n```mermaid\ngraph LR\n  C-->D\n',
+                format: 'wechat-article',
+                metadata: { coverImage: cover },
+            };
+            const page = makeFakePage();
+            let imported = false;
+            const result = await runModeV2({ operation: '文章', images: [cover] }, makeDeps(content, page), {
+                enterMode: async () => ({ editor: page, path: 'route', createType: 0 }),
+                importMarkdown: async () => {
+                    imported = true;
+                },
+            });
+            expect(result.ok).toBe(false);
+            expect(result.target).toBe(PLUGIN_TARGET);
+            expect(result.error).toContain('wechatmp2-pub mermaid diagram 2: unterminated mermaid fence');
+            expect((result.metadata as Record<string, unknown> | undefined)?.itcDelivery).toEqual({
+                schemaVersion: 1,
+                effect: 'none',
+            });
+            expect(imported).toBe(false);
+        } finally {
             rmSync(dir, { recursive: true, force: true });
         }
     });

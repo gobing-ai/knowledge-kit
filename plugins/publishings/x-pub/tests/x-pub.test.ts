@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { type Content, ResultSchema } from '@gobing-ai/kk-core';
 import { FakeBrowserTransport, FakeFileCliTransport } from '@gobing-ai/publish-harness';
+import { mermaidCachePath } from '@gobing-ai/publish-harness/mermaid-images';
 import {
     type BrowserLauncher,
     BrowserProfileMissingError,
@@ -89,6 +91,8 @@ interface FakePageOptions {
     onPaste?: PublisherSignal;
     /** Signal emitted when the publish control is clicked. */
     onPublish?: PublisherSignal;
+    /** Article media rail: enables the Insert -> Media file input (optionally failing to attach). */
+    articleMedia?: { fail?: boolean };
 }
 
 /**
@@ -99,10 +103,16 @@ interface FakePageOptions {
  */
 function makeFakePage(options: FakePageOptions, calls: string[]): Page {
     let url = 'about:blank';
+    let composerImages = 0;
 
     const attached = (selector: string): number => {
         if (WRITE_SELECTORS.includes(selector)) return options.missingWrite === true ? 0 : 1;
         if (TITLE_SELECTORS.includes(selector)) return options.missingTitle === true ? 0 : 1;
+        if (options.articleMedia !== undefined) {
+            if (selector.includes('mask')) return 0;
+            if (selector === '[role="dialog"]') return 0;
+            if (selector.includes('composer') && selector.includes('img')) return composerImages;
+        }
         return 1;
     };
 
@@ -132,7 +142,9 @@ function makeFakePage(options: FakePageOptions, calls: string[]): Page {
         },
         async setInputFiles(selector: string, filePath: string) {
             calls.push(`setInputFiles:${selector}|${filePath}`);
+            if (options.articleMedia !== undefined && options.articleMedia.fail !== true) composerImages += 1;
         },
+        waitForTimeout: async () => undefined,
         // The caret-to-end shortcut before pasting and the paste keystroke itself; unobservable here.
         keyboard: { press: async () => {} },
         async evaluate(expression: string) {
@@ -280,6 +292,31 @@ describe('x-pub plugin', () => {
         });
     });
 
+    test('non-article post keeps a mermaid fence verbatim and never renders a diagram', async () => {
+        let sent = '';
+        const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation((async (
+            _input: Parameters<typeof fetch>[0],
+            init?: Parameters<typeof fetch>[1],
+        ): Promise<Response> => {
+            const parsed = JSON.parse(String(init?.body)) as { text: string };
+            sent = parsed.text;
+            return new Response(JSON.stringify({ data: { id: '124', text: sent } }), { status: 201 });
+        }) as typeof fetch);
+        await withEnv(TOKENS, async () => {
+            try {
+                const body = '```mermaid\ngraph TD\n  A-->B\n```';
+                const result = await new XPostApiTransport().publish({
+                    content: { body, format: 'markdown' },
+                });
+                expect(result.ok).toBe(true);
+                expect(sent).toBe(body);
+                expect(sent).not.toContain('kk-mermaid');
+            } finally {
+                fetchSpy.mockRestore();
+            }
+        });
+    });
+
     describe('article frozen surface (R1, R7)', () => {
         test('kind is browser and the driver defaults to script (E91-D1)', () => {
             const article = new XArticleBrowserTransport();
@@ -400,6 +437,52 @@ describe('x-pub plugin', () => {
             expect(result.ok).toBe(false);
             expect(result.error).toContain('did not land in the composer');
             expect(fake.calls).not.toContain(`click:${PUBLISH_SELECTOR}`);
+        });
+
+        test('a mermaid fence inserts its cached PNG through Insert -> Media, and upload failure blocks the draft', async () => {
+            const source = 'graph TD\n  X[文章] --> Img[图片]';
+            const pngPath = mermaidCachePath(source);
+            mkdirSync(join(pngPath, '..'), { recursive: true });
+            writeFileSync(
+                pngPath,
+                Buffer.concat([
+                    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+                    Buffer.from([0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]),
+                    Buffer.alloc(13),
+                    Buffer.from([0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44]),
+                    Buffer.alloc(4),
+                ]),
+            );
+            const originalRest = process.env.X_ARTICLE_REST_MS;
+            process.env.X_ARTICLE_REST_MS = '0';
+            try {
+                const body = `\`\`\`mermaid\n${source}\n\`\`\`\n\n短\n`;
+                const fake = makeFakeLauncher({ page: { articleMedia: {}, onPaste: 'url' } });
+                const result = await transport(fake).publish({ content: { ...content, body } });
+
+                expect(result.ok).toBe(true);
+                expect(fake.calls).toContain(`setInputFiles:[role="dialog"] [data-testid="fileInput"]|${pngPath}`);
+                expect(body).toContain('```mermaid');
+
+                const failing = makeFakeLauncher({ page: { articleMedia: { fail: true }, onPaste: 'url' } });
+                const failed = await transport(failing, 60).publish({ content: { ...content, body } });
+                expect(failed.ok).toBe(false);
+                expect(failed.error).toContain('Insert -> Media did not attach');
+            } finally {
+                if (originalRest === undefined) delete process.env.X_ARTICLE_REST_MS;
+                else process.env.X_ARTICLE_REST_MS = originalRest;
+                rmSync(pngPath, { force: true });
+            }
+        });
+
+        test('invalid Mermaid in the second block fails with channel and index before any browser opens', async () => {
+            const fake = makeFakeLauncher({ page: { onPaste: 'url' } });
+            const body = '```mermaid\ngraph TD\n  A-->B\n```\n\n```mermaid\ngraph LR\n  C-->D\n';
+            const result = await transport(fake).publish({ content: { ...content, body } });
+
+            expect(result.ok).toBe(false);
+            expect(result.error).toContain('x-pub mermaid diagram 2');
+            expect(fake.requests).toEqual([]);
         });
     });
 
@@ -665,7 +748,7 @@ describe('x-pub plugin', () => {
     });
 
     test('no second X plugin package exists', async () => {
-        const names = await readdir(join(process.cwd(), 'plugins/publishings'));
+        const names = await readdir(join(import.meta.dir, '../..'));
         const xish = names.filter(
             (name) => /^x(-|$)/.test(name) || name.includes('twitter') || name === 'publish-to-x',
         );
@@ -713,7 +796,7 @@ describe('x-pub plugin', () => {
                     plugin: 'x-pub',
                     inPath,
                     outPath,
-                    pluginsRoot: join(process.cwd(), 'plugins'),
+                    pluginsRoot: join(import.meta.dir, '../../..'),
                 }),
             ).toBe(0);
         } finally {

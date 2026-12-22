@@ -10,7 +10,8 @@
         "./bot-codegen": "./src/bot-codegen.ts",
         "./bot-replay": "./src/bot-replay.ts",
         "./bot-snapshot": "./src/bot-snapshot.ts",
-        "./bot-site-context": "./src/bot-site-context.ts"
+        "./bot-site-context": "./src/bot-site-context.ts",
+        "./mermaid-images": "./src/mermaid-images.ts"
     },
     "scripts": {
         "test": "NODE_ENV=test bun test --coverage --coverage-dir=.coverage --reporter=dots",
@@ -22,6 +23,7 @@
         "@gobing-ai/ts-browser-automation": "catalog:",
         "@gobing-ai/ts-runtime": "catalog:",
         "@gobing-ai/ts-utils": "catalog:",
+        "mermaid": "13.0.0",
         "playwright": "catalog:"
     },
     "devDependencies": {

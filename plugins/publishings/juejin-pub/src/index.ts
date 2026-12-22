@@ -19,6 +19,7 @@ import {
     resolveSelector,
     waitUntil,
 } from '@gobing-ai/publish-harness/browser';
+import { prepareMermaidImages } from '@gobing-ai/publish-harness/mermaid-images';
 import {
     type BrowserLauncher,
     BrowserProfileMissingError,
@@ -239,6 +240,7 @@ async function uploadBodyImages(
     bodySelector: string,
     content: Content,
     timeoutMs: number,
+    generated: ReadonlyMap<string, number> = new Map(),
 ): Promise<{ body: string; warnings: string[] }> {
     const warnings: string[] = [];
     const matches = [...content.body.matchAll(IMAGE_REF_RE)];
@@ -248,12 +250,21 @@ async function uploadBodyImages(
     for (const match of matches) {
         const rawSrc = match[2];
         if (!rawSrc || /^(https?:\/\/|data:)/i.test(rawSrc) || replacements.has(rawSrc)) continue;
+        const diagramIndex = generated.get(rawSrc);
         const localPath = await resolveLocalImagePath(rawSrc, content);
         if (!localPath) {
+            if (diagramIndex !== undefined) {
+                throw new Error(
+                    `juejin-pub: generated mermaid diagram ${diagramIndex} image '${rawSrc}' could not be resolved`,
+                );
+            }
             warnings.push(`body-image: local image not found: ${rawSrc}`);
             continue;
         }
         if (typeof (page as { waitForEvent?: unknown }).waitForEvent !== 'function') {
+            if (diagramIndex !== undefined) {
+                throw new Error(`juejin-pub: generated mermaid diagram ${diagramIndex} cannot upload in this page`);
+            }
             warnings.push(`body-image: filechooser unavailable in test page for ${rawSrc}`);
             continue;
         }
@@ -289,10 +300,17 @@ async function uploadBodyImages(
                 .catch(() => {});
             if (uploadedUrl.startsWith('http')) {
                 replacements.set(rawSrc, uploadedUrl);
+            } else if (diagramIndex !== undefined) {
+                throw new Error(`juejin-pub: generated mermaid diagram ${diagramIndex} upload timed out`);
             } else {
                 warnings.push(`body-image: upload timed out for ${rawSrc}`);
             }
         } catch (error: unknown) {
+            if (diagramIndex !== undefined) {
+                throw new Error(
+                    `juejin-pub: generated mermaid diagram ${diagramIndex} upload failed: ${errorMessage(error)}`,
+                );
+            }
             warnings.push(`body-image: upload failed for ${rawSrc}: ${errorMessage(error)}`);
         }
     }
@@ -302,6 +320,13 @@ async function uploadBodyImages(
         const next = replacements.get(src);
         return next ? `![${alt}](${next})` : full;
     });
+    for (const [path, diagramIndex] of generated) {
+        if (rewritten.includes(path)) {
+            throw new Error(
+                `juejin-pub: generated mermaid diagram ${diagramIndex} image was not uploaded before submission`,
+            );
+        }
+    }
     return { body: rewritten, warnings };
 }
 
@@ -341,6 +366,17 @@ export class JuejinBrowserTransport implements PublishTransport {
         }
         const override = typeof payload.options?.profileDir === 'string' ? payload.options.profileDir : undefined;
         const profileDir = resolveChannelProfileDir(CHANNEL, override);
+        let preparedContent = payload.content;
+        let generatedMermaid: ReadonlyMap<string, number> = new Map();
+        try {
+            const prepared = await prepareMermaidImages(payload.content.body, { channel: 'juejin-pub' });
+            generatedMermaid = new Map(prepared.images.map((image) => [image.path, image.index]));
+            if (prepared.markdown !== payload.content.body) {
+                preparedContent = { ...payload.content, body: prepared.markdown };
+            }
+        } catch (error) {
+            return fail(errorMessage(error));
+        }
 
         // ADR-025 preflight: an unauthenticated or absent profile must never reach the editor
         // flow, so the session check runs first and a refusal stays a fast refusal. Juejin's
@@ -373,7 +409,7 @@ export class JuejinBrowserTransport implements PublishTransport {
                     // a bounded step like every other one, not the 180s interactive login wait.
                     timeoutMs: this.stepTimeoutMs,
                 },
-                async ({ page }) => this.runEditorFlow(page, payload.content, run),
+                async ({ page }) => this.runEditorFlow(page, preparedContent, run, generatedMermaid),
             );
         } catch (error) {
             const hint = needsLogin(error) ? ` — run: ${LOGIN_INSTRUCTION}` : '';
@@ -387,7 +423,12 @@ export class JuejinBrowserTransport implements PublishTransport {
      * `expectOutcome` probe, so a wait or a click without an observed signal is never a success
      * (E91-D6), and a draft run never touches a live control (E91-D5).
      */
-    private async runEditorFlow(page: Page, content: Content, run: EditorRun): Promise<Result> {
+    private async runEditorFlow(
+        page: Page,
+        content: Content,
+        run: EditorRun,
+        generatedMermaid: ReadonlyMap<string, number> = new Map(),
+    ): Promise<Result> {
         const metadata = { driver: this.driver, publishStatus: run.publishStatus, profileDir: run.profileDir };
 
         const titleSelector = await resolveSelector(page, SELECTORS.title, {
@@ -408,6 +449,7 @@ export class JuejinBrowserTransport implements PublishTransport {
             bodySelector,
             content,
             this.stepTimeoutMs,
+            generatedMermaid,
         );
         // bytemd is CodeMirror over markdown: the body goes in as markdown, never as HTML (E91-D4).
         const draftUpdatePromise =

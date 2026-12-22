@@ -1,11 +1,12 @@
 import { afterAll, afterEach, beforeEach, describe, expect, jest, mock, spyOn, test } from 'bun:test';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Content, ResultSchema } from '@gobing-ai/kk-core';
 import { FakeFileCliTransport } from '@gobing-ai/publish-harness';
 import { kkBrowserLauncher } from '@gobing-ai/publish-harness/browser';
+import { mermaidCachePath } from '@gobing-ai/publish-harness/mermaid-images';
 import * as tsBrowserAutomation from '@gobing-ai/ts-browser-automation';
 import { createBufferTarget, setDefaultOutputTargets } from '@gobing-ai/ts-utils';
 import type { BrowserContext, Page } from 'playwright';
@@ -740,6 +741,19 @@ function makeConsole(initial: ConsoleState) {
                     if (state.podcastTranscodeFails) return '转码中';
                     return podcastSaved ? '模式标题' : 'NONE';
                 }
+                // The inline-figure verify probe: the fake's pasted body holds the rendered figure
+                // nodes (with data-kk-figure, alt and caption) the real editor would carry.
+                if (expression.includes('img[data-kk-figure]')) {
+                    const html = pastedHtml ? String(JSON.parse(pastedHtml)) : '';
+                    return Array.from(
+                        html.matchAll(/<img src="([^"]*)" alt="([^"]*)" data-kk-figure="([^"]*)"><p>([^<]*)<\/p>/g),
+                    ).map((match) => ({
+                        id: match[3] ?? '',
+                        src: match[1] ?? '',
+                        alt: match[2] ?? '',
+                        caption: match[4] ?? '',
+                    }));
+                }
                 // The inline-figure src read: the console assigns a CDN URL to every uploaded body
                 // image (the table PNG cards included).
                 if (expression.includes("querySelectorAll('img')")) {
@@ -1457,6 +1471,112 @@ describe('wechatmp-pub per-mode draft flows (fake console)', () => {
         expect(pasted).toHaveLength(1);
         const html = String(pasted[0]?.args[0]);
         expect(html).toContain('src=\\"https://mmbiz.qpic.cn/wechat-table-1.png\\"');
+    });
+
+    test('文章: a mermaid fence becomes the cached PNG and uploads with body images (0552)', async () => {
+        await seedMedia();
+        const source = 'graph TD\n  Wc[微信] --> Png[图片]';
+        const pngPath = mermaidCachePath(source);
+        await mkdir(join(pngPath, '..'), { recursive: true });
+        await writeFile(
+            pngPath,
+            Buffer.concat([
+                Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+                Buffer.from([0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]),
+                Buffer.alloc(13),
+                Buffer.from([0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44]),
+                Buffer.alloc(4),
+            ]),
+        );
+        try {
+            const console = makeConsole(happyState());
+            const body = `# 今日头条\n\n\`\`\`mermaid\n${source}\n\`\`\`\n\n图注 说明\n`;
+            const result = await makeTransport(console).publish({
+                content: { ...ARTICLE, body, metadata: { wechatmp: { coverPath: bodyImage } } },
+            });
+
+            expect(result.ok, result.error).toBe(true);
+            const editor = console.calls.editor;
+            const uploaded = editor
+                .filter((call) => call.op === 'setInputFiles' && isImageInput(String(call.args[0])))
+                .flatMap((call) => (call.args[1] as string[]).map(String));
+            expect(uploaded).toContain(pngPath);
+            const pasted = editor.filter(
+                (call) => call.op === 'evaluate' && String(call.args[0]).includes('ClipboardEvent'),
+            );
+            expect(pasted).toHaveLength(1);
+            const html = String(pasted[0]?.args[0]);
+            expect(html).not.toContain('```mermaid');
+            expect(html).not.toContain('graph TD');
+            expect(html).toContain('src=\\"https://mmbiz.qpic.cn/');
+            expect(html).toContain('图注 说明');
+        } finally {
+            await rm(pngPath, { force: true });
+        }
+    });
+
+    test('文章: an illustrated article uploads both its inline figure and the mermaid PNG (0552)', async () => {
+        await seedMedia();
+        const source = 'graph TD\n  Inl[图文] --> Png[图片]';
+        const pngPath = mermaidCachePath(source);
+        const pngBytes = Buffer.concat([
+            Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+            Buffer.from([0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]),
+            Buffer.alloc(13),
+            Buffer.from([0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44]),
+            Buffer.alloc(4),
+        ]);
+        await mkdir(join(pngPath, '..'), { recursive: true });
+        await writeFile(pngPath, pngBytes);
+        const figurePath = join(tmpRoot, 'inline-figure-1.png');
+        await writeFile(figurePath, pngBytes);
+        const sha256 = createHash('sha256').update(pngBytes).digest('hex');
+        try {
+            const console = makeConsole(happyState());
+            const body = `# 今日头条\n\n\`\`\`mermaid\n${source}\n\`\`\`\n\n![插图](kk-inline:figure-1)\n`;
+            const result = await makeTransport(console).publish({
+                content: {
+                    ...ARTICLE,
+                    body,
+                    metadata: {
+                        wechatmp: {
+                            coverPath: bodyImage,
+                            inlineFigures: [
+                                {
+                                    id: 'figure-1',
+                                    path: figurePath,
+                                    sha256,
+                                    altText: '插图',
+                                    caption: '图注',
+                                },
+                            ],
+                        },
+                    },
+                },
+            });
+
+            expect(result.ok, result.error).toBe(true);
+            const editor = console.calls.editor;
+            const uploaded = editor
+                .filter((call) => call.op === 'setInputFiles' && isImageInput(String(call.args[0])))
+                .flatMap((call) => (call.args[1] as string[]).map(String));
+            expect(uploaded).toContain(figurePath);
+            expect(uploaded).toContain(pngPath);
+            const pasted = editor.filter(
+                (call) => call.op === 'evaluate' && String(call.args[0]).includes('ClipboardEvent'),
+            );
+            expect(pasted).toHaveLength(1);
+            const html = String(pasted[0]?.args[0]);
+            expect(html).not.toContain('```mermaid');
+            expect(html).toContain(`https://mmbiz.qpic.cn/${figurePath.split('/').pop() ?? ''}`);
+            expect(html).toContain(`https://mmbiz.qpic.cn/${pngPath.split('/').pop() ?? ''}`);
+            expect(html).toContain('data-kk-figure');
+            expect(html).toContain('figure-1');
+            expect(html).toContain('图注');
+        } finally {
+            await rm(pngPath, { force: true });
+            await rm(figurePath, { force: true });
+        }
     });
 
     test('贴图: images only, optional title, observed save', async () => {

@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { type Content, ResultSchema } from '@gobing-ai/kk-core';
 import { FakeBrowserTransport } from '@gobing-ai/publish-harness';
+import { mermaidCachePath } from '@gobing-ai/publish-harness/mermaid-images';
 import {
     type BrowserLauncher,
     BrowserProfileMissingError,
@@ -383,6 +384,116 @@ describe('substack-pub draft flow (R2, R3 / AC1)', () => {
     });
 });
 
+describe('substack-pub mermaid diagram preparation (0552)', () => {
+    const source = 'graph TD\n  Sub[Substack] --> Img[Image]';
+
+    function makeRichPage(failUpload: boolean): { page: Page; uploaded: string[] } {
+        let url = 'about:blank';
+        let imgs = 0;
+        const uploaded: string[] = [];
+        const leaf = (selector: string) => ({
+            count: async () => (selector.includes('.ProseMirror img') ? imgs : 1),
+            isVisible: async () => true,
+            fill: async () => undefined,
+            click: async () => undefined,
+            focus: async () => undefined,
+        });
+        const page = {
+            url: () => url,
+            goto: async (u: string) => {
+                url = u;
+            },
+            locator: (selector: string) => ({
+                first: () => leaf(selector),
+                count: async () => (selector.includes('.ProseMirror img') ? imgs : 1),
+            }),
+            waitForEvent: async () => ({
+                setFiles: async (p: string) => {
+                    uploaded.push(p);
+                    if (!failUpload) imgs += 1;
+                },
+            }),
+            keyboard: { press: async () => undefined },
+            waitForTimeout: async () => undefined,
+            evaluate: async (expression: string) => {
+                if (expression.includes('saving')) return 'saved';
+                if (expression.includes('substackcdn.com')) return imgs > 0;
+                if (expression.includes('ClipboardEvent')) {
+                    url = DRAFT_URL;
+                    return true;
+                }
+                if (expression.includes('textContent')) return 'Caption text';
+                return true;
+            },
+        };
+        return { page: page as unknown as Page, uploaded };
+    }
+
+    function richLauncher(page: Page, requests: ProfileLaunchRequest[]): BrowserLauncher {
+        return {
+            async launch(request) {
+                requests.push(request);
+                const context = {
+                    pages: () => [page],
+                    newPage: async () => page,
+                    close: async () => undefined,
+                };
+                return context as unknown as BrowserContext;
+            },
+        };
+    }
+
+    test('a mermaid fence uploads its cached PNG through the Substack image rail and upload failure blocks success', async () => {
+        const pngPath = mermaidCachePath(source);
+        mkdirSync(join(pngPath, '..'), { recursive: true });
+        writeFileSync(
+            pngPath,
+            Buffer.concat([
+                Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+                Buffer.from([0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]),
+                Buffer.alloc(13),
+                Buffer.from([0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44]),
+                Buffer.alloc(4),
+            ]),
+        );
+        const body = `\`\`\`mermaid\n${source}\n\`\`\`\n\nCaption text\n`;
+        try {
+            const okPage = makeRichPage(false);
+            const ok = await new SubstackBrowserTransport('script', {
+                launcher: richLauncher(okPage.page, []),
+                stepTimeoutMs: 150,
+            }).publish({ content: { title: 'Mermaid Substack', body, format: 'markdown' } });
+            expect(ok.ok).toBe(true);
+            expect(okPage.uploaded).toEqual([pngPath]);
+            expect(body).toContain('```mermaid');
+
+            const failPage = makeRichPage(true);
+            const failed = await new SubstackBrowserTransport('script', {
+                launcher: richLauncher(failPage.page, []),
+                stepTimeoutMs: 150,
+            }).publish({ content: { title: 'Mermaid Substack', body, format: 'markdown' } });
+            expect(failed.ok).toBe(false);
+            expect(failed.error).toContain('substack-pub: image upload');
+        } finally {
+            rmSync(pngPath, { force: true });
+        }
+    });
+
+    test('invalid Mermaid in the second block fails with channel and index before any browser opens', async () => {
+        const page = makeRichPage(false).page;
+        const requests: ProfileLaunchRequest[] = [];
+        const body = '```mermaid\ngraph TD\n  A-->B\n```\n\n```mermaid\ngraph LR\n  C-->D\n';
+        const result = await new SubstackBrowserTransport('script', {
+            launcher: richLauncher(page, requests),
+            stepTimeoutMs: 150,
+        }).publish({ content: { title: 'Bad Mermaid', body, format: 'markdown' } });
+
+        expect(result.ok).toBe(false);
+        expect(result.error).toContain('substack-pub mermaid diagram 2');
+        expect(requests).toEqual([]);
+    });
+});
+
 describe('substack-pub live switch (R4 / AC2)', () => {
     test('the live controls run only when publishStatus is public', async () => {
         const fake = makeFakeLauncher({ page: { onPaste: 'url', onSend: 'url' } });
@@ -670,7 +781,7 @@ describe('substack-pub plugin surface (R6)', () => {
                     plugin: 'substack-pub',
                     inPath,
                     outPath,
-                    pluginsRoot: join(process.cwd(), 'plugins'),
+                    pluginsRoot: join(import.meta.dir, '../../..'),
                 }),
             ).toBe(0);
         } finally {
