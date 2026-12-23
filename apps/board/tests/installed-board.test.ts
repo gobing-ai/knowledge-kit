@@ -1368,7 +1368,7 @@ describe('Media Desk shell and Studio (G864, 0556)', () => {
                 const firstInputRect = (inputs[1] as Element).getBoundingClientRect();
                 const secondInputRect = (inputs[2] as Element).getBoundingClientRect();
                 const captureBtnRect = captureBtn.getBoundingClientRect();
-                const card = document.querySelector('.kk-desk-hero .card-bordered');
+                const card = document.querySelector('.kk-desk-hero .card-border');
                 if (card === null) throw new Error('missing hero card');
                 const header = document.querySelector('.kk-board-desk > div > div:first-child');
                 const diagnostic = document.querySelector('.kk-board-desk div[role="status"].m-4');
@@ -1451,7 +1451,7 @@ describe('Media Desk shell and Studio (G864, 0556)', () => {
                 'GPU renders in flight',
                 'Frozen Bundles Ready',
             ]);
-            expect(await target.locator('.kk-desk-hero > .card-bordered').count()).toBe(4);
+            expect(await target.locator('.kk-desk-hero > .card-border').count()).toBe(4);
             expect(await target.locator('.kk-desk-hero .kk-desk-attention-jobs').count()).toBe(1);
             await target.locator('.kk-desk-hero .kk-desk-kpi-value', { hasText: /^0$/ }).first().waitFor({
                 timeout: 15_000,
