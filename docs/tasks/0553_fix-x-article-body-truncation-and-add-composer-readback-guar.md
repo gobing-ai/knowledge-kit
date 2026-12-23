@@ -4,7 +4,7 @@ name: Fix X article body truncation and add composer readback guardrail
 status: done
 template: feature-impl
 created_at: 2026-12-16T06:05:11.012Z
-updated_at: "2026-12-22T19:22:24.747Z"
+updated_at: "2026-12-23T06:39:37.002Z"
 feature_id: E92
 
 ac_numbering: task-local
@@ -113,17 +113,17 @@ Implemented block-preserving article chunking and a rendered-HTML cumulative com
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | bun scripts/test-changed.ts plugins/publishings/x-pub tests/article-blocks.test.ts tests/article-composer.e2e.test.ts tests/paste-chunks.test.ts tests/x-pub.test.ts (PASS) |
-| R2 | MET | bun scripts/test-changed.ts plugins/publishings/x-pub tests/article-blocks.test.ts tests/article-composer.e2e.test.ts tests/paste-chunks.test.ts tests/x-pub.test.ts (PASS) |
-| R3 | MET | bun scripts/test-changed.ts plugins/publishings/x-pub tests/article-blocks.test.ts tests/article-composer.e2e.test.ts tests/paste-chunks.test.ts tests/x-pub.test.ts (PASS) |
-| R4 | MET | docs/04_DESIGN.md:3157 |
+| R1 | MET | plugins/publishings/x-pub/src/article-blocks.ts:582, plugins/publishings/x-pub/src/article-blocks.ts:625, plugins/publishings/x-pub/src/index.ts:476 |
+| R2 | MET | plugins/publishings/x-pub/src/article-blocks.ts:327, plugins/publishings/x-pub/tests/article-blocks.test.ts:223 |
+| R3 | MET | plugins/publishings/x-pub/tests/x-pub.test.ts:519, plugins/publishings/x-pub/tests/x-pub.test.ts:538, plugins/publishings/x-pub/tests/article-composer.e2e.test.ts:404 |
+| R4 | MET | docs/04_DESIGN.md:3157, plugins/publishings/x-pub/tests/article-composer.e2e.test.ts:372 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bun scripts/test-changed.ts plugins/publishings/x-pub tests/article-blocks.test.ts tests/article-composer.e2e.test.ts tests/paste-chunks.test.ts tests/x-pub.test.ts (PASS) |
-| AC2 | MET | command | bun scripts/test-changed.ts plugins/publishings/x-pub tests/article-blocks.test.ts tests/article-composer.e2e.test.ts tests/paste-chunks.test.ts tests/x-pub.test.ts (PASS) |
-| AC3 | MET | command | bun scripts/test-changed.ts plugins/publishings/x-pub tests/article-blocks.test.ts tests/article-composer.e2e.test.ts tests/paste-chunks.test.ts tests/x-pub.test.ts (PASS) |
-| AC4 | MET | command | bun scripts/test-changed.ts plugins/publishings/x-pub tests/article-blocks.test.ts tests/article-composer.e2e.test.ts tests/paste-chunks.test.ts tests/x-pub.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC4 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

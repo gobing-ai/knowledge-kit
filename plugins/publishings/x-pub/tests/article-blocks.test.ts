@@ -225,7 +225,7 @@ describe('x-pub article truncation guardrail', () => {
         const list = '- one\r\n- two\r\n  - nested\r\n\r\n- three';
         const quote = '> first\r\n>\r\n> second';
         const longBlock = `Oversized ${'长'.repeat(1200)}`;
-        const body = ['PARA_ONE', fence, list, quote, longBlock, 'PARA_TWO'].join('\r\n\r\n') + '\r\n';
+        const body = `${['PARA_ONE', fence, list, quote, longBlock, 'PARA_TWO'].join('\r\n\r\n')}\r\n`;
         const chunks = splitPasteChunks(body, 500);
         expect(chunks.join('')).toBe(body);
         expect(chunks.some((chunk) => chunk.includes(fence))).toBe(true);

@@ -2,10 +2,9 @@
 
 ## Status: MEASURED — login + draft-save signal proven
 
-**Mode coverage.** x declares two operations (`X_OPERATIONS`, `plugins/publishings/x-pub/src/index.ts:90`):
-`article` is the browser composer measured below; `post` is **excluded from UI discovery** because it
-publishes through the API v2 transport (`POST /2/tweets`, `plugins/publishings/x-pub/src/index.ts:39`) and
-has no console UI, entry URL or draft affordance to measure.
+**Mode coverage.** `X_OPERATIONS` declares `article` and `post`. The article composer was measured in
+October. The November 16 and 20 operator measurements added the browser post composer contract below.
+The API v2 post transport remains available through `X_POST_TRANSPORT=api`.
 
 - Profile created at `~/.config/kk/browser-profiles/x` (X_PROFILE_DIR / KK_BROWSER_PROFILE_DIR override);
   operator login completed 2026-10-06 (account 咸话咸说@tangmian).
@@ -42,5 +41,19 @@ Typed title + body on the edit URL → `Last saved just now` → hard reload rea
 
 ## Safety
 
-Login, navigation, draft fill/save and reload only. `Publish` was located and **never clicked**; the post
-affordance (API v2 boundary) was never triggered.
+The October article walk performed login, navigation, draft fill/save and reload only. `Publish` was
+located and **never clicked**. The post operation was outside that walk.
+
+## Post composer contract (2026-11-16 and 2026-11-20)
+
+The operator-driven measurements recorded in `plugins/publishings/x-pub/src/post-rail.ts` establish
+the entry from `https://x.com/home` via `[data-testid="SideNav_NewTweet_Button"]` into `/compose/post`.
+Direct navigation to the composer redirects to the timeline. The full-page composer uses
+`[data-testid="tweetTextarea_0"]`, with real key events required to enable Post. Media uses
+`button[aria-label="Add photos or video"]` and `input[data-testid="fileInput"]`. Submit controls are
+`[data-testid="tweetButton"]` on the composer page and `[data-testid="tweetButtonInline"]` on the
+timeline. The transport requires a new status receipt or the platform's sent signal.
+
+Post is live-only. The transport refuses an explicit draft request before opening the browser.
+No draft-save signal exists for this operation. The offline `tests/post-rail.test.ts` suite verifies
+the refusal and receipt handling. The November measurements are historical evidence of the live rail.
