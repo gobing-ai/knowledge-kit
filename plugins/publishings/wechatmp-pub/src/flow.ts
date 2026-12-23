@@ -20,6 +20,7 @@ import type { Page } from 'playwright';
 import { readLocalImageBytes } from './cgi';
 import {
     assertEligibleCgiDraft,
+    assertNoDuplicateDraft,
     createWechatArticleDraft,
     extractWechatCgiSession,
     WechatCgiDraftError,
@@ -3188,6 +3189,13 @@ export async function runMode(input: ModeInput, deps: ModeRunDeps): Promise<Resu
     if (input.operation === '文章' && deps.publishStatus === 'draft') {
         const cgi = await runCgiDraft(input, deps);
         if (cgi !== undefined) return cgi;
+        try {
+            const token = await resolveConsoleToken(deps.entry);
+            if (token === undefined) throw new Error('pre-create-lookup: no session token to derive its route');
+            await assertNoDuplicateDraft(deps.entry, token, titleOf(deps.content));
+        } catch (error) {
+            return failNoEffect(error instanceof Error ? error.message : String(error));
+        }
     }
     let entry: ModeEntry;
     let composed: ComposeReport;

@@ -56,6 +56,9 @@ const REWARD_ACCOUNT = [
     `${DIALOG} input[placeholder*="账户"]`,
     `${DIALOG} input.frm_input`,
 ];
+const REWARD_BLOCKED = [`${DIALOG} :has-text("前往开通")`, `${DIALOG} :has-text("无法开启")`];
+// The attended 2026-10-10 walk measured 确定 in the 赞赏 settings dialog.
+const REWARD_CONFIRM = `${DIALOG}:has(input[placeholder*="赞赏"], input[placeholder*="账户"], input.frm_input) button:text-is("确定")`;
 /**
  * 原文链接 is a popover outside the dialog tree (measured 2026-10-21, task 0318).
  * Its field disappears on commit; committed readback belongs to the settings row.
@@ -351,17 +354,10 @@ export async function enrichArticleDetailed(page: WechatPage, meta: Record<strin
                     );
                 }
                 await openRow(ROW_REWARD, '赞赏');
-                // Measured 2026-10-13: on other builds the prerequisite line appears only inside the
-                // dialog, so the post-open probe stays for that shape. It stays short on purpose — the
-                // row-level read above is what answers the measured 2026-11-20 account, and a longer
-                // window here only slows every healthy run (a 4 s probe pushed the enrichment suites
-                // past their own step budget).
-                const blocked = await tryFindSelector(
-                    page,
-                    [`${DIALOG} :has-text("前往开通")`, `${DIALOG} :has-text("无法开启")`],
-                    1_500,
-                );
-                if (blocked !== undefined)
+                // Wait for either measured dialog variant; healthy accounts do not pay a blocked-only timeout.
+                const mounted = await tryFindSelector(page, [...REWARD_BLOCKED, ...REWARD_ACCOUNT], 8_000);
+                if (mounted === undefined) throw new Error('赞赏: settings dialog did not mount');
+                if (REWARD_BLOCKED.includes(mounted))
                     throw new CapabilityError('需要赞赏账户（运营者先在平台开通），已跳过自动填写');
                 // 赞赏账户 defaults from 作者; fill it only when the platform left it empty.
                 const author = str('author');
@@ -380,7 +376,7 @@ export async function enrichArticleDetailed(page: WechatPage, meta: Record<strin
                         break;
                     }
                 }
-                await clickSelector(page, DIALOG_CONFIRM, 8_000);
+                await clickSelector(page, REWARD_CONFIRM, 8_000);
             });
             if (
                 outcome !== 'capability' &&

@@ -492,6 +492,44 @@ describe('CGI draft browser fixtures (real Chromium, route-mocked mp origin)', (
             expect((facts.outcome as { appMsgId: string }).appMsgId).toBe(APP_MSG_ID);
         });
 
+        test('0406: a duplicate on a later draft-list page refuses before creating', async () => {
+            const facts = await runCgiDraftScenario(browser, {
+                create: [CREATE_OK],
+                list: [
+                    {
+                        json: {
+                            app_msg_cnt: 6,
+                            app_msg_list: Array.from({ length: 5 }, (_, i) => ({
+                                app_id: String(i),
+                                title: `Other ${i}`,
+                            })),
+                        },
+                    },
+                    { json: { app_msg_cnt: 6, app_msg_list: [{ app_id: '777888', title: CREATE_TITLE }] } },
+                ],
+                run: (page) => createWechatArticleDraft(page, SESSION, cgiContent(), CREATE_MEDIA),
+            });
+            expect(facts.code).toBe('duplicate-draft');
+            expect(facts.observed.map((request) => request.query.begin)).toEqual(['0', '5']);
+        });
+
+        test('0406: an incomplete or refused draft inventory never dispatches create', async () => {
+            for (const json of [
+                { base_resp: { ret: 1 }, app_msg_list: [] },
+                { app_msg_cnt: 1, app_msg_list: [] },
+                { app_msg_list: [null] },
+            ]) {
+                const facts = await runCgiDraftScenario(browser, {
+                    create: [CREATE_OK],
+                    list: [{ json }],
+                    run: (page) => createWechatArticleDraft(page, SESSION, cgiContent(), CREATE_MEDIA),
+                });
+                expect(facts.code).toBe('readback-failed');
+                expect(facts.stage).toBe('pre-create-lookup');
+                expect(facts.observed.map((request) => request.path)).toEqual([APPMSG_ENDPOINT]);
+            }
+        });
+
         test('an unreadable pre-create lookup refuses as readback-failed with nothing created', async () => {
             const facts = await runCgiDraftScenario(browser, {
                 create: [CREATE_OK],
@@ -1057,6 +1095,7 @@ function makeMiniConsole(): MiniConsole {
             },
             evaluate: async (expression: string) => {
                 pageSeen.push(expression);
+                if (role === 'entry' && expression.includes('action=list_ex')) return LIST_EMPTY;
                 if (role === 'editor') {
                     if (expression.includes('__KK_WECHAT_LAYOUT_SAVE_STATE__')) return 'saved';
                     if (expression.includes('__KK_WECHAT_LEGACY_EDITOR_READY__')) return 'unknown';

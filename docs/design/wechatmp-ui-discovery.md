@@ -115,6 +115,17 @@
 > today's saved article was untouched. Offline Chromium covers delayed/refused URL commit, moved field,
 > URL/setting skip, both original row templates, hidden/pre-checked agreement, and unavailable stance.
 >
+> **Reward capability follow-up (0406, 2026-12-22).** The November 20 attended measurement found a
+> zero-size reward row with the platform's missing-account refusal and no mounted dialog. The rail
+> now checks that refusal before clicking, waits for either the mounted prerequisite or account field,
+> and scopes the measured `确定` label to the account-field dialog. The daily builder requests
+> `reward: false`. The December 15 draft receipt confirms one draft attempt, the 草稿箱 save signal,
+> and zero warnings (`docs/tasks/evidence/E92/0406/20261215-draft-confirmation.json`). The enabled
+> confirmation selector is derived from the October measurement and tested in offline Chromium.
+> Before creating an article draft, both the CGI and enriched DOM paths read the authenticated
+> `list_ex` draft inventory in pages of five. An exact title match returns `duplicate-draft` with
+> its `appmsgid` and no delivery effect. A refused or incomplete inventory stops creation.
+>
 > Method: the plugins' own Chromium (Playwright 1.55 build) on the real profile dir
 `~/.config/kk/browser-profiles/wechatmp`, headed, driven by `.spur/run/discovery/wechatmp-walk.ts`.
 Operator attended and scanned the login QR in-window (the stored session had expired).

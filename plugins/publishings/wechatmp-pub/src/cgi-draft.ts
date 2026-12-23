@@ -427,16 +427,19 @@ function ambiguousSubmission(stage: string, detail: string): WechatCgiDraftError
  * never disagree with the confirmation about what the console holds. `stage` names the caller's
  * step: a read failure is reported where it happened (nothing was created before the create).
  */
+const DRAFT_PAGE_SIZE = 5;
+
 async function readDraftList(
     page: WechatPage,
-    session: WechatCgiSession,
+    token: string,
     stage: string,
-): Promise<Record<string, unknown>[]> {
+    begin = 0,
+): Promise<{ items: Record<string, unknown>[]; total?: number }> {
     const listUrl = buildUrl(APPMSG_URL, {
         action: 'list_ex',
-        begin: '0',
-        count: '5',
-        token: session.token,
+        begin: String(begin),
+        count: String(DRAFT_PAGE_SIZE),
+        token,
         lang: 'zh_CN',
         f: 'json',
     });
@@ -476,9 +479,26 @@ async function readDraftList(
     } catch {
         throw new WechatCgiDraftError('readback-failed', stage, 'draft list receipt is not JSON');
     }
-    return isRecord(list) && Array.isArray(list.app_msg_list)
-        ? list.app_msg_list.filter((item): item is Record<string, unknown> => isRecord(item))
-        : [];
+    if (!isRecord(list) || !Array.isArray(list.app_msg_list)) {
+        throw new WechatCgiDraftError('readback-failed', stage, 'draft list receipt has no app_msg_list array');
+    }
+    if (
+        isRecord(list.base_resp) &&
+        list.base_resp.ret !== undefined &&
+        list.base_resp.ret !== 0 &&
+        list.base_resp.ret !== '0'
+    ) {
+        throw new WechatCgiDraftError('readback-failed', stage, 'draft list receipt reports a platform refusal');
+    }
+    const items = list.app_msg_list.filter((item): item is Record<string, unknown> => isRecord(item));
+    if (items.length !== list.app_msg_list.length) {
+        throw new WechatCgiDraftError('readback-failed', stage, 'draft list receipt contains an invalid item');
+    }
+    const total = list.app_msg_cnt;
+    return {
+        items,
+        ...(typeof total === 'number' && Number.isSafeInteger(total) && total >= 0 ? { total } : {}),
+    };
 }
 
 /**
@@ -493,6 +513,38 @@ function duplicateDraft(existing: Record<string, unknown>, title: string): Wecha
         'pre-create-lookup',
         `duplicate-draft: appmsgid ${String(id)} already holds "${title}" — delete it or finish it in the console`,
     );
+}
+
+/** Both article draft transports check the authenticated list before creating an editor or draft. */
+export async function assertNoDuplicateDraft(page: WechatPage, token: string, title: string): Promise<void> {
+    assertMpOrigin(page);
+    let begin = 0;
+    const seen = new Set<string>();
+    while (true) {
+        const { items, total } = await readDraftList(page, token, 'pre-create-lookup', begin);
+        const existing = items.find((item) => item.title === title);
+        if (existing !== undefined) throw duplicateDraft(existing, title);
+        for (const item of items) {
+            const id = String(item.app_id ?? item.appmsgid ?? '');
+            if (id === '' || seen.has(id)) {
+                throw new WechatCgiDraftError(
+                    'readback-failed',
+                    'pre-create-lookup',
+                    'draft list pagination is ambiguous',
+                );
+            }
+            seen.add(id);
+        }
+        begin += items.length;
+        if (total !== undefined ? begin >= total : items.length < DRAFT_PAGE_SIZE) return;
+        if (items.length === 0 || total === undefined) {
+            throw new WechatCgiDraftError(
+                'readback-failed',
+                'pre-create-lookup',
+                'draft list pagination is incomplete',
+            );
+        }
+    }
 }
 
 /**
@@ -510,10 +562,7 @@ export async function createWechatArticleDraft(
 ): Promise<{ appMsgId: string; editPath: string }> {
     const certified = certifyCgiDraft(content);
     assertMpOrigin(page);
-    const existing = (await readDraftList(page, session, 'pre-create-lookup')).find(
-        (item) => item.title === certified.title,
-    );
-    if (existing !== undefined) throw duplicateDraft(existing, certified.title);
+    await assertNoDuplicateDraft(page, session.token, certified.title);
     const payload = buildCreateArticlePayload(session, content, media);
     let createVerdict: CgiVerdict | undefined;
     try {
@@ -567,7 +616,7 @@ export async function createWechatArticleDraft(
     if (appMsgId === undefined || !/^-?\d{1,12}$/.test(appMsgId)) {
         throw ambiguousSubmission('create-receipt', 'create receipt did not return a safe numeric appMsgId');
     }
-    const items = await readDraftList(page, session, 'readback');
+    const { items } = await readDraftList(page, session.token, 'readback');
     const confirmed = items.some(
         (item) =>
             item.title === content.title && (String(item.app_id) === appMsgId || String(item.appmsgid) === appMsgId),

@@ -2,11 +2,11 @@
 schema_version: 1
 id: "E92"
 name: "Publish channel UI fidelity: per-mode discovery and gap fixes"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-10-05T17:58:49.842Z"
-updated_at: "2026-12-22T19:52:42.074Z"
+updated_at: "2026-12-23T06:57:52.891Z"
 ---
 
 # E92: Publish channel UI fidelity: per-mode discovery and gap fixes
@@ -113,4 +113,5 @@ Feature: Publish channel UI fidelity
 - 2026-10-06T22:38:06.654Z verifying → done (system)
 - 2026-10-13T20:53:13.202Z done → active (system)
 - 2026-12-22T19:52:42.074Z active → verifying (system)
+- 2026-12-23T06:57:52.891Z verifying → done (system)
 
