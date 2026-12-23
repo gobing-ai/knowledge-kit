@@ -94,8 +94,12 @@ function writeProbe(probePath: string): void {
 }
 
 function probeEnv(root: string, bin: string, out: string): Record<string, string> {
+    const env = { ...process.env };
+    // The probe owns a separate temporary workflow, independent of the verification run.
+    delete env.SPUR_WORKFLOW_RUN_ACTIVE;
+    delete env.SPUR_EXPECTED_DEFINITION_DIGEST;
     return {
-        ...(process.env as Record<string, string>),
+        ...(env as Record<string, string>),
         PROBE_ROOT: root,
         PROBE_BIN: bin,
         PROBE_OUT: out,
