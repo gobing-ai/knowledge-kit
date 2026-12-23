@@ -2046,8 +2046,6 @@ describe('Media Desk IT Content interim console (G88/0566)', () => {
     }, 150_000);
 });
 
-// Runs before the Collect store blocks below: they move kk.db away and back, after which the Desk
-// shell's own /desk/state and /desk/accounts reads answer 500 (pre-existing, unrelated to the console).
 describe('Media Desk Daily AI News interim console (G88/0565)', () => {
     it('defaults to the newest day, shows the running header and copy-only routine actions, and survives a missing day', async () => {
         if (!ready || page === null) throw new Error('setup did not complete');
@@ -2417,6 +2415,12 @@ describe('Collect channel yield over a seeded store (0319)', () => {
         } finally {
             await view.goto('about:blank');
             renameSync(away, storePath);
+        }
+        // The Desk shell holds one cached connection to the same kk.db; the move above leaves it on a
+        // stale file (SQLITE_IOERR_VNODE), and its reads must reopen rather than answer 500.
+        for (const route of ['state', 'accounts']) {
+            const answer = await fetch(`${boardOrigin}/api/modules/kk-desk/api/desk/${route}`);
+            expect(`${route} ${answer.status}`).toBe(`${route} 200`);
         }
     }, 30_000);
 });

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { openDeskStore } from '@gobing-ai/kk-store';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { createDeskBoardHandler } from '../../src/board/desk';
 import type { DeskAccountImporter } from '../../src/desk/importers';
@@ -1993,5 +1994,95 @@ describe('Bot feedback collector routes (0561 R2)', () => {
         expect((await body<{ code: string }>(missingTarget)).code).toBe('kk.desk.readback.target');
         const mixed = await handler.handleRequest(post('/api/desk/insights/sync', { all: true, platform: 'xhs' }));
         expect(mixed?.status).toBe(400);
+    });
+});
+
+/**
+ * A store file replaced under the cached connection (a backup restore, a test moving `kk.db` away and
+ * back) makes every later statement fail with `SQLITE_IOERR_VNODE` on macOS until the connection is
+ * reopened. Failure list:
+ * 1. a GET that meets the I/O error answers from a reopened store instead of failing;
+ * 2. a POST that meets it is not replayed, but the next request reopens the store;
+ * 3. any other error propagates and keeps the cached store.
+ */
+describe('kk-desk store recovery after the db file is replaced', () => {
+    const ioError = () => Object.assign(new Error('disk I/O error'), { code: 'SQLITE_IOERR_VNODE' });
+
+    function recovering(failure: () => Error) {
+        const projectPath = tempDir();
+        const worksDir = join(projectPath, '.works');
+        let opens = 0;
+        let failNext = 0;
+        let closed = 0;
+        const handler = createDeskBoardHandler({
+            projectPath,
+            worksDir,
+            ideasRoot: join(projectPath, 'ideas'),
+            configPath: join(projectPath, 'config.yaml'),
+            boardOrigin: ORIGIN,
+            allowActions: true,
+            fs,
+            openStore: async (path) => {
+                opens += 1;
+                const real = await openDeskStore({ path, legacyDeskDbPath: join(worksDir, 'kk-desk', 'desk.db') });
+                return new Proxy(real, {
+                    get(target, key, receiver) {
+                        const value = Reflect.get(target, key, receiver) as unknown;
+                        if (key === 'close') {
+                            return async () => {
+                                closed += 1;
+                                return target.close();
+                            };
+                        }
+                        if (typeof value !== 'function') return value;
+                        return (...args: unknown[]) => {
+                            if (failNext > 0) {
+                                failNext -= 1;
+                                throw failure();
+                            }
+                            return (value as (...a: unknown[]) => unknown).apply(target, args);
+                        };
+                    },
+                });
+            },
+        });
+        return {
+            handler,
+            failOnce: () => {
+                failNext = 1;
+            },
+            opens: () => opens,
+            closed: () => closed,
+        };
+    }
+
+    it('answers a GET from a reopened store', async () => {
+        const desk = recovering(ioError);
+        expect((await desk.handler.handleRequest(get('/api/desk/accounts')))?.status).toBe(200);
+        desk.failOnce();
+        expect((await desk.handler.handleRequest(get('/api/desk/accounts')))?.status).toBe(200);
+        expect(desk.opens()).toBe(2);
+        expect(desk.closed()).toBe(1);
+    });
+
+    it('does not replay a POST, but the next request reopens', async () => {
+        const desk = recovering(ioError);
+        expect((await desk.handler.handleRequest(get('/api/desk/state')))?.status).toBe(200);
+        desk.failOnce();
+        await expect(
+            desk.handler.handleRequest(post('/api/desk/ops', { op: 'item.create', title: 'x' })),
+        ).rejects.toThrow('disk I/O error');
+        const state = await body<{ items: unknown[] }>(await desk.handler.handleRequest(get('/api/desk/state')));
+        expect(state.items).toEqual([]);
+        expect(desk.opens()).toBe(2);
+    });
+
+    it('propagates any other error and keeps the cached store', async () => {
+        const desk = recovering(() => new Error('boom'));
+        expect((await desk.handler.handleRequest(get('/api/desk/state')))?.status).toBe(200);
+        desk.failOnce();
+        await expect(desk.handler.handleRequest(get('/api/desk/state'))).rejects.toThrow('boom');
+        expect(desk.opens()).toBe(1);
+        expect(desk.closed()).toBe(0);
     });
 });
