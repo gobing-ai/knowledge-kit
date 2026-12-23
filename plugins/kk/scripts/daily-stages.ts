@@ -5382,6 +5382,30 @@ function fitVoicescriptToBudget(yamlOut: string, contentOut: string, episodeMaxM
     }
 }
 
+/**
+ * Spoken item sections of a rendered VoiceScript — the `gap_ms: 1200` grouping `daily-generate`
+ * derives. Null when the YAML has no parsable segment list.
+ */
+function voicescriptItemSections(yamlRaw: string): number | null {
+    try {
+        const script = Bun.YAML.parse(yamlRaw) as { segments?: Array<{ gap_ms?: unknown }> } | null;
+        const segments = Array.isArray(script?.segments) ? script.segments : [];
+        if (segments.length < 2) return null;
+        let sections = 0;
+        let open = false;
+        for (const segment of segments.slice(1, -1)) {
+            open = true;
+            if (segment?.gap_ms === 1200) {
+                sections += 1;
+                open = false;
+            }
+        }
+        return open ? sections + 1 : sections;
+    } catch {
+        return null;
+    }
+}
+
 export function dailyScript(args: string[]): void {
     const [
         workDir = '',
@@ -5398,8 +5422,24 @@ export function dailyScript(args: string[]): void {
     const planIn = join(workDir, '21-plan', `${runDate}_03_plan_plan.json`);
     timed(workDir, 'script', () => {
         if (isFile(yamlOut)) {
-            console.log(`voicescript capped by plan: ${yamlOut}`);
-            return;
+            // 2026-12-22: a re-run's curate rewrites the plan, so a cache left by an earlier attempt
+            // pairs the old VoiceScript with the new plan (10 plan items vs 9 sections refused at
+            // daily-generate). Reuse the cache only while its sections still match the plan.
+            const cached = voicescriptItemSections(readFileSync(yamlOut, 'utf-8'));
+            const scriptPlanPath = join(workDir, '24-script', `${runDate}_08_script-write_plan.json`);
+            const scriptPlan = isFile(scriptPlanPath)
+                ? (readJson(scriptPlanPath) as { items?: unknown[] } | null)
+                : null;
+            const expected =
+                scriptPlan !== null && Array.isArray(scriptPlan.items)
+                    ? expectedItemSections(workDir, runDate, scriptPlan.items)
+                    : null;
+            if (cached === null || expected === null || cached === expected) {
+                console.log(`voicescript capped by plan: ${yamlOut}`);
+                return;
+            }
+            console.log(`voicescript cache stale (${cached} item section(s), plan expects ${expected}) — regenerating`);
+            unlinkSync(yamlOut);
         }
         kk(['executor', 'run', 'dailynews-gen', '--in', planIn, '--out', contentOut, ...pluginsArgs(pluginsPath)], {
             env: {
