@@ -39,7 +39,7 @@ import type { BrowserDriver, PublishTransport, PublishTransportPayload } from '@
 import {
     checkChannelSession,
     expectOutcome,
-    kkBrowserLauncher,
+    kkPatchrightBrowserLauncher,
     markdownToHtml,
     resolveChannelProfileDir,
     stateRestoringLauncher,
@@ -1055,7 +1055,7 @@ export class ShipinhaoBrowserTransport implements PublishTransport {
         // Every context this transport opens re-injects the captured console session first
         // (2026-11-26): the profile's cookie store does not survive a restart, so one scan is not one
         // publish. A profile without a snapshot is untouched, so a fresh login still works.
-        this.launcher = stateRestoringLauncher(deps.launcher ?? kkBrowserLauncher);
+        this.launcher = stateRestoringLauncher(deps.launcher ?? kkPatchrightBrowserLauncher);
         this.stepTimeoutMs = deps.stepTimeoutMs ?? STEP_TIMEOUT_MS;
         this.preflightTimeoutMs = deps.preflightTimeoutMs ?? PREFLIGHT_TIMEOUT_MS;
     }

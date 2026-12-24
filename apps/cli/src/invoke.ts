@@ -9,6 +9,7 @@ import {
     kindContract,
     type PluginKind,
 } from '@gobing-ai/kk-core';
+import type { SessionRefusalReason } from '@gobing-ai/publish-harness/browser';
 import { echoError } from '@gobing-ai/ts-utils';
 import { formatIssues } from './plugin-output';
 import { resolveAbsoluteWorksDir } from './works-dir';
@@ -320,8 +321,15 @@ export async function spawnPluginSession(opts: PluginProbeSpawnOptions): Promise
 /** Verdict derived from a probe spawn outcome; raw probe output never survives. */
 export interface ProbeVerdict {
     status: 'verified' | 'refused' | 'error';
+    /** On a refusal; a probe that gives no known reason is `unconfirmed`. */
+    reason?: SessionRefusalReason;
     profileDir?: string;
     detail?: string;
+}
+
+/** Read a probe's refusal reason; only an explicit `login-required` may ever hold a publish. */
+export function refusalReason(value: unknown): SessionRefusalReason {
+    return value === 'login-required' ? value : 'unconfirmed';
 }
 
 /**
@@ -333,7 +341,7 @@ const VERDICT_SCAN_LINES = 20;
 /**
  * Map a probe spawn outcome to its verdict (ADR-032 R3): `verified` (exit 0),
  * `refused` (exit 1) or `error` (exit 2, another code, a crash, a timeout, or a
- * no/malformed final JSON line). Only status/profileDir/detail survive; raw
+ * no/malformed final JSON line). Only status/reason/profileDir/detail survive; raw
  * probe stdout/stderr — which can carry page text or tokens — never does.
  */
 export function probeVerdict(exitCode: number, stdout: string): ProbeVerdict {
@@ -348,7 +356,7 @@ export function probeVerdict(exitCode: number, stdout: string): ProbeVerdict {
         .map((line) => line.trim())
         .filter((line) => line !== '')
         .slice(-VERDICT_SCAN_LINES);
-    let fields: { status?: unknown; profileDir?: unknown; detail?: unknown } | undefined;
+    let fields: { status?: unknown; reason?: unknown; profileDir?: unknown; detail?: unknown } | undefined;
     for (const line of [...lines].reverse()) {
         if (!line.startsWith('{')) continue;
         let parsed: unknown;
@@ -362,7 +370,7 @@ export function probeVerdict(exitCode: number, stdout: string): ProbeVerdict {
             parsed !== null &&
             typeof (parsed as { status?: unknown }).status === 'string'
         ) {
-            fields = parsed as { status?: unknown; profileDir?: unknown; detail?: unknown };
+            fields = parsed as typeof fields;
             break;
         }
     }
@@ -370,6 +378,7 @@ export function probeVerdict(exitCode: number, stdout: string): ProbeVerdict {
     if ((status === 'verified' && exitCode === 0) || (status === 'refused' && exitCode === 1)) {
         return {
             status,
+            ...(status === 'refused' ? { reason: refusalReason(fields?.reason) } : {}),
             ...(typeof fields?.profileDir === 'string' ? { profileDir: fields.profileDir } : {}),
             ...(typeof fields?.detail === 'string' ? { detail: fields.detail } : {}),
         };

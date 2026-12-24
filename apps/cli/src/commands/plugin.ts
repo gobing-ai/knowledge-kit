@@ -160,6 +160,7 @@ interface CheckRow {
     name: string;
     kind: PluginKind;
     status: 'verified' | 'refused' | 'error' | 'unsupported';
+    reason?: ProbeVerdict['reason'];
     profileDir?: string;
     detail?: string;
 }
@@ -221,6 +222,7 @@ function checkOne(record: PluginRecord, options: CheckOptions): CheckRow {
         name: record.name,
         kind: record.kind,
         status: verdict.status,
+        ...(verdict.reason !== undefined ? { reason: verdict.reason } : {}),
         ...(verdict.profileDir !== undefined ? { profileDir: verdict.profileDir } : {}),
         ...(verdict.detail !== undefined ? { detail: verdict.detail } : {}),
     };

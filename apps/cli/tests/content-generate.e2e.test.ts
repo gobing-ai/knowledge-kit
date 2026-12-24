@@ -491,7 +491,12 @@ describe('kk news generate step verbs — AC2: the nine design invocations', () 
         expect(sessions.warnings.length).toBeGreaterThan(0);
         expect(sessions.warnings).toContain('fixture-session-pub: refused: fixture browser profile is not logged in');
         expect(JSON.parse(readFileSync(join(workDir, '4-publish/check.preflight.json'), 'utf8')).plugins).toEqual([
-            { plugin: 'fixture-session-pub', ok: false, detail: 'refused: fixture browser profile is not logged in' },
+            {
+                plugin: 'fixture-session-pub',
+                ok: false,
+                reason: 'unconfirmed',
+                detail: 'refused: fixture browser profile is not logged in',
+            },
         ]);
         expect(prepare.code).toBe(0);
         // R3: the gate is a file INSIDE the run, not a token under .spur/run/.

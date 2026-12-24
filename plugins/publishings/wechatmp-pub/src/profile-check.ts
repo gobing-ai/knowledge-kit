@@ -13,7 +13,13 @@
  * process.
  */
 import { parseArgs } from 'node:util';
-import { type BrowserLauncher, resolveChannelProfileDir, runProfileCli } from '@gobing-ai/publish-harness/browser';
+import {
+    type BrowserLauncher,
+    resolveChannelProfileDir,
+    runProfileCli,
+    type SessionRefusalReason,
+    sessionRefusalReason,
+} from '@gobing-ai/publish-harness/browser';
 import { echo, echoError } from '@gobing-ai/ts-utils';
 import { CHANNEL, checkWechatSession, wechatBrowserLauncher, wechatSessionConfig } from './index';
 
@@ -38,6 +44,7 @@ const MIN_READINESS_MS = 1_000;
 
 interface WechatVerdict {
     status: 'verified' | 'refused';
+    reason?: SessionRefusalReason;
     profileDir: string;
     detail: string;
 }
@@ -120,6 +127,7 @@ export async function main(argv: string[] = process.argv.slice(2), launcher?: Br
     } catch (error) {
         verdict = {
             status: 'refused',
+            reason: sessionRefusalReason(error),
             profileDir,
             detail: `wechatmp readiness refused: ${error instanceof Error ? error.message : String(error)}`,
         };

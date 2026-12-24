@@ -14,6 +14,7 @@
         "playwright": "catalog:"
     },
     "devDependencies": {
-        "@types/bun": "1.4.3"
+        "@types/bun": "1.4.3",
+        "patchright": "catalog:"
     }
 }

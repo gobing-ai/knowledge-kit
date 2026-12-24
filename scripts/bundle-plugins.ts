@@ -173,7 +173,15 @@ async function bundleDeclared(
             // pulls `@remotion/studio`, whose effect/whisper/web-renderer imports are optional peers
             // Bun cannot resolve at build time. The CLI package declares them as dependencies, so an
             // installed `video-gen` (D9/0448) resolves them from the package's own tree.
-            external: ['playwright', 'remotion', '@remotion/bundler', '@remotion/renderer', 'react', 'react-dom'],
+            external: [
+                'playwright',
+                'patchright',
+                'remotion',
+                '@remotion/bundler',
+                '@remotion/renderer',
+                'react',
+                'react-dom',
+            ],
             ...(output.naming === undefined ? {} : { naming: output.naming }),
         });
     } catch (error) {

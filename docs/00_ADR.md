@@ -2458,3 +2458,24 @@ importing runs into `desk_*` tables now (a second state model to reconcile befor
 
 **Detail:** [design satellite](design/kk-desk-interim-consoles.md), including the Media Desk
 extension recipe (§6).
+
+## ADR-073: Dead publish sessions hold their channel, and Patchright is an opt-in driver per plugin
+
+**Status:** Accepted · **Date:** 2026-12-24 · **Feature:** E99
+
+**Decision.** A channel session check separates `login-required` from `unconfirmed`. The publish send
+holds a `login-required` row until a newer check passes and still sends an `unconfirmed` one. Refresh
+cadence is set per channel, with one evening notification for logins that will not last until the
+morning run. `KK_BROWSER_DRIVER` selects Playwright (default) or Patchright; a plugin must opt in to
+Patchright, and only shipinhao does.
+
+**Why.** shipinhao sessions died after idle gaps of 6.4 h or more while the refresh ran every 12 h, and
+a dead session was still sent and retried (2026-12-22). A scan during a refresh was recorded as a
+successful refresh, which hid the problem. Patchright changes the driver, not session lifetime, so it
+stays an experiment that cannot affect other channels.
+
+**Rejected.** A resident keep-alive browser (it holds the exclusive profile lease the publish needs); an
+evening scan alone (21:00 to 04:30 exceeds the observed idle limit); replacing Playwright everywhere (no
+measured failure is caused by it, and weibo, juejin and xhs depend on behaviour Patchright changes).
+
+**Detail:** [design satellite](design/kk-session-durability.md).

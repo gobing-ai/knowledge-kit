@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, spyOn, test } from 'bun:test';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import * as tsBrowserAutomation from '@gobing-ai/ts-browser-automation';
 import { createBufferTarget, setDefaultOutputTargets } from '@gobing-ai/ts-utils';
@@ -142,8 +142,9 @@ describe('wechatmp-pub profile-check CLI (0216, ADR-032 probe contract)', () => 
             const { code, out } = await run(['check', '--profile', deadProfile, '--timeout', String(budgetMs)]);
             const elapsedMs = Date.now() - startedAt;
             expect(code).toBe(1);
-            const verdict = JSON.parse(out.trim().split('\n').at(-1) ?? '') as { status: string; detail: string };
+            const verdict = JSON.parse(out.trim().split('\n').at(-1) ?? '') as { status: string; reason: string };
             expect(verdict.status).toBe('refused');
+            expect(verdict.reason).toBe('login-required');
             expect(elapsedMs).toBeLessThan(budgetMs);
         } finally {
             spy.mockRestore();
@@ -169,6 +170,8 @@ describe('wechatmp-pub profile-check CLI (0216, ADR-032 probe contract)', () => 
             const verdict = JSON.parse(lines[lines.length - 1] ?? '') as { status: string; detail: string };
             expect(verdict.status).toBe('verified');
             expect(out).not.toContain('SECRET-VALUE');
+            // E99 R3: the verified check re-saved the snapshot (the fake context writes `{}`).
+            expect(await readFile(join(profileDir, 'storage-state.json'), 'utf8')).toBe('{}');
         } finally {
             spy.mockRestore();
         }

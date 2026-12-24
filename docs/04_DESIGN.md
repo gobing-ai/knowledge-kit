@@ -284,11 +284,14 @@ with the artifact preserved.
 `apps/cli/src/invoke.ts`) with piped stdio, the same operator-config env as `executor run`, and the
 `KK_PLUGIN_KIND`/`KK_PLUGIN_NAME` env. Records without `check` are reported `unsupported` without spawning
 (`status` still spawns no probe at all — R2). The last non-empty stdout line is parsed as
-`{ status, profileDir?, detail }`; `verified`/`refused` are trusted only when the probe exited `0`/`1`, any
+`{ status, reason?, profileDir?, detail }`; `verified`/`refused` are trusted only when the probe exited `0`/`1`, any
 other combination collapses to `error`. A missing/malformed final line gives detail
 `probe exit <n> (malformed probe output)`; a well-formed `{"status":"error","detail":…}` line (the probes'
 exit-2 path, e.g. substack's unset `SUBSTACK_PUBLICATION_URL`) gives `probe exit <n>: <detail>`; any other
 status/exit mismatch gives `probe exit <n>`. Raw probe stdout/stderr is never echoed (R5).
+Every `refused` row carries `reason` (E99): `login-required` when the page stayed on login for 10 s (half the
+budget if shorter) or no profile exists, otherwise `unconfirmed`, which is also the value for a probe that
+gives no reason. A scan during the check cannot turn `login-required` into `verified`.
 Probes run sequentially. Exit code: `0` when every verdict is `verified` or `unsupported`, `1` when any probe
 is `refused`/`error`. Under `--json`: `{ ok, plugins: [{ name, kind, status, profileDir?, detail }] }` where
 `ok` mirrors the exit code.
@@ -1535,7 +1538,7 @@ kk bot replay <bot> <transcript> [--submit] [-o <dir>] [--submit-text <text>] [-
   asked, and **no** `--url`), so the channel owns the readiness predicate and its automation rate
   guard — an XHS 2 h cap refuses without spending budget here. Unbound bots get a generic
   `--headed`-optional navigation of the saved page with sign-in-wall and empty-jar heuristics. On
-  success the existing `storage-state.json` is re-captured and `bot.json` gains
+  success the existing `storage-state.json` is re-captured (by the adapter's own check when one is bound, E99) and `bot.json` gains
   `lastRefreshedAt` (+ the observed `expiresAt`, when one qualified); a refused, expired or
   rate-blocked session exits 1 with `kk bot login <url> --save <bot>` guidance and leaves both
   files byte-unchanged, and a legacy metadata-free profile never gains a `bot.json`. `--timeout`
@@ -1543,6 +1546,11 @@ kk bot replay <bot> <transcript> [--submit] [-o <dir>] [--submit-text <text>] [-
   writes the same facts back through a debounced (1500 ms) in-session snapshot — a `close` listener
   fires after Playwright closed the context, where `storageState()`/`cookies()` throw — flushed
   before the lease is released, and an aborted open leaves both files untouched.
+- Scheduled upkeep (0570, E99): `.spur/config.yaml` runs `kk-session-shipinhao` (`15 */4 * * *`) and
+  `kk-session-refresh` (`15 4,16 * * *`: weibo, threads, linkedin); neither notifies. `kk-session-evening`
+  (`0 21 * * *`) runs `bun scripts/session-evening-check.ts`: silent with exit 0 when every login lasts
+  until 04:30, else one macOS notification, one `kk bot login …` line per channel on stdout, exit 1.
+  Listing rules: `docs/design/kk-session-durability.md` §4.
 - Channel binding (0277): a publish **or ingestion** plugin may declare `browserSession
   {profileName, homeUrl?}` (ingestion added by 0346); the `check` probe entry stays mandatory. This is
   the whole of the ingestion integration — the `kk bot` command set, flags, output and exit mapping are
@@ -2624,6 +2632,7 @@ Product file: `$KK_CONFIG` (default `~/.config/kk/config.yaml`). Spur harness co
 | `SUBSTACK_PUBLICATION_URL` | yes (substack-pub) | Publication the Substack editor URL is derived from: the URL without its trailing `/` or `/publish`, plus `/publish/post` (the bare route — Substack rewrites it to `/publish/post/<id>` on autosave; the legacy `/publish/post/new` never rewrites, measured 0193). Unset, blank or non-`https:` → `ok: false` naming this var before any browser opens (there is no default publication — `substack.com/new` picks an arbitrary one). A per-run `options.publicationUrl` (or the CLI's `--publication <url>`) wins |
 | `KK_BROWSER_PROFILE_DIR` | no (x-pub `article`, xhs-pub, juejin-pub, infoq-pub, substack-pub, weibo-pub, jike-pub, csdn-pub, cnblogs-pub, sspai-pub, xiaoyuzhou-pub, shipinhao-pub, bilibili-pub) | Shared fallback browser profile dir for the `script` browser transports; a per-channel override wins (`X_PROFILE_DIR` / `XHS_PROFILE_DIR` / `JUEJIN_PROFILE_DIR` / `INFOQ_PROFILE_DIR` / `SUBSTACK_PROFILE_DIR` / `WEIBO_PROFILE_DIR` / `JIKE_PROFILE_DIR` / `CSDN_PROFILE_DIR` / `CNBLOGS_PROFILE_DIR` / `SSPAI_PROFILE_DIR` / `XYZF_PROFILE_DIR` / `SHP_PROFILE_DIR` / `BILIBILI_PROFILE_DIR`). Tiers are resolved by `resolveChannelProfileDir(channel, override)` (`@gobing-ai/publish-harness/browser`, ADR-027); blank values count as unset. Default `~/.config/kk/browser-profiles/<channel>` (`resolveBrowserProfileDir`) |
 | `KK_BROWSER_CHANNEL` | no (every browser publish channel) | Playwright channel for `kkBrowserLauncher` (0214): `chromium` (default; full Chromium, also in headless mode) or `chrome` (installed Google Chrome). Blank counts as unset. Headed login and headless check then share one cookie store; Playwright's default headless shell can't read a headed login's cookies |
+| `KK_BROWSER_DRIVER` | no (`shipinhao-pub` only) | Automation driver (E99, 0571): `playwright` (default, also when blank) or `patchright`; any other value is refused with the accepted list. A channel whose launcher did not opt in refuses `patchright` before claiming a lease or touching the profile. Set it under `plugins.publishings.shipinhao-pub.env` so other channels keep Playwright; unlike `KK_BROWSER_CHANNEL` it is not copied to sibling plugins |
 | `AIHOT_SOURCE` | no (aihot-ingest) | `rss` (default) or `api` (legacy CMS path) |
 | `AIHOT_FEED_URL` | no (aihot-ingest) | RSS feed override (default: the constant in `aihot-ingest/src/rss.ts`) |
 | `HORIZON_DIR`, `HORIZON_UV` | no (horizon-ingest) | Horizon checkout (default: `~/tools/Horizon`) and uv binary (default: `uv`) |
@@ -2760,13 +2769,14 @@ only need the package root (`src/index.ts`) never load this module or
 | Export | Kind | Notes |
 | -------- | ------ | ------- |
 | `createExclusiveFile(path)`, `chmod(path, mode)`, `mkdirExclusive(path, mode = 0o700)`, `rmdir(path)` | functions | Narrow browser filesystem primitives missing from the runtime seam, implemented by the existing private `bot-fs` adapter. Exclusive files use `wx` and `0o600`; exclusive directory creation returns false on an existing path; empty-directory removal returns false for absent/nonempty paths. Ordinary copy, rename and deletion continue through `createNodeFileSystem()` |
-| `ChannelBrowserConfig` | interface | `{ channel, homeUrl, isAuthenticated, loginTimeoutMs?, checkHeadedOnly?, readIdentity?, sessionState? }`; `isAuthenticated` is the site-owned readiness predicate, `loginTimeoutMs` defaults to `180000`; `checkHeadedOnly` (0216) makes `runProfileCli check` skip the headless pass for WAF-451 channels (infoq, juejin, x `article`); `readIdentity?(page) => Promise<string \| null>` (0305) is the opt-in account label read during bot-mode login; `sessionState?` (0371) is `{ onAuthenticated?, onOpen? }` — additive optional hooks for a channel whose session lives in a captured `storageState` file rather than the profile cookie store (see `runProfileCli` and `wechatmp-pub`) |
+| `ChannelBrowserConfig` | interface | `{ channel, homeUrl, isAuthenticated, loginTimeoutMs?, checkHeadedOnly?, isLoginPage?, readIdentity?, sessionState? }`; `isAuthenticated` is the site-owned readiness predicate, `isLoginPage?(url)` (E99) says which URLs mean signed out (default: a sign-in path), `loginTimeoutMs` defaults to `180000`; `checkHeadedOnly` (0216) makes `runProfileCli check` skip the headless pass for WAF-451 channels (infoq, juejin, x `article`); `readIdentity?(page) => Promise<string \| null>` (0305) is the opt-in account label read during bot-mode login; `sessionState?` (0371) is `{ onAuthenticated?, onOpen? }` — additive optional hooks for a channel whose session lives in a captured `storageState` file rather than the profile cookie store (see `runProfileCli` and `wechatmp-pub`) |
 | `captureSessionFacts(context, url)` | function | `{ expiresAt? }` — earliest `expires` among persistent httpOnly cookies `context.cookies(url)` returns (0305); cookie names/values never leave it |
 | `execBot(name, request, options?)` | function | One `context.request.fetch` through the bot's persistent profile under the shared lease, headless (0306); body returned as a `Buffer`; Playwright errors wrapped so the URL never surfaces |
-| `ChannelSessionResult` | interface | `{ status: 'verified' \| 'refused', profileDir, detail }`; the detail carries the profile dir path only, never credentials or profile content |
+| `ChannelSessionResult` | interface | `{ status: 'verified' \| 'refused', reason?, profileDir, detail }`; `reason` (`SessionRefusalReason`: `login-required` \| `unconfirmed`) is present on every refusal; the detail carries the profile dir path only, never credentials or profile content |
 | `resolveChannelProfileDir(channel, override?)` | function | `override` > `<CHANNEL>_PROFILE_DIR` > `KK_BROWSER_PROFILE_DIR` > `resolveBrowserProfileDir(channel)`; blank tiers count as unset, no directory is created |
 | `kkBrowserLauncher` / `createKkBrowserLauncher(loadPlaywright?)` | const / function | Default `BrowserLauncher` for every browser channel when none is injected (0214). It launches with `channel` from `KK_BROWSER_CHANNEL` (default `chromium`), `--disable-blink-features=AutomationControlled`, `ignoreDefaultArgs: ['--enable-automation']`, and a `navigator.webdriver` init script, so Google OAuth works. Profile semantics match upstream: an existing dir is adopted, headed creates a missing one with 0o700, headless refuses with `BrowserProfileMissingError`, and busy/missing-browser failures map to typed errors. A headed launch with no reachable display (`browserDisplayAvailable()` — Linux without `DISPLAY`/`WAYLAND_DISPLAY`) throws `BrowserDisplayUnavailableError` before any lease or profile dir is taken, and `launchPersistentContext` is bounded (20 s default) so a stalled launch throws `BrowserLaunchTimeoutError` and releases the profile lease. E2E: `bun packages/publish-harness/scripts/e2e-launcher-session.ts [artifact]` |
-| `checkChannelSession(config, opts)` | function | Default launcher `kkBrowserLauncher`. Read-only headless probe (`homeUrl` + predicate), one headed retry unless `headedFallback: false`; `headedOnly: true` skips the headless pass entirely (beats `headedFallback: false`); a missing profile is refused immediately and never created; with no display the headed passes are dropped, so a headed-only probe refuses fast as unverifiable (`opts.displayAvailable` overrides the probe for tests) |
+| `kkPatchrightBrowserLauncher` | const | `kkBrowserLauncher` for a channel that opted in to `KK_BROWSER_DRIVER=patchright` (E99, 0571). Playwright stays the default. Under Patchright the `navigator.webdriver` init script is skipped; every other launch option is the same. `patchright` is pinned to 1.55.2, the release that uses the same Chromium revision (1187) as Playwright 1.55.0, so no extra browser download is needed |
+| `checkChannelSession(config, opts)` | function | Default launcher `kkBrowserLauncher`. Headless probe (`homeUrl` + predicate, no click, no content); a verified pass re-saves the session snapshot (the channel's `onAuthenticated` hook, or an existing `storage-state.json`), a failed save only warns, and an unverified pass writes nothing (E99), one headed retry unless `headedFallback: false`; `headedOnly: true` skips the headless pass entirely (beats `headedFallback: false`); a missing profile is refused immediately and never created; with no display the headed passes are dropped, so a headed-only probe refuses fast as unverifiable (`opts.displayAvailable` overrides the probe for tests) |
 | `runProfileCli(config, argv?, deps?)` | function | `login\|check\|open [--profile <dir>] [--url <url>] [--timeout <ms>] [--headed]`; `login` is headed `loginWithProfile` for a plain channel, and takes the page-scoped path (no channel-owned launch) when it needs the authenticated page: bot mode (with `--url`, which also captures `captureSessionFacts` and `readIdentity` before the close and appends the `{status:'verified', profileDir, defaultUrl, expiresAt?, identity?}` verdict line the `kk bot` parent persists, 0305) or a configured `sessionState.onAuthenticated` (0371, whose capture keeps a landed snapshot a success when the context close then fails), `check` is `checkChannelSession` (`--headed` or `config.checkHeadedOnly` → `headedOnly: true`, 0216), `open` is `openChannelSession` (0277: requires both `--profile` and `--url`, headed, runs `sessionState.onOpen` before navigating and closes + refuses when it cannot restore the session, then waits for the operator's context close, asserts no authentication); exit 0 verified / 1 refused / 2 usage error, one line per message through the injected `stdout` |
 | `waitUntil(predicate, timeoutMs, pollMs = 500)` | function | Poll to the deadline, then one final predicate call |
 | `resolveSelector(page, selectors, opts?)` | function | First **attached** candidate of a selector list, polled to `timeoutMs`; throws naming `label` (default `selector`), every candidate and the deadline — the selector lists themselves stay site-owned in the plugin (E91-D3) |
@@ -3972,8 +3982,9 @@ plugin's `check` entry (the shared `probePlugin` seam, same env injection and re
 and writes `4-publish/check.<window>.json`; the preset form needs no plan — it probes the distinct
 plugins of every `draft` row across **all** windows of the preset and writes
 `4-publish/check.preflight.json` with `window: "preflight"`, because at generate time the bundle the
-plan needs does not exist yet (task 0325). Both shapes are `{schemaVersion, window, plugins:[{plugin, ok, detail?}]}`
-and both are warn-only: a refusal is printed and recorded and the stage exits 0; an empty probe set
+plan needs does not exist yet (task 0325). Both shapes are
+`{schemaVersion, window, plugins:[{plugin, ok, reason?, detail?}]}`, where `reason` is `login-required` or
+`unconfirmed` on a probe refusal, and both are warn-only: a refusal is printed and recorded and the stage exits 0; an empty probe set
 passes and prints `no probes`. The one fatal case is the preset form naming a plugin that is not
 installed — that is invalid preset data, not a runtime refusal. This replaces the hard-coded
 `wechatmp-pub xhs-pub` probe list (feature G15 T-c); voice2's own node is unchanged.
@@ -3990,7 +4001,11 @@ single surfdash CMS failure used to drop a whole day's planned posts. Rows at ti
 `{{article_url}}` / `{{podcast_url}}` placeholders resolved from the tier-0 receipts
 (`surfdash-pub` → article, `podcast-pub` → podcast, each url inserted JSON-string-escaped) into
 `4-publish/payloads/content.<id>.resolved.json`; a placeholder that stays unresolved fails that row
-with `effect: none`, `error: unresolved-link`, and no spawn. Resend rules are inherited unchanged
+with `effect: none`, `error: unresolved-link`, and no spawn. A non-dummy row whose plugin is
+`login-required` in `check.<window>.json` is held the same way (E99): the receipt error names the
+`kk bot login` command and the `--window <w> --retry` rerun, the automatic retry pass keeps holding it,
+and an operator retry probes again first, so a login releases it. `unconfirmed` and a missing or
+unreadable check file hold nothing. Resend rules are inherited unchanged
 from the shared `sendRows` loop, which the itc sender now also uses (`key` = plugin there, target id
 here): skip a succeeded row, never resend a live row whose effect is `unknown`, and `--retry`
 resends only `effect: none` failures. A plugin that refuses **before** it composes or saves anything

@@ -828,6 +828,21 @@ setInterval(() => {}, 1000);
         });
     });
 
+    it('KK_BROWSER_DRIVER reaches only the plugin that declares it, unlike the shared channel', async () => {
+        await withTempDir(async (root) => {
+            const configPath = join(root, 'config.yaml');
+            writeFileSync(
+                configPath,
+                'plugins:\n  publishings:\n    shipinhao-pub:\n      env:\n        KK_BROWSER_CHANNEL: chrome\n        KK_BROWSER_DRIVER: patchright\n',
+            );
+            expect(pluginEnvFromConfig('publish', 'shipinhao-pub', configPath)).toEqual({
+                KK_BROWSER_CHANNEL: 'chrome',
+                KK_BROWSER_DRIVER: 'patchright',
+            });
+            expect(pluginEnvFromConfig('publish', 'weibo-pub', configPath)).toEqual({ KK_BROWSER_CHANNEL: 'chrome' });
+        });
+    });
+
     it('pluginEnvFromConfig inherits MICROFEED credentials from podcast-pub for surfdash-pub without overriding explicit values', async () => {
         await withTempDir(async (root) => {
             const configPath = join(root, 'config.yaml');
@@ -975,6 +990,7 @@ describe('probeVerdict (ADR-032 probe contract)', () => {
         ].join('\n');
         expect(probeVerdict(1, out)).toEqual({
             status: 'refused',
+            reason: 'unconfirmed',
             profileDir: '/p/shipinhao',
             detail: 'headed shipinhao readiness refused: Authentication was not confirmed within 30000ms',
         });
@@ -982,7 +998,14 @@ describe('probeVerdict (ADR-032 probe contract)', () => {
 
     it('takes the last parseable verdict when several lines parse', () => {
         const out = '{"status":"error","detail":"early"}\n{"status":"refused","detail":"late"}\ntrailing';
-        expect(probeVerdict(1, out)).toEqual({ status: 'refused', detail: 'late' });
+        expect(probeVerdict(1, out)).toEqual({ status: 'refused', reason: 'unconfirmed', detail: 'late' });
+    });
+
+    it('passes login-required through and reads any other reason as unconfirmed (E99 R1)', () => {
+        const reasonFor = (reason: unknown) => probeVerdict(1, JSON.stringify({ status: 'refused', reason })).reason;
+        expect(reasonFor('login-required')).toBe('login-required');
+        expect(reasonFor('something-new')).toBe('unconfirmed');
+        expect(probeVerdict(0, '{"status":"verified","reason":"login-required"}')).toEqual({ status: 'verified' });
     });
 
     it('keeps the line text out of the detail when no line is a verdict', () => {

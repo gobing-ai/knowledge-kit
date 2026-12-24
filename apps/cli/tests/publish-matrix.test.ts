@@ -1579,7 +1579,7 @@ describe('publish-matrix-check (0321 R3)', () => {
 
                 const record = JSON.parse(
                     readFileSync(join(fx.workDir, '4-publish/check.after-generate.json'), 'utf-8'),
-                ) as { plugins: Array<{ plugin: string; ok: boolean; detail?: string }> };
+                ) as { plugins: Array<{ plugin: string; ok: boolean; reason?: string; detail?: string }> };
                 // xhs-pub is dummy-only in this preset, so it is never probed.
                 expect(record.plugins.map((probe) => probe.plugin)).toEqual([
                     'surfdash-pub',
@@ -1589,6 +1589,7 @@ describe('publish-matrix-check (0321 R3)', () => {
                 expect(record.plugins[0]).toEqual({
                     plugin: 'surfdash-pub',
                     ok: false,
+                    reason: 'unconfirmed',
                     detail: 'refused: session expired',
                 });
                 expect(record.plugins[2]).toEqual({

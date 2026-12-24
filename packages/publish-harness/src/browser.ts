@@ -93,6 +93,8 @@ export interface ChannelBrowserConfig {
     homeUrl: string;
     /** Site-owned readiness predicate, re-exported upstream type. */
     isAuthenticated: IsAuthenticatedPredicate;
+    /** Does this URL mean "signed out"? Default: a sign-in path ({@link LOGIN_WALL_PATH}). */
+    isLoginPage?: (url: string) => boolean;
     /** Deadline for the interactive login wait (default 180_000). */
     loginTimeoutMs?: number;
     /**
@@ -126,7 +128,10 @@ export interface ChannelBrowserConfig {
  * land must never report a verified login.
  */
 export interface ChannelSessionStateHooks {
-    /** Runs on the page the readiness predicate accepted, before the context closes. */
+    /**
+     * Runs on the page the readiness predicate accepted, before the context closes. A throw fails a
+     * login; a check only warns, because the session it just observed is live either way.
+     */
     onAuthenticated?: (handle: ChannelSessionHandle) => Promise<void>;
     /** Runs on the launched context before `open` navigates; a throw closes it and refuses. */
     onOpen?: (handle: ChannelSessionHandle) => Promise<void>;
@@ -139,10 +144,18 @@ export interface ChannelSessionHandle {
     profileDir: string;
 }
 
+/**
+ * Why a check refused: `login-required` when the channel is known to be signed out (the page stayed
+ * on login, or no profile exists), `unconfirmed` when the check could not tell.
+ */
+export type SessionRefusalReason = 'login-required' | 'unconfirmed';
+
 /** Outcome of a channel session check: what was observed, or the refusal reason. */
 export interface ChannelSessionResult {
     /** `verified` only when the site readiness predicate passed; otherwise `refused`. */
     status: 'verified' | 'refused';
+    /** Present on every refusal. */
+    reason?: SessionRefusalReason;
     /** Profile directory the check read; the only profile detail that ever leaves this module. */
     profileDir: string;
     /** One-line verdict: what was observed (headless or headed) or why it was refused. */
@@ -223,6 +236,8 @@ const OPEN_SESSION_SAVE_DEBOUNCE_MS = 1_500;
 const DEFAULT_PAGE_GUARD_TIMEOUT_MS = 15_000;
 /** Path shape of a sign-in wall, used only to catch a redirect the target URL did not already have. */
 const LOGIN_WALL_PATH = /\/(login|signin|sign-in|auth|oauth|passport|sso)\b/i;
+/** Unbroken time on the login page that settles a check as signed out; a redirect passes in less. */
+const LOGIN_PAGE_SETTLE_MS = 10_000;
 /**
  * Bound on Playwright's `launchPersistentContext`. Playwright's own default is 180s, which lets a
  * headed launch on a display-less machine hold the profile lease past the channel-probe timeout
@@ -339,6 +354,33 @@ export interface KkLauncherLeaseOptions {
     displayAvailable?: () => boolean;
     /** Deadline for Playwright's launch call; default 20_000. */
     launchTimeoutMs?: number;
+    /** Patchright loader; supplying it is the opt-in that lets `KK_BROWSER_DRIVER=patchright` launch here. */
+    loadPatchright?: PlaywrightLoader;
+}
+
+/** Lazily loads a Playwright-compatible driver package. */
+type PlaywrightLoader = () => Promise<typeof import('playwright')>;
+
+/**
+ * Resolve `KK_BROWSER_DRIVER` (ADR-073). Unset, blank or `playwright` keeps Playwright; `patchright`
+ * needs the launcher's opt-in, because its isolated `evaluate` world and disabled console break the
+ * channels that read page globals; anything else is refused rather than silently ignored.
+ */
+function resolveBrowserDriver(
+    loadPlaywright: PlaywrightLoader,
+    loadPatchright: PlaywrightLoader | undefined,
+): { name: 'playwright' | 'patchright'; load: PlaywrightLoader } {
+    const name = process.env.KK_BROWSER_DRIVER?.trim() || 'playwright';
+    if (name === 'playwright') return { name, load: loadPlaywright };
+    if (name !== 'patchright') {
+        throw new Error(`KK_BROWSER_DRIVER "${name}" is not supported — use one of: playwright, patchright`);
+    }
+    if (loadPatchright === undefined) {
+        throw new Error(
+            'KK_BROWSER_DRIVER=patchright is not supported for this channel (shipinhao only) — unset it, or set it under plugins.publishings.shipinhao-pub.env in config.yaml',
+        );
+    }
+    return { name, load: loadPatchright };
 }
 
 /** Who owns the profile for one launch: borrowed, delegated or self-acquired. */
@@ -355,7 +397,7 @@ interface LaunchOwnership {
  * (bot open/login reuse), otherwise the launcher self-acquires one per launch.
  */
 export function createKkBrowserLauncher(
-    loadPlaywright: () => Promise<typeof import('playwright')> = () => import('playwright'),
+    loadPlaywright: PlaywrightLoader = () => import('playwright'),
     ownership?: KkLauncherOwnership,
     leaseOptions: KkLauncherLeaseOptions = {},
 ): BrowserLauncher {
@@ -363,6 +405,7 @@ export function createKkBrowserLauncher(
         async launch(request): Promise<BrowserContext> {
             if (request.profileDir.trim() === '') throw new InvalidProfileDirError();
             const profileDir = resolve(request.profileDir);
+            const driver = resolveBrowserDriver(loadPlaywright, leaseOptions.loadPatchright);
             // Refuse before claiming a lease or touching the profile directory: a headed launch on
             // a display-less machine would otherwise hang in Chromium until the caller kills it.
             if (request.headless === false && !(leaseOptions.displayAvailable ?? browserDisplayAvailable)()) {
@@ -372,7 +415,7 @@ export function createKkBrowserLauncher(
             let context: BrowserContext;
             try {
                 context = await launchKkContext(
-                    loadPlaywright,
+                    driver,
                     profileDir,
                     request.headless,
                     leaseOptions.launchTimeoutMs ?? DEFAULT_LAUNCH_TIMEOUT_MS,
@@ -390,11 +433,11 @@ export function createKkBrowserLauncher(
 /**
  * The one private launch implementation every ownership path shares (design §Shared ownership):
  * adopt or create the profile dir owner-only, load Playwright lazily, launch the full Chromium
- * channel with the stealth options, install the webdriver init script — and close the context
+ * channel with the stealth options, install the webdriver init script (Playwright only) — and close the context
  * again if that last step fails, so a failed launch never leaves a browser holding the profile.
  */
 async function launchKkContext(
-    loadPlaywright: () => Promise<typeof import('playwright')>,
+    driver: ReturnType<typeof resolveBrowserDriver>,
     profileDir: string,
     headless: boolean,
     launchTimeoutMs: number,
@@ -402,10 +445,10 @@ async function launchKkContext(
     await ensureProfileDir(profileDir, headless);
     let playwright: typeof import('playwright');
     try {
-        playwright = await loadPlaywright();
+        playwright = await driver.load();
     } catch (error) {
         throw new PlaywrightUnavailableError(
-            'The "playwright" dependency is not installed. Run `bunx playwright install chromium`.',
+            `The "${driver.name}" dependency is not installed. Run \`bunx ${driver.name} install chromium\`.`,
             { cause: error },
         );
     }
@@ -464,6 +507,8 @@ async function launchKkContext(
             throw classifyLaunchError(retryError, profileDir, channel);
         }
     }
+    // Patchright hides `navigator.webdriver` itself; our override would be a detectable trace of its own.
+    if (driver.name === 'patchright') return context;
     try {
         await context.addInitScript(() => {
             Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
@@ -532,6 +577,12 @@ function attachOwnershipClose(context: BrowserContext, release: () => Promise<vo
 /** The production launcher. `launch` never reads `this`, so it may be passed detached (xhs `defaultLauncher`). */
 export const kkBrowserLauncher: BrowserLauncher = createKkBrowserLauncher();
 
+/** {@link kkBrowserLauncher} that also accepts `KK_BROWSER_DRIVER=patchright`; only shipinhao-pub uses it (ADR-073). */
+export const kkPatchrightBrowserLauncher: BrowserLauncher = createKkBrowserLauncher(undefined, undefined, {
+    // Patchright ships its own copy of Playwright's types, which TypeScript treats as unrelated.
+    loadPatchright: async () => (await import('patchright')) as unknown as typeof import('playwright'),
+});
+
 /**
  * Resolves the persistent profile directory for a channel.
  *
@@ -545,9 +596,100 @@ export function resolveChannelProfileDir(channel: string, override?: string): st
     return resolveBrowserProfileDir(channel, chosen);
 }
 
+/** The page stayed on login: the session is gone, whatever happens to the page afterwards. */
+class LoginRequiredError extends Error {
+    override readonly name = 'LoginRequiredError';
+}
+
+/** Default {@link ChannelBrowserConfig.isLoginPage}. */
+function isLoginWallUrl(url: string): boolean {
+    return URL.canParse(url) && LOGIN_WALL_PATH.test(new URL(url).pathname);
+}
+
 /**
- * Read-only readiness check on the channel profile: one `homeUrl` visit plus selector reads, no
- * click and no content. The headless pass runs first; a refusal is retried once headed unless
+ * Wrap a readiness predicate so a check reports the session it FOUND. Once the page has stayed on
+ * login for the settle time the predicate throws, so an operator who scans the QR code during an
+ * unattended check no longer turns a dead session into a "refreshed" one (shipinhao, 2026-12-17..19).
+ * The login page is also watched while a slow predicate call is pending.
+ */
+export function refuseOnLoginPage(
+    isAuthenticated: IsAuthenticatedPredicate,
+    budgetMs: number,
+    isLoginPage: (url: string) => boolean = isLoginWallUrl,
+): (page: Page) => Promise<boolean> {
+    // Half the budget at most, so a short check still names a login page instead of timing out on it.
+    const settleMs = Math.min(LOGIN_PAGE_SETTLE_MS, Math.floor(budgetMs / 2));
+    const end = Date.now() + budgetMs;
+    let since: number | undefined;
+    const observe = (page: Page): void => {
+        if (!isLoginPage(page.url())) {
+            since = undefined;
+            return;
+        }
+        since ??= Date.now();
+        if (Date.now() - since >= settleMs) {
+            throw new LoginRequiredError('the page stayed on login — the session has expired, sign in again');
+        }
+    };
+    return async (page) => {
+        observe(page);
+        let settled = false;
+        const answer = (async () => {
+            try {
+                return await isAuthenticated(page);
+            } finally {
+                settled = true;
+            }
+        })();
+        const watch = async (): Promise<boolean> => {
+            while (!settled && Date.now() < end) {
+                await new Promise((resolve) => setTimeout(resolve, ATTACH_POLL_MS));
+                if (!settled) observe(page);
+            }
+            return answer;
+        };
+        return Promise.race([answer, watch()]);
+    };
+}
+
+/** Classify a failed check pass; matched by name because launchers can load a second class copy. */
+export function sessionRefusalReason(error: unknown): SessionRefusalReason {
+    const name = error instanceof Error ? error.name : '';
+    return name === 'LoginRequiredError' || name === 'BrowserProfileMissingError' ? 'login-required' : 'unconfirmed';
+}
+
+/**
+ * Save the session a check just verified, so cookies the site rotated outlive this browser: through
+ * the channel's capture hook, or by re-saving a snapshot that already exists. Bounded by `budgetMs`.
+ * A failed save only warns — the snapshot is replaced atomically, so the previous one still stands.
+ */
+export async function saveVerifiedSession(
+    config: Pick<ChannelBrowserConfig, 'channel' | 'sessionState'>,
+    handle: ChannelSessionHandle,
+    budgetMs: number,
+): Promise<void> {
+    const capture = config.sessionState?.onAuthenticated;
+    if (capture === undefined && lstat(channelStorageStatePath(handle.profileDir)) === null) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+        await Promise.race([
+            capture === undefined ? persistChannelSessionState(handle.context, handle.profileDir) : capture(handle),
+            new Promise<never>((_, reject) => {
+                timer = setTimeout(() => reject(new Error('save deadline')), Math.max(0, budgetMs));
+            }),
+        ]);
+    } catch {
+        // Never relay the cause: storage-state errors can carry cookie values.
+        echoError(`${config.channel} session verified, but its snapshot was not re-saved; the previous one is kept`);
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+/**
+ * Readiness check on the channel profile: one `homeUrl` visit plus selector reads, no click and no
+ * content. A verified pass re-saves the session snapshot; an unverified one writes nothing. The
+ * headless pass runs first; a refusal is retried once headed unless
  * `headedFallback` is `false` (ADR-025 shape — an unattended publish preflight must not pop a
  * window before the flow itself opens).
  *
@@ -570,11 +712,13 @@ export async function checkChannelSession(
     if (passes.length === 0) {
         return {
             status: 'refused',
+            reason: 'unconfirmed',
             profileDir: opts.profileDir,
             detail: `${config.channel} readiness refused: no display available for the headed probe (DISPLAY and WAYLAND_DISPLAY are unset) — target is unverifiable on this machine`,
         };
     }
     let lastDetail = `${config.channel} readiness was never probed`;
+    let lastReason: SessionRefusalReason = 'unconfirmed';
     // `timeoutMs` bounds the WHOLE check, not each pass: `kk plugin check` spawns this probe with its
     // own deadline and kills it at it, and a killed probe reports `malformed probe output` instead of
     // the refusal it was about to print. Two passes each spending the full budget therefore needed
@@ -596,11 +740,16 @@ export async function checkChannelSession(
                     profileDir: opts.profileDir,
                     headless,
                     url: config.homeUrl,
-                    isAuthenticated: config.isAuthenticated,
+                    isAuthenticated: refuseOnLoginPage(config.isAuthenticated, remainingMs, config.isLoginPage),
                     timeoutMs: remainingMs,
                     launcher: opts.launcher ?? kkBrowserLauncher,
                 },
-                async () => true,
+                ({ context, page }) =>
+                    saveVerifiedSession(
+                        config,
+                        { context, page, profileDir: opts.profileDir },
+                        deadline - Date.now() - printMarginMs,
+                    ),
             );
             return {
                 status: 'verified',
@@ -610,10 +759,12 @@ export async function checkChannelSession(
                 } via profile ${opts.profileDir} (read-only)`,
             };
         } catch (error) {
+            lastReason = sessionRefusalReason(error);
             // Injected launchers can load a separate copy of the upstream error class.
             if (error instanceof Error && error.name === 'BrowserProfileMissingError') {
                 return {
                     status: 'refused',
+                    reason: lastReason,
                     profileDir: opts.profileDir,
                     detail: `no ${config.channel} browser profile at ${opts.profileDir} — run the login command first`,
                 };
@@ -622,7 +773,7 @@ export async function checkChannelSession(
         }
     }
 
-    return { status: 'refused', profileDir: opts.profileDir, detail: lastDetail };
+    return { status: 'refused', reason: lastReason, profileDir: opts.profileDir, detail: lastDetail };
 }
 
 /** Options for the `open` bot-session verb. */
@@ -2015,7 +2166,8 @@ function parseAdapterCheckVerdict(stdout: string): { expiresAt?: string; detail?
  * A bound channel adapter owns the probe (`mode: 'check'`), so the channel's automation rate guard
  * — XHS's 2 h cap included — decides and no budget is burned here; an unbound bot gets a generic
  * headless navigation with sign-in-wall heuristics. `storage-state.json` is re-captured when it
- * already exists and `bot.json` gains `lastRefreshedAt` (plus the observed `expiresAt`); a refused,
+ * already exists — by the generic path here, by the adapter's own check otherwise — and
+ * `bot.json` gains `lastRefreshedAt` (plus the observed `expiresAt`); a refused,
  * expired or rate-blocked session throws with `kk bot login <url> --save <name>` guidance and leaves
  * both files byte-unchanged. It never creates `bot.json` for a legacy metadata-free profile.
  */

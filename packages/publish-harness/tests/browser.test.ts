@@ -58,6 +58,7 @@ function makeFakePage(options: { attached?: boolean; evaluateResults?: unknown[]
     const calls: string[] = [];
     const results = [...(options.evaluateResults ?? [])];
     const page = {
+        url: () => 'https://xie.infoq.cn/write',
         locator(selector: string) {
             calls.push(`locator:${selector}`);
             return {
@@ -941,6 +942,7 @@ describe('createKkBrowserLauncher (0214, lease ownership 0276)', () => {
     let root: string;
     let leaseRoot: string;
     const savedChannel = process.env.KK_BROWSER_CHANNEL;
+    const savedDriver = process.env.KK_BROWSER_DRIVER;
     const savedLeasePath = process.env.KK_BOT_LEASE_PATH;
     const savedLeaseToken = process.env.KK_BOT_LEASE_TOKEN;
 
@@ -948,12 +950,14 @@ describe('createKkBrowserLauncher (0214, lease ownership 0276)', () => {
         root = await mkdtemp(join(tmpdir(), 'kk-launcher-'));
         leaseRoot = join(root, 'leases');
         delete process.env.KK_BROWSER_CHANNEL;
+        delete process.env.KK_BROWSER_DRIVER;
         delete process.env.KK_BOT_LEASE_PATH;
         delete process.env.KK_BOT_LEASE_TOKEN;
     });
     afterEach(async () => {
         await rm(root, { recursive: true, force: true });
         restoreEnv('KK_BROWSER_CHANNEL', savedChannel);
+        restoreEnv('KK_BROWSER_DRIVER', savedDriver);
         restoreEnv('KK_BOT_LEASE_PATH', savedLeasePath);
         restoreEnv('KK_BOT_LEASE_TOKEN', savedLeaseToken);
     });
@@ -1128,6 +1132,74 @@ describe('createKkBrowserLauncher (0214, lease ownership 0276)', () => {
         expect(await leaseDirs()).toEqual([]);
 
         expect(pw.launches.map((l) => l.options.channel)).toEqual(['chrome', 'chromium']);
+    });
+
+    // 0571: KK_BROWSER_DRIVER. Ways this can fail: a typo silently runs Playwright; a channel that never
+    // opted in runs Patchright; a refusal leaves a lease or a profile directory behind; an opted-in
+    // launcher runs Patchright by default; Patchright still gets the detectable webdriver override.
+    test('KK_BROWSER_DRIVER unset, blank or playwright runs Playwright even on an opted-in launcher', async () => {
+        const pw = fakePlaywright();
+        const patchright = fakePlaywright();
+        const launcher = createKkBrowserLauncher(pw.load, undefined, {
+            ...leaseOpts(),
+            loadPatchright: patchright.load,
+        });
+        for (const value of [undefined, '  ', 'playwright']) {
+            restoreEnv('KK_BROWSER_DRIVER', value);
+            const context = await launcher.launch({ profileDir: join(root, 'p'), headless: false });
+            await context.close();
+            await settleLeases();
+        }
+        expect(pw.launches).toHaveLength(3);
+        expect(pw.initScripts).toHaveLength(3);
+        expect(patchright.launches).toHaveLength(0);
+    });
+
+    test('an opted-in launcher runs Patchright with the same options and no webdriver init script', async () => {
+        const pw = fakePlaywright();
+        const patchright = fakePlaywright();
+        process.env.KK_BROWSER_DRIVER = 'patchright';
+        process.env.KK_BROWSER_CHANNEL = 'chrome';
+        const context = await createKkBrowserLauncher(pw.load, undefined, {
+            ...leaseOpts(),
+            loadPatchright: patchright.load,
+        }).launch({ profileDir: join(root, 'p'), headless: false });
+        expect(pw.launches).toHaveLength(0);
+        expect(patchright.launches[0]?.options).toMatchObject({
+            headless: false,
+            channel: 'chrome',
+            args: ['--disable-blink-features=AutomationControlled'],
+            ignoreDefaultArgs: ['--enable-automation'],
+        });
+        expect(patchright.initScripts).toHaveLength(0);
+        await context.close();
+        await settleLeases();
+        expect(await leaseDirs()).toEqual([]);
+    });
+
+    test('patchright is refused without an opt-in, before any lease, profile directory or launch', async () => {
+        const pw = fakePlaywright();
+        const profileDir = join(root, 'refused');
+        process.env.KK_BROWSER_DRIVER = 'patchright';
+        await expect(
+            createKkBrowserLauncher(pw.load, undefined, leaseOpts()).launch({ profileDir, headless: false }),
+        ).rejects.toThrow(/KK_BROWSER_DRIVER=patchright is not supported for this channel/);
+        expect(pw.launches).toHaveLength(0);
+        expect(existsSync(profileDir)).toBe(false);
+        expect(existsSync(leaseRoot)).toBe(false);
+    });
+
+    test('an unknown driver is refused with the accepted values', async () => {
+        const pw = fakePlaywright();
+        process.env.KK_BROWSER_DRIVER = 'rebrowser';
+        await expect(
+            createKkBrowserLauncher(pw.load, undefined, { ...leaseOpts(), loadPatchright: pw.load }).launch({
+                profileDir: join(root, 'p'),
+                headless: false,
+            }),
+        ).rejects.toThrow(/KK_BROWSER_DRIVER "rebrowser" is not supported.*playwright, patchright/);
+        expect(pw.launches).toHaveLength(0);
+        expect(existsSync(leaseRoot)).toBe(false);
     });
 
     test('a missing profile is refused headless before any launch, and its lease is released', async () => {

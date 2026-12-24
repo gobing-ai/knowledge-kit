@@ -17,6 +17,7 @@ import {
 } from './publish-channels-link';
 import {
     loadPublishPreset,
+    type PluginProbeResult,
     type PublishPreset,
     type PublishPresetTarget,
     type PublishWindow,
@@ -1130,7 +1131,7 @@ export async function checkPublishMatrix(args: string[], deps: PublishMatrixDeps
     const plugins = deps.plugins ?? discoverAllPlugins().plugins;
     const byName = new Map(plugins.map((plugin) => [plugin.name, plugin]));
     const executor = deps.executor ?? new NodeProcessExecutor();
-    const probes: Array<{ plugin: string; ok: boolean; detail?: string }> = [];
+    const probes: Array<{ plugin: string } & PluginProbeResult> = [];
 
     try {
         // Two ways to reach the same probe loop. A plan answers "what will this window send?"; a
@@ -1185,7 +1186,7 @@ export async function checkPublishMatrix(args: string[], deps: PublishMatrixDeps
                 continue;
             }
             const probe = await probePlugin(plugin, executor);
-            probes.push({ plugin: name, ok: probe.ok, ...(probe.detail ? { detail: probe.detail } : {}) });
+            probes.push({ plugin: name, ...probe });
             if (!probe.ok) {
                 echoError(`publish-matrix-check: channel probe for '${name}' refused: ${probe.detail ?? 'unknown'}`);
             }
@@ -1203,6 +1204,38 @@ export async function checkPublishMatrix(args: string[], deps: PublishMatrixDeps
         echoError(`publish-matrix-check: ${err instanceof Error ? err.message : String(err)}`);
         return 1;
     }
+}
+
+/**
+ * Hold reasons for the plugins this window's check found signed out (E99 R4). Fail-open on purpose: a
+ * missing or unreadable check file, or any other refusal, holds nothing.
+ */
+async function readSessionHolds(
+    fs: FileSystem,
+    publishDir: string,
+    window: PublishWindow,
+    installed: () => readonly PluginRecord[],
+): Promise<Map<string, string>> {
+    const holds = new Map<string, string>();
+    let probes: unknown;
+    try {
+        probes = JSON.parse(await fs.readFile(join(publishDir, `check.${window}.json`)))?.plugins;
+    } catch {
+        return holds;
+    }
+    if (!Array.isArray(probes)) return holds;
+    for (const probe of probes) {
+        if (probe?.ok !== false || probe.reason !== 'login-required' || typeof probe.plugin !== 'string') continue;
+        const session = installed().find((plugin) => plugin.name === probe.plugin)?.browserSession;
+        const login = session
+            ? `run \`kk bot login ${session.homeUrl} --save ${session.profileName} --plugin ${probe.plugin}\``
+            : `sign in to ${probe.plugin}`;
+        holds.set(
+            probe.plugin,
+            `login-required: ${login}, then repeat this \`kk news publish\` or \`kk article publish\` with \`--window ${window} --retry\``,
+        );
+    }
+    return holds;
 }
 
 /**
@@ -1953,6 +1986,13 @@ export async function sendPublishMatrix(args: string[], deps: PublishMatrixDeps 
         // cached between passes and no second ledger records the wait (0388's `retry` does).
         const channelsCardIds = new Set(plan.rows.filter((row) => isChannelsCardTarget(row)).map((row) => row.id));
 
+        const sessionHolds = await readSessionHolds(
+            fs,
+            publishDir,
+            plan.window,
+            () => deps.plugins ?? discoverAllPlugins().plugins,
+        );
+
         for (const tier of tiers) {
             const rows = pending.filter((row) => row.tier === tier);
             if (rows.length === 0) continue;
@@ -1980,6 +2020,11 @@ export async function sendPublishMatrix(args: string[], deps: PublishMatrixDeps 
                 label: 'publish-matrix-send',
                 fs,
                 ...(deps.dispatch ? { dispatch: deps.dispatch } : {}),
+                holdReason: (row) => {
+                    const reason = sessionHolds.get(row.plugin);
+                    if (reason !== undefined) echoError(`publish-matrix-send: ${row.key} held — ${reason}`);
+                    return reason;
+                },
                 // A dummy row gets the same payload work as a real one — that is the rehearsal.
                 dummyReceipt: (row, context) =>
                     writeDummyReceipt(fs, row, { ...context, parentRunId: plan.parentRunId, planDigest }),

@@ -10,6 +10,7 @@
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import type { PluginRecord } from '@gobing-ai/kk-core';
+import type { SessionRefusalReason } from '@gobing-ai/publish-harness/browser';
 import {
     createNodeFileSystem,
     type FileSystem,
@@ -19,7 +20,7 @@ import {
 import { echoError } from '@gobing-ai/ts-utils';
 import { z } from 'zod';
 import { runFanout } from './fanout';
-import { pluginEnvFromConfig, pluginProcessEnv } from './invoke';
+import { pluginEnvFromConfig, pluginProcessEnv, refusalReason } from './invoke';
 import { resolvePackageRoot } from './package-root';
 
 // ---- receipt contract (moved from itc-publish, task 0361 R1/R2) ----
@@ -75,6 +76,8 @@ export type Receipt = z.infer<typeof ReceiptSchema>;
  */
 export interface PluginProbeResult {
     ok: boolean;
+    /** Why the probe refused; absent when it passed. */
+    reason?: SessionRefusalReason;
     detail?: string;
 }
 
@@ -102,9 +105,11 @@ export async function probePlugin(
     // The probe's last stdout line carries {status, detail} — surface it so e.g. a stale profile
     // SingletonLock isn't misreported as an auth expiry (dogfood 2026-10-17).
     let detail = '';
+    let reason: SessionRefusalReason = 'unconfirmed';
     try {
         const last = probe.stdout.trim().split('\n').filter(Boolean).at(-1) ?? '';
-        const parsed = JSON.parse(last) as { status?: string; detail?: string };
+        const parsed = JSON.parse(last) as { status?: string; reason?: unknown; detail?: string };
+        if (parsed.status === 'refused') reason = refusalReason(parsed.reason);
         if (parsed.detail) {
             detail = `${parsed.status ?? 'refused'}: ${parsed.detail}`;
             // A probe may echo a config-injected value in its detail (0311 R3): scrub every value
@@ -116,7 +121,7 @@ export async function probePlugin(
     } catch {
         // keep the generic hint
     }
-    return { ok: false, ...(detail ? { detail } : {}) };
+    return { ok: false, reason, ...(detail ? { detail } : {}) };
 }
 
 // ---- publish preset contract (moved from itc-plan) ----
@@ -358,6 +363,12 @@ export interface SendRowsOptions {
      * `effect: none` and no spawn (the matrix uses it for an unresolved link placeholder).
      */
     preparePayload?: (row: SendRow) => Promise<{ payloadPath: string } | { error: string }>;
+    /**
+     * Why a real row must wait for the operator (E99 R4: its channel is signed out). Asked only for a
+     * row this pass would dispatch, so an already-delivered row keeps its receipt. A held row fails with
+     * `effect: none` and no spawn.
+     */
+    holdReason?: (row: SendRow) => string | undefined;
     /** Called with every receipt this pass writes, in order. */
     onReceipt?: (receipt: Receipt) => Promise<void>;
     /**
@@ -512,6 +523,7 @@ export async function sendRows(options: SendRowsOptions): Promise<SendRowsOutcom
             }
         }
 
+        if (row.mode !== 'dummy') preparedError ??= options.holdReason?.(row);
         if (preparedError !== undefined) {
             const receipt: Receipt = {
                 ...(row.receiptExtras ?? {}),

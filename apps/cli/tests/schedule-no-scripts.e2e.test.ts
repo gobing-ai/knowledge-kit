@@ -36,18 +36,22 @@ const JOBS: Record<string, string> = {
  */
 type JobState = { enabled: true; command: string } | { enabled: false; reason: string };
 
+/** Every `{ name, cron }` entry in the config, wherever the scheduler block nests it. */
+function scheduledJobs(node: unknown): Array<{ name?: unknown; command?: unknown }> {
+    if (node === null || typeof node !== 'object') return [];
+    if ('cron' in node && 'name' in node) return [node];
+    return Object.values(node).flatMap(scheduledJobs);
+}
+
 function jobState(name: string): JobState {
-    const lines = readFileSync(join(repoRoot, '.spur', 'config.yaml'), 'utf8').split('\n');
-    const start = lines.findIndex((line) => line.trim() === `- name: ${name}`);
-    if (start >= 0) {
-        for (const line of lines.slice(start + 1)) {
-            const trimmed = line.trim();
-            if (trimmed.startsWith('- name:')) break;
-            if (trimmed.startsWith('command:'))
-                return { enabled: true, command: trimmed.slice('command:'.length).trim() };
-        }
-        throw new Error(`scheduler job '${name}' has no command`);
+    const text = readFileSync(join(repoRoot, '.spur', 'config.yaml'), 'utf8');
+    // Parsed, not matched by line: the Board rewrites this file and wraps long commands.
+    const job = scheduledJobs(Bun.YAML.parse(text)).find((entry) => entry.name === name);
+    if (job !== undefined) {
+        if (typeof job.command !== 'string') throw new Error(`scheduler job '${name}' has no command`);
+        return { enabled: true, command: job.command.trim() };
     }
+    const lines = text.split('\n');
     const disabled = lines.findIndex((line) => line.trim() === `# - name: ${name}`);
     if (disabled < 0) throw new Error(`scheduler job '${name}' is neither enabled nor disabled in .spur/config.yaml`);
     const reason = lines

@@ -312,7 +312,7 @@ describe('kk stage resolver — installed vs checkout identity (0178)', () => {
                 // reason, so the fixture build must match it or it exercises nothing real.
                 // 0317 R8 adds the same treatment for the lazily imported decision hub: its own
                 // graph reaches `@johnhenry/laya`, whose optional GPU peer is not installable here.
-                "    external: ['playwright', '@gobing-ai/ts-ai-decision'],",
+                "    external: ['playwright', 'patchright', '@gobing-ai/ts-ai-decision'],",
                 `    outdir: ${JSON.stringify(join(root, 'apps/cli/dist'))},`,
                 '  });',
                 '  if (!r.success) process.exit(1);',

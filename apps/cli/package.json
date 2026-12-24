@@ -39,7 +39,7 @@
     "scripts": {
         "start": "bun run src/index.ts",
         "dev": "bun run src/index.ts",
-        "build": "bun build src/index.ts --target=bun --outdir=dist --external playwright --external @gobing-ai/ts-ai-decision",
+        "build": "bun build src/index.ts --target=bun --outdir=dist --external playwright --external patchright --external @gobing-ai/ts-ai-decision",
         "build:bundle": "bun run build && bun run ../../scripts/bundle-plugins.ts && bun run ../../scripts/build-board.ts",
         "prepack": "bun run build:bundle",
         "test": "NODE_ENV=test bun test --coverage --coverage-dir=.coverage --reporter=dots",
@@ -58,6 +58,7 @@
         "@remotion/bundler": "4.0.547",
         "@remotion/renderer": "4.0.547",
         "commander": "15.0.0",
+        "patchright": "catalog:",
         "playwright": "catalog:",
         "react": "19.2.1",
         "react-dom": "19.2.1",

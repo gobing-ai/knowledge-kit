@@ -12,7 +12,9 @@ import {
     chmod,
     createExclusiveFile,
     kkBrowserLauncher,
+    refuseOnLoginPage,
     runProfileCli,
+    saveVerifiedSession,
     waitUntil,
 } from '@gobing-ai/publish-harness/browser';
 import {
@@ -108,6 +110,16 @@ export function isWechatLoggedIn(page: { url(): string }): boolean {
     return page.url().includes(CONSOLE_HOME_FRAGMENT);
 }
 
+/**
+ * A live session leaves the site root for `/cgi-bin/home`; a signed-out one stays there on the QR code
+ * or on a login path. Provisional: the redirect is recorded for live sessions, the signed-out URL is not.
+ */
+export function isWechatLoginPage(url: string): boolean {
+    if (!URL.canParse(url)) return false;
+    const { origin, pathname } = new URL(url);
+    return origin === new URL(CONSOLE_URL).origin && (pathname === '/' || /login/i.test(pathname));
+}
+
 export type SessionCheck = (profileDir: string) => Promise<void>;
 
 /** Cookies captured at login time — mp.weixin.qq.com grant cookies do not survive a Chromium restart
@@ -152,8 +164,10 @@ export async function checkWechatSession(
     opts: { headless?: boolean; timeoutMs?: number } = {},
 ): Promise<void> {
     const { page, context } = await openWithState(profileDir, opts.headless ?? true);
+    const deadline = Date.now() + (opts.timeoutMs ?? CONSOLE_READY_TIMEOUT_MS);
     try {
         await pollLogin(page, opts.timeoutMs);
+        await saveVerifiedSession(wechatSessionConfig, { context, page, profileDir }, deadline - Date.now());
     } finally {
         await context.close();
     }
@@ -161,7 +175,8 @@ export async function checkWechatSession(
 
 async function pollLogin(page: Page, timeoutMs?: number): Promise<void> {
     const deadline = timeoutMs ?? CONSOLE_READY_TIMEOUT_MS;
-    const ready = await waitUntil(() => Promise.resolve(isConsoleReady(page)), deadline, 1000);
+    const isReady = refuseOnLoginPage(isConsoleReady, deadline, isWechatLoginPage);
+    const ready = await waitUntil(() => isReady(page), deadline, 1000);
     if (ready) return;
     throw new Error(
         `Authentication was not confirmed within ${deadline}ms — the saved session state has ` +
@@ -338,6 +353,7 @@ export const wechatSessionConfig: ChannelBrowserConfig = {
     homeUrl: CONSOLE_URL,
     loginTimeoutMs: LOGIN_TIMEOUT_MS,
     isAuthenticated: (page) => isConsoleReady(page),
+    isLoginPage: isWechatLoginPage,
     sessionState: {
         onAuthenticated: async ({ context, page, profileDir }) => {
             // Settle first: let the console finish its post-auth Set-Cookies before the snapshot.

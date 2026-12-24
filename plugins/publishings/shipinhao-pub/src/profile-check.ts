@@ -18,11 +18,13 @@
  * `input[type=file]`, shipinhao.js:580-583, and the 添加描述/标题 placeholders, shipinhao.js:516-518,
  * 669-674 — see `src/selectors.ts`); an unsupported-browser page is also not-ready.
  */
-import { kkBrowserLauncher, runProfileCli, stateRestoringLauncher } from '@gobing-ai/publish-harness/browser';
+import { kkPatchrightBrowserLauncher, runProfileCli, stateRestoringLauncher } from '@gobing-ai/publish-harness/browser';
 import { SHP_CONFIG } from './selectors';
 
 if (import.meta.main) {
     process.exit(
-        await runProfileCli(SHP_CONFIG, Bun.argv.slice(2), { launcher: stateRestoringLauncher(kkBrowserLauncher) }),
+        await runProfileCli(SHP_CONFIG, Bun.argv.slice(2), {
+            launcher: stateRestoringLauncher(kkPatchrightBrowserLauncher),
+        }),
     );
 }

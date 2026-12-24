@@ -382,6 +382,7 @@ export const SHP_CONFIG: ChannelBrowserConfig = {
     channel: SHP_TARGET,
     homeUrl: SHP_HOME_URL,
     isAuthenticated: isShipinhaoAuthenticated,
+    isLoginPage: (url) => SHP_LOGIN_URL_RE.test(url),
     loginTimeoutMs: SHP_LOGIN_TIMEOUT_MS,
     checkHeadedOnly: true,
     // Headed-only still needs headroom for the hydrate; 180s leaves ~150s for the pass.

@@ -40,8 +40,8 @@
  * readiness predicate and the flow's `resolveCreatorRoot` read the SAME root snapshot, so a page
  * whose shadow never comes up would be refused by the post-goto session gate (a login-shaped
  * error) before the root policy could speak. Instead the page attaches the root with evidence —
- * the gate's passing read — and drops the shadow on the very next read (a counting getter on the
- * host element), which is exactly the flow-pass window: the root is NEVER ready within the bounded
+ * the gate's passing read — and the runner then swaps the host for a shadowless one (a real DOM
+ * change, so it also holds in Patchright's isolated world), which is exactly the flow-pass window: the root is NEVER ready within the bounded
  * 30s window, the flow refuses typed at `root-resolve` (`shadow_root_not_ready`, no wrong-root
  * document fallback), and the document-level input capture proves no field was ever filled.
  *
@@ -55,21 +55,40 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Browser } from 'playwright';
+import type { Browser, Page } from 'playwright';
 import { chromium } from 'playwright';
 import { buildShipinhaoDescription, ShipinhaoBrowserTransport } from '../../src/flow';
 
 /** Operator recovery for a missing browser — every fixture failure names it. */
 export const RECOVERY_HINT = 'bunx playwright install chromium';
 
+/** `KK_BROWSER_DRIVER=patchright` replays every scenario on the opt-in driver (0571). */
 export async function launchChromium(): Promise<Browser> {
     try {
-        return await chromium.launch({ headless: true, timeout: 20_000 });
+        const driver =
+            process.env.KK_BROWSER_DRIVER === 'patchright'
+                ? ((await import('patchright')).chromium as unknown as typeof chromium)
+                : chromium;
+        return await driver.launch({ headless: true, timeout: 20_000 });
     } catch (error) {
         throw new Error(`shipinhao real-browser fixture could not launch Chromium — run: ${RECOVERY_HINT}`, {
             cause: error,
         });
     }
+}
+
+/** `wujie-never-root`: once a root snapshot reads ready, the host is replaced by a shadowless one. */
+function dropShadowAfterReadyRead(page: Page): void {
+    const evaluate = page.evaluate.bind(page) as (...args: unknown[]) => Promise<unknown>;
+    page.evaluate = (async (...args: unknown[]) => {
+        const result = await evaluate(...args);
+        if (typeof result === 'string' && result.includes('"shadowRootReady":true')) {
+            await evaluate(() => {
+                document.querySelector('wujie-app')?.replaceWith(document.createElement('wujie-app'));
+            });
+        }
+        return result;
+    }) as Page['evaluate'];
 }
 
 /** Persisted draft receipt (first `SHP_RECEIPT_URL_RES` shape) the 保存草稿 click pushStates to. */
@@ -166,13 +185,12 @@ export type ShipinhaoScenario =
  * `SHP_VIDEO_SELECTORS` (src/selectors.ts). Wujie scenarios build the creator form inside a
  * `wujie-app` shadowRoot attached after ≈1.2s (the vendor's cold-load lateness the 30s root wait
  * exists for); `direct-happy-draft` builds the identical form on the document with no wujie-app.
- * `wujie-never-root` arms the shadow-dropping instrument described in the module header. The save
+ * `wujie-never-root` loses its shadow root as described in the module header. The save
  * click lands on `REAL_DRAFT_URL` (fresh receipt) except in `wujie-stale-receipt`, where it lands
  * on the pre-rendered, already-visible `STALE_RECORD_URL` anchor (nothing fresh can confirm).
  */
 export function composerHtml(scenario: ShipinhaoScenario): string {
     const isWujie = scenario !== 'direct-happy-draft';
-    const dropInstrument = scenario === 'wujie-never-root';
     const wantsOriginalDialog = scenario === 'wujie-original';
     const staleAnchor = scenario === 'wujie-stale-receipt' ? `<a href="${STALE_RECORD_URL}">历史记录</a>` : '';
     // 0550 R7: the create page never invents an id-bearing receipt URL on save — it stays on
@@ -186,31 +204,14 @@ ${staleAnchor}
 <script>
   (function () {
     var scenario = ${JSON.stringify(scenario)};
-    var dropInstrument = ${dropInstrument ? 'true' : 'false'};
     var wantsOriginalDialog = ${wantsOriginalDialog ? 'true' : 'false'};
     var draftUrl = ${draftUrl};
     var publishUrl = ${publishUrl};
     var host = document.querySelector('wujie-app');
-    var readyReads = 0;
     // Cover assignment is captured at change time: the 确认 commit removes the dialog (and its
     // file input) from the DOM, so the save-time report cannot re-read the live input.
     var coverAssigned = false;
     var coverName = null;
-    if (host !== null) {
-      // Passthrough getter; when armed, the read AFTER the session gate's first ready read (i.e.
-      // the flow's first root read) sees no shadowRoot and it never returns within the window.
-      Object.defineProperty(host, 'shadowRoot', {
-        get: function () {
-          var shadow = host.__kkShadow || null;
-          if (dropInstrument) {
-            if (shadow === null) { readyReads = 0; return null; }
-            readyReads += 1;
-            if (readyReads >= 2) return null;
-          }
-          return shadow;
-        },
-      });
-    }
     // Document-level capture of every input event (composed events cross the shadow boundary):
     // the never-root refusal must prove NO field anywhere was ever filled.
     document.addEventListener('input', function () { window.__kkDocInput(); }, true);
@@ -342,7 +343,6 @@ ${staleAnchor}
       // Cold-load lateness: the shadowRoot attaches ~1.2s after load, inside the production wait.
       setTimeout(function () {
         var shadow = host.attachShadow({ mode: 'open' });
-        host.__kkShadow = shadow;
         buildForm(shadow);
       }, 1200);
     }
@@ -485,43 +485,6 @@ export async function runShipinhaoScenario(browser: Browser, scenario: Shipinhao
                 launch: async () => {
                     launches += 1;
                     const context = await browser.newContext();
-                    // Registered first so the origin handler below (later registrations win) shadows it.
-                    await context.route('**/*', (route) => route.abort());
-                    await context.route('https://channels.weixin.qq.com/**', async (route) => {
-                        if (route.request().method() === 'GET') {
-                            const target = route.request().url();
-                            if (target.endsWith('.png')) {
-                                await route.fulfill({ contentType: 'image/png', body: COVER_ARTWORK_PNG });
-                                return;
-                            }
-                            if (target.includes('/platform/post/draftListManager')) {
-                                await route.fulfill({
-                                    contentType: 'text/html; charset=utf-8',
-                                    body: draftManagerHtml(allManagerEntries(), !managerUnreadable),
-                                });
-                                return;
-                            }
-                            const detailId = /\/platform\/record\/detail\/([0-9a-zA-Z_-]+)/.exec(target)?.[1];
-                            if (detailId !== undefined) {
-                                const entry = allManagerEntries().find((candidate) => candidate.id === detailId);
-                                await route.fulfill({
-                                    status: entry === undefined ? 404 : 200,
-                                    contentType: 'text/html; charset=utf-8',
-                                    body:
-                                        entry === undefined
-                                            ? '<!doctype html><html><body><p>draft detail missing</p></body></html>'
-                                            : draftDetailHtml(entry),
-                                });
-                                return;
-                            }
-                            await route.fulfill({
-                                contentType: 'text/html; charset=utf-8',
-                                body: composerHtml(scenario),
-                            });
-                            return;
-                        }
-                        await route.abort();
-                    });
                     await context.exposeFunction('__kkFixtureReport', (payload: string) => {
                         reports.push(payload);
                     });
@@ -575,6 +538,45 @@ export async function runShipinhaoScenario(browser: Browser, scenario: Shipinhao
                     await context.exposeFunction('__kkDocInput', () => {
                         docInputEvents += 1;
                     });
+                    // Registered before the origin handler (later registrations win), and after the bindings:
+                    // Patchright's exposeFunction adds a route that rewrites document URLs.
+                    await context.route('**/*', (route) => route.abort());
+                    await context.route('https://channels.weixin.qq.com/**', async (route) => {
+                        if (route.request().method() === 'GET') {
+                            const target = route.request().url();
+                            if (target.endsWith('.png')) {
+                                await route.fulfill({ contentType: 'image/png', body: COVER_ARTWORK_PNG });
+                                return;
+                            }
+                            if (target.includes('/platform/post/draftListManager')) {
+                                await route.fulfill({
+                                    contentType: 'text/html; charset=utf-8',
+                                    body: draftManagerHtml(allManagerEntries(), !managerUnreadable),
+                                });
+                                return;
+                            }
+                            const detailId = /\/platform\/record\/detail\/([0-9a-zA-Z_-]+)/.exec(target)?.[1];
+                            if (detailId !== undefined) {
+                                const entry = allManagerEntries().find((candidate) => candidate.id === detailId);
+                                await route.fulfill({
+                                    status: entry === undefined ? 404 : 200,
+                                    contentType: 'text/html; charset=utf-8',
+                                    body:
+                                        entry === undefined
+                                            ? '<!doctype html><html><body><p>draft detail missing</p></body></html>'
+                                            : draftDetailHtml(entry),
+                                });
+                                return;
+                            }
+                            await route.fulfill({
+                                contentType: 'text/html; charset=utf-8',
+                                body: composerHtml(scenario),
+                            });
+                            return;
+                        }
+                        await route.abort();
+                    });
+                    if (scenario === 'wujie-never-root') context.on('page', dropShadowAfterReadyRead);
                     return context;
                 },
             },
