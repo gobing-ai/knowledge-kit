@@ -2,11 +2,11 @@
 schema_version: 1
 id: "L3"
 name: "每日AI乱炖节目定位、判断与分发升级"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-11-18T04:02:01.002Z"
-updated_at: "2026-12-24T04:18:08.567Z"
+updated_at: "2026-12-24T04:51:41.372Z"
 ---
 
 # L3: 每日AI乱炖节目定位、判断与分发升级
@@ -178,4 +178,6 @@ Feature: Daily AI News editorial and delivery uplift
 ## History
 
 - 2026-11-18T07:10:07.908Z backlog → active (system)
+- 2026-12-24T04:51:01.548Z active → verifying (system)
+- 2026-12-24T04:51:41.372Z verifying → done (system)
 

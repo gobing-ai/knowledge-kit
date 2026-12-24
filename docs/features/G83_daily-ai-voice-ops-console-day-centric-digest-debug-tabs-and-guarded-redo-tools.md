@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G83"
 name: "Daily AI Voice Ops Console: day-centric digest, debug tabs and guarded redo tools"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-11-26T00:25:31.429Z"
-updated_at: "2026-12-24T04:18:07.950Z"
+updated_at: "2026-12-24T04:56:06.466Z"
 ---
 
 # G83: Daily AI Voice Ops Console: day-centric digest, debug tabs and guarded redo tools
@@ -171,9 +171,11 @@ Feature: Daily AI Voice Ops Console: day-centric digest, debug tabs and guarded 
 
 ## Notes
 
-- 2026-12-23: commit 5d8328ad4 removed the Daily AI Voice Board module. The day projection, `/api/days`, `kk news digest` and the guarded action plane remain, and G88 renders them in the Media Desk Daily AI News tab. G89 disposition: closed as delivered by tasks 0439 to 0443. The History duration trend and the Actions log tab are retired with no replacement UI; the day picker still lists each day with its status, and the plane still appends `actions.jsonl`.
+- 2026-12-23: commit 5d8328ad4 removed the Daily AI Voice Board module. The day projection, `/api/days`, `kk news digest` and the guarded action plane remain, and G88 renders them in the Media Desk Daily AI News tab. G89 disposition: closed as delivered by tasks 0439 to 0443. Retired with no replacement UI: the History per-node duration trend, the Generation tab's attempt picker, per-attempt node states and engine chain, and the Publishing tab's per-window provenance and its tier, mode, effect, error and evidence columns. The console keeps the status, step timeline, safety gate, attention items, diagnostics, publish windows with target status and links, routine actions and the action log (`apps/board/src/desk/console-panel.tsx`); the day picker lists each day with its status.
 
 ## History
 
 - 2026-11-26T03:11:27.364Z backlog → active (system)
+- 2026-12-24T04:50:47.705Z active → verifying (system)
+- 2026-12-24T04:51:37.805Z verifying → done (system)
 

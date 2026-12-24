@@ -2,11 +2,11 @@
 schema_version: 1
 id: "F614"
 name: "Daily cover: news-driven image with a fixed visual style"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-09-25T06:50:27.570Z"
-updated_at: "2026-12-24T04:18:07.014Z"
+updated_at: "2026-12-24T04:50:29.591Z"
 ---
 
 # F614: Daily cover: news-driven image with a fixed visual style
@@ -84,4 +84,6 @@ Feature: Daily cover — news-driven image with a fixed visual style
 ## History
 
 - 2026-09-25T08:44:31.297Z backlog → active (system)
+- 2026-12-24T04:50:27.874Z active → verifying (system)
+- 2026-12-24T04:50:29.591Z verifying → done (system)
 

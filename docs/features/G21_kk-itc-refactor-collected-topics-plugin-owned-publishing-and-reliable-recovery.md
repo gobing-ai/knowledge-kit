@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G21"
 name: "kk-itc refactor: collected topics, plugin-owned publishing and reliable recovery"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-10-15T21:56:49.422Z"
-updated_at: "2026-12-24T04:18:06.412Z"
+updated_at: "2026-12-24T04:50:17.752Z"
 ---
 
 # G21: kk-itc refactor: collected topics, plugin-owned publishing and reliable recovery
@@ -192,4 +192,6 @@ Feature: Reliable extensible IT content workflow
 ## History
 
 - 2026-10-16T01:30:46.812Z backlog → active (system)
+- 2026-12-24T04:50:16.000Z active → verifying (system)
+- 2026-12-24T04:50:17.752Z verifying → done (system)
 

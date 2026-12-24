@@ -2,11 +2,11 @@
 schema_version: 1
 id: "L2"
 name: "daily-ai-voice-quasi-news-podcast-cover"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-11-10T04:00:40.155Z"
-updated_at: "2026-12-24T04:18:07.308Z"
+updated_at: "2026-12-24T04:50:35.118Z"
 ---
 
 # L2: daily-ai-voice-quasi-news-podcast-cover
@@ -98,4 +98,6 @@ Feature: daily-ai-voice-quasi-news-podcast-cover
 
 - 2026-11-10T04:28:44.581Z moved Q → L2 (system)
 - 2026-11-10T06:30:58.271Z backlog → active (system)
+- 2026-12-24T04:50:33.436Z active → verifying (system)
+- 2026-12-24T04:50:35.118Z verifying → done (system)
 

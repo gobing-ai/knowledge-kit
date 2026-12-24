@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G13"
 name: "Segmented episode speech for daily voice2"
-status: active
+status: done
 priority: P0
 tags: []
 created_at: "2026-10-09T07:24:31.697Z"
-updated_at: "2026-12-24T04:18:06.106Z"
+updated_at: "2026-12-24T04:50:12.119Z"
 ---
 
 # G13: Segmented episode speech for daily voice2
@@ -103,4 +103,6 @@ Scenario: R6 — An account-level provider refusal stops and keeps finished sect
 ## History
 
 - 2026-10-10T03:56:57.205Z backlog → active (system)
+- 2026-12-24T04:50:10.357Z active → verifying (system)
+- 2026-12-24T04:50:12.119Z verifying → done (system)
 

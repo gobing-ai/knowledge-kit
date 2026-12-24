@@ -2,11 +2,11 @@
 schema_version: 1
 id: "F8"
 name: "Run-anywhere workflow and script resolution"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-08-24T06:31:17.413Z"
-updated_at: "2026-12-24T04:18:06.712Z"
+updated_at: "2026-12-24T04:50:24.035Z"
 ---
 
 # F8: Run-anywhere workflow and script resolution
@@ -135,4 +135,6 @@ Feature: Run-anywhere workflow and script resolution
 - 2026-08-25T23:25:07.517Z active → verifying (system)
 - 2026-08-25T23:27:55.140Z verifying → done (system)
 - 2026-09-14T17:59:18.254Z done → active (system)
+- 2026-12-24T04:50:22.229Z active → verifying (system)
+- 2026-12-24T04:50:24.035Z verifying → done (system)
 

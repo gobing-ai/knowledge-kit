@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G82"
 name: "Daily AI Voice module Summary: real channel yield and episode funnel"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-10-22T17:52:31.280Z"
-updated_at: "2026-12-24T04:18:07.634Z"
+updated_at: "2026-12-24T04:50:40.623Z"
 ---
 
 # G82: Daily AI Voice module Summary: real channel yield and episode funnel
@@ -94,4 +94,6 @@ Evidence motivating the feature (2026-10-22): the run `6edae93b` closed as no-co
 - 2026-10-22T17:54:26.893Z backlog → active (system)
 - 2026-10-22T18:05:23.447Z active → verifying (system)
 - 2026-10-22T18:05:37.174Z verifying → active (system)
+- 2026-12-24T04:50:38.917Z active → verifying (system)
+- 2026-12-24T04:50:40.623Z verifying → done (system)
 

@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G84"
 name: "Daily AI Voice in-board artifact editor"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-11-26T00:25:50.209Z"
-updated_at: "2026-12-24T04:18:08.269Z"
+updated_at: "2026-12-24T04:50:57.577Z"
 ---
 
 # G84: Daily AI Voice in-board artifact editor
@@ -109,4 +109,6 @@ Feature: Daily AI Voice in-board artifact editor
 ## History
 
 - 2026-11-27T17:04:13.701Z backlog → active (system)
+- 2026-12-24T04:50:55.905Z active → verifying (system)
+- 2026-12-24T04:50:57.577Z verifying → done (system)
 

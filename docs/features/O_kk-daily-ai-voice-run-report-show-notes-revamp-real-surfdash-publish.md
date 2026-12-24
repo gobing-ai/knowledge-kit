@@ -2,11 +2,11 @@
 schema_version: 1
 id: "O"
 name: "kk-daily-ai-voice: run report, show-notes revamp, real surfdash publish"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-09-11T23:50:41.670Z"
-updated_at: "2026-12-24T04:18:08.877Z"
+updated_at: "2026-12-24T04:51:44.980Z"
 ---
 
 # O: kk-daily-ai-voice: run report, show-notes revamp, real surfdash publish
@@ -132,4 +132,6 @@ Feature: kk-daily-ai-voice run report, timeline show notes, real surfdash publis
 - 2026-09-12T03:28:22.174Z backlog → active (system)
 - 2026-09-12T03:28:22.396Z active → verifying (system)
 - 2026-09-16T18:30:34.493Z verifying → active (system)
+- 2026-12-24T04:51:12.388Z active → verifying (system)
+- 2026-12-24T04:51:44.980Z verifying → done (system)
 
