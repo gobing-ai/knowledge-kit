@@ -28,7 +28,7 @@ bootstrap:
       directory: apps/cli/dist/board/collect
       api: apps/cli/dist/board/api.js
       entry: index.js
-      styles: [index.css]
+      styles: [ index.css ]
     # Media Desk (ADR-069): the workbench that replaced `IT Content` (`kk-itc`), retired in
     # task 0500 after the G861 readiness gate passed. `kk-daily-ai-voice2` and `kk-wiki` Board UI
     # modules were also retired; their CLI workflows (`kk-news-generate`, `kk wiki`) remain live.
@@ -40,7 +40,7 @@ bootstrap:
       directory: apps/cli/dist/board/desk
       api: apps/cli/dist/board/api.js
       entry: index.js
-      styles: [index.css]
+      styles: [ index.css ]
   logging:
     enabled: true
     level: info
@@ -88,6 +88,7 @@ bootstrap:
         # ~1200s analyze, which still overran a first attempt at 2400000ms.
         timeoutMs: 3600000
         command: spur --no-logo history import && spur --no-logo history analyze
+        enabled: true
 
       # 08:15 daily (moved from 05:03 on 2026-11-18): full-corpus import
       # (checkpoint resume self-heals gaps), then the twelve-section
@@ -152,12 +153,13 @@ bootstrap:
         # native gemini when it answers.
         timeoutMs: 10800000
         command: >-
-          export PATH="$HOME/.local/bin:$PATH" &&
-          if agy models >/dev/null 2>&1; then R=agy-gemini; else R=grok-4.7; fi &&
-          spur --no-logo history import --source all &&
-          spur --no-logo workflow run config/workflows/history-anatomy.yaml --quiet
-          --vars "{\"stepTimeoutMs\":\"5400000\",\"__executor.reviewer\":\"{\\\"name\\\":\\\"$R\\\"}\"}" &&
-          spur --no-logo self maintain
+          export PATH="$HOME/.local/bin:$PATH" && if agy models >/dev/null 2>&1;
+          then R=agy-gemini; else R=grok-4.7; fi && spur --no-logo history
+          import --source all && spur --no-logo workflow run
+          config/workflows/history-anatomy.yaml --quiet --vars
+          "{\"stepTimeoutMs\":\"5400000\",\"__executor.reviewer\":\"{\\\"name\\\":\\\"$R\\\"}\"}"
+          && spur --no-logo self maintain
+        enabled: true
 
       # 04:30 daily: `kk news generate` runs kk-news-generate.yaml end-to-end over
       # the kk store (extract → plan → article/cover/script → nested safety gate →
@@ -210,7 +212,9 @@ bootstrap:
         # "workflow paused: kk-news-generate -> review" as a failure. The retired launcher passed
         # the same switch as vars.skip_review=true. The safety machine still runs; this skips the
         # editorial approval pause, not a gate.
-        command: kk news generate --publish --skip-review --agent pi-dsv4.1-flash-opencode
+        command: kk news generate --publish --skip-review --agent
+          pi-dsv4.1-flash-opencode
+        enabled: false
       # Morning runs stay draft-only (ADR-022: live is launch-only) — podcast-pub items land
       # microfeed-unpublished and are invisible on podcast.salty.vip until go-live. Operator
       # routine mid-morning: `kk news publish --window after-generate --live-channels
@@ -235,7 +239,9 @@ bootstrap:
       - name: kk-daily-publish3
         cron: "0 7 * * *"
         timeoutMs: 21600000
-        command: kk news publish --window overseas-rss --unattended --agent pi-dsv4.1-flash-opencode
+        command: kk news publish --window overseas-rss --unattended --agent
+          pi-dsv4.1-flash-opencode
+        enabled: false
 
       # 17:00 local daily: the `cn-peak` window (design content-pipeline-consolidation §5a) — the
       # domestic rows with no draftable rail (微博 头条文章). 17:00 America/Los_Angeles is 09:00
@@ -248,7 +254,9 @@ bootstrap:
       - name: kk-daily-publish3-cn-peak
         cron: "0 17 * * *"
         timeoutMs: 21600000
-        command: kk news publish --window cn-peak --unattended --agent pi-dsv4.1-flash-opencode
+        command: kk news publish --window cn-peak --unattended --agent
+          pi-dsv4.1-flash-opencode
+        enabled: false
 
       # 04:05, 10:05, 16:05, 22:05 daily: kk-collect standalone 6-hourly collection
       # into the kk store (aihot + last30days + horizon -> store ingest -> label).
@@ -260,29 +268,37 @@ bootstrap:
       - name: kk-collect
         cron: "5 4,10,16,22 * * *"
         timeoutMs: 14400000
-        command: spur --no-logo workflow run plugins/kk/workflows/kk-collect.yaml --quiet
+        command: spur --no-logo workflow run plugins/kk/workflows/kk-collect.yaml
+          --quiet
+        enabled: false
 
-      # # 04:15 and 16:15 daily: re-verify and refresh the saved browser console sessions ahead of
-      # # the 04:30 generation tick and the evening windows (2026-12-15: shipinhao's session was dead
-      # # ~26 h after login, and nothing failed until the publish row did). The ≤12 h gap lets a
-      # # sliding server TTL renew on a live visit; a hard-expired session still needs the operator's
-      # # QR login — this job exits non-zero and posts a macOS notification naming it. `kk bot refresh`
-      # # binds each channel's own check probe (its automation guard applies); wechatmp is probed via
-      # # its plugin because the profile name is shared with wechatmp2-pub (ambiguous bot adapter).
-      # - name: kk-session-refresh
-      #   cron: "15 4,16 * * *"
-      #   timeoutMs: 1200000
-      #   command: >-
-      #     rc=0;
-      #     failed="";
-      #     for bot in shipinhao weibo threads linkedin jike; do
-      #       kk bot refresh "$bot" --timeout 240000 || { rc=1; failed="$failed $bot"; };
-      #     done;
-      #     kk plugin check wechatmp-pub --timeout 240000 || { rc=1; failed="$failed wechatmp"; };
-      #     if [ "$rc" -ne 0 ]; then
-      #       osascript -e "display notification \"Expired session(s):${failed} — re-login before the next publish window (shipinhao: bun plugins/publishings/shipinhao-pub/src/profile-check.ts login; wechatmp: bun plugins/publishings/wechatmp-pub/src/profile-check.ts login)\" with title \"kk session refresh failed\"" >/dev/null 2>&1 || true;
-      #     fi;
-      #     exit "$rc"
+      # Session upkeep (E99, docs/design/kk-session-durability.md section 4). `kk bot refresh` opens the
+      # channel's own check, so a visit renews a sliding session; an expired one still needs a login.
+      # These two jobs never notify: the 21:00 check sends the day's only notification.
+      #
+      # shipinhao every 4 h, nights included, in a visible window: its session survived idle gaps up
+      # to 4.5 h and was dead at every gap of 6.4 h or more (2026-12). One-week live trial.
+      - name: kk-session-shipinhao
+        cron: "15 */4 * * *"
+        timeoutMs: 300000
+        command: kk bot refresh shipinhao --timeout 240000
+
+      # weibo, threads and linkedin held on two visits a day. A channel with no saved profile stays out.
+      - name: kk-session-refresh
+        cron: "15 4,16 * * *"
+        timeoutMs: 900000
+        command: >-
+          rc=0;
+          for bot in weibo threads linkedin; do
+            kk bot refresh "$bot" --timeout 240000 || rc=1;
+          done;
+          exit "$rc"
+
+      # 21:00: one notification naming the logins that will not last until the 04:30 run.
+      - name: kk-session-evening
+        cron: "0 21 * * *"
+        timeoutMs: 300000
+        command: bun scripts/session-evening-check.ts
 
       # 04:00 Sunday weekly: deep database maintenance (VACUUM defragmentation +
       # page compaction, PRAGMA optimize, and WAL checkpoint truncation).
@@ -351,6 +367,10 @@ builder:
     - when: '^scripts/tests/video-gen-env(\.test)?\.ts$'
       tests:
         - scripts/tests/video-gen-env.test.ts
+    # The evening session check and the schedule it belongs to (task 0570).
+    - when: '^(\.spur/config\.yaml|scripts/session-evening-check\.ts|scripts/tests/session-evening-check\.test\.ts)$'
+      tests:
+        - scripts/tests/session-evening-check.test.ts
   bump-ver:
     # Needs spur >= 0.3.83 (released 2026-09-16); older spur silently ignores the key.
     aggregatePackage: knowledge-kit
