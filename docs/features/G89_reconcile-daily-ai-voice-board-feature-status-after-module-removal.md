@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G89"
 name: "Reconcile Daily AI Voice board feature status after module removal"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-21T22:27:44.910Z"
-updated_at: "2026-12-24T04:56:07.726Z"
+updated_at: "2026-12-24T05:23:38.158Z"
 ---
 
 # G89: Reconcile Daily AI Voice board feature status after module removal
@@ -53,4 +53,6 @@ Feature: Reconcile Daily AI Voice board feature status after module removal
 ## History
 
 - 2026-12-24T04:56:07.726Z backlog → active (system)
+- 2026-12-24T05:22:35.773Z active → verifying (system)
+- 2026-12-24T05:23:38.158Z verifying → done (system)
 

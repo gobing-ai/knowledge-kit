@@ -1,12 +1,14 @@
 ---
 schema_version: 1
 name: Record the disposition of the Daily AI Voice Board features
-status: wip
+status: done
 template: feature-impl
 created_at: 2026-12-24T04:18:20.537Z
-updated_at: "2026-12-24T04:56:07.414Z"
+updated_at: "2026-12-24T04:59:51.677Z"
 feature_id: G89
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0567. Record the disposition of the Daily AI Voice Board features
@@ -17,15 +19,15 @@ Captured from the creation title: "Record the disposition of the Daily AI Voice 
 
 ### Requirements
 
-- [ ] R1. Record a dated disposition in the Notes of G82, G83, G84 and G85 that names what survives commit 5d8328ad4 and where.
-- [ ] R2. Name every panel or tab of the old module that has no successor in the Media Desk Daily AI News tab.
-- [ ] R3. Make the docs/05_FEATURES.md rows for G82, G83, G84, G85 and G89 match the feature records.
+- [x] R1. Record a dated disposition in the Notes of G82, G83, G84 and G85 that names what survives commit 5d8328ad4 and where.
+- [x] R2. Name every panel or tab of the old module that has no successor in the Media Desk Daily AI News tab.
+- [x] R3. Make the docs/05_FEATURES.md rows for G82, G83, G84, G85 and G89 match the feature records.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Every affected feature has a recorded disposition (req: R1) [docs-only]
-- [ ] AC2 — Surface that was not carried over is named (req: R2) [docs-only]
-- [ ] AC3 — The status table matches the feature tree (req: R3) [docs-only]
+- [x] AC1 — Every affected feature has a recorded disposition (req: R1) [docs-only]
+- [x] AC2 — Surface that was not carried over is named (req: R2) [docs-only]
+- [x] AC3 — The status table matches the feature tree (req: R3) [docs-only]
 
 ### Q&A
 
@@ -52,11 +54,32 @@ Captured from the creation title: "Record the disposition of the Daily AI Voice 
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | docs/features/G82_daily-ai-voice-module-summary-real-channel-yield-and-episode-funnel.md:90, docs/features/G83_daily-ai-voice-ops-console-day-centric-digest-debug-tabs-and-guarded-redo-tools.md:174, docs/features/G84_daily-ai-voice-in-board-artifact-editor.md:107, docs/features/G85_daily-ai-voice-digest-push-notification.md:105 |
+| R2 | MET | docs/features/G82_daily-ai-voice-module-summary-real-channel-yield-and-episode-funnel.md:90, docs/features/G83_daily-ai-voice-ops-console-day-centric-digest-debug-tabs-and-guarded-redo-tools.md:174, apps/board/src/desk/console-panel.tsx:320, apps/board/src/desk/console-panel.tsx:413 |
+| R3 | MET | docs/05_FEATURES.md:159, docs/05_FEATURES.md:160, docs/05_FEATURES.md:161, docs/05_FEATURES.md:163, docs/05_FEATURES.md:167 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | static-ref | docs/features/G82_daily-ai-voice-module-summary-real-channel-yield-and-episode-funnel.md:90, docs/features/G83_daily-ai-voice-ops-console-day-centric-digest-debug-tabs-and-guarded-redo-tools.md:174, docs/features/G84_daily-ai-voice-in-board-artifact-editor.md:107, docs/features/G85_daily-ai-voice-digest-push-notification.md:105 |
+| AC2 | MET | static-ref | docs/features/G82_daily-ai-voice-module-summary-real-channel-yield-and-episode-funnel.md:90, docs/features/G83_daily-ai-voice-ops-console-day-centric-digest-debug-tabs-and-guarded-redo-tools.md:174, apps/board/src/desk/console-panel.tsx:320, apps/board/src/desk/console-panel.tsx:413 |
+| AC3 | MET | static-ref | docs/05_FEATURES.md:159, docs/05_FEATURES.md:160, docs/05_FEATURES.md:161, docs/05_FEATURES.md:163, docs/05_FEATURES.md:167 |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -66,4 +89,6 @@ Captured from the creation title: "Record the disposition of the Daily AI Voice 
 
 - 2026-12-24T04:31:28.907Z backlog → todo (system)
 - 2026-12-24T04:31:31.156Z todo → wip (system)
+- 2026-12-24T04:59:51.182Z wip → testing (system)
+- 2026-12-24T04:59:51.590Z testing → done (system)
 
