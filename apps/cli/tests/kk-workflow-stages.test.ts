@@ -3361,6 +3361,99 @@ describe('0139 R3 — voicescript content gate wiring', () => {
         });
     });
 
+    it('daily-script regenerates a cached VoiceScript whose item sections no longer match the plan (2026-12-22)', () => {
+        withTempDir((dir) => {
+            for (const sub of ['21-plan', '24-script']) mkdirSync(join(dir, sub), { recursive: true });
+            const stamp = '20261222';
+            writeFileSync(
+                join(dir, `21-plan/${stamp}_03_plan_plan.json`),
+                JSON.stringify([
+                    { id: 'a', body: 'b' },
+                    { id: 'b', body: 'c' },
+                ]),
+            );
+            writeFileSync(
+                join(dir, `24-script/${stamp}_08_script-write_plan.json`),
+                JSON.stringify({
+                    items: [
+                        { id: 'a', lead: 'la', insight: 'ia' },
+                        { id: 'b', lead: 'lb', insight: 'ib' },
+                    ],
+                }),
+            );
+            const yamlPath = join(dir, `24-script/${stamp}_08_script_voicescript.yaml`);
+            // An earlier attempt's cache: one item section for a two-item plan.
+            const stale = [
+                'language: en',
+                'segments:',
+                '  - text: "Intro."',
+                '    gap_ms: 700',
+                '  - text: "Only one item."',
+                '    gap_ms: 1200',
+                '  - text: "Outro."',
+                '    gap_ms: 300',
+                '',
+            ].join('\n');
+            writeFileSync(yamlPath, stale);
+            const bodyPath = join(dir, 'body.yaml');
+            const fresh = [
+                'language: en',
+                'segments:',
+                '  - text: "Intro."',
+                '    gap_ms: 700',
+                '  - text: "First item."',
+                '    gap_ms: 500',
+                '  - text: "First insight."',
+                '    gap_ms: 1200',
+                '  - text: "Second item."',
+                '    gap_ms: 500',
+                '  - text: "Second insight."',
+                '    gap_ms: 1200',
+                '  - text: "Outro."',
+                '    gap_ms: 300',
+                '',
+            ].join('\n');
+            writeFileSync(bodyPath, fresh);
+            const result = run(['daily-script', dir, stamp, '', 'en', 'T', 'Robin'], fakeKkEchoingBody(dir, bodyPath));
+            expect(result.status, result.stderr).toBe(0);
+            expect(result.stdout).toContain('voicescript cache stale');
+            expect(readFileSync(yamlPath, 'utf-8')).toBe(fresh);
+        });
+    });
+
+    it('daily-script keeps a cached VoiceScript whose item sections match the plan', () => {
+        withTempDir((dir) => {
+            for (const sub of ['21-plan', '24-script']) mkdirSync(join(dir, sub), { recursive: true });
+            const stamp = '20261223';
+            writeFileSync(join(dir, `21-plan/${stamp}_03_plan_plan.json`), JSON.stringify([{ id: 'a', body: 'b' }]));
+            writeFileSync(
+                join(dir, `24-script/${stamp}_08_script-write_plan.json`),
+                JSON.stringify({ items: [{ id: 'a', lead: 'l', insight: 'i' }] }),
+            );
+            const yamlPath = join(dir, `24-script/${stamp}_08_script_voicescript.yaml`);
+            const cached = [
+                'language: en',
+                'segments:',
+                '  - text: "Intro."',
+                '    gap_ms: 700',
+                '  - text: "Only item."',
+                '    gap_ms: 1200',
+                '  - text: "Outro."',
+                '    gap_ms: 300',
+                '',
+            ].join('\n');
+            writeFileSync(yamlPath, cached);
+            // No body file: the builder stub would throw if the cache path did not short-circuit.
+            const result = run(
+                ['daily-script', dir, stamp, '', 'en', 'T', 'Robin'],
+                fakeKkEchoingBody(dir, join(dir, 'missing.yaml')),
+            );
+            expect(result.status, result.stderr).toBe(0);
+            expect(result.stdout).toContain('voicescript capped by plan');
+            expect(readFileSync(yamlPath, 'utf-8')).toBe(cached);
+        });
+    });
+
     it('daily-wrap-docs rejects a HITL-edited duplicate segment, then proceeds once repaired', () => {
         withTempDir((dir) => {
             for (const sub of ['24-script', '30-audio']) mkdirSync(join(dir, sub), { recursive: true });

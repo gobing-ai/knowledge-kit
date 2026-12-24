@@ -5268,14 +5268,18 @@ function voicescriptToBlockYaml(script: Record<string, unknown>): string {
  * pre-spend script floor gate wants the opposite: a slow rate over-predicts minutes and passes a
  * thin script into the 1-2 h synthesis, which the measured gate refuses after the spend
  * (20261111 a17: 4,805-char script estimated 16.3 min at 4.95, rendered 14.2 min at a measured
- * 5.64 chars/s; band 5.33-5.88 across 20261004/07 + the 0237 live dry run). 5.6 — the band center
+ * 5.64 chars/s; band 5.24-5.94 across the measured history). 5.6 — the band center
  * and the voicebox default — refuses a17-class days before any spend; slow-mix days near the
  * floor may be refused early, the cheaper error per the ceiling gate's own economics.
  * voxcpm joined the band 2026-11-25: 5.31-5.70 chars/s over 20261118-25 (median 5.6). At its 5.2 fit
  * rate, 20261124's 4,200-char script estimated 13.6 min, passed the 13 min floor, then rendered 12.6.
+ * 2026-12-22: the band-center 5.6 let a 4,456-char voxcpm script pass script-check at 13.4 min and
+ * render 12.96 min (5.79 chars/s) — refused after 23 min of TTS, script-fix never fired. The floor
+ * gate now assumes the fast end of the band (5.94 → 6.0): an under-floor script is flagged by
+ * script-check (one targeted script-fix lengthening pass) or refused pre-spend.
  * Every measured driver now sits in the same band, so the floor rate is driver-independent.
  */
-const SCRIPT_FLOOR_CHAR_RATE = 5.6;
+const SCRIPT_FLOOR_CHAR_RATE = 6.0;
 
 /** Measured driver rates from dailyGenerate. Unknown drivers reuse the voicebox rate. */
 function spokenCharRate(vdriver: string): number {
@@ -5378,6 +5382,30 @@ function fitVoicescriptToBudget(yamlOut: string, contentOut: string, episodeMaxM
     }
 }
 
+/**
+ * Spoken item sections of a rendered VoiceScript — the `gap_ms: 1200` grouping `daily-generate`
+ * derives. Null when the YAML has no parsable segment list.
+ */
+function voicescriptItemSections(yamlRaw: string): number | null {
+    try {
+        const script = Bun.YAML.parse(yamlRaw) as { segments?: Array<{ gap_ms?: unknown }> } | null;
+        const segments = Array.isArray(script?.segments) ? script.segments : [];
+        if (segments.length < 2) return null;
+        let sections = 0;
+        let open = false;
+        for (const segment of segments.slice(1, -1)) {
+            open = true;
+            if (segment?.gap_ms === 1200) {
+                sections += 1;
+                open = false;
+            }
+        }
+        return open ? sections + 1 : sections;
+    } catch {
+        return null;
+    }
+}
+
 export function dailyScript(args: string[]): void {
     const [
         workDir = '',
@@ -5394,8 +5422,24 @@ export function dailyScript(args: string[]): void {
     const planIn = join(workDir, '21-plan', `${runDate}_03_plan_plan.json`);
     timed(workDir, 'script', () => {
         if (isFile(yamlOut)) {
-            console.log(`voicescript capped by plan: ${yamlOut}`);
-            return;
+            // 2026-12-22: a re-run's curate rewrites the plan, so a cache left by an earlier attempt
+            // pairs the old VoiceScript with the new plan (10 plan items vs 9 sections refused at
+            // daily-generate). Reuse the cache only while its sections still match the plan.
+            const cached = voicescriptItemSections(readFileSync(yamlOut, 'utf-8'));
+            const scriptPlanPath = join(workDir, '24-script', `${runDate}_08_script-write_plan.json`);
+            const scriptPlan = isFile(scriptPlanPath)
+                ? (readJson(scriptPlanPath) as { items?: unknown[] } | null)
+                : null;
+            const expected =
+                scriptPlan !== null && Array.isArray(scriptPlan.items)
+                    ? expectedItemSections(workDir, runDate, scriptPlan.items)
+                    : null;
+            if (cached === null || expected === null || cached === expected) {
+                console.log(`voicescript capped by plan: ${yamlOut}`);
+                return;
+            }
+            console.log(`voicescript cache stale (${cached} item section(s), plan expects ${expected}) — regenerating`);
+            unlinkSync(yamlOut);
         }
         kk(['executor', 'run', 'dailynews-gen', '--in', planIn, '--out', contentOut, ...pluginsArgs(pluginsPath)], {
             env: {
