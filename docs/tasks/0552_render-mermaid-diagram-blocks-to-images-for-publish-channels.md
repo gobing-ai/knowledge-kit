@@ -4,7 +4,7 @@ name: Render Mermaid diagram blocks to images for publish channels that drop the
 status: done
 template: feature-impl
 created_at: 2026-12-16T05:51:50.242Z
-updated_at: "2026-12-22T18:55:18.713Z"
+updated_at: "2026-12-24T00:40:39.640Z"
 feature_id: E92
 
 ac_altitude: task-local
@@ -137,7 +137,7 @@ Plan status: steps 1–3 completed (pinned Mermaid verified with real Chromium, 
 
 ### Review
 
-Review run 6848870f-4d0f-4760-a3e7-685cedffab6d, focus all — second pass after the review-lane repair. Evidence: attempt-bound manifest `.spur/run/6848870f-4d0f-4760-a3e7-685cedffab6d-review-evidence.json` (light tier, treeDigest 0f92506113ff4bada5de56792e04db2e98949361; every gate row PASS).
+Review run 6848870f-4d0f-4760-a3e7-685cedffab6d, focus all — second pass after the review-lane repair. Evidence: attempt-bound manifest `.spur/run/6848870f-4d0f-4760-a3e7-685cedffab6d-review-evidence.json` — LOST with the task worktree (ADR-131 run-scoped scratch, not owed). At the time: light tier, treeDigest 0f92506113ff4bada5de56792e04db2e98949361; every gate row PASS.
 
 Requirement rows: R1 MET, R2 MET, R3 MET, R4 MET, R5 MET. AC rows: AC1 MET, AC2 MET, AC3 MET.
 
