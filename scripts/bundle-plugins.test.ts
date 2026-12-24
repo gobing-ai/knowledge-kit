@@ -376,6 +376,34 @@ describe('bundle-plugins staging flow (in-process fixtures)', () => {
         }
     });
 
+    it('stages the bundled Mermaid asset and *-cli bundles for a targeted publish plugin (0552)', async () => {
+        const root = makeScratch('mermaid-asset-');
+        try {
+            const pluginTarget = join(root, 'staged');
+            const sourcePlugins = join(root, 'source-plugins');
+            const staged = join(pluginTarget, 'publishings', 'x-pub');
+            const source = join(sourcePlugins, 'publishings', 'x-pub');
+            mkdirSync(join(source, 'src'), { recursive: true });
+            writeFileSync(join(source, 'src', 'index.ts'), "export const staged = 'entry';\n");
+            writeFileSync(join(source, 'src', 'helper-cli.ts'), "export const cli = 'cli';\n");
+            mkdirSync(staged, { recursive: true });
+            writeFileSync(
+                join(staged, 'plugin.json'),
+                `${JSON.stringify({ name: 'x-pub', entry: './src/index.ts' }, null, 4)}\n`,
+            );
+
+            expect(await bundleStagedEntries(pluginTarget, sourcePlugins)).toBe(1);
+            // The browser Mermaid bundle rides beside every targeted publish plugin's staged entry.
+            const asset = join(staged, 'dist', 'mermaid.browser.js');
+            expect(existsSync(asset)).toBe(true);
+            expect(readFileSync(asset, 'utf-8').length).toBeGreaterThan(1000);
+            // Stage-facing CLIs are bundled with their own name.
+            expect(existsSync(join(staged, 'dist', 'helper-cli.js'))).toBe(true);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
     it('rejects a staged manifest without an entry', async () => {
         const root = makeScratch('noentry-');
         try {
@@ -454,6 +482,28 @@ describe('bundle-plugins declared check staging (0249 — real staged tree)', ()
             ).toBe(true);
             // R3: the pruned workspace symlinks must not come back through the check bundle.
             expect(existsSync(join(pluginDir, 'node_modules')), name).toBe(false);
+        }
+    });
+
+    it('stages the bundled Mermaid browser asset beside every targeted publish plugin', () => {
+        const targets = [
+            'wechatmp-pub',
+            'wechatmp2-pub',
+            'linkedin-pub',
+            'medium-pub',
+            'substack-pub',
+            'x-pub',
+            'weibo-pub',
+            'infoq-pub',
+            'juejin-pub',
+            'surfdash-pub',
+        ];
+        for (const name of targets) {
+            const asset = join(stagedPlugins, 'publishings', name, 'dist', 'mermaid.browser.js');
+            expect(existsSync(asset), `${name} mermaid asset`).toBe(true);
+            const text = readFileSync(asset, 'utf-8');
+            expect(text.length, `${name} asset size`).toBeGreaterThan(100_000);
+            expect(text, `${name} no checkout path`).not.toContain(REPO_ROOT);
         }
     });
 

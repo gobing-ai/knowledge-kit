@@ -7,12 +7,15 @@ import { resolveKkConfigPath } from '../invoke';
 import {
     ACTION_KINDS,
     ActionParamError,
+    ARTICLE_EDIT_ARTIFACTS,
+    articleDraftRelative,
     DAY_PATTERN,
     EDIT_ARTIFACTS,
     EDIT_BODY_CAP_BYTES,
     editArtifactRelative,
     type ResolvedAction,
     resolveArgv,
+    SLUG_PATTERN,
 } from './actions';
 import { unifiedDiff } from './text-diff';
 
@@ -193,10 +196,24 @@ function tokenAndConfirm(body: unknown): { token: string | null; typedConfirm: s
  * the day (`kk-news-generate-<day>-…`); otherwise the lock keys on the run and the audit line lands
  * in the shared parent file, which is an explicit, documented split rather than a guess.
  */
-export function scopeOf(kind: ActionKind, params: Record<string, string>): { day: string | null; lock: string } {
+export function scopeOf(kind: ActionKind, params: Record<string, string>): ActionScope {
+    // An article kind keys on its (already validated) slug: its lock and its typed confirm (G88).
+    if (params.slug !== undefined && SLUG_PATTERN.test(params.slug)) {
+        return { day: null, slug: params.slug, lock: `ops-console:article-${params.slug}`, subject: params.slug };
+    }
     const day = params.day ?? /kk-news-generate-(\d{8})-/.exec(params.runId ?? '')?.[1] ?? null;
-    if (day !== null && DAY_PATTERN.test(day)) return { day, lock: `ops-console:${day}` };
-    return { day: null, lock: `ops-console:run-${params.runId ?? kind}` };
+    if (day !== null && DAY_PATTERN.test(day)) return { day, lock: `ops-console:${day}`, subject: day };
+    return { day: null, lock: `ops-console:run-${params.runId ?? kind}`, subject: null };
+}
+
+/** Where an action belongs: its audit run, its lock and the text a live confirm must type. */
+export interface ActionScope {
+    day: string | null;
+    /** Set for article kinds: the audit line lands in that run's folder. */
+    slug?: string;
+    lock: string;
+    /** The typed-confirm subject: the day for news kinds, the slug for article kinds. */
+    subject: string | null;
 }
 
 /** Parse the launched run id out of a child's JSON stdout, or null when it named none. */
@@ -234,7 +251,7 @@ const REFUSAL_MESSAGES: Record<ActionRefusal, string> = {
     'actions.header.missing': 'A POST must carry X-KK-Action: 1.',
     'actions.params.invalid': 'The action parameters are not valid for that kind.',
     'actions.token.invalid': 'The confirmation token is unknown, already used or expired. Request a new preview.',
-    'actions.confirm.missing': 'A live action needs typedConfirm set to the day.',
+    'actions.confirm.missing': 'A live action needs typedConfirm set to the day (or the article slug).',
     'actions.lock.held': 'Another action is running for this day; wait for it or cancel it.',
     'actions.artifact.stale':
         'The artifact changed since the preview; its current sha256 is in `currentSha` and nothing was launched.',
@@ -355,6 +372,7 @@ export function createActionPlane(deps: ActionPlaneDeps): ActionPlane {
                 ? bodyBoundHashOf(kind, resolved.argv, bodyText.text)
                 : argvHashOf(kind, resolved.argv);
         const scope = scopeOf(kind, params);
+        const where = { day: scope.day, ...(scope.slug === undefined ? {} : { slug: scope.slug }) };
 
         if (token === null) {
             // Preview: the dry-run output (when the kind has one), or the diff an edit would make,
@@ -372,7 +390,7 @@ export function createActionPlane(deps: ActionPlaneDeps): ActionPlane {
             tokens.set(minted, { argvHash: hash, expiresAt: deps.now() + ACTION_TOKEN_TTL_MS });
             await audit({
                 ...base,
-                day: scope.day,
+                ...where,
                 argv: resolved.argv,
                 tokenHash: hash,
                 runId: null,
@@ -392,10 +410,10 @@ export function createActionPlane(deps: ActionPlaneDeps): ActionPlane {
             };
         }
 
-        if (resolved.live && typedConfirm !== scope.day) {
+        if (resolved.live && typedConfirm !== scope.subject) {
             await audit({
                 ...base,
-                day: scope.day,
+                ...where,
                 argv: resolved.argv,
                 tokenHash: hash,
                 runId: null,
@@ -409,7 +427,7 @@ export function createActionPlane(deps: ActionPlaneDeps): ActionPlane {
             if (record !== undefined && record.expiresAt <= deps.now()) tokens.delete(token);
             await audit({
                 ...base,
-                day: scope.day,
+                ...where,
                 argv: resolved.argv,
                 tokenHash: hash,
                 runId: null,
@@ -426,7 +444,7 @@ export function createActionPlane(deps: ActionPlaneDeps): ActionPlane {
             if (stale !== null) {
                 await audit({
                     ...base,
-                    day: scope.day,
+                    ...where,
                     argv: resolved.argv,
                     tokenHash: hash,
                     runId: null,
@@ -447,7 +465,7 @@ export function createActionPlane(deps: ActionPlaneDeps): ActionPlane {
         if (lock === null) {
             await audit({
                 ...base,
-                day: scope.day,
+                ...where,
                 argv: resolved.argv,
                 tokenHash: hash,
                 runId: null,
@@ -461,7 +479,7 @@ export function createActionPlane(deps: ActionPlaneDeps): ActionPlane {
         // unclosed `launched` row, never a phantom run with no evidence.
         await audit({
             ...base,
-            day: scope.day,
+            ...where,
             argv: resolved.argv,
             tokenHash: hash,
             runId: null,
@@ -478,7 +496,7 @@ export function createActionPlane(deps: ActionPlaneDeps): ActionPlane {
             await audit({
                 ts: new Date(deps.now()).toISOString(),
                 kind,
-                day: scope.day,
+                ...where,
                 argv: resolved.argv,
                 origin: input.origin,
                 tokenHash: hash,
@@ -502,7 +520,7 @@ export function createActionPlane(deps: ActionPlaneDeps): ActionPlane {
                 status: refusal === 'news.edit.base-sha.mismatch' ? 409 : 422,
                 body: {
                     code: refusal ?? 'news.edit.failed',
-                    message: `kk news edit exited ${code}${refusal === null ? '' : ` (${refusal})`}.`,
+                    message: `kk ${resolved.argv[1]} edit exited ${code}${refusal === null ? '' : ` (${refusal})`}.`,
                 },
             };
         }
@@ -571,6 +589,12 @@ export function spawnArgv(
 }
 
 /** The day directory the plane edits inside — the same `.works` root its audit lines use. */
+/** The article run directory the plane reads drafts from and audits into (G88). */
+export function planeArticleDir(projectPath: string, slug: string): string {
+    return join(projectPath, '.works', 'kk-article-generate', slug);
+}
+
+/** The day directory the plane reads edit artifacts from (the reader's `.works` default). */
 export function planeDayDir(projectPath: string, day: string): string {
     return join(projectPath, '.works', 'kk-news-generate', day);
 }
@@ -581,17 +605,21 @@ export function planeDayDir(projectPath: string, day: string): string {
  * Only the two closed artifacts resolve, and only inside the day directory the audit path uses.
  */
 export function planeArtifacts(projectPath: string, fs: FileSystem): ArtifactSeam {
-    const artifactOf = (params: Record<string, string>): { day: string; relative: string; path: string } | null => {
-        const day = params.day ?? '';
+    const artifactOf = (params: Record<string, string>): { runDir: string; relative: string; path: string } | null => {
         const artifact = params.artifact ?? '';
+        if (params.slug !== undefined) {
+            if (!SLUG_PATTERN.test(params.slug)) return null;
+            if (!(ARTICLE_EDIT_ARTIFACTS as readonly string[]).includes(artifact)) return null;
+            const runDir = planeArticleDir(projectPath, params.slug);
+            const relative = articleDraftRelative(artifact);
+            return { runDir, relative, path: join(runDir, relative) };
+        }
+        const day = params.day ?? '';
         if (!DAY_PATTERN.test(day)) return null;
         if (!(EDIT_ARTIFACTS as readonly string[]).includes(artifact)) return null;
-        const dayDir = planeDayDir(projectPath, day);
-        return {
-            day,
-            relative: editArtifactRelative(day, artifact),
-            path: join(dayDir, editArtifactRelative(day, artifact)),
-        };
+        const runDir = planeDayDir(projectPath, day);
+        const relative = editArtifactRelative(day, artifact);
+        return { runDir, relative, path: join(runDir, relative) };
     };
     return {
         read: async (_kind, params) => {
@@ -603,14 +631,16 @@ export function planeArtifacts(projectPath: string, fs: FileSystem): ArtifactSea
         newestBackup: async (params) => {
             const target = artifactOf(params);
             if (target === null) return null;
-            const dir = join(planeDayDir(projectPath, target.day), 'edits');
+            const dir = join(target.runDir, 'edits');
             let names: string[];
             try {
                 names = await fs.readDir(dir);
             } catch {
                 return null;
             }
-            const suffix = target.relative.endsWith('.md') ? '-article.md' : '-script.yaml';
+            // The verb names a backup `<stamp>-<artifact>.<ext>` (`content-edit.ts` extensionOf).
+            const artifact = params.artifact ?? '';
+            const suffix = `-${artifact}.${artifact === 'script' ? 'yaml' : 'md'}`;
             const newest = names
                 .filter((name) => name.endsWith(suffix))
                 .sort()
@@ -629,7 +659,7 @@ async function diffPreviewOf(
     body: string,
 ): Promise<string | null> {
     const current = await seam.read(kind, params);
-    const after = kind === 'revert-artifact' ? await seam.newestBackup(params) : body;
+    const after = kind === 'revert-artifact' || kind === 'article-revert' ? await seam.newestBackup(params) : body;
     if (after === null) return null;
     const label = current.path === '' ? (params.artifact ?? 'artifact') : current.path;
     return unifiedDiff(current.text ?? '', after, label, label);
@@ -655,7 +685,7 @@ async function staleEditSha(
     kind: ActionKind,
     params: Record<string, string>,
 ): Promise<string | null> {
-    if (kind !== 'edit-artifact') return null;
+    if (kind !== 'edit-artifact' && kind !== 'article-edit') return null;
     const expected = params.baseSha ?? '';
     const current = await seam.read(kind, params);
     if (current.text === null) return null;
@@ -733,7 +763,12 @@ async function productionPlane(input: {
             return { release: async () => void (await store.locks.release(name, holder)) };
         },
         audit: async (line) => {
-            const dir = line.day == null ? runsRoot : join(runsRoot, line.day);
+            const dir =
+                line.slug != null
+                    ? planeArticleDir(input.projectPath, line.slug)
+                    : line.day == null
+                      ? runsRoot
+                      : join(runsRoot, line.day);
             await input.fs.ensureDir(dir);
             await appendActionLog(input.fs, actionLogPath(dir), line);
         },

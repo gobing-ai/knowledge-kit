@@ -13,9 +13,11 @@
  * error vocabulary and secret-freedom of user-visible strings.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { mkdirSync, rmSync, writeFileSync as writeFileSyncNode } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Content } from '@gobing-ai/kk-core';
+import { mermaidCachePath } from '@gobing-ai/publish-harness/mermaid-images';
 import type { Browser } from 'playwright';
 import {
     assertEligibleCgiDraft,
@@ -490,6 +492,44 @@ describe('CGI draft browser fixtures (real Chromium, route-mocked mp origin)', (
             expect((facts.outcome as { appMsgId: string }).appMsgId).toBe(APP_MSG_ID);
         });
 
+        test('0406: a duplicate on a later draft-list page refuses before creating', async () => {
+            const facts = await runCgiDraftScenario(browser, {
+                create: [CREATE_OK],
+                list: [
+                    {
+                        json: {
+                            app_msg_cnt: 6,
+                            app_msg_list: Array.from({ length: 5 }, (_, i) => ({
+                                app_id: String(i),
+                                title: `Other ${i}`,
+                            })),
+                        },
+                    },
+                    { json: { app_msg_cnt: 6, app_msg_list: [{ app_id: '777888', title: CREATE_TITLE }] } },
+                ],
+                run: (page) => createWechatArticleDraft(page, SESSION, cgiContent(), CREATE_MEDIA),
+            });
+            expect(facts.code).toBe('duplicate-draft');
+            expect(facts.observed.map((request) => request.query.begin)).toEqual(['0', '5']);
+        });
+
+        test('0406: an incomplete or refused draft inventory never dispatches create', async () => {
+            for (const json of [
+                { base_resp: { ret: 1 }, app_msg_list: [] },
+                { app_msg_cnt: 1, app_msg_list: [] },
+                { app_msg_list: [null] },
+            ]) {
+                const facts = await runCgiDraftScenario(browser, {
+                    create: [CREATE_OK],
+                    list: [{ json }],
+                    run: (page) => createWechatArticleDraft(page, SESSION, cgiContent(), CREATE_MEDIA),
+                });
+                expect(facts.code).toBe('readback-failed');
+                expect(facts.stage).toBe('pre-create-lookup');
+                expect(facts.observed.map((request) => request.path)).toEqual([APPMSG_ENDPOINT]);
+            }
+        });
+
         test('an unreadable pre-create lookup refuses as readback-failed with nothing created', async () => {
             const facts = await runCgiDraftScenario(browser, {
                 create: [CREATE_OK],
@@ -686,6 +726,67 @@ const listReads = (page: WechatPage & { seen: string[] }): string[] =>
     page.seen.filter((expression) => expression.includes('list_ex'));
 
 describe('runMode CGI integration (offline fake pages)', () => {
+    test('a mermaid fence becomes a PNG source in the CGI html; invalid blocks fail before dispatch', async () => {
+        const source = 'graph TD\n  Wx[微信] --> Png[图片]';
+        const pngPath = mermaidCachePath(source);
+        mkdirSync(join(pngPath, '..'), { recursive: true });
+        writeFileSyncNode(
+            pngPath,
+            Buffer.concat([
+                Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+                Buffer.from([0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]),
+                Buffer.alloc(13),
+                Buffer.from([0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44]),
+                Buffer.alloc(4),
+            ]),
+        );
+        try {
+            const content: Content = {
+                title: CREATE_TITLE,
+                body: `\`\`\`mermaid\n${source}\n\`\`\`\n\n图注 说明`,
+                format: 'markdown',
+                metadata: { images: [tmpCover], coverPath: tmpCover },
+            };
+            const validation = await validateModeInput('文章', content);
+            if (validation.error !== undefined) throw new Error(validation.error);
+            const entry = queuedPage([
+                SESSION_OK,
+                parseOk([tmpCover, pngPath]),
+                verdictOk(FILETRANSFER_RECEIPT),
+                verdictOk(CROPIMAGE_RECEIPT),
+                verdictOk(FILETRANSFER_RECEIPT),
+                verdictOk(FILETRANSFER_RECEIPT),
+                APPLY_OK,
+                LIST_EMPTY,
+                verdictOk({ ret: 0, appMsgId: APP_MSG_ID }),
+                LIST_OK,
+            ]);
+            const result = await runMode(validation.input, makeDeps(entry, content));
+            expect(result.ok).toBe(true);
+            const parseExpression = entry.seen.find((expression) => expression.includes('DOMParser')) ?? '';
+            expect(parseExpression).toContain(pngPath);
+            expect(parseExpression).not.toContain('```mermaid');
+            expect(parseExpression).toContain('图注 说明');
+            expect(content.body).toContain('```mermaid');
+
+            const badContent: Content = {
+                title: CREATE_TITLE,
+                body: '```mermaid\ngraph TD\n  A-->B\n```\n\n```mermaid\ngraph LR\n  C-->D\n',
+                format: 'markdown',
+                metadata: { images: [tmpCover], coverPath: tmpCover },
+            };
+            const badValidation = await validateModeInput('文章', badContent);
+            if (badValidation.error !== undefined) throw new Error(badValidation.error);
+            const badEntry = queuedPage([]);
+            const bad = await runMode(badValidation.input, makeDeps(badEntry, badContent));
+            expect(bad.ok).toBe(false);
+            expect(bad.error).toContain('wechatmp-pub mermaid diagram 2: unterminated mermaid fence');
+            expect(badEntry.seen).toEqual([]);
+        } finally {
+            rmSync(pngPath, { force: true });
+        }
+    });
+
     test('an eligible plain draft takes the CGI branch: created once, secret-free url, no DOM editor', async () => {
         const content = cgiContent({ images: [tmpCover], coverPath: tmpCover, digest: '摘要', author: 'kk' });
         const validation = await validateModeInput('文章', content);
@@ -994,6 +1095,7 @@ function makeMiniConsole(): MiniConsole {
             },
             evaluate: async (expression: string) => {
                 pageSeen.push(expression);
+                if (role === 'entry' && expression.includes('action=list_ex')) return LIST_EMPTY;
                 if (role === 'editor') {
                     if (expression.includes('__KK_WECHAT_LAYOUT_SAVE_STATE__')) return 'saved';
                     if (expression.includes('__KK_WECHAT_LEGACY_EDITOR_READY__')) return 'unknown';

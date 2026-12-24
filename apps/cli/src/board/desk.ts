@@ -436,6 +436,19 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
         return storePromise;
     }
 
+    /**
+     * Drop the cached connection after a SQLite I/O error. A `kk.db` replaced under it (a restore, a
+     * move away and back) fails every later statement until reopened (`SQLITE_IOERR_VNODE` on macOS).
+     */
+    async function dropStoreOn(error: unknown): Promise<boolean> {
+        const code = (error as { code?: unknown } | null)?.code;
+        if (typeof code !== 'string' || !code.startsWith('SQLITE_IOERR') || storePromise === null) return false;
+        const stale = storePromise;
+        storePromise = null;
+        await (await stale).close().catch(() => undefined);
+        return true;
+    }
+
     /** Canonical path when the seam exposes `realPath` (symlinks resolved); the input otherwise. */
     function realPathOf(path: string): string {
         if (fs.realPath === undefined) return path;
@@ -1660,7 +1673,13 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             }
 
             if (request.method === 'GET' || request.method === 'HEAD') {
-                return readOnly(request, path);
+                try {
+                    return await readOnly(request, path);
+                } catch (error) {
+                    // Reads are idempotent, so one retry on a fresh connection is safe.
+                    if (await dropStoreOn(error)) return readOnly(request, path);
+                    throw error;
+                }
             }
             if (request.method !== 'POST') {
                 return refusal('desk.method.refused', 'The desk action plane answers GET/HEAD/POST/OPTIONS only', 405);
@@ -1668,7 +1687,13 @@ export function createDeskBoardHandler(options: DeskBoardOptions): DeskBoardHand
             if (request.headers.get('x-kk-action') !== '1') {
                 return refusal('desk.csrf.refused', 'Missing X-KK-Action header', 403);
             }
-            return writeAction(request, path);
+            try {
+                return await writeAction(request, path);
+            } catch (error) {
+                // A write is never replayed; the next request opens a fresh connection.
+                await dropStoreOn(error);
+                throw error;
+            }
         },
     };
 }

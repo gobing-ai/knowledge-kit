@@ -1,0 +1,59 @@
+{
+  "status": "blocked-or-hidden",
+  "rows": [
+    {
+      "text": "",
+      "width": 0,
+      "height": 0,
+      "className": "js_field js_can_reward edui-default"
+    },
+    {
+      "text": "不开启",
+      "width": 0,
+      "height": 0,
+      "className": "setting-group__switch js_reward_open"
+    },
+    {
+      "text": "不开启\n                        \n                        \n                          无法开启赞赏，因为还没有赞赏账户授权给本公众号\n                          如果要取得授权，请到赞赏账户小程序-赞赏账户设置-可收款公众号中添加本公众号。\n                          \n   ",
+      "width": 0,
+      "height": 0,
+      "className": "setting-group__switch js_reward_allow_click"
+    }
+  ],
+  "dialog": null,
+  "events": [
+    {
+      "elapsedMs": 18622,
+      "kind": "row-state",
+      "detail": [
+        {
+          "text": "",
+          "width": 0,
+          "height": 0,
+          "className": "js_field js_can_reward edui-default"
+        },
+        {
+          "text": "不开启",
+          "width": 0,
+          "height": 0,
+          "className": "setting-group__switch js_reward_open"
+        },
+        {
+          "text": "不开启\n                        \n                        \n                          无法开启赞赏，因为还没有赞赏账户授权给本公众号\n                          如果要取得授权，请到赞赏账户小程序-赞赏账户设置-可收款公众号中添加本公众号。\n                          \n   ",
+          "width": 0,
+          "height": 0,
+          "className": "setting-group__switch js_reward_allow_click"
+        }
+      ]
+    },
+    {
+      "elapsedMs": 18742,
+      "kind": "unavailable",
+      "detail": {
+        "reason": "no clickable enabled reward row"
+      }
+    }
+  ],
+  "saved": false,
+  "published": false
+}

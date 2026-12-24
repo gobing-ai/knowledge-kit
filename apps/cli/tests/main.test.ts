@@ -225,6 +225,7 @@ describe('kk command tree shape (0275 AC1 — A22 R1)', () => {
             .map((n) => n.path)
             .sort();
         expect(visibleLeaves).toEqual([
+            'article edit',
             'article generate',
             'article generate-bundle',
             'article generate-check',

@@ -554,7 +554,7 @@ describe('refusals change nothing (R3)', () => {
 
 describe('the surface (R7)', () => {
     it(
-        'is registered on kk news only, with named flags',
+        'is registered on kk news with named flags; kk article keeps its own description',
         async () => {
             const fx = await fixture();
             const news = kk(fx, ['news', 'edit', '--help']);
@@ -563,7 +563,7 @@ describe('the surface (R7)', () => {
             expect(news.out).toContain('--artifact');
             expect(news.out).toContain('--base-sha');
             expect(news.out).toContain('--revert');
-            // The article noun never registers it: the two drafts it guards are the news day's.
+            // The article noun registers its own `edit` (G88) over article drafts, never the day's two.
             const article = kk(fx, ['article', '--help']);
             expect(article.out).toContain('publish-plan');
             expect(article.out).not.toContain('replace or revert an allowlisted day artifact');

@@ -303,7 +303,15 @@ export type ActionKind =
     | 'cancel-run'
     | 'store-release'
     | 'edit-artifact'
-    | 'revert-artifact';
+    | 'revert-artifact'
+    | 'news-publish-check'
+    | 'article-new'
+    | 'article-generate'
+    | 'article-publish'
+    | 'article-publish-retry'
+    | 'article-publish-check'
+    | 'article-edit'
+    | 'article-revert';
 
 /** A redo/render recipe: the argv is resolved server-side by the same function that executes it. */
 export interface Recipe {
@@ -414,6 +422,8 @@ export interface DailyActionLine {
     kind: string;
     /** The day the line belongs to; null for a run-scoped action whose id carries no day. */
     day?: string | null;
+    /** The article run the line belongs to (G88 article kinds); absent for news kinds. */
+    slug?: string | null;
     argv: string[];
     origin: string | null;
     /** `sha256(kind + argv)`, never the token itself. */
@@ -446,6 +456,10 @@ export interface DailyDigest {
     /** Figure → the artifact path or run id that supplied it (R2). */
     sources: Record<string, string>;
     diagnostics: BoardDiagnostic[];
+    /** Exactly the summary `kk news status --run-date <day>` prints (G88/0565); absent from an older reader. */
+    summary?: Record<string, unknown>;
+    /** Server-built routine recipes for the console buttons (G88/0565); absent from an older reader. */
+    recipes?: Recipe[];
 }
 
 /**
@@ -482,6 +496,102 @@ export interface DaySummary {
     /** Per-window recorded status, or `not-run` when the window has no evidence at all. */
     windows: { window: string; launchStatus: DayWindow['launchStatus'] }[];
     durations: DayNodeDuration[];
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * IT Content runs (G88, task 0563 — docs/design/kk-desk-interim-consoles.md §4)
+ *
+ * Read-only projections of `<works>/kk-article-generate/<slug>/`, one run per content folder.
+ * ---------------------------------------------------------------------------------------------- */
+
+/** One row of the IT Content picker: a content folder and its recorded state. */
+export interface ArticleRunSummary {
+    slug: string;
+    /** request.json's title; null when the request records none or is unreadable. */
+    title: string | null;
+    /** The folder's last modification time (ISO); null when it could not be read. */
+    updatedAt: string | null;
+    /** `step-timing.json` progress: no stage yet, a stage still open, or every stage closed. */
+    state: 'not-started' | 'running' | 'settled';
+    /** The launch receipt's status; null when no receipt recorded one. */
+    launchStatus: string | null;
+    /** The recorded Spur run id from the launch receipt. */
+    runId: string | null;
+}
+
+/** The pipeline stage an artifact belongs to. */
+export type ArticleStage = 'brief' | 'outline' | 'draft' | 'judge' | 'publish' | 'report';
+
+/** One allowlisted artifact of a run and whether it was recorded. */
+export interface ArticleArtifact {
+    /** Allowlisted id — `draft`, `plan.after-generate`, `report.<name>` … — never a path. */
+    id: string;
+    stage: ArticleStage;
+    /** The file's path inside the run folder, rendered as text. */
+    path: string;
+    state: 'present' | 'absent' | 'too-large' | 'unreadable';
+    bytes: number | null;
+}
+
+/** The content judge's recorded verdict (`.itc-verdict.json`). */
+export interface ArticleJudge {
+    verdict: string | null;
+    confidence: string | null;
+    rubric: string | null;
+    score: number | null;
+    summary: string | null;
+}
+
+/** One publish window of a run: recorded outcome, per-target receipts and the pre-flight check. */
+export interface ArticleWindow {
+    window: string;
+    recordedStatus: NewsPublishWindowEvidence['recordedStatus'];
+    provenance: NewsPublishWindowEvidence['provenance'];
+    targets: NewsPublishTargetEvidence[];
+    /** `check.<window>.json` rows; null when no readable check was recorded. */
+    checks: { plugin: string; ok: boolean | null }[] | null;
+}
+
+/** One IT Content run's whole digest — the console's detail pane. */
+export interface ArticleRunDigest {
+    schemaVersion: 1;
+    slug: string;
+    title: string | null;
+    locale: string | null;
+    tags: string[];
+    /** The recorded Spur run id (launch receipt); null when none was recorded. */
+    runId: string | null;
+    /** Exactly the summary `kk article status` prints. */
+    status: Record<string, unknown>;
+    timeline: DayNodeDuration[];
+    artifacts: ArticleArtifact[];
+    judge: ArticleJudge | null;
+    windows: ArticleWindow[];
+    /** Artifact ids of the run's `5-report/*.md` files. */
+    reports: string[];
+    actions: DayActionPlane;
+    /** Server-built routine recipes (generate, publish, check, retry). */
+    recipes: Recipe[];
+    sources: Record<string, string>;
+    diagnostics: BoardDiagnostic[];
+}
+
+/** One artifact's bytes, as the console's viewer/editor loads it. */
+export interface ArticleArtifactDocument {
+    schemaVersion: 1;
+    slug: string;
+    id: string;
+    path: string;
+    state: ArticleArtifact['state'];
+    bytes: number | null;
+    text: string | null;
+    sha256: string | null;
+    /** The edit recipe against the current sha — drafts only. */
+    recipe: Recipe | null;
+    /** The revert recipe, present only for a draft with a backup. */
+    revertRecipe: Recipe | null;
+    backup: string | null;
+    editable: boolean;
 }
 
 /* ------------------------------------------------------------------------------------------------

@@ -25,6 +25,7 @@ import {
     resolveChannelProfileDir,
     resolveSelector,
 } from '@gobing-ai/publish-harness/browser';
+import { prepareMermaidImages } from '@gobing-ai/publish-harness/mermaid-images';
 import {
     type BrowserLauncher,
     BrowserProfileMissingError,
@@ -163,6 +164,15 @@ export class MediumBrowserTransport implements PublishTransport {
         if (requested !== undefined && requested !== 'draft' && requested !== 'public') {
             return fail(`unknown publishStatus '${String(requested)}' (expected absent, 'draft' or 'public')`, 'none');
         }
+        let preparedContent = payload.content;
+        try {
+            const prepared = await prepareMermaidImages(payload.content.body, { channel: 'medium-pub' });
+            if (prepared.markdown !== payload.content.body) {
+                preparedContent = { ...payload.content, body: prepared.markdown };
+            }
+        } catch (error) {
+            return fail(error instanceof Error ? error.message : String(error), 'none');
+        }
 
         const override = typeof payload.options?.profileDir === 'string' ? payload.options.profileDir : undefined;
         const profileDir = resolveChannelProfileDir(CHANNEL, override);
@@ -204,7 +214,7 @@ export class MediumBrowserTransport implements PublishTransport {
                     launcher: this.launcher,
                     timeoutMs: this.stepTimeoutMs,
                 },
-                async ({ page }) => this.runEditorFlow(page, payload.content, publishStatus, profileDir),
+                async ({ page }) => this.runEditorFlow(page, preparedContent, publishStatus, profileDir),
             );
         } catch (error) {
             if (error instanceof ChallengeBlockedError) return fail(error.message, 'none');

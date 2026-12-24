@@ -1,0 +1,36 @@
+{
+  "date": "2026-12-15",
+  "source": {
+    "receipt": {
+      "path": ".works/kk-news-generate/20261215/4-publish/receipts/wechatmp-pub.文章.json",
+      "sha256": "0428d7082b3be248ab7afb7b121f17475eac8730d679374bccef722f50b1649d"
+    },
+    "result": {
+      "path": ".works/kk-news-generate/20261215/4-publish/fanout-result.wechatmp-pub.文章.json",
+      "sha256": "6c9e9441b2004f3170021a74bdcb8a7cfb792d1606391632ae4ff5a76a221e71"
+    },
+    "payload": {
+      "path": ".works/kk-news-generate/20261215/4-publish/payloads/content.wechatmp-pub.文章.resolved.json",
+      "sha256": "d062d8d5b0bdb5fe70c48370f73938b263c97f6bef768f6ed67d13cf92241c1c"
+    }
+  },
+  "receipt": {
+    "status": "succeeded",
+    "effect": "confirmed",
+    "mode": "draft",
+    "window": "after-generate"
+  },
+  "payload": {
+    "operation": "文章",
+    "publishStatus": "draft",
+    "reward": false
+  },
+  "result": {
+    "ok": true,
+    "draftAttempts": 1,
+    "draftControl": "button:has-text(\"保存为草稿\")",
+    "draftSignal": "草稿箱:更新于 05:42",
+    "enrichWarnings": [],
+    "warnings": []
+  }
+}

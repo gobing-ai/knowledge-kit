@@ -4,7 +4,7 @@ name: wechatmp 赞赏 enrichment times out, leaving every news draft uncertain
 status: done
 template: issue
 created_at: 2026-11-18T23:29:22.307Z
-updated_at: "2026-11-20T22:57:53.407Z"
+updated_at: "2026-12-23T06:37:10.085Z"
 
 ac_altitude: task-local
 ac_numbering: task-local
@@ -36,11 +36,11 @@ Captured from the creation title: "wechatmp 赞赏 enrichment times out, leaving
 
 ### Requirements
 
-- [ ] R1. — Measure the 赞赏 surface before changing selectors. Run one operator-attended headed session on the signed-in profile (`kk bot open` / the recorded-event harness used 2026-11-16, events + screenshots under `.spur/run/dogfood/<date>-wechatmp-reward/`). Click the 赞赏 row on a fresh 文章 draft and record: (a) whether a dialog or popover opens and after how long; (b) whether it shows the account field or the 开通 prerequisite; (c) the exact confirm control (label + selector). The findings go in Root Cause with the artifact paths.
-- [ ] R2. — Encode the measured behavior. Update `ROW_REWARD`, the capability probe and the reward-dialog confirm in `src/enrich.ts` from R1 evidence only. The probe waits on the dialog's **mounted** state, not a fixed 1.5 s. A blocked account yields `CapabilityError` within one step (no 8 s confirm wait). The confirm click is scoped to the reward dialog's own label, as `ORIGINAL_CONFIRM` / `CLAIM_CONFIRM` already are.
-- [ ] R3. — A capability-blocked account must not fail the daily row. If R1 shows the account lacks a 赞赏账户, the daily pipeline stops requesting `reward` (`daily-stages.ts:2079` → `reward: false`, with a comment citing the R1 evidence), so the row confirms without `WECHATMP_ALLOW_PARTIAL_ENRICH`. A requested-but-unapplied field still fails the row (the 2026-11-15 contract stays).
-- [ ] R4. — No duplicate draft per run. Before creating, the 文章 draft path looks up the draft list for an item with the same title. If one exists, it returns `ok:false`, `effect: none`, error `duplicate-draft: appmsgid <id> already holds "<title>" — delete it or finish it in the console`, and creates nothing.
-- [ ] R5. — Regression tests. Fixture/fake-page tests cover a slow-mounting blocked dialog → capability within the bound, a measured confirm label → reward committed, the duplicate-title refusal before create, and the daily metadata carrying `reward: false` once R3 applies.
+- [x] R1. — Measure the 赞赏 surface before changing selectors. Run one operator-attended headed session on the signed-in profile (`kk bot open` / the recorded-event harness used 2026-11-16, events + screenshots under `.spur/run/dogfood/<date>-wechatmp-reward/`). Click the 赞赏 row on a fresh 文章 draft and record: (a) whether a dialog or popover opens and after how long; (b) whether it shows the account field or the 开通 prerequisite; (c) the exact confirm control (label + selector). The findings go in Root Cause with the artifact paths.
+- [x] R2. — Encode the measured behavior. Update `ROW_REWARD`, the capability probe and the reward-dialog confirm in `src/enrich.ts` from R1 evidence only. The probe waits on the dialog's **mounted** state, not a fixed 1.5 s. A blocked account yields `CapabilityError` within one step (no 8 s confirm wait). The confirm click is scoped to the reward dialog's own label, as `ORIGINAL_CONFIRM` / `CLAIM_CONFIRM` already are.
+- [x] R3. — A capability-blocked account must not fail the daily row. If R1 shows the account lacks a 赞赏账户, the daily pipeline stops requesting `reward` (`daily-stages.ts:2079` → `reward: false`, with a comment citing the R1 evidence), so the row confirms without `WECHATMP_ALLOW_PARTIAL_ENRICH`. A requested-but-unapplied field still fails the row (the 2026-11-15 contract stays).
+- [x] R4. — No duplicate draft per run. Before creating, the 文章 draft path looks up the draft list for an item with the same title. If one exists, it returns `ok:false`, `effect: none`, error `duplicate-draft: appmsgid <id> already holds "<title>" — delete it or finish it in the console`, and creates nothing.
+- [x] R5. — Regression tests. Fixture/fake-page tests cover a slow-mounting blocked dialog → capability within the bound, a measured confirm label → reward committed, the duplicate-title refusal before create, and the daily metadata carrying `reward: false` once R3 applies.
 
 **Non-goals:** opening a 赞赏账户 (operator/platform action); changing other enrichment rows (原创, 合集, 原文链接, 创作来源); the 播客 row (mode `off`); reusing/editing an existing draft (refusal only, see Q&A).
 
@@ -151,6 +151,10 @@ account to measure, and inventing it here would be exactly the guess this task e
 (`plugins/kk/scripts/daily-stages.ts:2091`, `reward: false`, comment naming this artifact), so the 文章 row
 confirms without `WECHATMP_ALLOW_PARTIAL_ENRICH`.
 
+**Follow-up verification (2026-12-22).** The retained November 20 event and screenshot evidence proves the account-blocked branch. The row click timed out after 8 s and no dialog mounted; the measured reason is recorded in `docs/tasks/evidence/E92/0406/measure-summary.json`, `survey-dom.json`, `measure-events.jsonl`, and `reward-row-blocked.png`. The October 10 attended discovery (`docs/design/wechatmp-ui-discovery.md:15-23`) independently measured an enabled 赞赏 dialog with an account field and the exact `确定` label. Task 0318's October 21 recorded live acceptance (`docs/design/wechatmp-ui-discovery.md:111-115`) reports the reward checkbox committed with no warning, but its scratch JSON and screenshot are no longer present. The scoped Playwright selector is derived from the existing account-field candidates and that measured label. The first December 22 probe returned login-required; the refreshed-session measurement below supersedes it.
+
+**Refreshed-session measurement (2026-12-22).** The operator refreshed the WeChat MP profile and the headed console probe reached a fresh 文章 editor. `docs/tasks/evidence/E92/0406/reward-remeasure-20261222.json` records all three reward controls (including `.js_reward_allow_click`) with zero-width/height bounds, the platform's explicit missing-account authorization refusal, and no dialog. `reward-row-20261222.png` captures the visible row label. No draft or publication action ran. Together with the November 20 recorded 8 s click timeout this establishes the actual account's capability refusal. There is no confirm control in this state. The enabled branch's `确定` label comes from the October 10 attended walk; the derived account-field-scoped selector is covered by the real Chromium fixture. A fresh enabled-account live replay remains inapplicable to the current account until the operator independently grants the authorization (outside this task's scope).
+
 ### Solution
 
 **R1 measured** (see Root Cause + `docs/tasks/evidence/E92/0406/`): the 赞赏 row on this account is the
@@ -185,25 +189,43 @@ showed two drafts both titled `每日AI乱炖 · 2026-11-19`.
 **Not changed:** `flow.ts`'s "requested enrichment that did not take is a failure" contract, the other four
 enrichment rows, `WECHATMP_ALLOW_PARTIAL_ENRICH` (still the operator escape, now unnecessary for this row).
 
+**Follow-up repair (2026-12-22).** Replace the fixed 1.5 s blocked-only probe with a bounded wait for either the mounted prerequisite or an account field, so an enabled account proceeds immediately and a 3 s prerequisite produces the capability refusal before any confirm click. Scope `确定` to the dialog containing the account field. The fake-clock regression `0406 AC2: a late-mounting prerequisite refuses without clicking a confirmation` reproduced the missing warning before the fix and passed after it; the enabled-account test requires the scoped exact confirm and zero warnings. The real Chromium 0318 reward and native-readback scenarios also passed. The December 15 production draft confirmation is retained (redacted extract with source hashes) in `docs/tasks/evidence/E92/0406/20261215-draft-confirmation.json`: reward false, succeeded/confirmed draft, one draft attempt, observed 草稿箱 signal, no warnings. This closes the original daily-row confirmation debt.
+
+**Integrated acceptance repair (2026-12-22).** The original R4 guard was reached only by plain CGI drafts. Advanced `metadata.wechatmp` articles take the DOM fallback in `runMode`, so a duplicate title could still open a fresh editor and save successfully. The red regression `0406 AC5: an enriched DOM article refuses a duplicate before opening the editor` reproduced `ok:true` before this repair. Both draft transports now call `assertNoDuplicateDraft`; the DOM branch uses the already resolved console token and checks before entering the editor. Read-only live inspection returned HTTP 200 with `app_msg_cnt`/`app_msg_list`/`base_resp`; the guard scans pages of five, detects an existing exact title even on the next page, and refuses unobservable/incomplete inventories. The later-page regression reproduced `readback-failed` after dispatch before the fix and passes with zero create requests now. The existing CGI and DOM refusal Results retain effect none. Public and non-article paths retain their existing behavior.
+
 ### Testing
 
-| Check | Result |
-| --- | --- |
-| `bun test plugins/publishings/wechatmp-pub` | 273 pass, 0 fail (includes the two new blocked/healthy reward cases and the four duplicate-guard cases) |
-| `bun test plugins/kk/tests/daily-wechat-reward-0406.test.ts` | 3 pass, 0 fail |
-| `bun run lint` (biome 2.5.15 + every workspace typecheck) | clean |
-| `bunx tsc --noEmit -p plugins/publishings/wechatmp-pub` | clean |
-| Stage-body sync (AGENTS.md) | `plugins/kk/scripts/` rsynced to the installed package; `grep -c "reward: false"` → 1 there; `bun run tools:fresh` reports no drift |
-| Measurement | headed, signed-in session against the live console; artifacts in `docs/tasks/evidence/E92/0406/` (`survey-dom.json`, `measure-summary.json`, `measure-events.jsonl`, `reward-row-blocked.png`) |
+**Pipeline verify results**
 
-**Live confirmation owed.** The next `kk news generate` window's `wechatmp-pub` receipt is the end-to-end
-proof: the 文章 row must report `succeeded` with the draft saved and **no** 赞赏 warning, without
-`WECHATMP_ALLOW_PARTIAL_ENRICH`. Until that window runs, the fix is verified at unit + measurement level
-only — stated here rather than claimed as done.
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | docs/tasks/evidence/E92/0406/measure-summary.json:2, docs/tasks/evidence/E92/0406/reward-remeasure-20261222.json:2, docs/design/wechatmp-ui-discovery.md:18, docs/tasks/0406_wechatmp-enrichment-times-out-leaving-every-news-draft-uncer.md:156 |
+| R2 | MET | plugins/publishings/wechatmp-pub/src/enrich.ts:61, plugins/publishings/wechatmp-pub/src/enrich.ts:358, plugins/publishings/wechatmp-pub/tests/wechatmp-pub.test.ts:2975 |
+| R3 | MET | plugins/kk/scripts/daily-stages.ts:2993, docs/tasks/evidence/E92/0406/20261215-draft-confirmation.json:17, plugins/kk/tests/daily-wechat-reward-0406.test.ts:55 |
+| R4 | MET | plugins/publishings/wechatmp-pub/src/cgi-draft.ts:519, plugins/publishings/wechatmp-pub/src/cgi-draft.ts:565, plugins/publishings/wechatmp-pub/src/flow.ts:3195, plugins/publishings/wechatmp-pub/tests/wechatmp-pub.test.ts:1692 |
+| R5 | MET | plugins/publishings/wechatmp-pub/tests/wechatmp-pub.test.ts:2962, plugins/publishings/wechatmp-pub/tests/wechatmp-cgi-draft.test.ts:495, plugins/kk/tests/daily-wechat-reward-0406.test.ts:55 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC4 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC5 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC6 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 

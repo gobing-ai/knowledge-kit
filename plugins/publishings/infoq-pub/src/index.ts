@@ -20,6 +20,7 @@ import {
     resolveChannelProfileDir,
     waitUntil,
 } from '@gobing-ai/publish-harness/browser';
+import { prepareMermaidImages } from '@gobing-ai/publish-harness/mermaid-images';
 import {
     type BrowserLauncher,
     BrowserProfileMissingError,
@@ -286,7 +287,11 @@ async function resolveLocalImagePath(rawSrc: string, content: Content): Promise<
  * Upload local inline markdown images via InfoQ's authenticated `/api/v1/upload/base64` endpoint
  * so pasted HTML carries `static001.geekbang.org` CDN URLs instead of broken relative paths.
  */
-async function uploadBodyImages(page: Page, content: Content): Promise<{ body: string; warnings: string[] }> {
+async function uploadBodyImages(
+    page: Page,
+    content: Content,
+    generated: ReadonlyMap<string, number> = new Map(),
+): Promise<{ body: string; warnings: string[] }> {
     const warnings: string[] = [];
     const matches = [...content.body.matchAll(IMAGE_REF_RE)];
     if (matches.length === 0) return { body: content.body, warnings };
@@ -295,8 +300,14 @@ async function uploadBodyImages(page: Page, content: Content): Promise<{ body: s
     for (const match of matches) {
         const rawSrc = match[2];
         if (!rawSrc || /^(https?:\/\/|data:)/i.test(rawSrc) || replacements.has(rawSrc)) continue;
+        const diagramIndex = generated.get(rawSrc);
         const localPath = await resolveLocalImagePath(rawSrc, content);
         if (!localPath) {
+            if (diagramIndex !== undefined) {
+                throw new Error(
+                    `infoq-pub: generated mermaid diagram ${diagramIndex} image '${rawSrc}' could not be resolved`,
+                );
+            }
             warnings.push(`body-image: local image not found: ${rawSrc}`);
             continue;
         }
@@ -318,10 +329,17 @@ async function uploadBodyImages(page: Page, content: Content): Promise<{ body: s
             )) as unknown;
             if (typeof uploadedUrl === 'string' && uploadedUrl.startsWith('http')) {
                 replacements.set(rawSrc, uploadedUrl);
+            } else if (diagramIndex !== undefined) {
+                throw new Error(`infoq-pub: generated mermaid diagram ${diagramIndex} upload returned no URL`);
             } else {
                 warnings.push(`body-image: upload returned no URL for ${rawSrc}`);
             }
         } catch (error: unknown) {
+            if (diagramIndex !== undefined) {
+                throw new Error(
+                    `infoq-pub: generated mermaid diagram ${diagramIndex} upload failed: ${errorMessage(error)}`,
+                );
+            }
             warnings.push(`body-image: upload failed for ${rawSrc}: ${errorMessage(error)}`);
         }
     }
@@ -331,6 +349,13 @@ async function uploadBodyImages(page: Page, content: Content): Promise<{ body: s
         const next = replacements.get(src);
         return next ? `![${alt}](${next})` : full;
     });
+    for (const [path, diagramIndex] of generated) {
+        if (rewritten.includes(path)) {
+            throw new Error(
+                `infoq-pub: generated mermaid diagram ${diagramIndex} image was not uploaded before submission`,
+            );
+        }
+    }
     return { body: rewritten, warnings };
 }
 
@@ -364,6 +389,17 @@ export class InfoqBrowserTransport implements PublishTransport {
         const publishStatus = requested === 'public' ? 'public' : 'draft';
         const override = typeof payload.options?.profileDir === 'string' ? payload.options.profileDir : undefined;
         const profileDir = resolveChannelProfileDir(CHANNEL, override);
+        let preparedContent = payload.content;
+        let generated: ReadonlyMap<string, number> = new Map();
+        try {
+            const prepared = await prepareMermaidImages(payload.content.body, { channel: 'infoq-pub' });
+            generated = new Map(prepared.images.map((image) => [image.path, image.index]));
+            if (prepared.markdown !== payload.content.body) {
+                preparedContent = { ...payload.content, body: prepared.markdown };
+            }
+        } catch (error) {
+            return fail(errorMessage(error));
+        }
 
         // ADR-025 preflight: an unauthenticated or absent profile must never reach the editor
         // flow, so the read-only session check runs first and a refusal stays a fast refusal.
@@ -396,7 +432,7 @@ export class InfoqBrowserTransport implements PublishTransport {
                     // a bounded step like every other one, not the 180s interactive login wait.
                     timeoutMs: this.stepTimeoutMs,
                 },
-                async ({ page }) => this.runEditorFlow(page, payload.content, publishStatus, profileDir),
+                async ({ page }) => this.runEditorFlow(page, preparedContent, publishStatus, profileDir, generated),
             );
         } catch (error) {
             const hint = needsLogin(error) ? ` — run: ${LOGIN_INSTRUCTION}` : '';
@@ -417,6 +453,7 @@ export class InfoqBrowserTransport implements PublishTransport {
         content: Content,
         publishStatus: 'draft' | 'public',
         profileDir: string,
+        generated: ReadonlyMap<string, number> = new Map(),
     ): Promise<Result> {
         const metadata = { driver: this.driver, publishStatus, profileDir };
 
@@ -453,7 +490,7 @@ export class InfoqBrowserTransport implements PublishTransport {
 
         // No summary step: the measured console has no summary field (see SELECTORS).
 
-        const { body: preparedBody, warnings: bodyImageWarnings } = await uploadBodyImages(page, content);
+        const { body: preparedBody, warnings: bodyImageWarnings } = await uploadBodyImages(page, content, generated);
         const bodySelector = await findSelector(page, SELECTORS.body, 'body editor', this.stepTimeoutMs);
         const pushIncrePromise =
             typeof (page as { waitForResponse?: unknown }).waitForResponse === 'function'

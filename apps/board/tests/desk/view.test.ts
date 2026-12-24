@@ -382,8 +382,8 @@ function run(overrides: Partial<DeskWorkflowRunSummary> & { itemId: string }): D
     return { kind: 'article', status: 'done', ...overrides };
 }
 
-describe('desk hash routing, v3 six tabs (0556 R1)', () => {
-    it('names the six tabs and the four ops sub-tabs in contract order', () => {
+describe('desk hash routing, v3 tabs (0556 R1, G88/0565 R1)', () => {
+    it('names the tabs and the four ops sub-tabs in contract order', () => {
         expect(DESK_TABS.map((id) => DESK_TAB_LABELS[id])).toEqual([
             'Hub & Pipeline',
             'Editorial Studio',
@@ -391,6 +391,8 @@ describe('desk hash routing, v3 six tabs (0556 R1)', () => {
             'Publish Center',
             'Schedule & Ops',
             'Run Inspector',
+            'Daily AI News · interim',
+            'IT Content · interim',
         ]);
         expect(DESK_OPS_SUBTABS.map((id) => OPS_SUBTAB_LABELS[id])).toEqual([
             'Schedule',

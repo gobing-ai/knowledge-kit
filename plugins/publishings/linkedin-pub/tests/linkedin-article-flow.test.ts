@@ -7,8 +7,9 @@
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { Content } from '@gobing-ai/kk-core';
+import { mermaidCachePath } from '@gobing-ai/publish-harness/mermaid-images';
 import type { BrowserLauncher, ProfileLaunchRequest } from '@gobing-ai/ts-browser-automation';
 import type { BrowserContext, Page } from 'playwright';
 import {
@@ -239,6 +240,58 @@ beforeEach(async () => {
 
 afterEach(async () => {
     await rm(TMP_DIR, { recursive: true, force: true });
+});
+
+describe('linkedin-pub mermaid diagram preparation (0552)', () => {
+    const SOURCE = 'graph TD\n  Li[领英] --> Media[媒体]';
+
+    async function seedPng(): Promise<string> {
+        const path = mermaidCachePath(SOURCE);
+        await mkdir(dirname(path), { recursive: true });
+        await writeFile(
+            path,
+            Buffer.concat([
+                Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+                Buffer.from([0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]),
+                Buffer.alloc(13),
+                Buffer.from([0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44]),
+                Buffer.alloc(4),
+            ]),
+        );
+        return path;
+    }
+
+    test('a mermaid fence uploads its cached PNG through the article media rail and upload failure blocks success', async () => {
+        const pngPath = await seedPng();
+        try {
+            const body = `图注 Caption 说明\n\n\`\`\`mermaid\n${SOURCE}\n\`\`\`\n\nClosing paragraph.`;
+            const handle = makeLauncher();
+            const result = await articleTransport(handle).publish({ content: { ...content(), body } });
+
+            expect(result.ok).toBe(true);
+            expect(result.metadata?.segments).toMatchObject({ image: 1 });
+            expect(handle.calls).toContain(`setFiles:inline:${pngPath}`);
+            // Input Content is untouched (R2).
+            expect(body).toContain('```mermaid');
+
+            const failing = makeLauncher({ mediaNeverPlaces: true });
+            const failed = await articleTransport(failing).publish({ content: { ...content(), body } });
+            expect(failed.ok).toBe(false);
+            expect(failed.metadata?.stage).toBe('article-body');
+        } finally {
+            await rm(pngPath, { force: true });
+        }
+    });
+
+    test('invalid Mermaid in the second block fails with channel and index before any browser opens', async () => {
+        const handle = makeLauncher();
+        const body = '```mermaid\ngraph TD\n  A-->B\n```\n\n```mermaid\ngraph LR\n  C-->D\n';
+        const result = await articleTransport(handle).publish({ content: { ...content(), body } });
+
+        expect(result.ok).toBe(false);
+        expect(result.error).toContain('linkedin-pub mermaid diagram 2');
+        expect(handle.requests).toEqual([]);
+    });
 });
 
 describe('linkedin-pub article refusals before any browser opens (R2/R3)', () => {

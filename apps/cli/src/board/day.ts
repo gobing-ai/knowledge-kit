@@ -14,11 +14,20 @@ import type {
     DaySummary,
     DayWindow,
     NewsBundleEvidence,
+    Recipe,
 } from '@gobing-ai/kk-board/contracts';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { PublishWindowSchema } from '../publish-core';
+import { statusSummary } from '../status-progress';
 import { parseActionLog } from './action-plane';
-import { DAY_PATTERN, EDIT_ARTIFACTS, type EditableArtifactId, editArtifactRelative, recipeOf } from './actions';
+import {
+    DAY_PATTERN,
+    EDIT_ARTIFACTS,
+    type EditableArtifactId,
+    editArtifactRelative,
+    RERENDER_STEPS,
+    recipeOf,
+} from './actions';
 import { BOARD_RUNS_REL, readCaptureRecord } from './capture';
 import { observeRelative } from './collect';
 import { bundleEvidence, publishingEvidence } from './news';
@@ -136,7 +145,7 @@ function parseReceipt(text: string | undefined): LaunchReceipt | null {
 }
 
 /** Recorded step durations from `step-timing.json` (one JSON object per line). */
-function parseDurations(text: string | undefined): { durations: DayNodeDuration[]; openStep: string | null } {
+export function parseDurations(text: string | undefined): { durations: DayNodeDuration[]; openStep: string | null } {
     if (text === undefined) return { durations: [], openStep: null };
     const rows: DayNodeDuration[] = [];
     let openStep: string | null = null;
@@ -735,7 +744,27 @@ async function projectKnownDay(
         actions: { enabled: actionsEnabled, lines: actionLines },
         sources,
         diagnostics,
+        summary: await statusSummary(fs, dir, 'news'),
+        recipes: routineRecipes(day, dir, launch?.status === 'running' ? generation.runId : null),
     };
+}
+
+/**
+ * The console's routine buttons for one day (G88/0565 R2): built here, through the same `recipeOf`
+ * argv builder the action plane re-validates, so the browser never composes a command line.
+ */
+function routineRecipes(day: string, dayDir: string, runningRunId: string | null): Recipe[] {
+    const recipes = PUBLISH_WINDOWS.flatMap((window) => [
+        recipeOf('news-publish-check', `re-check ${window}`, { day, dayDir, window }),
+        recipeOf('publish-window', `dry-run ${window}`, { day, window, dummy: 'true' }),
+        recipeOf('publish-window', `publish ${window}`, { day, window }),
+        recipeOf('publish-retry', `retry ${window}`, { day, window }),
+    ]);
+    recipes.push(
+        ...RERENDER_STEPS.map((step) => recipeOf('rerender-step', `re-render ${step}`, { day, dayDir, step })),
+    );
+    if (runningRunId !== null) recipes.push(recipeOf('cancel-run', 'cancel run', { runId: runningRunId }));
+    return recipes.filter((recipe): recipe is Recipe => recipe !== null);
 }
 
 /**

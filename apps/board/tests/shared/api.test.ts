@@ -269,3 +269,55 @@ describe('external jobs projection (0464 R7)', () => {
         expect(parsed?.items[0]?.admission).toBeUndefined();
     });
 });
+
+/*
+ * G88/0565 R4 — the interim consoles' reader routes. Failure list: a route escapes the module
+ * prefix (or drops a gateway base path), a day/slug/artifact segment ships unencoded, or an action
+ * POST forgets the `x-kk-action` header the reader requires before it previews anything.
+ */
+describe('interim console routes (G88/0565 R4)', () => {
+    function recording(status = 200): { calls: { url: string; init?: RequestInit }[]; fetchImpl: FetchLike } {
+        const calls: { url: string; init?: RequestInit }[] = [];
+        const fetchImpl: FetchLike = async (input, init) => {
+            calls.push({ url: String(input), init });
+            return new Response('{}', { status, headers: { 'content-type': 'application/json' } });
+        };
+        return { calls, fetchImpl };
+    }
+
+    it('reads days, articles and their artifacts under the gateway prefix', async () => {
+        const { calls, fetchImpl } = recording();
+        const client = createBoardClient({
+            fetchImpl,
+            moduleId: 'kk-desk',
+            boardOrigin: 'http://127.0.0.1:3070',
+            pathname: '/knowledge-kit/board/',
+        });
+        await client.days('20261201', '20261221');
+        await client.day('20261221');
+        await client.dayArtifact('20261221', 'script');
+        await client.articles();
+        await client.article('a2ui-intro');
+        await client.articleArtifact('a2ui-intro', 'report.seo');
+        const base = 'http://127.0.0.1:3070/knowledge-kit/api/modules/kk-desk/api';
+        expect(calls.map((call) => call.url)).toEqual([
+            `${base}/days?from=20261201&until=20261221`,
+            `${base}/days/20261221`,
+            `${base}/days/20261221/artifacts/script`,
+            `${base}/articles`,
+            `${base}/articles/a2ui-intro`,
+            `${base}/articles/a2ui-intro/artifacts/report.seo`,
+        ]);
+    });
+
+    it('posts an action with the action header and returns a refusal instead of throwing', async () => {
+        const { calls, fetchImpl } = recording(409);
+        const client = createBoardClient({ fetchImpl, moduleId: 'kk-desk', boardOrigin: 'http://127.0.0.1:4310' });
+        const answer = await client.action('publish-window', { params: { day: '20261221', window: 'cn-peak' } });
+        expect(answer.status).toBe(409);
+        expect(calls[0]?.url).toBe('http://127.0.0.1:4310/api/modules/kk-desk/api/actions/publish-window');
+        expect(calls[0]?.init?.method).toBe('POST');
+        expect(new Headers(calls[0]?.init?.headers).get('x-kk-action')).toBe('1');
+        expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({ params: { day: '20261221', window: 'cn-peak' } });
+    });
+});

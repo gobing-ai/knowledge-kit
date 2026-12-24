@@ -215,136 +215,443 @@ export async function insertArticleTable(
     }
 }
 
-/** Split Markdown into paste-sized chunks at line boundaries; concatenation preserves the input. */
-export function splitPasteChunks(markdown: string, maxChars = 2000): string[] {
-    if (maxChars <= 0 || markdown.length <= maxChars) return markdown === '' ? [] : [markdown];
-    const lines = markdown.split('\n');
-    const chunks: string[] = [];
-    let current: string[] = [];
-    let size = 0;
-    const flush = (): void => {
-        if (current.length > 0) {
-            chunks.push(current.join('\n'));
-            current = [];
-            size = 0;
-        }
-    };
-    for (const line of lines) {
-        const extra = (current.length === 0 ? 0 : 1) + line.length;
-        if (current.length > 0 && size + extra > maxChars) flush();
-        current.push(line);
-        size += extra;
-    }
-    flush();
-    return chunks;
+interface SourceLine {
+    content: string;
+    start: number;
 }
 
-function normalizeComposerText(value: string): string {
-    return value.replace(/[\s\u00a0]+/g, ' ').trim();
+function sourceLineStarts(markdown: string): SourceLine[] {
+    const lines: SourceLine[] = [];
+    let start = 0;
+    while (start < markdown.length) {
+        const newline = markdown.indexOf('\n', start);
+        if (newline === -1) {
+            lines.push({ content: markdown.slice(start).replace(/\r$/, ''), start });
+            break;
+        }
+        let end = newline;
+        if (end > start && markdown[end - 1] === '\r') end -= 1;
+        lines.push({ content: markdown.slice(start, end), start });
+        start = newline + 1;
+    }
+    return lines;
+}
+
+const FENCE_OPEN_RE = /^\s*(`{3,}|~{3,})/;
+const FENCE_CLOSE_RE = /^\s*(`{3,}|~{3,})\s*$/;
+const LIST_ITEM_RE = /^\s*(?:[-*+]|\d+[.)])\s+/;
+const QUOTE_LINE_RE = /^\s*>/;
+const REFERENCE_DEF_RE = /^ {0,3}\[[^\]]+\]:/;
+
+/**
+ * Split at top-level blank-line boundaries while keeping fences, lists and blockquotes whole.
+ * Returns `[markdown]` when a cross-block definition (link reference, footnote) would change
+ * rendering across a boundary. Concatenating the pieces reproduces the source byte for byte.
+ */
+function topLevelMarkdownBlocks(markdown: string): string[] {
+    const lines = sourceLineStarts(markdown);
+    let fence: { char: string; len: number } | null = null;
+    for (const line of lines) {
+        const text = line.content;
+        if (fence !== null) {
+            const close = FENCE_CLOSE_RE.exec(text);
+            const marker = close?.[1] ?? '';
+            if (marker !== '' && marker[0] === fence.char && marker.length >= fence.len) fence = null;
+            continue;
+        }
+        const open = FENCE_OPEN_RE.exec(text);
+        if (open !== null) {
+            const marker = open[1] ?? '`';
+            fence = { char: marker[0] ?? '`', len: marker.length };
+            continue;
+        }
+        if (REFERENCE_DEF_RE.test(text)) return [markdown];
+    }
+
+    const blocks: string[] = [];
+    let currentStart = 0;
+    let hasContent = false;
+    let container: 'list' | 'quote' | null = null;
+    fence = null;
+    for (let index = 0; index < lines.length; index += 1) {
+        const line = lines[index];
+        if (line === undefined) continue;
+        const text = line.content;
+        if (fence !== null) {
+            const close = FENCE_CLOSE_RE.exec(text);
+            const marker = close?.[1] ?? '';
+            if (marker !== '' && marker[0] === fence.char && marker.length >= fence.len) fence = null;
+            hasContent = true;
+            continue;
+        }
+        const open = FENCE_OPEN_RE.exec(text);
+        if (open !== null) {
+            const marker = open[1] ?? '`';
+            fence = { char: marker[0] ?? '`', len: marker.length };
+            hasContent = true;
+            continue;
+        }
+        if (text.trim() === '') {
+            let next = index + 1;
+            while (next < lines.length && (lines[next]?.content.trim() ?? '') === '') next += 1;
+            const nextLine = lines[next];
+            if (nextLine === undefined || !hasContent) continue;
+            const nextText = nextLine.content;
+            const nextIsList = LIST_ITEM_RE.test(nextText);
+            const nextIsQuote = QUOTE_LINE_RE.test(nextText);
+            const nextIsIndented = /^(?:\s{2,}|\t)/.test(nextText);
+            const continues =
+                (container === 'list' && (nextIsList || nextIsIndented)) ||
+                (container === 'quote' && (nextIsQuote || nextIsIndented));
+            if (continues) continue;
+            blocks.push(markdown.slice(currentStart, nextLine.start));
+            currentStart = nextLine.start;
+            hasContent = false;
+            container = null;
+            index = next - 1;
+            continue;
+        }
+        if (LIST_ITEM_RE.test(text)) container = 'list';
+        else if (QUOTE_LINE_RE.test(text)) container = 'quote';
+        hasContent = true;
+    }
+    blocks.push(markdown.slice(currentStart));
+    return blocks;
 }
 
 /**
- * Markup- and whitespace-free form for cross-editor comparison (Draft.js rewrites newlines and
- * nbsp). Markup characters go on both sides: Markdown leaves intraword underscores (`s_x`) literal,
- * so they reach the composer, and the JEPA article (2026-12-16) failed for hours on that paragraph.
+ * Split Markdown into paste chunks at complete top-level blocks (2,000 UTF-16 code units soft
+ * target). Joining the chunks reproduces the input exactly; an oversized indivisible block stays
+ * together and is still covered by the cumulative composer readback guard.
  */
-function comparisonKey(value: string): string {
-    return normalizeComposerText(value)
-        .replace(/[*_`~]/g, '')
-        .replace(/ /g, '');
-}
-
-/** Plain-text paragraphs of a Markdown body (markup stripped, fences/images/table syntax skipped). */
-export function markdownPlainParagraphs(markdown: string): string[] {
-    const out: string[] = [];
-    let inFence = false;
-    let buffer: string[] = [];
-    const flush = (): void => {
-        const text = buffer.join(' ').trim();
-        buffer = [];
-        if (text.length > 0) out.push(text);
-    };
-    for (const raw of markdown.split(/\r?\n/)) {
-        const line = raw.trim();
-        if (line.startsWith('```')) {
-            flush();
-            inFence = !inFence;
+export function splitPasteChunks(markdown: string, maxChars = 2000): string[] {
+    if (maxChars <= 0 || markdown.length <= maxChars) return markdown === '' ? [] : [markdown];
+    const blocks = topLevelMarkdownBlocks(markdown);
+    if (blocks.length <= 1) return [markdown];
+    const chunks: string[] = [];
+    let current = '';
+    for (const block of blocks) {
+        if (current === '') {
+            current = block;
             continue;
         }
-        if (inFence) continue;
-        if (line === '' || line.startsWith('|') || IMAGE_LINE_RE.test(raw)) {
-            flush();
-            continue;
+        if (current.length + block.length > maxChars) {
+            chunks.push(current);
+            current = block;
+        } else {
+            current += block;
         }
-        const plain = line
-            .replace(/^#{1,6}\s+/, '')
-            .replace(/^>\s?/, '')
-            .replace(/^[-*+]\s+/, '')
-            .replace(/^\d+\.\s+/, '')
-            .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-            .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-            .replace(/[*_`~]/g, '')
-            .trim();
-        if (plain !== '') buffer.push(plain);
     }
-    flush();
-    return out.filter((paragraph) => paragraph.length >= 8);
+    if (current !== '') chunks.push(current);
+    return chunks;
 }
 
-/** First expected paragraph absent from the composer text — the truncation point, if any. */
-export function firstMissingComposerText(composerText: string, markdown: string): string | undefined {
-    const actual = comparisonKey(composerText);
-    return markdownPlainParagraphs(markdown).find((paragraph) => !actual.includes(comparisonKey(paragraph)));
+export interface ArticlePasteRecord {
+    /** Position label naming the segment/chunk that produced this paste. */
+    position: string;
+    /** Rendered clipboard HTML sent for this paste. */
+    html: string;
 }
 
-/** Paste Markdown in line-safe chunks, keeping the Draft.js caret at the end after each paste. */
+export interface ArticlePasteLog {
+    pastes: ArticlePasteRecord[];
+}
+
+export function createArticlePasteLog(): ArticlePasteLog {
+    return { pastes: [] };
+}
+
+export interface ComposerBlockMismatch {
+    /** 1-based expected block index where the mismatch starts (expected count + 1 for extra text). */
+    block: number;
+    /** Bounded excerpt of the expected block at the mismatch. */
+    expected: string;
+    /** Bounded excerpt of the composer text at the mismatch. */
+    actual: string;
+    /** Character offset in the normalized expected text. */
+    offset: number;
+}
+
+function normalizeComposerBlock(value: string): string {
+    return value
+        .replace(/\u00a0/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function boundedExcerpt(value: string, at: number, width = 60): string {
+    const start = Math.max(0, Math.min(at - 20, Math.max(0, value.length - width)));
+    return value.slice(start, start + width);
+}
+
+function renderExcerpt(value: string): string {
+    return value === '' ? '(no text)' : `'${value}'`;
+}
+
+/**
+ * First mismatch between the ordered cumulative visible blocks expected from rendered HTML and
+ * the composer readback. Flattened whitespace normalization tolerates Draft.js block splitting,
+ * while order, repeated block counts, short CJK and punctuation must match exactly.
+ */
+export function firstComposerBlockMismatch(
+    expectedBlocks: readonly string[],
+    actualBlocks: readonly string[],
+): ComposerBlockMismatch | undefined {
+    const expected = expectedBlocks.map(normalizeComposerBlock).filter((block) => block !== '');
+    const actual = actualBlocks.map(normalizeComposerBlock).filter((block) => block !== '');
+    if (expected.length === actual.length && expected.every((block, index) => block === actual[index])) {
+        return undefined;
+    }
+    const expectedText = expected.join(' ');
+    const actualText = actual.join(' ');
+    if (expectedText === actualText) return undefined;
+
+    const limit = Math.min(expectedText.length, actualText.length);
+    let offset = 0;
+    while (offset < limit && expectedText[offset] === actualText[offset]) offset += 1;
+    if (offset >= expectedText.length) {
+        return {
+            block: expected.length + 1,
+            expected: '',
+            actual: boundedExcerpt(actualText, offset),
+            offset,
+        };
+    }
+
+    const blockStarts: number[] = [];
+    let cursor = 0;
+    for (const block of expected) {
+        blockStarts.push(cursor);
+        cursor += block.length + 1;
+    }
+    let index = expected.length - 1;
+    for (let i = 0; i < expected.length; i += 1) {
+        const start = blockStarts[i] ?? 0;
+        const end = start + (expected[i] ?? '').length;
+        if (offset < end) {
+            index = i;
+            break;
+        }
+        if (offset === end && i < expected.length - 1) {
+            index = i + 1;
+            break;
+        }
+    }
+    const block = expected[index] ?? '';
+    const relative = Math.max(0, offset - (blockStarts[index] ?? 0));
+    return {
+        block: index + 1,
+        expected: boundedExcerpt(block, relative),
+        actual: boundedExcerpt(actualText, offset),
+        offset,
+    };
+}
+
+interface ComposerSnapshot {
+    missingEditor: boolean;
+    expectedGroups: string[][];
+    actualBlocks: string[];
+}
+
+/**
+ * Extracts visible blocks from the expected rendered HTML (in a detached document, so entities
+ * decode and short/code text is kept) and from the resolved Draft.js editor, excluding native
+ * image/table subtrees and empty spacer blocks.
+ */
+function composerBlocksScript(selector: string, expectedHtmls: readonly string[]): string {
+    return `(() => {
+        const SKIP = new Set(['IMG', 'TABLE', 'SVG', 'VIDEO', 'PICTURE', 'IFRAME', 'NOSCRIPT', 'STYLE', 'SCRIPT']);
+        const BLOCK = new Set(['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI', 'UL', 'OL', 'BLOCKQUOTE', 'PRE', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER', 'FIGURE', 'FIGCAPTION', 'HR']);
+        const normalize = (value) => String(value ?? '').replace(/\\u00a0/g, ' ').replace(/\\s+/g, ' ').trim();
+        const extractBlocks = (rootNode) => {
+            const blocks = [];
+            let buffer = '';
+            const flush = () => {
+                const text = normalize(buffer);
+                buffer = '';
+                if (text !== '') blocks.push(text);
+            };
+            const walk = (node) => {
+                if (node.nodeType === 3) {
+                    buffer += node.nodeValue ?? '';
+                    return;
+                }
+                if (node.nodeType !== 1) return;
+                const tag = node.tagName;
+                if (SKIP.has(tag)) return;
+                if (tag === 'BR') {
+                    buffer += ' ';
+                    return;
+                }
+                if (BLOCK.has(tag)) {
+                    flush();
+                    for (const child of node.childNodes) walk(child);
+                    flush();
+                    return;
+                }
+                for (const child of node.childNodes) walk(child);
+            };
+            walk(rootNode);
+            flush();
+            return blocks;
+        };
+        const expectedGroups = ${JSON.stringify([...expectedHtmls])}.map((html) => {
+            const doc = document.implementation.createHTMLDocument('');
+            const holder = doc.createElement('div');
+            holder.innerHTML = html;
+            return extractBlocks(holder);
+        });
+        const el = document.querySelector(${JSON.stringify(selector)});
+        if (!el) return JSON.stringify({ missingEditor: true, expectedGroups, actualBlocks: [] });
+        const draftBlocks = Array.from(el.querySelectorAll('[data-block="true"]'));
+        const actualBlocks = [];
+        if (draftBlocks.length > 0) {
+            for (const block of draftBlocks) {
+                for (const text of extractBlocks(block)) actualBlocks.push(text);
+            }
+        } else {
+            for (const text of extractBlocks(el)) actualBlocks.push(text);
+        }
+        return JSON.stringify({ missingEditor: false, expectedGroups, actualBlocks });
+    })()`;
+}
+
+function parseComposerSnapshot(raw: unknown): ComposerSnapshot {
+    let parsed: unknown;
+    try {
+        parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    } catch {
+        throw new Error('x-pub: composer readback returned malformed data');
+    }
+    if (typeof parsed !== 'object' || parsed === null) {
+        throw new Error('x-pub: composer readback returned no snapshot');
+    }
+    const value = parsed as { missingEditor?: unknown; expectedGroups?: unknown; actualBlocks?: unknown };
+    if (typeof value.missingEditor !== 'boolean' && !Array.isArray(value.expectedGroups)) {
+        throw new Error('x-pub: composer readback returned no snapshot');
+    }
+    const expectedGroups = Array.isArray(value.expectedGroups)
+        ? value.expectedGroups.map((group) => (Array.isArray(group) ? group.map((block) => String(block)) : []))
+        : [];
+    const actualBlocks = Array.isArray(value.actualBlocks) ? value.actualBlocks.map((block) => String(block)) : [];
+    return { missingEditor: value.missingEditor === true, expectedGroups, actualBlocks };
+}
+
+async function readComposerSnapshot(
+    page: Page,
+    selector: string,
+    expectedHtmls: readonly string[],
+): Promise<ComposerSnapshot> {
+    const raw = await page.evaluate(composerBlocksScript(selector, expectedHtmls));
+    return parseComposerSnapshot(raw);
+}
+
+function expectedBlocksFromSnapshot(
+    log: ArticlePasteLog,
+    snapshot: ComposerSnapshot,
+): { blocks: string[]; positions: string[] } {
+    const blocks: string[] = [];
+    const positions: string[] = [];
+    log.pastes.forEach((paste, index) => {
+        const group = snapshot.expectedGroups[index] ?? [];
+        for (const block of group) {
+            const normalized = normalizeComposerBlock(block);
+            if (normalized === '') continue;
+            blocks.push(normalized);
+            positions.push(paste.position);
+        }
+    });
+    return { blocks, positions };
+}
+
+function mismatchPosition(positions: readonly string[], block: number): string {
+    return positions[block - 1] ?? positions[positions.length - 1] ?? 'body';
+}
+
+function describeMismatch(mismatch: ComposerBlockMismatch): string {
+    return `block ${mismatch.block} expected ${renderExcerpt(mismatch.expected)}, composer has ${renderExcerpt(mismatch.actual)}`;
+}
+
+const READBACK_POLL_MS = 100;
+
+interface ReadbackFailure {
+    detail: string;
+    missingEditor: boolean;
+}
+
+async function waitForComposerBlocks(
+    page: Page,
+    selector: string,
+    log: ArticlePasteLog,
+    timeoutMs: number,
+): Promise<{ ok: true } | ({ ok: false } & ReadbackFailure)> {
+    const expectedHtmls = log.pastes.map((paste) => paste.html);
+    let failure: ReadbackFailure = { detail: 'composer readback never matched', missingEditor: false };
+    const matched = await waitUntil(
+        async () => {
+            const snapshot = await readComposerSnapshot(page, selector, expectedHtmls);
+            if (snapshot.missingEditor) {
+                failure = { missingEditor: true, detail: `editor '${selector}' is not attached` };
+                return false;
+            }
+            const { blocks, positions } = expectedBlocksFromSnapshot(log, snapshot);
+            const mismatch = firstComposerBlockMismatch(blocks, snapshot.actualBlocks);
+            if (mismatch === undefined) return true;
+            failure = {
+                missingEditor: false,
+                detail: `first mismatch at ${describeMismatch(mismatch)} (${mismatchPosition(positions, mismatch.block)})`,
+            };
+            return false;
+        },
+        timeoutMs,
+        READBACK_POLL_MS,
+    );
+    return matched ? { ok: true } : { ok: false, ...failure };
+}
+
+async function readComposerFacts(page: Page, selector: string): Promise<string> {
+    try {
+        return String(await page.evaluate(composerFactsScript(selector)));
+    } catch {
+        return '{}';
+    }
+}
+
+/**
+ * Paste Markdown in block-preserving chunks, verifying the ordered cumulative composer readback
+ * after every append: a dropped, altered or reordered append fails at its first mismatch instead
+ * of waiting for the final check.
+ */
 export async function pasteArticleMarkdown(
     page: Page,
     selector: string,
     markdown: string,
     timeoutMs: number,
+    opts: { log?: ArticlePasteLog; position?: string } = {},
 ): Promise<void> {
+    const log = opts.log ?? createArticlePasteLog();
     const chunks = splitPasteChunks(markdown);
     // Once before the loop only: a paste leaves the caret at the end of its own text, and a second
     // cursor move (Meta+ArrowDown) was observed landing mid-content instead (JEPA article, 2026-12-16).
-    await moveComposerCursorToEnd(page, selector);
-    for (const chunk of chunks) {
-        await pasteFromClipboard(page, selector, markdownToHtml(chunk), chunk);
-        const checkable = markdownPlainParagraphs(chunk).length > 0;
-        let missing: string | undefined;
-        let settled = false;
-        let text = '';
-        await waitUntil(async () => {
-            text = String(await page.evaluate(composerTextScript(selector)));
-            missing = firstMissingComposerText(text, chunk);
-            // Paragraphs under 8 chars are not checkable; such a chunk can only be awaited as non-empty text.
-            settled = missing === undefined && (checkable || text.trim() !== '');
-            return settled;
-        }, timeoutMs);
-        if (!settled) {
-            missing ??= chunk.slice(0, 60);
-            const facts = String(await page.evaluate(composerFactsScript(selector)));
+    if (chunks.length > 0) await moveComposerCursorToEnd(page, selector);
+    for (let index = 0; index < chunks.length; index += 1) {
+        const chunk = chunks[index];
+        if (chunk === undefined) continue;
+        const position =
+            opts.position === undefined
+                ? `chunk ${index + 1}/${chunks.length}`
+                : `${opts.position} chunk ${index + 1}/${chunks.length}`;
+        const html = markdownToHtml(chunk);
+        log.pastes.push({ position, html });
+        await pasteFromClipboard(page, selector, html, chunk);
+        const readback = await waitForComposerBlocks(page, selector, log, timeoutMs);
+        if (!readback.ok) {
+            const facts = await readComposerFacts(page, selector);
             throw new Error(
-                `x-pub: paste chunk ending '${chunk.slice(-40)}' did not land in the composer within ${timeoutMs}ms — ${divergence(missing, text)} — ${facts}`,
+                `x-pub: paste ${position} did not land in the composer within ${timeoutMs}ms — ${readback.detail} — ${facts}`,
             );
         }
     }
-}
-
-/**
- * Where an expected paragraph stops matching the composer text. A paragraph's first characters
- * usually match (earlier text), so naming them hides the real difference.
- */
-function divergence(expected: string, actual: string): string {
-    const key = comparisonKey(expected);
-    actual = comparisonKey(actual);
-    for (let matched = key.length; matched >= 8; matched--) {
-        const at = actual.indexOf(key.slice(0, matched));
-        if (at !== -1) {
-            return `expected '${key.slice(matched, matched + 40)}' after '${key.slice(Math.max(0, matched - 20), matched)}', composer has '${actual.slice(at + matched, at + matched + 40)}'`;
-        }
-    }
-    return `'${key.slice(0, 60)}' absent`;
 }
 
 /**
@@ -376,15 +683,18 @@ function composerFactsScript(selector: string): string {
     })()`;
 }
 
-function composerTextScript(selector: string): string {
-    return `(() => { const el = document.querySelector(${JSON.stringify(selector)}); return el ? (el.innerText || el.textContent || '') : ''; })()`;
-}
-
-/** Guardrail: read the composer back and throw naming the first truncated paragraph. */
-export async function assertComposerComplete(page: Page, selector: string, markdown: string): Promise<void> {
-    const actual = String(await page.evaluate(composerTextScript(selector)));
-    const missing = firstMissingComposerText(actual, markdown);
-    if (missing !== undefined) {
-        throw new Error(`x-pub: article body truncated in the composer — ${divergence(missing, actual)}`);
-    }
+/**
+ * Final guardrail: read the cumulative body back before accepting an autosaved draft signal or
+ * clicking Publish. An absent editor fails even when the expected prose is empty.
+ */
+export async function assertComposerComplete(
+    page: Page,
+    selector: string,
+    log: ArticlePasteLog,
+    timeoutMs: number,
+): Promise<void> {
+    const readback = await waitForComposerBlocks(page, selector, log, timeoutMs);
+    if (readback.ok) return;
+    const facts = await readComposerFacts(page, selector);
+    throw new Error(`x-pub: article body truncated in the composer — ${readback.detail} — ${facts}`);
 }

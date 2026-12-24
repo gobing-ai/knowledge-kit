@@ -24,6 +24,7 @@ import { join } from 'node:path';
 import type { DailyDigest, DaySummary } from '@gobing-ai/kk-board/contracts';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { type DayNotFound, listDays, MAX_DAY_RANGE, projectDay } from '../../src/board/day';
+import { statusSummary } from '../../src/status-progress';
 
 const fs = createNodeFileSystem();
 
@@ -187,6 +188,39 @@ describe('projectDay — the join (AC1, R1)', () => {
         windowReceipt(fx.dir, 'cn-peak', { runId: 'kk-publish-29991230-1', status: 'done' });
         const digest = (await projectDay({ projectPath: fx.root, fs }, '29991230')) as DailyDigest;
         expect(digest.windows.find((w) => w.window === 'cn-peak')?.provenance.dateMatch).toBe(true);
+    });
+});
+
+/*
+ * G88/0565 — the console header and routine buttons. Failure list:
+ *  1. the header must be the exact object `kk news status` prints, not a client re-derivation;
+ *  2. a routine button must exist even when nothing needs attention (a healthy day still publishes);
+ *  3. every routine recipe must be built server-side and bound to this day (no client argv);
+ *  4. a live publish must be marked `live` so the plane asks for the typed confirmation;
+ *  5. cancel is offered only while the generation run is still running.
+ */
+describe('projectDay — console summary and routine recipes (G88/0565 R2, R5)', () => {
+    it('carries the kk news status summary and per-window routine recipes on a healthy day', async () => {
+        const fx = healthyDay('29991229');
+        const digest = (await projectDay({ projectPath: fx.root, fs }, '29991229')) as DailyDigest;
+        expect(digest.summary).toEqual(await statusSummary(fs, fx.dir, 'news'));
+        const kinds = (digest.recipes ?? []).map((recipe) => `${recipe.kind}:${recipe.params.window ?? ''}`);
+        expect(kinds).toContain('news-publish-check:cn-peak');
+        expect(kinds).toContain('publish-window:after-generate');
+        expect(kinds).toContain('publish-retry:overseas-rss');
+        expect(kinds.some((kind) => kind.startsWith('cancel-run'))).toBe(false);
+        const check = digest.recipes?.find((recipe) => recipe.kind === 'news-publish-check');
+        expect(check?.argv).toContain(fx.dir);
+        const live = digest.recipes?.filter((recipe) => recipe.kind === 'publish-window') ?? [];
+        expect(live.some((recipe) => recipe.live)).toBe(true);
+        expect(live.some((recipe) => recipe.params.dummy === 'true' && !recipe.live)).toBe(true);
+    });
+
+    it('offers cancel only while the generation run is running', async () => {
+        const fx = fixture('29991228');
+        receipt(fx.dir, { runId: fx.runId, status: 'running' });
+        const digest = (await projectDay({ projectPath: fx.root, fs }, '29991228')) as DailyDigest;
+        expect(digest.recipes?.find((recipe) => recipe.kind === 'cancel-run')?.params).toEqual({ runId: fx.runId });
     });
 });
 

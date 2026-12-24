@@ -1,11 +1,12 @@
 import { afterAll, afterEach, beforeEach, describe, expect, jest, mock, spyOn, test } from 'bun:test';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Content, ResultSchema } from '@gobing-ai/kk-core';
 import { FakeFileCliTransport } from '@gobing-ai/publish-harness';
 import { kkBrowserLauncher } from '@gobing-ai/publish-harness/browser';
+import { mermaidCachePath } from '@gobing-ai/publish-harness/mermaid-images';
 import * as tsBrowserAutomation from '@gobing-ai/ts-browser-automation';
 import { createBufferTarget, setDefaultOutputTargets } from '@gobing-ai/ts-utils';
 import type { BrowserContext, Page } from 'playwright';
@@ -162,6 +163,7 @@ interface ConsoleState {
     mirrorFollows: boolean;
     /** The 草稿箱 `更新于` stamp shown for this run's title. */
     draftStamp: string | null;
+    existingArticleDraftId?: string;
     /** A save click refreshes that stamp — the observed draft signal. */
     saveMovesStamp: boolean;
     /** What the platform answers after 发表. */
@@ -616,6 +618,13 @@ function makeConsole(initial: ConsoleState) {
             },
             evaluate: async (expression) => {
                 log.push({ op: 'evaluate', args: [expression] });
+                if (expression.includes('action=list_ex')) {
+                    const items =
+                        state.existingArticleDraftId === undefined
+                            ? []
+                            : [{ title: ARTICLE_TITLE, app_id: state.existingArticleDraftId }];
+                    return JSON.stringify({ kind: 'ok', text: JSON.stringify({ app_msg_list: items }) });
+                }
                 if (expression.includes('img.crop-img'))
                     return state.cropMatchesSelected === true ? JSON.stringify([coverCommittedSrc]) : '[]';
                 if (state.podcastReuse && expression.includes('audio_item_wrp')) return '播客标题';
@@ -739,6 +748,19 @@ function makeConsole(initial: ConsoleState) {
                 if (expression.includes('audio_item_wrp')) {
                     if (state.podcastTranscodeFails) return '转码中';
                     return podcastSaved ? '模式标题' : 'NONE';
+                }
+                // The inline-figure verify probe: the fake's pasted body holds the rendered figure
+                // nodes (with data-kk-figure, alt and caption) the real editor would carry.
+                if (expression.includes('img[data-kk-figure]')) {
+                    const html = pastedHtml ? String(JSON.parse(pastedHtml)) : '';
+                    return Array.from(
+                        html.matchAll(/<img src="([^"]*)" alt="([^"]*)" data-kk-figure="([^"]*)"><p>([^<]*)<\/p>/g),
+                    ).map((match) => ({
+                        id: match[3] ?? '',
+                        src: match[1] ?? '',
+                        alt: match[2] ?? '',
+                        caption: match[4] ?? '',
+                    }));
                 }
                 // The inline-figure src read: the console assigns a CDN URL to every uploaded body
                 // image (the table PNG cards included).
@@ -1459,6 +1481,112 @@ describe('wechatmp-pub per-mode draft flows (fake console)', () => {
         expect(html).toContain('src=\\"https://mmbiz.qpic.cn/wechat-table-1.png\\"');
     });
 
+    test('文章: a mermaid fence becomes the cached PNG and uploads with body images (0552)', async () => {
+        await seedMedia();
+        const source = 'graph TD\n  Wc[微信] --> Png[图片]';
+        const pngPath = mermaidCachePath(source);
+        await mkdir(join(pngPath, '..'), { recursive: true });
+        await writeFile(
+            pngPath,
+            Buffer.concat([
+                Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+                Buffer.from([0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]),
+                Buffer.alloc(13),
+                Buffer.from([0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44]),
+                Buffer.alloc(4),
+            ]),
+        );
+        try {
+            const console = makeConsole(happyState());
+            const body = `# 今日头条\n\n\`\`\`mermaid\n${source}\n\`\`\`\n\n图注 说明\n`;
+            const result = await makeTransport(console).publish({
+                content: { ...ARTICLE, body, metadata: { wechatmp: { coverPath: bodyImage } } },
+            });
+
+            expect(result.ok, result.error).toBe(true);
+            const editor = console.calls.editor;
+            const uploaded = editor
+                .filter((call) => call.op === 'setInputFiles' && isImageInput(String(call.args[0])))
+                .flatMap((call) => (call.args[1] as string[]).map(String));
+            expect(uploaded).toContain(pngPath);
+            const pasted = editor.filter(
+                (call) => call.op === 'evaluate' && String(call.args[0]).includes('ClipboardEvent'),
+            );
+            expect(pasted).toHaveLength(1);
+            const html = String(pasted[0]?.args[0]);
+            expect(html).not.toContain('```mermaid');
+            expect(html).not.toContain('graph TD');
+            expect(html).toContain('src=\\"https://mmbiz.qpic.cn/');
+            expect(html).toContain('图注 说明');
+        } finally {
+            await rm(pngPath, { force: true });
+        }
+    });
+
+    test('文章: an illustrated article uploads both its inline figure and the mermaid PNG (0552)', async () => {
+        await seedMedia();
+        const source = 'graph TD\n  Inl[图文] --> Png[图片]';
+        const pngPath = mermaidCachePath(source);
+        const pngBytes = Buffer.concat([
+            Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+            Buffer.from([0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]),
+            Buffer.alloc(13),
+            Buffer.from([0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44]),
+            Buffer.alloc(4),
+        ]);
+        await mkdir(join(pngPath, '..'), { recursive: true });
+        await writeFile(pngPath, pngBytes);
+        const figurePath = join(tmpRoot, 'inline-figure-1.png');
+        await writeFile(figurePath, pngBytes);
+        const sha256 = createHash('sha256').update(pngBytes).digest('hex');
+        try {
+            const console = makeConsole(happyState());
+            const body = `# 今日头条\n\n\`\`\`mermaid\n${source}\n\`\`\`\n\n![插图](kk-inline:figure-1)\n`;
+            const result = await makeTransport(console).publish({
+                content: {
+                    ...ARTICLE,
+                    body,
+                    metadata: {
+                        wechatmp: {
+                            coverPath: bodyImage,
+                            inlineFigures: [
+                                {
+                                    id: 'figure-1',
+                                    path: figurePath,
+                                    sha256,
+                                    altText: '插图',
+                                    caption: '图注',
+                                },
+                            ],
+                        },
+                    },
+                },
+            });
+
+            expect(result.ok, result.error).toBe(true);
+            const editor = console.calls.editor;
+            const uploaded = editor
+                .filter((call) => call.op === 'setInputFiles' && isImageInput(String(call.args[0])))
+                .flatMap((call) => (call.args[1] as string[]).map(String));
+            expect(uploaded).toContain(figurePath);
+            expect(uploaded).toContain(pngPath);
+            const pasted = editor.filter(
+                (call) => call.op === 'evaluate' && String(call.args[0]).includes('ClipboardEvent'),
+            );
+            expect(pasted).toHaveLength(1);
+            const html = String(pasted[0]?.args[0]);
+            expect(html).not.toContain('```mermaid');
+            expect(html).toContain(`https://mmbiz.qpic.cn/${figurePath.split('/').pop() ?? ''}`);
+            expect(html).toContain(`https://mmbiz.qpic.cn/${pngPath.split('/').pop() ?? ''}`);
+            expect(html).toContain('data-kk-figure');
+            expect(html).toContain('figure-1');
+            expect(html).toContain('图注');
+        } finally {
+            await rm(pngPath, { force: true });
+            await rm(figurePath, { force: true });
+        }
+    });
+
     test('贴图: images only, optional title, observed save', async () => {
         await seedMedia();
         const console = makeConsole(happyState({ mode: '贴图', createType: 8 }));
@@ -1559,6 +1687,21 @@ describe('wechatmp-pub per-mode draft flows (fake console)', () => {
         expect(result.ok).toBe(false);
         expect(result.error).toContain(`before=${STALE_STAMP}`);
         expect(result.error).toContain(`after=${STALE_STAMP}`);
+    });
+
+    test('0406 AC5: an enriched DOM article refuses a duplicate before opening the editor', async () => {
+        await seedMedia();
+        const console = makeConsole(happyState({ existingArticleDraftId: '777888' }));
+        const result = await makeTransport(console).publish({
+            content: {
+                ...ARTICLE,
+                metadata: { ...ARTICLE.metadata, wechatmp: { coverPath: bodyImage, reward: false } },
+            },
+        });
+        expect(result.ok).toBe(false);
+        expect(result.error).toContain('duplicate-draft: appmsgid 777888');
+        expect(result.metadata?.itcDelivery).toEqual({ schemaVersion: 1, effect: 'none' });
+        expect(console.calls.editor).toHaveLength(0);
     });
 
     test('a stale row that the save refreshes is the observed signal', async () => {
@@ -2533,6 +2676,8 @@ interface RecordingOpts {
     missingOn?: string | string[];
     /** 0272: model the 赏-blocked account (the dialog renders 前往开通). Default: functional. */
     rewardBlocked?: boolean;
+    /** Delay the blocked prerequisite until the dialog mounts after the row click. */
+    rewardBlockedMountDelayMs?: number;
     /**
      * 2026-11-20 measured shape: the account has no authorized 赞赏 account, so the row itself carries
      * `无法开启赞赏，因为还没有赞赏账户授权给本公众号` and a 0×0 box. Distinct from `rewardBlocked`, which is
@@ -2548,6 +2693,7 @@ interface RecordingOpts {
 /** A seam-shaped recording page for the enrichment unit tests. */
 function recordingPage(ops: string[], evalReturns: unknown[] = [], opts: RecordingOpts = {}): WechatPage {
     let urlCommitted = false;
+    let rewardOpenedAt = 0;
     const broken = (selector: string) => opts.failOn !== undefined && selector.includes(opts.failOn);
     const missing = (selector: string) =>
         selector.includes('选择图片') ||
@@ -2558,29 +2704,28 @@ function recordingPage(ops: string[], evalReturns: unknown[] = [], opts: Recordi
         (Array.isArray(opts.inputValueFailsOn) ? opts.inputValueFailsOn : [opts.inputValueFailsOn ?? '']).some(
             (fragment) => fragment !== '' && selector.includes(fragment),
         );
+    const count = (selector: string): number => {
+        if (selector.includes('前往开通') || selector.includes('无法开启')) {
+            return opts.rewardBlocked === true &&
+                rewardOpenedAt > 0 &&
+                Date.now() - rewardOpenedAt >= (opts.rewardBlockedMountDelayMs ?? 0)
+                ? 1
+                : 0;
+        }
+        if (opts.rewardBlocked === true && selector.includes('input') && selector.includes('weui-desktop-dialog')) {
+            return 0;
+        }
+        return missing(selector) ? 0 : 1;
+    };
     return {
         goto: async () => undefined,
         url: () => editorUrlFor(0),
         locator: (selector) => ({
             // 0272: the 赏-blocked prerequisite only renders on blocked accounts; default fake = functional.
             // 0260: missingOn models an account whose settings row is entirely absent.
-            count: async () =>
-                selector.includes('前往开通') || selector.includes('无法开启')
-                    ? opts.rewardBlocked === true
-                        ? 1
-                        : 0
-                    : missing(selector)
-                      ? 0
-                      : 1,
+            count: async () => count(selector),
             first: () => ({
-                count: async () =>
-                    selector.includes('前往开通') || selector.includes('无法开启')
-                        ? opts.rewardBlocked === true
-                            ? 1
-                            : 0
-                        : missing(selector)
-                          ? 0
-                          : 1,
+                count: async () => count(selector),
                 isVisible: async () => true,
                 fill: async (text) => {
                     if (broken(selector)) throw new Error('detached row');
@@ -2589,6 +2734,7 @@ function recordingPage(ops: string[], evalReturns: unknown[] = [], opts: Recordi
                 click: async () => {
                     if (broken(selector)) throw new Error('detached row');
                     ops.push(`click ${selector}`);
+                    if (selector.includes('js_reward_open')) rewardOpenedAt = Date.now();
                     if (selector.includes('a.jsPopoverBt:text-is("确定")')) urlCommitted = true;
                 },
                 type: async (text) => {
@@ -2815,14 +2961,31 @@ describe('wechatmp-pub 文章 draft enrichment (metadata.wechatmp)', () => {
 
     test('a healthy account still opens the row and takes its account from 作者', async () => {
         const ops: string[] = [];
-        const warnings = await enrichArticle(recordingPage(ops, [false, false, false, false, false]), {
+        const warnings = await enrichArticle(recordingPage(ops, [false, true, false, false, false]), {
             reward: true,
             author: '冰原奔狼',
         });
-        // The row-level read answered "clickable", so the old path ran unchanged.
         expect(ops.some((op) => op.startsWith('click ') && op.includes('js_reward_open'))).toBe(true);
-        expect(warnings.some((w) => w.includes('无法开启赞赏'))).toBe(false);
+        expect(ops).toContain(
+            'click .weui-desktop-dialog:visible:has(input[placeholder*="赞赏"], input[placeholder*="账户"], input.frm_input) button:text-is("确定")',
+        );
+        expect(warnings).toEqual([]);
     });
+
+    test('0406 AC2: a late-mounting prerequisite refuses without clicking a confirmation', async () => {
+        const ops: string[] = [];
+        const started = Date.now();
+        const warnings = await enrichArticle(
+            recordingPage(ops, [false, false, false, false, false], {
+                rewardBlocked: true,
+                rewardBlockedMountDelayMs: 3_000,
+            }),
+            { reward: true, author: '冰原奔狼' },
+        );
+        expect(warnings.some((warning) => warning.includes('需要赞赏账户'))).toBe(true);
+        expect(ops.some((op) => op.startsWith('click ') && (op.includes('确认') || op.includes('确定')))).toBe(false);
+        expect(Date.now() - started).toBeLessThan(7_000);
+    }, 10_000);
 
     test('0260: an absent 合集 row exhausts openRow and warns once instead of crashing', async () => {
         const ops: string[] = [];

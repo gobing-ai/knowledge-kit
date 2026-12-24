@@ -506,6 +506,9 @@ describe('wechatmp partial enrich separates capability refusals from real failur
                         };
                     },
                     evaluate: async (expr: string) => {
+                        if (isHome && expr.includes('action=list_ex')) {
+                            return JSON.stringify({ kind: 'ok', text: JSON.stringify({ app_msg_list: [] }) });
+                        }
                         if (expr.includes('无法开启赞赏')) {
                             return { clickable: false, blocked: true, text: '无法开启赞赏，因为还没有赞赏账户' };
                         }

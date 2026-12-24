@@ -23,8 +23,7 @@ import {
 } from '../news-digest-push';
 import { consoleOutput } from '../output';
 import { resolveConfigPath } from '../publish-core';
-import { resolveBundlePath } from '../publish-matrix';
-import { gatePayload, progressPayload } from '../status-progress';
+import { statusSummary } from '../status-progress';
 import { registerContentEditCommand } from './content-edit';
 import { registerContentGenerateVerbs } from './content-generate';
 import { registerContentLaunchVerbs } from './content-launch';
@@ -73,7 +72,6 @@ export interface ContentConfigDocument extends ContentTypeConfig {
     workflows?: unknown;
 }
 
-const parseJson = JSON.parse.bind(JSON);
 const parseYaml = Bun.YAML.parse.bind(Bun.YAML);
 
 interface JsonObject {
@@ -369,92 +367,6 @@ async function newAction(defaultType: string, options: NewOptions, article: bool
     consoleOutput.write(JSON.stringify({ workDir: run.workDir, run: run.run, type, created: true }));
 }
 
-function optionalString(value: unknown): string | null {
-    return typeof value === 'string' ? value : null;
-}
-
-async function readJson(fs: FileSystem, path: string): Promise<JsonObject | null> {
-    if (!(await fs.exists(path))) return null;
-    try {
-        const value: unknown = parseJson(await fs.readFile(path));
-        return isObject(value) ? value : null;
-    } catch {
-        return null;
-    }
-}
-
-/** How many variants a bundle summary advertises, or null when the map is not shaped like one. */
-function variantCount(variants: unknown): number | null {
-    if (Array.isArray(variants)) return variants.length;
-    if (isObject(variants)) return Object.keys(variants).length;
-    return null;
-}
-
-async function statusPayload(
-    fs: FileSystem,
-    workDir: string,
-    type: string,
-    selectedWindow?: string,
-): Promise<JsonObject> {
-    const receipt = await readJson(fs, join(workDir, 'schedule-receipt.json'));
-    const generate =
-        receipt === null
-            ? null
-            : {
-                  status: optionalString(receipt.status),
-                  runId: optionalString(receipt.runId),
-                  executor: optionalString(receipt.executor),
-                  checkoutCommit: optionalString(receipt.checkoutCommit),
-              };
-    // 0435: one bundle location rule for the whole CLI. `resolveBundlePath` prefers the run root
-    // because the news freeze writes the bundle there (0382) and resolves every variant path
-    // relative to it, so reading a hard-coded `4-publish/bundle.json` reported `bundle: null` for a
-    // frozen, already-published news run — the status surface said "nothing shipped" exactly when
-    // something had. A bundle resolved at the run root is frozen by construction: only the freeze
-    // writes one there. The `4-publish/` article layout keeps the exact summary shape it had before
-    // this change (R3), which is why the count is an addition to the root shape alone.
-    const bundlePath = await resolveBundlePath(fs, workDir);
-    const bundle = await readJson(fs, bundlePath);
-    const atRunRoot = bundlePath === join(workDir, 'bundle.json');
-    const bundleSummary =
-        bundle === null
-            ? null
-            : {
-                  frozen: typeof bundle.frozen === 'boolean' ? bundle.frozen : atRunRoot ? true : null,
-                  runId: optionalString(bundle.runId),
-                  variants: bundle.variants ?? null,
-                  ...(atRunRoot ? { variantCount: variantCount(bundle.variants) } : {}),
-              };
-    const windows: JsonObject = {};
-    const publishDir = join(workDir, '4-publish');
-    if (await fs.exists(publishDir)) {
-        for (const name of (await fs.readDir(publishDir))
-            .filter((entry) => /^outcome\.[^.]+\.json$/.test(entry))
-            .sort()) {
-            const outcome = await readJson(fs, join(publishDir, name));
-            if (outcome === null) continue;
-            const window = optionalString(outcome.window) ?? name.slice('outcome.'.length, -'.json'.length);
-            if (selectedWindow !== undefined && selectedWindow !== window) continue;
-            windows[window] = {
-                status: optionalString(outcome.status),
-                published: outcome.published ?? null,
-                targets: outcome.targets ?? null,
-            };
-        }
-    }
-    return {
-        workDir,
-        type,
-        generate,
-        // 0378 keeps every existing key's shape: `bundle` stays the summary or null, and the new
-        // `progress` / `gate` keys answer the questions a caller used to re-derive from the logs.
-        bundle: bundleSummary,
-        windows: Object.keys(windows).length === 0 ? null : windows,
-        progress: await progressPayload(fs, workDir),
-        gate: await gatePayload(fs, workDir),
-    };
-}
-
 async function statusAction(defaultType: string, options: StatusOptions): Promise<void> {
     const fs = createNodeFileSystem();
     const type = options.type ?? defaultType;
@@ -482,7 +394,7 @@ async function statusAction(defaultType: string, options: StatusOptions): Promis
         workflow: resolved.workflow,
         config,
     });
-    const payload = await statusPayload(fs, run.workDir, type, options.window);
+    const payload = await statusSummary(fs, run.workDir, type, options.window);
     consoleOutput.write(JSON.stringify(payload));
     if (!(await fs.exists(run.workDir)))
         fail(1, 'kk.content.status.missing', `content run directory does not exist: ${run.workDir}`);
@@ -640,8 +552,8 @@ export function registerContentVerbs(program: Command, noun: string, defaultType
     configureStatus(group.command('status').description('inspect a content run'), noun, defaultType);
     if (noun === 'news') {
         configureDigest(group.command('digest').description('render the day digest (G83)'));
-        registerContentEditCommand(group, noun, defaultType);
     }
+    registerContentEditCommand(group, noun, defaultType);
     registerContentLaunchVerbs(group, noun, defaultType);
     registerContentPublishVerbs(group, defaultType);
     registerContentGenerateVerbs(group, noun, defaultType);

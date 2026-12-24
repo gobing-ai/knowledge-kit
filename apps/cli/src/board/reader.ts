@@ -18,6 +18,8 @@ import { resolveKkConfigPath } from '../invoke';
 import { resolveVaultConfig } from '../wiki/config';
 import { resolveWorksDir } from '../works-dir';
 import { type ActionPlane, actionsEnabledFromConfig, defaultActionPlane } from './action-plane';
+import { SLUG_PATTERN } from './actions';
+import { articleArtifact, listArticleRuns, projectArticleRun } from './article';
 import { captureRecordPath, markerPath, readCaptureRecord, readOwnerMarker } from './capture';
 import {
     type ArtifactObservation,
@@ -167,6 +169,12 @@ export interface BoardRoutingOptions {
     /** Pin the Board origin; omitted, each request's own origin is the Board. */
     boardOrigin?: string;
     projectPath?: string;
+    /**
+     * The works root the Daily / IT Content consoles read; omitted, `<projectPath>/.works`. The Spur
+     * entry passes the configured one (`KK_WORKS_DIR` > `works_dir`), the root every `kk` run and the
+     * Desk shell use, so a Board served from another cwd still sees the runs.
+     */
+    worksDir?: string;
     fs?: FileSystem;
     fetchImpl?: FetchLike;
     actionPlane?: (deps: { projectPath: string; fs: FileSystem; boardOrigin: string }) => Promise<ActionPlane>;
@@ -637,9 +645,11 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
      */
     const actionsEnabled = actionsEnabledFromConfig(fs);
 
+    const worksDir = options.worksDir;
+
     /** The day digest (G83): one file-backed projection, no Board call. */
     async function dayFor(day: string): Promise<BoardResponse> {
-        const digest = await projectDay({ projectPath, fs, actionsEnabled: await actionsEnabled }, day);
+        const digest = await projectDay({ projectPath, worksDir, fs, actionsEnabled: await actionsEnabled }, day);
         if ('notFound' in digest) {
             return {
                 status: 404,
@@ -669,7 +679,11 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
                 },
             };
         }
-        const document = await dayArtifact({ projectPath, fs, actionsEnabled: await actionsEnabled }, day, artifact);
+        const document = await dayArtifact(
+            { projectPath, worksDir, fs, actionsEnabled: await actionsEnabled },
+            day,
+            artifact,
+        );
         if ('notFound' in document) {
             return {
                 status: 404,
@@ -682,11 +696,50 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
         return { status: 200, body: document };
     }
 
+    /**
+     * The IT Content routes (G88/0563): one file-backed projection per content folder. Refusals name
+     * the parameter and never echo the value.
+     */
+    async function articleFor(slug: string, artifact?: string): Promise<BoardResponse> {
+        if (!SLUG_PATTERN.test(slug)) {
+            return {
+                status: 400,
+                body: { code: 'board.article.slug.invalid', message: 'slug must be a lowercase slug.' },
+            };
+        }
+        const ctx = { projectPath, worksDir, fs, actionsEnabled: await actionsEnabled };
+        const answer =
+            artifact === undefined ? await projectArticleRun(ctx, slug) : await articleArtifact(ctx, slug, artifact);
+        if (answer === null) {
+            return {
+                status: 400,
+                body: {
+                    code: 'board.article.artifact.unknown',
+                    message: 'artifact is not an allowlisted artifact id.',
+                },
+            };
+        }
+        if ('notFound' in answer) {
+            return {
+                status: 404,
+                body: {
+                    code: 'board.article.not-found',
+                    message: `No kk-article-generate run exists at '${answer.lookedUp}'.`,
+                },
+            };
+        }
+        return { status: 200, body: answer };
+    }
+
     /** The bounded day list (G83): History reads this, one projection per day. */
     async function daysFor(query: { from: string; until: string }): Promise<BoardResponse> {
         return {
             status: 200,
-            body: await listDays({ projectPath, fs, actionsEnabled: await actionsEnabled }, query.from, query.until),
+            body: await listDays(
+                { projectPath, worksDir, fs, actionsEnabled: await actionsEnabled },
+                query.from,
+                query.until,
+            ),
         };
     }
 
@@ -838,6 +891,27 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
         const path = url.pathname;
         if (path === '/api/health') {
             return jsonResponse({ schemaVersion: 1, projectPath }, 200);
+        }
+        const articleMatch = /^\/api\/articles(?:\/([^/]+)(?:\/artifacts\/([^/]+))?)?$/.exec(path);
+        if (articleMatch !== null) {
+            const refused = parseQuery(url.searchParams);
+            if (refused !== null) return jsonResponse(refused.body, refused.status);
+            if (articleMatch[1] === undefined) {
+                return jsonResponse(
+                    await listArticleRuns({ projectPath, worksDir, fs, actionsEnabled: await actionsEnabled }),
+                    200,
+                );
+            }
+            const decode = (raw: string) => {
+                try {
+                    return decodeURIComponent(raw);
+                } catch {
+                    return '';
+                }
+            };
+            const artifact = articleMatch[2] === undefined ? undefined : decode(articleMatch[2]);
+            const response = await articleFor(decode(articleMatch[1]), artifact);
+            return jsonResponse(response.body, response.status);
         }
         // The day digest routes (G83 task 0439) are matched before the no-query-parameter
         // gate: like the store views they declare their own parameters.
@@ -1008,7 +1082,7 @@ export default {
     fetch: (request, { projectPath }) => {
         let handler = handlers.get(projectPath);
         if (handler === undefined) {
-            handler = createBoardHandler({ projectPath });
+            handler = createBoardHandler({ projectPath, worksDir: resolveWorksDir() });
             handlers.set(projectPath, handler);
         }
         return handler.fetch(request);

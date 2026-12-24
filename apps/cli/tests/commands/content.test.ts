@@ -11,6 +11,7 @@ describe('content command module', () => {
         // 0367: the article noun shares only the two generate step verbs (`generate-check`,
         // `generate-bundle`); the news-only five are registered on `kk news` alone (design §1.3 R1).
         expect(noun?.commands.map((command) => command.name()).sort()).toEqual([
+            'edit',
             'generate',
             'generate-bundle',
             'generate-check',

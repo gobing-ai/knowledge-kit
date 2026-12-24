@@ -1,4 +1,4 @@
-import { basename } from 'node:path';
+import { basename, dirname } from 'node:path';
 import type { ActionKind, Recipe } from '@gobing-ai/kk-board/contracts';
 import { PublishWindowSchema } from '../publish-core';
 
@@ -24,6 +24,18 @@ const CHANNEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 /** A content digest, as `kk news edit --base-sha` takes it. */
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
+
+/** An article run slug, as `kk article new --slug` accepts it, bounded to one path segment. */
+export const SLUG_PATTERN = /^(?=.{1,96}$)[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** A project-relative Markdown brief: safe segments only, no `..`, no absolute path. */
+const BRIEF_PATTERN = /^(?:[A-Za-z0-9_][A-Za-z0-9._-]*\/)*[A-Za-z0-9_][A-Za-z0-9._-]*\.md$/;
+
+/** The article drafts `article-edit` / `article-revert` may touch (G88, task 0564). */
+export const ARTICLE_EDIT_ARTIFACTS = ['draft', 'draft-ja', 'draft-zh'] as const;
+
+/** The workflow folder every article run lives under; a `workDir` outside it is refused. */
+const ARTICLE_RUNS_DIR = 'kk-article-generate';
 
 /** The engines `kk news generate-voice --engine` accepts (its `--help` enum, frozen here). */
 export const VOICE_ENGINES = ['voxcpm', 'gemini', 'omnivoice', 'voicebox', 'vibe-voice'] as const;
@@ -53,6 +65,14 @@ export const ACTION_KINDS: readonly ActionKind[] = [
     'store-release',
     'edit-artifact',
     'revert-artifact',
+    'news-publish-check',
+    'article-new',
+    'article-generate',
+    'article-publish',
+    'article-publish-retry',
+    'article-publish-check',
+    'article-edit',
+    'article-revert',
 ];
 
 /** The keys each kind accepts; anything else is refused rather than ignored. */
@@ -65,6 +85,14 @@ const ALLOWED_KEYS: Record<ActionKind, readonly string[]> = {
     'store-release': ['runId'],
     'edit-artifact': ['day', 'artifact', 'baseSha'],
     'revert-artifact': ['day', 'artifact'],
+    'news-publish-check': ['day', 'dayDir', 'window'],
+    'article-new': ['slug', 'from'],
+    'article-generate': ['slug'],
+    'article-publish': ['slug', 'window', 'dummy'],
+    'article-publish-retry': ['slug', 'window', 'channels'],
+    'article-publish-check': ['slug', 'workDir', 'window'],
+    'article-edit': ['slug', 'artifact', 'baseSha'],
+    'article-revert': ['slug', 'artifact'],
 };
 
 /** A refused action parameter: the offending key, named, with nothing of its value echoed. */
@@ -119,14 +147,30 @@ function oneOf(params: Record<string, string>, key: string, values: readonly str
     return value;
 }
 
+/** An absolute directory named exactly for the run it belongs to (a day or an article slug). */
+function runDir(params: Record<string, string>, key: string, name: string, parent?: string): string {
+    const value = required(params, key);
+    if (!value.startsWith('/') && !/^[A-Za-z]:[\\/]/.test(value)) {
+        throw new ActionParamError(key, `'${key}' must be an absolute path.`);
+    }
+    if (basename(value) !== name) throw new ActionParamError(key, `'${key}' must end with the run it names.`);
+    if (parent !== undefined && basename(dirname(value)) !== parent) {
+        throw new ActionParamError(key, `'${key}' must live under ${parent}.`);
+    }
+    return value;
+}
+
 /** A day-bound directory: absolute, and named exactly for the day it belongs to. */
 function dayDir(params: Record<string, string>, day: string): string {
-    const value = required(params, 'dayDir');
-    if (!value.startsWith('/') && !/^[A-Za-z]:[\\/]/.test(value)) {
-        throw new ActionParamError('dayDir', "'dayDir' must be an absolute path.");
+    return runDir(params, 'dayDir', day);
+}
+
+/** The `dummy` flag: absent, 'true' or 'false' — anything else is refused. */
+function dummyOf(params: Record<string, string>): boolean {
+    if (params.dummy !== undefined && params.dummy !== 'true' && params.dummy !== 'false') {
+        throw new ActionParamError('dummy', "'dummy' must be 'true' or 'false'.");
     }
-    if (basename(value) !== day) throw new ActionParamError('dayDir', "'dayDir' must end with the day it names.");
-    return value;
+    return params.dummy === 'true';
 }
 
 /** The channels of a retry, as the plan's `--channels` csv: safe tokens, bounded count. */
@@ -178,10 +222,7 @@ export function resolveArgv(kind: ActionKind, params: Record<string, string>): R
         case 'publish-window': {
             const day = match(params, 'day', DAY_PATTERN, 'a YYYYMMDD day');
             const window = oneOf(params, 'window', PUBLISH_WINDOWS);
-            const dummy = params.dummy === 'true';
-            if (params.dummy !== undefined && params.dummy !== 'true' && params.dummy !== 'false') {
-                throw new ActionParamError('dummy', "'dummy' must be 'true' or 'false'.");
-            }
+            const dummy = dummyOf(params);
             return {
                 argv: ['kk', 'news', 'publish', '--run-date', day, '--window', window, ...(dummy ? ['--dummy'] : [])],
                 live: !dummy,
@@ -239,7 +280,91 @@ export function resolveArgv(kind: ActionKind, params: Record<string, string>): R
                 bodyBound: true,
             };
         }
+        case 'news-publish-check': {
+            const day = match(params, 'day', DAY_PATTERN, 'a YYYYMMDD day');
+            const dir = dayDir(params, day);
+            const window = oneOf(params, 'window', PUBLISH_WINDOWS);
+            return { argv: ['kk', 'news', 'publish-check', '--work-dir', dir, '--window', window], live: false };
+        }
+        case 'article-new': {
+            const slug = match(params, 'slug', SLUG_PATTERN, 'a lowercase slug');
+            const from = match(params, 'from', BRIEF_PATTERN, 'a project-relative .md path');
+            // `kk article new` is idempotent on an existing request.json, so no existence check here.
+            return { argv: ['kk', 'article', 'new', '--slug', slug, '--from', from], live: false };
+        }
+        case 'article-generate': {
+            const slug = match(params, 'slug', SLUG_PATTERN, 'a lowercase slug');
+            const argv = ['kk', 'article', 'generate', '--slug', slug, '--auto'];
+            return { argv, dryRunArgv: [...argv, '--dry-run'], live: false };
+        }
+        case 'article-publish': {
+            const slug = match(params, 'slug', SLUG_PATTERN, 'a lowercase slug');
+            const window = oneOf(params, 'window', PUBLISH_WINDOWS);
+            const dummy = dummyOf(params);
+            const argv = [
+                'kk',
+                'article',
+                'publish',
+                '--slug',
+                slug,
+                '--window',
+                window,
+                ...(dummy ? ['--dummy'] : []),
+            ];
+            return { argv, dryRunArgv: [...argv, '--dry-run'], live: !dummy };
+        }
+        case 'article-publish-retry': {
+            const slug = match(params, 'slug', SLUG_PATTERN, 'a lowercase slug');
+            const window = oneOf(params, 'window', PUBLISH_WINDOWS);
+            const retry = ['kk', 'article', 'publish', '--slug', slug, '--window', window, '--retry'];
+            const list = params.channels === undefined ? [] : ['--channels', channels(params).join(',')];
+            return { argv: [...retry, ...list], dryRunArgv: [...retry, ...list, '--dry-run'], live: true };
+        }
+        case 'article-publish-check': {
+            const slug = match(params, 'slug', SLUG_PATTERN, 'a lowercase slug');
+            const dir = runDir(params, 'workDir', slug, ARTICLE_RUNS_DIR);
+            const window = oneOf(params, 'window', PUBLISH_WINDOWS);
+            return { argv: ['kk', 'article', 'publish-check', '--work-dir', dir, '--window', window], live: false };
+        }
+        case 'article-edit': {
+            const slug = match(params, 'slug', SLUG_PATTERN, 'a lowercase slug');
+            const artifact = oneOf(params, 'artifact', ARTICLE_EDIT_ARTIFACTS);
+            const baseSha = match(params, 'baseSha', SHA256_PATTERN, 'a sha256 hex digest');
+            return {
+                argv: [
+                    'kk',
+                    'article',
+                    'edit',
+                    '--slug',
+                    slug,
+                    '--artifact',
+                    artifact,
+                    '--from-file',
+                    '-',
+                    '--base-sha',
+                    baseSha,
+                ],
+                live: false,
+                bodyBound: true,
+                stdinBody: true,
+            };
+        }
+        case 'article-revert': {
+            const slug = match(params, 'slug', SLUG_PATTERN, 'a lowercase slug');
+            const artifact = oneOf(params, 'artifact', ARTICLE_EDIT_ARTIFACTS);
+            return {
+                argv: ['kk', 'article', 'edit', '--slug', slug, '--artifact', artifact, '--revert'],
+                live: false,
+                bodyBound: true,
+            };
+        }
     }
+}
+
+/** The run-relative path of one article draft (`kk article edit` and the plane's preview share it). */
+export function articleDraftRelative(artifact: string): string {
+    const locale = artifact === 'draft-ja' ? '.ja' : artifact === 'draft-zh' ? '.zh' : '';
+    return `3-draft-draft-article${locale}.md`;
 }
 
 /**

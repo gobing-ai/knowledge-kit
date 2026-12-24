@@ -20,6 +20,7 @@ import {
     resolveChannelProfileDir,
     resolveSelector,
 } from '@gobing-ai/publish-harness/browser';
+import { prepareMermaidImages } from '@gobing-ai/publish-harness/mermaid-images';
 import {
     type BrowserLauncher,
     BrowserProfileMissingError,
@@ -199,6 +200,15 @@ export class SubstackBrowserTransport implements PublishTransport {
             typeof payload.options?.publicationUrl === 'string' ? payload.options.publicationUrl : undefined;
         const publication = resolvePublicationUrl(requestedUrl);
         if ('error' in publication) return fail(publication.error);
+        let preparedContent = payload.content;
+        try {
+            const prepared = await prepareMermaidImages(payload.content.body, { channel: 'substack-pub' });
+            if (prepared.markdown !== payload.content.body) {
+                preparedContent = { ...payload.content, body: prepared.markdown };
+            }
+        } catch (error) {
+            return fail(errorMessage(error));
+        }
 
         const override = typeof payload.options?.profileDir === 'string' ? payload.options.profileDir : undefined;
         const profileDir = resolveChannelProfileDir(CHANNEL, override);
@@ -230,7 +240,7 @@ export class SubstackBrowserTransport implements PublishTransport {
                     // a bounded step like every other one, not the 180s interactive login wait.
                     timeoutMs: this.stepTimeoutMs,
                 },
-                async ({ page }) => this.runEditorFlow(page, payload.content, publishStatus, profileDir),
+                async ({ page }) => this.runEditorFlow(page, preparedContent, publishStatus, profileDir),
             );
         } catch (error) {
             const hint = needsLogin(error) ? ` — run: ${LOGIN_INSTRUCTION}` : '';

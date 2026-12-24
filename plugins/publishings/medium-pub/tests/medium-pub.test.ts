@@ -1,9 +1,10 @@
 import { describe, expect, spyOn, test } from 'bun:test';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { type Content, ResultSchema } from '@gobing-ai/kk-core';
 import { FakeFileCliTransport } from '@gobing-ai/publish-harness';
+import { mermaidCachePath } from '@gobing-ai/publish-harness/mermaid-images';
 import { createBufferTarget, setDefaultOutputTargets } from '@gobing-ai/ts-utils';
 import { runInvoke } from '../../../../apps/cli/src/invoke';
 import { channelConfig, isAuthenticated } from '../src/browser-rail';
@@ -363,6 +364,128 @@ describe('medium-pub plugin', () => {
                 expect(checkCode).toBe(0);
                 expect(checkLines.at(-1)).toContain('verified');
             });
+        } finally {
+            await rm(tmpDir, { recursive: true, force: true });
+        }
+    });
+
+    test('a mermaid fence uploads the cached PNG through the Medium image rail and upload failure blocks the draft', async () => {
+        const tmpDir = join(process.cwd(), '.works/tmp/test-medium-mermaid');
+        await mkdir(tmpDir, { recursive: true });
+        const source = 'graph TD\n  Md[Medium] --> Img[Image]';
+        const pngPath = mermaidCachePath(source);
+        mkdirSync(join(pngPath, '..'), { recursive: true });
+        writeFileSync(
+            pngPath,
+            Buffer.concat([
+                Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+                Buffer.from([0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]),
+                Buffer.alloc(13),
+                Buffer.from([0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44]),
+                Buffer.alloc(4),
+            ]),
+        );
+        const makeRichPage = (failUpload: boolean) => {
+            let url = 'about:blank';
+            let imgs = 0;
+            const uploaded: string[] = [];
+            const leaf = (selector: string) => ({
+                count: async () => (selector.includes('graf--figure img') ? imgs : 1),
+                isVisible: async () => true,
+                waitFor: async () => undefined,
+                click: async () => undefined,
+                fill: async () => undefined,
+                focus: async () => undefined,
+            });
+            return {
+                uploaded,
+                page: {
+                    url: () => url,
+                    title: async () => 'New story — Medium',
+                    goto: async (u: string) => {
+                        url = u;
+                    },
+                    locator: (selector: string) => ({
+                        first: () => leaf(selector),
+                        count: async () => (selector.includes('graf--figure img') ? imgs : 1),
+                    }),
+                    waitForEvent: async () => ({
+                        setFiles: async (p: string) => {
+                            uploaded.push(p);
+                            if (!failUpload) imgs += 1;
+                        },
+                    }),
+                    keyboard: { press: async () => undefined },
+                    waitForTimeout: async () => undefined,
+                    evaluate: async (expression: string) => {
+                        if (expression.includes('saving')) return 'saved';
+                        if (expression.includes('cdn-images-')) return imgs > 0;
+                        if (expression.includes('ClipboardEvent')) {
+                            url = 'https://medium.com/p/abcdef123456/edit';
+                            return true;
+                        }
+                        return true;
+                    },
+                },
+            };
+        };
+        const launcherFor = (page: unknown) => ({
+            async launch() {
+                return { pages: () => [page], newPage: async () => page, close: async () => undefined };
+            },
+        });
+        try {
+            const body = `\`\`\`mermaid\n${source}\n\`\`\`\n\nCaption text\n`;
+            const okPage = makeRichPage(false);
+            const ok = await new MediumBrowserTransport('script', {
+                launcher: launcherFor(okPage.page) as never,
+                stepTimeoutMs: 150,
+            }).publish({
+                content: { title: 'Mermaid Medium', body, format: 'markdown' },
+                options: { profileDir: tmpDir },
+            });
+            expect(ok.ok).toBe(true);
+            expect(okPage.uploaded).toEqual([pngPath]);
+            expect(body).toContain('```mermaid');
+
+            const failPage = makeRichPage(true);
+            const failed = await new MediumBrowserTransport('script', {
+                launcher: launcherFor(failPage.page) as never,
+                stepTimeoutMs: 150,
+            }).publish({
+                content: { title: 'Mermaid Medium', body, format: 'markdown' },
+                options: { profileDir: tmpDir },
+            });
+            expect(failed.ok).toBe(false);
+            expect(failed.error).toContain('medium-pub: image upload');
+        } finally {
+            rmSync(pngPath, { force: true });
+            await rm(tmpDir, { recursive: true, force: true });
+        }
+    });
+
+    test('invalid Mermaid in the second block fails with channel and index before any browser opens', async () => {
+        const tmpDir = join(process.cwd(), '.works/tmp/test-medium-mermaid-invalid');
+        await mkdir(tmpDir, { recursive: true });
+        let launches = 0;
+        const launcher = {
+            async launch() {
+                launches += 1;
+                return { pages: () => [], newPage: async () => undefined, close: async () => undefined };
+            },
+        };
+        try {
+            const body = '```mermaid\ngraph TD\n  A-->B\n```\n\n```mermaid\ngraph LR\n  C-->D\n';
+            const result = await new MediumBrowserTransport('script', {
+                launcher: launcher as never,
+                stepTimeoutMs: 150,
+            }).publish({
+                content: { title: 'Bad Mermaid', body, format: 'markdown' },
+                options: { profileDir: tmpDir },
+            });
+            expect(result.ok).toBe(false);
+            expect(result.error).toContain('medium-pub mermaid diagram 2');
+            expect(launches).toBe(0);
         } finally {
             await rm(tmpDir, { recursive: true, force: true });
         }

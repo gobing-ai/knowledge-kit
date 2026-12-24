@@ -14,11 +14,13 @@ import {
     uploadFile,
     waitUntil,
 } from '@gobing-ai/publish-harness/browser';
+import { prepareMermaidImages } from '@gobing-ai/publish-harness/mermaid-images';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import type { Page } from 'playwright';
 import { readLocalImageBytes } from './cgi';
 import {
     assertEligibleCgiDraft,
+    assertNoDuplicateDraft,
     createWechatArticleDraft,
     extractWechatCgiSession,
     WechatCgiDraftError,
@@ -1789,18 +1791,25 @@ async function composeArticle(
 ): Promise<ComposeReport> {
     const page = entry.editor;
     const warnings: string[] = [];
+    // Mermaid diagrams become cached PNG references before tables render or the body is converted,
+    // so every generated diagram rides the editor's existing image upload rail (task 0552).
+    const preparedMermaid = await prepareMermaidImages(bodyOf(deps.content), { channel: 'wechatmp-pub' });
+    const articleDeps: ModeRunDeps =
+        preparedMermaid.markdown === bodyOf(deps.content)
+            ? deps
+            : { ...deps, content: { ...deps.content, body: preparedMermaid.markdown } };
     // 0426 R2: an illustrated payload uploads its figures FIRST. The editor assigns their CDN URLs on
     // upload and the body insert replaces the document, so the URLs must exist before that insert;
     // the pre-uploaded copies are then replaced along with the rest of the scratch document.
-    const figures = await inlineFiguresOf(deps.content);
-    if (figures.length > 0) assertInlineFigureMarkers(bodyOf(deps.content), figures);
-    const titlePath = await typeTitle(page, deps);
+    const figures = await inlineFiguresOf(articleDeps.content);
+    if (figures.length > 0) assertInlineFigureMarkers(bodyOf(articleDeps.content), figures);
+    const titlePath = await typeTitle(page, articleDeps);
     // Fill the form fields BEFORE the ProseMirror body. Measured 2026-11-23: filling 摘要 re-renders
     // the editor from its pre-body state and wipes both the pasted body and any uploaded image
     // (bodyImgs 2 → 0, body text → 0), which is why the cover picker then reports no usable images.
     for (const warning of [
-        await fillOptional(page, DIGEST_INPUT, input.digest ?? '', '摘要', deps),
-        await fillOptional(page, AUTHOR_INPUT, authorOf(deps.content), '作者', deps),
+        await fillOptional(page, DIGEST_INPUT, input.digest ?? '', '摘要', articleDeps),
+        await fillOptional(page, AUTHOR_INPUT, authorOf(articleDeps.content), '作者', articleDeps),
     ]) {
         if (warning !== null) warnings.push(warning);
     }
@@ -1812,25 +1821,58 @@ async function composeArticle(
         await attachImages(
             page,
             figures.map((figure) => figure.path),
-            deps,
+            articleDeps,
         );
-        const srcs = await waitForInlineFigureSrcs(page, figures.length, deps);
-        const body = bodyOf(deps.content);
+        const srcs = await waitForInlineFigureSrcs(page, figures.length, articleDeps);
+        const rawBody = bodyOf(articleDeps.content);
+        // 0552: generated Mermaid PNGs (and any other local body image) also ride the image rail here;
+        // the inline-figure path used to insert only the pinned figures and drop every local image.
+        const localImages = await localMarkdownImagesOf(articleDeps.content, rawBody);
+        let body = rawBody;
+        if (localImages.length > 0) {
+            await attachImages(
+                page,
+                localImages.map((image) => image.path),
+                articleDeps,
+            );
+            const localSrcs = await waitForInlineFigureSrcs(page, localImages.length, articleDeps);
+            for (let i = 0; i < localImages.length; i += 1) {
+                const rawSrc = localImages[i]?.rawSrc;
+                const cdnSrc = localSrcs[i];
+                if (rawSrc && cdnSrc) body = body.replaceAll(`(${rawSrc})`, `(${cdnSrc})`);
+            }
+        }
         await clearScratchEditor(page);
-        await insertHtmlBody(page, body, markdownToWechatHtml(withInlineFigureHtml(body, figures, srcs)), deps);
+        // 0426 R2 + 0552: convert the body once (markdown images — generated diagrams and other
+        // uploaded local images — become <img src=cdn>), then stamp each pinned figure's marker
+        // image with its data-kk-figure identity and caption. Raw HTML written before the
+        // conversion is escaped by markdownToWechatHtml, so the tags are stamped on the HTML.
+        let marked = body;
+        for (const [index, figure] of figures.entries()) {
+            const marker = new RegExp(`!\\[[^\\]]*\\]\\(kk-inline:${figure.id}\\)`);
+            marked = marked.replace(marker, () => `![${figure.altText}](${srcs[index]})`);
+        }
+        let html = markdownToWechatHtml(marked);
+        for (const [index, figure] of figures.entries()) {
+            const src = escapeHtml(String(srcs[index]));
+            const alt = escapeHtml(figure.altText);
+            const stamped = `<img src="${src}" alt="${alt}" data-kk-figure="${figure.id}"><p>${escapeFigureText(figure.caption)}</p>`;
+            html = html.replace(`<img src="${src}" alt="${alt}" />`, () => stamped);
+        }
+        await insertHtmlBody(page, body, html, articleDeps);
         await verifyInlineFigureDom(page, BODY_BLOCK, figures, srcs);
     } else {
         const tableTmpDir = join(tmpdir(), `kk-wechat-tables-${randomUUID()}`);
         try {
-            const renderedBody = await renderMarkdownTablesToPng(page, bodyOf(deps.content), tableTmpDir);
-            const localImages = await localMarkdownImagesOf(deps.content, renderedBody);
+            const renderedBody = await renderMarkdownTablesToPng(page, bodyOf(articleDeps.content), tableTmpDir);
+            const localImages = await localMarkdownImagesOf(articleDeps.content, renderedBody);
             if (localImages.length > 0) {
                 await attachImages(
                     page,
                     localImages.map((img) => img.path),
-                    deps,
+                    articleDeps,
                 );
-                const srcs = await waitForInlineFigureSrcs(page, localImages.length, deps);
+                const srcs = await waitForInlineFigureSrcs(page, localImages.length, articleDeps);
                 let rewritten = renderedBody;
                 for (let i = 0; i < localImages.length; i += 1) {
                     const rawSrc = localImages[i]?.rawSrc;
@@ -1840,9 +1882,9 @@ async function composeArticle(
                     }
                 }
                 await clearScratchEditor(page);
-                await insertHtmlBody(page, rewritten, markdownToWechatHtml(rewritten), deps);
+                await insertHtmlBody(page, rewritten, markdownToWechatHtml(rewritten), articleDeps);
             } else {
-                await insertBody(page, deps);
+                await insertBody(page, articleDeps);
             }
         } finally {
             try {
@@ -1857,26 +1899,26 @@ async function composeArticle(
     // 默认首图为封面 / 从正文选择 material (measured 2026-11-12: bodyImgs 2 → 0, then 2 again when
     // re-attached after the body). Only attach body images when non-empty (`coverSource: 'library'`
     // with no body illustrations keeps input.images empty so the cover never lands in the body).
-    if (input.images.length > 0) await attachImages(page, input.images, deps);
+    if (input.images.length > 0) await attachImages(page, input.images, articleDeps);
     // The editor raises its own 内容结构检测 notice after a paste when the body carries code fences
     // (measured 2026-11-12: two <pre> blocks). That modal covers the cover-panel opener, so every
     // later control reads as absent drift unless it is cleared first.
     await closeOpenDialogs(page);
-    const coverSource = coverSourceOf(deps.content);
-    const audioRuns = audioBlockOf(deps.content) !== null;
+    const coverSource = coverSourceOf(articleDeps.content);
+    const audioRuns = audioBlockOf(articleDeps.content) !== null;
     if (!(coverSource === 'library' && audioRuns)) {
-        const cover = await setCover(page, coverSource, deps, {
+        const cover = await setCover(page, coverSource, articleDeps, {
             // Requested identity = the article's first body image (从正文选择), or
             // `metadata.wechatmp.coverPath` / `metadata.coverImage` when `coverSource: 'library'`
             // omits body attachment and no audio uploaded it cleanly first.
-            requested: input.images[0] ?? libraryCoverFallback(deps.content),
+            requested: input.images[0] ?? libraryCoverFallback(articleDeps.content),
         });
         if (cover !== null) warnings.push(cover);
     }
     const { enrichWarnings, capabilityWarnings, coverWarnings } = await enrichArticleDraft(
         page,
-        deps.content,
-        deps.stepTimeoutMs,
+        articleDeps.content,
+        articleDeps.stepTimeoutMs,
     );
     warnings.push(...coverWarnings);
     // Layout is deliberately last: 原文链接, media insertion, and cover commitment must be part of
@@ -3054,6 +3096,19 @@ async function runCgiDraft(input: ModeInput, deps: ModeRunDeps): Promise<Result 
     // prepareArticleMedia reads + uploads each (src values are raw paths so they match keys).
     const localImages: Record<string, string> = {};
     for (const path of bodyImages) localImages[path] = path;
+    let bodyMarkdown = bodyOf(deps.content);
+    try {
+        const prepared = await prepareMermaidImages(bodyMarkdown, { channel: 'wechatmp-pub' });
+        bodyMarkdown = prepared.markdown;
+        for (const image of prepared.images) localImages[image.path] = image.path;
+    } catch (error) {
+        return ResultSchema.parse({
+            ok: false,
+            target: TARGET,
+            error: error instanceof Error ? error.message : String(error),
+            metadata: { operation: input.operation, publishStatus: deps.publishStatus, stage: 'media-preparation' },
+        });
+    }
     const imageBlock = bodyImages.map((path) => `<img src="${path}">`).join('');
     let session: Awaited<ReturnType<typeof extractWechatCgiSession>>;
     try {
@@ -3070,7 +3125,7 @@ async function runCgiDraft(input: ModeInput, deps: ModeRunDeps): Promise<Result 
         let media: WechatArticleMedia;
         try {
             media = await prepareArticleMedia(deps.entry, session, {
-                html: imageBlock + markdownToWechatHtml(bodyOf(deps.content)),
+                html: imageBlock + markdownToWechatHtml(bodyMarkdown, { allowLocalImages: true }),
                 coverPath: cover,
                 localImages,
             });
@@ -3134,6 +3189,13 @@ export async function runMode(input: ModeInput, deps: ModeRunDeps): Promise<Resu
     if (input.operation === '文章' && deps.publishStatus === 'draft') {
         const cgi = await runCgiDraft(input, deps);
         if (cgi !== undefined) return cgi;
+        try {
+            const token = await resolveConsoleToken(deps.entry);
+            if (token === undefined) throw new Error('pre-create-lookup: no session token to derive its route');
+            await assertNoDuplicateDraft(deps.entry, token, titleOf(deps.content));
+        } catch (error) {
+            return failNoEffect(error instanceof Error ? error.message : String(error));
+        }
     }
     let entry: ModeEntry;
     let composed: ComposeReport;
@@ -3350,7 +3412,7 @@ async function renderMarkdownTablesToPng(page: WechatPage, markdown: string, out
     return outLines.join('\n');
 }
 
-export function markdownToWechatHtml(markdown: string): string {
+export function markdownToWechatHtml(markdown: string, options: { allowLocalImages?: boolean } = {}): string {
     const lines = markdown.replace(/\r\n/g, '\n').split('\n');
     const out: string[] = [];
     let inCode = false;
@@ -3373,7 +3435,10 @@ export function markdownToWechatHtml(markdown: string): string {
             // longer close the attribute. The scheme allowlist is still required: escaping does not
             // neutralise `javascript:`. Non-http(s) links degrade to their label text.
             .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_m, alt: string, href: string) =>
-                /^https?:\/\//i.test(href) ? `<img src="${href}" alt="${alt}" />` : alt,
+                /^https?:\/\//i.test(href) ||
+                (options.allowLocalImages === true && !/^(?:javascript|data|vbscript):/i.test(href))
+                    ? `<img src="${href}" alt="${alt}" />`
+                    : alt,
             )
             .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, text: string, href: string) =>
                 /^https?:\/\//i.test(href) ? `<a href="${href}">${text}</a>` : text,

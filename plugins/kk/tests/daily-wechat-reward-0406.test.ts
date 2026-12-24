@@ -52,6 +52,34 @@ describe('daily 公众号 metadata — reward off, 今日要点, stripped H1, cl
     };
     const base = { links: PLACEHOLDER_LINKS, publishStatus: 'draft' as const, collection: '每日AI资讯' };
 
+    test('0406 AC1/AC4: retained live evidence establishes the blocked account and confirmed reward-off draft', async () => {
+        const evidence = (name: string) =>
+            Bun.file(new URL(`../../../docs/tasks/evidence/E92/0406/${name}`, import.meta.url));
+        expect(await evidence('measure-summary.json').json()).toMatchObject({
+            clickError: expect.stringContaining('Timeout 8000ms exceeded'),
+            mountedAfterMs: expect.any(Number),
+        });
+        expect(await evidence('reward-remeasure-20261222.json').json()).toMatchObject({
+            status: 'blocked-or-hidden',
+            rows: expect.arrayContaining([
+                expect.objectContaining({
+                    text: expect.stringContaining('无法开启赞赏，因为还没有赞赏账户授权给本公众号'),
+                    width: 0,
+                    height: 0,
+                }),
+            ]),
+            dialog: null,
+            saved: false,
+            published: false,
+        });
+        expect(await evidence('reward-row-20261222.png').exists()).toBe(true);
+        expect(await evidence('20261215-draft-confirmation.json').json()).toMatchObject({
+            receipt: { status: 'succeeded', effect: 'confirmed', mode: 'draft' },
+            payload: { operation: '文章', publishStatus: 'draft', reward: false },
+            result: { ok: true, draftAttempts: 1, draftSignal: expect.stringContaining('草稿箱'), enrichWarnings: [] },
+        });
+    });
+
     test('the 文章 variant sets reward: false while keeping 原创, 合集, 创作来源, coverSource', () => {
         const content = buildWechatArticleContent(article, base);
         const wechatmp = (content.metadata as Record<string, unknown>).wechatmp as Record<string, unknown>;
