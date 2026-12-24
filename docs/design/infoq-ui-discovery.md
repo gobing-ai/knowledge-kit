@@ -45,3 +45,19 @@ title/body (`infoq-walk3.json`). A test draft (`E92 walk3 …`) remains in the a
 
 Login, navigation, draft fill/save and reload only. The publish control was **located, never clicked** (`.submit-btn`
 发布). No 发布/提交 action was activated by automation.
+
+## 2026-12-23 — live-submit takedowns and auto-publish stance
+
+Three recent ITC posts published from this profile were taken down immediately by InfoQ's
+automatic risk control (`该内容涉嫌违规，已被下线`), confirmed through `xie.infoq.cn/wind`
+(`get_exception_list`: `sub_status: 10`, `source: 2`) and the system message
+(`风控中心内容提醒`, generic template only; no specific reason is exposed). The three articles
+are OpenRouter `2026-12-09`, fx.sh `2026-12-15`, and skills.sh `2026-12-23`. External-resource
+URL hypothesis checked against the source payloads: there is no shared external domain or
+resource URL across the three (fx.sh links only `aistudio.google.com`; OpenRouter links
+`arxiv.org` / `openrouter.ai` / `tokensperday.com`; skills.sh links JFrog/Snyk/Vercel/GitHub/
+skills.sh), and the still-live articles carry comparable outbound links. The common factor is the
+platform-side risk decision at publish time, not a single external URL. Until the cause is
+confirmed, `planPublishMatrix` keeps `infoq-pub` in draft mode (HITL/manual submit) even when a
+live window names it; the editor's publish dialog is 摘要 / 标签 / 版权 / 声明 → 确定 (the shipped
+plugin's submit selector waits for a toast/URL that this modal does not emit).

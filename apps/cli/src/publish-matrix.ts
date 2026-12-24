@@ -327,6 +327,32 @@ function targetMatchesChannel(target: PublishPresetTarget, token: string): boole
     );
 }
 
+/**
+ * Live steps that need a human at the platform console before the post can go public: 2FA/email-code
+ * or captcha flows (substack, wechatmp, weibo article) and platforms whose live publish can trigger
+ * a platform-side review takedown (InfoQ, 2026-12-23). These rows stay `draft` even when a
+ * `--live-channels` flag names them; a later HITL step promotes the saved draft instead.
+ */
+interface HitlDraftOnlyRule {
+    plugin: string;
+    operation?: string;
+}
+const HITL_DRAFT_ONLY_TARGETS: readonly HitlDraftOnlyRule[] = [
+    { plugin: 'substack-pub' },
+    { plugin: 'wechatmp-pub' },
+    { plugin: 'wechatmp2-pub' },
+    { plugin: 'infoq-pub' },
+    { plugin: 'weibo-pub', operation: 'article' },
+];
+
+/** True when this target's live control is owned by a platform HITL/2FA step, not automation. */
+export function isHitlDraftOnlyTarget(target: PublishPresetTarget): boolean {
+    return HITL_DRAFT_ONLY_TARGETS.some(
+        (rule) =>
+            rule.plugin === target.plugin && (rule.operation === undefined || rule.operation === target.operation),
+    );
+}
+
 /** Validate per-run channel selectors without touching the work directory. */
 export function validatePublishChannelTokens(preset: PublishPreset, tokens: readonly string[]): void {
     for (const token of tokens) {
@@ -361,10 +387,13 @@ export function applyChannelModes(
                       ? target.plugin
                       : undefined;
             const configMode = configKey === undefined ? undefined : channels[configKey];
+            const requestedMode = configMode ?? target.mode ?? 'draft';
+            const hitlDraftOnly = isHitlDraftOnlyTarget(target);
             const live =
+                !hitlDraftOnly &&
                 (configMode ?? target.mode) !== 'off' &&
                 liveChannels.some((token) => targetMatchesChannel(target, token));
-            const mode = live ? 'live' : (configMode ?? target.mode ?? 'draft');
+            const mode = live ? 'live' : hitlDraftOnly && requestedMode === 'live' ? 'draft' : requestedMode;
             const modeSource: PublishPlanRow['modeSource'] = live
                 ? 'flag'
                 : configMode !== undefined
@@ -762,10 +791,12 @@ async function composePlan(
         }
         // ADR-022 amendment 2026-11-12: the preset's own `mode: live` is consent, so a scheduled
         // window sends without a launch flag. `--live-channels` still promotes one row ad hoc and
-        // `--dummy` still rehearses the whole window.
+        // `--dummy` still rehearses the whole window. HITL/2FA targets stay draft: automation saves
+        // the platform draft and the operator promotes/publishes it from the HITL step.
+        const hitlDraftOnly = isHitlDraftOnlyTarget(target);
         const mode: PublishPlanRow['mode'] = input.dummy
             ? 'dummy'
-            : liveToken !== undefined || target.mode === 'live'
+            : !hitlDraftOnly && (liveToken !== undefined || target.mode === 'live')
               ? 'live'
               : target.mode === 'dummy'
                 ? 'dummy'
@@ -912,7 +943,8 @@ async function composePlan(
         // the only target it was asked to publish failed. A `--dummy` rehearsal asserts nothing
         // about the channel, so it stays optional.
         const explicitlySelected =
-            mode !== 'dummy' && (liveToken !== undefined || input.channels.some((token) => matches(target, token)));
+            mode !== 'dummy' &&
+            ((!hitlDraftOnly && liveToken !== undefined) || input.channels.some((token) => matches(target, token)));
         rows.push({
             id,
             plugin: target.plugin,

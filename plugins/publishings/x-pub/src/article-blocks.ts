@@ -405,6 +405,11 @@ export function firstComposerBlockMismatch(
     const expectedText = expected.join(' ');
     const actualText = actual.join(' ');
     if (expectedText === actualText) return undefined;
+    // Draft.js auto-links bare domains in Chinese prose (skills.sh, surge.sh) and splits those
+    // entities into separate blocks with boundary spaces; a whitespace-free comparison tolerates
+    // that rendering while still catching dropped, altered, reordered or repeated text.
+    const compact = (value: string): string => value.replace(/\s+/g, '');
+    if (compact(expectedText) === compact(actualText)) return undefined;
 
     const limit = Math.min(expectedText.length, actualText.length);
     let offset = 0;

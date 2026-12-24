@@ -290,6 +290,16 @@ describe('x-pub article truncation guardrail', () => {
         const extra = firstComposerBlockMismatch(['Alpha'], ['Alpha', 'Extra']);
         expect(extra?.block).toBe(2);
         expect(extra?.actual).toContain('Extra');
+
+        // Draft.js auto-links bare domains in Chinese prose (2026-12-23 LeaderboardCoup run) and
+        // splits the URL out of the surrounding paragraph with boundary spaces; that rendering
+        // must not fail the composer readback guard.
+        expect(
+            firstComposerBlockMismatch(
+                ['攻击命名为 LeaderboardCoup。它针对的是：skills.sh 目录（JFrog）。'],
+                ['攻击命名为 LeaderboardCoup。它针对的是：', 'skills.sh', '目录（JFrog）。'],
+            ),
+        ).toBeUndefined();
     });
 
     it('fails when the editor is absent even with empty expected prose', async () => {

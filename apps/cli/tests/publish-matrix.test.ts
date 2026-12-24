@@ -275,16 +275,68 @@ describe('publish-matrix-plan (0321 R1, R2)', () => {
             const out = captureOutput();
             try {
                 expect(
-                    await planPublishMatrix(planArgs(fx, ['--live-channels', 'wechatmp-pub']), {
+                    await planPublishMatrix(planArgs(fx, ['--live-channels', 'surfdash-pub']), {
                         projectRoot: fx.root,
                     }),
                 ).toBe(0);
                 const plan = JSON.parse(
                     readFileSync(join(fx.workDir, '4-publish/plan.after-generate.json'), 'utf-8'),
                 ) as { rows: Array<{ id: string; mode: string; approval: string }> };
-                const wechat = plan.rows.find((row) => row.id === 'wechatmp-pub.文章');
-                expect(wechat?.mode).toBe('live');
-                expect(wechat?.approval).toBe('required');
+                const surfdash = plan.rows.find((row) => row.id === 'surfdash-pub.post');
+                expect(surfdash?.mode).toBe('live');
+                expect(surfdash?.approval).toBe('required');
+            } finally {
+                out.restore();
+            }
+        }, fixture);
+    });
+
+    it('keeps HITL/2FA channels at draft even when --live-channels names them', async () => {
+        const fixture = makeFixture([
+            ...TIER0,
+            { plugin: 'substack-pub', profile: 'article', variant: 'article', tier: 2, required: false },
+            {
+                plugin: 'wechatmp2-pub',
+                operation: '文章',
+                profile: 'article',
+                variant: 'article',
+                tier: 2,
+                required: false,
+            },
+            { plugin: 'infoq-pub', profile: 'article', variant: 'article', tier: 2, required: false },
+            {
+                plugin: 'weibo-pub',
+                operation: 'article',
+                profile: 'article',
+                variant: 'article',
+                tier: 2,
+                required: false,
+            },
+            { plugin: 'weibo-pub', operation: 'post', profile: 'post', variant: 'article', tier: 3, required: false },
+        ]);
+        await withCleanup(async (fx) => {
+            const out = captureOutput();
+            try {
+                expect(
+                    await planPublishMatrix(
+                        planArgs(fx, ['--live-channels', 'substack-pub,wechatmp2-pub,infoq-pub,weibo-pub']),
+                        {
+                            projectRoot: fx.root,
+                        },
+                    ),
+                ).toBe(0);
+                const plan = JSON.parse(
+                    readFileSync(join(fx.workDir, '4-publish/plan.after-generate.json'), 'utf-8'),
+                ) as { rows: Array<{ id: string; mode: string; approval: string }> };
+                for (const id of ['substack-pub', 'wechatmp2-pub.文章', 'infoq-pub', 'weibo-pub.article']) {
+                    const row = plan.rows.find((candidate) => candidate.id === id);
+                    expect(row?.mode).toBe('draft');
+                    expect(row?.approval).toBe('none');
+                }
+                // The daily social rail's weibo post row is not article-gated and still promotes.
+                const post = plan.rows.find((candidate) => candidate.id === 'weibo-pub.post');
+                expect(post?.mode).toBe('live');
+                expect(post?.approval).toBe('required');
             } finally {
                 out.restore();
             }
