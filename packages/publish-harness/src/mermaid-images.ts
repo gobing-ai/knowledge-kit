@@ -2,7 +2,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
-import { chromium } from 'playwright';
 import { chmod, lstat, mkdirExclusive, rename, unlink } from './bot-fs';
 
 /** OS temporary cache directory for rendered Mermaid PNGs (never served remotely). */
@@ -272,6 +271,9 @@ async function loadMermaidBrowserAsset(): Promise<string> {
 /** Ephemeral, credential-free Chromium context; offline with every network request aborted. */
 const renderMermaidWithChromium: MermaidPngRenderer = async (source, outPath, context) => {
     const asset = await loadMermaidBrowserAsset();
+    // Lazy: the staged plugin bundles keep playwright external, and a top-level import would
+    // make a usage-refusal probe outside the checkout fail before argument validation.
+    const { chromium } = await import('playwright');
     const browser = await chromium.launch({ headless: true });
     try {
         const browserContext = await browser.newContext({
