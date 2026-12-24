@@ -1,5 +1,81 @@
 ## [Unreleased]
 
+## [0.2.14] - 2026-12-23
+
+### Added
+
+- feat(publish): render Mermaid diagrams to PNGs for article channels (0552) (e905ef3b0)
+<!-- src: packages/publish-harness/src/mermaid-images.ts:355 · confidence: HIGH -->
+
+- feat(board): add IT Content interim console tab to Media Desk (79ccced12)
+<!-- src: apps/board/src/desk/itc-tab.tsx:115 · confidence: HIGH -->
+
+- feat(board): add Daily AI News interim console tab to Media Desk (a71c72b21)
+<!-- src: apps/board/src/desk/daily-tab.tsx:15 · confidence: HIGH -->
+
+- feat(board): add IT Content article run projection and /api/articles routes (7e910f87b)
+<!-- src: apps/cli/src/board/article.ts:175 · confidence: HIGH -->
+
+- feat(board): add article-family action kinds and kk article edit verb (f4fca2e89)
+<!-- src: apps/cli/src/commands/content-edit.ts:372 · confidence: HIGH -->
+
+### Fixed
+
+- fix: lock HITL-only channels to draft and guard X autolinks (52002ff43)
+<!-- src: apps/cli/src/publish-matrix.ts:340 · confidence: HIGH -->
+
+- fix(publish-harness): lazy-load playwright in mermaid renderer (29bc97c47)
+<!-- src: packages/publish-harness/src/mermaid-images.ts:276 · confidence: HIGH -->
+
+- fix(ci): create GitHub Release on publish so the repo homepage shows the version (2aa63e5c4)
+<!-- src: .github/workflows/publish.yml:102 · confidence: HIGH -->
+
+- fix(ci): format 0564 verdict evidence for biome (9b80f1941)
+<!-- src: .spur/memory/evidence/0564-verdict.json:2 · confidence: HIGH -->
+
+- fix(wechatmp): refuse reward capability and duplicate article drafts (0406) (f8ebfdac7)
+<!-- src: plugins/publishings/wechatmp-pub/src/cgi-draft.ts:519 · confidence: HIGH -->
+
+- fix(board): reopen the desk store after a SQLite I/O error (a63ac31a5)
+<!-- src: apps/cli/src/board/desk.ts:441 · confidence: HIGH -->
+
+- fix(board): match daisyUI 5 card-border class in desk styles and E2E (a5adfc2e3)
+<!-- src: apps/board/src/shared/board.css:1317 · confidence: HIGH -->
+
+- fix(x-pub): block-safe article chunking and composer readback guard (0553) (883873912)
+<!-- src: plugins/publishings/x-pub/src/article-blocks.ts:327 · confidence: HIGH -->
+
+### Other
+
+- docs: close G89 board status reconciliation and task 0567 (acd2bbfd)
+
+- docs: transition verified feature records to done (2631b9f5)
+
+- docs: close retired daily-voice features and record G89 dispositions (43598b06)
+
+- docs: sync docs to shipped status and correct stale facts (08fe5ddf)
+
+- docs: add 2026-12-22 session review report (a785b380)
+
+- chore(wrap): record 0552/0553 session learnings (4dd2c47e)
+
+- test(surfdash-pub): isolate spawn probe from workflow run env (fdc189c9)
+<!-- src: plugins/publishings/surfdash-pub/tests/spawn-path-repro.test.ts:99 · confidence: HIGH -->
+
+- docs(x-pub): record measured post composer contract and readback guard (f27a2cfc)
+
+- chore(wrap): dev-run --all E92 close-out writes (012bf5d0)
+
+- test(publish): cover staged Mermaid asset and CLI bundling (0552) (7de796a8)
+<!-- src: scripts/bundle-plugins.test.ts:379 · confidence: HIGH -->
+
+- docs(features): mark G88 Media Desk interim consoles done (dbfffd72)
+
+- test(cli): drive kk news digest --push in process (e722e379)
+<!-- src: apps/cli/tests/commands/news-digest-push-inproc.test.ts:63 · confidence: HIGH -->
+
+- docs(plan): plan G88 Media Desk interim consoles for daily news and IT articles (3a49314b)
+
 ## [0.2.13] - 2026-12-20
 
 ### Added
