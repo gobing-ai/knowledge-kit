@@ -6,7 +6,7 @@ status: done
 priority: P2
 tags: []
 created_at: "2026-11-26T00:25:50.843Z"
-updated_at: "2026-12-24T01:48:40.865Z"
+updated_at: "2026-12-24T04:18:20.149Z"
 ---
 
 # G85: Daily AI Voice digest push notification
@@ -101,6 +101,8 @@ Feature: Daily AI Voice digest push notification
 <!-- END AUTO-GENERATED -->
 
 ## Notes
+
+- 2026-12-23: G89 disposition: stays done. `kk news digest` push is CLI and config only, so commit 5d8328ad4, which removed the Daily AI Voice Board module, did not affect it.
 
 ## History
 

@@ -6,7 +6,7 @@ status: backlog
 priority: P2
 tags: []
 created_at: "2026-12-21T22:27:44.910Z"
-updated_at: "2026-12-21T22:27:54.295Z"
+updated_at: "2026-12-24T04:18:09.493Z"
 ---
 
 # G89: Reconcile Daily AI Voice board feature status after module removal
@@ -24,14 +24,23 @@ Bring the Daily AI Voice Board feature records (G82 summary, G83 ops console, G8
 ## Acceptance Criteria
 
 ```gherkin
-# Keep the Feature: line (feature check L3.ac-bdd-error without it). Each Scenario: title is the
-# identity key tasks reference verbatim ("- [ ] AC1 — <title>"); number R1, R2, …; never rename after tasks link.
 Feature: Reconcile Daily AI Voice board feature status after module removal
 
-  Scenario: Basic acceptance
-    Given a precondition
-    When an action
-    Then an expected outcome
+  Scenario: R1 — Every affected feature has a recorded disposition
+    Given commit 5d8328ad4 removed the Daily AI Voice Board module
+    When a reader opens G82, G83, G84 or G85
+    Then the record is closed or states why it stays open
+    And its Notes name what survives and where
+
+  Scenario: R2 — Surface that was not carried over is named
+    Given the Media Desk Daily AI News tab (G88) replaces the module
+    When a panel or tab of the old module has no successor
+    Then the owning feature's Notes say it is retired without a replacement
+
+  Scenario: R3 — The status table matches the feature tree
+    Given the dispositions are recorded
+    When docs/05_FEATURES.md is compared with the feature records
+    Then the rows for G82, G83, G84, G85 and G89 show the same status
 ```
 
 ## Tasks

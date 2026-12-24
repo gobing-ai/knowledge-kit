@@ -6,7 +6,7 @@ status: active
 priority: P2
 tags: []
 created_at: "2026-11-26T00:25:50.209Z"
-updated_at: "2026-12-24T01:20:41.249Z"
+updated_at: "2026-12-24T04:18:08.269Z"
 ---
 
 # G84: Daily AI Voice in-board artifact editor
@@ -104,7 +104,7 @@ Feature: Daily AI Voice in-board artifact editor
 
 ## Notes
 
-- 2026-12-23: commit 5d8328ad4 removed the Daily AI Voice Board module. `kk news edit`, its revert and the edit action kinds remain, and the G88 console carries the editor. Kept active until G89 re-verifies R4 against that console.
+- 2026-12-23: commit 5d8328ad4 removed the Daily AI Voice Board module. `kk news edit`, its revert and the edit action kinds remain, and the G88 console carries the editor. G89 disposition: closed as delivered by tasks 0444 and 0445. R4 and R6 hold in that console: `ArtifactEditor` in `apps/board/src/desk/console-panel.tsx` previews the diff, saves with the token and base sha, and offers a reload on conflict; `apps/cli/tests/board/action-plane-edit.test.ts` covers the plane.
 
 ## History
 

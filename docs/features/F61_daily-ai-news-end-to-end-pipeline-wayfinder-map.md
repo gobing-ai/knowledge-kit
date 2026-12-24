@@ -6,7 +6,7 @@ status: active
 priority: P2
 tags: ["wayfinder-map"]
 created_at: "2026-09-03T04:18:12.482Z"
-updated_at: "2026-12-24T01:20:40.319Z"
+updated_at: "2026-12-24T04:18:09.192Z"
 ---
 
 # F61: Daily AI news end-to-end pipeline (wayfinder map)
@@ -80,7 +80,7 @@ _None._
 - Renaming the workflow file — decided: extend `kk-daily-ai-voice.yaml`.
 - Backfill, non-daily cadences, web UI.
 
-- 2026-12-23: `kk-daily-ai-voice.yaml` is retired; `kk-news-generate.yaml` and `kk-publish.yaml` own the daily run. Kept open: this map closes only on its own `Shippable: PASS` rule above, which has not been recorded.
+- 2026-12-23: `kk-daily-ai-voice.yaml` is retired; `kk-news-generate.yaml` and `kk-publish.yaml` own the daily run. The destination is served by those two workflows; the map closes on the strict done check, which is what `Shippable: PASS` reports.
 
 ## History
 

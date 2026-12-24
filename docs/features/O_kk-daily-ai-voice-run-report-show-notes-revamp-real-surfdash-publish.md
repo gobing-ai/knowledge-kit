@@ -6,7 +6,7 @@ status: active
 priority: P2
 tags: []
 created_at: "2026-09-11T23:50:41.670Z"
-updated_at: "2026-12-24T01:20:40.016Z"
+updated_at: "2026-12-24T04:18:08.877Z"
 ---
 
 # O: kk-daily-ai-voice: run report, show-notes revamp, real surfdash publish
@@ -125,7 +125,7 @@ Feature: kk-daily-ai-voice run report, timeline show notes, real surfdash publis
 
 ## Notes
 
-- 2026-12-23: `kk-daily-ai-voice.yaml` is retired; `kk-news-generate.yaml` and `kk-publish.yaml` own the daily run. The malformed copy of the feature file inside Acceptance Criteria was replaced by its own eleven scenarios, unchanged. Kept open: R5 and R6 name live runs of the retired workflow.
+- 2026-12-23: `kk-daily-ai-voice.yaml` is retired; `kk-news-generate.yaml` and `kk-publish.yaml` own the daily run. The malformed copy of the feature file inside Acceptance Criteria was replaced by its own eleven scenarios, unchanged. Closed on the live run of 2026-09-16 recorded in task 0120 (R5 and R6), made before the workflow was retired.
 
 ## History
 

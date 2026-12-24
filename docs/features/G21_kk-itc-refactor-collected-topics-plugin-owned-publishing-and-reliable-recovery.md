@@ -6,7 +6,7 @@ status: active
 priority: P2
 tags: []
 created_at: "2026-10-15T21:56:49.422Z"
-updated_at: "2026-12-24T01:28:17.064Z"
+updated_at: "2026-12-24T04:18:06.412Z"
 ---
 
 # G21: kk-itc refactor: collected topics, plugin-owned publishing and reliable recovery
@@ -187,7 +187,7 @@ Feature: Reliable extensible IT content workflow
 
 2026-10-15 planning revision: operator feedback supersedes the initial pure-FSM recommendation. ADR-040 amendment and docs/design/kk-itc-refactor.md now specify a DAG plus bounded authoring child, canonical KK config/workspace defaults, and an optional versioned SEO handoff. Existing R1–R12 identities remain unchanged; R13–R18 capture the added constraints. Tasks 0301/0302/0303 carry these new scenarios. The earlier run handoff is historical and its planning digests become stale after this revision; use the current task contracts and revision readiness report. No implementation starts in this revision.
 
-2026-12-23 — all linked tasks are finished, but its scenarios name the `kk-itc` workflow and Board ITC reader, which no longer exists (deleted in `86ec3defa` and `7c4b91c67`; `kk-article-generate.yaml` and `kk-publish.yaml` replace them). These scenarios cannot be re-verified on the current tree, so the feature stays open until the operator re-scopes it to the replacement workflow or closes it as historical.
+2026-12-23 — all linked tasks are finished, but its scenarios name the `kk-itc` workflow and Board ITC reader, which no longer exists (deleted in `86ec3defa` and `7c4b91c67`; `kk-article-generate.yaml` and `kk-publish.yaml` replace them). These scenarios cannot be re-verified on the current tree, so the operator closed the feature as historical on 2026-12-23: its linked tasks delivered it, the workflow was later retired, and its scenarios were not re-checked against the replacement.
 
 ## History
 

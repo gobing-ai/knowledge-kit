@@ -6,7 +6,7 @@ status: active
 priority: P2
 tags: []
 created_at: "2026-11-18T04:02:01.002Z"
-updated_at: "2026-12-24T01:20:41.549Z"
+updated_at: "2026-12-24T04:18:08.567Z"
 ---
 
 # L3: 每日AI乱炖节目定位、判断与分发升级
@@ -173,7 +173,7 @@ Feature: Daily AI News editorial and delivery uplift
 
 ## Notes
 
-- 2026-12-23: commit 5d8328ad4 removed the Daily AI Voice Board module. R11 names that module; R12 and R13 are now served by the G88 console. Kept active until G89 re-scopes R11 to R13.
+- 2026-12-23: commit 5d8328ad4 removed the Daily AI Voice Board module. R11 names that module; R12 and R13 are now served by the G88 console. G89 disposition: closed as delivered by its tasks. R11 is historical, as its module is retired.
 
 ## History
 

@@ -6,7 +6,7 @@ status: active
 priority: P2
 tags: []
 created_at: "2026-11-10T04:00:40.155Z"
-updated_at: "2026-12-24T01:28:17.988Z"
+updated_at: "2026-12-24T04:18:07.308Z"
 ---
 
 # L2: daily-ai-voice-quasi-news-podcast-cover
@@ -92,7 +92,7 @@ Feature: daily-ai-voice-quasi-news-podcast-cover
 
 ## Notes
 
-2026-12-23 — all linked tasks are finished, but R5 name `kk-daily-ai-voice3`, which no longer exists (deleted in `86ec3defa`; `kk-news-generate.yaml` replaces it). These scenarios cannot be re-verified on the current tree, so the feature stays open until the operator re-scopes it to the replacement workflow or closes it as historical.
+2026-12-23 — all linked tasks are finished, but R5 name `kk-daily-ai-voice3`, which no longer exists (deleted in `86ec3defa`; `kk-news-generate.yaml` replaces it). These scenarios cannot be re-verified on the current tree, so the operator closed the feature as historical on 2026-12-23: its linked tasks delivered it, the workflow was later retired, and its scenarios were not re-checked against the replacement.
 
 ## History
 

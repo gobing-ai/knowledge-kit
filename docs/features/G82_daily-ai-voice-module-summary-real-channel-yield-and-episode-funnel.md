@@ -6,7 +6,7 @@ status: active
 priority: P2
 tags: []
 created_at: "2026-10-22T17:52:31.280Z"
-updated_at: "2026-12-24T01:20:40.639Z"
+updated_at: "2026-12-24T04:18:07.634Z"
 ---
 
 # G82: Daily AI Voice module Summary: real channel yield and episode funnel
@@ -87,7 +87,7 @@ Feature: Daily AI Voice module Summary: real channel yield and episode funnel
 
 Evidence motivating the feature (2026-10-22): the run `6edae93b` closed as no-content at 8.9 min against a 15 min floor with a 4-item pool (one topic-boundary exclusion — a `lawsuit` hit under the `policy-dispute` rule as it stood that day; the rule was narrowed to `prc-leadership` later the same day), while `horizon-ingest` had returned 0 documents since 2026-10-20 12:44 and `rss`/`youtube` produced 0 new items on 2026-10-21/22. None of it was visible in the module.
 
-- 2026-12-23: commit 5d8328ad4 removed the Daily AI Voice Board module. The per-source yield panels survive in the Collect module (`apps/board/src/shared/channel-yield.tsx`); the Summary tab and its episode funnel do not. Kept active until G89 re-scopes or cancels the funnel scenarios.
+- 2026-12-23: commit 5d8328ad4 removed the Daily AI Voice Board module. The per-source yield panels survive in the Collect module (`apps/board/src/shared/channel-yield.tsx`); the Summary tab and its episode funnel do not. G89 disposition: closed as delivered by task 0320. R1 and R2 live on in Collect. The funnel panel (R3 to R5) is retired with no replacement UI; `apps/cli/src/board/daily-voice.ts` still projects the funnel.
 
 ## History
 
