@@ -10,6 +10,9 @@ derived_from: [00_ADR, 01_PRD, 03_ARCHITECTURE]
 
 # I5: admitted computation and source-bound run attestation
 
+> **File status (2026-12-23).** Paths named below that are not in the tree:
+> - deleted in `5d8328ad4`: `apps/board/tests/wiki-computation-dom.test.ts`.
+
 ## 1. Decision, threat model and dependencies
 
 ADR-065 defines KK's first consumer execution profile, kk-builtin-v1. Imported computation and

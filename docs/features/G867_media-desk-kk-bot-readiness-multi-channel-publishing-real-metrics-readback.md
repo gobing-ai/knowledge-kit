@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G867"
 name: "Media Desk kk bot readiness, multi-channel publishing & real metrics readback"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-07T20:33:58.229Z"
-updated_at: "2026-12-08T05:17:01.188Z"
+updated_at: "2026-12-24T01:48:49.469Z"
 ---
 
 # G867: Media Desk kk bot readiness, multi-channel publishing & real metrics readback
@@ -55,9 +55,9 @@ Feature: Media Desk kk bot readiness, multi-channel publishing & real metrics re
 
   Scenario: R4 Channel-aware Studio Publish drawer with bot readiness, mode selection, and receipt links
     # covers: I4
-    Given an operator opens the Publish drawer for an item in Media Desk Studio
+    Given an operator opens the Publish Center for an item in Media Desk
     When GET /api/desk/channels returns live channel and bot readiness
-    Then the drawer displays per-channel readiness badges, a bot refresh action, dummy, draft, and live mode selection, and links to recorded publish receipts
+    Then the Publish Center displays per-channel readiness badges, a bot refresh action, dummy, draft, and live mode selection, and links to recorded publish receipts
     And mutating controls disable gracefully when board.actions.enabled is false
 ```
 
@@ -73,7 +73,11 @@ Feature: Media Desk kk bot readiness, multi-channel publishing & real metrics re
 
 ## Notes
 
+2026-12-23 — amended: the Studio Publish drawer became the Publish Center (`1367547fe`, G87); R4 now names it. The scenario title is unchanged so task links stay valid.
+
 ## History
 
 - 2026-12-08T05:17:01.188Z backlog → active (system)
+- 2026-12-24T01:48:45.592Z active → verifying (system)
+- 2026-12-24T01:48:49.469Z verifying → done (system)
 

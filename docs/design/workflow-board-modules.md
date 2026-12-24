@@ -10,6 +10,12 @@ tags: [board, workflows, observability]
 
 # Workflow visibility in Spur Board
 
+> **File status (2026-12-23).** Paths named below that are not in the tree:
+> - deleted in `78fe9c2ed`: `plugins/kk/workflows/kk-daily-ai-voice2.yaml`, `apps/cli/tests/voice2-dag.test.ts`.
+> - deleted in `86ec3defa`: `plugins/kk/workflows/kk-itc.yaml`, `apps/cli/tests/kk-itc-workflow.test.ts`.
+> - deleted in `7c4b91c67`: `apps/cli/tests/board/itc.test.ts`.
+> - planned here but never added at that path: `apps/board/tests/daily-voice.test.ts`, `apps/board/tests/itc.test.ts`.
+
 ## 1. Outcome and scope
 
 Three native modules give the local operator a consistent way to inspect collection,

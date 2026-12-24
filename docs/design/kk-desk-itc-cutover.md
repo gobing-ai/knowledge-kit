@@ -9,6 +9,10 @@ adr: ADR-069
 
 # Cutover and Retirement of Legacy IT Content (`kk-itc`) Module
 
+> **File status (2026-12-23).** Paths named below that are not in the tree:
+> - deleted in `7c4b91c67`: `apps/cli/src/board/itc.ts`.
+> - planned here but never added at that path: `apps/cli/tests/desk-migrate-itc.test.ts`.
+
 Post-readiness cutover plan for replacing legacy `IT Content` (`kk-itc`) with `kk-desk` ("Media Desk", `G86`). Grounded in `docs/00_ADR.md` **ADR-069** and `docs/design/kk-desk-article-workbench.md`.
 
 ---

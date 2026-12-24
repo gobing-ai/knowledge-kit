@@ -2,11 +2,11 @@
 schema_version: 1
 id: "E9"
 name: "Reusable browser sessions for publish channels"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-09-27T04:10:01.049Z"
-updated_at: "2026-11-15T04:35:12.237Z"
+updated_at: "2026-12-24T01:48:02.899Z"
 ---
 
 # E9: Reusable browser sessions for publish channels
@@ -82,4 +82,6 @@ Feature: Reusable browser sessions for publish channels
 ## History
 
 - 2026-09-28T01:17:16.655Z backlog → active (system)
+- 2026-12-24T01:48:00.142Z active → verifying (system)
+- 2026-12-24T01:48:02.899Z verifying → done (system)
 

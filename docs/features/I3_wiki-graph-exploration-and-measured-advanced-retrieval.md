@@ -6,7 +6,7 @@ status: done
 priority: P2
 tags: []
 created_at: "2026-12-01T05:18:42.079Z"
-updated_at: "2026-12-02T10:31:26.377Z"
+updated_at: "2026-12-24T01:20:13.036Z"
 ---
 
 # I3: Wiki graph exploration and measured advanced retrieval
@@ -17,10 +17,11 @@ Help readers navigate relevant wiki relationships and determine whether a bounde
 
 ## Scope
 
-- In: bounded read-only graph exploration inside the I2 wiki reader, with accessible page navigation and explicit truncation.
+- In: bounded read-only graph exploration through the I2 read-only wiki API, with explicit truncation.
 - In: a reproducible offline graph-ranking comparison using the I2 bilingual baseline, with recorded accept/reject/inconclusive outcomes.
 - In: explicit I2 task dependencies, compatibility, safe page access and ready-depth implementation specifications.
 - Out: new graph services, provider calls, embeddings or dependencies; global force-layout graphs; production ranking/default changes; source mutation, deployment and publishing.
+- Amendment (2026-12-23): commit 5d8328ad4 removed the Board wiki UI. Graph exploration is an API surface only.
 
 ## Acceptance Criteria
 
@@ -31,9 +32,9 @@ Feature: Wiki graph exploration and measured advanced retrieval
   Scenario: R1 — Explore a bounded wiki neighborhood without changing vault content
     # covers: I1, I3
     Given I2 canonical graph and reader contracts and a configured vault with cycles, Chinese titles and unresolved links
-    When a reader selects a root page and navigates its directed links and backlinks
+    When a client requests a root page and follows its directed links and backlinks
     Then at most 50 nodes and 200 edges within depth 0 to 2 are returned with explicit truncation
-    And keyboard and pointer navigation open the same canonical pages with an equivalent accessible adjacency list
+    And every returned node resolves to the same canonical page the reader route serves
     And invalid or escaping paths are refused and no page, source snapshot or journal is modified
 
   @core

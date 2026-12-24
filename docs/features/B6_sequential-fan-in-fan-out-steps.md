@@ -2,11 +2,11 @@
 schema_version: 1
 id: "B6"
 name: "Sequential fan-in/fan-out steps"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-08-03T01:02:09.641Z"
-updated_at: "2026-10-10T07:14:31.768Z"
+updated_at: "2026-12-24T01:47:30.112Z"
 ---
 
 # B6: Sequential fan-in/fan-out steps
@@ -56,4 +56,6 @@ Feature: Sequential fan-in/fan-out steps
 - 2026-08-12T06:07:56.396Z active → verifying (system)
 - 2026-08-12T06:07:56.550Z verifying → done (system)
 - 2026-10-10T07:14:31.768Z done → active (system)
+- 2026-12-24T01:47:27.889Z active → verifying (system)
+- 2026-12-24T01:47:30.112Z verifying → done (system)
 

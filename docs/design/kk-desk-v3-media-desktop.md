@@ -9,6 +9,9 @@ adr: ADR-069
 
 # Media Desk v3 — Multi-Format Desktop, Run Trace Inspector & Bot Feedback Loop (`G87`)
 
+> **File status (2026-12-23).** Paths named below that are not in the tree:
+> - deleted in `5d8328ad4`: `apps/board/src/daily-voice/detail-view.ts`.
+
 Evolution of `kk-desk` (`G86` / `G864`–`G869`) from a stitched v2 workbench into a cohesive, workflow-bound daily multi-media desktop anchored to the approved Google Stitch + daisyUI v5 static HTML prototypes in `docs/design/prototypes/kk-desk/`. Binding decisions live in `docs/00_ADR.md` **ADR-069 (Amendment 2026-12-17)**.
 
 ---

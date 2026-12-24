@@ -6,7 +6,7 @@ status: active
 priority: P2
 tags: ["wayfinder-map"]
 created_at: "2026-09-03T04:18:12.482Z"
-updated_at: "2026-09-04T00:28:06.793Z"
+updated_at: "2026-12-24T01:20:40.319Z"
 ---
 
 # F61: Daily AI news end-to-end pipeline (wayfinder map)
@@ -43,6 +43,7 @@ Wayfinder map — deliberately **no Gherkin AC**. The ship criterion is the dest
 <!-- END AUTO-GENERATED -->
 
 ## Notes
+
 ### Open questions
 
 _None._
@@ -78,6 +79,8 @@ _None._
 - Replacing the spur workflow engine / inventing a DAG runtime.
 - Renaming the workflow file — decided: extend `kk-daily-ai-voice.yaml`.
 - Backfill, non-daily cadences, web UI.
+
+- 2026-12-23: `kk-daily-ai-voice.yaml` is retired; `kk-news-generate.yaml` and `kk-publish.yaml` own the daily run. Kept open: this map closes only on its own `Shippable: PASS` rule above, which has not been recorded.
 
 ## History
 

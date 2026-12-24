@@ -10,6 +10,9 @@ derived_from: [00_ADR, 01_PRD, 03_ARCHITECTURE]
 
 # I4: file custody and local multimodal normalization
 
+> **File status (2026-12-23).** Paths named below that are not in the tree:
+> - deleted in `5d8328ad4`: `apps/cli/tests/wiki-upload.e2e.test.ts`, `apps/board/src/wiki/upload.ts`.
+
 ## 1. Ownership and decision
 
 ADR-064 extends ADR-048/063: kk-wiki owns deterministic byte custody, normalization-result validation,

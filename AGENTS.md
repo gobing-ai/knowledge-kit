@@ -37,7 +37,7 @@ skills, slash commands, subagents, hooks, and rules live only in `plugins/kk`. T
 A **pipeline** is a `spur workflow` whose states shell out to `kk` subcommands. **`kk` owns steps;
 `spur workflow` owns orchestration** — never the reverse. The workflow engine executes one node at
 a time (`type: parallel` is an inert schema field — see `docs/03_ARCHITECTURE.md`), so fan-in and
-fan-out are `kk`'s own sequential subcommands, not engine features.
+fan-out are `kk`'s own subcommands, not engine features (fan-out dispatches its targets concurrently).
 
 This project uses two complementary first-class harness tools:
 
@@ -57,7 +57,8 @@ apps/
   cli/            # @gobing-ai/knowledge-kit — Commander binary (executor, plugin)
   board/          # @gobing-ai/kk-board — native Spur Board modules (G8, ADR-035)
 packages/
-  kk-core/        # @gobing-ai/kk-core — Doc/Brief/Content/Result contracts + kindContract
+  kk-core/        # @gobing-ai/kk-core — Doc/Content/Result contracts + kindContract
+  kk-wiki/        # @gobing-ai/kk-wiki — model-free wiki vault mechanics (ADR-048)
   kk-store/       # @gobing-ai/kk-store — SQLite store (items/labels/stories, ADR-030)
   publish-harness/  # @gobing-ai/publish-harness — publish transport abstraction + fake transports
 scripts/          # repo build/publish/hook scripts (bundle-plugins, build-board, publish)

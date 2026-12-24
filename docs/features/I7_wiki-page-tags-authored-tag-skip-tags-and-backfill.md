@@ -2,11 +2,11 @@
 schema_version: 1
 id: "I7"
 name: "Wiki page tags — authored `--tag`, `--skip-tags`, and backfill"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-04T22:06:23.281Z"
-updated_at: "2026-12-05T01:01:05.777Z"
+updated_at: "2026-12-24T01:47:04.485Z"
 ---
 
 # I7: Wiki page tags — authored `--tag`, `--skip-tags`, and backfill
@@ -150,4 +150,5 @@ Feature: Wiki page tags — authored `--tag`, `--skip-tags`, and backfill
 
 - 2026-12-05T00:45:48.726Z backlog → active (system)
 - 2026-12-05T01:01:05.777Z active → verifying (system)
+- 2026-12-24T01:47:04.485Z verifying → done (system)
 

@@ -12,7 +12,7 @@ priority: P2
 tags: ["meta"]
 dependencies: ["0030"]
 created_at: "2026-08-03T00:11:44.563Z"
-updated_at: "2026-08-03T03:28:31.864Z"
+updated_at: "2026-12-24T01:20:41.866Z"
 ---
 
 ## 0031. Re-cut PRD to v3 — creation and publishing as co-equal scope
@@ -77,7 +77,13 @@ settles *what the scope is*; those propagate it.
 
 ### Plan
 
-<!-- Ordered checklist. Fill before moving to todo/wip. -->
+<!-- Reconstructed 2026-12-23 from the Solution section; the original plan was never recorded. -->
+
+- [x] Bump `docs/01_PRD.md` to 3.0.0 with the ADR-007 header note (R1).
+- [x] Restate Product and Goals, and correct the framework table (R2, R3).
+- [x] Move multi-channel publish and creation-from-brief into scope (R4, R5).
+- [x] Re-derive the deferred table and re-cut the phases (R6, R7).
+- [x] Check Users and Problem against the wider scope, then record the outcome in map J (R8).
 
 ### Solution
 - Updated `docs/01_PRD.md:1-102` to v3.0.0 per ADR-007:

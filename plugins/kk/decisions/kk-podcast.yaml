@@ -2,8 +2,8 @@
 #
 # The outline gate in `kk-solo-podcast` (`outline-select`) always paused. Under an auto profile the
 # pipeline now asks this catalog decision over the written option files first and only pauses when
-# the decision cannot answer confidently — the same pattern `kk-itc` uses for its outline slot
-# (`plugins/kk/workflows/kk-itc-author.yaml` → `outline-autopick` → `itc-decision`).
+# the decision cannot answer confidently — the pattern the retired `kk-itc-author`
+# workflow used for its outline slot.
 #
 # The fallback is a declared label because the catalog format requires one, but the workflow never
 # treats a fallback as a pick: its projection reads `degraded` and defers to the operator gate when

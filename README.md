@@ -20,10 +20,10 @@ together by **spur workflows** — `kk` owns each step, `spur` owns the orchestr
 | Capability | Status | What it is |
 | --- | --- | --- |
 | Plugin platform | ✅ | `plugin.json` manifests + registry discovery; three kinds — `ingestion`, `generator`, `publish` |
-| Typed contracts | ✅ | `Doc` / `Brief` / `Content` / `Result` + per-kind `kindContract` in `@gobing-ai/kk-core` |
+| Typed contracts | ✅ | `Doc` / `Content` / `Result` + per-kind `kindContract` in `@gobing-ai/kk-core` |
 | CLI surface | ✅ | Two-noun tree `executor run\|fan-in\|fan-out` + `plugin status` (ADR-010/011) |
 | Pipeline orchestration | ✅ | `spur workflow` shells out to `kk` subcommands; proven end-to-end (fixture → content → `ok:true`) |
-| Fan-in / fan-out | ✅ | Sequential `kk executor fan-in` (dedupe merge) and `kk executor fan-out` (multi-target publish with retry) steps |
+| Fan-in / fan-out | ✅ | `kk executor fan-in` (dedupe merge) and `kk executor fan-out` (concurrent multi-target publish with retry) steps |
 | Ingestion | ✅ | `karakeep-local` plugin (`source → Doc[]`) |
 | Generation | ✅ | Owned STORM pipeline (`content-gen`) and Voicebox TTS (`voice-gen`, `format: "audio"`) |
 | Publishing | ✅ | `surfdash-pub`, `zenn-pub`, `qiita-pub` on a shared transport harness; more channels on the roadmap |
@@ -101,7 +101,7 @@ kinds:
 **LLM-as-judge is not a plugin kind.** Quality gating is delivered as agent skills + `agent.run`
 (ADR-007). The judge lives in the `kk` plugin collection: `plugins/kk/skills/content-judge`.
 
-Core contracts (`Doc`, `Brief`, `Content`, `Result`) and the `kindContract` per kind live in
+Core contracts (`Doc`, `Content`, `Result`) and the `kindContract` per kind live in
 `@gobing-ai/kk-core`. A **pipeline** is a `spur workflow` whose states shell out to `kk`
 subcommands — `kk` owns steps; `spur workflow` owns orchestration, never the reverse.
 
@@ -112,8 +112,9 @@ subcommands — `kk` owns steps; `spur workflow` owns orchestration, never the r
 | Path | What lives there |
 | --- | --- |
 | `apps/cli/` | `@gobing-ai/knowledge-kit` — the Commander binary (`kk` / `knowledge-kit` bins), command registration per noun |
-| `packages/utils/` | `@gobing-ai/utils` — helpers, zod re-export, logger |
-| `packages/kk-core/` | `@gobing-ai/kk-core` — `Doc`/`Brief`/`Content`/`Result` contracts, `kindContract`, plugin registry discovery |
+| `packages/kk-store/` | `@gobing-ai/kk-store` — SQLite store (items, labels, stories) |
+| `packages/kk-wiki/` | `@gobing-ai/kk-wiki` — model-free wiki vault mechanics |
+| `packages/kk-core/` | `@gobing-ai/kk-core` — `Doc`/`Content`/`Result` contracts, `kindContract`, plugin registry discovery |
 | `packages/publish-harness/` | `@gobing-ai/publish-harness` — publish transport abstraction + fake transports for tests |
 | `plugins/kk/` | The `kk` plugin collection — skills, commands, subagents, hooks, rules (distributed in the npm tarball) |
 | `plugins/ingestions/` | Ingestion-kind plugins (e.g. `karakeep-local`) |

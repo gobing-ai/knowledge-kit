@@ -6,7 +6,7 @@ status: active
 priority: P2
 tags: []
 created_at: "2026-09-25T06:50:27.570Z"
-updated_at: "2026-09-25T08:44:31.297Z"
+updated_at: "2026-12-24T01:28:17.689Z"
 ---
 
 # F614: Daily cover: news-driven image with a fixed visual style
@@ -78,6 +78,8 @@ Feature: Daily cover — news-driven image with a fixed visual style
 <!-- END AUTO-GENERATED -->
 
 ## Notes
+
+2026-12-23 — all linked tasks are finished, but R2 to R4 name `kk-daily-ai-voice` and its scribe cover-brief step, which no longer exists (deleted in `78fe9c2ed`; `kk-news-generate.yaml` authors the cover through the `daily-news-cover` skill (L4)). These scenarios cannot be re-verified on the current tree, so the feature stays open until the operator re-scopes it to the replacement workflow or closes it as historical.
 
 ## History
 

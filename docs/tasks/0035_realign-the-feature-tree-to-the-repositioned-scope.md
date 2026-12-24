@@ -12,7 +12,7 @@ priority: P2
 tags: ["meta"]
 dependencies: ["0031"]
 created_at: "2026-08-03T00:11:45.097Z"
-updated_at: "2026-08-03T03:28:31.991Z"
+updated_at: "2026-12-24T01:20:42.187Z"
 ---
 
 ## 0035. Realign the feature tree to the repositioned scope
@@ -104,7 +104,13 @@ Scenario: The restructure was CLI-gated
 
 ### Plan
 
-<!-- Ordered checklist. Fill before moving to todo/wip. -->
+<!-- Reconstructed 2026-12-23 from the Solution section; the original plan was never recorded. -->
+
+- [x] Write the A to J disposition map in `docs/plans/feature-tree-restructure-map-j.md` (R1, R2, R4).
+- [x] Re-cut B, D and E, and create B6, B7 and E4 as homes for fan-in/fan-out, judge and harvest (R3).
+- [x] Restore the 0029 feature edge to C and protect in-flight work (R5, R8).
+- [x] Apply every change through the `spur` CLI and refresh the index (R6).
+- [x] Rewrite the `docs/05_FEATURES.md` tree table and record the outcome in map J (R7).
 
 ### Solution
 - `docs/plans/feature-tree-restructure-map-j.md:1` (new): SSOT mapping — disposition for every node A–J, locked decisions, free-digit preflight, apply order (R2/R6).

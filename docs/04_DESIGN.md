@@ -3,9 +3,9 @@ name: Design
 doc: 04_DESIGN
 owns: "SURFACE — concrete shapes: every CLI command, flag, config key, env var, table, DTO"
 authority: derived
-version: 2.87.0
+version: 2.88.0
 created_at: 2026-07-22
-updated_at: 2026-12-22
+updated_at: 2026-12-23
 derived_from: [00_ADR, 01_PRD, 03_ARCHITECTURE]
 edit_rules: 99 §6.5
 sync: [T3]
@@ -22,7 +22,7 @@ sync: [T3]
 | ----------- | ------ | -------- |
 | [kk-itc-refactor.md](design/kk-itc-refactor.md) | DAG/child authoring, config/workspaces, publication presets, recovery and SEO handoffs | shipped (G21, ADR-040; tasks 0298–0303) |
 | [daily-ai-news-editorial-delivery.md](design/daily-ai-news-editorial-delivery.md) | Episode editorial judgments, title, show notes, cover, publish trigger and native Daily AI Voice Board | shipped in part (L3, ADR-054; tasks 0384–0396 — surfaces below; live channel operations stay outside acceptance) |
-| [content-pipeline-consolidation.md](design/content-pipeline-consolidation.md) | `content_types` registry, one bundle/plan schema, one publish core, the `article`/`news` verb set and simplified workflow node maps | accepted design (G61, ADR-053); surface shipped in part — 0362 design freeze, 0363–0364 `new`/`status`, `content_types` and the five `publish-*` steps; launch verbs, the three workflows and retirement are 0365–0369 |
+| [content-pipeline-consolidation.md](design/content-pipeline-consolidation.md) | `content_types` registry, one bundle/plan schema, one publish core, the `article`/`news` verb set and simplified workflow node maps | shipped (G61, ADR-053; 0360–0369) |
 | [kk-smart-seo.md](design/kk-smart-seo.md) | SEO/GEO audit workflow, decision catalogs, stages and one skill | partially shipped (G9, ADR-039; 0281-0284 collection, assessments, typed catalogs and enrichment shipped, 0285 the `kk-smart-seo` workflow + validated narrative + terminal status, 0286 the one `smart-seo` skill + its installed acceptance and documented consumer setup; a live-site audit and feature-level verification remain) |
 | [kk-noun-verb-bots.md](design/kk-noun-verb-bots.md) | Strict noun/verb operations + named browser sessions | shipped (A22, ADR-037/038; tasks 0275–0278; surface §1.8/§1.12) |
 | [kk-cli-surface.md](design/kk-cli-surface.md) | Operator `kk` binary + two-noun tree | shipped (A2/A21) |
@@ -60,19 +60,19 @@ sync: [T3]
 | [voxcpm-daily-voice-driver.md](design/voxcpm-daily-voice-driver.md) | Standalone VoxCPM voice generator: private uv Python worker behind voice-gen (ADR-036) | implemented (G14) |
 | [vibe-voice-driver.md](design/vibe-voice-driver.md) | Standalone VibeVoice voice generator (`vibe-voice-tts`) and `vdriver=vibe-voice` / `--engine vibe-voice` wiring (ADR-055) | implemented (G16) |
 | [kk-wiki.md](design/kk-wiki.md) | `kk wiki` verb surface, vault frontmatter, config keys and Quartz publish projection | implemented I1 (ADR-048; twelve verbs in §1) |
-| [kk-wiki-workspace.md](design/kk-wiki-workspace.md) | Wiki provenance, OKF adapters, recoverable digestion and Board reader/inbox | accepted design (I2, ADR-063; planned) |
-| [kk-wiki-graph-exploration.md](design/kk-wiki-graph-exploration.md) | Bounded graph API/reader exploration and offline retrieval comparison | implemented I3 explorer (0480: `GET /api/wiki/vaults/<id>/graph`, reader neighborhood panel); retrieval comparison still planned |
+| [kk-wiki-workspace.md](design/kk-wiki-workspace.md) | Wiki provenance, OKF adapters, recoverable digestion and Board reader/inbox | shipped (I2, ADR-063; 0470–0479); Board reader UI removed 2026-12-20 (`5d8328ad4`), API routes remain |
+| [kk-wiki-graph-exploration.md](design/kk-wiki-graph-exploration.md) | Bounded graph API/reader exploration and offline retrieval comparison | implemented I3 explorer (0480: `GET /api/wiki/vaults/<id>/graph`, reader neighborhood panel since removed with the Board reader UI, `5d8328ad4`); retrieval comparison still planned |
 | [kk-wiki-file-media-intake.md](design/kk-wiki-file-media-intake.md) | Binary capture, capability checks, local OCR/audio, upload authorization and source locators | implemented I4 (ADR-064; 0482–0485: `kk wiki capture --type file`, `kk stage run wiki-normalize|wiki-normalize-probe`, `POST /api/wiki/vaults/<id>/inbox/files`, `GET .../inbox/capabilities`, `GET .../captures/<cid>/original`; bounded recognition stages reuse bundled CLI runtime as documented in ADR-064) |
-| [kk-wiki-attested-computation.md](design/kk-wiki-attested-computation.md) | Admitted count/sum profile, receipt/verdict protocol and computed-value reader/actions | implemented I5 (ADR-065; 0486–0488: `kk wiki computation plan|admit|revoke|run|attest|status`, `GET /api/wiki/vaults/<id>/computations/runs`, `GET .../computation-runs/<runId>`, `POST .../computations/actions/preview|confirm`, Board reader computation panel) |
+| [kk-wiki-attested-computation.md](design/kk-wiki-attested-computation.md) | Admitted count/sum profile, receipt/verdict protocol and computed-value reader/actions | implemented I5 (ADR-065; 0486–0488: `kk wiki computation plan|admit|revoke|run|attest|status`, `GET /api/wiki/vaults/<id>/computations/runs`, `GET .../computation-runs/<runId>`, `POST .../computations/actions/preview|confirm`, Board reader computation panel since removed with the reader UI, `5d8328ad4`) |
 | [kk-wiki-okf-default.md](design/kk-wiki-okf-default.md) | Single OKF-compatible native wiki format, default writers, single-format hot paths and `kk wiki migrate-okf` | shipped (I6, ADR-067; 0489–0491: canonical schema, Markdown-link writers, dry-run-first migration + benchmark artifact) |
-| [workflow-board-modules.md](design/workflow-board-modules.md) | Native Collect / Daily AI Voice / IT Content Board modules; recorded run settings with Settings → Workflows reuse; local reader and run capture surface | shipped (G8; 0252–0255) |
-| [collect-store-views.md](design/collect-store-views.md) | Collect module read-only store views: cadence overview, run funnel, label quality, items browser and downstream yield over `.works/kk.db` | accepted design (G81) |
-| [daily-voice-ops-console.md](design/daily-voice-ops-console.md) | Day-centric Daily AI Voice ops console: `projectDay()` digest, `/api/days*` routes, `kk news digest`, Today/Generation/Publishing/History tabs, guarded `POST /api/actions/<kind>` action plane, committed browser E2E; `kk news edit` artifact editor (G84); `kk news digest --push` webhook (G85) | shipped (G83; 0439–0443); planned (G84, G85) |
+| [workflow-board-modules.md](design/workflow-board-modules.md) | Native Collect / Daily AI Voice / IT Content Board modules; recorded run settings with Settings → Workflows reuse; local reader and run capture surface | shipped (G8; 0252–0255); IT Content module retired (`7c4b91c67`), Daily AI Voice module removed (`5d8328ad4`) |
+| [collect-store-views.md](design/collect-store-views.md) | Collect module read-only store views: cadence overview, run funnel, label quality, items browser and downstream yield over `.works/kk.db` | implemented (G81; feature still active) |
+| [daily-voice-ops-console.md](design/daily-voice-ops-console.md) | Day-centric Daily AI Voice ops console: `projectDay()` digest, `/api/days*` routes, `kk news digest`, Today/Generation/Publishing/History tabs, guarded `POST /api/actions/<kind>` action plane, committed browser E2E; `kk news edit` artifact editor (G84); `kk news digest --push` webhook (G85) | shipped (G83–G85; 0439–0446); Board module removed 2026-12-20 (`5d8328ad4`), CLI and API remain |
 | [kk-desk-interim-consoles.md](design/kk-desk-interim-consoles.md) | Media Desk interim `Daily AI News` / `IT Content` tabs over run folders: `/api/articles*` projector, article-family action kinds, `kk article edit`, Media Desk extension recipe | shipped (G88) |
 | [daily-news-podcast-cover.md](design/daily-news-podcast-cover.md) | Quasi-news podcast cover rendering via layered generation and deterministic typography compositing (ADR-046) | done (L2; tasks 0347–0349, 2026-11-10) |
 | [daily-news-visual-skills.md](design/daily-news-visual-skills.md) | Daily AI news cover, card and optional inline illustration authoring (ADR-057) | shipped (L4; 0424–0427, packaged replay verifies installed skill discovery) |
 | [music-gen.md](design/music-gen.md) | Music brief → prompt text → `POST /api/lyria/generate`: brief schema and render order, request mapping with no instance defaults, preset precedence over portable data, non-idempotent paid-call policy, digest input, artifact record | shipped (D8; 0397 contract, 0398 plugin, 0399 presets, 0400 spend guard, 0401 `kk music`, 0402 authoring + judge, 0403 `kk-music` workflow, 0405 checks/delivery; 0404 dogfooded one accepted track 2026-11-20) |
-| [short-form-video-promotion.md](design/short-form-video-promotion.md) | Unified 9:16 vertical video generator (`video-gen`, Remotion + optional `google-colab-cli` GPU providers for Wan2.1 I2V / MuseTalk / EchoMimicV2) and three-channel publishing (`shipinhao-pub`, `xhs-pub` video profile, `youtube-pub`) (ADR-060) | accepted design (D9) |
+| [short-form-video-promotion.md](design/short-form-video-promotion.md) | Unified 9:16 vertical video generator (`video-gen`, Remotion + optional `google-colab-cli` GPU providers for Wan2.1 I2V / MuseTalk / EchoMimicV2) and three-channel publishing (`shipinhao-pub`, `xhs-pub` video profile, `youtube-pub`) (ADR-060) | implemented (D9; feature still active, children D92/D93 open) |
 
 ## 1. CLI commands
 
@@ -120,20 +120,25 @@ kk wiki lint [--strict-tags] [--json]
 kk wiki recover <operationId> [--json]
 kk wiki import-okf <bundle> [--apply] [--json]
 kk wiki export-okf --target <dir> [--json]
-kk wiki migrate-okf [--apply] [--include-user-edited] [--json]
+kk wiki migrate-okf [--vault <dir>] [--apply] [--include-user-edited] [--json]
 kk wiki capture <source|-> --type <url|text|file> [--json]
 kk stage run wiki-normalize <vault> <inputId>
 kk wiki inputs [--json]
 kk wiki input <id> [--json]
 kk wiki proposal-validate <file> [--json]
 kk wiki proposal-apply <id> [--reject] [--json]
-kk music render --in <brief.yaml> [--out <prompt.txt>] [--json]
-kk music presets [--json]
+kk wiki computation plan <page> --params <file> [--json]
+kk wiki computation admit <page> --expected-definition <sha> [--json]
+kk wiki computation run <page> --params <file> --expected-plan <sha> [--json]
+kk wiki computation revoke <page> | attest <run-id> | status <run-id> [--json]
+kk music render --in <brief.yaml> [--out <prompt.txt>] [--root <dir>] [--json]
+kk music presets [--root <dir>] [--json]
 kk music gen --in <brief.yaml> --out <content.json> [--yes] [--estimate-only]
-              [--takes <n>] [--force] [--reason <text>] [--json]
+              [--takes <n>] [--stem <slug>] [--force] [--reason <text>] [--json]
 kk music library [--json]
 kk music analyze <instanceId> [--yes] [--json]
-kk music check <take> [--brief <brief.yaml>] [--analysis <path>] [--json]
+kk music check <take> [--brief <brief.yaml>] [--analysis <path>] [--style <text>]
+              [--duration-target <m:ss>] [--sections <n>] [--json]
 kk music master <take> [--profile <name>] [--json]
 kk store migrate [--db <path>]
 kk store ingest --run <id> --in <Doc[].json> --new-ids <path> [--db <path>]
@@ -144,7 +149,8 @@ kk store extract --topic <t> [--window 24h] [--limit <n>] [--include-selected]
                  --out <Doc[].json> [--db <path>]
 kk store stats [--days <n>] [--json] [--db <path>]
 kk store pool-count <file> --min <n>
-kk store select --topic <t> --workflow <w> --run <id> --in <Doc[].json|metadata.docs> [--db <path>]
+kk store select --topic <t> --workflow <w> --run <id> --in <Doc[].json|metadata.docs> [--restore] [--db <path>]
+                 # --restore: put this run's dropped rows for the input ids back to selected
 kk store mark-published --topic <t> --run <id> [--in <Doc[].json|metadata.docs>] [--db <path>]
 kk store release --run <id> [--topic <t>] [--db <path>]
 kk schedule render <schedule> --platform launchd|cron|grok-bot [--repo <dir>] [--bot <name>] [--tz <iana>] [--cron <expr>]
@@ -589,7 +595,7 @@ the bounded lines, so the Actions log tab needs no second route), and the launch
 **before** the child exists. The child is an argv array — no shell, no request data in its
 environment; a `--json` stdout carrying `runId` is recorded for the console to follow.
 
-**Day-centric Daily AI Voice console (G83, task 0440).** `apps/board/src/daily-voice/` is rewritten in
+**Day-centric Daily AI Voice console (G83, task 0440; Board module removed 2026-12-20, `5d8328ad4` — kept as history, successor tabs in ADR-072).** `apps/board/src/daily-voice/` was rewritten in
 place at the same route id (`/board/modules/kk-daily-ai-voice2`, bookmarks survive) and lists **days,
 not runs**: `GET /api/days/<YYYYMMDD>` for the open day and `GET /api/days?from&until` for History
 (the default range is 14 days; the reader caps it at 31). Five tabs in the frozen order — Today
@@ -612,7 +618,7 @@ verb's own refusal) triggers exactly one digest refetch, which renders `safety: 
 "reload current bytes", which replaces only the loaded bytes and sha. With `board.actions.enabled`
 false the editor shows the copyable `kk news edit` recipe and no editable field.
 
-Evidence (G83, task 0443): `apps/board/tests/daily-voice-console.e2e.test.ts` is the repeatable
+Evidence (G83, task 0443; test removed with the module): `apps/board/tests/daily-voice-console.e2e.test.ts` was the repeatable
 acceptance for the whole feature. It copies `apps/board/tests/fixtures/daily-voice-days/` (eleven days,
 20261115–20261125, carrying the shipinhao `effect: none` failure, an engine-fallback day and a window
 whose plan has no launch receipt) into a throwaway project, starts the reader against it, drives the
@@ -1251,7 +1257,7 @@ length is not a quality judgment, and downstream QC/duration survival is outside
 (`selected` → `published` | `dropped`), `selected_at`, `published_at` — replacing `episode_usage`
 (ADR-030 amendment, 0225). Three verbs own it:
 
-- `kk store select --topic <t> --workflow <w> --run <id> --in <path> [--db <path>]` records the
+- `kk store select --topic <t> --workflow <w> --run <id> --in <path> [--restore] [--db <path>]` records the
   run's planned set as `selected` rows. `--in` is a `Doc[]` or an object whose `metadata.docs` is one
   (the QC candidates file); any other shape fails loud. One row per distinct doc id, `rank` the
   1-based input order, `story_id` the item's stored story key, `reason` NULL in voice2. A doc id the
@@ -1456,9 +1462,9 @@ kk bot exec <bot> <url> [curl opts] [--browser-context] # one request with the c
 kk bot context <bot-or-url> [--json] # learned per-domain site context; browser-free (0469)
 kk bot plan <bot> <file> [-o <dir>] [-m <sec>] # runs declarative collection plan under shared lease
 kk bot record <bot> [-o <file>] [--include-text] [--url <url>]  # headed session → ordered transcript JSON (0600)
-kk bot codegen <transcript> --plugin <p> --operation <op> [--apply] [--receipt-path <path>]
+kk bot codegen <transcript> --plugin <p> --operation <op> [--apply] [--receipt-path <path>] [--allow-unredacted]
                                    # rail skeleton to stdout, or <op>-rail.generated.ts with --apply
-kk bot replay <bot> <transcript> [--submit] [-o <dir>] [--submit-text <text>]
+kk bot replay <bot> <transcript> [--submit] [-o <dir>] [--submit-text <text>] [--file <path>] [--allow-unredacted]
                                    # headed replay, stops before the submit step; screenshot + replay.json
 ```
 
@@ -1749,6 +1755,8 @@ kk news digest       --run-date <YYYYMMDD> --push [--trigger generate|after-gene
                      [--dry-run]
 kk article publish-plan | publish-check | publish-send | publish-settle | publish-report
                      --work-dir <dir> [--window <w>] …            # workflow steps, named flags only
+                     # publish-send also takes [--retry] [--tier <n>] [--confirm-none]; --confirm-none
+                     # re-attempts an unknown-effect live row after the operator verified it published nothing
 kk article generate-check --work-dir <dir> --step outline|judge|adapt        # shipped (0368)
 kk article generate-bundle --work-dir <dir> --stage variants|freeze          # shipped (0367/0368)
 
@@ -1954,7 +1962,7 @@ id, digest, `paid`, spend, measurements, check rows), which is what the `kk-musi
 and the `music-authoring` skill consume. The workflow drives this surface only — it never shells a
 plugin script or re-derives a request (0403).
 
-### 1.16 `wiki synthesize` tags — shipped (I7, task 0492)
+### 1.16a `wiki synthesize` tags — shipped (I7, task 0492)
 
 Authored tags ride the existing write verb: `--tag <tag>` is repeatable and `--skip-tags` is the
 explicit opt-out. Nothing infers tags from text (ADR-068) — the authoring agent decides them.
@@ -2037,7 +2045,7 @@ learn what a good tag set looks like.
   stale the moment tags change, and until now `lint` called such a vault clean.
 - **`tagCoverage`** — `{ pages, tagged, untagged }` in the `--json` payload, plus a
   `tags: <tagged>/<pages> pages tagged` line in the human output. Reported, never a finding: a
-  missing tag list is a convention gap and blocking the nightly loop on it would fight §1.16's
+  missing tag list is a convention gap and blocking the nightly loop on it would fight §1.16a's
   "tagging is a chosen operation". Exit code is unchanged.
 - **`--strict-tags`** — opts that same gap into a finding: every page with an empty `tags` list is
   reported as `untagged` (`page:1 no tags; run `kk wiki tag --pending --json``) and the exit code
@@ -2084,7 +2092,7 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
 | `kk desk freeze --item <id\|slug> [--locale <l>]... [--json]` | write | Adapts requested locales, hashes each `ContentSchema` variant written under `4-publish/variants/<key>.json`, and references them from `4-publish/bundle.json` (`BundleSchema`); a non-passing quality outcome cannot freeze |
 | `kk desk publish --item <id\|slug> [--preset <name>] [--channels <list>] [--mode dummy\|draft\|live] [--live] [--json]` | write | Launches the shared `kk-publish.yaml` over the frozen bundle; the default preset follows the item format (`desk-article`, `desk-image`, `desk-music`, `desk-podcast`, `desk-video`; storyboard → `desk-article`); the default window is Rehearsal (`mode: dummy`, ADR-022) — `--mode draft`, `--mode live` or `--live` choose the other windows and the result names the mode |
 | `kk desk export --item <id\|slug> [--out <dir>] [--json]` | write | Writes `article.md` + figures with per-file SHA-256 into `<works_dir>/kk-desk/exports/<slug>/` (or `--out`), never into a frozen `articles/<slug>/4-publish/` workspace; a hand-edited file is `*.backup-<ts>`-renamed first |
-| `kk desk style list \| add \| extract [--sample/--url]` | read/write | Merged card catalog (12 shipped bilingual presets + operator cards) and extraction from samples or a public URL |
+| `kk desk style list \| add --name <n> --tone <tone> [--directive <line>]... [--locale <l>] \| extract [--sample/--url]` | read/write | Merged card catalog (12 shipped bilingual presets + operator cards) and extraction from samples or a public URL |
 | `kk desk insights import --csv <path\|-> \| learn \| rule --id --text [--activate] \| sync (--all \| --platform <p> --handle <h>) [--importer bot-readback\|external-cli --bin --arg]` | read/write | CSV metrics upsert, edit-ratio/platform rule proposals (stored INACTIVE), rule activation, and pluggable account sync. `import`ed counters are CUMULATIVE (newest snapshot wins); `manual`/CSV rows are ADDITIVE. Accounts dedupe posts by `(platform, external_id)`; a paid-credential `external-cli` adapter is argv-only (no shell) and reports `unavailable` with a reason instead of failing the sync. `--all` syncs every connected account in one Bot Fetch run (`<works_dir>/kk-desk/readback-runs/<runId>/`); `--platform`/`--handle` are optional but one of `--all` or both is required (nonzero exit otherwise) |
 | `kk desk readiness [--project <path>] [--json]` | read | The G861 cutover gate: every G86 task `done` **and** `.spur/run/e2e/G86-desk-e2e.json` at `status: PASS`. Fails closed (exit 1) naming each unmet condition |
 | `kk desk migrate-itc [--apply] [--json]` | read/write | Imports legacy `<works_dir>/kk-article-generate/<slug>/` workspaces into the desk store, figures and `articles/<slug>/4-publish/` evidence. **Dry run unless `--apply`**; idempotent by slug; the legacy workspace is read, never written |
@@ -2616,6 +2624,51 @@ Product file: `$KK_CONFIG` (default `~/.config/kk/config.yaml`). Spur harness co
 | `SUBSTACK_PUBLICATION_URL` | yes (substack-pub) | Publication the Substack editor URL is derived from: the URL without its trailing `/` or `/publish`, plus `/publish/post` (the bare route — Substack rewrites it to `/publish/post/<id>` on autosave; the legacy `/publish/post/new` never rewrites, measured 0193). Unset, blank or non-`https:` → `ok: false` naming this var before any browser opens (there is no default publication — `substack.com/new` picks an arbitrary one). A per-run `options.publicationUrl` (or the CLI's `--publication <url>`) wins |
 | `KK_BROWSER_PROFILE_DIR` | no (x-pub `article`, xhs-pub, juejin-pub, infoq-pub, substack-pub, weibo-pub, jike-pub, csdn-pub, cnblogs-pub, sspai-pub, xiaoyuzhou-pub, shipinhao-pub, bilibili-pub) | Shared fallback browser profile dir for the `script` browser transports; a per-channel override wins (`X_PROFILE_DIR` / `XHS_PROFILE_DIR` / `JUEJIN_PROFILE_DIR` / `INFOQ_PROFILE_DIR` / `SUBSTACK_PROFILE_DIR` / `WEIBO_PROFILE_DIR` / `JIKE_PROFILE_DIR` / `CSDN_PROFILE_DIR` / `CNBLOGS_PROFILE_DIR` / `SSPAI_PROFILE_DIR` / `XYZF_PROFILE_DIR` / `SHP_PROFILE_DIR` / `BILIBILI_PROFILE_DIR`). Tiers are resolved by `resolveChannelProfileDir(channel, override)` (`@gobing-ai/publish-harness/browser`, ADR-027); blank values count as unset. Default `~/.config/kk/browser-profiles/<channel>` (`resolveBrowserProfileDir`) |
 | `KK_BROWSER_CHANNEL` | no (every browser publish channel) | Playwright channel for `kkBrowserLauncher` (0214): `chromium` (default; full Chromium, also in headless mode) or `chrome` (installed Google Chrome). Blank counts as unset. Headed login and headless check then share one cookie store; Playwright's default headless shell can't read a headed login's cookies |
+| `AIHOT_SOURCE` | no (aihot-ingest) | `rss` (default) or `api` (legacy CMS path) |
+| `AIHOT_FEED_URL` | no (aihot-ingest) | RSS feed override (default: the constant in `aihot-ingest/src/rss.ts`) |
+| `HORIZON_DIR`, `HORIZON_UV` | no (horizon-ingest) | Horizon checkout (default: `~/tools/Horizon`) and uv binary (default: `uv`) |
+| `LAST30DAYS_SKILL_DIR`, `LAST30DAYS_PYTHON` | no (last30days-ingest) | Skill directory (default: `~/.agents/skills/last30days`) and Python binary (default: `python3`) |
+| `ARTICLE_DATE`, `ARTICLE_BODY_FILE` | no (daily-article-gen) | Article date (default: today); absolute path of an authored body that replaces the template body |
+| `CORE_FACTS_DATE` | no (core-facts-gen) | Core-facts date (default: today) |
+| `DAILYNEWS_SCRIPT_PLAN`, `DAILYNEWS_STYLE_FILE`, `DAILYNEWS_CURATE_EXCLUDED` | no (dailynews-gen) | Absolute paths set by the daily stage: script plan, style contract, curate exclusions; an unusable plan falls back to the template |
+| `EPISODE_PLAN_PER_SOURCE_CAP`, `EPISODE_PLAN_BACKFILL_CAPPED` | no (episode-plan-gen) | Positive per-source item cap; `true` lets capped items backfill a short plan |
+| `QC_MIN_CHARS` | no (episode-plan-gen) | Non-negative character floor for the `--mode filter` gate (default: `0`, off) |
+| `NEWS_REPORT_DATE`, `NEWS_REPORT_REJECTED_FILE`, `NEWS_REPORT_TIMING_FILE`, `NEWS_REPORT_QC_FILE`, `NEWS_REPORT_PLAN_AUDIT_FILE`, `NEWS_REPORT_BLENDED_FILE` | no (news-report-gen) | Run date and artifact paths; set by `apps/cli/src/run-report.ts` |
+| `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_BASE_URL`, `AZURE_OPENAI_DEPLOYMENT`, `AZURE_API_VERSION` | key and base URL for the `azure` provider (image-gen) | Azure OpenAI image credentials, endpoint, deployment name and API version (default: `2025-04-01-preview`) |
+| `GEMINI_TTS_STYLE` | no (gemini-tts) | One style instruction that replaces every segment's own `instruct` |
+| `VOICEBOX_MAX_VERIFY_ATTEMPTS` | no (voice-gen and drivers on it) | Re-synthesis retries per segment after a failed check (default: `2`; `0` leaves it to QC) |
+| `VOXCPM_BATCH_MANIFEST` | no (voxcpm-tts) | Batch manifest of `{in, out}` entries rendered on one model load; same as `--batch` |
+| `EMDASH_URL`, `EMDASH_TOKEN` | yes (emdash-pub) | EmDash base URL and REST token |
+| `EMDASH_COLLECTION`, `EMDASH_PUBLIC_POST_PATH` | no (emdash-pub) | Target collection (default: `posts`); public path template, must contain `{slug}` |
+| `X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`, `X_ACCESS_TOKEN_SECRET` | yes for posts (x-pub) | OAuth 1.0a credentials for `POST /2/tweets`; the article path uses the browser profile |
+| `X_ARTICLE_REST_MS` | no (x-pub) | `0` removes the rests between article segments (tests) |
+| `KK_YOUTUBE_CLIENT_ID`, `KK_YOUTUBE_CLIENT_SECRET`, `KK_YOUTUBE_REFRESH_TOKEN` | yes (youtube-pub) | OAuth2 client and refresh token |
+| `PODCAST_PUB_TRANSCRIPT`, `PODCAST_PUB_TRANSCRIPT_URL` | no (podcast-pub) | Enable the transcript (`true`/`1`/`false`/`0`); HTTPS URL of a hosted transcript |
+| `PODCAST_PUB_BRIEF_WITHOUT_RECEIPT` | no (podcast-pub) | `true` renders brief notes without a cards file (review mode) |
+| `SURFDASH_DIGEST_CHECK`, `SURFDASH_LISTEN_BACKFILL` | no (surfdash-pub) | Digest front-matter gate: `warn` or `off` (default: fail); `off` skips the listen-link backfill |
+| `WECHATMP_HEADLESS` | no (wechatmp-pub) | `false` runs the console headed (default: headless) |
+| `WECHATMP_ALLOW_PARTIAL_ENRICH` | no (wechatmp2-pub) | `1` tolerates capability-only enrichment warnings |
+| `KK_THREADS_DEBUG_DIR`, `KK_WECHAT_DEBUG_DIR`, `KK_WEIBO_DEBUG_DIR` | no (threads-pub, wechatmp-pub, weibo-pub) | Directory for opt-in failure evidence (default: off) |
+| `KK_COLAB_BIN`, `KK_COLAB_CACHE_DIR`, `KK_COLAB_SUPPORT_DIR` | no (video-gen) | Colab CLI (default: `colab`); remote weight cache (default: `/content/drive/MyDrive/kk-video-cache`); remote support directory (default: `/content`) |
+| `KK_COLAB_ARGS` | set by video-gen | JSON argument list passed to the remote script |
+| `KK_COMFYUI_ROOT`, `KK_COMFYUI_MODELS` | no (video-gen, remote) | ComfyUI root (default: `/content/ComfyUI`) and models directory override |
+| `KK_ECHOMIMIC_REPO`, `KK_MUSETALK_REPO` | EchoMimic: yes unless `--repo`; MuseTalk: no (video-gen, remote) | Prepared checkouts; MuseTalk bootstraps itself when unset |
+| `KK_WAN21_MODEL`, `KK_WAN21_OFFLOAD`, `KK_WAN21_STEPS` | no (video-gen, remote) | Model id (default: `Wan-AI/Wan2.1-I2V-14B-480P-Diffusers`); `model` (default) or `none`; sampler steps |
+| `KK_DRIVE_TOKEN_FILE`, `KK_DRIVE_CACHE_FOLDER_ID` | no (video-gen) | Drive token file (default: `~/.config/kk/drive-token.json`) and Drive folder id of the weight cache |
+| `KK_CAPTION_MODEL`, `KK_CAPTION_LANGUAGE` | no (video-gen) | faster-whisper model or path (default: `small`); caption language (default: detected) |
+| `KK_EXTERNAL_JOB_ID` | set by the job supervisor (video-gen) | Links external work to its job row; a direct run records none |
+| `KK_VIDEO_GEN_DIR`, `KK_WIKI_ASR_MODEL_DIR` | model directory: yes for wiki audio | video-gen checkout that supplies the caption worker (default: discovered); local ASR model directory |
+| `KK_BIN`, `KK_MUSIC_KK_BIN`, `SPUR_BIN`, `KNOWLEDGE_KIT_SPUR_BIN` | no (stages, content-gen) | Binary overrides (defaults: `kk`, `kk`, `spur`, `spur`) |
+| `KK_STORM_AGENT` | no (content-gen) | Agent for the STORM steps (default: `auto`) |
+| `KK_ITC_AUTO`, `KK_ITC_MAX_REVISIONS` | set by `kk article generate` | Auto mode and revision cap handed to the article stages |
+| `KK_DECISION_HUB` | no (tests) | Module whose default export replaces the decision hub |
+| `KK_WINDOW_WAIT` | no (tests) | `skip` returns at once from the publish-window wait; never set by a shipped job |
+| `KK_EDITORIAL_COMMIT_OFFLINE`, `KK_PODCAST_PATCH_OFFLINE`, `KK_SURFDASH_PATCH_OFFLINE` | no (tests, rehearsal) | `1` commits without the store claim, or skips the named plugin patch |
+| `RAIL_ROOT` | no (`scripts/check-rail-transcripts.ts`) | Root scanned for rail modules |
+
+Variables the platform or harness owns are not listed: `NODE_PATH`, `PWD`, `TMPDIR`, `FORCE_COLOR`,
+`CLICOLOR_FORCE`, `HF_HOME`, `MPLBACKEND`, `PYTHONUNBUFFERED`, `UV_PROJECT_ENVIRONMENT` and Spur's `SPUR_*`
+run variables.
 
 ### Request timeouts
 
@@ -3400,13 +3453,15 @@ any cwd — no copy on the happy path. The `kk` package root is resolved from th
 | Profile | Target workflow | Workspace layout | Report artifacts |
 | ------- | --------------- | ---------------- | ---------------- |
 | `kk-storm-research` (default) | `kk-storm-research.yaml` | `$works_dir/kk-storm-research/<topic-id>` (0056 hash) | `$work_dir/content.md`, `$work_dir/content.json` |
-| `kk-itc` | `kk-itc.yaml` | `$works_dir/kk-itc/<kebab>` (topic authoring) | `$work_dir/brief.md`, `$work_dir/2-outline/outline-approved.md`, `$work_dir/3-draft-draft-article.md`, `$work_dir/4-publish/` (`content.json`, `content.<variant>.json`, `publish-plan.json`, `fanout-result.<variant>.json`, `result.<target>.json`; publish tail runs), `$work_dir/5-report/report.md` + `report.json` (auto runs); F41 shipped 2026-09-22 (ADR-021/ADR-022) |
+| `kk-itc` (retired) | `kk-itc.yaml` (deleted; use `kk-article-generate.yaml`) | `$works_dir/kk-itc/<kebab>` (topic authoring) | `$work_dir/brief.md`, `$work_dir/2-outline/outline-approved.md`, `$work_dir/3-draft-draft-article.md`, `$work_dir/4-publish/` (`content.json`, `content.<variant>.json`, `publish-plan.json`, `fanout-result.<variant>.json`, `result.<target>.json`; publish tail runs), `$work_dir/5-report/report.md` + `report.json` (auto runs); F41 shipped 2026-09-22 (ADR-021/ADR-022) |
 | `kk-solo-podcast` | `kk-solo-podcast.yaml` + `validate-voicescript.ts` + `wrap-voicescript-doc.ts` | `$works_dir/kk-solo-podcast/<date>` | `$work_dir/1-briefing-briefing.md`, `$work_dir/3-script-voicescript.yaml`, `$work_dir/4-audio/content.json`, `$work_dir/4-audio/content.wav` |
 | `kk-music` | `kk-music.yaml` | `$works_dir/kk-music/<topic-slug>` | `$work_dir/idea.md`, `$work_dir/1-brief/brief-<nn>.{yaml,prompt.txt,render.txt}`, `$work_dir/3-takes/` (`content-<nn>.json`, the take, `<take>.take.json`, `<take>.checks.json`, `analysis-<instanceId>.json`, `explore.json`, `selection.json`, the `<name>.streaming.wav` delivery), `$work_dir/4-judge-input.md`, `$work_dir/4-verdict-music.json`, `$work_dir/5-run-report.{md,json}` (0403; format `song`, theme from `kk music presets`, `select` is the only operator pause) |
 
+> **Historical:** the `kk-itc` workflow below was retired by G61 (0368): `kk-itc.yaml` and its author child were deleted in `86ec3defa`; `kk-article-generate.yaml` replaces them. Stage helpers and the `workflows.kk-itc` config block it introduced remain in use.
+
 **`kk-itc` auto mode (0149):** three vars extend the HITL authoring pipeline without changing its default path: `auto` (`false`), `unslop` (`false`), `max_revisions` (`2`). Under `auto` the writer also writes `2-outline/outline-recommendation.json`; `kk stage itc-outline-pick` validates it and the pick is bound as the selected outline (no select pause), `draft-review` is skipped, the judge is mandatory, and NEEDS_REVISION loops through `draft-autorevise` (`.auto-revise-count`, capped at `max_revisions`) instead of failing; the interactive NEEDS_REVISION verdict now routes to `draft-revise` with the judge feedback shown, still capped at 3. `unslop` inserts a `kk:taste-unslop` in-place de-slop pass before review/judge. Every run under `auto` ends in the `report` state: `kk stage itc-report` writes `5-report/report.{md,json}` `{outcome, verdict, revisions}` and the outcome routes to done/failed. Both helpers live in `plugins/kk/scripts/itc-stages.ts` (node builtins only, dispatched from the shared runner switch). The judge gate only accepts a `PASS` that carries a `HIGH|MEDIUM|LOW` confidence: the guards read the verdict through a confidence-aware `jq` filter that renders an out-of-contract `PASS` as `PASS!`, which the out-of-contract catch-all routes to `failed` instead of publishing, and `kk stage itc-report` reports `outcome: failed` for such a verdict rather than depending on that routing (20261003; same contract as `daily-safety-gate`, pattern in `plugins/kk/skills/content-judge/references/workflow-integration.md`).
 
-**`kk-itc` DAG entry, config and publication contract (G21 / ADR-040, tasks 0298–0303):** `plugins/kk/workflows/kk-itc.yaml` is now a version-2 `kind: dag`; authoring lives in the `kk-itc-author` child state machine (`plugins/kk/workflows/kk-itc-author.yaml`) whose terminal `author-finish` state writes `<workDir>/.itc/author-complete.json` `{schemaVersion,parentRunId,childRunId,draftDigest,outlineDigest,judgeDigest|null,reviewMode:'manual'|'judged',status:'complete'}`. The DAG nodes are topic intake → prepare → `child-author` → `verify-child-freeze` → the optional `illustrate` branch (node `condition` on the snapshot's `coverEnabled`/`inlineImages`) and `adapt` (`kk:article-adapt`) → `adapt-verify` → `check-targets` → `send-confirm` → `fanout-send` → `fanout-recovery` → `reconcile-settle`, with `seo` and `report` depending only on `verify-child-freeze` so an all-skipped publication subtree still reports.
+**`kk-itc` DAG entry, config and publication contract (G21 / ADR-040, tasks 0298–0303):** `plugins/kk/workflows/kk-itc.yaml` was a version-2 `kind: dag`; authoring lives in the `kk-itc-author` child state machine (`plugins/kk/workflows/kk-itc-author.yaml`) whose terminal `author-finish` state writes `<workDir>/.itc/author-complete.json` `{schemaVersion,parentRunId,childRunId,draftDigest,outlineDigest,judgeDigest|null,reviewMode:'manual'|'judged',status:'complete'}`. The DAG nodes are topic intake → prepare → `child-author` → `verify-child-freeze` → the optional `illustrate` branch (node `condition` on the snapshot's `coverEnabled`/`inlineImages`) and `adapt` (`kk:article-adapt`) → `adapt-verify` → `check-targets` → `send-confirm` → `fanout-send` → `fanout-recovery` → `reconcile-settle`, with `seo` and `report` depending only on `verify-child-freeze` so an all-skipped publication subtree still reports.
 
 Native ITC stages (all through the `kk stage run` dispatcher; `apps/cli/src/`): `itc-plan.ts` (`PublishPresetSchema`, `resolveItcTargets`, `buildItcPublishPlan`), `itc-topic.ts` (`itc-topic-extract|validate|select`, `itc-selection-settle`), `itc-decision.ts` (`itc-decision` with ≤1800-UTF-16-unit evidence compacting), `itc-publish.ts` (`itc-materialize-plan`, `itc-check-targets`, `itc-send-targets`, `itc-reconcile-receipts`, `itc-export-seo`, `itc-report-summary`, `itc-author-verdict`) and `itc-config.ts` (`resolveItcOptions`, `resolveItcWorkspace`, `verifyItcOptionsSnapshot`).
 

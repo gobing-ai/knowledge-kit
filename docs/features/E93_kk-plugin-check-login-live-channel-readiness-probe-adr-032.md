@@ -2,11 +2,11 @@
 schema_version: 1
 id: "E93"
 name: "kk plugin check / login — live channel readiness probe (ADR-032)"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-10-07T18:24:07.082Z"
-updated_at: "2026-10-10T07:14:31.933Z"
+updated_at: "2026-12-24T01:47:56.732Z"
 ---
 
 # E93: kk plugin check / login — live channel readiness probe (ADR-032)
@@ -115,4 +115,6 @@ Feature: kk plugin check / login — live channel readiness probe (ADR-032)
 - 2026-10-07T22:52:38.428Z active → verifying (system)
 - 2026-10-07T22:52:39.245Z verifying → done (system)
 - 2026-10-10T07:14:31.933Z done → active (system)
+- 2026-12-24T01:47:54.416Z active → verifying (system)
+- 2026-12-24T01:47:56.732Z verifying → done (system)
 

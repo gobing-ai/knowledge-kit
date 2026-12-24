@@ -31,8 +31,8 @@ are read by `invoke.ts` at spawn, never by this skill.
   `plugins.generations.image-gen.env` in `~/.config/kk/config.yaml`, so no shell
   export is needed. `KK_IMAGE_DRY_RUN=1` proves prompt composition and provider
   selection in about a second; one real `free` render is ~6 min because model
-  load dominates (a smaller canvas saves nothing). `scripts/gen-samples.ts` and
-  `scripts/eval-style-presets.ts` both accept `--provider h3-local` (the model
+  load dominates (a smaller canvas saves nothing). `gen-samples.ts` and
+  `eval-style-presets.ts` (in `plugins/generations/image-gen/scripts/`) both accept `--provider h3-local` (the model
   defaults to `h3`) and need `--concurrency 1` — three concurrent model loads
   thrash a 16 GB machine. A reference edit costs ~28 min: never use one as a
   smoke test.

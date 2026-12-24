@@ -2,11 +2,11 @@
 schema_version: 1
 id: "D91"
 name: "Reusable video-gen briefs, workflow, and ComfyUI H3 provider"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-11-28T06:49:01.066Z"
-updated_at: "2026-11-28T07:30:02.609Z"
+updated_at: "2026-12-24T01:47:46.086Z"
 ---
 
 # D91: Reusable video-gen briefs, workflow, and ComfyUI H3 provider
@@ -110,4 +110,6 @@ Feature: Reusable video-gen briefs, workflow, and ComfyUI H3 provider
 ## History
 
 - 2026-11-28T07:30:02.609Z backlog → active (system)
+- 2026-12-24T01:47:43.774Z active → verifying (system)
+- 2026-12-24T01:47:46.086Z verifying → done (system)
 

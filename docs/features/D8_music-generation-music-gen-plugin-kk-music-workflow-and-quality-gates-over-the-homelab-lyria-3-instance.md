@@ -2,11 +2,11 @@
 schema_version: 1
 id: "D8"
 name: "Music generation: music-gen plugin, kk-music workflow and quality gates over the homelab Lyria 3 instance"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-11-18T22:15:57.189Z"
-updated_at: "2026-11-20T18:04:47.407Z"
+updated_at: "2026-12-24T01:47:35.425Z"
 ---
 
 # D8: Music generation: music-gen plugin, kk-music workflow and quality gates over the homelab Lyria 3 instance
@@ -173,4 +173,6 @@ Feature: Music generation over the homelab Lyria 3 instance
 
 - 2026-11-19T00:14:06.546Z moved Q → D8 (system)
 - 2026-11-19T04:31:22.394Z backlog → active (system)
+- 2026-12-24T01:47:33.095Z active → verifying (system)
+- 2026-12-24T01:47:35.425Z verifying → done (system)
 

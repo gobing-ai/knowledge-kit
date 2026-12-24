@@ -2,11 +2,11 @@
 schema_version: 1
 id: "K3"
 name: "Evidence-guided image style presets"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-11-15T23:48:02.500Z"
-updated_at: "2026-11-16T00:56:32.025Z"
+updated_at: "2026-12-24T01:49:13.735Z"
 ---
 
 # K3: Evidence-guided image style presets
@@ -95,4 +95,6 @@ Feature: Evidence-guided image style presets
 ## History
 
 - 2026-11-16T00:01:04.165Z backlog → active (system)
+- 2026-12-24T01:49:10.301Z active → verifying (system)
+- 2026-12-24T01:49:13.735Z verifying → done (system)
 

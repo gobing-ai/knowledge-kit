@@ -10,6 +10,9 @@ derived_from: [00_ADR, 01_PRD, 03_ARCHITECTURE]
 
 # I3: bounded wiki graph exploration and measured retrieval
 
+> **File status (2026-12-23).** Paths named below that are not in the tree:
+> - deleted in `5d8328ad4`: `apps/board/src/daily-voice/index.tsx`, `apps/board/src/wiki/graph.tsx`, `apps/board/tests/wiki-graph-navigation.e2e.test.ts`.
+
 ## Decision and prerequisites
 
 Two vertical slices: a read-only neighborhood explorer in the I2 wiki reader, and an offline seeded

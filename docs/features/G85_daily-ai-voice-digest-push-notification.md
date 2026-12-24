@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G85"
 name: "Daily AI Voice digest push notification"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-11-26T00:25:50.843Z"
-updated_at: "2026-11-27T18:24:05.618Z"
+updated_at: "2026-12-24T01:48:40.865Z"
 ---
 
 # G85: Daily AI Voice digest push notification
@@ -105,4 +105,6 @@ Feature: Daily AI Voice digest push notification
 ## History
 
 - 2026-11-27T18:24:05.618Z backlog → active (system)
+- 2026-12-24T01:48:37.661Z active → verifying (system)
+- 2026-12-24T01:48:40.865Z verifying → done (system)
 

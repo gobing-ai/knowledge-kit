@@ -2,11 +2,11 @@
 schema_version: 1
 id: "K2"
 name: "Local H3 image generation for image-gen"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-11-15T22:51:56.920Z"
-updated_at: "2026-11-15T22:53:47.324Z"
+updated_at: "2026-12-24T01:49:05.997Z"
 ---
 
 # K2: Local H3 image generation for image-gen
@@ -124,4 +124,6 @@ Local runtime evidence and wrapper contract: `../gitops/apps/h3-image-mlx/README
 ## History
 
 - 2026-11-15T22:53:47.324Z backlog → active (system)
+- 2026-12-24T01:49:02.652Z active → verifying (system)
+- 2026-12-24T01:49:05.997Z verifying → done (system)
 

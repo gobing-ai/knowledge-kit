@@ -82,7 +82,7 @@ chosen after listening to `.works/voice-ab-20261015/`). Reference mode uses `ref
 `prompt_wav_path`/`prompt_text`. Relative assets resolve against the registry directory. Reject
 mixed/unsupported modes, missing assets and OmniVoice serialized prompts. The shared pipeline
 resolves profile precedence; the adapter resolves the resulting name/id. Grade a render with
-`scripts/audit-speaker-consistency.py` (per-item F0 spread > 45 Hz = no speaker anchor).
+`plugins/generations/voxcpm-tts/scripts/audit-speaker-consistency.py` (per-item F0 spread > 45 Hz = no speaker anchor).
 
 The anchoring also changes the speaking rate, so re-check the fit after adopting a profile: on
 identical text (5 segments, 491 chars, 2026-10-15) the reference-anchored clone needed 88.5 s

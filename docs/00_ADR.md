@@ -3,9 +3,9 @@ name: Architecture Decision Record
 doc: 00_ADR
 owns: WHY — which cross-cutting decision was made, and the one-line reason
 authority: authoritative
-version: 1.60.0
+version: 1.61.0
 created_at: 2026-05-28
-updated_at: 2026-12-18
+updated_at: 2026-12-23
 edit_rules: 99 §6.1
 sync: [T1, T2]
 ---
@@ -1568,7 +1568,7 @@ with the clip) where the instruct halves changed speaker mid-item (34–65 Hz on
 
 ## ADR-037: Every canonical kk operation has one noun and one verb
 
-> **Status:** Accepted (design — A22; not implemented) · **Date:** 2026-10-13 · **Amends:** ADR-011 R1/R4 and its stage amendment.
+> **Status:** Accepted · **Date:** 2026-10-13 · **Amends:** ADR-011 R1/R4 and its stage amendment.
 
 **Decision.** Every visible executable product operation has exactly two command words: `kk <noun> <verb> [data arguments/options]`. Noun groups have no default action. Framework help and global flags are excluded. Keep existing valid nouns and hyphenated verbs; make `stage run` and top-level `lock acquire|release` canonical. Every shipped spelling remains a hidden compatibility route sharing the action implementation and output/exit contract; no alias sunset is implied by this change. Alias diagnostics never contaminate machine output.
 
@@ -1576,9 +1576,11 @@ with the clip) where the instruct halves changed speaker mid-item (34–65 Hz on
 
 **Detail:** feature A22; `docs/design/kk-noun-verb-bots.md`. Historical ADR-011 noun inventories describe their shipping dates, not an eternal two-noun limit.
 
+**Amendment (2026-12-23).** No decision change. The "not implemented" status is out of date: the canonical noun/verb surface shipped with A22 (tasks 0275–0278).
+
 ## ADR-038: Named bots manage local browser sessions through the publish harness
 
-> **Status:** Accepted (design — A22; not implemented) · **Date:** 2026-10-13 · **Complements:** ADR-027/029/032.
+> **Status:** Accepted · **Date:** 2026-10-13 · **Complements:** ADR-027/029/032.
 
 **Decision.** `kk bot list|login|logout|open` manages named persistent Chromium profiles under `~/.config/kk/browser-profiles`. Reuse the existing publish-harness browser launcher; retain site readiness, special state capture/restoration and browser interaction in each channel plugin. A bot is neither a new plugin kind nor an agent. Unknown URLs require explicit operator confirmation; site-verified and operator-confirmed evidence remain distinct. Logout removes local credentials only. Existing plugin status/check/login contracts remain supported.
 
@@ -1667,6 +1669,8 @@ Rejected: a background browser daemon or warm pool (2026-11-09 stands), deriving
 `bot.json` alone, post-`close` state capture, a whole-profile cookie reset, executing per-domain site
 tools as code, and re-deriving an adapter's readiness predicate in the harness.
 Detail: `docs/04_DESIGN.md` §1.12/§1.13.
+
+**Amendment (2026-12-23).** No decision change. The "not implemented" status is out of date: the named-bot lifecycle shipped with A22 (tasks 0275–0278).
 
 ---
 
@@ -2269,7 +2273,7 @@ in-process coverage, so every small task paid the full e2e cost; the split cut t
 
 ## ADR-063: Wiki provenance and recovery stay with the portable vault
 
-**Status:** Accepted (design — I2 not implemented) · **Date:** 2026-11-30
+**Status:** Accepted · **Date:** 2026-11-30
 
 **Decision.** Extend ADR-048 with a vault-local durable input/attempt journal and guarded recoverable writes, explicit additive OKF interoperability, and a native Board reader/inbox. The library remains deterministic; the authoring skill proposes content and Spur owns digestion orchestration. The existing twelve verbs and legacy vaults remain supported; imported code and computation metadata remain inert.
 
@@ -2278,6 +2282,8 @@ in-process coverage, so every small task paid the full e2e cost; the split cut t
 **Rejected.** A second kk-store source catalog duplicates ownership; a graph-memory stack adds infrastructure before measured need.
 
 **Detail:** [Wiki workspace](design/kk-wiki-workspace.md); feature I2.
+
+**Amendment (2026-12-23).** No decision change. The "not implemented" status is out of date: I2 shipped with tasks 0470–0479. The Board reader UI was removed on 2026-12-20 (`5d8328ad4`); the CLI and `/api/wiki/*` reader routes remain.
 
 ## ADR-064: Wiki media retains originals and invokes explicit local recognition capabilities
 
@@ -2293,13 +2299,15 @@ in-process coverage, so every small task paid the full e2e cost; the split cut t
 
 ## ADR-065: Wiki computation executes a bounded admitted data profile and attests each run
 
-**Status:** Accepted (design — I5 not implemented) · **Date:** 2026-12-01
+**Status:** Accepted · **Date:** 2026-12-01
 
 **Decision.** Extend ADR-048/063 with a deterministic KK consumer profile for count/exact decimal sum over captured JSON. Execution requires explicit revision-bound admission; imported code/resources stay inert. Independent source-bound attestation and current eligibility gate computed values; definition verification remains separate. Runtime evidence lives outside exchanged bundles/content, and no mutating MCP tool is added.
 
 **Why.** A data-only profile proves the sanctioned-computation loop without pretending a deadline is an arbitrary-code sandbox or a receipt hash is a cryptographic trust guarantee.
 
 **Detail:** [Attested computation](design/kk-wiki-attested-computation.md); feature I5.
+
+**Amendment (2026-12-23).** No decision change. The "not implemented" status is out of date: I5 was built by tasks 0486–0488; the feature is `done` in the Spur tree. The Board reader UI was removed on 2026-12-20 (`5d8328ad4`); the CLI and `/api/wiki/*` reader routes remain.
 
 ## ADR-066: Long Colab renders are durable Spur external jobs owned by a detached kk supervisor
 
@@ -2319,7 +2327,7 @@ in-process coverage, so every small task paid the full e2e cost; the split cut t
 
 ## ADR-067: Wiki vaults default to a single OKF-compatible native format with explicit legacy migration
 
-**Status:** Accepted (design — I6 not implemented) · **Date:** 2026-12-02
+**Status:** Accepted · **Date:** 2026-12-02
 
 **Decision.** Amend ADR-048 and ADR-063 so `kk wiki` uses one canonical **OKF-compatible native format** by default across all readers and writers: open `type: string` (retaining `concept|entity|source|index` as built-in folder defaults), structured `sources: SourceRef[]` (`{ id, uri, snapshotId?, locator? }`), optional `updated_at` (never fabricated on read; kept distinct from `generated`/`verified`), and standard relative Markdown links (`[Label](./path.md)`). KK operational fields (`user_edited`, `merged_from`, `redirect_to`) and unknown YAML extensions remain first-class frontmatter properties. Add an explicit, dry-run-by-default conversion command `kk wiki migrate-okf [--apply] [--include-user-edited] [--json]` routed through the I2 vault lock and `applyManagedWrites` recovery seam. Runtime hot paths (`buildVaultIndex`, `lint`, `gc`, `query`, `context`, `merge`, `board/wiki`) process the single canonical format without dual-format branching, emit an actionable finding pointing to `kk wiki migrate-okf` on unmigrated legacy pages, and retire the I5 `scanComputationPages()` side-car in `apps/cli/src/board/wiki.ts`. `import-okf` and `export-okf` remain explicit boundary adapters.
 
@@ -2329,9 +2337,11 @@ in-process coverage, so every small task paid the full e2e cost; the split cut t
 
 **Detail:** [OKF-compatible default & migration](design/kk-wiki-okf-default.md); feature I6.
 
+**Amendment (2026-12-23).** No decision change. The "not implemented" status is out of date: I6 was built by tasks 0489–0491; the feature is `done` in the Spur tree.
+
 ## ADR-068: Wiki page tags are authored metadata carried by the deterministic write path
 
-**Status:** Accepted (design — I7 not implemented) · **Date:** 2026-12-04
+**Status:** Accepted · **Date:** 2026-12-04
 
 **Decision.** `tags` becomes a written field of the vault contract. The authoring agent states tags as prose metadata (`kk-wiki-authoring` skill), and `kk wiki synthesize` gains repeatable `--tag <t>` carrying them into frontmatter: normalised by the existing page-slug rule (`resolveSlug` — NFKC lowercase, unicode letters/digits kept, separators collapsed), deduplicated first-seen-wins, unioned after existing tags on extend, and rejected with exit 2 when a token normalises to empty. `--skip-tags` suppresses tag generation for the call, and `--skip-tags` together with `--tag` is a usage error rather than a silent precedence rule. Existing pages are brought to the contract through a new dry-run-by-default `kk wiki tag` verb (`--pending` enumerates pages with no tags; `<page> --tag … --apply` writes through the `applyManagedWrites` lock/preimage/recovery seam, body bytes untouched). kk never derives tags from page content: no keyphrase heuristics and no model call are introduced, and `kk wiki lint` gains no finding for missing tags.
 
@@ -2340,6 +2350,8 @@ in-process coverage, so every small task paid the full e2e cost; the split cut t
 **Rejected.** Deterministic extraction inside kk (no segmenter in the dependency set for mixed Chinese/English prose; unstable keyphrase tags become permanently visible tag pages); a comma-joined `--tags "a,b"` flag (escaping for tag text containing commas, diverges from the repeatable `--source` convention on the same command); a lint finding for missing tags (the downstream loop runs `lint` before its nightly commit, so the rule would gate every night on legacy pages and make backfill mandatory instead of chosen); apply-by-default backfill (`kk wiki migrate-okf`/`import-okf` already establish staged-then-applied for metadata rewrites of existing files).
 
 **Detail:** [Wiki page tags](design/kk-wiki-tags.md); feature I7.
+
+**Amendment (2026-12-23).** No decision change. The "not implemented" status is out of date: I7 was built by tasks 0505–0506; the feature is `done` in the Spur tree.
 
 ## ADR-069: Media Desk (`kk-desk`) is a parallel interactive article workbench over ADR-042 storage and the shared `kk-publish` core
 

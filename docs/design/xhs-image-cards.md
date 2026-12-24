@@ -1,5 +1,8 @@
 # Xiaohongshu image cards (feature E8, shipped — 0167 publisher, 0168 skill + presets, daily-pipeline target)
 
+> **File status (2026-12-23).** Paths named below that are not in the tree:
+> - deleted in `78fe9c2ed`: `plugins/kk/workflows/kk-daily-ai-voice.yaml`.
+
 ## Decision and boundary
 
 `kk:xhs-images` is the content planner and operator surface. `image-gen` remains the only image renderer; `xhs-pub` remains the publish transport and `Result` owner. No new product generator or provider adapter is needed. The vendored `baoyu-xhs-images` skill informs card flow, layout, and prompt guidance; this feature keeps `kk:image-authoring`'s provider selection, preset roots, spend preview, and preference order. Adapt guidance rather than copying the vendor's backend and `EXTEND.md` lifecycle.

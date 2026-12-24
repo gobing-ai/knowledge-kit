@@ -2,11 +2,11 @@
 schema_version: 1
 id: "A25"
 name: "Structured Page Snapshot, Element Ref Map, and OOPIF Iframe Support for kk bot"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-11-30T08:11:42.212Z"
-updated_at: "2026-11-30T17:10:41.470Z"
+updated_at: "2026-12-24T01:50:01.755Z"
 ---
 
 # A25: Structured Page Snapshot, Element Ref Map, and OOPIF Iframe Support for kk bot
@@ -78,4 +78,5 @@ Feature: Structured Page Snapshot, Element Ref Map, and OOPIF Iframe Support for
 - 2026-11-30T08:34:19.730Z moved S → A25 (system)
 - 2026-11-30T16:46:36.249Z backlog → active (system)
 - 2026-11-30T17:10:41.470Z active → verifying (system)
+- 2026-12-24T01:50:01.755Z verifying → done (system)
 

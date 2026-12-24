@@ -3,9 +3,9 @@ name: Product Requirements
 doc: 01_PRD
 owns: WHAT — product vision, users, scope (in / out / deferred)
 authority: authoritative-on-scope
-version: 3.23.0
+version: 3.24.0
 created_at: 2026-07-22
-updated_at: 2026-12-01
+updated_at: 2026-12-23
 derived_from: [00_ADR]
 edit_rules: 99 §6.2
 sync: [T6]
@@ -21,7 +21,7 @@ sync: [T6]
 
 ## The framework — typed plugin contracts
 
-The platform is a **type + discovery layer**: TypeScript data contracts discovered by a registry, with `spur workflow` composing them. Sequential fan-in (N→1) and fan-out (1→N) steps are owned by `kk` and run on the workflow engine.
+The platform is a **type + discovery layer**: TypeScript data contracts discovered by a registry, with `spur workflow` composing them. Fan-in (N→1) and fan-out (1→N) steps are owned by `kk` and run on the workflow engine.
 
 | Kind | Contract (essence) | Phase-1 / Initial instance |
 | ------ | -------------------- | ---------------------------- |
@@ -34,7 +34,7 @@ A **pipeline** is a `spur workflow` that runs `ingest → generate → publish` 
 step backed by the `content-judge` skill) may evaluate generated `Content` before publish; the gate
 reads a verdict file, not a plugin-kind contract. The workflow engine executes one state at a
 time; where a stage needs many inputs or many outputs, `kk executor fan-in` /
-`kk executor fan-out` collapse that into a single sequential step. The registry discovers
+`kk executor fan-out` collapse that into a single workflow step. The registry discovers
 installed plugins by kind.
 
 ## Users
@@ -45,7 +45,7 @@ installed plugins by kind.
 
 ## Problem
 
-Technical content creation and published output are fragmented: turning ideas or collected knowledge into multi-channel published content requires manual per-platform effort or brittle ad-hoc scripts. knowledge-kit makes the entire path **composable, testable, and re-runnable**: a plugin per stage, typed contracts per kind, optional ingestion, sequential fan-in/fan-out, and `spur workflow` as the orchestrator.
+Technical content creation and published output are fragmented: turning ideas or collected knowledge into multi-channel published content requires manual per-platform effort or brittle ad-hoc scripts. knowledge-kit makes the entire path **composable, testable, and re-runnable**: a plugin per stage, typed contracts per kind, optional ingestion, fan-in/fan-out steps, and `spur workflow` as the orchestrator.
 
 ## Goals
 
@@ -55,7 +55,7 @@ Technical content creation and published output are fragmented: turning ideas or
 
 ## Non-Goals (Current Scope)
 
-- Engine-level parallel execution — sequential fan-in/fan-out owned by `kk` satisfies multi-channel publish without premature engine complexity (ADR-007 R4).
+- Engine-level parallel execution — fan-in/fan-out owned by `kk` satisfies multi-channel publish without premature engine complexity (ADR-007 R4).
 - Package rename — the name `knowledge-kit` / `@gobing-ai/knowledge-kit` is historical and retained (ADR-007 R2). The operator binary is `kk` (ADR-010 / feature A2); that is not a package rename.
 
 ## In scope
@@ -75,10 +75,10 @@ Technical content creation and published output are fragmented: turning ideas or
 
 | Workflow visibility in Spur Board | **G8** | Phase 3 | Collect, Daily AI Voice and IT Content: run-bound summaries, outputs, progress and recorded run settings; reuse Settings → Workflows for definitions; local read-only operation; tasks `0252`–`0255`; [design](design/workflow-board-modules.md) |
 | LLM wiki vault | **I** / **I1** | Phase 3 | Committed via the operator specs dated 2026-11-10 (`kk wiki` verb family). `kk` owns the deterministic vault mechanics (raw snapshots, Markdown-link graph, link/lint, merge with redirect, index/MAP compile, gc, `user_edited` guard, Quartz publish projection); model-bearing summarize/synthesize/query authoring stays in a `kk` skill; ADR-048; [design](design/kk-wiki.md). The separate `treasury` vault repository (Quartz 4, R2/rclone `raw/`, cron loop, Cloudflare Pages) is deferred to its own run. |
-| Wiki evidence-preserving workspace | **I2** | Phase 3 | Planned: additive OKF interoperability, durable input history, reviewed recoverable digestion, bilingual navigation/retrieval and native Board reader/inbox; ADR-063; [design](design/kk-wiki-workspace.md). |
-| Wiki graph exploration and measured advanced retrieval | **I3** | Phase 3 | Planned after I2: bounded reader graph navigation and a replayable offline ranking comparison; [design](design/kk-wiki-graph-exploration.md). Production ranking changes require measured benefit and a subsequent scope decision. |
-| Wiki file and multimodal inbox intake | **I4** | Phase 3 | Planned after I2: bounded file upload, immutable original custody, local page/image OCR and timestamped audio with reviewed digestion; ADR-064; [design](design/kk-wiki-file-media-intake.md). Backend/model provisioning is explicit. |
-| Wiki attested computation execution | **I5** | Phase 3 | Planned after I2: admitted data-only count/sum, exact arithmetic, source-bound receipts, independent proof and native reader/actions; ADR-065; [design](design/kk-wiki-attested-computation.md). Arbitrary imported code remains inert. |
+| Wiki evidence-preserving workspace | **I2** | Phase 3 | Additive OKF interoperability, durable input history, reviewed recoverable digestion, bilingual navigation/retrieval and a read-only wiki API with CLI inbox (Board reader UI retired 2026-12-20); ADR-063; [design](design/kk-wiki-workspace.md). |
+| Wiki graph exploration and measured advanced retrieval | **I3** | Phase 3 | Bounded graph navigation over the wiki API and a replayable offline ranking comparison; [design](design/kk-wiki-graph-exploration.md). Production ranking changes require measured benefit and a subsequent scope decision. |
+| Wiki file and multimodal inbox intake | **I4** | Phase 3 | Bounded file upload, immutable original custody, local page/image OCR and timestamped audio with reviewed digestion; ADR-064; [design](design/kk-wiki-file-media-intake.md). Backend/model provisioning is explicit. |
+| Wiki attested computation execution | **I5** | Phase 3 | Admitted data-only count/sum, exact arithmetic, source-bound receipts, independent proof and API/CLI actions; ADR-065; [design](design/kk-wiki-attested-computation.md). Arbitrary imported code remains inert. |
 | Daily AI news visuals | **L4** | Phase 3 | Dedicated cover and illustration skills for scheduled and standalone news work, rendered through `image-gen`. Covers and cards retain existing defaults. Inline figures require opt-in and a verified delivery path. [Design](design/daily-news-visual-skills.md). |
 
 Topic → article without prior ingestion is in scope through the planned `Brief` generator input.
@@ -89,10 +89,9 @@ the unimplemented `Brief` / `GeneratorInput` contract.
 
 | Area | Feature | Status | Reason |
 | ------ | --------- | -------- | -------- |
-| Engine-level parallel execution | — | Deferred | `kk` sequential fan-out meets requirement without engine complexity (ADR-007 R4) |
+| Engine-level parallel execution | — | Deferred | `kk` fan-out, concurrent inside its own step, meets the requirement without engine complexity (ADR-007 R4) |
 | Package rename | — | Rejected | Package `@gobing-ai/knowledge-kit` is historical (ADR-007 R2). Operator binary `kk` is in scope (A2 / ADR-010). |
 | LLM wiki static-site deployment (treasury repo) | **I1** | Deferred (needs its own run) | Committed at the `kk wiki` surface; the Quartz/R2/Pages repository turns committed once its own run plans it |
-| Own STORM generator | **D4** | Phase 3 | Future generator depth |
 | Remaining WT agent-skill families | **F41** | Shipped | Image, auxiliary research, adaptation and publishing delivered by F41 kk-itc end-to-end (ADR-021/ADR-022, `docs/design/kk-itc-end-to-end.md`) |
 
 ## Success criteria
@@ -100,16 +99,16 @@ the unimplemented `Brief` / `GeneratorInput` contract.
 - Creation-from-brief (topic → published article without prior ingest) executes end-to-end via a `spur workflow`.
 - The installable `topic` skill turns a topic or supplied brief into an approved outline and draft without pulling image, adaptation, or publishing work into the first delivery.
 - The installable `itc-generating` skill applies the distilled IT-writing method and orchestrates `topic` / `storm-research` / optional `content-judge` without a slash command or `kk` CLI verb.
-- Multi-channel fan-out publish runs sequentially via `kk`, returning aggregate `Result` status with fail-loud exit on partial failure.
+- Multi-channel fan-out publish runs as one `kk` step that dispatches targets concurrently (ADR-007 amendment 2026-10-03), returning aggregate `Result` status with fail-loud exit on partial failure.
 - The `Generator` contract accepts either input shape — ingested `Doc[]`, a standalone `Brief`, or
   both — while `Ingestion` (`source → Doc[]`) and `Publish` (`Content → Result`) keep their own
   single-shape contracts. LLM-as-judge runs as an `agent.run` skill, not a plugin contract.
 - Existing gates stay green: `bun run lint`, `bun run test`, `bun run build`.
 
 
-## Planned: consistent CLI operations and named browser sessions (A22)
+## Consistent CLI operations and named browser sessions (A22)
 
-ADR-037/038 define exactly `kk <noun> <verb>` for canonical operations, with compatible hidden routes for shipped spellings. A22 adds bot list/login/logout/open for named local browser sessions on the existing harness, preserving plugin readiness and channel-specific state. These commands are designed, not shipped; see `docs/design/kk-noun-verb-bots.md`.
+ADR-037/038 define exactly `kk <noun> <verb>` for canonical operations, with compatible hidden routes for shipped spellings. A22 adds bot list/login/logout/open for named local browser sessions on the existing harness, preserving plugin readiness and channel-specific state. See `docs/design/kk-noun-verb-bots.md`.
 
 
 ## ITC workflow extensibility (G21)

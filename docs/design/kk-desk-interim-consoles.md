@@ -1,5 +1,8 @@
 # Media Desk interim consoles: Daily AI News and IT Content (G88)
 
+> **File status (2026-12-23).** Paths named below that are not in the tree:
+> - deleted in `7c4b91c67`: `apps/cli/src/board/itc.ts`.
+
 Status: planned · Feature: G88 · ADR: ADR-072 · Retirement: G881
 
 ## 1. Problem

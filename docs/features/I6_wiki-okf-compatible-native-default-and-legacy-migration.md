@@ -2,11 +2,11 @@
 schema_version: 1
 id: "I6"
 name: "Wiki OKF-compatible native default and legacy migration"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-03T05:13:30.252Z"
-updated_at: "2026-12-03T09:07:06.552Z"
+updated_at: "2026-12-24T01:49:47.874Z"
 ---
 
 # I6: Wiki OKF-compatible native default and legacy migration
@@ -33,9 +33,9 @@ Feature: Wiki OKF-compatible native default and legacy migration
   Scenario: R1 — OKF-compatible pages index natively without schema rejection
     # covers: I1, I5
     Given a wiki vault containing pages with open concept types, structured source references, optional updated_at, and KK operational extensions
-    When the operator builds the vault index and opens the vault in the Board reader
+    When the operator builds the vault index and reads the vault through the read-only wiki API
     Then every valid OKF-compatible page including Attested Computation pages is indexed without invalid-frontmatter findings
-    And the Board reader lists and opens those pages directly from the canonical vault index without a separate computation side-car scanner
+    And the wiki API lists and opens those pages directly from the canonical vault index without a separate computation side-car scanner
 
   @core
   Scenario: R2 — Wiki writers and authoring skill emit OKF-compatible format by default
@@ -91,8 +91,11 @@ Feature: Wiki OKF-compatible native default and legacy migration
 
 ## Notes
 
+2026-12-23 — amended: the Board wiki reader was removed in `5d8328ad4`; R1 now names the read-only wiki API that backs the same reads.
+
 ## History
 
 - 2026-12-03T07:29:38.454Z backlog → active (system)
 - 2026-12-03T09:07:06.552Z active → verifying (system)
+- 2026-12-24T01:49:47.874Z verifying → done (system)
 

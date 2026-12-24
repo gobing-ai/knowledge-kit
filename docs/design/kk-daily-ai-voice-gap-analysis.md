@@ -1,5 +1,8 @@
 # kk-daily-ai-voice Gap Analysis vs Ideal End-to-End Daily Pipeline
 
+> **File status (2026-12-23).** Paths named below that are not in the tree:
+> - deleted in `78fe9c2ed`: `plugins/kk/workflows/kk-daily-ai-voice.yaml`.
+
 Companion to **Task 0088** (`docs/tasks/0088_gap-analysis-kk-daily-ai-voice-vs-ideal-end-to-end-daily-pip.md`) on
 feature **F61** (`docs/features/F61_daily-ai-news-end-to-end-pipeline-wayfinder-map.md`). Research/evidence only —
 **no production code, no YAML edits, no plugin scaffolds.**

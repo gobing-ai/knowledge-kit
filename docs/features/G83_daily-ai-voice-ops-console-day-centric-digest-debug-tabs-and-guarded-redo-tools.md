@@ -6,7 +6,7 @@ status: active
 priority: P2
 tags: []
 created_at: "2026-11-26T00:25:31.429Z"
-updated_at: "2026-11-26T03:11:27.364Z"
+updated_at: "2026-12-24T01:20:40.943Z"
 ---
 
 # G83: Daily AI Voice Ops Console: day-centric digest, debug tabs and guarded redo tools
@@ -170,6 +170,8 @@ Feature: Daily AI Voice Ops Console: day-centric digest, debug tabs and guarded 
 <!-- END AUTO-GENERATED -->
 
 ## Notes
+
+- 2026-12-23: commit 5d8328ad4 removed the Daily AI Voice Board module. The day projection, `/api/days`, `kk news digest` and the guarded action plane remain, and G88 renders them in the Media Desk Daily AI News tab. Kept active until G89 decides the History and Actions log tabs.
 
 ## History
 

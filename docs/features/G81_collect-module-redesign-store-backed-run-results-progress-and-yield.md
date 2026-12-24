@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G81"
 name: "Collect module redesign: store-backed run results, progress and yield"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-10-17T05:00:32.680Z"
-updated_at: "2026-10-17T06:44:51.881Z"
+updated_at: "2026-12-24T01:48:33.381Z"
 ---
 
 # G81: Collect module redesign: store-backed run results, progress and yield
@@ -141,4 +141,6 @@ Feature: Collect module redesign — store-backed run results, progress and yiel
 ## History
 
 - 2026-10-17T06:44:51.881Z backlog → active (system)
+- 2026-12-24T01:48:30.069Z active → verifying (system)
+- 2026-12-24T01:48:33.381Z verifying → done (system)
 

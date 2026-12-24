@@ -1,5 +1,10 @@
 # Media Desk (`kk-desk`) Board UI Redesign (G864)
 
+> **File status (2026-12-23).** Paths named below that are not in the tree:
+> - deleted in `5d8328ad4`: `apps/board/src/daily-voice/index.tsx`.
+> - deleted in `d8d3c21a2`: `apps/board/src/desk/ideas-panel.tsx`.
+> - planned here but never added at that path: `apps/board/tests/desk-view.test.ts`.
+
 ## 1. Context & Constraints
 
 - **Feature:** `G864` (parent `G86` — Media Desk, ADR-069).

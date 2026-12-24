@@ -9,6 +9,9 @@ adr: ADR-069
 
 # Media Desk 2.0 — Multi-Format Media Desktop Architecture
 
+> **File status (2026-12-23).** Paths named below that are not in the tree:
+> - deleted in `d8d3c21a2`: `apps/board/src/desk/ideas-panel.tsx`.
+
 Evolution of `kk-desk` from an article-only disposable workbench (`docs/design/kk-desk-article-workbench.md`) into `knowledge-kit`'s primary durable multi-format media desktop across `G865`–`G869`. Binding decisions live in `docs/00_ADR.md` **ADR-069 (Amendment 2026-12-07)**.
 
 ---

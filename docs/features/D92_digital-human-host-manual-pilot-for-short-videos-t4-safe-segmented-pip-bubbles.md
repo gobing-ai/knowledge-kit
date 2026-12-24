@@ -2,11 +2,11 @@
 schema_version: 1
 id: "D92"
 name: "Digital-human host manual pilot for 咸话咸说 short videos: T4-safe segmented PiP bubbles"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-11T20:02:03.745Z"
-updated_at: "2026-12-12T17:26:42.688Z"
+updated_at: "2026-12-24T01:47:51.458Z"
 ---
 
 # D92: Digital-human host manual pilot for 咸话咸说 short videos: T4-safe segmented PiP bubbles
@@ -128,4 +128,6 @@ Feature: Digital-human host manual pilot for 咸话咸说 short videos: T4-safe 
 ## History
 
 - 2026-12-12T01:20:12.776Z backlog → active (system)
+- 2026-12-24T01:47:49.042Z active → verifying (system)
+- 2026-12-24T01:47:51.458Z verifying → done (system)
 

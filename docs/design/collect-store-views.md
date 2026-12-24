@@ -1,7 +1,7 @@
 ---
 name: Collect store views
 kind: design
-status: accepted-design
+status: implemented
 feature_id: G81
 related: [G8, G31, G32, ADR-035]
 created_at: 2026-10-16
@@ -10,7 +10,10 @@ updated_at: 2026-10-16
 
 # Collect store views
 
-Accepted design for G81, not a shipped surface. ADR-035 (amendment 2026-10-16) owns the decision;
+> **File status (2026-12-23).** Paths named below that are not in the tree:
+> - deleted in `76ff53169`: `apps/cli/src/commands/daily.ts`.
+
+Implemented for G81 (feature still active). ADR-035 (amendment 2026-10-16) owns the decision;
 [Workflow Board modules](workflow-board-modules.md) still owns the shell, run selection, reader
 security envelope, capture and the other two modules. This document only adds the Collect module's
 read-only view of `.works/kk.db`.

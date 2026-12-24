@@ -12,7 +12,7 @@ priority: P2
 tags: ["meta"]
 dependencies: ["0031", "0032", "0033", "0034", "0035"]
 created_at: "2026-08-03T00:11:45.228Z"
-updated_at: "2026-08-03T03:28:32.115Z"
+updated_at: "2026-12-24T01:20:42.505Z"
 ---
 
 ## 0036. Sync derived docs to the repositioned canon
@@ -112,7 +112,13 @@ Scenario: The doc corpus passes its own gate
 
 ### Plan
 
-<!-- Ordered checklist. Fill before moving to todo/wip. -->
+<!-- Reconstructed 2026-12-23 from the Solution section; the original plan was never recorded. -->
+
+- [x] Run the drift audit and confirm the three known contradictions (R1).
+- [x] Correct `00` and `01` first, then propagate to `02`, `03`, `04` and `05` (R2 to R5).
+- [x] Update the `AGENTS.md` project section; leave `99` unchanged (R6, R7).
+- [x] Check feature Goal and Scope text against the new tree and repair B6, B7 and E4 (R8).
+- [x] Recheck frontmatter and search for the three contradictions (R9 to R11).
 
 ### Solution
 Drift audit first (R1), then authority-down propagation. The three known contradictions were each

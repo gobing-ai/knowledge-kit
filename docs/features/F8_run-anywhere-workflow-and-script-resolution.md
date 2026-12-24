@@ -6,7 +6,7 @@ status: active
 priority: P2
 tags: []
 created_at: "2026-08-24T06:31:17.413Z"
-updated_at: "2026-09-14T17:59:51.770Z"
+updated_at: "2026-12-24T01:28:17.387Z"
 ---
 
 # F8: Run-anywhere workflow and script resolution
@@ -126,6 +126,8 @@ Feature: Run-anywhere workflow and script resolution
   per-workflow `$works_dir/<workflow-name>/` workspace defaults, single-file-step flattening to
   `<step>-<name>`, `.works` no-migration. Tasks `0127`–`0129`. Originated as idea-pipeline feature P,
   re-homed here as a direct continuation of 0080/0082; P cancelled the same day.
+
+2026-12-23 — all linked tasks are finished, but R3 and R4 name `kk-itc` and `kk-daily-ai-voice` workspaces, which no longer exists (workflows deleted in `86ec3defa` and `78fe9c2ed`). These scenarios cannot be re-verified on the current tree, so the feature stays open until the operator re-scopes it to the replacement workflow or closes it as historical.
 
 ## History
 

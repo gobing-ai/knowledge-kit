@@ -9,6 +9,10 @@ adr: ADR-069
 
 # Media Desk (`kk-desk`) — Interactive Article Workbench
 
+> **File status (2026-12-23).** Paths named below that are not in the tree:
+> - deleted in `7c4b91c67`: `apps/cli/src/board/itc.ts`.
+> - planned here but never added at that path: `apps/board/src/desk/cover.ts`, `apps/cli/tests/desk-store.test.ts`, `apps/cli/tests/desk-security.test.ts`, `apps/cli/tests/desk-produce-revise.test.ts`, `apps/cli/tests/desk-publish-cli.test.ts`.
+
 Native Bun + TypeScript + Biome article workbench for `knowledge-kit`, built in parallel alongside legacy `IT Content` (`kk-itc`). Decision and rationale: `docs/00_ADR.md` **ADR-069**. Brainstorm: `docs/plans/2026-12-05-media-desk-article-workbench-brainstorm.md`.
 
 ---

@@ -2,11 +2,11 @@
 schema_version: 1
 id: "L4"
 name: "Daily AI news cover and illustration skills"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-11-23T01:18:56.027Z"
-updated_at: "2026-11-25T04:38:49.927Z"
+updated_at: "2026-12-24T01:49:21.847Z"
 ---
 
 # L4: Daily AI news cover and illustration skills
@@ -93,4 +93,6 @@ Feature: Daily AI news cover and illustration skills
 ## History
 
 - 2026-11-23T05:21:51.055Z backlog → active (system)
+- 2026-12-24T01:49:18.005Z active → verifying (system)
+- 2026-12-24T01:49:21.847Z verifying → done (system)
 

@@ -1,5 +1,8 @@
 # Article generation + publish fan-out brief
 
+> **File status (2026-12-23).** Paths named below that are not in the tree:
+> - deleted in `78fe9c2ed`: `plugins/kk/workflows/kk-daily-ai-voice.yaml`.
+
 Task 0091 (`wayfinder:research`) companion — the frozen three-part brief consumed by the
 implement tasks that graduate after this ticket. Non-production; no plugin code, no templates, no
 workflow YAML changes. This file carries the full brief; the SSOT copy lives in the `## Solution`

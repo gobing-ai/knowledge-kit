@@ -6,7 +6,7 @@ status: active
 priority: P2
 tags: []
 created_at: "2026-10-07T04:52:37.329Z"
-updated_at: "2026-11-20T22:15:59.320Z"
+updated_at: "2026-12-24T01:28:16.450Z"
 ---
 
 # G11: kk-daily-ai-voice2: DAG daily workflow from the store, cut-over
@@ -131,6 +131,8 @@ Scenario: R9 — Safety sub-workflow judge verdicts carry a HIGH, MEDIUM, or LOW
 <!-- END AUTO-GENERATED -->
 
 ## Notes
+
+2026-12-23 — all linked tasks are finished, but its scenarios name `kk-daily-ai-voice2.yaml`, which no longer exists (deleted in `78fe9c2ed`; `kk-news-generate.yaml` and `kk-publish.yaml` replace it). These scenarios cannot be re-verified on the current tree, so the feature stays open until the operator re-scopes it to the replacement workflow or closes it as historical.
 
 ## History
 

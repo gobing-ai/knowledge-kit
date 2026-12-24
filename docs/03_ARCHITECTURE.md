@@ -3,9 +3,9 @@ name: Architecture
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants, rationale-in-depth
 authority: derived
-version: 2.60.0
+version: 2.61.0
 created_at: 2026-07-22
-updated_at: 2026-12-22
+updated_at: 2026-12-23
 derived_from: [00_ADR, 01_PRD]
 edit_rules: 99 §6.4
 sync: [T1]
@@ -42,20 +42,20 @@ the vault root and Quartz content root) → `<target>/content/**` (layer 3, publ
 Shapes (verb signatures, frontmatter keys, config keys, projection layout) live in
 `docs/design/kk-wiki.md`.
 
-## Planned wiki workspace (I2 — ADR-063)
+## Wiki workspace (I2 — ADR-063)
 
-I2 extends the implemented vault with a vault-local durable event journal, source-to-page revision provenance, explicit OKF adapters and recoverable guarded write application. Canonical pages and raw snapshots remain portable files; workflow scratch is disposable. The model-free package plans and validates writes, the authoring skill supplies proposals, Spur orchestrates review/resume, and a native Board module consumes constrained read/action adapters. No mutating MCP tool is added (ADR-062).
+I2 extends the implemented vault with a vault-local durable event journal, source-to-page revision provenance, explicit OKF adapters and recoverable guarded write application. Canonical pages and raw snapshots remain portable files; workflow scratch is disposable. The model-free package plans and validates writes, the authoring skill supplies proposals, Spur orchestrates review/resume, and `apps/cli/src/board/wiki*.ts` serves constrained read/action adapters. The native Board reader UI over them was removed on 2026-12-20 (`5d8328ad4`). No mutating MCP tool is added (ADR-062).
 
-The [workspace design](design/kk-wiki-workspace.md) owns journal/recovery mechanisms, concurrency, trust and freshness, compatibility mappings and the UI/API boundary. These additions are planned, not shipped. The dated audit records known gaps between I1 intended invariants above and current behavior.
+The [workspace design](design/kk-wiki-workspace.md) owns journal/recovery mechanisms, concurrency, trust and freshness, compatibility mappings and the UI/API boundary. These additions shipped with tasks 0470–0479. The dated audit records known gaps between I1 intended invariants above and current behavior.
 
-## Planned wiki graph exploration (I3)
+## Wiki graph exploration (I3)
 
-I3 extends the planned I2 reader with bounded read-only neighborhoods over its canonical graph,
+I3 extends the I2 reader API with bounded read-only neighborhoods over its canonical graph,
 and reuses I2's bilingual evaluator for an offline seeded-ranking comparison. Library mechanics
-remain model-free; the native Board uses the existing configured-vault API boundary. Production
+remain model-free; it uses the existing configured-vault API boundary (its Board panel went with the reader UI). Production
 retrieval defaults and canonical vault files remain unchanged. The [design](design/kk-wiki-graph-exploration.md)
 owns graph/DTO limits, accessibility and measured recommendation criteria. No new architectural
-boundary beyond ADR-048/063 is introduced; I2 tasks 0473/0477/0479 remain upstream prerequisites.
+boundary beyond ADR-048/063 is introduced.
 
 ## Wiki file and media intake (I4 — ADR-064)
 
@@ -122,6 +122,7 @@ apps/
   board/            # @gobing-ai/kk-board — native Spur Board browser contributions (G8, ADR-035)
 packages/
   kk-core/          # @gobing-ai/kk-core — Doc/Content/Result Zod contracts + kindContract
+  kk-wiki/          # @gobing-ai/kk-wiki — vault mechanics: page model, journal, recovery, query, computation (I, ADR-048)
   kk-store/         # @gobing-ai/kk-store — SQLite store: items/labels/stories DAOs, profiles, current-label resolution, config reader
   publish-harness/  # @gobing-ai/publish-harness — publish transport abstraction + fake transports (E2); shared `./browser` command library (E91, ADR-027); `./mermaid-images` offline diagram transform (0552)
 plugins/
@@ -143,6 +144,8 @@ plugins/
     daily-article-gen/ # @gobing-ai/daily-article-gen — merged Doc[] → daily AI-news article with per-item links (mechanical, no LLM)
     episode-plan-gen/ # @gobing-ai/episode-plan-gen — scores/dedups/selects blended Doc[] into the episode plan (mechanical, no LLM; F61)
     image-gen/        # @gobing-ai/image-gen — free / cover / illustration image jobs; 12 provider adapters (K)
+    music-gen/        # @gobing-ai/music-gen — MusicBrief → audio Content over self-hosted Lyria 3 (D8)
+    video-gen/        # @gobing-ai/video-gen — 9:16 video over Remotion with optional visual providers (D9, ADR-060/061)
     news-report-gen/  # @gobing-ai/news-report-gen — per-run report from existing run artifacts (output-only; 0117)
   publishings/
     surfdash-pub/     # @gobing-ai/surfdash-pub — publish channel, file-cli (postsurfing CLI) (E3)
@@ -165,6 +168,9 @@ plugins/
     sspai-pub/        # @gobing-ai/sspai-pub — publish channel, browser/script (少数派 Matrix column drafts) (0294)
     xiaoyuzhou-pub/   # @gobing-ai/xiaoyuzhou-pub — publish channel, browser/script (小宇宙 podcast episode drafts) (0295)
     shipinhao-pub/    # @gobing-ai/shipinhao-pub — publish channel, browser/script (微信视频号 short video) (0296)
+    linkedin-pub/     # @gobing-ai/linkedin-pub — publish channel, browser/script (LinkedIn post + article)
+    wechatmp2-pub/    # @gobing-ai/wechatmp2-pub — publish channel, browser/script (WeChat MP via native Markdown import, over wechatmp-pub)
+    youtube-pub/      # @gobing-ai/youtube-pub — publish channel, YouTube Data API v3 (Shorts, private by default)
     bilibili-pub/     # @gobing-ai/bilibili-pub — publish channel, browser/script (B站 video upload + dynamic) (0297)
   kk/                 # Claude Code plugin: skills, commands, agents, hooks, rules, workflows, scripts
                       # (capability names omit kk- — superskill install prefixes kk:)
@@ -563,6 +569,21 @@ Full spec: `docs/design/storm-evidence-cache.md`.
 | `plugins/publishings/xhs-pub` | `@gobing-ai/xhs-pub` | Publish channel: Xiaohongshu browser/script (E7/E8) | `@gobing-ai/kk-core`, `@gobing-ai/publish-harness`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils` |
 | `plugins/publishings/threads-pub` | `@gobing-ai/threads-pub` | Publish channel: Threads Graph two-step text publish (TEXT container → `threads_publish`), no browser path (E94) | `@gobing-ai/kk-core`, `@gobing-ai/publish-harness`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils` |
 | `plugins/publishings/weibo-pub` | `@gobing-ai/weibo-pub` | Publish channel: Weibo home composer + 头条文章 browser/script, draft by default (E94) | `@gobing-ai/kk-core`, `@gobing-ai/publish-harness`, `@gobing-ai/ts-browser-automation`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils` |
+| `packages/kk-store` | `@gobing-ai/kk-store` | SQLite store: items, labels, stories, selections, desk tables and migrations (ADR-030) | `@gobing-ai/kk-core`, `@gobing-ai/ts-db`, `@gobing-ai/ts-runtime`, `drizzle-orm`, `drizzle-zod`, `zod` |
+| `apps/board` | `@gobing-ai/kk-board` | Native React Board modules (Collect, Media Desk), built into `apps/cli/dist/board` (ADR-035) | Host-provided `@gobing-ai/spur/board` |
+| `plugins/generations/music-gen` | `@gobing-ai/music-gen` | One `MusicBrief` → audio `Content` over the self-hosted Lyria 3 instance, paid calls never retried (D8) | `@gobing-ai/kk-core`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `zod` |
+| `plugins/generations/video-gen` | `@gobing-ai/video-gen` | 9:16 vertical video via Remotion, optional Colab GPU providers (D9, ADR-060) | `@gobing-ai/kk-core`, `@gobing-ai/kk-store`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `remotion`, `@remotion/*`, `react`, `zod` |
+| `plugins/generations/voxcpm-tts` | `@gobing-ai/voxcpm-tts` | VoxCPM driver behind voice-gen, with a one-model-load batch mode (G14) | `@gobing-ai/voice-gen`, `@gobing-ai/ts-utils` |
+| `plugins/publishings/bilibili-pub` | `@gobing-ai/bilibili-pub` | Publish channel: bilibili video upload and dynamic, browser/script | `@gobing-ai/kk-core`, `@gobing-ai/publish-harness`, `@gobing-ai/ts-browser-automation`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `playwright` |
+| `plugins/publishings/cnblogs-pub` | `@gobing-ai/cnblogs-pub` | Publish channel: cnblogs Markdown article, browser/script | `@gobing-ai/kk-core`, `@gobing-ai/publish-harness`, `@gobing-ai/ts-browser-automation`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `playwright` |
+| `plugins/publishings/csdn-pub` | `@gobing-ai/csdn-pub` | Publish channel: CSDN Markdown article, browser/script | `@gobing-ai/kk-core`, `@gobing-ai/publish-harness`, `@gobing-ai/ts-browser-automation`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `playwright` |
+| `plugins/publishings/jike-pub` | `@gobing-ai/jike-pub` | Publish channel: Jike dynamic post, browser/script, live-only | `@gobing-ai/kk-core`, `@gobing-ai/publish-harness`, `@gobing-ai/ts-browser-automation`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `playwright` |
+| `plugins/publishings/linkedin-pub` | `@gobing-ai/linkedin-pub` | Publish channel: LinkedIn feed post and long-form article, browser/script | `@gobing-ai/kk-core`, `@gobing-ai/publish-harness`, `@gobing-ai/ts-browser-automation`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `playwright` |
+| `plugins/publishings/shipinhao-pub` | `@gobing-ai/shipinhao-pub` | Publish channel: WeChat Channels (视频号) video, audio, image and music posts, browser/script | `@gobing-ai/kk-core`, `@gobing-ai/publish-harness`, `@gobing-ai/ts-browser-automation`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `playwright` |
+| `plugins/publishings/sspai-pub` | `@gobing-ai/sspai-pub` | Publish channel: sspai Matrix article, browser/script, draft-only | `@gobing-ai/kk-core`, `@gobing-ai/publish-harness`, `@gobing-ai/ts-browser-automation`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `playwright` |
+| `plugins/publishings/wechatmp2-pub` | `@gobing-ai/wechatmp2-pub` | Publish channel: WeChat MP native Markdown import on the `wechatmp-pub` rails, browser/script | `@gobing-ai/kk-core`, `@gobing-ai/publish-harness`, `@gobing-ai/ts-browser-automation`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `playwright`, `@gobing-ai/wechatmp-pub` |
+| `plugins/publishings/xiaoyuzhou-pub` | `@gobing-ai/xiaoyuzhou-pub` | Publish channel: Xiaoyuzhou podcast episode, browser/script, draft-only | `@gobing-ai/kk-core`, `@gobing-ai/publish-harness`, `@gobing-ai/ts-browser-automation`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `playwright` |
+| `plugins/publishings/youtube-pub` | `@gobing-ai/youtube-pub` | Publish channel: YouTube Shorts via Data API v3 (OAuth2 refresh token, private by default) | `@gobing-ai/kk-core`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils` |
 | `tooling/typescript` | — | Shared tsconfig only | — |
 
 **Invariants**
@@ -583,7 +604,7 @@ E7 extends the E2 harness instead of adding a package. The harness driver field,
 `plugins/kk/skills/publish` skill are shipped.
 Browser transports stay `kind: 'browser'` and declare `driver: 'script' | 'agent'`. Plugin
 processes do not embed an LLM: `agent` drivers are `plugins/kk` skills / workflow `agent.run`
-using harness session helpers. `kk fanout` stays the sequencer for `file-cli` and `script`;
+using harness session helpers. `kk fanout` stays the dispatcher for `file-cli` and `script` (targets run concurrently);
 agent-default channels sequence as workflow steps. Channel plugins (`medium-pub`,
 `wechatmp-pub`, `x-pub`, `juejin-pub`, `substack-pub`, `infoq-pub`, `xhs-pub`, `weibo-pub`) land under
 `plugins/publishings/` like the shipped E3–E6 instances; `threads-pub` is a `file-cli` channel on the
@@ -603,7 +624,7 @@ publish-agent → publish-retry → report`.
 - API and file-cli targets go through `kk executor fan-out` (`--retry-from` once). Browser targets
   loop over `agent.run kk:publish`.
 - `itc-materialize` is the split point ADR-053 adopts for the generic publish workflow (see
-  Content pipeline consolidation below — accepted design, not yet built).
+  Content pipeline consolidation below).
 - Drafts are the default, and every target's own draft switch is written explicitly (ADR-022).
 
 Full design: `docs/design/kk-itc-end-to-end.md`.
@@ -675,7 +696,7 @@ rejected plan gets one `write --fix` pass before the template fallback.
 Full design and rollout: `docs/design/kk-daily-ai-voice3.md`; shapes: `docs/04_DESIGN.md`
 §publish-matrix stages.
 
-## Content pipeline consolidation (G61 — ADR-053; surface shipped 0363–0364, workflows accepted design — not yet built)
+## Content pipeline consolidation (G61 — ADR-053; shipped 0360–0369)
 
 One content-type registry, one bundle, one plan and one publish core serve every content type; the
 per-type workflows only sequence steps.
@@ -702,10 +723,10 @@ per-type workflows only sequence steps.
 4. `content_types.<type>.channels` is applied only by the named `publish-plan`; a key matching no
    preset row exits 2 before any file is written, and `kk stage run publish-matrix-plan` ignores it.
 
-**Not built (accepted design).** The launching `generate` / `publish` verbs with
-`launchWorkflow()`, the workflows `kk-news-generate` / `kk-article-generate` / `kk-publish`, the
-generation step verbs, and the retirement of the publish3 / ITC publish-tail DAGs are tasks
-0365–0369. Shapes: `docs/design/content-pipeline-consolidation.md`; `docs/04_DESIGN.md` §1.14.
+**Launch and workflows (0365–0369).** `launchWorkflow()` (`apps/cli/src/launch.ts`) backs the `generate` /
+`publish` verbs, which start `kk-news-generate`, `kk-article-generate` and `kk-publish`; the publish3 and
+ITC publish-tail DAGs are retired. Shapes: `docs/design/content-pipeline-consolidation.md`;
+`docs/04_DESIGN.md` §1.14.
 
 ## Multi-root discovery (ADR-012)
 
@@ -794,7 +815,7 @@ its artifact-backed episode funnel. IT Content stays artifacts-only. Detail:
 [collect-store-views.md](design/collect-store-views.md) and
 [workflow-board-modules.md](design/workflow-board-modules.md) §9.
 
-**Daily AI Voice ops console (G83, ADR-035 amendment 2026-11-25 — shipped).** The Daily module is
+**Daily AI Voice ops console (G83, ADR-035 amendment 2026-11-25 — Board module removed 2026-12-20, `5d8328ad4`; projection, routes and CLI remain; successor tabs: ADR-072).** The Daily module was
 day-centric: `apps/cli/src/board/day.ts` `projectDay(ctx, day)` joins the day directory's own evidence
 into one `DailyDigest` — the day's captured `kk-news-generate` attempts (`.works/.board/runs/*.json`
 whose `workspacePath` is that directory), the per-window publish files
@@ -821,7 +842,7 @@ spawns it as a child process (no shell, inherited env only); it is off by defaul
 to the argv hash → `kk lock` single-flight `ops-console:<day>` → an append-only `actions.jsonl` line
 written before the child exists. The plane and the digest share `resolveArgv`, so a copied recipe and
 a clicked launch are byte-identical. It supersedes the 2026-10-22 supply-context panel, which was
-voice2-bound. Verification: `apps/board/tests/daily-voice-console.e2e.test.ts` over a committed
+voice2-bound. Verification, until removal, was `apps/board/tests/daily-voice-console.e2e.test.ts` over a committed
 eleven-day fixture, with the renders and the digest committed under
 `apps/board/tests/artifacts/daily-voice-console/`. Detail:
 [daily-voice-ops-console.md](design/daily-voice-ops-console.md).

@@ -1,5 +1,8 @@
 # Media Desk `kk bot` Readiness, Multi-Channel Publishing & Real Metrics Readback (G867)
 
+> **File status (2026-12-23).** Paths named below that are not in the tree:
+> - deleted in `1367547fe`: `apps/board/src/desk/publish-drawer.tsx`.
+
 ## 1. Context & Boundaries
 
 - **Feature:** `G867` (ADR-037/038 named browser bots, ADR-053 shared publish matrix, ADR-069 Media Desk).

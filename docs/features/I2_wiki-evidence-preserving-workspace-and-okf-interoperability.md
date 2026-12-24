@@ -6,7 +6,7 @@ status: done
 priority: P2
 tags: []
 created_at: "2026-12-01T05:18:41.567Z"
-updated_at: "2026-12-02T03:58:09.167Z"
+updated_at: "2026-12-24T01:20:12.438Z"
 ---
 
 # I2: Wiki evidence-preserving workspace and OKF interoperability
@@ -18,10 +18,11 @@ Make kk wiki a dependable, portable knowledge workspace where every accepted inp
 ## Scope
 
 - In: repair metadata loss, guards, snapshot retention, compile/lint and Unicode/link resolution.
-- In: additive OKF import/export; durable input/attempt journal and operation log; reviewed, resumable digestion; Board reader and URL/text inbox; reproducible bilingual retrieval evaluation.
+- In: additive OKF import/export; durable input/attempt journal and operation log; reviewed, resumable digestion; reader and URL/text inbox over the `kk wiki` CLI and `/api/wiki/*` routes; reproducible bilingual retrieval evaluation.
 - In: dated article/primary-source research and explicit judgments on the operator proposals, retained in docs/plans/2026-11-30-kk-wiki-evolution-brainstorm.md.
 - Out: graph database replacement, graph canvas and advanced retrieval infrastructure (I3), file/OCR/audio upload (I4), computation execution (I5), treasury changes, deployment or publishing.
 - Compatibility: existing vaults, ASCII paths and twelve command contracts remain readable; explicit interoperability adapters do not force a migration.
+- Amendment (2026-12-23): commit 5d8328ad4 removed the Board wiki UI. The reader and inbox are API and CLI surfaces only; scenario titles are kept because tasks link to them.
 
 ## Acceptance Criteria
 
@@ -90,17 +91,17 @@ Feature: Wiki evidence-preserving workspace and OKF interoperability
   Scenario: R8 — The Board reader makes wiki knowledge and evidence navigable
     # covers: I5
     Given an explicitly selected vault with linked pages, source evidence and freshness or verification metadata
-    When a user searches and opens a page in the native Board wiki module
-    Then the reader shows rendered content, navigation, backlinks, source locators and advisory freshness or trust state
-    And keyboard navigation, empty results, missing pages and failed reads have accessible usable states
+    When a client searches and opens a page through the read-only `/api/wiki/*` routes
+    Then the response carries page content, navigation, backlinks, source locators and advisory freshness or trust state
+    And empty results, missing pages and failed reads return distinct explicit states
     And unsafe markup and paths outside the selected vault are refused or rendered inert
 
   @core
   Scenario: R9 — The inbox launches and tracks URL or text digestion
     # covers: I6
-    Given an authorized Board user and an explicitly selected wiki vault
-    When the user submits a URL or pasted text and later retries a failed step or reviews its proposal
-    Then the inbox returns durable input and attempt identifiers and shows progress, errors, review actions and resulting pages
+    Given an authorized action-plane client and an explicitly selected wiki vault
+    When the client submits a URL or pasted text and later retries a failed step or reviews its proposal
+    Then the inbox returns durable input and attempt identifiers and reports progress, errors, review actions and resulting pages
     And repeat submission does not apply the same content twice
     And request limits, URL policy and action gating reject unsafe requests without accepting arbitrary server paths or commands
 

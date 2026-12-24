@@ -2,11 +2,11 @@
 schema_version: 1
 id: "A24"
 name: "Bot Profile Refresh and Ego-Lite Resilience"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-11-30T08:11:41.734Z"
-updated_at: "2026-11-30T17:07:32.022Z"
+updated_at: "2026-12-24T01:49:54.936Z"
 ---
 
 # A24: Bot Profile Refresh and Ego-Lite Resilience
@@ -30,13 +30,6 @@ Keep cached `kk bot` Chromium profiles alive and verifiable across headless/sche
 - Turning `kk bot` into a long-running desktop browser daemon or bypassing site CAPTCHAs/automation rate guards.
 
 ## Acceptance Criteria
-
-- [ ] R1.1: Refresh a valid bot profile and persist updated session state
-- [ ] R1.2: Fail cleanly when a bot session is expired or blocked by a channel rate guard
-- [ ] R2.1: Persist refreshed session state on clean `kk bot open` close
-- [ ] R3.1: Execute `kk bot exec` in-page via `browserFetch` mode
-- [ ] R5.1: Clear scoped origin or cookie state without wiping the whole profile
-- [ ] R5.2: Fail fast on unresponsive pages and modal JavaScript dialogs
 
 ```gherkin
 Feature: Bot Profile Refresh and Ego-Lite Resilience
@@ -101,4 +94,5 @@ Feature: Bot Profile Refresh and Ego-Lite Resilience
 - 2026-11-30T08:34:19.216Z moved Q → A24 (system)
 - 2026-11-30T16:30:30.307Z backlog → active (system)
 - 2026-11-30T17:07:32.022Z active → verifying (system)
+- 2026-12-24T01:49:54.936Z verifying → done (system)
 

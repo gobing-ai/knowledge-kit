@@ -9,6 +9,9 @@ adr: ADR-069
 
 # Optional Video Storyboard Mode for `kk-desk`
 
+> **File status (2026-12-23).** Paths named below that are not in the tree:
+> - planned here but never added at that path: `apps/cli/tests/desk-storyboard.test.ts`.
+
 Additive opt-in storyboard shooting-script extension over `kk-desk` (`G86`), governed by `docs/00_ADR.md` **ADR-069** and `docs/design/kk-desk-article-workbench.md`.
 
 ---

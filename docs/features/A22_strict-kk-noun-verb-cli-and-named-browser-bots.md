@@ -2,11 +2,11 @@
 schema_version: 1
 id: "A22"
 name: "Strict kk noun-verb CLI and named browser bots"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-10-13T22:21:11.075Z"
-updated_at: "2026-11-17T04:31:35.626Z"
+updated_at: "2026-12-24T01:47:24.839Z"
 ---
 
 # A22: Strict kk noun-verb CLI and named browser bots
@@ -136,4 +136,6 @@ Feature: Strict kk noun-verb CLI and named browser bots
 - 2026-10-14T08:31:56.786Z active → verifying (system)
 - 2026-10-14T08:32:00.645Z verifying → done (system)
 - 2026-11-17T04:31:35.626Z done → active (system)
+- 2026-12-24T01:47:22.365Z active → verifying (system)
+- 2026-12-24T01:47:24.839Z verifying → done (system)
 

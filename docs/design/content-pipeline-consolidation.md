@@ -1,10 +1,13 @@
 # Content pipeline consolidation — design freeze (G61, task 0362)
 
+> **File status (2026-12-23).** Paths named below that are not in the tree:
+> - deleted in `86ec3defa`: `scripts/publish-article.ts`, `plugins/kk/scripts/daily-scheduled-run.ts`, `scripts/daily-ai-news.ts`, `plugins/kk/scripts/voice3-publish-window.ts`, `plugins/kk/workflows/kk-daily-ai-voice3.yaml`, `plugins/kk/workflows/kk-daily-publish3.yaml`, `plugins/kk/workflows/kk-itc.yaml`, `plugins/kk/workflows/kk-itc-publish-tail.yaml`.
+> - deleted in `76ff53169`: `apps/cli/src/commands/daily.ts`.
+
 **Status:** accepted 2026-11-13 · **Authority:** ADR-053 (`docs/00_ADR.md`) · **Feature:** G61
 
-Shipped in part: 0363–0364 register `new`, `status`, the `content_types` registry and the five
-`publish-*` step verbs (surface: `docs/04_DESIGN.md` §1.14). The launch verbs, the three workflows
-and the retirement list below remain accepted design (tasks 0365–0369).
+Shipped (tasks 0360–0369; surface: `docs/04_DESIGN.md` §1.14). The retirement list below has been
+carried out.
 
 This document freezes the surface that Phases 2–4 of G61 implement. It does not change ADR-053.
 The points that extend the ADR's pattern were accepted by the operator on 2026-11-13 and are

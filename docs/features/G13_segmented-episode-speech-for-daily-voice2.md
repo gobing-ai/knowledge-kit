@@ -6,7 +6,7 @@ status: active
 priority: P0
 tags: []
 created_at: "2026-10-09T07:24:31.697Z"
-updated_at: "2026-10-10T03:56:57.205Z"
+updated_at: "2026-12-24T01:28:16.761Z"
 ---
 
 # G13: Segmented episode speech for daily voice2
@@ -97,6 +97,8 @@ Scenario: R6 — An account-level provider refusal stops and keeps finished sect
 <!-- END AUTO-GENERATED -->
 
 ## Notes
+
+2026-12-23 — all linked tasks are finished, but its scenarios name the voice2 episode workflow, which no longer exists (deleted in `78fe9c2ed`; `kk-news-generate.yaml` replaces it). These scenarios cannot be re-verified on the current tree, so the feature stays open until the operator re-scopes it to the replacement workflow or closes it as historical.
 
 ## History
 

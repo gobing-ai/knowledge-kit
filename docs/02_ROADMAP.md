@@ -3,9 +3,9 @@ name: Roadmap
 doc: 02_ROADMAP
 owns: WHEN — phases, current vs deferred, sequencing
 authority: derived
-version: 3.22.0
+version: 3.23.0
 created_at: 2026-07-22
-updated_at: 2026-12-13
+updated_at: 2026-12-23
 derived_from: [00_ADR, 01_PRD]
 edit_rules: 99 §6.3
 sync: [T5]
@@ -13,14 +13,14 @@ sync: [T5]
 
 # Roadmap
 
-## Smart SEO and GEO audit (G9, Phase 3 — planned)
+## Smart SEO and GEO audit (G9, Phase 3 — implemented; feature still active)
 
 Goal: deliver a repeatable public-site audit and evidence-grounded action plan per [ADR-039 design](design/kk-smart-seo.md).
 
-- [ ] Bounded site collection and offline technical assessment.
-- [ ] Typed semantic judgments and optional performance/imported visibility evidence.
-- [ ] Workflow, validated narrative, one SEO skill and installed-package acceptance.
-- [ ] Same-change surface/status documentation as each delivery slice ships.
+- [x] Bounded site collection and offline technical assessment.
+- [x] Typed semantic judgments and optional performance/imported visibility evidence.
+- [x] Workflow, validated narrative, one SEO skill and installed-package acceptance.
+- [x] Same-change surface/status documentation as each delivery slice ships.
 
 **Exit:** G9 scenarios verified by task evidence, fixture workflow and installed-package acceptance; project quality checks pass. No live site mutation or paid provider parity.
 
@@ -36,7 +36,7 @@ Goal: deliver a repeatable public-site audit and evidence-grounded action plan p
 | Phase 1 — Plugin platform + reference vertical | 🔶 partial | **B–E** | Platform **B1–B5 done** — manifest/registry, typed contracts, workflow integration, CLI surface, and the **E2E vertical proven** (Karakeep-local → generator → Surfdash in one `spur workflow` run). Ingestion **C1/C2 done** · generator design **D3 done** · publish **E2/E3 done**. Residue: C/D/E reopened (`active`) as living kind parents for plugin intake; E1 close-out **done** (`0002` done; wrapall 2026-08-19) |
 | **Phase 2 — Repositioning + widened contracts** | ⏳ **current** | **J**, **B6**, **A2**, **A21**, **B7**, **F** (kk plugin collection), **F1**, **D** (Brief), **E4** | **J** repositioning (ADR-007, PRD v3, contract designs — this phase's gate) → **B6** sequential `kk executor fan-in`/`fan-out` **done**, **A2** `kk` product CLI surface **done**, **A21** two-noun tree **done** (`executor` + `plugin`; ADR-011), **B7** multi-root plugin auto-discovery **done** (ADR-012 shipped), **F1** LLM-as-judge agent skills (under **F**), **D** Brief input contract (`Doc[] \| Brief`), **E4** multi-channel suite harvest |
 | **Phase 3 — Generator + authoring depth** | ⏳ **current** | **D4**, **D5**, **F2**, **C4**, **F3**, **F4**, **F5**, **F6**, **E8**, **E9** | Own STORM generator (**D4**, done) · Voicebox TTS generator (**D5**, done — task `0070`) · topic-core authoring skill (**F2**, done) · daily-usable STORM research (**C4**, done — successor to **C3**) · ITC generating skill (**F3**, done — task `0068`) · IT-content workflow + product YAML home (**F4**, done — task `0069`) · Solo-podcast workflow (**F5**, done — task `0071`) · Daily AI news voice workflow and plugins (**F6**, done — tasks `0072`–`0074`) · XHS image-card authoring and publishing (**E8**, done — tasks `0167`, `0168`, `0174`) · reusable browser sessions (**E9**, planned — upstream ts-libs `0088` → XHS dogfood `0177`) |
-| LLM wiki vault | ⏳ planned | **I** / **I1** | Committed 2026-11-10 from the operator specs; `kk wiki` surface (ADR-048, [design](design/kk-wiki.md)); the treasury Quartz/R2/Pages repository is a follow-on run |
+| LLM wiki vault | ⏳ active | **I** / **I1** | Committed 2026-11-10 from the operator specs; `kk wiki` surface shipped (I1, ADR-048, [design](design/kk-wiki.md)); the treasury Quartz/R2/Pages repository is a follow-on run |
 
 Cancelled roots (historical only): **H** (STORM/harvest → D4; former D5 rehomed as **F2**). **G** was repurposed 2026-10-07 as the kk workflows parent (former G publish suite → **E4**).
 
@@ -78,20 +78,20 @@ B (platform: B1→B2→B3→B4 done; B5 E2E acceptance done)
 **Status legend:** ✅ done · 🔶 partial · ⏳ planned/current · 💤 deferred · 🌫️ fog (undecided)
 
 
-## Workflow visibility in Spur Board (G8, Phase 3)
+## Workflow visibility in Spur Board (G8, Phase 3 — done)
 
 Collect with the native module/reader foundation → Daily AI Voice and IT Content views → installed
-package/browser acceptance. Tasks `0252`–`0254` are implemented; `0255` adds the separately packed
+package/browser acceptance. Tasks `0252`–`0255` are done; `0255` added the separately packed
 Knowledge Kit install proof (three module routes + Settings → Workflows under the installed Board)
 and the operator setup/restart/shutdown steps.
 See [workflow-board-modules.md](design/workflow-board-modules.md).
 
 
-## Daily H3 visuals (L5, Phase 3 — rollout on hold)
+## Daily H3 visuals (L5, Phase 3 — done; scheduled activation on hold)
 
 Local routing and offline replay are implemented. Review complete H3 decks and measure the scheduled execution window before activation. See the [L5 replay protocol](design/daily-h3-visual-review.md).
 
-## Daily AI news visual skills (L4, Phase 3 — planned)
+## Daily AI news visual skills (L4, Phase 3 — shipped by `0424`–`0427`; feature still active)
 
 Centralize cover and card art direction, add an opt-in inline illustration path, and replay the installed workflow. See the [L4 design](design/daily-news-visual-skills.md).
 

@@ -1,5 +1,9 @@
 # Media Desk Multi-Format Workflow & Bundle Convergence (G866)
 
+> **File status (2026-12-23).** Paths named below that are not in the tree:
+> - deleted in `5d8328ad4`: `apps/board/src/daily-voice/external-jobs.tsx`.
+>   The external-jobs panel now lives in `apps/board/src/shared/external-jobs.tsx`.
+
 ## 1. Context & Boundaries
 
 - **Feature:** `G866` (ADR-053 single publish matrix, ADR-066 external GPU jobs, ADR-069 Media Desk).

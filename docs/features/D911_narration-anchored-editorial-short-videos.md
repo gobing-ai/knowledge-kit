@@ -2,11 +2,11 @@
 schema_version: 1
 id: "D911"
 name: "Narration-anchored editorial short videos"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-13T19:23:37.181Z"
-updated_at: "2026-12-13T19:30:20.084Z"
+updated_at: "2026-12-24T01:47:40.587Z"
 ---
 
 # D911: Narration-anchored editorial short videos
@@ -69,4 +69,6 @@ Feature: Narration-anchored editorial short videos
 ## History
 
 - 2026-12-13T19:24:53.577Z backlog → active (system)
+- 2026-12-24T01:47:38.228Z active → verifying (system)
+- 2026-12-24T01:47:40.587Z verifying → done (system)
 

@@ -8,6 +8,9 @@ sync: [T1, T3, T4]
 
 # kk-itc end-to-end (F41)
 
+> **File status (2026-12-23).** Paths named below that are not in the tree:
+> - deleted in `86ec3defa`: `plugins/kk/workflows/kk-itc.yaml`, `apps/cli/tests/kk-itc-workflow.test.ts`.
+
 `plugins/kk/workflows/kk-itc.yaml` becomes the single IT-content pipeline: rough idea → research →
 outline → draft → de-slop → judge (revise loop) → cover/illustrations → per-platform adaptation →
 Content JSON → multi-platform publish → run report. The decision and its reason are in ADR-021

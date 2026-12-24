@@ -2,7 +2,7 @@
 title: Wiki page tags — authored `--tag`, `--skip-tags`, and backfill
 feature: I7
 adr: ADR-068
-status: proposed
+status: implemented
 tags: [wiki, cli, design]
 ---
 
@@ -167,7 +167,7 @@ real `main()` dispatch and filesystem, normalization/CJK/NFKC, dedupe, unusable 
 create/extend/skip/omission, JSON, staged-vs-applied bytes, raw suffix identity, pending enumeration,
 compile tag annotations, tag-aware query and lint staying green. Follow the existing
 `apps/cli/tests/wiki/write-verbs.test.ts` pattern. Exercise real managed-write conflicts and locks in
-`apps/cli/tests/wiki/tag.test.ts`; inject only a FileSystem race, not a mocked recovery seam.
+`packages/kk-wiki/tests/tag.test.ts`; inject only a FileSystem race, not a mocked recovery seam.
 Store repeatable replay evidence in `.spur/run/0492-tags-e2e.json` and `.spur/run/0493-tags-e2e.json`.
 
 Implementation precondition (ready audit 2026-12-04): the checkout resolves Zod 4.4.3 while the

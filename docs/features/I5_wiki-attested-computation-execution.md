@@ -2,11 +2,11 @@
 schema_version: 1
 id: "I5"
 name: "Wiki attested computation execution"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-01T05:18:43.572Z"
-updated_at: "2026-12-02T06:53:36.908Z"
+updated_at: "2026-12-24T01:49:41.680Z"
 ---
 
 # I5: Wiki attested computation execution
@@ -19,9 +19,10 @@ Make computation-backed wiki values reproducible and inspectable through explici
 
 - In: a strict kk-builtin-v1 count/exact-decimal-sum profile over captured JSON rows, optional typed equality parameter and explicit admission/revocation.
 - In: bound execution plans, durable receipts, independent replay verification and current freshness/eligibility checks.
-- In: existing wiki reader/action integration showing admission, definition verification and run proof separately.
+- In: wiki API and action-plane integration reporting admission, definition verification and run proof separately.
 - In: ready specifications, I2 prerequisites, exact arithmetic and real CLI/browser E2E evidence criteria.
 - Out: arbitrary Python/SQL/shell/JS, imported code loading, network data fetching, generic OS sandbox claims, automatic page writes, mutation tools over MCP, runtime implementation or policy changes during planning.
+- Amendment (2026-12-23): commit 5d8328ad4 removed the Board wiki UI. Computation evidence is an API and CLI surface only.
 
 ## Acceptance Criteria
 
@@ -49,12 +50,12 @@ Feature: Wiki attested computation execution
   @core
   Scenario: R3 — Inspect computation results with truthful proof state in the wiki reader
     # covers: I3, I4
-    Given the I2 configured vault reader and guarded action controls
-    When a reader previews or requests an explicit admitted computation and inspects its run evidence
-    Then definition verification, execution admission and run attestation are displayed separately
+    Given the I2 configured vault API and guarded action controls
+    When a client previews or requests an explicit admitted computation and inspects its run evidence
+    Then definition verification, execution admission and run attestation are reported separately
     And only currently eligible passing evidence supplies the computed value without numeric precision loss
-    And failed or stale proof shows diagnostics rather than a verified number
-    And import, query, ordinary rendering and unauthorized or replayed browser actions trigger no computation
+    And failed or stale proof returns diagnostics rather than a verified number
+    And import, query, ordinary rendering and unauthorized or replayed action requests trigger no computation
 ```
 
 ## Tasks
@@ -73,4 +74,5 @@ Feature: Wiki attested computation execution
 
 - 2026-12-02T06:13:34.461Z backlog → active (system)
 - 2026-12-02T06:53:36.908Z active → verifying (system)
+- 2026-12-24T01:49:41.680Z verifying → done (system)
 

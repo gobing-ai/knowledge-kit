@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G3"
 name: "kk-collect"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-10-07T04:52:25.525Z"
-updated_at: "2026-11-04T05:28:26.887Z"
+updated_at: "2026-12-24T01:48:16.486Z"
 ---
 
 # G3: kk-collect
@@ -48,4 +48,6 @@ New in 2026-10 (first child G31).
 ## History
 
 - 2026-11-04T05:28:26.887Z backlog → active (system)
+- 2026-12-24T01:48:13.436Z active → verifying (system)
+- 2026-12-24T01:48:16.486Z verifying → done (system)
 

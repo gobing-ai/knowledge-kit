@@ -9,6 +9,9 @@ adr: ADR-069
 
 # External Social-Account Metrics & Post Importer for `kk-desk`
 
+> **File status (2026-12-23).** Paths named below that are not in the tree:
+> - planned here but never added at that path: `apps/cli/src/desk/importers/bot-readback.ts`, `apps/cli/src/desk/importers/external-cli.ts`, `apps/cli/tests/desk-importers.test.ts`.
+
 Additive pluggable account-importer extension over `kk-desk` (`G86`), governed by `docs/00_ADR.md` **ADR-069** and `docs/design/kk-desk-article-workbench.md`.
 
 ---

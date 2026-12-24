@@ -6,7 +6,7 @@ status: done
 priority: P2
 tags: []
 created_at: "2026-12-01T05:18:42.682Z"
-updated_at: "2026-12-02T19:47:33.527Z"
+updated_at: "2026-12-24T01:20:13.636Z"
 ---
 
 # I4: Wiki file and multimodal inbox intake
@@ -19,9 +19,10 @@ Turn bounded document, image and audio files into reviewable wiki evidence while
 
 - In: single-file UTF-8 txt/md, PDF, PNG/JPEG and WAV/MP3 capture, immutable binary custody and existing I2 capture/digest history.
 - In: page/line/box locators for local document/OCR extraction and timestamp locators for local audio transcription, with explicit readiness and errors.
-- In: existing inbox file selection, action-authorized streaming upload, progress, retry and source review.
+- In: action-authorized streaming upload, progress, retry and source review.
 - In: ready specifications with I2 dependencies and real-backend verification requirements.
 - Out: installing tools/models during planning; automatic downloads, cloud recognition, new graph/ML services, arbitrary office/archive/video formats, live recording and external publishing.
+- Amendment (2026-12-23): commit 5d8328ad4 removed the Board wiki UI. Upload and review are API and CLI surfaces only.
 
 ## Acceptance Criteria
 
@@ -59,9 +60,9 @@ Feature: Wiki file and multimodal inbox intake
   Scenario: R4 — Upload and review files through the existing guarded wiki inbox
     # covers: I4, I5
     Given the I2 inbox with configured vault identity and file normalization capabilities
-    When a user selects a file and submits its authorized upload
+    When a client submits an authorized file upload
     Then action controls bind the independently checked file hash and byte count before durable capture and asynchronous digestion
-    And progress, capability failures, original evidence and retries are visible with keyboard accessible controls
+    And progress, capability failures, original evidence and retries are readable through the inbox API
     And user supplied paths, arbitrary backends and unauthorized or mismatched uploads launch no normalizer and mutate no wiki page
 ```
 

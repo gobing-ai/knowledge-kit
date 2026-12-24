@@ -9,6 +9,9 @@ updated_at: 2026-11-03
 
 # kk-itc refactor
 
+> **File status (2026-12-23).** Paths named below that are not in the tree:
+> - deleted in `78fe9c2ed`: `plugins/kk/workflows/kk-daily-ai-voice2.yaml`.
+
 > **Superseded (G61, task 0368).** The article pipeline this document designs is replaced by
 > `docs/design/content-pipeline-consolidation.md` (§4.1, §4.2, §5.2, §6) and ADR-053: one
 > `kk-article-generate.yaml` state machine (the author half inlined, no child workflow) ending in a

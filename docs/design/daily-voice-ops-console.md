@@ -2,12 +2,15 @@
 kind: design
 title: Daily AI Voice ops console
 feature: G83
-status: shipped
+status: shipped; Board module removed 2026-12-20
 date: 2026-11-25
 adr: ADR-035 amendment 2026-11-25
 ---
 
 # Daily AI Voice ops console
+
+> **File status (2026-12-23).** Paths named below that are not in the tree:
+> - deleted in `5d8328ad4`: `apps/board/tests/daily-voice-console.e2e.test.ts`, `apps/board/tests/daily-voice/editor.e2e.test.ts`.
 
 Replaces the run-centric Daily AI Voice Board module (`apps/board/src/daily-voice/`) with a
 day-centric console for the operator's daily job: **what happened today, what needs me, show me

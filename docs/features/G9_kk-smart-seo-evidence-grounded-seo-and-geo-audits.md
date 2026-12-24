@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G9"
 name: "kk-smart-seo: evidence-grounded SEO and GEO audits"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-10-15T04:39:32.556Z"
-updated_at: "2026-10-16T06:41:46.142Z"
+updated_at: "2026-12-24T01:48:58.305Z"
 ---
 
 # G9: kk-smart-seo: evidence-grounded SEO and GEO audits
@@ -149,4 +149,6 @@ Feature: Smart SEO and GEO audit
 ## History
 
 - 2026-10-16T00:00:24.514Z backlog → active (system)
+- 2026-12-24T01:48:54.665Z active → verifying (system)
+- 2026-12-24T01:48:58.305Z verifying → done (system)
 
