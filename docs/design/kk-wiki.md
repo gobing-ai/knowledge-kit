@@ -5,9 +5,9 @@ owns: "SHAPES — kk wiki verb signatures, vault frontmatter schema, config keys
 authority: derived
 version: 1.0.0
 created_at: 2026-11-10
-updated_at: 2026-11-10
+updated_at: 2026-12-24
 derived_from: [00_ADR, 01_PRD, 03_ARCHITECTURE]
-status: implemented — all twelve verbs shipped (0355 ingest, 0356 link/lint, 0357 summarize/synthesize, 0358 merge/compile/gc, 0359 publish/sync/query/context)
+status: implemented — the twelve I1 verbs shipped (0355 ingest, 0356 link/lint, 0357 summarize/synthesize, 0358 merge/compile/gc, 0359 publish/sync/query/context)
 ---
 
 # kk wiki vault — design satellite
@@ -22,7 +22,7 @@ status: implemented — all twelve verbs shipped (0355 ingest, 0356 link/lint, 0
 | --- | --- |
 | Package | `packages/kk-wiki` — `@gobing-ai/kk-wiki` |
 | Responsibility | Deterministic vault mechanics only: page model, frontmatter schema, Markdown-link graph, link/lint, merge + redirect, index/MAP compile, gc, raw snapshot writer, Quartz publish projection, `user_edited` guard |
-| May depend on | `@gobing-ai/kk-core` (the `Doc` contract), `zod`, `node:fs` / `node:path` |
+| May depend on | `@gobing-ai/ts-runtime`, `zod`, `node:fs` / `node:path` |
 | Must not depend on | the executor seam, browser automation, `@gobing-ai/kk-store`, any LLM/provider client |
 | CLI home | `apps/cli/src/commands/wiki.ts` registers the noun; one module per verb under `apps/cli/src/wiki/` |
 
@@ -31,6 +31,9 @@ inside `apps/cli`, which is where the invariants in `docs/03_ARCHITECTURE.md` §
 forbid shared logic from living.
 
 ## 2. Verb surface
+
+This table covers the twelve I1 verbs. Later verbs (`tag`, `recover`, `*-okf`, `capture`, `inputs`,
+`input`, `proposal-*`, `computation`) are listed in `docs/04_DESIGN.md` §1.
 
 Every verb is stateless, reads `kk.config.json` + environment for defaults, accepts `--json`, and
 exits `0` on success / `1` on a handled failure / `2` on a usage error.
@@ -73,10 +76,11 @@ Page frontmatter (zod schema in `kk-wiki`; `lint` reports every violation with `
 | `title` | string | yes | Display title; the page slug — and so every link label — resolves from it |
 | `type` | string (open) | yes | Folder class and index grouping; `concept \| entity \| source \| index` plus any external class |
 | `tags` | string[] | no | Free tags; `MAP.md` groups by them |
-| `sources` | `{id, uri}[]` | no | Structured refs to the raw snapshots this page was built from — never page slugs |
+| `sources` | `{id, uri, snapshotId?, locator?}[]` | no | Structured refs to the raw snapshots this page was built from — never page slugs |
 | `merged_from` | string[] | no | Slugs of pages merged into this one (`merge` records them here, not in `sources`) |
-| `updated_at` | RFC3339 string | yes | Last write by any verb |
+| `updated_at` | string | no | Date of the last content write; the write verbs set it, hand-authored pages may omit it |
 | `user_edited` | boolean | no | `true` engages the append-only guard |
+| `redirect_to` | string | no | Set on the stub `merge` leaves behind; names the surviving page |
 
 Slug = lowercased title with non-alphanumerics collapsed to `-`. A duplicate slug across
 `concepts/` and `entities/` is a `lint` error.
@@ -117,10 +121,11 @@ vault-relative, and
 `index.md`/`MAP.md` treated as ordinary pages. Quartz itself stays an upstream dependency of the
 consuming repository — this project neither vendors nor patches it.
 
-## 7. Consumer: the treasury vault (deferred)
+## 7. Consumer: the treasury vault (live)
 
 `~/xprojects/treasury` is a separate repository: `quartz.config.ts` / `quartz.layout.ts`,
 `content/{concepts,entities}`, `raw/` synced from the R2 bucket that Karakeep mirrors, a cron loop
 (`ingest → synthesize → link --fix → lint → git push`), and a Cloudflare Pages build
-(`npx quartz build` → `public`). It is planned and executed in its own run against this surface;
-this feature ships the surface plus the setup notes in §1–§6.
+(`npx quartz build` → `public`). Its GitHub Actions workflows (`wiki-nightly.yml`, `wiki-digest.yml`)
+install a pinned `@gobing-ai/knowledge-kit` release, so a surface change here reaches it only when
+that pin moves.

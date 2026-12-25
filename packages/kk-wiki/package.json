@@ -10,7 +10,6 @@
         "typecheck": "tsc --noEmit"
     },
     "dependencies": {
-        "@gobing-ai/kk-core": "workspace:*",
         "@gobing-ai/ts-runtime": "catalog:",
         "zod": "4.6.6"
     },

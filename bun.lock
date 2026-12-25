@@ -86,7 +86,6 @@
       "name": "@gobing-ai/kk-wiki",
       "version": "0.0.1",
       "dependencies": {
-        "@gobing-ai/kk-core": "workspace:*",
         "@gobing-ai/ts-runtime": "catalog:",
         "zod": "4.6.6",
       },
