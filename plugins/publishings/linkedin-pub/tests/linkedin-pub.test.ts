@@ -39,8 +39,12 @@ import {
     LINKEDIN_OPERATIONS,
     LINKEDIN_POST_SELECTORS,
     LinkedinBrowserTransport,
+    type LinkedinMediaProbe,
+    type LinkedinMediaSample,
     MAX_TEXT_CHARS,
     main,
+    mediaProbeScript,
+    probeMediaStep,
     processPublishIO,
     resolveOperation,
 } from '../src/index';
@@ -95,6 +99,12 @@ interface FakePageOptions {
     withMediaNextButton?: boolean;
     /** Number of `kk-linkedin-link-preview` polls before an OG link preview card attaches. */
     linkPreviewAfterPolls?: number;
+    /** How the media probe script answers: a valid frame, empty, malformed, throw, or hang. */
+    probeMode?: 'valid' | 'empty' | 'malformed' | 'throw' | 'hang';
+    /** The composing surface cannot be resolved (no dialog / container with the media control). */
+    surfaceMissing?: boolean;
+    /** Media-editor step after the file lands: confirm, never enable, or never close. */
+    mediaEditor?: 'none' | 'confirm' | 'never-closes' | 'never-enabled';
 }
 
 interface LauncherHandle {
@@ -114,9 +124,14 @@ function makeFakePage(options: FakePageOptions, calls: string[]): Page {
     let url = 'about:blank';
     let editorText = '';
     let mediaNodes = 0;
+    let selectedFiles = 0;
     let mediaNextPending = false;
     let linkPreviewPolls = 0;
     let probedTrigger = false;
+    const mediaEditorMode: 'none' | 'confirm' | 'never-closes' | 'never-enabled' =
+        options.mediaEditor ?? (options.withMediaNextButton === true ? 'confirm' : 'none');
+    let editorOpen = mediaEditorMode !== 'none';
+    const confirmEnabled = () => mediaEditorMode !== 'never-enabled' && mediaNodes > 0;
     const toasts = [...(options.existingToasts ?? [])];
     const cards: Array<{ href: string; text: string }> = [];
 
@@ -131,13 +146,17 @@ function makeFakePage(options: FakePageOptions, calls: string[]): Page {
         }
         if (SELECTORS.composer.includes(selector)) return options.composerNeverOpens ? 0 : 1;
         if (SELECTORS.fileInput.includes(selector)) return options.missingFileInput ? 0 : 1;
+        if (selector.includes('data-kk-media-editor')) return editorOpen ? 1 : 0;
         return 1;
     };
 
     const leaf = (selector: string) => ({
         count: async () => attached(selector),
         isVisible: async () => attached(selector) > 0,
-        isEnabled: async () => options.sendNeverEnabled !== true,
+        isEnabled: async () =>
+            selector.includes('data-kk-media-editor-confirm')
+                ? editorOpen && confirmEnabled()
+                : options.sendNeverEnabled !== true,
         fill: async (text: string) => {
             calls.push(`fill:${selector}|${text}`);
             if (options.fillThrows === true) throw new Error('composer page crashed on fill');
@@ -147,6 +166,10 @@ function makeFakePage(options: FakePageOptions, calls: string[]): Page {
         },
         click: async () => {
             calls.push(`click:${selector}`);
+            if (selector.includes('data-kk-media-editor-confirm')) {
+                if (mediaEditorMode !== 'never-closes') editorOpen = false;
+                return;
+            }
             if (!SEND_SELECTOR.includes(selector)) return;
             if (options.onSend === 'freshCard') cards.push({ href: POST_URL, text: editorText });
             if (options.onSend === 'successToast') toasts.push('Post successful.');
@@ -200,6 +223,7 @@ function makeFakePage(options: FakePageOptions, calls: string[]): Page {
             const list = Array.isArray(paths) ? paths : [paths];
             calls.push(`setInputFiles:${selector}|${list.join(',')}`);
             if (attached(selector) === 0) throw new Error(`setInputFiles: ${selector} not attached`);
+            selectedFiles += list.length;
             if (options.previewNeverLands !== true) {
                 mediaNodes += list.length;
                 if (options.withMediaNextButton === true) mediaNextPending = true;
@@ -210,12 +234,49 @@ function makeFakePage(options: FakePageOptions, calls: string[]): Page {
             if (expression.includes('kk-linkedin-editor-text')) {
                 return String(editorText).trim();
             }
+            if (expression.includes('kk-linkedin-composing-surface')) {
+                return options.surfaceMissing === true ? '0' : '1';
+            }
+            if (expression.includes('kk-linkedin-media-editor')) {
+                return editorOpen ? '1' : '0';
+            }
             if (expression.includes('kk-linkedin-media-evidence')) return String(mediaNodes);
             if (expression.includes('kk-linkedin-link-preview')) {
                 linkPreviewPolls += 1;
                 return options.linkPreviewAfterPolls !== undefined && linkPreviewPolls >= options.linkPreviewAfterPolls
                     ? '1'
                     : '';
+            }
+            if (expression.includes('kk-linkedin-media-probe')) {
+                const mode = options.probeMode ?? 'valid';
+                if (mode === 'throw') throw new Error('probe page threw PRIVATE_PROBE_MARKER');
+                if (mode === 'hang') return new Promise(() => {});
+                if (mode === 'empty') return '';
+                if (mode === 'malformed') return 'not-json';
+                return JSON.stringify({
+                    host: 'www.linkedin.com',
+                    main: true,
+                    composerFound: options.composerNeverOpens !== true,
+                    layers: [
+                        {
+                            role: 'dialog',
+                            containsComposer: true,
+                            media: { img: mediaNodes, video: 0, canvas: 1, background: 0, blob: 0 },
+                        },
+                    ],
+                    fileInputs: [
+                        {
+                            accept: 'image/png,image/jpeg',
+                            files: selectedFiles,
+                            inComposer: false,
+                            inDialog: true,
+                        },
+                    ],
+                    media: { img: mediaNodes, video: 0, canvas: 1, background: 0, blob: 0 },
+                    shadowHosts: 0,
+                    controls: { Next: 1 },
+                    unknownControls: 1,
+                });
             }
             if (expression.includes('kk-linkedin-toasts')) {
                 return options.malformedToasts === true ? 'not-json' : JSON.stringify(toasts);
@@ -268,8 +329,16 @@ function makeFakeLauncher(options: FakePageOptions = {}, jar: StoredCookie[] = [
     return { launcher, requests, calls, closeCount: () => closes };
 }
 
-function transport(fake: LauncherHandle, stepTimeoutMs = 250): LinkedinBrowserTransport {
-    return new LinkedinBrowserTransport('post', 'script', { launcher: fake.launcher, stepTimeoutMs });
+function transport(
+    fake: LauncherHandle,
+    stepTimeoutMs = 250,
+    measureMedia?: (sample: LinkedinMediaSample) => void,
+): LinkedinBrowserTransport {
+    return new LinkedinBrowserTransport('post', 'script', {
+        launcher: fake.launcher,
+        stepTimeoutMs,
+        ...(measureMedia === undefined ? {} : { measureMedia }),
+    });
 }
 
 const originalChannelDir = process.env.LINKEDIN_PROFILE_DIR;
@@ -646,7 +715,7 @@ describe('linkedin-pub post flow (offline fake page)', () => {
         });
 
         expect(result.ok).toBe(true);
-        expect(fake.calls).toContain('click:role:Next');
+        expect(fake.calls).toContain('click:[data-kk-media-editor="1"] [data-kk-media-editor-confirm="1"]');
         expect(fake.calls).toContain(`click:${SEND_SELECTOR}`);
     });
 
@@ -903,6 +972,364 @@ describe('linkedin-pub fake transport and --in/--out IO', () => {
         const written = ResultSchema.parse(JSON.parse(await readFile(outPath, 'utf-8')));
         expect(written.ok).toBe(false);
         expect(written.error).toContain('publishStatus is absent');
+    });
+});
+
+describe('linkedin-pub media probe (task 0572 R1–R4)', () => {
+    test('the probe script carries its marker and embeds the composer selector', () => {
+        const selector = SELECTORS.composer[0] ?? '';
+        const script = mediaProbeScript(selector);
+        expect(script).toContain('// kk-linkedin-media-probe');
+        expect(script).toContain(JSON.stringify(selector));
+        expect(script).toContain('unknownControls');
+    });
+
+    test('a refused image step carries a bounded metadata.mediaProbe without private content', async () => {
+        const fake = makeFakeLauncher({ previewNeverLands: true });
+        const result = await transport(fake).publish({ content: liveContent, options: { images: [IMAGE_PATH] } });
+        expect(result.ok).toBe(false);
+        expect(result.metadata).toMatchObject({ stage: 'image-upload' });
+        expect(result.error).toContain('linkedin composer preview never reached 1 media nodes');
+        const probe = result.metadata?.mediaProbe as LinkedinMediaProbe;
+        expect(probe).toMatchObject({ schemaVersion: 1, framesOmitted: 0 });
+        if (!('frames' in probe)) throw new Error('expected a frames probe');
+        expect(probe.frames[0]).toMatchObject({ host: 'www.linkedin.com', main: true, composerFound: true });
+        expect(probe.frames[0]?.layers[0]).toMatchObject({ role: 'dialog', containsComposer: true });
+        expect(probe.frames[0]?.fileInputs[0]).toMatchObject({ files: 1, inDialog: true });
+        expect(probe.frames[0]?.controls.Next).toBe(1);
+        expect(probe.frames[0]?.unknownControls).toBe(1);
+        expect(JSON.stringify(probe)).not.toContain('PRIVATE');
+        expect(JSON.stringify(probe).length).toBeLessThanOrEqual(8_192);
+    }, 20_000);
+
+    test('a failing probe returns the same refusal with only the unavailable code', async () => {
+        const fake = makeFakeLauncher({ previewNeverLands: true, probeMode: 'throw' });
+        const result = await transport(fake).publish({ content: liveContent, options: { images: [IMAGE_PATH] } });
+        expect(result.ok).toBe(false);
+        expect(result.metadata).toMatchObject({ stage: 'image-upload' });
+        expect(result.error).toContain('linkedin composer preview never reached 1 media nodes');
+        expect(result.metadata?.mediaProbe).toEqual({ schemaVersion: 1, error: 'unavailable' });
+        expect(JSON.stringify(result)).not.toContain('PRIVATE_PROBE_MARKER');
+    }, 20_000);
+
+    test('an empty or malformed probe answer means unavailable, not a crash', async () => {
+        for (const probeMode of ['empty', 'malformed'] as const) {
+            const fake = makeFakeLauncher({ previewNeverLands: true, probeMode });
+            const result = await transport(fake).publish({ content: liveContent, options: { images: [IMAGE_PATH] } });
+            expect(result.ok).toBe(false);
+            expect(result.metadata?.mediaProbe).toEqual({ schemaVersion: 1, error: 'unavailable' });
+        }
+    }, 30_000);
+
+    test('a probe that exceeds its 2s budget answers timeout', async () => {
+        const fake = makeFakeLauncher({ previewNeverLands: true, probeMode: 'hang' });
+        const result = await transport(fake).publish({ content: liveContent, options: { images: [IMAGE_PATH] } });
+        expect(result.ok).toBe(false);
+        expect(result.metadata).toMatchObject({ stage: 'image-upload' });
+        expect(result.metadata?.mediaProbe).toEqual({ schemaVersion: 1, error: 'timeout' });
+    }, 20_000);
+
+    test('probeMediaStep inspects up to five frames, skips unusable ones and counts omitted frames', async () => {
+        const frameJson = JSON.stringify({
+            host: 'recorded-host',
+            main: false,
+            composerFound: true,
+            layers: [],
+            fileInputs: [],
+            media: { img: 1, video: 0, canvas: 0, background: 0, blob: 0 },
+            shadowHosts: 0,
+            controls: {},
+            unknownControls: 0,
+        });
+        const frames = Array.from({ length: 7 }, (_, index) => ({
+            url: () => `https://frame${index}.linkedin.com/path?secret=1`,
+            evaluate: async () => frameJson,
+        }));
+        const page = {
+            frames: () => frames,
+            mainFrame: () => frames[2],
+            url: () => 'https://www.linkedin.com/feed/',
+        } as unknown as Page;
+        const probe = await probeMediaStep(page, 'div.composer');
+        if (!('frames' in probe)) throw new Error('expected a frames probe');
+        expect(probe.frames).toHaveLength(5);
+        expect(probe.framesOmitted).toBe(2);
+        expect(probe.frames[0]).toMatchObject({ host: 'frame0.linkedin.com', main: false });
+        expect(probe.frames[2]).toMatchObject({ host: 'frame2.linkedin.com', main: true });
+    });
+
+    test('probeMediaStep skips unusable frames and answers unavailable when none is usable', async () => {
+        const page = {
+            frames: () => [
+                { url: () => 'https://a.test', evaluate: async () => '' },
+                { url: () => 'https://b.test', evaluate: async () => 'not-json' },
+                {
+                    url: () => 'https://c.test',
+                    evaluate: async () => {
+                        throw new Error('boom');
+                    },
+                },
+                { url: () => 'https://d.test', evaluate: async () => JSON.stringify({ noComposer: 1 }) },
+                { url: () => 'https://e.test' },
+            ],
+            url: () => 'https://www.linkedin.com/feed/',
+        } as unknown as Page;
+        expect(await probeMediaStep(page, 'div')).toEqual({ schemaVersion: 1, error: 'unavailable' });
+    });
+
+    test('probeMediaStep falls back to the page document and sanitizes malformed fields', async () => {
+        const page = {
+            url: () => 'not a url',
+            evaluate: async () =>
+                JSON.stringify({
+                    host: 'fallback.host',
+                    main: true,
+                    composerFound: false,
+                    layers: [{ role: 'alertdialog', containsComposer: false, media: null }, null],
+                    fileInputs: [{ accept: 'x'.repeat(200), files: 2, inComposer: true, inDialog: false }, null],
+                    media: { img: 'bad' },
+                    shadowHosts: -1,
+                    controls: { Next: 2, Bogus: 9 },
+                    unknownControls: 3,
+                }),
+        } as unknown as Page;
+        const probe = await probeMediaStep(page, 'div');
+        if (!('frames' in probe)) throw new Error('expected a frames probe');
+        expect(probe.frames[0]).toMatchObject({
+            host: 'fallback.host',
+            main: true,
+            composerFound: false,
+            media: { img: 0, video: 0, canvas: 0, background: 0, blob: 0 },
+            shadowHosts: 0,
+            unknownControls: 3,
+        });
+        expect(probe.frames[0]?.fileInputs).toEqual([
+            { accept: 'x'.repeat(80), files: 2, inComposer: true, inDialog: false },
+        ]);
+        expect(probe.frames[0]?.controls).toEqual({ Next: 2 });
+        expect(probe.frames[0]?.layers).toEqual([
+            {
+                role: 'alertdialog',
+                containsComposer: false,
+                media: { img: 0, video: 0, canvas: 0, background: 0, blob: 0 },
+            },
+        ]);
+    });
+
+    test('probeMediaStep enforces the 8 KB JSON cap and counts dropped trailing frames', async () => {
+        const bigFrame = JSON.stringify({
+            host: 'h'.repeat(120),
+            main: false,
+            composerFound: true,
+            layers: Array.from({ length: 8 }, () => ({
+                role: 'aria-modal',
+                containsComposer: false,
+                media: { img: 1, video: 2, canvas: 3, background: 4, blob: 5 },
+            })),
+            fileInputs: Array.from({ length: 8 }, () => ({
+                accept: 'a'.repeat(200),
+                files: 1,
+                inComposer: false,
+                inDialog: true,
+            })),
+            media: { img: 1, video: 2, canvas: 3, background: 4, blob: 5 },
+            shadowHosts: 1,
+            controls: Object.fromEntries(MEDIA_CONTROL_KEYS.map((key) => [key, 2])),
+            unknownControls: 4,
+        });
+        const frames = Array.from({ length: 5 }, (_, index) => ({
+            url: () => `https://f${index}.test`,
+            evaluate: async () => bigFrame,
+        }));
+        const page = {
+            frames: () => frames,
+            mainFrame: () => frames[0],
+            url: () => 'https://www.linkedin.com/',
+        } as unknown as Page;
+        const probe = await probeMediaStep(page, 'div');
+        if (!('frames' in probe)) throw new Error('expected a frames probe');
+        expect(JSON.stringify(probe).length).toBeLessThanOrEqual(8_192);
+        expect(probe.frames.length).toBeGreaterThanOrEqual(1);
+        expect(probe.frames.length).toBeLessThan(5);
+        expect(probe.framesOmitted).toBe(5 - probe.frames.length);
+    });
+});
+
+const MEDIA_CONTROL_KEYS = [
+    'Add media',
+    'Add a photo',
+    'Photo',
+    'Media',
+    'Upload from computer',
+    'Next',
+    'Done',
+    'Back',
+    'Edit',
+    'Post',
+    'Dismiss',
+    'Discard',
+    'Save as draft',
+];
+
+describe('linkedin-pub measurement mode (task 0572 R5/R6)', () => {
+    test('measurement with no image refuses before any browser opens', async () => {
+        const fake = makeFakeLauncher({});
+        const samples: LinkedinMediaSample[] = [];
+        const result = await transport(fake, 250, (sample) => samples.push(sample)).publish({ content: liveContent });
+        expect(result.ok).toBe(false);
+        expect(result.error).toContain('media measurement requires one image');
+        expect(fake.requests).toHaveLength(0);
+        expect(samples).toHaveLength(0);
+    });
+
+    test('measurement on the article operation refuses before any browser opens', async () => {
+        const fake = makeFakeLauncher({});
+        const articleTransport = new LinkedinBrowserTransport('article', 'script', {
+            launcher: fake.launcher,
+            stepTimeoutMs: 250,
+            measureMedia: () => {},
+        });
+        const result = await articleTransport.publish({
+            content: { title: 'T', body: 'B', format: 'markdown', metadata: { publishStatus: 'public' } },
+        });
+        expect(result.ok).toBe(false);
+        expect(result.error).toContain('not the article operation');
+        expect(fake.requests).toHaveLength(0);
+    });
+
+    test('a measured, confirmed image step records before/during/end samples and stops before Post', async () => {
+        const fake = makeFakeLauncher({ onSend: 'freshCard' });
+        const samples: LinkedinMediaSample[] = [];
+        const result = await transport(fake, 250, (sample) => samples.push(sample)).publish({
+            content: liveContent,
+            options: { images: [IMAGE_PATH] },
+        });
+        expect(result.ok).toBe(false);
+        expect(result.metadata).toMatchObject({
+            stage: 'measurement-stop',
+            itcDelivery: { schemaVersion: 1, effect: 'none' },
+        });
+        expect(result.error).toContain('measurement stopped');
+        expect(samples.map((sample) => sample.phase)).toEqual(['before', 'during', 'end']);
+        expect(samples.every((sample) => sample.probe.schemaVersion === 1)).toBe(true);
+        expect(samples.every((sample, index) => index === 0 || sample.atMs >= (samples[index - 1]?.atMs ?? 0))).toBe(
+            true,
+        );
+        expect(fake.calls.some((call) => call === `click:${SEND_SELECTOR}`)).toBe(false);
+        expect(fake.calls.some((call) => call.includes('kk-linkedin-toasts'))).toBe(false);
+    }, 10_000);
+
+    test('a measured, refused image step refuses at image-upload with samples and zero Post clicks', async () => {
+        const fake = makeFakeLauncher({ previewNeverLands: true });
+        const samples: LinkedinMediaSample[] = [];
+        const result = await transport(fake, 250, (sample) => samples.push(sample)).publish({
+            content: liveContent,
+            options: { images: [IMAGE_PATH] },
+        });
+        expect(result.ok).toBe(false);
+        expect(result.metadata).toMatchObject({
+            stage: 'image-upload',
+            itcDelivery: { schemaVersion: 1, effect: 'none' },
+        });
+        expect(result.error).toContain('preview never reached 1 media nodes');
+        expect(result.metadata?.mediaProbe).toMatchObject({ schemaVersion: 1 });
+        const phases = samples.map((sample) => sample.phase);
+        expect(phases[0]).toBe('before');
+        expect(phases).toContain('during');
+        expect(phases[phases.length - 1]).toBe('end');
+        expect(samples.filter((sample) => sample.phase === 'during').length).toBeGreaterThan(1);
+        expect(fake.calls.some((call) => call === `click:${SEND_SELECTOR}`)).toBe(false);
+    }, 45_000);
+});
+
+describe('linkedin-pub measured image repair (task 0573)', () => {
+    test('the baseline is read in the composing surface before the scoped media control, then the scoped editor confirm', async () => {
+        const fake = makeFakeLauncher({ onSend: 'freshCard', mediaEditor: 'confirm' });
+        const result = await transport(fake).publish({ content: liveContent, options: { images: [IMAGE_PATH] } });
+        expect(result.ok).toBe(true);
+        const baselineIndex = fake.calls.findIndex((call) => call.includes('kk-linkedin-media-evidence'));
+        const mediaClickIndex = fake.calls.findIndex((call) =>
+            call.startsWith('click:[data-kk-composing-surface="1"]'),
+        );
+        const confirmClickIndex = fake.calls.findIndex(
+            (call) => call.startsWith('click:') && call.includes('data-kk-media-editor-confirm'),
+        );
+        expect(baselineIndex).toBeGreaterThan(-1);
+        expect(mediaClickIndex).toBeGreaterThan(baselineIndex);
+        expect(confirmClickIndex).toBeGreaterThan(mediaClickIndex);
+        expect(fake.calls.some((call) => call === `click:${SEND_SELECTOR}`)).toBe(true);
+    });
+
+    test('a missing composing surface refuses at image-upload and never clicks Post', async () => {
+        const fake = makeFakeLauncher({ surfaceMissing: true, onSend: 'freshCard' });
+        const result = await transport(fake).publish({ content: liveContent, options: { images: [IMAGE_PATH] } });
+        expect(result.ok).toBe(false);
+        expect(result.metadata).toMatchObject({
+            stage: 'image-upload',
+            itcDelivery: { schemaVersion: 1, effect: 'none' },
+        });
+        expect(result.error).toContain('composer surface not found');
+        expect(fake.calls.some((call) => call === `click:${SEND_SELECTOR}`)).toBe(false);
+    });
+
+    test('a media editor confirm that never enables refuses at image-upload before Post', async () => {
+        const fake = makeFakeLauncher({ mediaEditor: 'never-enabled' });
+        const result = await transport(fake).publish({ content: liveContent, options: { images: [IMAGE_PATH] } });
+        expect(result.ok).toBe(false);
+        expect(result.metadata).toMatchObject({
+            stage: 'image-upload',
+            itcDelivery: { schemaVersion: 1, effect: 'none' },
+        });
+        expect(result.error).toContain('media editor confirm control never enabled');
+        expect(
+            fake.calls.some((call) => call.startsWith('click:') && call.includes('data-kk-media-editor-confirm')),
+        ).toBe(false);
+        expect(fake.calls.some((call) => call === `click:${SEND_SELECTOR}`)).toBe(false);
+    }, 10_000);
+
+    test('a media editor that never closes is refused after one scoped confirm click', async () => {
+        const fake = makeFakeLauncher({ mediaEditor: 'never-closes' });
+        const result = await transport(fake).publish({ content: liveContent, options: { images: [IMAGE_PATH] } });
+        expect(result.ok).toBe(false);
+        expect(result.metadata).toMatchObject({
+            stage: 'image-upload',
+            itcDelivery: { schemaVersion: 1, effect: 'none' },
+        });
+        expect(result.error).toContain('media editor did not close');
+        const confirmClicks = fake.calls.filter(
+            (call) => call.startsWith('click:') && call.includes('data-kk-media-editor-confirm'),
+        );
+        expect(confirmClicks).toHaveLength(1);
+        expect(fake.calls.some((call) => call === `click:${SEND_SELECTOR}`)).toBe(false);
+    }, 10_000);
+});
+
+describe('linkedin-pub measurement script (task 0572 R6)', () => {
+    const SCRIPT = join(import.meta.dir, '..', 'scripts', 'measure-media.ts');
+
+    test('the measurement script drives the transport with measureMedia, mode 0600 and no lease code', async () => {
+        const content = await Bun.file(SCRIPT).text();
+        expect(content).toContain('measureMedia');
+        expect(content).toContain('--profile');
+        expect(content).toContain('kk image step measurement');
+        expect(content).toContain('0o600');
+        expect(content).toContain('if (import.meta.main)');
+        expect(content).not.toContain('acquire');
+    });
+
+    test('the measurement script exits 2 on missing or unknown arguments before opening a browser', () => {
+        const cases = [
+            [],
+            ['--profile', '/tmp/kk-measure-profile'],
+            ['--profile', '/tmp/kk-measure-profile', '--image', '/tmp/i.png', '--out', '/tmp/o.json', '--bogus', 'x'],
+        ];
+        for (const args of cases) {
+            const proc = Bun.spawnSync([process.execPath, SCRIPT, ...args], { stdout: 'pipe', stderr: 'pipe' });
+            expect(proc.exitCode).toBe(2);
+            expect(proc.stderr.toString()).toContain(
+                'usage: bun plugins/publishings/linkedin-pub/scripts/measure-media.ts',
+            );
+        }
     });
 });
 

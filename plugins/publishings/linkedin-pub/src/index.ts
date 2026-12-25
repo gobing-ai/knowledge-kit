@@ -115,10 +115,15 @@ export const LINKEDIN_POST_SELECTORS = {
         'div.editor-content[contenteditable="true"]',
     ],
     mediaButton: [
+        // Measured 2026-12-24 (0572 live run): the visible media-step controls are Media and Photo;
+        // the Media button opens the media editor and its file input.
         'button[aria-label="Media"]',
         'button[aria-label*="Media" i]',
         '[role="dialog"] button[aria-label*="Media" i]',
     ],
+    // Measured 2026-12-24 (0572 live run): the main-frame file input carries
+    // `accept="image/jpeg,image/png,image/gif,image/webp,image/avif,image/bmp,video/*"`, appears after
+    // the Media click (files 1) and sits outside the composer and every dialog element.
     fileInput: ['input[type="file"][accept*="image"]', 'input[type="file"]', '[role="dialog"] input[type="file"]'],
     send: [
         // Measured 2026-11-20: a plain `<button>` whose text is exactly Post, inside a composer that
@@ -211,11 +216,90 @@ const SUCCESS_TOAST_RE = /post successful/i;
 const TOAST_CONTAINERS = '[role="alert"], [role="status"], [class*="toast" i]';
 /** Fresh-post href shapes — the activity permalink LinkedIn inserts into the feed. **Provisional**. */
 const POST_LINK_SELECTOR = 'a[href*="/feed/update/"], a[href*="/posts/"]';
-/** Image upload preview wait: source-pinned 5s @ 250ms like the jike peer, not the step timeout. */
-const PREVIEW_TIMEOUT_MS = 5_000;
+/**
+ * Image upload preview wait: the 2026-12-24 live measurement (0572) first observed the preview at
+ * 2774 ms; twice that is 5.5 s, raised to 6 s here and capped by `stepTimeoutMs` at each wait.
+ */
+const PREVIEW_TIMEOUT_MS = 6_000;
 const PREVIEW_POLL_MS = 250;
 /** Best-effort async OG link-preview unfurl wait (measured 2026-11-21: ~1s live). */
 const LINK_PREVIEW_TIMEOUT_MS = 10_000;
+
+/** Media-probe limits frozen in task 0572 Design. */
+const MEDIA_PROBE_MAX_FRAMES = 5;
+const MEDIA_PROBE_MAX_LAYERS = 8;
+const MEDIA_PROBE_MAX_FILE_INPUTS = 8;
+const MEDIA_PROBE_ACCEPT_MAX_CHARS = 80;
+const MEDIA_PROBE_MAX_JSON_CHARS = 8_192;
+const MEDIA_PROBE_TIMEOUT_MS = 2_000;
+/** Measurement sampling cadence and ceiling (task 0572 Design). */
+const MEASURE_SAMPLE_INTERVAL_MS = 500;
+const MEASURE_MAX_MS = 30_000;
+/** Media-step control labels recorded by the probe (trimmed, whole label, case-insensitive). */
+const MEDIA_CONTROL_LABELS = [
+    'Add media',
+    'Add a photo',
+    'Photo',
+    'Media',
+    'Upload from computer',
+    'Next',
+    'Done',
+    'Back',
+    'Edit',
+    'Post',
+    'Dismiss',
+    'Discard',
+    'Save as draft',
+] as const;
+
+/** Media-node counts by kind inside one probe scope. */
+export interface MediaProbeMediaCounts {
+    img: number;
+    video: number;
+    canvas: number;
+    background: number;
+    blob: number;
+}
+
+/** One visible dialog/layer in a probed document. */
+export interface MediaProbeLayer {
+    role: 'dialog' | 'alertdialog' | 'aria-modal';
+    containsComposer: boolean;
+    media: MediaProbeMediaCounts;
+}
+
+/** One file input in a probed document (`accept` cut to 80 characters). */
+export interface MediaProbeFileInput {
+    accept: string;
+    files: number;
+    inComposer: boolean;
+    inDialog: boolean;
+}
+
+/** One inspected frame's page-structure facts (no text, URL path, query or cookie). */
+export interface MediaProbeFrame {
+    host: string;
+    main: boolean;
+    composerFound: boolean;
+    layers: MediaProbeLayer[];
+    fileInputs: MediaProbeFileInput[];
+    media: MediaProbeMediaCounts;
+    shadowHosts: number;
+    controls: Record<string, number>;
+    unknownControls: number;
+}
+
+/** One refusal's bounded media probe (task 0572 R1-R4). */
+export type LinkedinMediaProbe =
+    | { schemaVersion: 1; frames: MediaProbeFrame[]; framesOmitted: number }
+    | { schemaVersion: 1; error: 'timeout' | 'unavailable' };
+
+/** One measurement sample passed to the optional `measureMedia` dependency (task 0572 R5). */
+export interface LinkedinMediaSample {
+    phase: 'before' | 'during' | 'end';
+    atMs: number;
+    probe: LinkedinMediaProbe;
+}
 
 const STEP_TIMEOUT_MS = 30_000;
 /**
@@ -284,6 +368,233 @@ async function probeComposer(
         url: page.url(),
         frames: typeof page.frames === 'function' ? page.frames().length : 0,
     };
+}
+
+/**
+ * Returns the media-step probe script for one document (marker `// kk-linkedin-media-probe`):
+ * visible dialogs/layers with media-node counts, file inputs, open shadow hosts, strict counts of
+ * allow-listed media-step control labels and an unknown-controls count. It records no post text,
+ * account name, image URL, URL path/query or cookie. The composer selector is embedded.
+ */
+export function mediaProbeScript(composerSelector: string): string {
+    const allow = Object.fromEntries(MEDIA_CONTROL_LABELS.map((label) => [label.toLowerCase(), label]));
+    return `(() => { // kk-linkedin-media-probe
+    window.__kkMediaProbeActive = true;
+    try {
+    const composerSelector = ${JSON.stringify(composerSelector)};
+    const ALLOW = ${JSON.stringify(allow)};
+    const ACCEPT_MAX = ${MEDIA_PROBE_ACCEPT_MAX_CHARS};
+    const MAX_LAYERS = ${MEDIA_PROBE_MAX_LAYERS};
+    const MAX_INPUTS = ${MEDIA_PROBE_MAX_FILE_INPUTS};
+    const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 || r.height > 0; };
+    const mediaCounts = (scope) => {
+        const out = { img: 0, video: 0, canvas: 0, background: 0, blob: 0 };
+        out.img = scope.querySelectorAll('img').length;
+        out.video = scope.querySelectorAll('video').length;
+        out.canvas = scope.querySelectorAll('canvas').length;
+        for (const el of scope.querySelectorAll('[style]')) {
+            const bg = el.style && el.style.backgroundImage ? String(el.style.backgroundImage) : '';
+            if (bg !== '' && bg !== 'none') out.background += 1;
+            if (bg.includes('blob:') || bg.includes('data:')) out.blob += 1;
+        }
+        for (const el of scope.querySelectorAll('[src]')) {
+            const raw = el.getAttribute('src') || '';
+            if (raw.startsWith('blob:') || raw.startsWith('data:')) out.blob += 1;
+        }
+        return out;
+    };
+    const composer = document.querySelector(composerSelector);
+    const layers = [];
+    const seen = new Set();
+    for (const el of document.querySelectorAll('[role="dialog"], dialog, [aria-modal="true"]')) {
+        if (seen.has(el) || !visible(el)) continue;
+        seen.add(el);
+        if (layers.length >= MAX_LAYERS) break;
+        const roleAttr = (el.getAttribute('role') || '').toLowerCase();
+        const role = roleAttr === 'alertdialog' ? 'alertdialog' : roleAttr === 'dialog' || el.tagName.toLowerCase() === 'dialog' ? 'dialog' : 'aria-modal';
+        layers.push({ role, containsComposer: composer !== null && (el === composer || el.contains(composer)), media: mediaCounts(el) });
+    }
+    const fileInputs = [];
+    for (const el of document.querySelectorAll('input[type="file"]')) {
+        if (fileInputs.length >= MAX_INPUTS) break;
+        const accept = (el.getAttribute('accept') || '').slice(0, ACCEPT_MAX);
+        const files = el.files ? el.files.length : 0;
+        const dialog = el.closest('[role="dialog"], dialog, [aria-modal="true"]');
+        fileInputs.push({ accept, files, inComposer: composer !== null && (composer === el || composer.contains(el)), inDialog: dialog !== null });
+    }
+    const controls = {};
+    let unknownControls = 0;
+    for (const el of document.querySelectorAll('button, [role="button"], input[type="button"], input[type="submit"]')) {
+        if (!visible(el)) continue;
+        let label = el.getAttribute('aria-label');
+        if (label === null || label.trim() === '') label = el.tagName.toLowerCase() === 'input' ? String(el.value || '') : String(el.textContent || '');
+        label = String(label).replace(/\\s+/g, ' ').trim();
+        if (label === '') continue;
+        const canonical = ALLOW[label.toLowerCase()];
+        if (canonical !== undefined) controls[canonical] = (controls[canonical] || 0) + 1;
+        else unknownControls += 1;
+    }
+    let shadowHosts = 0;
+    for (const el of document.querySelectorAll('*')) if (el.shadowRoot) shadowHosts += 1;
+    return JSON.stringify({
+        host: location.hostname || '',
+        main: window === window.top,
+        composerFound: composer !== null,
+        layers,
+        fileInputs,
+        media: mediaCounts(document),
+        shadowHosts,
+        controls,
+        unknownControls,
+    });
+    } finally {
+        window.__kkMediaProbeActive = false;
+    }
+})()`;
+}
+
+function probeNumber(value: unknown): number {
+    return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
+}
+
+function probeString(value: unknown, max: number): string {
+    return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '';
+}
+
+function probeMediaCounts(value: unknown): MediaProbeMediaCounts {
+    const raw = value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : {};
+    return {
+        img: probeNumber(raw.img),
+        video: probeNumber(raw.video),
+        canvas: probeNumber(raw.canvas),
+        background: probeNumber(raw.background),
+        blob: probeNumber(raw.blob),
+    };
+}
+
+/** Sanitizes one frame's raw JSON answer into the frozen probe shape; null means unusable. */
+function probeFrame(value: unknown): MediaProbeFrame | null {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+    const raw = value as Record<string, unknown>;
+    if (typeof raw.composerFound !== 'boolean') return null;
+    const layers: MediaProbeLayer[] = [];
+    for (const entry of (Array.isArray(raw.layers) ? raw.layers : []).slice(0, MEDIA_PROBE_MAX_LAYERS)) {
+        if (entry === null || typeof entry !== 'object') continue;
+        const layer = entry as Record<string, unknown>;
+        const role = layer.role === 'alertdialog' || layer.role === 'dialog' ? layer.role : 'aria-modal';
+        layers.push({ role, containsComposer: layer.containsComposer === true, media: probeMediaCounts(layer.media) });
+    }
+    const fileInputs: MediaProbeFileInput[] = [];
+    for (const entry of (Array.isArray(raw.fileInputs) ? raw.fileInputs : []).slice(0, MEDIA_PROBE_MAX_FILE_INPUTS)) {
+        if (entry === null || typeof entry !== 'object') continue;
+        const input = entry as Record<string, unknown>;
+        fileInputs.push({
+            accept: probeString(input.accept, MEDIA_PROBE_ACCEPT_MAX_CHARS),
+            files: probeNumber(input.files),
+            inComposer: input.inComposer === true,
+            inDialog: input.inDialog === true,
+        });
+    }
+    const controls: Record<string, number> = {};
+    if (raw.controls !== null && typeof raw.controls === 'object' && !Array.isArray(raw.controls)) {
+        for (const [label, count] of Object.entries(raw.controls as Record<string, unknown>)) {
+            if ((MEDIA_CONTROL_LABELS as readonly string[]).includes(label)) controls[label] = probeNumber(count);
+        }
+    }
+    return {
+        host: probeString(raw.host, 120),
+        main: raw.main === true,
+        composerFound: raw.composerFound,
+        layers,
+        fileInputs,
+        media: probeMediaCounts(raw.media),
+        shadowHosts: probeNumber(raw.shadowHosts),
+        controls,
+        unknownControls: probeNumber(raw.unknownControls),
+    };
+}
+
+/**
+ * Bounded media-step probe across the inspected frames of `page` (task 0572 R1-R4). Never rejects:
+ * an all-empty/non-JSON frame set answers `unavailable`, and the whole probe is capped at 2 s
+ * (`timeout`). Trailing frames dropped by the 8 KB JSON cap are counted in `framesOmitted`.
+ * Open shadow roots are counted; closed shadow roots cannot be read and are not counted.
+ */
+export async function probeMediaStep(page: Page, composerSelector: string): Promise<LinkedinMediaProbe> {
+    const unavailable: LinkedinMediaProbe = { schemaVersion: 1, error: 'unavailable' };
+    const timeout: LinkedinMediaProbe = { schemaVersion: 1, error: 'timeout' };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<LinkedinMediaProbe>((resolve) => {
+        timer = setTimeout(() => resolve(timeout), MEDIA_PROBE_TIMEOUT_MS);
+    });
+    const script = mediaProbeScript(composerSelector);
+    const work = (async (): Promise<LinkedinMediaProbe> => {
+        try {
+            type ProbeFrameLike = { url?: () => string; evaluate?: (expression: string) => Promise<unknown> };
+            const candidate = page as unknown as {
+                frames?: () => ProbeFrameLike[];
+                mainFrame?: () => ProbeFrameLike;
+                url?: () => string;
+                evaluate?: (expression: string) => Promise<unknown>;
+            };
+            const allFrames: ProbeFrameLike[] =
+                typeof candidate.frames === 'function' ? candidate.frames() : [candidate as ProbeFrameLike];
+            let mainFrame: ProbeFrameLike | undefined;
+            try {
+                mainFrame = typeof candidate.mainFrame === 'function' ? candidate.mainFrame() : allFrames[0];
+            } catch {
+                mainFrame = allFrames[0];
+            }
+            const inspected = allFrames.slice(0, MEDIA_PROBE_MAX_FRAMES);
+            let framesOmitted = allFrames.length - inspected.length;
+            const frames: MediaProbeFrame[] = [];
+            for (const frame of inspected) {
+                if (typeof frame.evaluate !== 'function') continue;
+                let raw: unknown;
+                try {
+                    raw = await frame.evaluate(script);
+                } catch {
+                    continue;
+                }
+                if (typeof raw !== 'string' || raw.trim() === '') continue;
+                let parsed: unknown;
+                try {
+                    parsed = JSON.parse(raw);
+                } catch {
+                    continue;
+                }
+                const record = probeFrame(parsed);
+                if (record === null) continue;
+                let host = '';
+                try {
+                    host = new URL(typeof frame.url === 'function' ? frame.url() : '').hostname.toLowerCase();
+                } catch {
+                    host = '';
+                }
+                frames.push({ ...record, host: host || record.host, main: frame === mainFrame });
+            }
+            if (frames.length === 0) return unavailable;
+            let probe: LinkedinMediaProbe = { schemaVersion: 1, frames, framesOmitted };
+            while (frames.length > 0 && JSON.stringify(probe).length > MEDIA_PROBE_MAX_JSON_CHARS) {
+                frames.pop();
+                framesOmitted += 1;
+                probe = { schemaVersion: 1, frames, framesOmitted };
+            }
+            return probe;
+        } catch {
+            return unavailable;
+        }
+    })();
+    try {
+        return await Promise.race([work, deadline]);
+    } finally {
+        if (timer !== undefined) clearTimeout(timer);
+    }
+}
+
+/** Shared delay helper for the measurement sampler. */
+function delay(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /** One short line, bounded: no DOM dump, cookie, token or stack ever reaches the Result. */
@@ -491,16 +802,22 @@ export class LinkedinBrowserTransport implements PublishTransport {
     private readonly launcher: BrowserLauncher;
     private readonly stepTimeoutMs: number;
     private readonly preflightTimeoutMs: number;
+    private readonly measureMedia: ((sample: LinkedinMediaSample) => void) | undefined;
     constructor(
         operation: LinkedinOperation = 'post',
         driver: BrowserDriver = 'script',
-        deps: { launcher?: BrowserLauncher; stepTimeoutMs?: number } = {},
+        deps: {
+            launcher?: BrowserLauncher;
+            stepTimeoutMs?: number;
+            measureMedia?: (sample: LinkedinMediaSample) => void;
+        } = {},
     ) {
         this.operation = operation;
         this.driver = driver;
         this.launcher = stateRestoringLauncher(deps.launcher ?? kkBrowserLauncher);
         this.stepTimeoutMs = deps.stepTimeoutMs ?? STEP_TIMEOUT_MS;
         this.preflightTimeoutMs = deps.stepTimeoutMs ?? PREFLIGHT_TIMEOUT_MS;
+        this.measureMedia = deps.measureMedia;
     }
 
     /**
@@ -515,7 +832,12 @@ export class LinkedinBrowserTransport implements PublishTransport {
         if (this.driver !== 'script') {
             return fail(`unsupported driver '${bounded(this.driver)}' for linkedin: expected one of script`);
         }
-        if (this.operation === 'article') return this.publishArticle(payload);
+        if (this.operation === 'article') {
+            if (this.measureMedia !== undefined) {
+                return fail('linkedin media measurement runs only the feed-post image step, not the article operation');
+            }
+            return this.publishArticle(payload);
+        }
         const requested = payload.content.metadata?.publishStatus;
         if (requested === undefined || requested === 'draft') {
             return fail(
@@ -537,6 +859,11 @@ export class LinkedinBrowserTransport implements PublishTransport {
         }
         const images = await resolveImages(payload.options, payload.content);
         if ('error' in images) return fail(images.error);
+        if (this.measureMedia !== undefined && images.paths.length === 0) {
+            return fail(
+                'linkedin media measurement requires one image (options.images, metadata.images or metadata.coverImage)',
+            );
+        }
 
         const override = typeof payload.options?.profileDir === 'string' ? payload.options.profileDir : undefined;
         const profileDir = resolveChannelProfileDir(TARGET, override);
@@ -572,7 +899,7 @@ export class LinkedinBrowserTransport implements PublishTransport {
                     // bounded step like every other one, not the 180s interactive login wait.
                     timeoutMs: this.stepTimeoutMs,
                 },
-                async ({ page }) => this.runPostFlow(page, text, images.paths, profileDir),
+                async ({ page }) => this.runPostFlow(page, text, images.paths, profileDir, this.measureMedia),
             );
         } catch (error) {
             // Same ordering rule as the preflight refusal: the recovery command is never the tail
@@ -1028,6 +1355,7 @@ export class LinkedinBrowserTransport implements PublishTransport {
         text: string,
         images: readonly string[],
         profileDir: string,
+        measureMedia?: (sample: LinkedinMediaSample) => void,
     ): Promise<Result> {
         const metadata = { operation: this.operation, driver: this.driver, publishStatus: 'public', profileDir };
 
@@ -1112,8 +1440,14 @@ export class LinkedinBrowserTransport implements PublishTransport {
         // wait briefly (best-effort) for LinkedIn to finish attaching the async OG link-preview card.
         const [image] = images;
         if (image !== undefined) {
-            const uploaded = await this.uploadImage(page, image);
-            if (!uploaded.ok) return preSubmitFail(uploaded.error, 'image-upload', metadata);
+            if (measureMedia !== undefined) {
+                return this.measureImageStep(page, composerSelector, image, metadata, measureMedia);
+            }
+            const uploaded = await this.uploadImage(page, composerSelector, image);
+            if (!uploaded.ok) {
+                const mediaProbe = await probeMediaStep(page, composerSelector);
+                return preSubmitFail(uploaded.error, 'image-upload', { ...metadata, mediaProbe });
+            }
         } else {
             await this.waitForLinkPreview(page, composerSelector, text);
         }
@@ -1224,6 +1558,55 @@ export class LinkedinBrowserTransport implements PublishTransport {
         });
     }
 
+    /**
+     * Measurement mode (task 0572 R5): probes before/during/end of the production image step and
+     * returns directly after it — before the toast and link baselines — so Post is never clicked.
+     * `image-upload` when the step was refused (with its probe), `measurement-stop` when confirmed.
+     */
+    private async measureImageStep(
+        page: Page,
+        composerSelector: string,
+        image: string,
+        metadata: Record<string, unknown>,
+        measureMedia: (sample: LinkedinMediaSample) => void,
+    ): Promise<Result> {
+        const startedAt = Date.now();
+        let duringEmitted = false;
+        const emit = async (phase: LinkedinMediaSample['phase']) => {
+            const probe = await probeMediaStep(page, composerSelector);
+            if (phase === 'during') duringEmitted = true;
+            measureMedia({ phase, atMs: Date.now() - startedAt, probe });
+        };
+        await emit('before');
+        let sampling = true;
+        const sampler = (async () => {
+            while (sampling) {
+                await delay(MEASURE_SAMPLE_INTERVAL_MS);
+                if (!sampling) break;
+                await emit('during');
+            }
+        })();
+        const uploaded = await this.uploadImage(page, composerSelector, image);
+        if (!uploaded.ok) {
+            // Production stops waiting at the preview budget; measurement keeps sampling to 30 s.
+            const remaining = startedAt + MEASURE_MAX_MS - Date.now();
+            if (remaining > 0) await delay(remaining);
+        }
+        sampling = false;
+        await sampler;
+        if (!duringEmitted) await emit('during');
+        await emit('end');
+        if (!uploaded.ok) {
+            const mediaProbe = await probeMediaStep(page, composerSelector);
+            return preSubmitFail(uploaded.error, 'image-upload', { ...metadata, mediaProbe });
+        }
+        return preSubmitFail(
+            'linkedin measurement stopped after the image step — the image was confirmed and Post was not clicked',
+            'measurement-stop',
+            metadata,
+        );
+    }
+
     /** Polls until the editor shows the submitted text; a field the editor dropped is a refusal. */
     private async requireReadback(
         page: Page,
@@ -1242,59 +1625,87 @@ export class LinkedinBrowserTransport implements PublishTransport {
     }
 
     /**
-     * Uploads the one requested image through the composer-scoped file input and confirms it
-     * landed. The input is provisional (see `LINKEDIN_POST_SELECTORS`), so an absent input is a
-     * typed refusal, never a text-only submit; landing is the dialog's media-node count rising by
-     * one after the upload.
+     * Uploads the one requested image into the composing surface and confirms it landed there
+     * (task 0573, measured on 2026-12-24): the composing surface is the nearest visible dialog
+     * holding the composer (smallest visible container holding editor + media control when no
+     * dialog is visible); the baseline is taken before the media control is clicked; when a media
+     * editor dialog opens, its confirm control is waited on, clicked once inside that editor and
+     * the editor must close; the composer count must then reach baseline + 1. A missing surface
+     * never falls back to the whole page.
      */
     private async uploadImage(
         page: Page,
+        composerSelector: string,
         image: string,
     ): Promise<{ ok: true; evidence: string } | { ok: false; error: string }> {
         try {
-            const media = await trySelectors(page, LINKEDIN_POST_SELECTORS.mediaButton);
-            if (media.found) {
-                await page
-                    .locator(media.selector ?? LINKEDIN_POST_SELECTORS.mediaButton[0])
-                    .first()
-                    .click();
+            const markedSurface = String(await page.evaluate(surfaceResolveScript(composerSelector))).trim();
+            if (markedSurface !== '1') {
+                return { ok: false, error: 'linkedin composer surface not found for the image upload step' };
+            }
+            const before = Number(await page.evaluate(mediaEvidenceScript(composerSelector)));
+            if (!Number.isFinite(before) || before < 0) {
+                return {
+                    ok: false,
+                    error: 'linkedin composer surface is missing the media baseline for the uploaded image',
+                };
+            }
+            const surface = '[data-kk-composing-surface="1"]';
+            const scopedMedia = LINKEDIN_POST_SELECTORS.mediaButton.map((selector) => `${surface} ${selector}`);
+            const media = await trySelectors(page, scopedMedia);
+            if (media.found && media.selector !== null) {
+                await page.locator(media.selector).first().click();
             }
             const inputSelector = await resolveSelector(page, LINKEDIN_POST_SELECTORS.fileInput, {
                 timeoutMs: this.stepTimeoutMs,
                 label: 'linkedin file input',
             });
-            const before = Number(await page.evaluate(mediaEvidenceScript()));
             await uploadFile(page, inputSelector, image, { timeoutMs: this.stepTimeoutMs });
+            const previewTimeoutMs = Math.min(PREVIEW_TIMEOUT_MS, this.stepTimeoutMs);
+            const editorFound = String(await page.evaluate(mediaEditorScript())).trim() === '1';
+            if (editorFound) {
+                const confirmSelector = '[data-kk-media-editor="1"] [data-kk-media-editor-confirm="1"]';
+                const enabled = await expectOutcome(
+                    async () => ((await page.locator(confirmSelector).first().isEnabled()) ? 'enabled' : null),
+                    {
+                        timeoutMs: previewTimeoutMs,
+                        pollMs: PREVIEW_POLL_MS,
+                        label: 'linkedin media editor confirm enabled',
+                    },
+                );
+                if (!enabled.ok) {
+                    return {
+                        ok: false,
+                        error: `linkedin image upload was not confirmed: the media editor confirm control never enabled — ${enabled.error}`,
+                    };
+                }
+                await page.locator(confirmSelector).first().click({ timeout: this.stepTimeoutMs });
+                const closed = await expectOutcome(
+                    async () =>
+                        String(await page.evaluate(mediaEditorScript())).trim() === '0' ? 'media editor closed' : null,
+                    { timeoutMs: previewTimeoutMs, pollMs: PREVIEW_POLL_MS, label: 'linkedin media editor close' },
+                );
+                if (!closed.ok) {
+                    return {
+                        ok: false,
+                        error: `linkedin image upload was not confirmed: the media editor did not close — ${closed.error}`,
+                    };
+                }
+            }
             const confirmed = await expectOutcome(
                 async () => {
-                    const count = Number(await page.evaluate(mediaEvidenceScript()));
-                    return count >= before + 1 ? `media nodes ${before} → ${count}` : null;
+                    const count = Number(await page.evaluate(mediaEvidenceScript(composerSelector)));
+                    return Number.isFinite(count) && count >= 0 && count >= before + 1
+                        ? `media nodes ${before} → ${count}`
+                        : null;
                 },
-                { timeoutMs: PREVIEW_TIMEOUT_MS, pollMs: PREVIEW_POLL_MS, label: 'linkedin image preview evidence' },
+                { timeoutMs: previewTimeoutMs, pollMs: PREVIEW_POLL_MS, label: 'linkedin composer image evidence' },
             );
             if (!confirmed.ok) {
                 return {
                     ok: false,
                     error: `linkedin composer preview never reached ${before + 1} media nodes (baseline ${before}) for the uploaded image`,
                 };
-            }
-            const mediaNext = (
-                page as unknown as {
-                    getByRole?: (
-                        role: 'button',
-                        opts: { name: RegExp },
-                    ) => {
-                        count(): Promise<number>;
-                        first(): { click(opts?: { timeout?: number }): Promise<unknown> };
-                    };
-                }
-            ).getByRole?.('button', { name: /^(?:Next|Done)$/i });
-            if (mediaNext !== undefined && (await mediaNext.count()) > 0) {
-                await mediaNext.first().click({ timeout: this.stepTimeoutMs });
-                await expectOutcome(async () => ((await mediaNext.count()) === 0 ? 'media editor closed' : null), {
-                    timeoutMs: Math.min(this.stepTimeoutMs, 10_000),
-                    label: 'linkedin media editor close',
-                });
             }
             return { ok: true, evidence: confirmed.evidence };
         } catch (error) {
@@ -1392,14 +1803,74 @@ function titleTextScript(selector: string): string {
 }
 
 /**
- * Media-node count inside the share dialog — the landed-preview predicate; the dialog scope is
- * provisional (the composer renders in a `[role="dialog"]` layer).
+ * Shared page-side resolver for the composing surface (task 0573): the nearest visible dialog
+ * containing the composer, else the smallest visible ancestor container holding both the composer
+ * and a visible media control; null (never the whole page) when neither exists.
  */
-function mediaEvidenceScript(): string {
+function composingSurfacePrelude(composerSelector: string): string {
+    return `const composer = document.querySelector(${JSON.stringify(composerSelector)});
+    const surfaceVisible = (el) => { try { const r = el.getBoundingClientRect(); return r.width > 0 || r.height > 0; } catch (error) { return false; } };
+    const mediaControlSelectors = ${JSON.stringify(LINKEDIN_POST_SELECTORS.mediaButton)};
+    const hasVisibleMediaControl = (root) => mediaControlSelectors.some((sel) => { try { return [...root.querySelectorAll(sel)].some(surfaceVisible); } catch (error) { return false; } });
+    const resolveComposingSurface = () => {
+        if (composer === null || !surfaceVisible(composer)) return null;
+        const dialog = composer.closest('[role="dialog"], dialog, [aria-modal="true"]');
+        if (dialog !== null && surfaceVisible(dialog)) return dialog;
+        let node = composer.parentElement;
+        while (node !== null && node !== document.body && node !== document.documentElement) {
+            if (surfaceVisible(node) && hasVisibleMediaControl(node)) return node;
+            node = node.parentElement;
+        }
+        return null;
+    };`;
+}
+
+/** Marks the resolving composing surface with `data-kk-composing-surface="1"`; `'0'` when missing. */
+function surfaceResolveScript(composerSelector: string): string {
+    return `(() => { // kk-linkedin-composing-surface
+    ${composingSurfacePrelude(composerSelector)}
+    document.querySelectorAll('[data-kk-composing-surface]').forEach((el) => el.removeAttribute('data-kk-composing-surface'));
+    const surface = resolveComposingSurface();
+    if (surface === null) return '0';
+    surface.setAttribute('data-kk-composing-surface', '1');
+    return '1';
+})()`;
+}
+
+/**
+ * Marks the visible media-editor dialog (a dialog outside the composing surface carrying a visible
+ * Next/Done confirm control) with `data-kk-media-editor="1"` and its confirm with
+ * `data-kk-media-editor-confirm="1"`; `'1'` when found, `'0'` when closed/absent.
+ */
+function mediaEditorScript(): string {
+    return `(() => { // kk-linkedin-media-editor
+    document.querySelectorAll('[data-kk-media-editor], [data-kk-media-editor-confirm]').forEach((el) => { el.removeAttribute('data-kk-media-editor'); el.removeAttribute('data-kk-media-editor-confirm'); });
+    const surface = document.querySelector('[data-kk-composing-surface="1"]');
+    const visible = (el) => { try { const r = el.getBoundingClientRect(); return r.width > 0 || r.height > 0; } catch (error) { return false; } };
+    const labelOf = (el) => String(el.getAttribute('aria-label') || el.textContent || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+    const layers = [...document.querySelectorAll('[role="dialog"], dialog, [aria-modal="true"]')].filter((el) => el !== surface && visible(el) && (surface === null || !surface.contains(el)));
+    for (const layer of layers) {
+        const confirm = [...layer.querySelectorAll('button, [role="button"], input[type="button"], input[type="submit"]')].find((el) => visible(el) && /^(next|done)$/.test(labelOf(el)));
+        if (confirm !== undefined) {
+            layer.setAttribute('data-kk-media-editor', '1');
+            confirm.setAttribute('data-kk-media-editor-confirm', '1');
+            return '1';
+        }
+    }
+    return '0';
+})()`;
+}
+
+/**
+ * Media-node count inside the composing surface (task 0573): `-1` when the surface is missing,
+ * never a whole-page count. The composer renders in a visible dialog layer (may be none).
+ */
+function mediaEvidenceScript(composerSelector: string): string {
     return `(() => { // kk-linkedin-media-evidence
-    const dialogs = [...document.querySelectorAll('[role="dialog"]')].filter((n) => n.offsetWidth > 0);
-    const scope = dialogs.length > 0 ? dialogs[dialogs.length - 1] : document;
-    return scope.querySelectorAll('img[src], video[src], video source[src], [style*="background-image"]').length;
+    ${composingSurfacePrelude(composerSelector)}
+    const surface = resolveComposingSurface();
+    if (surface === null) return '-1';
+    return String(surface.querySelectorAll('img[src], video[src], video source[src], [style*="background-image"]').length);
 })()`;
 }
 

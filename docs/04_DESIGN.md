@@ -3163,9 +3163,13 @@ Route and limits are measured: `docs/design/weibo-ui-discovery.md` §2b (mobile 
 | `LINKEDIN_ARTICLE_URL` / `LINKEDIN_ARTICLE_SELECTORS` | const | `https://www.linkedin.com/article/new/`; title, body editor, cover trigger, insert-media trigger, media-modal Next, placed-cover/inline markers, Publish + confirm, save marker — first entries pinned live 2026-12-10, the Publish confirm still provisional; a drifted selector is a typed stage refusal |
 | `src/article-blocks.ts` | module | `splitLinkedinBodySegments`, `resolveLinkedinImagePath`, `renderLinkedinTableToPng`, `moveLinkedinCaretToEnd`, `composeLinkedinBody` — the per-plugin copy of the medium segmenter, reusing the harness primitives |
 | `MAX_TEXT_CHARS` | const | `3000` — LinkedIn's per-post cap |
-| `LINKEDIN_POST_SELECTORS` | const | Share trigger, modal composer, dialog-scoped file input, Post control — **all provisional** (not measured live); a drifted selector is a typed stage refusal |
+| `LINKEDIN_POST_SELECTORS` | const | Share trigger, modal composer, Post control provisional; `mediaButton` / `fileInput` pinned by the 2026-12-24 live run (0572): visible `Media` control opens the media editor; the main-frame file input carries `accept="image/jpeg,image/png,image/gif,image/webp,image/avif,image/bmp,video/*"`, appears after that click and sits outside the composer and dialogs; a drifted selector is a typed stage refusal |
 | `LINKEDIN_HOME_URL` / `LINKEDIN_LOGIN_URL_RE` / `LINKEDIN_LOGIN_INSTRUCTION` | const | `https://www.linkedin.com/feed/`; `/authwall\|/login\|/checkpoint` (provisional); `bun plugins/publishings/linkedin-pub/src/profile-check.ts login` |
 | `isLinkedinAuthenticated` / `LINKEDIN_CONFIG` | predicate / const | Shared `checkChannelSession` seam config |
+| `mediaProbeScript` / `probeMediaStep` | function | Bounded page-structure probe attached to a failed `image-upload` refusal as `metadata.mediaProbe`: one JSON answer per inspected frame (≤5 frames, ≤8 layers/inputs per frame, `accept` cut to 80 characters, ≤8 KB JSON — trailing frames counted in `framesOmitted` — and a 2 s whole-probe budget). Records visible dialogs/layers with media-node counts (`img`/`video`/`canvas`/`background`/`blob`), file inputs, open `shadowHosts` (closed roots are unreadable, not counted), allow-listed media-step control labels and `unknownControls`; a failing/empty/timed-out probe yields only `{ schemaVersion: 1, error: 'unavailable' \| 'timeout' }`. Never rejects; records no post text, account name, image URL, URL path/query or cookie |
+| `LinkedinMediaProbe` / `MediaProbeFrame` / `LinkedinMediaSample` | type | frozen probe/sample shapes; `LinkedinMediaSample.phase` is `before \| during \| end` |
+| `deps.measureMedia` / stage `measurement-stop` | option / stage | Optional constructor dependency only (no env var or payload option): no image or `operation: article` refuses before the browser; otherwise probes `before`, runs `uploadImage` while sampling `during` every 500 ms (continues to 30 s when unconfirmed), emits `end`, then returns directly before the toast/link baselines — `image-upload` when refused, `measurement-stop` when confirmed; both `ok: false`, effect `none` |
+| `scripts/measure-media.ts` | script | `--profile <dir> --image <file> --out <file>` (all required, exit 2 on misuse before any browser); runs the production flow with `publishStatus: 'public'` and the fixed text `kk image step measurement`, writes `{ schemaVersion: 1, stage, error, samples }` with mode 0600, exits 0 only when an `end` sample was recorded; adds no lease code (the launcher owns the profile lease) |
 | `getPublishTransport` / `processPublishIO` / `main()` | function | `--in`/`--out` entry; validates Content and operation before resolving a transport |
 
 `linkedin-pub` (2026-11-04, task 0328, feature E9) posts one LinkedIn feed post (text plus at most one image)
@@ -3177,6 +3181,19 @@ override, else the shared `resolveChannelProfileDir('linkedin')` tiers under
 `~/.config/kk/browser-profiles/linkedin` (ADR-042). Login is operator-owned (`kk bot login` or the probe's
 `login` mode). The daily-voice preset row ships `dummy`; live delivery is opt-in through `live_channels`
 after an operator live check.
+
+`linkedin-pub` media probe and measurement (2026-12-24, task 0572, feature E911): a refused feed-post
+image step (`stage: 'image-upload'`, effect `none`) also carries `metadata.mediaProbe` — the bounded page
+probe described above; its own failure or 2 s timeout changes neither the refusal's stage, effect nor
+error text and records only the fixed error code, and closed shadow roots stay unreadable (recorded as a
+known limit of `shadowHosts`). The measurement mode is reachable only through the constructor dependency
+`deps.measureMedia` — never an environment variable or payload option — and the operator script
+`plugins/publishings/linkedin-pub/scripts/measure-media.ts` drives the same production flow to the end of
+the image step and returns before Post on every path (`measurement-stop` when confirmed, `image-upload`
+when refused). A live run needs the operator's explicit approval and a signed-in profile; its result is
+recorded sanitized in the task's `## Testing`, because `.spur/run/` files do not travel.
+
+`linkedin-pub` feed image repair (2026-12-24, task 0573, feature E911): the image step (`uploadImage` / `mediaEvidenceScript`) resolves the composing surface from the composer selector — the nearest visible dialog holding the composer, else the smallest visible container holding the editor and a visible media control — and never falls back to a whole-page count (`-1` when missing). The media-node baseline is read inside that surface before the `Media` control is clicked (the control itself is resolved inside the surface), the file goes to the measured main-frame input, and when a media editor dialog opens its `Next`/`Done` confirm control is waited on, clicked once inside that editor and the editor must close; the composer surface must then reach baseline + 1. `PREVIEW_TIMEOUT_MS` is 6 s (twice the measured 2774 ms time to first preview, raised to the 5 s floor, capped by `stepTimeoutMs`). Every failure stays `ok: false` at stage `image-upload` with effect `none` and the probe; Post is never clicked.
 
 `linkedin-pub` `article` (2026-12-10, task 0528) drives LinkedIn's native long-form editor
 (`LINKEDIN_ARTICLE_URL`). The body is composed in place from ordered segments — text pasted as HTML through
