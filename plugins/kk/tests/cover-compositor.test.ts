@@ -287,9 +287,17 @@ describe('compositeCover', () => {
         withTempDir((dir) => {
             const bg = join(dir, 'bg.png');
             writeFileSync(bg, PNG_BYTES);
-            compositeCover({ backgroundImagePath: bg, headline: HEADLINE, outputPath: join(dir, 'cover.png') });
-            const leftovers = readdirSync(tmpdir()).filter((f) => f.startsWith('cover-composite-'));
-            expect(leftovers).toHaveLength(0);
+            // Point TMPDIR at this test's private dir so parallel suites' transient svgs do not pollute it.
+            const previousTmpdir = process.env.TMPDIR;
+            process.env.TMPDIR = dir;
+            try {
+                compositeCover({ backgroundImagePath: bg, headline: HEADLINE, outputPath: join(dir, 'cover.png') });
+                const leftovers = readdirSync(dir).filter((f) => f.startsWith('cover-composite-'));
+                expect(leftovers).toHaveLength(0);
+            } finally {
+                if (previousTmpdir === undefined) delete process.env.TMPDIR;
+                else process.env.TMPDIR = previousTmpdir;
+            }
         });
     });
 

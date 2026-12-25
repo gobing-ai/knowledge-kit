@@ -368,3 +368,104 @@ describe('patch-article-link operation', () => {
         }
     });
 });
+
+describe('patch-cards operation', () => {
+    test('appends the card region to an already-published episode content_html idempotently', async () => {
+        const dir = join(process.cwd(), '.works/tmp/test-podcast-patch-cards');
+        await mkdir(dir, { recursive: true });
+        const cardPng = join(dir, 'card-01.png');
+        await writeFile(cardPng, new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1]));
+
+        const cardsManifest = {
+            cards: [{ index: '01', copy: '第一张卡片', status: 'rendered', imagePath: cardPng }],
+        };
+        let currentHtml = `<div class="kk-tl"></div>\n${TIMELINE_STYLE}\n<p class="kk-tl-more">完整图文版：<a href="https://surfing.salty.vip/zh/posts/x">本期完整文章</a></p>`;
+        let putCount = 0;
+        let lastPutBody: Record<string, unknown> | undefined;
+        const api = installFakeApi([
+            {
+                match: (r) => r.method === 'GET' && r.url.endsWith('/api/v1/items/EP1'),
+                respond: () =>
+                    new Response(
+                        JSON.stringify({
+                            items: [{ id: 'EP1', url: 'https://feed.example.com/i/ep1/', content_html: currentHtml }],
+                        }),
+                        { status: 200 },
+                    ),
+            },
+            {
+                match: (r) => r.method === 'POST' && r.url.endsWith('/api/v1/media_files/presigned_urls'),
+                respond: () =>
+                    new Response(
+                        JSON.stringify({
+                            presigned_url: 'https://feed.example.com/presign/card-01',
+                            media_url: 'https://podcast-media.example.test/cards/card-01.png',
+                        }),
+                        { status: 201 },
+                    ),
+            },
+            {
+                match: (r) => r.method === 'PUT' && r.url.includes('/presign/'),
+                respond: () => new Response(null, { status: 200 }),
+            },
+            {
+                match: (r) => r.method === 'PUT' && r.url.endsWith('/api/v1/items/EP1'),
+                respond: ({ body }) => {
+                    putCount += 1;
+                    lastPutBody = body as Record<string, unknown>;
+                    currentHtml = String(lastPutBody.content_html ?? '');
+                    return new Response(
+                        JSON.stringify({
+                            id: 'EP1',
+                            url: 'https://feed.example.com/i/ep1/',
+                            content_html: currentHtml,
+                        }),
+                        { status: 200 },
+                    );
+                },
+            },
+        ]);
+
+        const payload = { title: 't', body: 'b', format: 'markdown' as const };
+        try {
+            const first = await withEnv(VALID_ENV, () =>
+                new PodcastPubTransport().publish({
+                    content: payload,
+                    options: { operation: 'patch-cards', itemId: 'EP1', cards: cardsManifest },
+                }),
+            );
+            expect(first.ok).toBe(true);
+            expect(putCount).toBe(1);
+            expect(Object.keys(lastPutBody ?? {})).toEqual(['content_html']);
+            expect(currentHtml).toContain('<div class="kk-cards">');
+            expect(currentHtml).toContain('<img src="https://podcast-media.example.test/cards/card-01.png"');
+            // The article link paragraph is preserved ahead of the card region.
+            expect(currentHtml.indexOf('完整图文版')).toBeLessThan(currentHtml.indexOf('<div class="kk-cards">'));
+            expect(first.metadata?.changed).toBe(true);
+
+            // Second call is a no-op (cards already present, no PUT).
+            const second = await withEnv(VALID_ENV, () =>
+                new PodcastPubTransport().publish({
+                    content: payload,
+                    options: { operation: 'patch-cards', itemId: 'EP1', cards: cardsManifest },
+                }),
+            );
+            expect(second.ok).toBe(true);
+            expect(second.metadata?.changed).toBe(false);
+            expect(putCount).toBe(1);
+
+            // Fails loud when no renderable cards are supplied.
+            const invalid = await withEnv(VALID_ENV, () =>
+                new PodcastPubTransport().publish({
+                    content: payload,
+                    options: { operation: 'patch-cards', itemId: 'EP1' },
+                }),
+            );
+            expect(invalid.ok).toBe(false);
+            expect(invalid.error).toContain('no renderable cards');
+        } finally {
+            api.restore();
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
+});

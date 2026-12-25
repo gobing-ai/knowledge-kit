@@ -147,18 +147,32 @@ bootstrap:
         # install+version only, and DoctorRunner hardcodes probeAuth:false — so a pin
         # to a logged-out CLI kills the run at its first agent stage. Its one built-in
         # re-roll is for a DISABLED pin, and nothing marks an auth outage disabled.
-        # `grok-4.7` is the fallback because it is the next enabled capable native pair
-        # (capable-2) and probed alive on 11-18; `pi-sol` (capable-2) probed dead the
-        # same day. Both stay honest: this job still prefers agy-gemini's capable-1
-        # native gemini when it answers.
+        # 2026-11-18 the fallback was `grok-4.7` (next enabled capable native pair,
+        # capable-2); it is disabled since 2026-12-24, as is `pi-sol` (probed dead 11-18).
+        # Both stay honest: this job still prefers the native gemini when it answers.
+        #
+        # 2026-12-24: the probe must match the PIN, not just the login. `agy models`
+        # exits 0 whenever the OAuth session is live, so it passed every day from 12-01
+        # while the catalog had already dropped `gemini-3.8-flash-high` (Gemini 3.8
+        # Flash and Argon are Enterprise-only now; the consumer catalog is Neon /
+        # Carbon / Helium / Hydrogen) — 21 straight enrich failures in ~6 s with
+        # "model gemini-3.8-flash-high is not recognized" and no failover. The global
+        # executors were then restructured (agy-gemini retired; -helium capable-1,
+        # -neon capable-2, -carbon capable-3, all `medium` effort), so this job pins
+        # agy-gemini-neon — the family that completed run 2755d3db — and probes it with
+        # a real one-shot dispatch, not a catalog grep: a login lapse, a catalog rotation
+        # or a spent quota all exit non-zero (measured 8 s / rc 0 on the live slug, 3 s /
+        # rc 1 on the dead one). Fallback is codex-sol (capable-2, ChatGPT subscription —
+        # grok-4.7 and pi-sol are disabled). Keep the slug here in sync with
+        # `agy-gemini-neon.model` in ~/.config/spur/config.yaml BY HAND.
         timeoutMs: 10800000
         command: >-
-          export PATH="$HOME/.local/bin:$PATH" && if agy models >/dev/null 2>&1;
-          then R=agy-gemini; else R=grok-4.7; fi && spur --no-logo history
-          import --source all && spur --no-logo workflow run
-          config/workflows/history-anatomy.yaml --quiet --vars
-          "{\"stepTimeoutMs\":\"5400000\",\"__executor.reviewer\":\"{\\\"name\\\":\\\"$R\\\"}\"}"
-          && spur --no-logo self maintain
+          export PATH="$HOME/.local/bin:$PATH" &&
+          if agy -p "Reply with exactly OK" --model gemini-4-neon-medium >/dev/null 2>&1; then R=agy-gemini-neon; else R=codex-sol; fi &&
+          spur --no-logo history import --source all &&
+          spur --no-logo workflow run config/workflows/history-anatomy.yaml --quiet
+          --vars "{\"stepTimeoutMs\":\"5400000\",\"__executor.reviewer\":\"{\\\"name\\\":\\\"$R\\\"}\"}" &&
+          spur --no-logo self maintain
         enabled: true
 
       # 04:30 daily: `kk news generate` runs kk-news-generate.yaml end-to-end over
@@ -395,14 +409,12 @@ tasks:
 features:
   dir: docs/features
 
-# Machine-wide default: bundled workflows shipped in the installed package.
-# TODO: switch to `- bundled:workflows` once the installed spur carries
-# BUNDLED_PATH_PREFIX expansion (monorepo config/config.global.yaml + workflow.ts);
-# 0.3.61 predates it and would list nothing.
-# Repository workflows are discovered through .spur/workflows -> ../plugins/kk/workflows.
-workflows:
-  paths:
-    - /Users/robin/node_modules/@gobing-ai/spur/config/workflows/
+# No `workflows.paths` here (removed 2026-12-24): bundled workflows arrive through spur's
+# unconditional `shared` layer, and a registered entry equal to it is skipped anyway
+# (workflow-resolver.ts `workflowLayers`). The old entry was an absolute path into a
+# since-removed ~/node_modules copy; registering the installed folder re-registers the
+# same files for nothing — the `decisions.paths` rule below. Repository workflows are
+# discovered through .spur/workflows -> ../plugins/kk/workflows.
 
 # ── Decisions (ADR-134) ──
 # The kk item-label catalog, served to `kk store label` through `spur decision run`

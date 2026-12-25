@@ -304,8 +304,18 @@ const AUDIO_UPLOAD_INPUT = [
     '.weui-desktop-dialog input[type="file"]:not([accept*="image"])',
     '.audio_dialog input[type="file"]:not([accept*="image"])',
 ];
-const UPLOAD_COVER = ['.weui-desktop-dialog button:has-text("上传封面")', '.weui-desktop-dialog >> text=上传封面'];
+const UPLOAD_COVER = [
+    // Measured live on the shared audio upload form (same control the 播客 flow walks): the cover
+    // trigger is the styled `.upload_cover_text` inside `.select_audio_cover`, not a <button>.
+    '.select_audio_cover .upload_cover_text',
+    '.audio-upload-dialog .select_audio_cover .upload_cover_text',
+    '.weui-desktop-dialog button:has-text("上传封面")',
+    '.weui-desktop-dialog >> text=上传封面',
+];
 const AUDIO_COVER_INPUT = [
+    // The proven chooser input the 播客 audio flow uses: the MP build lists image/bmp first, and
+    // some builds' accept token does not contain a slash-terminated `image/` prefix match.
+    'input[type="file"][accept*="image/bmp"]',
     '.weui-desktop-dialog input[type="file"][accept*="image/"]',
     '.audio_dialog input[type="file"][accept*="image/"]',
     'input[type="file"][accept*=".png"]',
@@ -3756,13 +3766,29 @@ export async function insertAudioMaterial(
                 );
         }
         // The form requires a cover before it will save.
-        const coverControl = await trySelectors(page, UPLOAD_COVER);
-        if (coverControl.found) {
-            await clickSelector(page, coverControl.selector ?? UPLOAD_COVER[0] ?? 'text=上传封面', 8_000);
-            const coverInput = await trySelectors(page, AUDIO_COVER_INPUT, { visible: false });
-            if (coverInput.found) {
-                const chooser = '.weui-desktop-dialog:visible:has(h3:has-text("选择图片"))';
-                const hasChooser = (await page.locator(chooser).count()) > 0;
+        const coverControl = await tryFindSelector(page, UPLOAD_COVER, 10_000);
+        if (coverControl !== undefined) {
+            await clickSelector(page, coverControl, 8_000);
+            const chooser = '.weui-desktop-dialog:visible:has(h3:has-text("选择图片"))';
+            // The chooser renders asynchronously after the click (measured 2026-12-24: an instant
+            // count read false, uploaded the raw cover with no chooser step, and the immediate 保存
+            // still reported 请上传音频封面). Wait for it before choosing the branch.
+            const hasChooser = await waitUntil(
+                async () =>
+                    (await page
+                        .locator(chooser)
+                        .count()
+                        .catch(() => 0)) > 0,
+                15_000,
+            );
+            const coverInputSelector = await findAttachedSelector(
+                page,
+                AUDIO_COVER_INPUT,
+                '音频封面 file input',
+                10_000,
+            ).catch(() => undefined);
+            if (coverInputSelector !== undefined) {
+                const coverInput = { found: true, selector: coverInputSelector };
                 const coverName = hasChooser ? await coverLibraryName(coverPath) : baseName(coverPath);
                 let existing = 0;
                 if (hasChooser) {

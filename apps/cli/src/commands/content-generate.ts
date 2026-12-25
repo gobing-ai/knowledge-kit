@@ -713,7 +713,12 @@ const ARGS = {
         ];
     },
     sessionCheck: (ctx: GenerateContext): string[] => [ctx.workDir, '--all-windows'],
-    curateCheck: (ctx: GenerateContext): string[] => [ctx.workDir, ctx.runDate, ...(ctx.final ? ['--final'] : [])],
+    curateCheck: (ctx: GenerateContext): string[] => [
+        ctx.workDir,
+        ctx.runDate,
+        ctx.final ? '--final' : '',
+        String(ctx.settings.episode_min_minutes),
+    ],
     scriptCheck: (ctx: GenerateContext): string[] => [
         ctx.workDir,
         ctx.runDate,

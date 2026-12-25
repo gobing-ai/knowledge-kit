@@ -4406,7 +4406,10 @@ describe('wechatmp-pub CLI surface (unchanged contract)', () => {
                         if (options.noUploadControl && sel.includes('上传音频')) {
                             return { count: async () => 0 };
                         }
-                        if (options.skipUploadCover && sel.includes('上传封面')) {
+                        if (
+                            options.skipUploadCover &&
+                            (sel.includes('上传封面') || sel.includes('upload_cover_text'))
+                        ) {
                             return { count: async () => 0 };
                         }
                         return {

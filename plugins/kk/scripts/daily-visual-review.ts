@@ -119,9 +119,12 @@ function evaluate(folder: string, inventory: Inventory, layer: ReviewLayer, revi
         const result = spawnSync(reviewer, [], {
             input: JSON.stringify(payload),
             encoding: 'utf8',
-            timeout: 60_000,
+            // MLX 7B review takes ~90s warm, several minutes under load; the reviewer client also
+            // reads this env for its socket timeout. Keep both well above the daemon's worst case.
+            timeout: 600_000,
             killSignal: 'SIGKILL',
             maxBuffer: 65536,
+            env: { ...process.env, KK_VISUAL_REVIEWER_CLIENT_TIMEOUT: '560' },
         });
         if (result.status === 0) {
             decision = parse(result.stdout);
