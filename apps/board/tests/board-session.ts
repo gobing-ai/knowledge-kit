@@ -25,6 +25,9 @@ export async function signIn(context: BrowserContext, server: string, origins: s
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ token: TOKEN }),
     });
+    // Spur up to 0.4.78 has no session route and serves `/api/*` openly: there is nothing to sign in to.
+    // The anonymous read keeps a moved route on a Spur that does enforce auth a loud failure.
+    if (response.status === 404 && (await fetch(`${server}/api/project`)).ok) return;
     const [pair = ''] = (response.headers.get('set-cookie') ?? '').split(';');
     const at = pair.indexOf('=');
     if (response.status !== 204 || at < 1) throw new Error(`Board sign-in answered ${response.status}`);
