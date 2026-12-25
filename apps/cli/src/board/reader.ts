@@ -204,7 +204,10 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
 } {
     const fs = options.fs ?? createNodeFileSystem();
     const doFetch: FetchLike = options.fetchImpl ?? fetch;
-    const projectPath = options.projectPath ?? safeRealPath(fs, process.cwd()) ?? process.cwd();
+    // Canonical, because Spur's `/api/project` path is compared canonically: a symlinked root would
+    // otherwise be refused as a foreign project.
+    const givenPath = options.projectPath ?? process.cwd();
+    const projectPath = safeRealPath(fs, givenPath) ?? givenPath;
     async function boardGet(path: string, caller: BoardCaller): Promise<{ status: number; body: unknown } | null> {
         try {
             const response = await doFetch(`${caller.origin}${path}`, {

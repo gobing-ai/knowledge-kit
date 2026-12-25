@@ -11,7 +11,7 @@
  */
 
 import { afterAll, describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createBoardHandler } from '../../src/board/reader';
@@ -92,6 +92,22 @@ describe('createBoardHandler (native module API)', () => {
         const handler = createBoardHandler({ projectPath: root });
         expect((await handler.fetch(request('/api/nope'))).status).toBe(404);
         expect((await handler.fetch(request('/api/days', 'http://127.0.0.1:4310', 'PUT'))).status).toBe(405);
+    });
+
+    it('owns its runs when Spur serves the project through a symlinked path', async () => {
+        const root = project();
+        const link = `${root}-link`;
+        symlinkSync(root, link);
+        const runId = 'run-1';
+        const handler = createBoardHandler({
+            projectPath: link,
+            fetchImpl: async (input) =>
+                String(input).endsWith('/api/project')
+                    ? Response.json({ path: root })
+                    : Response.json({ run: { id: runId, workflowName: 'kk-collect', status: 'done' } }),
+        });
+        const response = await handler.fetch(request(`/api/workflows/kk-collect/runs/${runId}/store`));
+        expect(response.status).toBe(200);
     });
 
     it('refuses a foreign origin even though the mount is same-origin', async () => {
