@@ -228,7 +228,7 @@ bootstrap:
         # editorial approval pause, not a gate.
         command: kk news generate --publish --skip-review --agent
           pi-dsv4.1-flash-opencode
-        enabled: false
+        enabled: true
       # Morning runs stay draft-only (ADR-022: live is launch-only) — podcast-pub items land
       # microfeed-unpublished and are invisible on podcast.salty.vip until go-live. Operator
       # routine mid-morning: `kk news publish --window after-generate --live-channels
