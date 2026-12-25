@@ -48,7 +48,14 @@ if (existing !== undefined) {
         );
         process.exit(0);
     }
-    if (realpathSync(link) === realpathSync(target)) process.exit(0);
+    let current: string;
+    try {
+        current = realpathSync(link);
+    } catch {
+        // A dangling symlink (its target moved) is replaced below, not fatal.
+        current = '';
+    }
+    if (current === realpathSync(target)) process.exit(0);
     rmSync(link, { force: true });
 }
 
