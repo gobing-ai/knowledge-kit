@@ -39,6 +39,7 @@ import { renderShowNotesMarkdown, type ShowNotesRenderOptions } from './show-not
 import {
     applyArticleReceipt,
     articleUrlFromPostPath,
+    type PlannedCard,
     planCards,
     renderBriefShowNotes,
     renderCardsRegion,
@@ -74,6 +75,7 @@ const OPERATIONS = [
     'validate',
     'backfill-seo',
     'patch-article-link',
+    'patch-cards',
 ] as const;
 type Operation = (typeof OPERATIONS)[number];
 
@@ -93,6 +95,10 @@ interface PodcastPubOptions {
     articleUrl?: unknown;
     /** Surfdash publish result `metadata.postPath` (briefMode & `patch-article-link` URL source). */
     postPath?: unknown;
+    /** Card manifest (`25-xhs/cards.json` contents) for `patch-cards`. */
+    cards?: unknown;
+    /** Absolute path to `25-xhs/cards.json` for `patch-cards` (read when `cards` is absent). */
+    cardsPath?: unknown;
     /** Brief/timeline render flag (task 0118). */
     briefMode?: unknown;
     /** Surfdash publish result `metadata.postPath` (briefMode URL source). */
@@ -773,23 +779,12 @@ async function recordCorrectionDelivery(
  * hosted HTTPS URLs before show-notes HTML renders. Per-card failures degrade to text captions +
  * a warning without aborting episode publish.
  */
-async function hydrateShowNotesCards(client: MicrofeedClient, content: Content, warnings: string[]): Promise<Content> {
-    const metadata = content.metadata ?? {};
-    const podcastMeta =
-        metadata.podcast !== null && typeof metadata.podcast === 'object' && !Array.isArray(metadata.podcast)
-            ? (metadata.podcast as Record<string, unknown>)
-            : undefined;
-    const rawCards = podcastMeta?.cards ?? metadata.cards;
-    if (rawCards === undefined) return content;
-
-    const showNotes = typeof metadata.showNotes === 'string' ? metadata.showNotes : '';
-    const usesShowNotes = showNotes.includes('<!--kk:cards-->');
-    const sourceMarkdown = usesShowNotes ? showNotes : content.body;
-    if (!sourceMarkdown.includes('<!--kk:cards-->')) return content;
-
-    const { cards } = planCards(rawCards);
-    if (cards.length === 0) return content;
-
+/** Uploads local card PNGs to microfeed R2, returning cards with `imageUrl` set where upload succeeded. */
+async function hydrateCardImages(
+    client: MicrofeedClient,
+    cards: PlannedCard[],
+    warnings: string[],
+): Promise<{ cards: PlannedCard[]; uploadedAny: boolean }> {
     let uploadedAny = false;
     const hydrated = await Promise.all(
         cards.map(async (card) => {
@@ -820,6 +815,27 @@ async function hydrateShowNotesCards(client: MicrofeedClient, content: Content, 
             }
         }),
     );
+    return { cards: hydrated, uploadedAny };
+}
+
+async function hydrateShowNotesCards(client: MicrofeedClient, content: Content, warnings: string[]): Promise<Content> {
+    const metadata = content.metadata ?? {};
+    const podcastMeta =
+        metadata.podcast !== null && typeof metadata.podcast === 'object' && !Array.isArray(metadata.podcast)
+            ? (metadata.podcast as Record<string, unknown>)
+            : undefined;
+    const rawCards = podcastMeta?.cards ?? metadata.cards;
+    if (rawCards === undefined) return content;
+
+    const showNotes = typeof metadata.showNotes === 'string' ? metadata.showNotes : '';
+    const usesShowNotes = showNotes.includes('<!--kk:cards-->');
+    const sourceMarkdown = usesShowNotes ? showNotes : content.body;
+    if (!sourceMarkdown.includes('<!--kk:cards-->')) return content;
+
+    const { cards } = planCards(rawCards);
+    if (cards.length === 0) return content;
+
+    const { cards: hydrated, uploadedAny } = await hydrateCardImages(client, cards, warnings);
     if (!uploadedAny) return content;
 
     const region = renderCardsRegion(hydrated);
@@ -886,6 +902,67 @@ async function patchArticleLink(client: MicrofeedClient, options: PodcastPubOpti
             changed: patched.changed,
             articleUrl,
         },
+    });
+}
+
+/** Strips the `<!--kk:cards-->` markers (the HTML converter drops them) so the region can be appended to `content_html`. */
+function cardsRegionHtml(region: string): string {
+    return region.replace('<!--kk:cards-->\n', '').replace('\n<!--/kk:cards-->', '').trim();
+}
+
+/**
+ * Patches the card region (from `25-xhs/cards.json`) into an already-published episode's
+ * `content_html`. Cards are a podcast show-notes feature, not an XHS-only one, so a run that
+ * published before its card review landed (or with XHS disabled) is backfilled in place, after the
+ * article link, without recreating the episode. Idempotent: an item already carrying `.kk-cards`
+ * is left alone.
+ */
+async function patchCards(client: MicrofeedClient, options: PodcastPubOptions): Promise<Result> {
+    const itemId = resolveItemId(options);
+    if ('error' in itemId) return fail(itemId.error);
+    const rawCards =
+        options.cards ??
+        (typeof options.cardsPath === 'string' && options.cardsPath !== ''
+            ? (() => {
+                  try {
+                      return JSON.parse(readFileSync(options.cardsPath, 'utf8'));
+                  } catch {
+                      return undefined;
+                  }
+              })()
+            : undefined);
+    const { cards } = planCards(rawCards);
+    if (cards.length === 0) {
+        return fail('patch-cards: options.cards (or options.cardsPath) yields no renderable cards');
+    }
+    const feed = await client.getItem(itemId.itemId);
+    const item = feed.items?.[0];
+    if (!item) return fail(`microfeed item "${itemId.itemId}" not found in the feed response`);
+    const currentHtml = typeof item.content_html === 'string' ? item.content_html : '';
+    if (currentHtml.includes('<div class="kk-cards">')) {
+        return ResultSchema.parse({
+            ok: true,
+            target: TARGET,
+            id: itemId.itemId,
+            url: publicItemUrl(item, itemId.itemId, client),
+            message: `Card region already present on microfeed item ${itemId.itemId}`,
+            metadata: { changed: false },
+        });
+    }
+    const warnings: string[] = [];
+    const { cards: hydrated, uploadedAny } = await hydrateCardImages(client, cards, warnings);
+    const region = cardsRegionHtml(renderCardsRegion(hydrated));
+    if (region === '') return fail('patch-cards: card manifest produced an empty region');
+    const trimmed = currentHtml.trim();
+    const updatedHtml = trimmed === '' ? region : `${trimmed}\n${region}`;
+    const updatedItem = await client.updateItem(itemId.itemId, { content_html: updatedHtml });
+    return ResultSchema.parse({
+        ok: true,
+        target: TARGET,
+        id: itemId.itemId,
+        url: publicItemUrl(updatedItem, itemId.itemId, client),
+        message: `Patched ${hydrated.length} card(s) into microfeed item ${itemId.itemId}${uploadedAny ? '' : ' (no new uploads)'}`,
+        metadata: { changed: true, cards: hydrated.length, uploadedAny, warnings },
     });
 }
 
@@ -1190,6 +1267,8 @@ export class PodcastPubTransport implements PublishTransport {
                 }
                 case 'patch-article-link':
                     return await patchArticleLink(client, options);
+                case 'patch-cards':
+                    return await patchCards(client, options);
                 case 'validate': {
                     // Validate the caller-supplied item input, or the Content-mapped
                     // draft when no explicit input is given (server-side schema check).
