@@ -21,8 +21,8 @@
  * The reader therefore opens this checkout's real store file, and both its content sha256 (`db` and
  * `wal`) and its `sqlite_master` + per-table row counts are compared before and after.
  *
- * Chromium then visits Overview, Run detail and Items for one run that HAS a store row and one that
- * has none, writing `<project>/.works/.board/verify/<stamp>/report.json` plus one screenshot per tab.
+ * Chromium then visits Summary, Run Details (the run table and each run's modal) and Items for one run
+ * that HAS a store row and one that has none, writing `<project>/.works/.board/verify/<stamp>/report.json` plus one screenshot per tab.
  *
  * Usage (from the checkout being checked, or with --project pointing at it):
  *   bun <repo>/apps/board/scripts/verify-collect-live.ts --project /path/to/checkout
@@ -36,6 +36,7 @@ import {
     mkdtempSync,
     openSync,
     readFileSync,
+    realpathSync,
     rmSync,
     symlinkSync,
     writeFileSync,
@@ -45,6 +46,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Page } from 'playwright';
 import { spurPackageRootOf } from '../../../scripts/spur-env';
+import { BOARD_AUTH_ENV, boardFetch, signIn } from '../tests/board-session';
 import { classifyStoreChange, type StoreFilePrint, storeFiles } from './store-digest';
 
 const REPO = resolve(import.meta.dir, '../../..');
@@ -53,7 +55,7 @@ const INSTALLED = '@gobing-ai/knowledge-kit';
 const WORKFLOW = 'kk-collect';
 /** The four tables the store views read; one row count each is the digest's data half. */
 const TABLES = ['collect_runs', 'items', 'labels', 'selections'] as const;
-/** The confidence levels the Run detail label-quality histogram reports (design §2). */
+/** The confidence levels the run modal's label-quality histogram reports (design §2). */
 const CONFIDENCE_LEVELS = ['HIGH', 'MEDIUM', 'LOW'] as const;
 
 /** Where the check reads from and writes to. */
@@ -211,12 +213,12 @@ interface BoardRun {
 }
 
 /**
- * The Overview page the browser renders: the Board's own first 25 `kk-collect` runs. Choosing the
+ * The Run Details page the browser renders: the Board's own first 25 `kk-collect` runs. Choosing the
  * checked runs from anything else risks naming a run the page (and its selector) never shows.
  */
 async function boardRunPage(origin: string): Promise<BoardRun[]> {
     const params = new URLSearchParams({ workflow: WORKFLOW, limit: '25' });
-    const response = await fetch(`${origin}/api/runs?${params.toString()}`);
+    const response = await boardFetch(`${origin}/api/runs?${params.toString()}`);
     if (!response.ok) throw new Error(`the Board refused its own run list (${response.status})`);
     const body = (await response.json()) as { runs?: unknown };
     const runs = Array.isArray(body.runs) ? body.runs : [];
@@ -240,15 +242,15 @@ function storedRunIds(path: string): Set<string> {
 /**
  * One run that HAS a store row and one that has none (a tick that never reached `store`).
  *
- * The stored run must be on the rendered page (the Overview table only shows that page); the run
- * with no row may be older than the page — its Run detail and Items tabs are reached by deep link,
- * which is how an operator inspects a failed tick the table has scrolled past.
+ * The stored run must be on the rendered page (the Run Details table only shows that page); the run
+ * with no row may be older than the page — its modal is then unreachable (it opens from a table row
+ * only), so the check covers that run's Items tab and says the modal was skipped.
  */
 function pickRunIds(
     page: readonly BoardRun[],
     history: readonly BoardRun[],
     stored: ReadonlySet<string>,
-): { withStore: string; withoutStore: string } {
+): { withStore: string; withoutStore: string; withoutStoreOnPage: boolean } {
     const withStore = page.find((run) => stored.has(run.id))?.id;
     // A running tick without a row renders `in progress`, not `no store row`: prefer a finished one.
     const withoutStore = history.find((run) => !stored.has(run.id) && run.status !== 'running')?.id;
@@ -258,7 +260,7 @@ function pickRunIds(
                 `${stored.size} store rows. Run at least one collection of each kind.`,
         );
     }
-    return { withStore, withoutStore };
+    return { withStore, withoutStore, withoutStoreOnPage: page.some((run) => run.id === withoutStore) };
 }
 
 /** Write the scratch project's config: the Board plus the one module this check drives. */
@@ -353,7 +355,7 @@ function freePort(): number {
 function spawnServer(name: string, args: string[], cwd: string, out: string): Server {
     const logFile = join(out, `server-${name}.log`);
     const fd = openSync(logFile, 'a');
-    const child = Bun.spawn({ cmd: args, cwd, stdout: fd, stderr: fd, env: childEnv(cwd) });
+    const child = Bun.spawn({ cmd: args, cwd, stdout: fd, stderr: fd, env: { ...childEnv(cwd), ...BOARD_AUTH_ENV } });
     return { name, logFile, child };
 }
 
@@ -366,7 +368,7 @@ async function waitFor(url: string, server: Server, timeoutMs = 60_000): Promise
     });
     while (Date.now() < deadline) {
         try {
-            if ((await fetch(url)).ok) return;
+            if ((await boardFetch(url)).ok) return;
         } catch {
             // not listening yet
         }
@@ -377,11 +379,22 @@ async function waitFor(url: string, server: Server, timeoutMs = 60_000): Promise
     throw new Error(`${server.name} never became ready at ${url}; captured output:\n${log}`);
 }
 
-/** The Overview table row for one run id. */
-function overviewRow(page: Page, runId: string) {
+/** The Run Details table row for one run id. */
+function runRow(page: Page, runId: string) {
     return page
         .locator('.kk-collect-table tbody tr')
         .filter({ has: page.locator('.kk-collect-run-link', { hasText: new RegExp(`^${runId}$`) }) });
+}
+
+/** The Items panel's text once the store answered (`.kk-collect-pager` renders only from an answer). */
+async function itemsPanel(page: Page): Promise<string> {
+    await page.waitForFunction(() => {
+        const panel = document.querySelector('.kk-collect-items');
+        return /could not be read/.test(panel?.textContent ?? '') || panel?.querySelector('.kk-collect-pager') != null;
+    });
+    const panel = await page.locator('.kk-collect-items').innerText();
+    if (/could not be read/.test(panel)) throw new Error('Items panel reports an unreadable store');
+    return panel;
 }
 
 /** One tab visit: navigate, let the reader answer, assert, screenshot. */
@@ -394,22 +407,26 @@ async function visit(
     assert: () => Promise<string>,
 ): Promise<TabResult> {
     const params = new URLSearchParams({ tab, ...(runId === null ? {} : { run: runId }) });
-    const screenshot = join(out, `${runId ?? 'overview'}-${tab}.png`);
+    const screenshot = join(out, `${runId ?? 'page'}-${tab}.png`);
     const result: TabResult = { runId, tab, pass: false, detail: '', screenshot };
     try {
         await page.goto(`${origin}/board/modules/${WORKFLOW}?${params.toString()}`, {
             waitUntil: 'domcontentloaded',
         });
         await page.waitForSelector('.kk-board', { timeout: 20_000 });
-        if (runId !== null) {
-            // The module prints the selected run id in its header: that is the selection being applied,
-            // whether or not the run is on the loaded page (an old failed tick is reached by deep link).
+        if (runId !== null && tab === 'items') {
+            // The run filter names the applied selection; a run older than the page has no option there.
+            await page.waitForFunction((id) => {
+                const select = document.querySelector<HTMLSelectElement>('.kk-collect-items select[name="run"]');
+                if (select === null) return false;
+                return select.value === id || !Array.from(select.options).some((option) => option.value === id);
+            }, runId);
+        }
+        if (runId !== null && tab === 'runs') {
+            await runRow(page, runId).locator('.kk-collect-run-link').click();
             await page.waitForFunction(
-                (id) => document.querySelector('.kk-board-header code')?.textContent === id,
+                (id) => document.querySelector('#kk-run-modal-title code')?.textContent === id,
                 runId,
-                {
-                    timeout: 20_000,
-                },
             );
         }
         // The store projection is a second round trip after the shell mounts.
@@ -424,10 +441,10 @@ async function visit(
     return result;
 }
 
-/** Drive the installed Board through the five tabs the design names (§5). */
+/** Drive the installed Board through the Collect tabs and the run modal the design names (§5). */
 async function checkTabs(
     origin: string,
-    ids: { withStore: string; withoutStore: string },
+    ids: { withStore: string; withoutStore: string; withoutStoreOnPage: boolean },
     out: string,
 ): Promise<{ tabs: TabResult[]; consoleErrors: ConsoleError[]; failedRequests: string[] }> {
     const browser = await chromium.launch();
@@ -435,6 +452,7 @@ async function checkTabs(
     const failedRequests: string[] = [];
     try {
         const page = await browser.newPage();
+        await signIn(page.context(), origin);
         page.setDefaultTimeout(20_000);
         // The status behind each failing request, so a console error can be classified by the HTTP
         // answer it came from instead of by its message shape ("Failed to load resource …").
@@ -458,18 +476,23 @@ async function checkTabs(
         page.on('pageerror', (error) => consoleErrors.push({ text: error.message, url: null, status: null }));
         console.error('chromium: driving the installed Board …');
         const tabs = [
-            await visit(page, origin, out, 'overview', null, async () => {
-                await page.waitForSelector('.kk-collect-table tbody tr');
+            await visit(page, origin, out, 'summary', null, async () => {
+                await page.waitForSelector('.kk-summary-grids tbody tr');
+                const tables = await page.locator('.kk-summary-grids table').count();
+                if (tables !== 2) throw new Error(`Summary shows ${tables} aggregate tables, expected 2`);
+                return `${tables} aggregate tables; ${await page.locator('.kk-summary-grids tbody tr').count()} rows`;
+            }),
+            await visit(page, origin, out, 'runs', null, async () => {
+                await runRow(page, ids.withStore).locator('td').nth(10).waitFor();
                 const rows = await page.locator('.kk-collect-table tbody tr').count();
-                const banner = (await page.locator('.kk-collect-banner').innerText()).replaceAll(/\s+/g, ' ').trim();
-                const inserted = (await overviewRow(page, ids.withStore).locator('td').nth(5).innerText()).trim();
+                const inserted = (await runRow(page, ids.withStore).locator('td').nth(5).innerText()).trim();
                 if (!/^\d+$/.test(inserted)) {
                     throw new Error(
-                        `Overview shows no stored count for ${ids.withStore} (Inserted cell "${inserted}")`,
+                        `Run Details shows no stored count for ${ids.withStore} (Inserted cell "${inserted}")`,
                     );
                 }
                 // A `no store row` cell only exists for a run on the page; when the page has one, it must
-                // state it (never a zero). The checked no-row run is asserted on its Run detail tab.
+                // state it (never a zero). The checked no-row run is asserted in its modal.
                 const noStoreCells = page.locator('.kk-collect-table .kk-collect-nostore');
                 const noStoreRows = await noStoreCells.count();
                 if (noStoreRows > 0) {
@@ -478,12 +501,12 @@ async function checkTabs(
                         throw new Error(`a run without a store row renders "${cell}", not its state`);
                     }
                 }
-                return `${rows} run rows (${noStoreRows} not stored); ${ids.withStore} inserted ${inserted}; banner: ${banner}`;
+                return `${rows} run rows (${noStoreRows} not stored); ${ids.withStore} inserted ${inserted}`;
             }),
-            await visit(page, origin, out, 'summary', ids.withStore, async () => {
-                await page.waitForSelector('.kk-collect-funnel .kk-stat-card');
-                const stages = await page.locator('.kk-collect-funnel .kk-stat-card').count();
-                if (stages < 4) throw new Error(`Run detail shows ${stages} funnel stages, expected 4`);
+            await visit(page, origin, out, 'runs', ids.withStore, async () => {
+                await page.waitForSelector('.kk-modal-card .kk-collect-funnel .kk-stat-card');
+                const stages = await page.locator('.kk-modal-card .kk-collect-funnel .kk-stat-card').count();
+                if (stages < 4) throw new Error(`Run modal shows ${stages} funnel stages, expected 4`);
                 await page.waitForSelector('.kk-collect-quality');
                 const quality = await page.locator('.kk-collect-quality').innerText();
                 if (/could not be read/.test(quality)) throw new Error('Label quality reports an unreadable store');
@@ -503,9 +526,7 @@ async function checkTabs(
                 }`;
             }),
             await visit(page, origin, out, 'items', ids.withStore, async () => {
-                await page.waitForSelector('.kk-collect-items');
-                const panel = await page.locator('.kk-collect-items').innerText();
-                if (/could not be read/.test(panel)) throw new Error('Items panel reports an unreadable store');
+                const panel = await itemsPanel(page);
                 const rows = await page.locator('.kk-collect-items-table tbody tr').count();
                 const pager = (
                     await page
@@ -519,18 +540,20 @@ async function checkTabs(
                     throw new Error('Items panel is empty without a reason');
                 return `${rows} item rows${pager === '' ? '' : `; ${pager}`}`;
             }),
-            await visit(page, origin, out, 'summary', ids.withoutStore, async () => {
-                await page.waitForSelector('.kk-collect-detail');
-                const detail = await page.locator('.kk-collect-detail').innerText();
-                if (!detail.includes('wrote no store row')) {
-                    throw new Error('Run detail does not state the missing store row');
-                }
-                return 'states "This run wrote no store row."';
-            }),
+            ...(ids.withoutStoreOnPage
+                ? [
+                      await visit(page, origin, out, 'runs', ids.withoutStore, async () => {
+                          await page
+                              .locator('.kk-modal-card')
+                              .getByText('This run wrote no store row.', { exact: true })
+                              .first()
+                              .waitFor();
+                          return 'states "This run wrote no store row."';
+                      }),
+                  ]
+                : []),
             await visit(page, origin, out, 'items', ids.withoutStore, async () => {
-                await page.waitForSelector('.kk-collect-items');
-                const panel = await page.locator('.kk-collect-items').innerText();
-                if (/could not be read/.test(panel)) throw new Error('Items panel reports an unreadable store');
+                await itemsPanel(page);
                 const rows = await page.locator('.kk-collect-items-table tbody tr').count();
                 return `${rows} item rows (no store row for this run)`;
             }),
@@ -650,6 +673,9 @@ async function main(): Promise<number> {
             failedRequests,
         };
         writeFileSync(join(paths.out, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
+        if (!ids.withoutStoreOnPage) {
+            console.error(`SKIP ${ids.withoutStore} modal: the run is older than the page's 25 runs`);
+        }
         for (const tab of tabs) {
             console.error(`${tab.pass ? 'PASS' : 'FAIL'} ${tab.runId ?? '(page)'} ${tab.tab}: ${tab.detail}`);
         }
