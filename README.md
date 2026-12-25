@@ -233,6 +233,26 @@ bun run autofix && bun run spur-check   # format + typecheck, then lint → rule
 - Cross-workspace imports use `@gobing-ai/<pkg>` only — never deep relative paths into siblings.
 - Never introduce a new runtime, package manager, linter, or formatter.
 
+### Archiving old news workspace runs
+
+The daily news workflow writes one dated directory per run under `.works/kk-news-generate/`
+(plus shared `conclusion.md`, `ledger.md`, `generation.log`, which are live state and never
+moved). When that folder needs space back, archive everything older than a cutoff date:
+
+```bash
+bash scripts/move-kk-news-archive.sh 20261231          # dry-run: lists what would move
+bash scripts/move-kk-news-archive.sh 20261231 --apply  # move it
+```
+
+The cutoff is a `YYYYMMDD` positional argument (default `20261201`); entries dated strictly
+before it move — directories `YYYYMMDD` and files carrying a `YYYYMMDD`/`YYYY-MM-DD` stamp
+(`conclusion.md.bak-2026-11-20T…`) — into
+`/Volumes/RTK9210-FLASH/Applications/knowledge-kit/kk-news-generate`, keeping the same
+top-level names. The archive volume must be mounted and the destination directory must
+already exist; a name already present there is skipped rather than overwritten, so reruns
+are safe. Archived runs stay on the external volume, so they are readable only while it is
+mounted.
+
 ### Releasing
 
 Release tags follow `@gobing-ai/knowledge-kit-v<version>`; pushing one triggers the
