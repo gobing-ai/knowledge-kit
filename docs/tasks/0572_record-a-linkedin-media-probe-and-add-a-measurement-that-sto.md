@@ -4,7 +4,7 @@ name: Record a LinkedIn media probe and add a measurement that stops before Post
 status: done
 template: feature-impl
 created_at: 2026-12-24T23:20:42.276Z
-updated_at: "2026-12-25T00:55:04.757Z"
+updated_at: "2026-12-25T04:32:53.669Z"
 feature_id: E911
 priority: P2
 tags:
@@ -199,17 +199,17 @@ Run: `bun plugins/publishings/linkedin-pub/scripts/measure-media.ts --profile ~/
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | bun scripts/test-changed.ts plugins/publishings/linkedin-pub tests/linkedin-pub-dom.test.ts tests/linkedin-pub.test.ts (PASS) |
-| R2 | MET | bun scripts/test-changed.ts plugins/publishings/linkedin-pub tests/linkedin-pub-dom.test.ts tests/linkedin-pub.test.ts (PASS) |
-| R3 | MET | bun scripts/test-changed.ts plugins/publishings/linkedin-pub tests/linkedin-pub-dom.test.ts tests/linkedin-pub.test.ts (PASS) |
-| R4 | MET | bun scripts/test-changed.ts plugins/publishings/linkedin-pub tests/linkedin-pub-dom.test.ts tests/linkedin-pub.test.ts (PASS) |
-| R5 | MET | bun scripts/test-changed.ts plugins/publishings/linkedin-pub tests/linkedin-pub-dom.test.ts tests/linkedin-pub.test.ts (PASS) |
-| R6 | MET | bun scripts/test-changed.ts plugins/publishings/linkedin-pub tests/linkedin-pub-dom.test.ts tests/linkedin-pub.test.ts (PASS) |
+| R1 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R2 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R3 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R4 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R5 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R6 | MET | ${spurBin:-spur} self exec check (PASS) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bun scripts/test-changed.ts plugins/publishings/linkedin-pub tests/linkedin-pub-dom.test.ts tests/linkedin-pub.test.ts (PASS) |
-| AC2 | MET | command | bun scripts/test-changed.ts plugins/publishings/linkedin-pub tests/linkedin-pub-dom.test.ts tests/linkedin-pub.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

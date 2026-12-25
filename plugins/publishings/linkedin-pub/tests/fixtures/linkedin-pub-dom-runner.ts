@@ -49,6 +49,7 @@ export type LinkedinScenario =
     | LinkedinRepairScenario;
 export type LinkedinRepairScenario =
     | 'measured-image'
+    | 'late-media-editor'
     | 'image-preview-never-appears'
     | 'media-editor-never-closes'
     | 'feed-images-dialog'
@@ -63,6 +64,7 @@ export const SCENARIOS: readonly LinkedinScenario[] = [
     'measure-confirmed',
     'measure-refused',
     'measured-image',
+    'late-media-editor',
     'image-preview-never-appears',
     'media-editor-never-closes',
     'feed-images-dialog',
@@ -75,6 +77,7 @@ export const IMAGE_SCENARIOS: readonly LinkedinScenario[] = [
     'measure-confirmed',
     'measure-refused',
     'measured-image',
+    'late-media-editor',
     'image-preview-never-appears',
     'media-editor-never-closes',
     'feed-images-dialog',
@@ -82,6 +85,7 @@ export const IMAGE_SCENARIOS: readonly LinkedinScenario[] = [
 ];
 export const REPAIR_SCENARIOS: readonly LinkedinRepairScenario[] = [
     'measured-image',
+    'late-media-editor',
     'image-preview-never-appears',
     'media-editor-never-closes',
     'feed-images-dialog',
@@ -219,6 +223,7 @@ function imageFeedHtml(scenario: LinkedinScenario): string {
 function repairFeedHtml(scenario: LinkedinRepairScenario): string {
     const hasEditor =
         scenario === 'measured-image' ||
+        scenario === 'late-media-editor' ||
         scenario === 'image-preview-never-appears' ||
         scenario === 'media-editor-never-closes';
     const plainComposer = scenario === 'feed-images-no-dialog';
@@ -254,7 +259,7 @@ function repairFeedHtml(scenario: LinkedinRepairScenario): string {
       if (scenario === 'image-preview-never-appears') return;
       const preview = document.createElement('img');
       preview.setAttribute('src', 'data:image/png;base64,AAAA');
-      document.getElementById('editor-preview').appendChild(preview);
+      openers.editor.querySelector('#editor-preview').appendChild(preview);
       if (openers.editorNext !== null) openers.editorNext.disabled = false;
     });
     if (hasEditor) {
@@ -267,7 +272,12 @@ function repairFeedHtml(scenario: LinkedinRepairScenario): string {
         '<button type="button" aria-label="Back">Back</button>' +
         '<button type="button" aria-label="Next" disabled>Next</button>' +
         '<div id="editor-preview"></div>';
-      document.body.appendChild(editor);
+      // The editor can render after the file is set, so one immediate look misses it.
+      if (scenario === 'late-media-editor') {
+        input.addEventListener('change', () => setTimeout(() => document.body.appendChild(editor), 1500));
+      } else {
+        document.body.appendChild(editor);
+      }
       openers.editor = editor;
       const next = editor.querySelector('button[aria-label="Next"]');
       openers.editorNext = next;

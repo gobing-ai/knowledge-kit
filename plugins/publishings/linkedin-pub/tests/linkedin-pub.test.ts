@@ -43,6 +43,7 @@ import {
     type LinkedinMediaSample,
     MAX_TEXT_CHARS,
     main,
+    mediaEvidenceScript,
     mediaProbeScript,
     probeMediaStep,
     processPublishIO,
@@ -1302,6 +1303,66 @@ describe('linkedin-pub measured image repair (task 0573)', () => {
         expect(confirmClicks).toHaveLength(1);
         expect(fake.calls.some((call) => call === `click:${SEND_SELECTOR}`)).toBe(false);
     }, 10_000);
+});
+
+/** Minimal element tree for running the real evidence script in-gate; layout is a visibility flag. */
+class StubNode {
+    parentElement: StubNode | null = null;
+    readonly children: StubNode[];
+    constructor(
+        readonly kind: 'page' | 'dialog' | 'box' | 'composer' | 'control' | 'img',
+        children: StubNode[] = [],
+    ) {
+        this.children = children;
+        for (const child of children) child.parentElement = this;
+    }
+    add(child: StubNode): void {
+        child.parentElement = this;
+        this.children.push(child);
+    }
+    getBoundingClientRect(): { width: number; height: number } {
+        return { width: 10, height: 10 };
+    }
+    private matches(selector: string): boolean {
+        if (selector === '#composer') return this.kind === 'composer';
+        if (selector.startsWith('img[src]')) return this.kind === 'img';
+        if (selector.startsWith('[role="dialog"]')) return this.kind === 'dialog';
+        return (LINKEDIN_POST_SELECTORS.mediaButton as readonly string[]).includes(selector) && this.kind === 'control';
+    }
+    querySelectorAll(selector: string): StubNode[] {
+        return this.children.flatMap((c) => [...(c.matches(selector) ? [c] : []), ...c.querySelectorAll(selector)]);
+    }
+    querySelector(selector: string): StubNode | null {
+        return this.querySelectorAll(selector)[0] ?? null;
+    }
+    closest(selector: string): StubNode | null {
+        return this.matches(selector) ? this : (this.parentElement?.closest(selector) ?? null);
+    }
+}
+
+function mediaEvidence(body: StubNode): string {
+    const page = Object.assign(new StubNode('page', [body]), { body, documentElement: null });
+    return new Function('document', `return ${mediaEvidenceScript('#composer')}`)(page) as string;
+}
+
+describe('linkedin-pub media evidence scope (task 0573 AC3)', () => {
+    for (const surfaceKind of ['dialog', 'box'] as const) {
+        test(`images loading outside a ${surfaceKind === 'dialog' ? 'dialog' : 'no-dialog'} composer never count, its own image does`, () => {
+            const surface = new StubNode(surfaceKind, [new StubNode('composer'), new StubNode('control')]);
+            const otherDialog = new StubNode('dialog', [new StubNode('img')]);
+            const body = new StubNode('page', [new StubNode('img'), surface, otherDialog]);
+            expect(mediaEvidence(body)).toBe('0');
+            body.add(new StubNode('img'));
+            otherDialog.add(new StubNode('img'));
+            expect(mediaEvidence(body)).toBe('0');
+            surface.add(new StubNode('img'));
+            expect(mediaEvidence(body)).toBe('1');
+        });
+    }
+
+    test('a page without a composing surface answers -1, never the page image count', () => {
+        expect(mediaEvidence(new StubNode('page', [new StubNode('img'), new StubNode('composer')]))).toBe('-1');
+    });
 });
 
 describe('linkedin-pub measurement script (task 0572 R6)', () => {

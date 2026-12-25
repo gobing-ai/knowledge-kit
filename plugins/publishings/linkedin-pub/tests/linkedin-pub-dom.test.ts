@@ -184,6 +184,11 @@ describe('linkedin-pub measured image repair (task 0573 AC1–AC3)', () => {
         });
     }, 120_000);
 
+    test('AC1 — a media editor that renders after the file is set is still completed', () => {
+        const result = facts('late-media-editor');
+        expect(result).toMatchObject({ ok: true, url: POST_URL, postClicks: 1, postWithImage: true });
+    }, 120_000);
+
     test('AC2 — an image that never appears refuses at image-upload with effect none and zero Post clicks', () => {
         const result = facts('image-preview-never-appears');
         expect(result).toMatchObject({ ok: false, stage: 'image-upload', effect: 'none', postClicks: 0 });

@@ -4,7 +4,7 @@ name: Repair the LinkedIn image upload against the measured composer
 status: done
 template: feature-impl
 created_at: 2026-12-24T23:20:42.279Z
-updated_at: "2026-12-25T01:15:40.115Z"
+updated_at: "2026-12-25T04:46:05.720Z"
 feature_id: E911
 priority: P2
 tags:
@@ -201,20 +201,20 @@ Run: `bun plugins/publishings/linkedin-pub/scripts/measure-media.ts --profile ~/
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | bun scripts/test-changed.ts plugins/publishings/linkedin-pub tests/linkedin-pub-dom.test.ts tests/linkedin-pub.test.ts (PASS) |
-| R2 | MET | bun scripts/test-changed.ts plugins/publishings/linkedin-pub tests/linkedin-pub-dom.test.ts tests/linkedin-pub.test.ts (PASS) |
-| R3 | MET | bun scripts/test-changed.ts plugins/publishings/linkedin-pub tests/linkedin-pub-dom.test.ts tests/linkedin-pub.test.ts (PASS) |
-| R4 | MET | bun scripts/test-changed.ts plugins/publishings/linkedin-pub tests/linkedin-pub-dom.test.ts tests/linkedin-pub.test.ts (PASS) |
-| R5 | MET | bun scripts/test-changed.ts plugins/publishings/linkedin-pub tests/linkedin-pub-dom.test.ts tests/linkedin-pub.test.ts (PASS) |
-| R6 | MET | bun scripts/test-changed.ts plugins/publishings/linkedin-pub tests/linkedin-pub-dom.test.ts tests/linkedin-pub.test.ts (PASS) |
-| R7 | MET | bun scripts/test-changed.ts plugins/publishings/linkedin-pub tests/linkedin-pub-dom.test.ts tests/linkedin-pub.test.ts (PASS) |
+| R1 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R2 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R3 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R4 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R5 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R6 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R7 | MET | ${spurBin:-spur} self exec check (PASS) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bun scripts/test-changed.ts plugins/publishings/linkedin-pub tests/linkedin-pub-dom.test.ts tests/linkedin-pub.test.ts (PASS) |
-| AC2 | MET | command | bun scripts/test-changed.ts plugins/publishings/linkedin-pub tests/linkedin-pub-dom.test.ts tests/linkedin-pub.test.ts (PASS) |
-| AC3 | MET | command | bun scripts/test-changed.ts plugins/publishings/linkedin-pub tests/linkedin-pub-dom.test.ts tests/linkedin-pub.test.ts (PASS) |
-| AC4 | MET | command | bun scripts/test-changed.ts plugins/publishings/linkedin-pub tests/linkedin-pub-dom.test.ts tests/linkedin-pub.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC4 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

@@ -1662,8 +1662,21 @@ export class LinkedinBrowserTransport implements PublishTransport {
             });
             await uploadFile(page, inputSelector, image, { timeoutMs: this.stepTimeoutMs });
             const previewTimeoutMs = Math.min(PREVIEW_TIMEOUT_MS, this.stepTimeoutMs);
-            const editorFound = String(await page.evaluate(mediaEditorScript())).trim() === '1';
-            if (editorFound) {
+            const composerEvidence = async (): Promise<string | null> => {
+                const count = Number(await page.evaluate(mediaEvidenceScript(composerSelector)));
+                return Number.isFinite(count) && count >= 0 && count >= before + 1
+                    ? `media nodes ${before} → ${count}`
+                    : null;
+            };
+            // The editor may render after the file is set, so wait for it or for direct composer evidence.
+            const landed = await expectOutcome(
+                async () =>
+                    String(await page.evaluate(mediaEditorScript())).trim() === '1'
+                        ? 'media editor'
+                        : await composerEvidence(),
+                { timeoutMs: previewTimeoutMs, pollMs: PREVIEW_POLL_MS, label: 'linkedin media editor or preview' },
+            );
+            if (landed.ok && landed.evidence === 'media editor') {
                 const confirmSelector = '[data-kk-media-editor="1"] [data-kk-media-editor-confirm="1"]';
                 const enabled = await expectOutcome(
                     async () => ((await page.locator(confirmSelector).first().isEnabled()) ? 'enabled' : null),
@@ -1692,15 +1705,13 @@ export class LinkedinBrowserTransport implements PublishTransport {
                     };
                 }
             }
-            const confirmed = await expectOutcome(
-                async () => {
-                    const count = Number(await page.evaluate(mediaEvidenceScript(composerSelector)));
-                    return Number.isFinite(count) && count >= 0 && count >= before + 1
-                        ? `media nodes ${before} → ${count}`
-                        : null;
-                },
-                { timeoutMs: previewTimeoutMs, pollMs: PREVIEW_POLL_MS, label: 'linkedin composer image evidence' },
-            );
+            const confirmed = landed.ok
+                ? await expectOutcome(composerEvidence, {
+                      timeoutMs: previewTimeoutMs,
+                      pollMs: PREVIEW_POLL_MS,
+                      label: 'linkedin composer image evidence',
+                  })
+                : landed;
             if (!confirmed.ok) {
                 return {
                     ok: false,
@@ -1865,7 +1876,7 @@ function mediaEditorScript(): string {
  * Media-node count inside the composing surface (task 0573): `-1` when the surface is missing,
  * never a whole-page count. The composer renders in a visible dialog layer (may be none).
  */
-function mediaEvidenceScript(composerSelector: string): string {
+export function mediaEvidenceScript(composerSelector: string): string {
     return `(() => { // kk-linkedin-media-evidence
     ${composingSurfacePrelude(composerSelector)}
     const surface = resolveComposingSurface();
