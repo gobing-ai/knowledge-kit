@@ -3,9 +3,9 @@ name: Design
 doc: 04_DESIGN
 owns: "SURFACE — concrete shapes: every CLI command, flag, config key, env var, table, DTO"
 authority: derived
-version: 2.88.0
+version: 2.89.0
 created_at: 2026-07-22
-updated_at: 2026-12-23
+updated_at: 2026-12-24
 derived_from: [00_ADR, 01_PRD, 03_ARCHITECTURE]
 edit_rules: 99 §6.5
 sync: [T3]
@@ -3193,7 +3193,7 @@ the image step and returns before Post on every path (`measurement-stop` when co
 when refused). A live run needs the operator's explicit approval and a signed-in profile; its result is
 recorded sanitized in the task's `## Testing`, because `.spur/run/` files do not travel.
 
-`linkedin-pub` feed image repair (2026-12-24, task 0573, feature E911): the image step (`uploadImage` / `mediaEvidenceScript`) resolves the composing surface from the composer selector — the nearest visible dialog holding the composer, else the smallest visible container holding the editor and a visible media control — and never falls back to a whole-page count (`-1` when missing). The media-node baseline is read inside that surface before the `Media` control is clicked (the control itself is resolved inside the surface), the file goes to the measured main-frame input, and when a media editor dialog opens its `Next`/`Done` confirm control is waited on, clicked once inside that editor and the editor must close; the composer surface must then reach baseline + 1. `PREVIEW_TIMEOUT_MS` is 6 s (twice the measured 2774 ms time to first preview, raised to the 5 s floor, capped by `stepTimeoutMs`). Every failure stays `ok: false` at stage `image-upload` with effect `none` and the probe; Post is never clicked.
+`linkedin-pub` feed image repair (2026-12-24, task 0573, feature E911): the image step (`uploadImage` / `mediaEvidenceScript`) resolves the composing surface from the composer selector — the nearest visible dialog holding the composer, else the smallest visible container holding the editor and a visible media control — and never falls back to a whole-page count (`-1` when missing). The media-node baseline is read inside that surface before the `Media` control is clicked (the control itself is resolved inside the surface), the file goes to the measured main-frame input, and when a media editor dialog opens its `Next`/`Done` confirm control is waited on, clicked once inside that editor and the editor must close; the composer surface must then reach baseline + 1. `PREVIEW_TIMEOUT_MS` is 6 s (twice the measured 2774 ms time to first preview, rounded up from 5.5 s, capped by `stepTimeoutMs`). Every failure stays `ok: false` at stage `image-upload` with effect `none` and the probe; Post is never clicked.
 
 `linkedin-pub` `article` (2026-12-10, task 0528) drives LinkedIn's native long-form editor
 (`LINKEDIN_ARTICLE_URL`). The body is composed in place from ordered segments — text pasted as HTML through

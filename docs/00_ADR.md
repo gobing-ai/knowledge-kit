@@ -3,9 +3,9 @@ name: Architecture Decision Record
 doc: 00_ADR
 owns: WHY — which cross-cutting decision was made, and the one-line reason
 authority: authoritative
-version: 1.61.0
+version: 1.62.0
 created_at: 2026-05-28
-updated_at: 2026-12-23
+updated_at: 2026-12-24
 edit_rules: 99 §6.1
 sync: [T1, T2]
 ---
