@@ -121,6 +121,28 @@ describe('E2E — real Chromium compose (0180 Plan item 9)', () => {
     );
 
     e2e(
+        'fits a 4-point daily card with mixed Latin/CJK wrapping by stepping the points down (2026-12-24 card 04)',
+        async () => {
+            const composer = new ChromiumComposer();
+            const bytes = await composer.compose({
+                headline: '演示只有标题和链接',
+                points: [
+                    'Google News 聚合出现 OpenAI 名为「Meet Skydive」的页面',
+                    '9to5Mac 称它在 iPhone 与 Mac 上做过演示',
+                    'Axios 的标题称其为「安全噩梦」，评价不一',
+                    '功能、是否发布与风险均无法从材料核实',
+                ],
+                role: 'content',
+                compose: { ...COMPOSE_CFG, illustrationHeight: 880, headlineMinPx: 48 },
+                width: WIDTH,
+                height: HEIGHT,
+            });
+            expect(imageDimensions(bytes)).toEqual({ width: WIDTH, height: HEIGHT });
+        },
+        60_000,
+    );
+
+    e2e(
         'compose a fixed Chinese card with fixture illustration: 1080x1440, deterministic SHA-256',
         async () => {
             const composer = new ChromiumComposer();

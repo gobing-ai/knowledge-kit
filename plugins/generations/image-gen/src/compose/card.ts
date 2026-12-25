@@ -368,6 +368,19 @@ ${dailyCss}</style>
   // Restore wrapping: at the floor size a genuinely too-long headline still wraps (and the composer
   // then refuses loudly) instead of overflowing the card horizontally.
   headline.style.whiteSpace = 'normal';
+  // Points fit: a 4-bullet card whose Latin-heavy lines wrap past the fixed text panel used to
+  // refuse at compose time even though its copy is frozen after the script plan (2026-12-24 card 04
+  // stopped the series at points[3]). Step every point down together, with the bullet gap, until the
+  // panel fits; stop at the readable floor so genuinely excessive copy is still refused loudly.
+  var points = document.querySelectorAll('.point');
+  var pointsContainer = document.querySelector('.points-container');
+  var pointSize = ${bodyMinPx};
+  var bodyFloorPx = ${Math.max(24, Math.round(bodyMinPx * 0.72))};
+  while (panel.scrollHeight > panel.clientHeight && pointSize > bodyFloorPx) {
+    pointSize = Math.max(bodyFloorPx, pointSize - 2);
+    for (var p = 0; p < points.length; p++) points[p].style.fontSize = pointSize + 'px';
+    if (pointsContainer) pointsContainer.style.gap = Math.round(pointSize * 0.55) + 'px';
+  }
 })();
 </script>
 </body>
