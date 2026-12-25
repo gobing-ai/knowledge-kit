@@ -193,9 +193,10 @@ describe('wechatmp insertAudioMaterial live upload & save waits', () => {
 
         let saveClicked = false;
         let cancelClickedAfterSave = false;
+        let chooserOpen = false;
 
         const locCount = (selector: string): number => {
-            if (selector.includes('选择图片')) return 0;
+            if (selector.includes('选择图片')) return chooserOpen ? 1 : 0;
             if (
                 selector.includes('上传音频') ||
                 selector.includes('重新上传') ||
@@ -221,17 +222,22 @@ describe('wechatmp insertAudioMaterial live upload & save waits', () => {
                 count: async () => locCount(selector),
                 first: () => ({
                     count: async () => locCount(selector),
-                    isVisible: async () => !selector.includes('选择图片'),
+                    isVisible: async () => (selector.includes('选择图片') ? chooserOpen : true),
                     fill: async () => undefined,
                     waitFor: async () => undefined,
                     click: async () => {
                         if (selector.includes('保存')) saveClicked = true;
+                        if (selector.includes('上传封面') || selector.includes('upload_cover_text')) chooserOpen = true;
+                        if (selector.includes('完成')) chooserOpen = false;
                     },
                     textContent: async () => (selector.includes('h3.weui-desktop-dialog__title') ? '上传音频' : ''),
                 }),
             }),
             evaluate: async (script: string) => {
                 if (script.includes('input[name=audio_id]')) return '100%';
+                if (script.includes('#js_image_dialog_list_wrp')) return true;
+                if (script.includes('row.classList.contains')) return true;
+                if (script.includes('weui-desktop-img-picker__img-title')) return 0;
                 if (script.includes('我已阅读并同意')) return 'checked';
                 if (script.includes('btn.click()') && script.includes('保存')) return 'clicked';
                 if (script.includes('.audio_title')) return 'missing';
@@ -333,7 +339,8 @@ describe('wechatmp insertAudioMaterial live upload & save waits', () => {
                         fill: async () => undefined,
                         waitFor: async () => undefined,
                         click: async () => {
-                            if (selector.includes('上传封面')) chooserOpen = true;
+                            if (selector.includes('上传封面') || selector.includes('upload_cover_text'))
+                                chooserOpen = true;
                             if (selector.includes('完成')) chooserOpen = false;
                         },
                         textContent: async () =>
@@ -411,7 +418,8 @@ describe('wechatmp insertAudioMaterial live upload & save waits', () => {
                         fill: async () => undefined,
                         waitFor: async () => undefined,
                         click: async () => {
-                            if (selector.includes('上传封面')) chooserOpen = true;
+                            if (selector.includes('上传封面') || selector.includes('upload_cover_text'))
+                                chooserOpen = true;
                             if (selector.includes('完成')) chooserOpen = false;
                         },
                         textContent: async () =>
@@ -470,10 +478,10 @@ describe('wechatmp partial enrich separates capability refusals from real failur
             const editorCount = (sel: string): number => {
                 if (sel.includes('ProseMirror') || sel.includes('js_cover_area') || sel.includes('js_cover_btn_area'))
                     return 1;
+                if (sel.includes('上传音频') || sel.includes('ailayout') || sel.includes('一键排版')) return 0;
                 if (sel.includes('.audio_dialog') || sel.includes('js_insertaudio')) return 1;
                 if (sel.includes('前往开通') || sel.includes('无法开启')) return 1;
                 if (sel.includes('保存为草稿') || sel.includes('js_reward')) return 1;
-                if (sel.includes('上传音频') || sel.includes('ailayout') || sel.includes('一键排版')) return 0;
                 if (sel.includes('weui-desktop-dialog')) return 0;
                 if (sel.includes('js_description') || sel.includes('author')) return 0;
                 if (sel.includes('js_imagedialog') || sel.includes('下一步') || sel.includes('确认')) return 1;
