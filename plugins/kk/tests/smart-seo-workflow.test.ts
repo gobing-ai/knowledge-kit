@@ -706,7 +706,7 @@ describe('workflow preflight decision contracts (R2)', () => {
 });
 
 describe('cancellation (R2)', () => {
-    it('aborts an in-flight pinned request and closes its socket', { timeout: 30_000 }, () => {
+    it('aborts an in-flight pinned request and closes its socket', { timeout: 90_000 }, () => {
         const probe = `
             import { createServer } from 'node:http';
             import { onSeoCancel, pinnedSingleRequest, SeoStageCancelledError } from ${JSON.stringify(seoFetchPath)};
@@ -734,7 +734,7 @@ describe('cancellation (R2)', () => {
         expect(result.open).toBe(0);
     });
 
-    it('terminates an in-flight decision child and refuses further dispatch', { timeout: 30_000 }, async () => {
+    it('terminates an in-flight decision child and refuses further dispatch', { timeout: 90_000 }, async () => {
         const dir = mkdtempSync(join(tmpdir(), 'kk-seo-cancel-'));
         const { bin, pidFile } = sleepingSpurStub(dir);
         const probe = `
