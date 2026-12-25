@@ -537,7 +537,7 @@ Full spec: `docs/design/storm-evidence-cache.md`.
 | -------- | -------------- | ---------------- | --------------- |
 | `apps/cli` | `@gobing-ai/knowledge-kit` | Commander surface (`executor`, `plugin`; hidden aliases `invoke`/`fanin`/`fanout`/`plugins *`), arg coercion, wiring | `@gobing-ai/kk-core`, `@gobing-ai/ts-utils`, `@gobing-ai/ts-infra`, `commander` |
 | `packages/kk-core` | `@gobing-ai/kk-core` | Doc/Content/Result + fan-out aggregate schemas (`TargetOutcomeSchema` / `AggregateResultSchema`, 0157 R11), `PluginKind` / `kindContract`, filesystem plugin discovery | `zod` + `node:fs` / `node:path` (discovery only) |
-| `packages/kk-wiki` | `@gobing-ai/kk-wiki` | Implemented I1 (ADR-048): vault page model, Markdown-link graph, link/lint, merge with redirect, index/MAP compile, gc, `user_edited` guard, raw snapshot writer, Quartz publish projection | `@gobing-ai/kk-core`, `zod`, `node:fs` / `node:path` |
+| `packages/kk-wiki` | `@gobing-ai/kk-wiki` | Implemented I1 (ADR-048): vault page model, Markdown-link graph, link/lint, merge with redirect, index/MAP compile, gc, `user_edited` guard, raw snapshot writer, Quartz publish projection | `@gobing-ai/ts-runtime`, `zod`, `node:fs` / `node:path` |
 | `packages/publish-harness` | `@gobing-ai/publish-harness` | Publish transport abstraction; `FakeFileCliTransport` / `FakeBrowserTransport`; browser session helpers (`resolveBrowserProfileDir`, `trySelectors`; browser launch moved upstream to `@gobing-ai/ts-browser-automation`, task 0177); shared `./browser` command library — channel profile-dir precedence, `login\|check` profile CLI, poll/editor-input/observed-outcome helpers (E91, ADR-027); `./mermaid-images` fenced-Mermaid to cached PNG transform over isolated offline Chromium (0552) | `@gobing-ai/kk-core`, `@gobing-ai/ts-browser-automation`, `@gobing-ai/ts-utils`, `mermaid` (bundled browser asset) |
 | `plugins/ingestions/aihot-ingest` | `@gobing-ai/aihot-ingest` | Aihot selected snapshot/changes → attributed `Doc[]`; atomic cursor state (F6) | `@gobing-ai/kk-core`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `zod` |
 | `plugins/ingestions/karakeep-local` | `@gobing-ai/karakeep-local` | Ingestion plugin: rclone-synced folder → `Doc[]` | `@gobing-ai/kk-core`, `@gobing-ai/ts-utils`, `@gobing-ai/ts-infra` |
@@ -963,7 +963,10 @@ stays idle and the 04:30 tick silently never runs. `scripts/guard-news-scheduler
 request, run every 60 s by the opt-in LaunchAgent rendered from
 `scripts/launchd/ai.gobing.kk.news-guard.plist.in`: `GET <prefix>/api/project` (identity —
 `path` must equal the canonical checkout) then `GET <prefix>/api/health/ready` (`status: ok`,
-`db: connected`), under one 20 s deadline, redirects rejected. It is a pure HTTP client: Spur keeps
+`db: connected`), under one 20 s deadline, redirects rejected. Spur refuses uncredentialed `/api/*`
+calls (`server.auth.localApi: require`), so on a loopback origin the guard sends the machine-local
+token (`~/.config/spur/local-token`) when it exists, and never to any other host; the Board reader
+likewise forwards its caller's `authorization`/`cookie` on its own-origin reads. It is a pure HTTP client: Spur keeps
 ownership of the revived server (`startedBy: gateway`) and of every job; the guard never runs
 `spur projects start`, never touches a pid or the queue, and missed ticks are not replayed.
 Failures exit 1 with `<stage> FAILED <detail>` and a `recovery:` line on stderr. Setup, diagnosis

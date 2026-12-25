@@ -182,6 +182,22 @@ export interface BoardRoutingOptions {
     wikiVaults?: readonly WikiBoardVaultConfig[];
 }
 
+/** Who the reader calls the Board as: its own origin plus the request's own Spur credential. */
+interface BoardCaller {
+    origin: string;
+    credentials: Record<string, string>;
+}
+
+/** Spur refuses uncredentialed `/api/*` calls, so the reader's callbacks reuse the caller's credential. */
+function callerCredentials(request: Request): Record<string, string> {
+    const credentials: Record<string, string> = {};
+    for (const name of ['authorization', 'cookie']) {
+        const value = request.headers.get(name);
+        if (value !== null) credentials[name] = value;
+    }
+    return credentials;
+}
+
 /** Build the module-relative Web Fetch handler mounted by Spur. */
 export function createBoardHandler(options: BoardRoutingOptions = {}): {
     fetch: (request: Request) => Promise<Response>;
@@ -189,9 +205,12 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
     const fs = options.fs ?? createNodeFileSystem();
     const doFetch: FetchLike = options.fetchImpl ?? fetch;
     const projectPath = options.projectPath ?? safeRealPath(fs, process.cwd()) ?? process.cwd();
-    async function boardGet(path: string, selfOrigin: string): Promise<{ status: number; body: unknown } | null> {
+    async function boardGet(path: string, caller: BoardCaller): Promise<{ status: number; body: unknown } | null> {
         try {
-            const response = await doFetch(`${selfOrigin}${path}`, { headers: { accept: 'application/json' } });
+            const response = await doFetch(`${caller.origin}${path}`, {
+                headers: { ...caller.credentials, accept: 'application/json' },
+                redirect: 'manual',
+            });
             if (!response.ok) return { status: response.status, body: null };
             return { status: response.status, body: await response.json() };
         } catch {
@@ -199,7 +218,7 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
         }
     }
 
-    async function authorize(workflow: WorkflowName, runId: string, selfOrigin: string): Promise<Authorization> {
+    async function authorize(workflow: WorkflowName, runId: string, caller: BoardCaller): Promise<Authorization> {
         const record = await readCaptureRecord(fs, projectPath, runId);
         if (record === null) {
             // §9: a record that exists but does not parse is malformed stored evidence (422),
@@ -227,7 +246,7 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
                 },
             };
         }
-        const authorized = await authorizeRun(workflow, runId, selfOrigin);
+        const authorized = await authorizeRun(workflow, runId, caller);
         if (!authorized.ok) return authorized;
         return { ok: true, record, detail: authorized.detail, diagnostics: authorized.diagnostics };
     }
@@ -236,8 +255,8 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
      * The project + Spur run-detail half of {@link authorize}, WITHOUT a capture record: the Collect
      * store views serve runs that predate capture (design §3). Every refusal code is the shipped one.
      */
-    async function authorizeRun(workflow: WorkflowName, runId: string, selfOrigin: string): Promise<RunAuthorization> {
-        const project = await boardGet('/api/project', selfOrigin);
+    async function authorizeRun(workflow: WorkflowName, runId: string, caller: BoardCaller): Promise<RunAuthorization> {
+        const project = await boardGet('/api/project', caller);
         if (project === null) {
             return {
                 ok: false,
@@ -261,7 +280,7 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
                 },
             };
         }
-        const detail = await boardGet(`/api/runs/${encodeURIComponent(runId)}`, selfOrigin);
+        const detail = await boardGet(`/api/runs/${encodeURIComponent(runId)}`, caller);
         if (detail === null) {
             return {
                 ok: false,
@@ -327,10 +346,9 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
      * projection can render node attempts and retry siblings.
      */
     async function producerEvidence(
-        workflow: WorkflowName,
         runId: string,
-        specs: readonly ArtifactSpec[] = artifactsFor(workflow),
-        selfOrigin = '',
+        specs: readonly ArtifactSpec[],
+        caller: BoardCaller,
     ): Promise<{
         states: Map<string, ProducerState>;
         diagnostics: BoardDiagnostic[];
@@ -342,7 +360,7 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
         let progress: unknown = null;
         const stateSpecs = specs.filter((spec) => spec.producerActionKey !== undefined);
         if (stateSpecs.length > 0) {
-            const response = await boardGet(`/api/runs/${encodeURIComponent(runId)}/progress`, selfOrigin);
+            const response = await boardGet(`/api/runs/${encodeURIComponent(runId)}/progress`, caller);
             if (response === null || response.status !== 200) {
                 return {
                     states,
@@ -366,7 +384,7 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
         }
         const nodeSpecs = specs.filter((spec) => spec.producerActionKey === undefined);
         if (nodeSpecs.length > 0) {
-            const detail = await boardGet(`/api/runs/${encodeURIComponent(runId)}`, selfOrigin);
+            const detail = await boardGet(`/api/runs/${encodeURIComponent(runId)}`, caller);
             const list = detail === null ? undefined : asRecord(detail.body)?.actions;
             if (Array.isArray(list)) actions.push(...list);
             for (const spec of nodeSpecs) states.set(spec.producerNode, dagProducerState(actions, spec.producerNode));
@@ -387,8 +405,8 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
         return dagProducerState(evidence.actions, spec.producerNode, spec.producerFallbackNodes);
     }
 
-    async function resultsFor(workflow: WorkflowName, runId: string, selfOrigin: string): Promise<BoardResponse> {
-        const authorized = await authorize(workflow, runId, selfOrigin);
+    async function resultsFor(workflow: WorkflowName, runId: string, caller: BoardCaller): Promise<BoardResponse> {
+        const authorized = await authorize(workflow, runId, caller);
         if (!authorized.ok) return authorized.response;
         const { record, detail } = authorized;
         const baseSpecs = artifactsFor(workflow);
@@ -398,7 +416,7 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
         // plan-derived target list. The manifest itself stays: `kk-article-generate` is still a live
         // workflow and `collect.ts` resolves its artifact specs through the same family.
         const allSpecs = [...baseSpecs];
-        const evidence = await producerEvidence(workflow, runId, allSpecs, selfOrigin);
+        const evidence = await producerEvidence(runId, allSpecs, caller);
         const observations = new Map<string, ArtifactObservation>();
         for (const spec of allSpecs) {
             observations.set(spec.id, await observe(record, spec));
@@ -434,8 +452,8 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
         return { status: 200, body: results };
     }
 
-    async function configFor(workflow: WorkflowName, runId: string, selfOrigin: string): Promise<BoardResponse> {
-        const authorized = await authorize(workflow, runId, selfOrigin);
+    async function configFor(workflow: WorkflowName, runId: string, caller: BoardCaller): Promise<BoardResponse> {
+        const authorized = await authorize(workflow, runId, caller);
         if (!authorized.ok) return authorized.response;
         const { record, detail } = authorized;
         void detail;
@@ -460,8 +478,8 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
      * explicit uncaptured diagnostic explaining that fixed artifacts are unknown, never invented.
      * Captured runs answer the full projection by reusing `resultsFor` verbatim.
      */
-    async function evidenceFor(workflow: WorkflowName, runId: string, selfOrigin: string): Promise<BoardResponse> {
-        const authorizedRun = await authorizeRun(workflow, runId, selfOrigin);
+    async function evidenceFor(workflow: WorkflowName, runId: string, caller: BoardCaller): Promise<BoardResponse> {
+        const authorizedRun = await authorizeRun(workflow, runId, caller);
         if (!authorizedRun.ok) return authorizedRun.response;
         const { detail } = authorizedRun;
         const run = {
@@ -500,7 +518,7 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
                 },
             };
         }
-        const results = await resultsFor(workflow, runId, selfOrigin);
+        const results = await resultsFor(workflow, runId, caller);
         if (results.status !== 200) return results;
         return {
             status: 200,
@@ -526,7 +544,7 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
         runId: string,
         artifactId: string,
         rangeHeader: string | null,
-        selfOrigin: string,
+        caller: BoardCaller,
     ): Promise<BoardResponse> {
         const spec = artifactById(workflow, artifactId);
         if (spec === undefined) {
@@ -535,10 +553,10 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
                 body: { code: 'board.artifact.unknown', message: `Unknown artifact '${artifactId}'.` },
             };
         }
-        const authorized = await authorize(workflow, runId, selfOrigin);
+        const authorized = await authorize(workflow, runId, caller);
         if (!authorized.ok) return authorized.response;
         const { record, detail } = authorized;
-        const evidence = await producerEvidence(workflow, runId, artifactsFor(workflow), selfOrigin);
+        const evidence = await producerEvidence(runId, artifactsFor(workflow), caller);
         const markerBefore = await markerState(record);
         const observed = await observe(record, spec);
         const availability = resolveAvailability(
@@ -857,6 +875,7 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
     const handle = async (request: Request): Promise<Response> => {
         const url = new URL(request.url);
         const selfOrigin = options.boardOrigin ?? url.origin;
+        const caller: BoardCaller = { origin: selfOrigin, credentials: callerCredentials(request) };
         const origin = request.headers.get('origin');
         if (origin !== null && origin !== selfOrigin) {
             return jsonResponse({ code: 'board.origin.refused', message: 'Origin is not the Board origin.' }, 403);
@@ -995,7 +1014,7 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
                 if ('response' in identified) return jsonResponse(identified.response.body, identified.response.status);
                 const query = parseSelectionsQuery(url.searchParams);
                 if ('response' in query) return jsonResponse(query.response.body, query.response.status);
-                const authorized = await authorizeRun(identified.workflow, identified.runId, selfOrigin);
+                const authorized = await authorizeRun(identified.workflow, identified.runId, caller);
                 if (!authorized.ok) return jsonResponse(authorized.response.body, authorized.response.status);
                 const response = await storeSelectionsFor({ ...query.query, runId: identified.runId });
                 return jsonResponse(response.body, response.status);
@@ -1010,7 +1029,7 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
             if ('response' in identified) return jsonResponse(identified.response.body, identified.response.status);
             const query = runStoreItemsMatch === null ? null : parseItemsQuery(url.searchParams);
             if (query !== null && 'response' in query) return jsonResponse(query.response.body, query.response.status);
-            const authorized = await authorizeRun(identified.workflow, identified.runId, selfOrigin);
+            const authorized = await authorizeRun(identified.workflow, identified.runId, caller);
             if (!authorized.ok) return jsonResponse(authorized.response.body, authorized.response.status);
             const response =
                 query === null
@@ -1030,10 +1049,10 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
             if ('response' in identified) return jsonResponse(identified.response.body, identified.response.status);
             const response =
                 verb === 'results'
-                    ? await resultsFor(identified.workflow, identified.runId, selfOrigin)
+                    ? await resultsFor(identified.workflow, identified.runId, caller)
                     : verb === 'config'
-                      ? await configFor(identified.workflow, identified.runId, selfOrigin)
-                      : await evidenceFor(identified.workflow, identified.runId, selfOrigin);
+                      ? await configFor(identified.workflow, identified.runId, caller)
+                      : await evidenceFor(identified.workflow, identified.runId, caller);
             return jsonResponse(response.body, response.status);
         }
         if (artifactMatch !== null) {
@@ -1045,7 +1064,7 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
                 identified.runId,
                 decodeURIComponent(artifactId ?? ''),
                 request.headers.get('range'),
-                selfOrigin,
+                caller,
             );
             return artifactResponse(response);
         }

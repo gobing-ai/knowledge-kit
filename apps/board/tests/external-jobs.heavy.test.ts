@@ -16,6 +16,7 @@
  *
  * The screenshot and JSON receipt land in `.spur/run/0464-evidence/` (the run's evidence plane).
  */
+
 import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
@@ -33,6 +34,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { type Browser, chromium, type Page } from 'playwright';
+import { BOARD_AUTH_ENV, boardFetch, signIn } from './board-session';
 
 const REPO = resolve(import.meta.dir, '../../..');
 const FIXTURE = join(REPO, 'apps/cli/tests/fixtures/job');
@@ -228,7 +230,7 @@ async function waitReady(url: string, timeoutMs = 60_000): Promise<void> {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
         try {
-            if ((await fetch(url)).ok) return;
+            if ((await boardFetch(url)).ok) return;
         } catch {
             // not listening yet
         }
@@ -282,7 +284,7 @@ beforeAll(async () => {
     const child = Bun.spawn({
         cmd: ['spur', 'self', 'serve', '--port', String(port), '--host', '127.0.0.1', '--no-open', '--cwd', project],
         cwd: project,
-        env: childEnv(KK_ENV),
+        env: childEnv({ ...KK_ENV, ...BOARD_AUTH_ENV }),
         stdout: 'ignore',
         stderr: 'ignore',
     });
@@ -291,6 +293,7 @@ beforeAll(async () => {
     await waitReady(`${moduleId}/api/health`);
     browser = await chromium.launch();
     page = await browser.newPage();
+    await signIn(page.context(), boardOrigin);
     page.setDefaultTimeout(30_000);
     page.on('request', (request) => {
         if (request.url().includes('external-jobs')) requests.push(request.url());
@@ -315,7 +318,7 @@ describe('active external jobs in the Media Desk Hub view (AC5)', () => {
         await openHub();
         if (page === null) throw new Error('browser page not ready');
         await page.waitForSelector('[data-testid="external-jobs-empty"]', { timeout: 30_000 });
-        const upstream = await fetch(`${boardOrigin}/api/runs/external-jobs?status=active`).then((r) => r.json());
+        const upstream = await boardFetch(`${boardOrigin}/api/runs/external-jobs?status=active`).then((r) => r.json());
         expect((upstream as { items?: unknown[] }).items ?? []).toHaveLength(0);
         await shot('board-external-jobs-empty');
         receipt('board-external-jobs-empty', { upstreamItemCount: 0, requestedUrls: requests });
@@ -328,7 +331,7 @@ describe('active external jobs in the Media Desk Hub view (AC5)', () => {
         const deadline = Date.now() + 60_000;
         let items = 0;
         while (Date.now() < deadline && items === 0) {
-            const answer = (await fetch(`${boardOrigin}/api/runs/external-jobs?status=active`).then((r) =>
+            const answer = (await boardFetch(`${boardOrigin}/api/runs/external-jobs?status=active`).then((r) =>
                 r.json(),
             )) as {
                 items?: unknown[];
@@ -351,7 +354,9 @@ describe('active external jobs in the Media Desk Hub view (AC5)', () => {
         for (const url of requests) {
             expect(url.startsWith(`${boardOrigin}/api/runs/external-jobs`)).toBe(true);
         }
-        const upstream = (await fetch(`${boardOrigin}/api/runs/external-jobs?status=active`).then((r) => r.json())) as {
+        const upstream = (await boardFetch(`${boardOrigin}/api/runs/external-jobs?status=active`).then((r) =>
+            r.json(),
+        )) as {
             items?: unknown[];
         };
         await shot('board-external-jobs-active');

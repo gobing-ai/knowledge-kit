@@ -372,6 +372,29 @@ describe('guard-news-scheduler healthy probe', () => {
     });
 });
 
+describe('guard-news-scheduler credential', () => {
+    it('sends the machine-local token to a loopback gateway only, and stays bare without one', () => {
+        const home = mkdtempSync(join(tmpdir(), 'kk-guard-auth-'));
+        const saved = process.env.HOME;
+        process.env.HOME = home;
+        try {
+            expect(mod.localAuth('http://127.0.0.1:3070/x')).toEqual({});
+            mkdirSync(join(home, '.config', 'spur'), { recursive: true });
+            writeFileSync(join(home, '.config', 'spur', 'local-token'), 'fixture-token-0123456789\n');
+            const sent = { authorization: 'Bearer fixture-token-0123456789' };
+            for (const host of ['localhost', '127.0.0.1', '[::1]']) {
+                expect(mod.localAuth(`http://${host}:3070/x`)).toEqual(sent);
+            }
+            for (const host of ['192.168.1.9', 'localhost.evil.example', '127.0.0.1.evil.example']) {
+                expect(mod.localAuth(`http://${host}:3070/x`)).toEqual({});
+            }
+        } finally {
+            process.env.HOME = saved;
+            rmSync(home, { recursive: true, force: true });
+        }
+    });
+});
+
 describe('isolated Spur fixture refuses production paths', () => {
     const home = realpathSync(process.env.HOME ?? '/nonexistent');
     it('refuses a layout under the real HOME, the real registry, and the production port', () => {

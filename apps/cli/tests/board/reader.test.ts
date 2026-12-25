@@ -60,6 +60,8 @@ function json(body: unknown, status = 200): Response {
 function startFakeBoard(projectPath: string) {
     const state = {
         projectPath,
+        /** `[authorization, cookie]` of every request the Board received. */
+        seen: [] as (string | null)[][],
         run: { id: 'run-1', workflowName: 'kk-collect', status: 'done' },
         progress: {
             schemaVersion: 1,
@@ -96,6 +98,7 @@ function startFakeBoard(projectPath: string) {
         port: 0,
         fetch(request) {
             const url = new URL(request.url);
+            state.seen.push([request.headers.get('authorization'), request.headers.get('cookie')]);
             if (url.pathname === '/api/project') return json({ name: 'proj', path: state.projectPath });
             if (url.pathname === `/api/runs/${state.run.id}`)
                 return json({ run: state.run, phases: [], transitions: [], actions: [] });
@@ -193,6 +196,19 @@ describe('reader authorization', () => {
         expect(sameOrigin.status).toBe(200);
         expect(sameOrigin.headers.has('access-control-allow-origin')).toBe(false);
         expect((await fetchTestReader(`${reader}/api/health`, { method: 'POST' })).status).toBe(405);
+    });
+
+    it('reads the Board with its caller credential, and with none when the caller sent none', async () => {
+        const { root } = await seededProject();
+        const board = startFakeBoard(root);
+        const reader = startReader(board.origin, root);
+        await fetchTestReader(resultsUrl(reader), { headers: { authorization: 'Bearer t', cookie: 'session=c' } });
+        expect(board.state.seen.length).toBeGreaterThan(1);
+        expect(board.state.seen.every(([auth, cookie]) => auth === 'Bearer t' && cookie === 'session=c')).toBe(true);
+        board.state.seen.length = 0;
+        await fetchTestReader(resultsUrl(reader));
+        expect(board.state.seen.length).toBeGreaterThan(1);
+        expect(board.state.seen.every(([auth, cookie]) => auth === null && cookie === null)).toBe(true);
     });
 
     it('returns 400 for an unknown workflow, an unsafe run id and an unknown query', async () => {

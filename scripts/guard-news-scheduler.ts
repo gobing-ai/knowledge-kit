@@ -107,8 +107,17 @@ interface Reply {
     body: string;
 }
 
+// Spur refuses uncredentialed local `/api/*` calls (`server.auth.localApi: require`); its machine-local
+// token goes to a loopback gateway only. Without one the call stays bare and a 401 is reported as such.
+export function localAuth(url: string): Record<string, string> {
+    const file = join(process.env.HOME ?? '', '.config', 'spur', 'local-token');
+    if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname) || !existsSync(file)) return {};
+    return { authorization: `Bearer ${readFileSync(file, 'utf8').trim()}` };
+}
+
 async function get(url: string, signal: AbortSignal): Promise<Reply> {
-    const res = await fetch(url, { redirect: 'manual', signal, headers: { accept: 'application/json' } });
+    const headers = { accept: 'application/json', ...localAuth(url) };
+    const res = await fetch(url, { redirect: 'manual', signal, headers });
     return { status: res.status, location: res.headers.get('location'), body: await res.text() };
 }
 

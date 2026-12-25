@@ -37,6 +37,7 @@ import { fileURLToPath } from 'node:url';
 import { openDeskStore, openStore } from '@gobing-ai/kk-store';
 import { type Browser, type ConsoleMessage, chromium, type Locator, type Page, type Request } from 'playwright';
 import { spurPackageRootOf } from '../../../scripts/spur-env';
+import { BOARD_AUTH_ENV, boardFetch, signIn } from './board-session';
 
 const REPO = resolve(import.meta.dir, '../../..');
 const CLI_DIR = join(REPO, 'apps/cli');
@@ -275,7 +276,7 @@ async function waitFor(
     });
     while (Date.now() < deadline) {
         try {
-            if ((await fetch(url)).ok) return;
+            if ((await boardFetch(url)).ok) return;
         } catch {
             // not listening yet
         }
@@ -693,7 +694,7 @@ async function seedCollectStore(): Promise<void> {
  * so the panel must show 0 recorded contributions and unknown health for it.
  */
 async function seedDailySupply(): Promise<void> {
-    const response = await fetch(`${boardOrigin}/api/runs/d-funnel`);
+    const response = await boardFetch(`${boardOrigin}/api/runs/d-funnel`);
     expect(response.status).toBe(200);
     const run = ((await response.json()) as { run: { startedAt: string | null } }).run;
     const startedAt = run.startedAt === null || run.startedAt === undefined ? null : Date.parse(run.startedAt);
@@ -892,7 +893,7 @@ async function setup(): Promise<void> {
         [...spur, 'self', 'serve', '--port', String(boardPort), '--host', '127.0.0.1', '--no-open', '--cwd', project],
         project,
         // The LAN-origin case below reaches this same listener under a non-loopback hostname.
-        { SPUR_CORS_ORIGINS: `http://${LAN_HOST}:${boardPort}` },
+        { ...BOARD_AUTH_ENV, SPUR_CORS_ORIGINS: `http://${LAN_HOST}:${boardPort}` },
     );
     await waitFor(`${boardOrigin}/api/health`, boardServer);
     for (const module of MODULES) {
@@ -928,6 +929,7 @@ async function setup(): Promise<void> {
         [...spur, 'self', 'serve', '--port', String(actionsPort), '--host', '127.0.0.1', '--no-open', '--cwd', twin],
         twin,
         {
+            ...BOARD_AUTH_ENV,
             KK_CONFIG: join(twin, 'kk-config.yaml'),
             KK_WORKS_DIR: join(project, '.works'),
             PATH: `${shimDir}:${process.env.PATH ?? ''}`,
@@ -946,6 +948,8 @@ async function setup(): Promise<void> {
         throw new Error(`Chromium is unavailable — run \`bunx playwright install chromium\`. Cause: ${cause}`);
     }
     page = await browser.newPage();
+    // Cookies ignore ports, so this also signs the actions twin in; the LAN hostname needs its own.
+    await signIn(page.context(), boardOrigin, [boardOrigin, `http://${LAN_HOST}:${boardPort}`]);
     page.setDefaultTimeout(15_000);
 }
 
@@ -1157,7 +1161,7 @@ function moduleApi(id: string = 'kk-collect'): string {
 
 /** A reader request carrying the correct Board origin header. */
 function readerFetch(path: string, init: RequestInit = {}): Promise<Response> {
-    return fetch(`${moduleApi('kk-collect')}${path}`, {
+    return boardFetch(`${moduleApi('kk-collect')}${path}`, {
         ...init,
         headers: { origin: boardOrigin, ...(init.headers as Record<string, string> | undefined) },
     });
@@ -1203,7 +1207,7 @@ describe('installed Board native modules (AC1/AC7)', () => {
     it('serves module assets from the installed package, not the checkout', async () => {
         if (!ready) throw new Error('setup did not complete');
         for (const module of MODULES) {
-            const response = await fetch(`${boardOrigin}/modules/${module.id}/index.js`);
+            const response = await boardFetch(`${boardOrigin}/modules/${module.id}/index.js`);
             expect(response.status, module.id).toBe(200);
             const served = await response.text();
             const installed = readFileSync(join(installedPkg, 'dist/board', module.entry, 'index.js'), 'utf-8');
@@ -1752,7 +1756,7 @@ describe('workspace supersession and reader isolation (AC4/AC5)', () => {
         if (!ready) throw new Error('setup did not complete');
         expect((await readerFetch('/api/workflows/kk-collect/runs/r-a/results')).status).toBe(200);
         // A foreign Origin is refused (403); a non-loopback Host would be too.
-        const foreign = await fetch(`${moduleApi()}/api/workflows/kk-collect/runs/r-a/results`, {
+        const foreign = await boardFetch(`${moduleApi()}/api/workflows/kk-collect/runs/r-a/results`, {
             headers: { origin: 'http://evil.example' },
         });
         expect(foreign.status).toBe(403);
@@ -2286,7 +2290,7 @@ describe('Collect store views with the store file removed (G81/0309 R2)', () => 
         const storePath = storeDbPath();
         // Read the Board's own progress projection first: Execution progress comes from Spur, so a
         // missing store must not change what the tab renders.
-        const progress = (await (await fetch(`${boardOrigin}/api/runs/r-a/progress`)).json()) as {
+        const progress = (await (await boardFetch(`${boardOrigin}/api/runs/r-a/progress`)).json()) as {
             states?: unknown[];
         };
         const recorded = Array.isArray(progress.states) ? progress.states.length : 0;
@@ -2419,7 +2423,7 @@ describe('Collect channel yield over a seeded store (0319)', () => {
         // The Desk shell holds one cached connection to the same kk.db; the move above leaves it on a
         // stale file (SQLITE_IOERR_VNODE), and its reads must reopen rather than answer 500.
         for (const route of ['state', 'accounts']) {
-            const answer = await fetch(`${boardOrigin}/api/modules/kk-desk/api/desk/${route}`);
+            const answer = await boardFetch(`${boardOrigin}/api/modules/kk-desk/api/desk/${route}`);
             expect(`${route} ${answer.status}`).toBe(`${route} 200`);
         }
     }, 30_000);
