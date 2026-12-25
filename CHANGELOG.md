@@ -1,5 +1,80 @@
 ## [Unreleased]
 
+## [0.2.16] - 2026-12-25
+
+### Added
+
+- feat(podcast-pub): add patch-cards operation for published episodes (9c668a239)
+<!-- src: plugins/publishings/podcast-pub/src/index.ts:78 · confidence: HIGH -->
+
+- feat(publishings): repair LinkedIn image upload and add media probe (E911) (30212af2b)
+<!-- src: plugins/publishings/linkedin-pub/src/index.ts:1636 · confidence: HIGH -->
+
+- feat(publish): hold signed-out rows; add opt-in Patchright driver (b7e3f936c)
+<!-- src: apps/cli/src/publish-matrix.ts:1213 · confidence: HIGH -->
+
+### Fixed
+
+- fix: canonicalize the Board reader project path for symlinks (8171343a8)
+<!-- src: apps/cli/src/board/reader.ts:210 · confidence: HIGH -->
+
+- fix: replace a dangling spur symlink instead of failing (c3cabc2db)
+<!-- src: scripts/link-spur.ts:53 · confidence: HIGH -->
+
+- fix(publishings): wait for a late-rendering LinkedIn media editor (60a175567)
+<!-- src: plugins/publishings/linkedin-pub/src/index.ts:1672 · confidence: HIGH -->
+
+- fix: authenticate Board reader and news guard against Spur (4191af338)
+<!-- src: apps/cli/src/board/reader.ts:192 · confidence: HIGH -->
+
+- fix: raise timeouts for the visual reviewer and slow cancellation tests (483a035a5)
+<!-- src: plugins/kk/scripts/daily-visual-review.ts:124 · confidence: HIGH -->
+
+- fix(wechatmp-pub): upload the audio cover through the real chooser (99d102eff)
+<!-- src: plugins/publishings/wechatmp-pub/src/flow.ts:307 · confidence: HIGH -->
+
+- fix(image-gen): step points down until the card text panel fits (de75df6c5)
+<!-- src: plugins/generations/image-gen/src/compose/card.ts:379 · confidence: HIGH -->
+
+- fix: reject curated plans that cannot reach the episode floor (22fdd2026)
+<!-- src: plugins/kk/scripts/daily-stages.ts:5641 · confidence: HIGH -->
+
+- fix: make history-daily-report probe its pinned model, not the login (b77b41155)
+<!-- src: .spur/config.yaml:171 · confidence: HIGH -->
+
+### Other
+
+- test: follow the current Collect UI and auth in the live verify script (9bf7be6f9)
+<!-- src: apps/board/scripts/verify-collect-live.ts:455 · confidence: HIGH -->
+
+- chore(scheduler): turn the 04:30 daily news job back on (c5bf1b6fa)
+<!-- src: .spur/config.yaml:231 · confidence: HIGH -->
+
+- docs(tasks): update tasks after verification (5f957dab0)
+
+- build(kk-wiki): drop the kk-core dependency and sync the design doc (435d8329e)
+<!-- src: packages/kk-wiki/package.json:13 · confidence: HIGH -->
+
+- chore: merge eaa014abe into main (42565db7a)
+
+- docs(podcast-pub): document patch-cards design operation (eaa014abe)
+
+- test: isolate cover compositor temp-svg cleanup check (e6784d1cb)
+<!-- src: plugins/kk/tests/cover-compositor.test.ts:292 · confidence: HIGH -->
+
+- test(wechatmp-pub): follow the real cover chooser in daily-draft test (1521cf471)
+<!-- src: plugins/publishings/wechatmp-pub/tests/daily-draft-fixes.test.ts:196 · confidence: HIGH -->
+
+- chore(wrap): dev-runall feature:E911 close-out writes (3ac90c690)
+
+- chore: add a script to archive old kk-news-generate runs (a033085b5)
+<!-- src: scripts/move-kk-news-archive.sh:8 · confidence: HIGH -->
+
+- chore(scheduler): add session upkeep jobs, toggle spur jobs (cc11cfe58)
+<!-- src: .spur/config.yaml:315 · confidence: HIGH -->
+
+- docs(features): add E911 LinkedIn image-upload repair and tasks (d72130736)
+
 ## [0.2.14] - 2026-12-23
 
 ### Added
