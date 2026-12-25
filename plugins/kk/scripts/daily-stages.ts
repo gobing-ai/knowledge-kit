@@ -5625,8 +5625,30 @@ export function dailyScriptCheck(args: string[]): void {
  * plan stage, because here is the last place before the TTS spend that reads the order the episode will
  * be spoken and titled in.
  */
+/** Fixed intro/outro caps and lead/insight caps the rendered VoiceScript can spend per item. */
+const CURATE_FLOOR_INTRO_CAP = 150;
+const CURATE_FLOOR_OUTRO_CAP = 150;
+const CURATE_FLOOR_LEAD_CAP = 80;
+const CURATE_FLOOR_INSIGHT_CAP = 380;
+const CURATE_FLOOR_FIXED_CHARS = 200;
+
+/**
+ * Upper bound on the spoken characters a curated plan can render to: the greeting/sign-off, the
+ * intro/outro caps, and each item's lead cap + 【title】 + current body + insight cap. A ceiling
+ * below the floor means `script-fix` cannot lengthen within the caps — the curator must keep more
+ * in-scope items or restore complete bodies instead of padding commentary.
+ */
+function planSpokenCeilingChars(planDocs: Record<string, unknown>[]): number {
+    const textLen = (value: unknown): number => (typeof value === 'string' ? value.length : 0);
+    let total = CURATE_FLOOR_FIXED_CHARS + CURATE_FLOOR_INTRO_CAP + CURATE_FLOOR_OUTRO_CAP;
+    for (const doc of planDocs) {
+        total += CURATE_FLOOR_LEAD_CAP + CURATE_FLOOR_INSIGHT_CAP + 3 + textLen(doc.title) + textLen(doc.body);
+    }
+    return total;
+}
+
 export function dailyCurateCheck(args: string[]): void {
-    const [workDir = '', runDate = '', flag = ''] = args;
+    const [workDir = '', runDate = '', flag = '', minMinutes = ''] = args;
     if (!workDir) fail('missing work_dir');
     if (!runDate) fail('missing run_date');
     const isFinal = flag === '--final';
@@ -5808,6 +5830,24 @@ export function dailyCurateCheck(args: string[]): void {
     const cnLead = checkCnLeadPlan(planDocs);
     if (!cnLead.ok) {
         errors.push({ itemId: cnLead.leadId ?? 'episode', rule: 'cn-lead:XY-02', detail: cnLead.message });
+    }
+
+    // Pre-script duration feasibility (2026-12-24): a 2-item curated plan passed this check and the
+    // script-write fix pass could not lengthen it within the field caps, so the run paid for render,
+    // cover, safety, localize and cards before daily-generate refused at 7 min. Judge the ceiling
+    // here — before script-write — so `curate --fix` gets a chance to keep more in-scope items.
+    const floorMinutes = Number(minMinutes);
+    if (minMinutes !== '' && Number.isFinite(floorMinutes) && floorMinutes > 0) {
+        const ceilingChars = planSpokenCeilingChars(planDocs);
+        const neededChars = Math.ceil((floorMinutes * 60 - 8) * SCRIPT_FLOOR_CHAR_RATE);
+        if (ceilingChars < neededChars) {
+            const ceilingMinutes = (8 + ceilingChars / SCRIPT_FLOOR_CHAR_RATE) / 60;
+            errors.push({
+                itemId: 'episode',
+                rule: 'floor:duration',
+                detail: `the ${planDocs.length}-item curated plan can render at most ${ceilingChars} spoken chars ≈ ${ceilingMinutes.toFixed(1)} min, below the ${floorMinutes} min floor — needs ≥${neededChars} chars; keep more in-scope items (selection.md rule 4; on a thin day include in-scope opinion/tutorial items after the news) and restore complete 0.6–0.7× source body detail rather than padding commentary`,
+            });
+        }
     }
 
     if (errors.length > 0) {

@@ -31,7 +31,11 @@ Every candidate `id` from `21-plan/<date>_04_quality-control-content_candidates.
 3. **Cross-day lead diversity (防连续撞车):** Before locking item #1 (which freezes `第<YYMMDD>期 · 当日要点`), check the recent episode headlines in `conclusion.md` (or the previous 2–3 days). Do **not** lead with the same primary company/vendor or product line (e.g., Google/Gemini, OpenAI, Anthropic) for more than **2 consecutive episodes**, unless it is an industry-level milestone (major model family launch, major M&A/lawsuit/outage) and no other strong non-duplicate story exists. Otherwise, keep that item in the body (positions #2–#4) and promote the strongest non-repeating story to #1.
 4. Episode length comes from item count and complete facts, not from long commentary. The style contract
    gives the per-driver character rates. If kept items cannot reach the floor, keep more in-scope items rather
-   than padding.
+   than padding: on a thin day, in-scope opinion/tutorial items stay after the news items (see § Keep or drop),
+   and every kept body carries the full 0.6–0.7× source fact detail. `daily-curate-check` rejects a plan whose
+   maximum renderable spoken length (intro/outro/lead/insight caps plus current body chars) is below the floor
+   with rule `floor:duration`, so the `curate --fix` pass gets the chance to widen the selection before
+   `script-write`.
 
 ## CN lead constraint (0433)
 
