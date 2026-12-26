@@ -7,9 +7,9 @@ Review-item IDs here are **this skill's bookkeeping numbers**, not official plat
 | Official source | <https://post.xiaoyuzhoufm.com/podcast-agreement/> (平台服务协议/社区规范入口) |
 | Scope | 播客音频、单集标题/简介/shownotes、节目页文案 |
 | Effective date | unknown（协议页面未标注可引用的版本生效日期） |
-| Last verified | 2026-09-29（任务 0189 期间人工阅读协议页） |
-| Evidence status | 协议原文已读；**未发现公开的字级禁用词表**；2026-09-29 下架事件为**用户报告的反馈**，非官方说明 |
-| Changelog | 2026-09-29 — file created after the daily-episode takedown report (task 0189) · 2026-10-10 — 操作者裁定：XY-01 降级为 note，不再 escalate |
+| Last verified | 2026-12-25（2026-12-25 实测小宇宙后台拒审反馈：`第261225期` `简介违规，00:02:38-00:03:35内容违规`；协议页面原文于 2026-09-29 核验） |
+| Evidence status | 协议原文已读；**未发现公开的字级禁用词表**；2026-09-29 下架事件为用户报告；**2026-12-25 拒审为小宇宙后台明确反馈（含精确时间戳与简介判定）** |
+| Changelog | 2026-09-29 — file created after the daily-episode takedown report (task 0189) · 2026-10-10 — 操作者裁定：XY-01 降级为 note，不再 escalate · 2026-12-25 — 实测拒审修正：XY-02 覆盖全集音频与简介（不仅限于 Lead），涉华反制/中美贸易战/对华芯片出口管制法案恢复为 `block` |
 
 ## Evidence distinctions
 
@@ -40,3 +40,11 @@ Review-item IDs here are **this skill's bookkeeping numbers**, not official plat
   境外公司被其本国监管机构/安全审查、出口管制、外国情报类报道，属于产业新闻的监管面向，按
   `note` 记录后照常投递，不再单独 `escalate`。平台条文未核验这一事实不变——本条是操作者承担风险
   的编辑口径，不是平台规则；若小宇宙给出书面拒审理由，回到本文件重评。
+- **实测拒审修正 2026-12-25**（`第261225期` 小宇宙后台拒审：「简介违规，00:02:38-00:03:35内容违规」，
+  命中正文第 2 条稀土反制/芯片走私/贸易战及简介第 2、6 条）：
+  1. **XY-02 覆盖全集所有音频段落与完整简介（shownotes），不仅限于 Lead**；即使 Lead 完全合规，
+     正文段落或简介命中时政/外交贸易管制同样整集拒审。
+  2. 2026-11-24 的 `note` 放宽口径**仅适用于不涉及中国反制或中美贸易对抗的纯境外企业监管/合规动态**；
+     凡条目（无论 Lead 或正文）涉及**中美贸易战、中国政府出口禁令/稀土反制（含「北京」政策动向）、
+     或美国总统/国会直接针对中国的芯片走私打击与出口管制法案**，一律判定为 **`BLOCK`**（Category 2），
+     不得按 `note` 放行。

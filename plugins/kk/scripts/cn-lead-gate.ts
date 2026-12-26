@@ -492,3 +492,128 @@ export function enforceCnLead(docs: readonly Record<string, unknown>[]): CnLeadE
         weakLead,
     };
 }
+
+/**
+ * Episode-wide CN hard-block terms (2026-12-25 Xiaoyuzhou rejection: `第261225期` failed with
+ * `简介违规，00:02:38-00:03:35内容违规` on body items covering PRC rare-earth retaliation, US-CN
+ * trade war, and Trump export-control legislation). Unlike `checkCnLeadPlan` (which only demotes a
+ * lead), items matching these rules cannot appear in ANY audio segment or show-notes entry on a
+ * CN-distributed cut and must be dropped during curation.
+ */
+const HARD_BLOCK_DIRECT_TERMS = ['贸易战', 'trade war'] as const;
+const HARD_BLOCK_PRC_ACTORS = ['中国', '北京', '中方', '对华'] as const;
+const HARD_BLOCK_CN_CONTROLS = [
+    '稀土',
+    '出口禁令',
+    '出口管制',
+    '出口限制',
+    '芯片走私',
+    '反制',
+    'export ban',
+    'export control',
+    'export restriction',
+    'rare earth',
+] as const;
+const HARD_BLOCK_US_ACTORS = [
+    '特朗普',
+    '川普',
+    '拜登',
+    '白宫',
+    '美国国会',
+    'trump',
+    'biden',
+    'white house',
+    'congress',
+] as const;
+const HARD_BLOCK_US_CONTROLS = [
+    '出口管制',
+    '出口禁令',
+    '出口限制',
+    '芯片法案',
+    '关税',
+    '制裁',
+    'export control',
+    'export ban',
+    'tariff',
+    'sanction',
+] as const;
+
+export interface CnHardBlockHit {
+    id: string;
+    title: string;
+    terms: string[];
+    ruleIds: string[];
+    message: string;
+}
+
+/** Full-item surface for episode-wide CN hard-block scanning (title + summary/brief + body). */
+function fullItemSurfaceOf(doc: Record<string, unknown>): { id: string; title: string; text: string } {
+    const { id, title, summary } = leadSurfaceOf(doc);
+    const body = typeof doc.body === 'string' ? doc.body : '';
+    const text = [title, summary, body].filter((part) => part.trim() !== '').join('\n');
+    return { id, title, text };
+}
+
+/** Scan one item's full surface for episode-wide CN hard-block rules (trade war / PRC retaliation / US-CN export-control bills). */
+export function scanCnHardBlock(title: string, text: string): { terms: string[]; ruleIds: string[] } {
+    const surface = `${title}\n${text}`;
+    if (surface.trim() === '') return { terms: [], ruleIds: [] };
+    const terms: string[] = [];
+    for (const term of HARD_BLOCK_DIRECT_TERMS) {
+        if (trips(surface, term)) terms.push(term);
+    }
+    const prcActor = HARD_BLOCK_PRC_ACTORS.find((actor) => trips(surface, actor));
+    const cnControl = HARD_BLOCK_CN_CONTROLS.find((signal) => trips(surface, signal));
+    if (prcActor !== undefined && cnControl !== undefined) {
+        terms.push(`${prcActor}+${cnControl}`);
+    }
+    const usActor = HARD_BLOCK_US_ACTORS.find((actor) => trips(surface, actor));
+    const usControl = HARD_BLOCK_US_CONTROLS.find((signal) => trips(surface, signal));
+    if (usActor !== undefined && usControl !== undefined) {
+        terms.push(`${usActor}+${usControl}`);
+    }
+    const unique = [...new Set(terms)];
+    return { terms: unique, ruleIds: unique.length > 0 ? [...CN_LEAD_RULE_IDS] : [] };
+}
+
+/** Check all items in a plan `Doc[]` for episode-wide CN hard-block violations (`cn-body:XY-02`). */
+export function checkCnHardBlockPlan(docs: readonly Record<string, unknown>[]): CnHardBlockHit[] {
+    const hits: CnHardBlockHit[] = [];
+    for (const doc of docs) {
+        const { id, title, text } = fullItemSurfaceOf(doc);
+        const scan = scanCnHardBlock(title, text);
+        if (scan.terms.length === 0) continue;
+        hits.push({
+            id,
+            title,
+            terms: scan.terms,
+            ruleIds: scan.ruleIds,
+            message:
+                `cn-body (${CN_LEAD_RULE_IDS.join('/')}): item [${id}] 「${title}」 trips the episode-wide CN hard-block ` +
+                `rules (${scan.terms.join('、')}) — Xiaoyuzhou/WeChat reject any audio segment or show-notes item ` +
+                'covering US-CN trade war, PRC export-ban/rare-earth retaliation, or US export-control bills. ' +
+                'Drop this item into --out-excluded instead of keeping or demoting it (selection.md § Keep or drop)',
+        });
+    }
+    return hits;
+}
+
+/** Partition candidates into kept vs hard-blocked (`cn-body:XY-02`) for deterministic `--final` fallback. */
+export function filterCnHardBlocked(docs: readonly Record<string, unknown>[]): {
+    kept: Record<string, unknown>[];
+    dropped: CnHardBlockHit[];
+} {
+    const hitById = new Map(checkCnHardBlockPlan(docs).map((hit) => [hit.id, hit]));
+    const kept: Record<string, unknown>[] = [];
+    const dropped: CnHardBlockHit[] = [];
+    for (const doc of docs) {
+        const id = typeof doc.id === 'string' ? doc.id : '';
+        const hit = hitById.get(id);
+        if (hit !== undefined) {
+            dropped.push(hit);
+        } else {
+            kept.push(doc as Record<string, unknown>);
+        }
+    }
+    return { kept, dropped };
+}

@@ -6,7 +6,7 @@ store thresholds (`decisions/extract/ai-news.yaml`), the QC score floors and the
 
 ## Keep or drop
 
-- Drop items that cross the topic boundary (SKILL.md shared rule 2) and give a specific Chinese reason.
+- Drop items that cross the topic boundary (SKILL.md shared rule 2) — including **any item (lead or body)** covering US-CN trade war, PRC/Beijing export bans or rare-earth retaliation, or US presidential/congressional anti-China chip-smuggling / export-control bills (`cn-body:XY-02`, 2026-12-25 Xiaoyuzhou rejection) — and give a specific Chinese reason.
 - Drop low-value items (pure PR fluff, minor point-release changelogs with no architectural or developer impact, thin stubs with no verifiable actor/action) and give a specific Chinese reason.
 - Merge near-duplicates (the same event from two sources) into the item with the richer facts; drop the duplicate id into `--out-excluded` with a Chinese reason (e.g., `与另一条候选同属一事，已合并至信息更完整条目`). Never let the same story be spoken twice.
 - Keep everything else that has a concrete actor and action. An opinion thread or tutorial with no news event
@@ -92,6 +92,10 @@ When `daily-curate-check` writes `21-plan/<date>_03_curate_errors.json` (`[{ "it
 - `missing-item`: add the missing candidate id either to `--out-plan` (translated) or to `--out-excluded` (with a Chinese reason).
 - `conflict-id`: remove the id from one of the two files so it appears in only one.
 - `unknown-id`: remove any id that does not exist in `candidates.json`'s `metadata.docs`.
+- `cn-body:XY-02`: the named item (lead or body) covers US-CN trade war, PRC/Beijing export bans or rare-earth
+  retaliation, or US presidential/congressional export-control bills (`XY-02` blocks any audio segment or
+  show-notes entry with this content). **Drop the item into `--out-excluded`** with a specific Chinese reason;
+  do **not** demote it to another body slot.
 - `cn-lead:XY-02`: the lead (plan index 0) carries a 时政/贸易管制/公共安全审查 mainline in its `title` or
   `metadata.brief`; the error's `detail` names the matched terms. Demote that item to a body position, lead
   with the first clean in-scope story, and rewrite the demoted `title`/`metadata.brief` into a neutral headline

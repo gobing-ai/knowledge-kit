@@ -54,9 +54,13 @@ validator enforces mechanically, so violating them means the plan is rejected.
    re-admit them; (b) a story whose mainline is partisan politics, an armed conflict or a non-AI crime/accident,
    i.e. the AI angle is only the nickname; (c) an item with no usable AI-industry fact.
    **In scope** — report normally, do not exclude: AI regulation and legislation, model/product liability and
-   litigation, export controls and procurement that decide AI capacity, standards and safety enforcement, and
+   litigation, industry-facing compliance/procurement, standards and safety enforcement, and
    company, lab, market and technical news. A public-policy story whose subject IS an AI system, model or vendor
    is in scope even though it reads as policy; only the story whose subject is the political actor is out.
+   **CN hard-block exception (2026-12-25, `cn-body:XY-02`)**: stories (lead or body) covering **US-CN trade war,
+   PRC/Beijing export bans or rare-earth retaliation, or US presidential/congressional anti-China chip-smuggling /
+   export-control bills** are **out of scope for the shared CN-distributed cut** and MUST be dropped in `curate`
+   (`--out-excluded`), not demoted to body — Xiaoyuzhou reviews every audio segment and the full show notes.
    Record the exclusion with a Chinese reason naming the class from (a)-(c) and the sentence that shows it —
    "感觉不合适" is not a reason. (0385 applied this decision as the editorial projection; the policy below is
    binding.) Calibration samples live in `plugins/kk/tests/fixtures/topic-selection-cases.json`.

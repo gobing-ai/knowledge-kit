@@ -68,7 +68,7 @@ import {
 } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { ensureDeliveryMaster } from './audio-master.ts';
-import { checkCnLeadPlan, enforceCnLead } from './cn-lead-gate.ts';
+import { checkCnHardBlockPlan, checkCnLeadPlan, enforceCnLead, filterCnHardBlocked } from './cn-lead-gate.ts';
 import { COVER_HEIGHT, COVER_WIDTH, centerCropRect, cropPng, TARGET_CROPS } from './cover-compositor.ts';
 import { acquireLeadReference, COVER_REF_INSTRUCTION } from './cover-reference.ts';
 import { artVersions, normalizedCover, renderArtwork, withArtLock } from './daily-artwork-cache.ts';
@@ -5680,21 +5680,35 @@ export function dailyCurateCheck(args: string[]): void {
             // candidate trips has no lead this cut may carry: refuse here, before the TTS spend, instead
             // of paying for an episode the CN rows would drop (2026-11-24: 12.6 min of audio, two rows
             // excluded afterwards — the exact cost R4 exists to remove).
-            const enforced = enforceCnLead(candidateDocs);
+            // 2026-12-25: drop episode-wide CN hard-blocked items (US-CN trade war / PRC retaliation /
+            // US export-control bills) before lead enforcement, since Xiaoyuzhou reviews every audio
+            // segment and the full show notes (`cn-body:XY-02`).
+            const hardFiltered = filterCnHardBlocked(candidateDocs);
+            if (hardFiltered.dropped.length > 0) {
+                console.error(
+                    `curate-check: dropped ${hardFiltered.dropped.length} CN hard-blocked item(s): ${hardFiltered.dropped.map((hit) => `${hit.id}(${hit.terms.join('+')})`).join(', ')}`,
+                );
+            }
+            const enforced = enforceCnLead(hardFiltered.kept);
             const blocked = enforced.blocked;
-            if (blocked !== null) {
+            if (hardFiltered.kept.length === 0 || blocked !== null) {
+                const refusalId = blocked?.id ?? hardFiltered.dropped[0]?.id ?? 'episode';
+                const refusalMsg =
+                    blocked?.message ??
+                    hardFiltered.dropped[0]?.message ??
+                    'cn-body (XY-02/WX-01): every candidate trips episode-wide CN hard-block rules';
                 sted('write', cnLeadRefusal, () =>
                     writeJqText(cnLeadRefusal, {
-                        rule: 'cn-lead:XY-02',
+                        rule: hardFiltered.kept.length === 0 ? 'cn-body:XY-02' : 'cn-lead:XY-02',
                         ruleIds: ['XY-02', 'WX-01'],
-                        leadId: blocked.id,
+                        leadId: refusalId,
                         candidateIds,
-                        message: blocked.message,
-                        reason: `every one of the ${candidateDocs.length} candidate(s) trips the CN-blocked mainline vocabulary on the lead surface — refusing before any TTS spend, because no lead this cut may carry exists`,
+                        message: refusalMsg,
+                        reason: `every one of the ${candidateDocs.length} candidate(s) trips CN-blocked rules — refusing before any TTS spend`,
                     }),
                 );
                 if (isFile(errFile)) unlinkSync(errFile);
-                failWith(1, blocked.message);
+                failWith(1, refusalMsg);
             }
             if (enforced.demoted !== null) {
                 console.error(
@@ -5706,15 +5720,28 @@ export function dailyCurateCheck(args: string[]): void {
                     `curate-check: weak lead ${enforced.weakLead.id} (${enforced.weakLead.terms.join(', ')}) — no clean candidate, and it trips only the two-signal heuristic, so it leads instead of refusing the day (0438 R4)`,
                 );
             }
+            const fallbackExcluded = hardFiltered.dropped.map((hit) => ({
+                id: hit.id,
+                reason: `命中 CN 平台全集红线（${hit.terms.join('、')}），依据 cn-body:XY-02 排除`,
+            }));
             sted('write', planFile, () => writeJsonText(planFile, enforced.docs));
-            sted('write', excludedFile, () => writeJsonText(excludedFile, []));
+            sted('write', excludedFile, () => writeJsonText(excludedFile, fallbackExcluded));
             if (isFile(errFile)) unlinkSync(errFile);
             // Task 0392 R2: the recorded fallback IS the curation evidence for this attempt — the
-            // agent's split was rejected, so the plan is every candidate and nothing was excluded.
+            // agent's split was rejected, so the plan is the filtered candidates.
             recordSelectionStage(workDir, runDate, {
                 stages: [
-                    { stage: 'curation', input: candidateIds.length, kept: candidateDocs.length, dropped: [] },
-                    { stage: 'plan', input: candidateDocs.length, kept: candidateDocs.length, dropped: [] },
+                    {
+                        stage: 'curation',
+                        input: candidateIds.length,
+                        kept: enforced.docs.length,
+                        dropped: fallbackExcluded.map((item) => ({
+                            id: item.id,
+                            rule: 'cn-body:XY-02',
+                            reason: item.reason,
+                        })),
+                    },
+                    { stage: 'plan', input: enforced.docs.length, kept: enforced.docs.length, dropped: [] },
                 ],
             });
             return;
@@ -5830,6 +5857,10 @@ export function dailyCurateCheck(args: string[]): void {
     const cnLead = checkCnLeadPlan(planDocs);
     if (!cnLead.ok) {
         errors.push({ itemId: cnLead.leadId ?? 'episode', rule: 'cn-lead:XY-02', detail: cnLead.message });
+    }
+    const cnBodyHits = checkCnHardBlockPlan(planDocs);
+    for (const hit of cnBodyHits) {
+        errors.push({ itemId: hit.id || 'episode', rule: 'cn-body:XY-02', detail: hit.message });
     }
 
     // Pre-script duration feasibility (2026-12-24): a 2-item curated plan passed this check and the
