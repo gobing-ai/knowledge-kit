@@ -97,7 +97,12 @@ For local H3 settings, review decisions, selective resume and rollout checks see
   it the lefthook shim exits 1 and the pre-push hook dies with `proto::tool::untrusted_plugin`
   (CI is auto-trusted, so only local machines hit this).
 - **Single global install:** keep exactly one `spur` on PATH (the bun-global one) — a second npm-global
-  copy shadows it and silently downgrades the engine.
+  copy shadows it and silently downgrades the engine. `bun run` also puts ancestor `node_modules/.bin`
+  dirs on PATH, so a copy in `~/package.json` counts even when `which spur` looks right.
+- **Reproducing a CI-only Spur failure:** CI installs the npm release, while the local `spur` may link to
+  a source checkout reporting the same version. proto's `bun` shim puts `~/.bun/bin` back at the front of
+  PATH, so install the release in a scratch dir, put its `node_modules/.bin` first, and call the real
+  binary (`~/.proto/tools/bun/<version>/bun`) with an isolated `HOME`.
 - **Git hooks:** Lefthook. **Conventional commits:** cocogitto (`cog`).
 
 Never introduce a new runtime, package manager, linter, or formatter.
@@ -340,7 +345,8 @@ kk store stats --days 1                              # confirm the new surface a
   either way, so read the exit code, not the pass count alone.
 - **`bun test <file>` exits 1 on coverage, not on failures.** One file under-covers the modules it
   loads, so judge a single-file run by its pass/fail counts; `bun run test` exits 0 only when every
-  file clears 90%.
+  file clears 90%. Still read the coverage row of every file you changed: helpers under `tests/` that are
+  not `*.test.ts` count too, and one below 90% fails CI with `0 fail`.
 - Names describe behavior under a condition; assertions tie to the requirement.
 - For CLI output, assert via `logger` / stdout writers (not log-format coupling).
 
