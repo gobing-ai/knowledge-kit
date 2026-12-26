@@ -13,4 +13,7 @@ dev = ["pytest"]
 # (CVE-2026-104851 SSTI RCE). One floor clears both: datasets 5.x drops the fsspec cap. datasets is
 # imported only by training/data.py, which the worker never loads (`import voxcpm` pulls no datasets).
 # Must live here, not uv.toml: uv 0.12.5 ignores override-dependencies from uv.toml.
+# gradio is dropped outright (2026-12-26): voxcpm never imports it, and it was the sole path to orjson
+# (critical heap overflows, no patched release).
+exclude-dependencies = ["gradio"]
 override-dependencies = ["datasets>=5.0.1"]
