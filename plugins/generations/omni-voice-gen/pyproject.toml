@@ -7,6 +7,8 @@ dependencies = [
     "omnivoice",
     "pyyaml",
     "pydantic",
+    # omnivoice -> pydub needs audioop, removed from the stdlib in 3.13; gradio used to supply the backport.
+    "audioop-lts; python_version >= '3.13'",
 ]
 
 [dependency-groups]
@@ -16,6 +18,12 @@ dev = [
     "coverage",
     "ruff",
 ]
+
+[tool.uv]
+# gradio is dropped outright (2026-12-26): only omnivoice/cli/demo.py imports it, and it was the sole path
+# to orjson (critical heap overflows, no patched release) and pillow. Must live here, not
+# uv.toml: a [tool.uv] key beside a uv.toml triggers a false "will be ignored" warning, but it is applied.
+exclude-dependencies = ["gradio"]
 
 [build-system]
 requires = ["hatchling"]

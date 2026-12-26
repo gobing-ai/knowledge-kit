@@ -8,12 +8,14 @@
  *    AND for a source checkout whose `spur` on PATH is a working copy;
  * 4. the adapter must preserve the child's non-zero exit code;
  * 5. a directory that carries no `@gobing-ai/spur` manifest, or one whose install link is missing,
- *    must fail closed with the reason named.
+ *    must fail closed with the reason named;
+ * 6. a `node_modules/.bin` wrapper script (a file, not a symlink) hides its package, so the
+ *    refusal must name the second install as the thing to remove.
  */
 
 import { describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { packageNameOf, SPUR_PACKAGE, spurModulesOf, spurPackageRootOf } from '../spur-env';
@@ -66,6 +68,20 @@ describe('with-spur-env', () => {
             expect(result.stderr).toContain('cannot resolve `spur` on PATH');
         } finally {
             rmSync(emptyPath, { recursive: true, force: true });
+        }
+    });
+
+    it('names the shadowing install when `spur` is a node_modules/.bin wrapper script', () => {
+        const root = fixture({ 'node_modules/.bin/spur': '#!/bin/sh\nexit 0\n' });
+        const bin = join(root, 'node_modules', '.bin');
+        chmodSync(join(bin, 'spur'), 0o755);
+        try {
+            const result = run(['--', process.execPath, '-e', 'process.exit(0)'], { PATH: bin });
+            expect(result.status).toBe(1);
+            expect(result.stderr).toContain('second spur install');
+            expect(result.stderr).toContain(join(root, 'package.json'));
+        } finally {
+            rmSync(root, { recursive: true, force: true });
         }
     });
 

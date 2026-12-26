@@ -25,4 +25,7 @@ dev = ["pytest"]
 #           the worker ported off vibevoice onto the native model)
 # The full path beyond the loop (diffusion head + decode) was not rendered end to end at any version:
 # MPS runs the uncapped loop at ~75 s/step, ~10 h per episode. CUDA was not tested.
+# gradio is dropped outright (2026-12-26): only upstream demos use it, and it was the sole path to orjson
+# (critical heap overflows, no patched release).
+exclude-dependencies = ["gradio"]
 override-dependencies = ["pillow>=13", "transformers>=4.52.1,<4.53"]

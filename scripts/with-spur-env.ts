@@ -35,6 +35,13 @@ if (spurPackageRoot === undefined) {
         `cannot locate the ${SPUR_PACKAGE} package behind ${spurBinary} — ` +
             `expected a package.json named '${SPUR_PACKAGE}' on its path (installed package or source checkout)`,
     );
+    const binDir = dirname(spurBinary);
+    if (binDir.endsWith('/node_modules/.bin')) {
+        console.error(
+            `that is a second spur install shadowing the global one: remove ${SPUR_PACKAGE} from ` +
+                `${resolve(binDir, '../../package.json')} (reinstalling the global spur does not clear it)`,
+        );
+    }
     process.exit(1);
 }
 
