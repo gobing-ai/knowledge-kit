@@ -1,5 +1,21 @@
 ## [Unreleased]
 
+## [0.2.18] - 2026-12-26
+
+### Fixed
+
+- fix(kk): block CN trade-war and PRC-retaliation body items before synthesis (083b2fbc2)
+<!-- src: plugins/kk/scripts/cn-lead-gate.ts:580 · confidence: HIGH -->
+
+- fix(kk): recover abandoned launches and handle SIGHUP (e63bb7414)
+<!-- src: apps/cli/src/launch.ts:486 · confidence: HIGH -->
+
+### Other
+
+- chore: merge 092755e3 into main (296fae8f4)
+
+- docs: mark lost check-receipt citations in tasks 0572 and 0573 (eaf3973ce)
+
 ## [0.2.16] - 2026-12-25
 
 ### Added
