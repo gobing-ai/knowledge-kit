@@ -4,7 +4,7 @@ name: Record a LinkedIn media probe and add a measurement that stops before Post
 status: done
 template: feature-impl
 created_at: 2026-12-24T23:20:42.276Z
-updated_at: "2026-12-25T04:32:53.669Z"
+updated_at: "2026-12-27T00:17:56.863Z"
 feature_id: E911
 priority: P2
 tags:
@@ -186,7 +186,7 @@ Run: `bun plugins/publishings/linkedin-pub/scripts/measure-media.ts --profile ~/
 - `bun run typecheck` in `plugins/publishings/linkedin-pub`: PASS; `bun run format` (biome 2.5.15) fixed 3 files, clean.
 - `bun test plugins/publishings/linkedin-pub/tests/linkedin-pub.test.ts`: 67 pass, 0 fail (75 s).
 - `bun test plugins/publishings/linkedin-pub/tests/linkedin-pub-dom.test.ts`: 9 pass, 0 fail (real Chromium fixture, 62 s).
-- `spur task gate 0572 light`: PASS (7 changed files, 4 checks; receipt `.spur/run/0572-check-receipt.json`, log `.spur/run/0572-light-gate.log`).
+- `spur task gate 0572 light`: PASS (7 changed files, 4 checks; receipt `.spur/run/0572-check-receipt.json` (LOST with the disposable worktree evidence plane), log `.spur/run/0572-light-gate.log`).
 - Changed-path static self-check: `spur rule run` — all 61 rules passed.
 - Public-surface probe: `scripts/measure-media.ts` with no/partial/bogus args exits 2 before a browser opens, and the approved live run exited 0 (above).
 - Deferred per implement scope: `bun run test:heavy` and the full `bun run gate` were not run inside implement; the pipeline gate state and the integrated batch gate own them.
@@ -241,7 +241,7 @@ Run: `bun plugins/publishings/linkedin-pub/scripts/measure-media.ts --profile ~/
 - Functional: every requirement and AC maps to implementation plus fake-page and real-DOM tests; the approved live measurement reproduced the original `image-upload` refusal.
 - Security: the probe records no post text, account name, image URL, URL path/query or cookie; unknown control labels are a count only (seeded-marker DOM assertions; live output carries none of them).
 - Efficiency: the probe is bounded (5 frames, 8 layers/inputs, 8 KB, 2 s); measurement samples every 500 ms within a 30 s ceiling and returns before the toast/link baselines.
-- Correctness, Usability, Architecture: one probe seam (`mediaProbeStep`) shared by refusal and measurement; measurement is reachable only through the constructor dependency; the script reuses the production transport and adds no lease code; `.spur/run/0572-check-receipt.json` light-gate PASS and `spur rule run` 61 rules PASS back the tree.
+- Correctness, Usability, Architecture: one probe seam (`mediaProbeStep`) shared by refusal and measurement; measurement is reachable only through the constructor dependency; the script reuses the production transport and adds no lease code; `.spur/run/0572-check-receipt.json` (LOST with the disposable worktree evidence plane) light-gate PASS and `spur rule run` 61 rules PASS back the tree.
 
 **Live measurement handoff for 0573 (sanitized):** the main-frame `input[type=file]` with accept `image/jpeg,image/png,image/gif,image/webp,image/avif,image/bmp,video/*` received the file (files 1, not inside the composer or a dialog element); the preview rendered in a visible dialog layer that does not contain the composer (layer 1: img 2, blob 2; main frame img 32→34, blob 0→2; composer dialog stayed img 1), first observed at 2774 ms; the media-step confirm control label is `Next`; probe limits: 5 of 11 frames inspected (framesOmitted 6), closed shadow roots unreadable, 83 unknown control labels counted not recorded. Because `spur task record` owns and regenerates `## Testing` from the verdict artifact, the handoff facts are preserved here and in `## Solution`.
 

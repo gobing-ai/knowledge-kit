@@ -4,7 +4,7 @@ name: Repair the LinkedIn image upload against the measured composer
 status: done
 template: feature-impl
 created_at: 2026-12-24T23:20:42.279Z
-updated_at: "2026-12-25T04:46:05.720Z"
+updated_at: "2026-12-27T00:17:57.922Z"
 feature_id: E911
 priority: P2
 tags:
@@ -188,7 +188,7 @@ Run: `bun plugins/publishings/linkedin-pub/scripts/measure-media.ts --profile ~/
 
 - `bun test plugins/publishings/linkedin-pub/tests`: 125 pass, 0 fail across 5 files (123.5 s); coverage `src/index.ts` 92.25% funcs / 97.72% lines, `src/article-blocks.ts` 100%.
 - `bun run typecheck` in `plugins/publishings/linkedin-pub`: PASS; `bun run format` (biome 2.5.15): clean.
-- `spur task gate 0573 light`: PASS (11 changed files, 4 checks; receipt `.spur/run/0573-check-receipt.json`, log `.spur/run/0573-light-gate.log`).
+- `spur task gate 0573 light`: PASS (11 changed files, 4 checks; receipt `.spur/run/0573-check-receipt.json` (LOST with the disposable worktree evidence plane), log `.spur/run/0573-light-gate.log`).
 - Changed-path static self-check: `spur rule run` — all 61 rules passed.
 - Public-surface probe: no new public surface changed; the existing plugin script entry was exercised by the approved live repeat (exit 0, `measurement-stop`).
 - Deferred per implement scope: `bun run test:heavy` (the file-level heavy DOM suites ran green in the plugin test run above) and the full `bun run gate` are owned by the pipeline gate / integrated batch gate.
@@ -249,7 +249,7 @@ Run: `bun plugins/publishings/linkedin-pub/scripts/measure-media.ts --profile ~/
 - Efficiency: surface counts replace repeated whole-page querySelectorAll; waits stay bounded (6 s preview/editor, 30 s measurement ceiling).
 - Correctness, Usability, Architecture: one shared surface resolver, scoped editor confirm, selector comments and `docs/04_DESIGN.md:3196` updated; no new public API, flag, variable, stage or dependency.
 
-**Checks:** `bun test plugins/publishings/linkedin-pub/tests` — 125 pass / 0 fail (coverage index.ts 92.25% funcs / 97.72% lines, article-blocks 100%); `spur task gate 0573 light` PASS (`.spur/run/0573-check-receipt.json`, `.spur/run/0573-light-gate.log`); `spur rule run` 61 rules PASS; approved live repeat `stage: measurement-stop`; red-first proof recorded in `## Solution`. `bun run test:heavy` / full `bun run gate` remain for the pipeline/integrated gate.
+**Checks:** `bun test plugins/publishings/linkedin-pub/tests` — 125 pass / 0 fail (coverage index.ts 92.25% funcs / 97.72% lines, article-blocks 100%); `spur task gate 0573 light` PASS (`.spur/run/0573-check-receipt.json` (LOST with the disposable worktree evidence plane), `.spur/run/0573-light-gate.log`); `spur rule run` 61 rules PASS; approved live repeat `stage: measurement-stop`; red-first proof recorded in `## Solution`. `bun run test:heavy` / full `bun run gate` remain for the pipeline/integrated gate.
 
 **Next:** proceed to the done close; `record` writes `## Testing` from the verdict artifact.
 
