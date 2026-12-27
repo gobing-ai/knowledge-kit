@@ -1288,8 +1288,11 @@ non-positive `--days` exits 1 with `kk.store.stats.failed: <cause>`.
 
 The retired `kk daily prepare --workflow <w>` named, on stderr, every other run still holding
 `selected` rows for that workflow, each with the `kk store release --run <id>` that frees it (R7).
-That hint went with the verb (2026-12-02); `kk store release` remains the operator's tool and
-nothing checks the held rows automatically.
+That hint went with the verb (2026-12-02); `kk store release` remains the operator's tool for a
+live-but-failed run. A killed launch that cannot clean up itself is reclaimed before the next
+generate: `kk news generate` releases the `selected` rows and marks the receipt `failed` for any
+same-works-root run whose receipt is still `running`, whose `<workflow>-<run>` lock is gone or
+expired, and that froze no bundle (2026-12-26).
 
 ### 1.10 `ledger` — shipped (task 0207)
 
@@ -1344,7 +1347,11 @@ and the workflows:
 - **Typed outcomes.** Generation and each publish window write their own receipt, and a run
   distinguishes process failure, interruption, timeout, no-content and incomplete delivery.
   `--unattended` is the scheduled posture: it never prompts, it diagnoses a gated miss, and it
-  repairs tier 0 rather than silently dropping a window.
+  repairs tier 0 rather than silently dropping a window. SIGINT, SIGTERM and SIGHUP all take the
+  failed-cleanup path. Before a launch spawns, it reclaims any same-works-root run whose receipt
+  is still `running` but whose lock is gone or expired and that froze no bundle: its `selected`
+  store rows become `dropped` and the receipt is marked `failed`, so a killed launch cannot starve
+  the next day's pool (2026-12-26).
 
 **Retired operator entries (0372).** `bun run daily-news:generate|publish|live|validate` and
 `bun run publish:article` are gone with their scripts. Their replacements:

@@ -707,17 +707,19 @@ describe('launchWorkflow — child lifecycle and cleanup (0365 R4, R5, AC3)', ()
 });
 
 describe('launchWorkflow — the real signal port (0365 R5)', () => {
-    it('delivers SIGINT and SIGTERM to the subscriber once and unsubscribes on release', () => {
+    it('delivers SIGINT, SIGTERM and SIGHUP to the subscriber once and unsubscribes on release', () => {
         const port = createLaunchDeps().signals;
         const seen: string[] = [];
         const off = port.subscribe((signal) => seen.push(signal));
 
         process.emit('SIGTERM');
         process.emit('SIGINT');
+        process.emit('SIGHUP');
         off();
         process.emit('SIGTERM');
+        process.emit('SIGHUP');
 
-        expect(seen).toEqual(['SIGTERM', 'SIGINT']);
+        expect(seen).toEqual(['SIGTERM', 'SIGINT', 'SIGHUP']);
     });
 });
 

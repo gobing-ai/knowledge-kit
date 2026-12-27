@@ -17,7 +17,7 @@
  * | `now` | the receipt's `startedAt`/`finishedAt` and the default `runId` |
  * | `fs` | the receipt, the run report, the probe working directory |
  * | `lock` | `<workflow>-<run>` single-flight (the same store DAO `kk lock acquire` calls, 0360) |
- * | `signals` | SIGINT/SIGTERM subscription |
+ * | `signals` | SIGINT/SIGTERM/SIGHUP subscription |
  * | `recycleRun` / `ledgerSync` | the two `kk` cleanup steps the legacy supervisor spawned as children |
  */
 import { tmpdir } from 'node:os';
@@ -99,9 +99,9 @@ export interface LaunchLockPort {
     release(name: string, run: string): Promise<boolean>;
 }
 
-/** SIGINT/SIGTERM subscription seam; the returned function unsubscribes. */
+/** SIGINT/SIGTERM/SIGHUP subscription seam; the returned function unsubscribes. */
 export interface LaunchSignalPort {
-    subscribe(handler: (signal: 'SIGINT' | 'SIGTERM') => void): () => void;
+    subscribe(handler: (signal: 'SIGINT' | 'SIGTERM' | 'SIGHUP') => void): () => void;
 }
 
 /** Every external effect the supervisor performs, injectable as a whole or field by field. */
@@ -460,17 +460,110 @@ function storeRecycle(): (runId: string) => Promise<{ released: number }> {
     };
 }
 
-/** SIGINT/SIGTERM subscription on the real process. */
+/** One abandoned launch whose reservations were reclaimed by a later launch. */
+export interface AbandonedRunRecovery {
+    runId: string;
+    run: string;
+    released: number;
+}
+
+/** Inputs for {@link recoverAbandonedRuns}; `storePath` lets a test pin its own SQLite file. */
+export interface RecoverAbandonedRunsOptions {
+    fs: FileSystem;
+    worksDir: string;
+    workflow: string;
+    storePath?: string;
+    now?: () => number;
+}
+
+/**
+ * Reclaim store selections a dead launch left behind: a workdir receipt still says `running`, but
+ * its `<workflow>-<run>` lock is gone or expired and no frozen bundle exists for a later publish
+ * settle to consume. Without this a killed launch (SIGKILL, host crash) reserved its pool forever
+ * and starved the next day's extract until an operator ran `kk store release` by hand (2026-12-26).
+ * Live launches hold an unexpired lock; a terminal receipt is skipped; a frozen bundle is kept.
+ */
+export async function recoverAbandonedRuns(options: RecoverAbandonedRunsOptions): Promise<AbandonedRunRecovery[]> {
+    const { fs, worksDir, workflow } = options;
+    const nowMs = (options.now ?? (() => Date.now()))();
+    const root = join(worksDir, workflow);
+    if (!(await fs.exists(root))) return [];
+    let entries: string[];
+    try {
+        entries = await fs.readDir(root);
+    } catch {
+        return [];
+    }
+    const found: Array<{ path: string; receipt: Record<string, unknown>; runId: string; run: string }> = [];
+    for (const entry of entries) {
+        const dir = join(root, entry);
+        const path = join(dir, 'schedule-receipt.json');
+        const raw = await readOptional(fs, path);
+        if (raw === null || raw === '') continue;
+        let parsed: unknown;
+        try {
+            parsed = JSON.parse(raw);
+        } catch {
+            continue;
+        }
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) continue;
+        const receipt = parsed as Record<string, unknown>;
+        if (receipt.workflow !== workflow || receipt.status !== 'running') continue;
+        const runId = typeof receipt.runId === 'string' ? receipt.runId : '';
+        const run = typeof receipt.run === 'string' ? receipt.run : '';
+        if (runId === '' || run === '') continue;
+        if (await fs.exists(await resolveBundlePath(fs, dir))) continue;
+        found.push({ path, receipt, runId, run });
+    }
+    if (found.length === 0) return [];
+    const storePath = options.storePath ?? (await resolveStorePath(resolveKkConfigPath()));
+    const store = await openStore({ path: storePath });
+    const recovered: AbandonedRunRecovery[] = [];
+    try {
+        for (const candidate of found) {
+            const lock = await store.locks.current(`${workflow}-${candidate.run}`);
+            const live =
+                lock !== undefined && lock.ownerRun === candidate.runId && lock.acquiredAt + lock.ttlMs > nowMs;
+            if (live) continue;
+            const topics = new Set(
+                (await store.selections.listByRun(candidate.runId))
+                    .filter((row) => row.status === 'selected')
+                    .map((row) => row.topic),
+            );
+            let released = 0;
+            for (const topic of topics) {
+                released += await store.selections.updateStatus(candidate.runId, topic, 'dropped', undefined, nowMs);
+            }
+            const failed = {
+                ...candidate.receipt,
+                status: 'failed',
+                exitCode: 1,
+                finishedAt: new Date(nowMs).toISOString(),
+                reason: `abandoned launch recovered: no live lock for ${workflow}-${candidate.run}; released ${released} selection row(s)`,
+            };
+            await writeReceipt(fs, candidate.path, failed as unknown as LaunchReceipt);
+            recovered.push({ runId: candidate.runId, run: candidate.run, released });
+        }
+    } finally {
+        await store.close();
+    }
+    return recovered;
+}
+
+/** SIGINT/SIGTERM/SIGHUP subscription on the real process: closing the terminal is an interrupt too. */
 function processSignals(): LaunchSignalPort {
     return {
         subscribe(handler) {
             const onInt = (): void => handler('SIGINT');
             const onTerm = (): void => handler('SIGTERM');
+            const onHup = (): void => handler('SIGHUP');
             process.once('SIGINT', onInt);
             process.once('SIGTERM', onTerm);
+            process.once('SIGHUP', onHup);
             return () => {
                 process.removeListener('SIGINT', onInt);
                 process.removeListener('SIGTERM', onTerm);
+                process.removeListener('SIGHUP', onHup);
             };
         },
     };
@@ -637,6 +730,25 @@ export async function launchWorkflow(options: LaunchWorkflowOptions): Promise<La
         return { ...base, status: 'running', exitCode: 0, dryRun: { workflowPath: options.workflowPath, vars, argv } };
     }
 
+    // A launch killed without a catchable signal leaves a `running` receipt and reserved store rows;
+    // reclaim them before taking this launch's lock so the next day's pool is not starved (2026-12-26).
+    try {
+        const recovered = await recoverAbandonedRuns({
+            fs: deps.fs,
+            worksDir: options.worksDir,
+            workflow: options.workflow,
+            now: () => deps.now().getTime(),
+        });
+        for (const entry of recovered) {
+            consoleOutput.error(
+                `  ~ recovered abandoned run ${entry.runId} (${entry.run}): released ${entry.released} selection row(s)`,
+            );
+        }
+    } catch (error) {
+        consoleOutput.error(
+            `  ~ abandoned-run recovery warning: ${error instanceof Error ? error.message : String(error)}`,
+        );
+    }
     const lockName = `${options.workflow}-${options.run}`;
     const claim = await deps.lock.acquire(lockName, runId, timeoutMs);
     if (!claim.acquired) {
