@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+## [0.2.19] - 2026-12-28
+
+### Fixed
+
+- fix(kk): ask each decision's question and send item text as evidence, so fewer items fall back on a model refusal (1b1d5bab3)
+<!-- src: package.json:19 · confidence: HIGH -->
+
 ## [0.2.18] - 2026-12-26
 
 ### Fixed
