@@ -7,6 +7,10 @@
 - fix(kk): ask each decision's question and send item text as evidence, so fewer items fall back on a model refusal (1b1d5bab3)
 <!-- src: package.json:19 · confidence: HIGH -->
 
+### Other
+
+- chore(config): enable the daily publish and collect schedules (dea2a4648)
+
 ## [0.2.18] - 2026-12-26
 
 ### Fixed
