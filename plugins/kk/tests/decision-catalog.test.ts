@@ -21,7 +21,7 @@
  */
 
 import { describe, expect, it } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const REPO = resolve(import.meta.dir, '../../..');
@@ -52,6 +52,7 @@ const CATEGORY_LABELS = ['ai-news', 'ai-technical', 'ai-research', 'ai-industry'
 interface CatalogDecision {
     type: string;
     description?: string;
+    instructions?: string;
     criteria: unknown;
     fallback: unknown;
     parameters: Record<string, { type: string }>;
@@ -169,6 +170,23 @@ describe('kk-items decision catalog (R1)', () => {
             expect(Object.keys(decisions[id].parameters).sort(), id).toEqual(['source', 'title']);
             expect(decisions[id].parameters.title.type, id).toBe('string');
             expect(decisions[id].parameters.source.type, id).toBe('string');
+        }
+    });
+});
+
+describe('every kk decision catalog', () => {
+    // Jev asks `instructions` about `state`. ts-ai-decision (0.9.13+) sends the caller's evidence as
+    // `state.input` and asks the description, so a template must not pull evidence into the question.
+    it('asks its described question and leaves the evidence to state', () => {
+        const dir = join(REPO, 'plugins/kk/decisions');
+        const files = readdirSync(dir).filter((name) => name.endsWith('.yaml'));
+        expect(files.length).toBeGreaterThan(0);
+        for (const file of files) {
+            const catalog = Bun.YAML.parse(readFileSync(join(dir, file), 'utf-8')) as Catalog;
+            for (const [id, decision] of Object.entries(catalog.decisions)) {
+                expect((decision.instructions ?? decision.description ?? '').trim(), id).not.toBe('');
+                expect(JSON.stringify(decision), id).not.toContain('{params.instructions}');
+            }
         }
     });
 });

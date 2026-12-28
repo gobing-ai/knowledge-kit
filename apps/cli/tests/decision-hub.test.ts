@@ -20,6 +20,12 @@ import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+    createDecisionHub,
+    createDecisionMaker,
+    DecisionMakerRegistry,
+    estimateChoice,
+} from '@gobing-ai/ts-ai-decision';
+import {
     createBufferedDecisionFetch,
     createItemDecisionAsker,
     type DecisionHubLike,
@@ -117,6 +123,43 @@ describe('decision hub — maker routing and request parity (0317 R8)', () => {
         expect(calls[0]?.input.instructions).toBe('x'.repeat(EVIDENCE_MAX_CHARS));
         expect(calls[0]?.input.title).toBe('T');
         expect(calls[0]?.input.source).toBe('rss');
+    });
+
+    it('the category question survives an item body instead of being replaced by it', async () => {
+        // Before ts-ai-decision 0.9.13 the caller's text was sent AS the question, so the model was
+        // asked "up 9.5% today" and fm-local refused (54 ledger rows, 2026-10..12).
+        const requests: unknown[] = [];
+        const maker = createDecisionMaker({
+            provider: {
+                name: 'recorder',
+                async ask({ state, questions }) {
+                    requests.push({ state, prompt: questions['kk-item-category']?.prompt });
+                    return {
+                        'kk-item-category': estimateChoice(
+                            ['ai-news', 'ai-technical', 'ai-research', 'ai-industry', 'non-ai'],
+                            ['ai-industry'],
+                        ),
+                    };
+                },
+            },
+        });
+        const hub = await createDecisionHub({
+            catalogs: [await resolveCatalogPath(tempDir())],
+            registry: new DecisionMakerRegistry().register('recorder', maker),
+            defaultMaker: 'recorder',
+        });
+        const answer = await hub.decide('kk-item-category', {
+            title: 'T',
+            source: 'polymarket',
+            instructions: 'up 9.5% today',
+        });
+        expect(answer.reason).toBe('accepted');
+        expect(requests).toEqual([
+            {
+                state: { title: 'T', source: 'polymarket', input: 'up 9.5% today' },
+                prompt: 'Which MECE category does this collected item belong to?',
+            },
+        ]);
     });
 
     it('--maker beats the config, the config beats nothing, and dispose reaches the registry', async () => {
