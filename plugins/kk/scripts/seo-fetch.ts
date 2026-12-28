@@ -245,6 +245,10 @@ export async function resolveAndPinDns(
         return { ip: hostname, family: 4 };
     }
 
+    // dns.resolve* asks a DNS server and skips /etc/hosts, so many resolvers have no record for this
+    // name. RFC 6761 reserves it for loopback; pin it only when the caller allows loopback.
+    if (allowLoopback && hostname === 'localhost') return { ip: '127.0.0.1', family: 4 };
+
     // Resolve both IPv4 and IPv6
     const [v4Results, v6Results] = await Promise.allSettled([
         dns.resolve4(hostname).catch(() => []),
