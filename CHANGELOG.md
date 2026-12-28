@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.2.20] - 2026-12-28
+
 ### Fixed
 
 - fix(kk): SEO fetches that allow loopback resolve `localhost` without a DNS server, so they work when the resolver has no record for it
