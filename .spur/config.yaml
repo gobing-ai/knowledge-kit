@@ -167,12 +167,13 @@ bootstrap:
         # `agy-gemini-neon.model` in ~/.config/spur/config.yaml BY HAND.
         timeoutMs: 10800000
         command: >-
-          export PATH="$HOME/.local/bin:$PATH" &&
-          if agy -p "Reply with exactly OK" --model gemini-4-neon-medium >/dev/null 2>&1; then R=agy-gemini-neon; else R=codex-sol; fi &&
-          spur --no-logo history import --source all &&
-          spur --no-logo workflow run config/workflows/history-anatomy.yaml --quiet
-          --vars "{\"stepTimeoutMs\":\"5400000\",\"__executor.reviewer\":\"{\\\"name\\\":\\\"$R\\\"}\"}" &&
-          spur --no-logo self maintain
+          export PATH="$HOME/.local/bin:$PATH" && if agy -p "Reply with exactly
+          OK" --model gemini-4-neon-medium >/dev/null 2>&1; then
+          R=agy-gemini-neon; else R=codex-sol; fi && spur --no-logo history
+          import --source all && spur --no-logo workflow run
+          config/workflows/history-anatomy.yaml --quiet --vars
+          "{\"stepTimeoutMs\":\"5400000\",\"__executor.reviewer\":\"{\\\"name\\\":\\\"$R\\\"}\"}"
+          && spur --no-logo self maintain
         enabled: true
 
       # 04:30 daily: `kk news generate` runs kk-news-generate.yaml end-to-end over
@@ -256,7 +257,7 @@ bootstrap:
         timeoutMs: 21600000
         command: kk news publish --window overseas-rss --unattended --agent
           pi-dsv4.1-flash-opencode
-        enabled: false
+        enabled: true
 
       # 17:00 local daily: the `cn-peak` window (design content-pipeline-consolidation §5a) — the
       # domestic rows with no draftable rail (微博 头条文章). 17:00 America/Los_Angeles is 09:00
@@ -271,7 +272,7 @@ bootstrap:
         timeoutMs: 21600000
         command: kk news publish --window cn-peak --unattended --agent
           pi-dsv4.1-flash-opencode
-        enabled: false
+        enabled: true
 
       # 04:05, 10:05, 16:05, 22:05 daily: kk-collect standalone 6-hourly collection
       # into the kk store (aihot + last30days + horizon -> store ingest -> label).
@@ -286,7 +287,7 @@ bootstrap:
         timeoutMs: 14400000
         command: spur --no-logo workflow run plugins/kk/workflows/kk-collect.yaml
           --quiet
-        enabled: false
+        enabled: true
 
       # Session upkeep (E99, docs/design/kk-session-durability.md section 4). `kk bot refresh` opens the
       # channel's own check, so a visit renews a sliding session; an expired one still needs a login.
@@ -298,17 +299,16 @@ bootstrap:
         cron: "15 */4 * * *"
         timeoutMs: 300000
         command: kk bot refresh shipinhao --timeout 240000
+        enabled: true
 
       # weibo, threads and linkedin held on two visits a day. A channel with no saved profile stays out.
       - name: kk-session-refresh
         cron: "15 4,16 * * *"
         timeoutMs: 900000
         command: >-
-          rc=0;
-          for bot in weibo threads linkedin; do
+          rc=0; for bot in weibo threads linkedin; do
             kk bot refresh "$bot" --timeout 240000 || rc=1;
-          done;
-          exit "$rc"
+          done; exit "$rc"
 
       # 21:00: one notification naming the logins that will not last until the 04:30 run.
       - name: kk-session-evening
