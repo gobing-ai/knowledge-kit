@@ -212,6 +212,26 @@ describe('classifyNewsRecovery — 0578 evidence and classification', () => {
         }
     });
 
+    it('classifies a corrupt bundle as uncertain instead of bypassing the guard', async () => {
+        const root = scratch();
+        const storePath = join(root, 'store.db');
+        const now = Date.parse('2026-12-27T12:00:00.000Z');
+        try {
+            const dir = join(root, 'works', 'kk-news-generate', '20261215');
+            writeJsonFile(join(dir, 'schedule-receipt.json'), receipt('corrupt-run', '20261215', 'running'));
+            mkdirSync(join(dir, '4-publish'), { recursive: true });
+            writeFileSync(join(dir, '4-publish', 'bundle.json'), '{not json');
+            const classified = await classifyNewsRecovery({
+                ...classifyBase(dir, storePath, now),
+                seams: { spurStatus: async () => ({ status: 'paused' }), lease: leaseAbsent },
+            });
+            expect(classified.state).toBe('uncertain');
+            expect(classified.reason).toContain('bundle file is not valid JSON');
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
     it('stops on live locks, host-lease liveness, running Spur attempts, and ambiguous leases', async () => {
         const root = scratch();
         const storePath = join(root, 'store.db');

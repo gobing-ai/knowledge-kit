@@ -1,5 +1,6 @@
 /**
- * Task 0582 — Exercise integrated daily recovery through real entry points (L6 R1–R11, AC1).
+ * Tasks 0582 + 0583 — integrated daily recovery drill (L6 R1–R11, AC1) and cloud review pilot
+ * gate/rollback rehearsal (L6 R12, AC1).
  *
  * Heavy tier (scripts/test-suites.ts): this drill builds the worktree CLI/Board bundle, runs real
  * `kk` and real Spur workflow processes against isolated HOME/works/store/scheduler paths, serves
@@ -10,7 +11,8 @@
  *
  * Evidence is written (redacted) to `.works/test-artifacts/0582-daily-review-recovery/` by default
  * or `KK_RECOVERY_DRILL_EVIDENCE_DIR` when set: report.json/report.md, redacted events, the
- * R1–R11 → task (0574…0582) matrix, lease intervals, hashes, request counts, usage and screenshots.
+ * R1–R12 → task (0574…0583) matrix, lease intervals, hashes, request counts, usage, screenshots
+ * and the 0583 pilot gate/rollback recording (`.spur/run/0583-pilot-rehearsal.{md,json}`).
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
@@ -2027,6 +2029,8 @@ interface PilotMeasurements {
     swapBeforeBytes: number | null;
     swapAfterBytes: number | null;
     memoryPressureLevel: number | null;
+    /** Host memory pressure is a measurable gate on darwin; absent sysctl on other platforms is n/a. */
+    memoryPressureRequired?: boolean;
     elapsedMs: number | null;
     workflowDeadlineMs: number | null;
     localOverlap: boolean | null;
@@ -2126,7 +2130,7 @@ function decideReviewPilot(measurements: PilotMeasurements): PilotDecision {
         const { offline, cloud } = evaluation;
         if (offline.goodTotal <= 0 || cloud.goodTotal <= 0) {
             holds.push('evaluation-empty');
-        } else if (cloud.goodTotal !== offline.goodTotal) {
+        } else if (cloud.goodTotal !== offline.goodTotal || cloud.defectsTotal !== offline.defectsTotal) {
             holds.push('evaluation-set-mismatch');
         }
         if (cloud.criticalFalseAccepts > 0 || offline.criticalFalseAccepts > 0) {
@@ -2163,7 +2167,9 @@ function decideReviewPilot(measurements: PilotMeasurements): PilotDecision {
             holds.push('memory-swap-growth');
         }
     }
-    if (measurements.memoryPressureLevel !== null && measurements.memoryPressureLevel > 1) {
+    if (measurements.memoryPressureLevel === null && measurements.memoryPressureRequired === true) {
+        holds.push('host-memory-measurement-missing');
+    } else if (measurements.memoryPressureLevel !== null && measurements.memoryPressureLevel > 1) {
         holds.push('host-memory-alarm');
     }
     if (measurements.elapsedMs === null || measurements.workflowDeadlineMs === null) {
@@ -2550,7 +2556,7 @@ afterAll(async () => {
 // ---------------------------------------------------------------------------
 // Tests: R1–R5 review policy, privacy, malformed and bounded spend
 // ---------------------------------------------------------------------------
-describe('daily review recovery drill (0582 AC1, L6 R1–R11)', () => {
+describe('daily review recovery drill and cloud review pilot (0582 AC1, 0583 AC1, L6 R1–R12)', () => {
     test('R1–R5 — policy parity, privacy-bounded Gemini, malformed reply, budget and zero-call replay', async () => {
         const date = '20260105';
         // R1: schedule/manual entry points resolve the same explicit policy; missing setup refuses before work.
@@ -3782,6 +3788,7 @@ describe('daily review recovery drill (0582 AC1, L6 R1–R11)', () => {
             swapBeforeBytes,
             swapAfterBytes,
             memoryPressureLevel,
+            memoryPressureRequired: process.platform === 'darwin',
             elapsedMs,
             workflowDeadlineMs: DEFAULT_WORKFLOW_DEADLINE_MS,
             localOverlap,
@@ -3794,6 +3801,7 @@ describe('daily review recovery drill (0582 AC1, L6 R1–R11)', () => {
         };
         expect(swapBeforeBytes).not.toBeNull();
         expect(swapAfterBytes).not.toBeNull();
+        if (process.platform === 'darwin') expect(memoryPressureBefore).not.toBeNull();
         expect(memoryPressureBefore === null || memoryPressureBefore <= 1).toBe(true);
         const gate = decideReviewPilot(measurements);
         expect(gate.holds).toEqual([]);
@@ -3902,6 +3910,22 @@ describe('daily review recovery drill (0582 AC1, L6 R1–R11)', () => {
                 hold: 'host-memory-alarm',
             },
             {
+                name: 'host-memory-measurement-missing',
+                measurements: { ...measurements, memoryPressureLevel: null, memoryPressureRequired: true },
+                hold: 'host-memory-measurement-missing',
+            },
+            {
+                name: 'evaluation-defect-set-mismatch',
+                measurements: {
+                    ...measurements,
+                    evaluation: {
+                        ...evaluation,
+                        cloud: { ...cloudCounts, defectsTotal: cloudCounts.defectsTotal + 1 },
+                    },
+                },
+                hold: 'evaluation-set-mismatch',
+            },
+            {
                 name: 'deadline-exceeded',
                 measurements: { ...measurements, elapsedMs: DEFAULT_WORKFLOW_DEADLINE_MS + 1 },
                 hold: 'deadline-exceeded',
@@ -4005,6 +4029,7 @@ describe('daily review recovery drill (0582 AC1, L6 R1–R11)', () => {
             },
             negativeGateCases: negativeResults,
         };
+        flushPilotEvidence(evidence.pilot);
         recordScenario(
             'R12',
             '0583',

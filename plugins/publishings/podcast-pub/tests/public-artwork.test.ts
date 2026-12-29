@@ -737,6 +737,10 @@ describe('0581 verifyPodcastArtwork — public page and asset checks', () => {
             const missingLocation = await verifyPodcastArtwork(expected);
             expect(missingLocation.discrepancies.map((entry) => entry.code)).toContain('page-redirect-invalid');
 
+            server.serve('/i/ep1/', { status: 302, location: 'http://bad host/x' });
+            const invalidLocation = await verifyPodcastArtwork(expected);
+            expect(invalidLocation.discrepancies.map((entry) => entry.code)).toContain('page-redirect-invalid');
+
             server.serve('/i/ep1/', { location: 'https://unapproved.example.test/x' });
             const unapprovedRedirect = await verifyPodcastArtwork(expected);
             expect(unapprovedRedirect.discrepancies.map((entry) => entry.code)).toContain('page-redirect-not-approved');

@@ -4,7 +4,7 @@ name: Reconcile interrupted news launches before publication
 status: done
 template: feature-impl
 created_at: 2026-12-28T23:11:02.242Z
-updated_at: "2026-12-29T05:47:46.741Z"
+updated_at: "2026-12-29T18:15:34.034Z"
 feature_id: L6
 priority: P2
 estimate_hours: 7
@@ -98,6 +98,8 @@ Implements task 0578 (L6 R7, AC1): interrupted news launches are classified befo
 Non-obvious rule: a persisted handoff claim without terminal delivery evidence answers `unknown` (block) rather than `not-sent`, so recovery can never turn a crash between send and settlement into a repeat send; a frozen generate bundle short-circuits to a terminal receipt and the `--publish` chain performs the single guarded handoff.
 
 Validation: `bun test apps/cli/tests/launch-recovery.test.ts apps/cli/tests/content-launch.e2e.test.ts` — 51 pass, 0 fail (416 expect calls); `bun test apps/cli/tests/launch.test.ts apps/cli/tests/launch-recovery.test.ts apps/cli/tests/content-launch.e2e.test.ts` — 88 pass, 0 fail; `bun run lint` clean; `bun run build` succeeded.
+
+Post-review hardening (inline session-review `--fix all`, 2026-12-29): a corrupt (non-JSON) frozen bundle is now classified `uncertain` instead of throwing out of `classifyNewsRecovery` and bypassing the guard, while live ownership still wins first (`apps/cli/src/news-recovery.ts:428`, `:535`); regression test `apps/cli/tests/news-recovery.test.ts` (corrupt bundle → uncertain). Verification: `bun test apps/cli/tests/news-recovery.test.ts` 9 pass / 0 fail; `launch-recovery.test.ts` pass.
 
 ### Testing
 

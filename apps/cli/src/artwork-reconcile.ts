@@ -601,9 +601,16 @@ async function persistOutcome(
                     dueAt = scheduled.dueAt;
                 }
             } else {
-                nextState = 'verifying';
-                nextAction = 'verify-artwork';
-                dueAt = null;
+                const scheduled = scheduleRetry(attemptBefore, attemptUsed, maxAttempts, now, ctx.delays);
+                if (scheduled.state === 'exhausted') {
+                    nextState = 'exhausted';
+                    nextAction = 'operator-action';
+                    dueAt = null;
+                } else {
+                    nextState = 'verifying';
+                    nextAction = 'verify-artwork';
+                    dueAt = scheduled.dueAt;
+                }
             }
         } else {
             const scheduled = scheduleRetry(attemptBefore, attemptUsed, maxAttempts, now, ctx.delays);

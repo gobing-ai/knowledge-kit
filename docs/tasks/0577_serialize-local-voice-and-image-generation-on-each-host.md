@@ -4,7 +4,7 @@ name: Serialize local voice and image generation on each host
 status: done
 template: feature-impl
 created_at: 2026-12-28T23:11:02.241Z
-updated_at: "2026-12-29T05:04:38.395Z"
+updated_at: "2026-12-29T18:15:33.490Z"
 feature_id: L6
 priority: P2
 estimate_hours: 6
@@ -97,6 +97,8 @@ Shared local-generation host lease (`0577`).
 - `plugins/generations/voxcpm-tts/tests/voxcpm-client.test.ts:33` and `plugins/generations/voxcpm-tts/tests/voxcpm-tts.test.ts:113` — pin fast client/plugin-entry fixtures to disposable lease overrides.
 - `.spur/rules/strict/runtime-boundaries.yaml:145` — adds the narrow allowlist exemption for the lease module's owner-only O_EXCL publish, hard-link claim, atomic rewrite and mode primitives that the FileSystem seam cannot express.
 - `docs/04_DESIGN.md:3843` — documents the shared host admission path, retention/interruption invariants, structured reasons and test-only override.
+
+Post-review hardening (inline session-review `--fix all`, 2026-12-29): dead-claim cleanup in `tryReclaim` now re-reads the claim and unlinks only when its token still matches the dead claim it read (`packages/kk-core/src/local-generation-lease.ts:462`), so two waiters cannot delete a peer's fresh claim; `ensureWorker` releases the lease before throwing a `fatal` recorded during acquisition (`plugins/generations/voxcpm-tts/src/voxcpm-client.ts:462`). Verification: `bun test packages/kk-core/tests/local-generation-lease.test.ts` 13 pass / 0 fail; `bun test plugins/generations/voxcpm-tts/tests/voxcpm-client.test.ts` 30 pass / 0 fail.
 
 ### Testing
 

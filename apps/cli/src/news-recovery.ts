@@ -425,18 +425,23 @@ export async function classifyNewsRecovery(options: ClassifyNewsRecoveryOptions)
     const bundlePath = await resolveBundlePath(fs, workDir);
     const bundleRaw = (await fs.exists(bundlePath)) ? await fs.readFile(bundlePath) : null;
     let bundle: NewsRecoveryClassification['bundle'];
+    let corruptBundle: string | undefined;
     if (bundleRaw !== null) {
-        const parsed = JSON.parse(bundleRaw) as unknown;
-        const record =
-            typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
-                ? (parsed as Record<string, unknown>)
-                : {};
-        const bundleParent = nonEmpty(record.parentRunId) ?? nonEmpty(record.runId);
-        bundle = {
-            path: bundlePath,
-            digest: digest(bundleRaw),
-            ...(bundleParent === undefined ? {} : { parentRunId: bundleParent }),
-        };
+        try {
+            const parsed = JSON.parse(bundleRaw) as unknown;
+            const record =
+                typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+                    ? (parsed as Record<string, unknown>)
+                    : {};
+            const bundleParent = nonEmpty(record.parentRunId) ?? nonEmpty(record.runId);
+            bundle = {
+                path: bundlePath,
+                digest: digest(bundleRaw),
+                ...(bundleParent === undefined ? {} : { parentRunId: bundleParent }),
+            };
+        } catch {
+            corruptBundle = 'bundle file is not valid JSON; refusing to classify as resumable';
+        }
     }
     const parentRunId = nonEmpty(receipt.parentRunId) ?? bundle?.parentRunId ?? runId;
 
@@ -557,6 +562,7 @@ export async function classifyNewsRecovery(options: ClassifyNewsRecoveryOptions)
         return direct('uncertain', `ambiguous local-generation lease ownership (${lease.reason ?? lease.state})`);
     }
     if (spurUncertain) return direct('uncertain', 'Spur attempt status is uncertain');
+    if (corruptBundle !== undefined) return direct('uncertain', corruptBundle);
     if (policy.conflict !== undefined) {
         return direct(
             'uncertain',

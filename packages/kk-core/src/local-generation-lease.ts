@@ -450,7 +450,11 @@ async function tryReclaim(leasePath: string, identity: Identity, replacement: Le
         if (await ownerLive(existing, identity.bootId)) {
             return { kind: 'contention', ownerPid: existing.pid };
         }
-        await unlink(claimPath).catch(() => undefined);
+        // Only unlink the exact dead claim we read; a peer may have replaced it with a fresh claim.
+        const currentClaim = await readClaimFile(claimPath);
+        if (currentClaim !== 'missing' && currentClaim !== 'invalid' && currentClaim.token === existing.token) {
+            await unlink(claimPath).catch(() => undefined);
+        }
         return { kind: 'retry', ownerPid: undefined };
     }
     try {

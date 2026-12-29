@@ -4,7 +4,7 @@ name: Verify podcast artwork on the public episode page
 status: done
 template: feature-impl
 created_at: 2026-12-28T23:11:02.243Z
-updated_at: "2026-12-29T08:19:52.085Z"
+updated_at: "2026-12-29T18:14:43.232Z"
 feature_id: L6
 priority: P2
 estimate_hours: 5
@@ -80,12 +80,14 @@ Change map — HOW/WHERE (task 0581, ADR-075, `docs/design/daily-review-recovery
 | `plugins/publishings/podcast-pub/src/public-artwork.ts:635` | `expectedArtworkFromPublication` builds the initial-publication expectation from captured upload hashes, sorts cards and hashes the canonical region; `:674` `isExpectedHostedAssets` guards 0580 metadata before verification. |
 | `plugins/publishings/podcast-pub/src/reconcile-artwork.ts:219` | Exported read-only `extractOwnedCardRegions` so public verification reuses 0580's exact owned-region span rules. |
 | `plugins/publishings/podcast-pub/src/index.ts:130` | Added `verifyPublicArtwork`/`approvedOrigins` options; `:1175` delayed repair verifies `expectedHostedAssets` after a successful reconcile and adds the `verification` observation; `:1267` helper gates both paths; `:1398`/`:1491` initial publication (hosted-audio and two-phase branches) captures local cover/social/card hashes and verifies the public page before returning complete/partial verification metadata. |
-| `apps/cli/src/artwork-reconcile.ts:124` | Structured verification observation schema/history bound (max 16, `:147`) in `4-publish/artwork-repair.json`; `:588` complete observation marks 0579 `complete`/`none`, partial keeps `verifying`/`verify-artwork` with bounded `dueAt` (1/5/15 min then `exhausted`); `:637` persists mismatch reason; `:783` makes due `verifying` records eligible on the existing schedule; `:876` sends `verifyPublicArtwork: true` so retried reads never repeat a confirmed PUT. |
+| `apps/cli/src/artwork-reconcile.ts:124` | Structured verification observation schema/history bound (max 16, `:148`) in `4-publish/artwork-repair.json`; `:588` complete observation marks 0579 `complete`/`none`, partial keeps `verifying`/`verify-artwork` with bounded `dueAt` (1/5/15 min then `exhausted`); `:647` persists mismatch reason; `:783` makes due `verifying` records eligible on the existing schedule; `:883` sends `verifyPublicArtwork: true` so retried reads never repeat a confirmed PUT. |
 | `apps/cli/src/publish-matrix.ts:927` | Injects `verifyPublicArtwork: true` into a podcast target payload when the frozen `4-publish/artwork-status.json` exists, wiring initial publication public verification. |
 | `plugins/publishings/podcast-pub/tests/public-artwork.test.ts:257` | Loopback-server direct verifier tests: complete fixture, stale→correct, same/cross-origin/excessive redirects, identity/og:image/cover, missing/duplicate/wrong-order/zero cards, wrong bytes/placeholder/HTML/404/timeouts/origin bounds, observation shape and helper guards. |
 | `plugins/publishings/podcast-pub/tests/public-artwork.test.ts:1049` | AC1 integration tests: delayed repair partial→complete once with request-count proof of zero repeat PUTs, zero-card repair with stale-region rejection, and initial publication complete/partial paths with one write per publish. |
 | `apps/cli/tests/publish-matrix-send-repair.test.ts:615` | Due-step tests for stale-page `verifying`/`verify-artwork` with persisted observation history and observation times, scheduled retry completing with no repeat PUT, and updated 0580 scenarios serving public fixtures. |
 | `docs/04_DESIGN.md:3409` + `:3854` | Documented `verifyPublicArtwork`/`approvedOrigins`, the verifier contract, public-page checks, approved-origin redirects, partial/complete semantics, due-schedule retries and the structured verification history for 0582. |
+
+Post-review hardening (inline session-review `--fix all`, 2026-12-29): `boundedPublicGet` now rejects an unparsable redirect `Location` as `redirect-invalid` instead of throwing (`plugins/publishings/podcast-pub/src/microfeed-client.ts:345`), and an accepted repair that arrives without verification metadata now schedules a bounded `verify-artwork` retry (`dueAt`) instead of entering `verifying` with `dueAt: null` (`apps/cli/src/artwork-reconcile.ts:607`).
 
 ### Testing
 

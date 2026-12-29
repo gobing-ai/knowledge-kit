@@ -342,7 +342,16 @@ export async function boundedPublicGet(
             if (redirects >= limits.maxRedirects) {
                 return { ok: false, code: 'too-many-redirects', detail: 'redirect bound exceeded', redirects };
             }
-            current = new URL(location, target).toString();
+            try {
+                current = new URL(location, target).toString();
+            } catch {
+                return {
+                    ok: false,
+                    code: 'redirect-invalid',
+                    detail: `invalid redirect Location ${location}`,
+                    redirects,
+                };
+            }
             continue;
         }
         if (response.status < 200 || response.status >= 300) {

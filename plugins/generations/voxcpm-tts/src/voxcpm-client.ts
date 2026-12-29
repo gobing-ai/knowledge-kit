@@ -455,7 +455,10 @@ export function createVoxCpmClient(options: VoxCpmClientOptions = {}): VoxCpmCli
         if (startPromise !== undefined) return startPromise;
         const starting = (async () => {
             const grant = await ensureLease();
-            if (fatal) throw fatal;
+            if (fatal) {
+                await releaseLease();
+                throw fatal;
+            }
             if (closed) {
                 await releaseLease();
                 throw new Error('voxcpm-tts: client is closed');
