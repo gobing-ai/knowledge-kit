@@ -5,6 +5,11 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { access, constants, mkdir, readdir, readFile, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
+import {
+    LocalGenerationLeaseError,
+    type LocalGenerationLeaseGrant,
+    withLocalGenerationLease,
+} from '@gobing-ai/kk-core';
 import { readBytes } from '../bytes';
 import type { ImageProvider, ImageRequest, ImageResult, ProviderFactory, ProviderOptions } from './types';
 
@@ -153,6 +158,22 @@ function groupActive(marker: string): boolean {
     }
 }
 
+// The spawned child is our own group leader; prove the group exited before releasing the host lease.
+async function waitForGroupExit(pgid: number, timeoutMs: number): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+        try {
+            process.kill(-pgid, 0);
+        } catch (error) {
+            const code = (error as NodeJS.ErrnoException).code;
+            if (code === 'ESRCH' || code === 'ENOENT') return true;
+            if (code !== 'EPERM') throw error;
+        }
+        if (Date.now() >= deadline) return false;
+        await Bun.sleep(25);
+    }
+}
+
 async function withGpu<T>(dir: string, queueMs: number, render: (marker: string) => Promise<T>): Promise<T> {
     const db = new Database(resolve(dir, 'gpu.sqlite'), { create: true });
     const marker = resolve(dir, 'active.pgid');
@@ -197,7 +218,13 @@ wait "$watcher" 2>/dev/null
 exit "$status"
 `;
 
-function spawnWrapper(command: string, args: string[], timeoutMs: number, marker: string): Promise<SpawnResult> {
+function spawnWrapper(
+    command: string,
+    args: string[],
+    timeoutMs: number,
+    marker: string,
+    grant: LocalGenerationLeaseGrant,
+): Promise<SpawnResult> {
     return new Promise((resolveSpawn, rejectSpawn) => {
         // Detached: a timeout must kill the wrapper AND the python runtime it spawned, or a
         // timed-out render keeps burning the GPU after the caller has moved on.
@@ -205,20 +232,11 @@ function spawnWrapper(command: string, args: string[], timeoutMs: number, marker
             stdio: 'pipe',
             detached: true,
         });
-        if (child.pid !== undefined) {
-            try {
-                writeFileSync(marker, String(child.pid));
-                child.stdin.write('start\n');
-            } catch (error) {
-                child.stdin.end();
-                rejectSpawn(error);
-                return;
-            }
-        }
         let stdout = '';
         let stderr = '';
         let timedOut = false;
         let cancelled = false;
+        let settled = false;
         const killGroup = () => {
             try {
                 if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
@@ -241,21 +259,59 @@ function spawnWrapper(command: string, args: string[], timeoutMs: number, marker
             process.off('SIGTERM', cancel);
             process.off('SIGINT', cancel);
         };
-        child.stdout.on('data', (chunk: Buffer) => {
+        const settle = async (outcome: { result?: SpawnResult; error?: Error }) => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            if (child.pid !== undefined) await waitForGroupExit(child.pid, 5000);
+            if (outcome.error !== undefined) rejectSpawn(outcome.error);
+            else if (outcome.result !== undefined) resolveSpawn(outcome.result);
+        };
+        child.stdout?.on('data', (chunk: Buffer) => {
             stdout += chunk.toString('utf8');
         });
-        child.stderr.on('data', (chunk: Buffer) => {
+        child.stderr?.on('data', (chunk: Buffer) => {
             stderr += chunk.toString('utf8');
         });
         child.on('error', (error) => {
-            cleanup();
-            rejectSpawn(error);
+            void settle({ error });
         });
         child.on('close', (code) => {
-            cleanup();
-            if (cancelled) return rejectSpawn(new Error('h3-local render cancelled'));
-            resolveSpawn({ stdout, stderr, code: code ?? 1, timedOut });
+            if (cancelled) {
+                void settle({ error: new Error('h3-local render cancelled') });
+                return;
+            }
+            void settle({ result: { stdout, stderr, code: code ?? 1, timedOut } });
         });
+        if (child.pid !== undefined) {
+            try {
+                writeFileSync(marker, String(child.pid));
+            } catch (error) {
+                child.stdin.end();
+                void settle({ error: error instanceof Error ? error : new Error(String(error)) });
+                return;
+            }
+        }
+        const start = async () => {
+            if (settled || child.pid === undefined) return;
+            try {
+                await grant.attachGroup(child.pid);
+            } catch (error) {
+                killGroup();
+                child.stdin.end();
+                void settle({ error: error instanceof Error ? error : new Error(String(error)) });
+                return;
+            }
+            if (settled) return;
+            try {
+                child.stdin.write('start\n');
+            } catch (error) {
+                killGroup();
+                child.stdin.end();
+                void settle({ error: error instanceof Error ? error : new Error(String(error)) });
+            }
+        };
+        void start();
     });
 }
 
@@ -324,11 +380,23 @@ export const createH3Local: ProviderFactory = (options?: ProviderOptions): Image
                 args.push('--reference', resolve(ref));
             }
 
+            const queueMs = positiveInt(readEnv('H3_LOCAL_QUEUE_MS')) ?? 120_000;
             try {
-                const queueMs = positiveInt(readEnv('H3_LOCAL_QUEUE_MS')) ?? 120_000;
-                const spawnResult = await withGpu(sessionDir, queueMs, (marker) =>
-                    spawnWrapper(wrapper, args, timeoutMs, marker),
-                );
+                let spawnResult: SpawnResult;
+                try {
+                    spawnResult = await withLocalGenerationLease({ env, waitMs: queueMs, label: 'h3-local' }, (grant) =>
+                        withGpu(sessionDir, queueMs, (marker) => spawnWrapper(wrapper, args, timeoutMs, marker, grant)),
+                    );
+                } catch (error) {
+                    if (error instanceof LocalGenerationLeaseError && error.reason === 'contention') {
+                        throw new LocalGenerationLeaseError(
+                            error.reason,
+                            `h3-local GPU queue timed out after ${queueMs}ms (${error.message})`,
+                            { leasePath: error.leasePath, waitedMs: error.waitedMs, ownerPid: error.ownerPid },
+                        );
+                    }
+                    throw error;
+                }
                 if (spawnResult.timedOut) {
                     throw new Error(
                         `h3-local wrapper timed out after ${timeoutMs}ms (${canvas.width}x${canvas.height})${stderrTail(spawnResult.stderr)}`,

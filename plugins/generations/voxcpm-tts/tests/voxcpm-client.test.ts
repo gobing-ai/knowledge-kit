@@ -30,6 +30,7 @@ function client(mode: string, options: { env?: Record<string, string | undefined
     const env: Record<string, string | undefined> = {
         PATH: process.env.PATH,
         VOXCPM_DEVICE: 'cpu',
+        KK_LOCAL_GENERATION_LEASE_PATH: join(makeDir(), 'local-generation.lease'),
         ...options.env,
     };
     const opts: VoxCpmClientOptions = { workerCommand: ['bun', FAKE, mode], env };
@@ -112,7 +113,12 @@ describe('createVoxCpmClient guards', () => {
     it('rejects a configured cache path inside vendors/ before spawning', async () => {
         const handle = createVoxCpmClient({
             workerCommand: ['bun', FAKE, 'ok'],
-            env: { PATH: process.env.PATH, VOXCPM_DEVICE: 'cpu', UV_CACHE_DIR: join(makeDir(), 'vendors', 'cache') },
+            env: {
+                PATH: process.env.PATH,
+                VOXCPM_DEVICE: 'cpu',
+                UV_CACHE_DIR: join(makeDir(), 'vendors', 'cache'),
+                KK_LOCAL_GENERATION_LEASE_PATH: join(makeDir(), 'local-generation.lease'),
+            },
         });
         await expect(handle.client.health()).rejects.toThrow(/UV_CACHE_DIR must not reference vendors\//);
         await handle.close();

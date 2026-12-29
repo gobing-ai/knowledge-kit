@@ -1,6 +1,8 @@
 # Daily news visual review and episode recovery
 
-L6 · 2026-12-28 · Accepted design under ADR-074 and ADR-075. Implementation and activation are pending.
+L6 · 2026-12-28 · Accepted design under ADR-074 and ADR-075. Tasks 0574–0582 are implemented in
+this checkout; task 0583 records the pilot decision table, rollback guidance and executable gate
+rehearsal. Paid cloud activation remains pending separate operator approval.
 The [feature](../features/L6_daily-news-cloud-visual-review-and-podcast-artwork-recovery.md) owns scenarios R1–R12.
 The [L5 contract](daily-h3-visual-review.md) remains the baseline for local decisions.
 
@@ -82,24 +84,66 @@ solely because an edge cache lags.
 
 ## Proof and rollout
 
-The planned integration command is `bun test scripts/tests/daily-review-recovery.heavy.test.ts`.
+The integration command is `bun test scripts/tests/daily-review-recovery.heavy.test.ts`.
 Use a disposable checkout, store, real kk and Spur entry points, loopback model and podcast endpoints,
 and a browser against the Board and public fixture. Deny external calls. Inject competing processes,
 a dead launch, missing credentials, invalid review, throttling and a lost update response. Run twice.
 Retain redacted event order, lease intervals, usage, hashes, item diffs, DOM checks and request counts
 with task evidence. Expect one created episode, six ordered cards, zero duplicate sends and an
 unchanged control item. Test zero cards separately. Run the full project gate on the integrated tree.
+The R1–R11 drill evidence is retained at `.spur/run/0582-drill-report.md` and
+`.spur/run/0582-drill-matrix.json`; the R12 pilot rehearsal is retained at
+`.spur/run/0583-pilot-rehearsal.md` and `.spur/run/0583-pilot-rehearsal.json`.
 
 Use five cover views and twelve card checks as a workload, not a fixed quota. At the
 [standard price](https://ai.google.dev/gemini-api/docs/pricing) checked 2026-12-28, 50–100k input
 and 8–15k output tokens imply about USD 0.025–0.048 per day before retries. This is an estimate.
-Measure billed usage, latency, memory pressure, swap and total runtime. Proposed pilot gates are zero
+Measure billed usage, latency, memory pressure, swap and total runtime. Pilot gates are zero
 critical false accepts on labeled defects, no lower acceptance of known-good examples than the offline
 baseline, no overlapping local generation, no host memory alarm, completion inside the configured
 workflow deadline and a USD 0.05 reference-day review target including retries. Set a separate
 operator-approved hard ceiling before real calls. Missing measurements hold activation.
 Use approved synthetic or cleared materials only. Roll back explicitly to offline mode under host
 admission or leave reviews pending. Preserve evidence and outstanding repairs. No automatic rollout.
+
+### Pilot decision table
+
+The rehearsal in `scripts/tests/daily-review-recovery.heavy.test.ts` (R12 / task 0583) is synthetic:
+it proves the gate and rollback mechanics but cannot establish real accuracy or cost. Operator-approved
+measurement on the cleared labeled set (same bytes and bindings under `offline` and opt-in `gemini`
+policies) and the seventeen-review reference workload (5 cover views + 12 card checks: 6 cards ×
+raw/final) decides activation. Record model, policy revision, adapter revision, prompt revision,
+latency, swap before/after and peak memory. Each row is a gate: a missing measurement or any failed
+target yields **HOLD**.
+
+| Gate | Measurement | Target | Missing / failed |
+| --- | --- | --- | --- |
+| Labeled evaluation set | Same cleared labeled layers evaluated under both `offline` and opt-in `gemini` policies | same labeled set and counts in both arms | HOLD |
+| Critical accuracy | Cloud decisions on the labeled set that accept a labeled critical defect | zero critical false accepts and every labeled defect explicitly rejected (offline baseline also zero) | HOLD |
+| Known-good acceptance | Cloud acceptance of labeled known-good layers against the offline baseline | cloud ≥ offline (no regression) | HOLD |
+| Reference-day cost | Ledger settled charges plus the reserved bound for every unknown charge and every billed retry across the 17-review workload (5 cover views + 12 card checks) | at most USD 0.05 per reference day | HOLD |
+| Local generation | VoxCPM and H3 heavy execution intervals on the shared host lease | no overlapping local generation | HOLD |
+| Host memory | `kern.memorystatus_vm_pressure_level` where exposed, host swap used before/after, peak process-group RSS | pressure ≤ 1 (normal), swap growth ≤ 256 MiB, peak RSS ≤ 1 GiB; swap and peak recorded | HOLD |
+| Elapsed time | Wall time of the reference review workload against the configured workflow deadline (`--timeout-ms`, default 13,500 s) | completion inside the deadline | HOLD |
+| Recorded versions | Model, policy revision, adapter revision, prompt revision, latency, swap and peak memory | all recorded in retained evidence | HOLD |
+| Operator approval (separate) | Paid calls, hard ceiling (`workflows.kk-news-generate.visual_review_limit_usd`), activation | explicit operator approval for each; never inferred from a rehearsal GO | not activated |
+| Rollback | Explicit switch to `visual_review_mode: offline` under host admission or leave reviews pending | pending repairs, review evidence and the local generation policy preserved; zero remote calls | HOLD / no automatic rollout |
+
+L5 compatibility: `offline` keeps the [L5 contract](daily-h3-visual-review.md) as the baseline for
+local review decisions, review versions and resume; the cloud adapter is opt-in on the same request,
+decision and ledger contract and does not alter offline artifacts.
+
+### Explicit rollback
+
+Switch `workflows.kk-news-generate.visual_review_mode` to `offline` (or leave pending reviews
+pending) under host admission. A changed pinned policy revision is refused (exit 5) until the
+operator writes `review-policy-approval.json` with `{"revision":"<offline revision>"}` in the run
+directory. Rollback preserves `4-publish/artwork-status.json`, `4-publish/artwork-repair.json`, the
+explicit enrollment queue, frozen bundle evidence, review receipts and `review-ledger.sqlite`, and
+the 0577 local generation host lease policy; it makes zero remote calls and never auto-activates
+paid review. `docs/04_DESIGN.md` mirrors the implemented config keys, CLI/report/Board surfaces and
+rollback behavior. A `GO` only accepts the measured numbers; paid calls, the hard ceiling and
+activation remain separate operator decisions.
 
 ## Implementation order
 

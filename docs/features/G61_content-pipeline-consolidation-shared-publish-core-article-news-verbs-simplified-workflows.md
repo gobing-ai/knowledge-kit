@@ -6,7 +6,7 @@ status: done
 priority: P1
 tags: []
 created_at: "2026-11-13T17:30:35.983Z"
-updated_at: "2026-12-13T19:03:17.027Z"
+updated_at: "2026-12-29T10:07:42.885Z"
 ---
 
 # G61: Content pipeline consolidation: shared publish core, article/news verbs, simplified workflows
@@ -19,7 +19,7 @@ removing the boundary drift between them: one neutral publish core, one publish 
 workflow is `kk-publish.yaml` (nine nodes, both content nouns; shipped by task 0366); the news
 generate side is `kk-news-generate.yaml` (twenty nodes, one executor var; shipped by task 0367); the article
 generate side is `kk-article-generate.yaml` (thirteen states, one executor var; shipped by task 0368). Decision record:
-ADR-053 (accepted 2026-11-13). Supersedes the remaining scope of G21 where they overlap.
+ADR-053 (accepted 2026-11-13). Supersedes the remaining scope of G21 where they overlap. The daily-news artwork reconciliation companion workflow is `kk-artwork-reconcile.yaml` (task 0580, ADR-075: one deduplicated due step over an explicit enrollment queue, run by the scheduler).
 
 ## Scope
 

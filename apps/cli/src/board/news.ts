@@ -1,12 +1,14 @@
 import { createHash } from 'node:crypto';
 import type {
     ArtifactDescriptor,
+    ArtworkStatusEvidence,
     BoardDiagnostic,
     RunCapture,
     RunResults,
     WorkflowName,
 } from '@gobing-ai/kk-board/contracts';
 import { z } from 'zod';
+import { parseArtworkStatusText } from '../artwork-status';
 import { PublishWindowSchema, ReceiptSchema } from '../publish-core';
 import { PublishOutcomeSchema, PublishPlanSchema } from '../publish-matrix';
 import {
@@ -138,6 +140,8 @@ export interface NewsPublishWindow {
 export interface NewsPublishingEvidence {
     bundle: NewsBundleEvidence | null;
     windows: NewsPublishWindow[];
+    /** Artwork delivery status; `unknown` when a legacy edition has no status record. */
+    artwork?: ArtworkStatusEvidence;
 }
 
 /** The typed news summary carried under `RunResults.summary`: generation and publishing plus counts. */
@@ -439,7 +443,24 @@ export async function publishingEvidence(input: {
         }
         windows.push({ window, recordedStatus, provenance, targets: windowTargets });
     }
-    return { bundle, windows };
+    const artworkObservation = await readWorkspaceFile('4-publish/artwork-status.json', 'json');
+    let artwork = parseArtworkStatusText(undefined).view;
+    if (artworkObservation.state === 'present' && artworkObservation.text !== undefined) {
+        const parsed = parseArtworkStatusText(artworkObservation.text);
+        artwork = parsed.view;
+        if (parsed.invalid) {
+            pushDiagnostic({
+                code: 'board.artwork.invalid',
+                message: 'The recorded artwork status is malformed; artwork completeness reads as unknown.',
+            });
+        }
+    } else if (artworkObservation.state !== 'absent') {
+        pushDiagnostic({
+            code: 'board.artwork.unreadable',
+            message: 'The recorded artwork status could not be read; artwork completeness reads as unknown.',
+        });
+    }
+    return { bundle, windows, artwork };
 }
 
 /** The frozen bundle's bounded projection — identity and names, never payload digests. */

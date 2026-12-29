@@ -17,7 +17,9 @@
  * engine rejects `${vars.x:+…}` conditionals as an undeclared reference (probe: spur 0.4.33), and R2
  * forbids assembling it with a multi-command shell.
  */
-import { basename, join, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { basename, dirname, join, resolve } from 'node:path';
+import type { DailyReviewPolicyReceipt } from '@gobing-ai/kk-core';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import { type Command, CommanderError } from 'commander';
 import {
@@ -28,11 +30,15 @@ import {
     resolveRun,
 } from '../content-types';
 import {
+    completePublishHandoff,
     DEFAULT_TIMEOUT_MS,
     type LaunchReceipt,
     launchWorkflow,
     type PlannedLaunch,
     PUBLISH_WORKFLOW,
+    type PublishHandoffClaim,
+    readPublishSettlement,
+    reconcilePublishHandoff,
 } from '../launch';
 import { consoleOutput } from '../output';
 import { resolvePackageRoot } from '../package-root';
@@ -41,7 +47,12 @@ import { resolveFrozenRunDate } from '../publish-dispatch';
 import { resolveBundlePath } from '../publish-matrix';
 import { resolveAbsoluteWorksDir } from '../works-dir';
 import { type ContentConfigDocument, configPath, expandHome, readConfig, resolveWorksDir } from './content';
-import { resolveNewsSettings } from './content-generate';
+import {
+    refuseChangedNewsReviewPolicy,
+    requireReadyNewsReviewPolicy,
+    resolveNewsReviewPolicy,
+    resolveNewsSettings,
+} from './content-generate';
 import { DEFAULT_MAX_REVISIONS, runArticleBundle } from './content-generate-article';
 
 /** Windows `publish` accepts (design §1.1; the matrix's own enum from 0364). */
@@ -373,11 +384,15 @@ async function generateAction(noun: string, defaultType: string, options: Genera
     const liveChannels = channelList(options.liveChannels);
     const packageRoot = await resolvePackageRoot(fs);
     const vars: Record<string, string> = { skill_dir: resolved.skillDir, preset: resolved.publish_preset };
+    let reviewPolicy: DailyReviewPolicyReceipt | undefined;
     // 0424 R2: the daily visual skills ship inside the package, so the news cover nodes read them in
     // place from this root — a scheduled run then never depends on the agent's skill discovery.
     if (type === 'news') {
         vars.visual_skill_root = join(packageRoot, 'plugins', 'kk', 'skills');
         const settings = resolveNewsSettings(config);
+        const policy = resolveNewsReviewPolicy(config);
+        reviewPolicy = requireReadyNewsReviewPolicy(policy, 'generate');
+        refuseChangedNewsReviewPolicy(run.workDir, policy, 'generate');
         // L5 rehearsal in docs/design/daily-h3-visual-review.md. Reserve one repair
         // per asset, up to two inline figures and a text-only retry after a reference.
         const localCover = settings.cover_provider === 'h3-local';
@@ -462,6 +477,7 @@ async function generateAction(noun: string, defaultType: string, options: Genera
         identityVar: type === 'news' ? 'run_date' : 'slug',
         vars,
         writerSkill: { dir: resolved.skillDir, sha256: resolved.skillSha256 },
+        ...(reviewPolicy === undefined ? {} : { reviewPolicy }),
         ...(options.agent === undefined ? {} : { agent: options.agent }),
         ...(timeoutMs === undefined ? {} : { timeoutMs }),
         ...(options.allowDirty === undefined ? {} : { allowDirty: options.allowDirty }),
@@ -580,6 +596,12 @@ async function publishRun(settings: PublishRunSettings): Promise<LaunchReceipt> 
         if (failed) {
             const workflowPath = await resolveWorkflowPath(resolved.workflow, settings.config, fs);
             const packageRoot = await resolvePackageRoot(fs);
+            let reviewPolicy: DailyReviewPolicyReceipt | undefined;
+            if (type === 'news') {
+                const policy = resolveNewsReviewPolicy(settings.config);
+                reviewPolicy = requireReadyNewsReviewPolicy(policy, 'generate');
+                refuseChangedNewsReviewPolicy(run.workDir, policy, 'generate');
+            }
             const generated = await launchWorkflow({
                 type,
                 workflow: resolved.workflow,
@@ -603,6 +625,7 @@ async function publishRun(settings: PublishRunSettings): Promise<LaunchReceipt> 
                         : {}),
                 },
                 writerSkill: { dir: resolved.skillDir, sha256: resolved.skillSha256 },
+                ...(reviewPolicy === undefined ? {} : { reviewPolicy }),
                 ...(settings.agent === undefined ? {} : { agent: settings.agent }),
                 ...(settings.timeoutMs === undefined ? {} : { timeoutMs: settings.timeoutMs }),
                 // R9: a dry run plans only — no lock, no receipt, no child — so the leg inherits the
@@ -674,6 +697,10 @@ async function publishRun(settings: PublishRunSettings): Promise<LaunchReceipt> 
     // 0373: `noun` selects the step verbs, so it must follow the RESOLVED content type rather than
     // the CLI word the operator typed — `kk article publish --type news` is a news run, and its
     // switchboard block is `content_types.news.channels`.
+    if (type === 'news' && settings.dryRun !== true) {
+        refuseChangedNewsReviewPolicy(run.workDir, resolveNewsReviewPolicy(settings.config), 'publish');
+    }
+
     const vars: Record<string, string> = { preset: presetName, window: settings.window, noun: nounForType(type) };
     if (requestedDate !== undefined) vars.run_date = requestedDate;
     else if (bundleDate !== undefined) vars.run_date = bundleDate;
@@ -683,6 +710,32 @@ async function publishRun(settings: PublishRunSettings): Promise<LaunchReceipt> 
     // A rehearsal is a word in the node command, not a boolean the workflow would have to test.
     if (settings.dummy === true) vars.dummy = '--dummy';
     if (settings.retry === true) vars.retry = 'true';
+
+    const parentRunId = stableParentRunId(bundle, run.run);
+    let claim: PublishHandoffClaim | undefined;
+    if (settings.dryRun !== true && bundle !== null) {
+        const bundleDigest = createHash('sha256')
+            .update(await fs.readFile(bundlePath))
+            .digest('hex');
+        const decision = await reconcilePublishHandoff({
+            fs,
+            workDir: run.workDir,
+            window: settings.window,
+            parentRunId,
+            bundleDigest,
+        });
+        if (decision.action === 'blocked') fail(5, 'kk.content.publish', decision.reason);
+        if (decision.action === 'settled') {
+            return writeSettledPublishReceipt(fs, receiptPath, {
+                type,
+                run,
+                window: settings.window,
+                parentRunId,
+                reason: decision.reason,
+            });
+        }
+        claim = decision.claim ?? undefined;
+    }
 
     const receipt = await launchWorkflow({
         type,
@@ -696,14 +749,86 @@ async function publishRun(settings: PublishRunSettings): Promise<LaunchReceipt> 
         vars,
         window: settings.window,
         receiptPath,
+        stableParentRunId: parentRunId,
         ...(settings.agent === undefined ? {} : { agent: settings.agent }),
         ...(settings.timeoutMs === undefined ? {} : { timeoutMs: settings.timeoutMs }),
         ...(settings.allowDirty === undefined ? {} : { allowDirty: settings.allowDirty }),
         ...(settings.dryRun === undefined ? {} : { dryRun: settings.dryRun }),
     });
-    if (receipt.dryRun === undefined || planned.length === 0) return receipt;
+    let completed = receipt;
+    if (claim !== undefined && receipt.dryRun === undefined) {
+        const claimDone = await completePublishHandoff({
+            fs,
+            workDir: run.workDir,
+            claim,
+            runId: receipt.runId,
+            status: receipt.status,
+        });
+        const settlement = await readPublishSettlement(fs, run.workDir);
+        completed = {
+            ...receipt,
+            parentRunId,
+            ...(settlement.length === 0 ? {} : { settlement }),
+            reason: receipt.reason ?? `guarded publication handoff ${claimDone.state}`,
+        };
+        await writeReceiptFile(fs, receiptPath, completed);
+    }
+    if (completed.dryRun === undefined || planned.length === 0) return completed;
     // A dry run reports the whole chain it would have run, generate leg first.
-    return { ...receipt, dryRun: { ...receipt.dryRun, chained: planned } };
+    return { ...completed, dryRun: { ...completed.dryRun, chained: planned } };
+}
+
+/** Stable bundle parent identity for the publication handoff and 0579 artwork status. */
+function stableParentRunId(bundle: JsonObject | null, run: string): string {
+    const parent = typeof bundle?.parentRunId === 'string' ? bundle.parentRunId : bundle?.runId;
+    return typeof parent === 'string' && parent !== '' ? parent : `kk-content-${run}`;
+}
+
+/** Rewrite a publish receipt with its structured terminal recovery fields. */
+async function writeReceiptFile(fs: FileSystem, path: string, receipt: LaunchReceipt): Promise<void> {
+    await fs.ensureDir(dirname(path));
+    await fs.writeFile(path, `${JSON.stringify(receipt, null, 2)}\n`);
+}
+
+/** Write a terminal publish receipt after the handoff guard settled without relaunching. */
+async function writeSettledPublishReceipt(
+    fs: FileSystem,
+    receiptPath: string,
+    context: {
+        type: string;
+        run: { run: string; workDir: string };
+        window: string;
+        parentRunId: string;
+        reason: string;
+    },
+): Promise<LaunchReceipt> {
+    const existing = await readJson(fs, receiptPath);
+    const now = new Date().toISOString();
+    const settlement = await readPublishSettlement(fs, context.run.workDir);
+    const receipt: LaunchReceipt = {
+        ...(existing === null ? {} : (existing as unknown as Partial<LaunchReceipt>)),
+        schemaVersion: 1,
+        workflow: PUBLISH_WORKFLOW,
+        type: context.type,
+        run: context.run.run,
+        runId:
+            typeof existing?.runId === 'string' && existing.runId !== ''
+                ? existing.runId
+                : `kk-publish-${context.run.run}-recovered`,
+        status: 'done',
+        executor: typeof existing?.executor === 'string' ? existing.executor : 'inline',
+        checkoutCommit: typeof existing?.checkoutCommit === 'string' ? existing.checkoutCommit : null,
+        startedAt: typeof existing?.startedAt === 'string' ? existing.startedAt : now,
+        finishedAt: now,
+        workDir: context.run.workDir,
+        window: context.window,
+        exitCode: 0,
+        parentRunId: context.parentRunId,
+        reason: context.reason,
+        ...(settlement.length === 0 ? {} : { settlement }),
+    };
+    await writeReceiptFile(fs, receiptPath, receipt);
+    return receipt;
 }
 
 /** `kk <noun> publish` — window/consent validation, admission, then one supervised `kk-publish`. */

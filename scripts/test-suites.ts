@@ -77,6 +77,12 @@ export const HEAVY_TEST_PATTERNS: readonly string[] = [
     // 0554: a real `spur self serve --gateway` child process plus the lazily-spawned project server
     // (disposable HOME/registry); the fake-gateway failure contract stays in the fast tier.
     'scripts/tests/guard-news-scheduler.heavy.test.ts',
+    // 0577: real child processes race VoxCPM resident workers and direct H3 stages against
+    // instrumented local model stubs under the shared host generation lease.
+    'scripts/tests/daily-local-admission.heavy.test.ts',
+    // 0582: integrated daily recovery drill over real kk/Spur processes, authenticated loopback
+    // publisher/Gemini endpoints, instrumented generation children and installed Chromium Board.
+    'scripts/tests/daily-review-recovery.heavy.test.ts',
 ];
 
 export type TestSuiteMode = 'fast' | 'heavy';

@@ -3,9 +3,9 @@ name: Architecture Decision Record
 doc: 00_ADR
 owns: WHY — which cross-cutting decision was made, and the one-line reason
 authority: authoritative
-version: 1.63.0
+version: 1.64.0
 created_at: 2026-05-28
-updated_at: 2026-12-28
+updated_at: 2026-12-29
 edit_rules: 99 §6.1
 sync: [T1, T2]
 ---
@@ -2482,7 +2482,7 @@ measured failure is caused by it, and weibo, juejin and xhs depend on behaviour 
 
 ## ADR-074: Daily visual judgment may run remotely under explicit operator policy
 
-**Status:** Accepted (design) · **Date:** 2026-12-28 · **Feature:** L6 · **Complements:** ADR-070
+**Status:** Accepted (implemented — L6 0574–0576) · **Date:** 2026-12-28 · **Feature:** L6 · **Complements:** ADR-070
 
 **Decision.** Allow an explicitly selected remote reviewer for daily news. Keep synthesis, rendering,
 evidence validation and publication authority local. An unavailable reviewer leaves pending evidence.
@@ -2492,9 +2492,19 @@ reviewer setting on 28 December. Automatic fallback could recreate the contentio
 
 **Detail:** [Daily review and recovery](design/daily-review-recovery.md).
 
+**Implementation note (2026-12-29).** One typed resolver pins a redacted policy revision in launch
+and review receipts; the stage revalidates the run's `.review-policy.json` state, refuses missing
+setup before work and refuses a changed pin pending explicit `review-policy-approval.json`
+reapproval. Only the adapter sends a fresh allowlisted projection of re-encoded metadata-stripped
+pixels and cleared copy with no provider tools; local checks keep ambiguous evidence pending. The
+edition ledger reserves worst-case cost and attempts before network I/O, retries only transient
+timeouts/429/5xx (three total attempts across restarts), and stops on authentication, invalid
+output or budget exhaustion with unknown usage explicit and reserved. Activation remains an
+explicit operator decision; there is no automatic rollout or local-model fallback.
+
 ## ADR-075: Podcast delivery and artwork completeness have independent outcomes
 
-**Status:** Accepted (design) · **Date:** 2026-12-28 · **Feature:** L6 · **Complements:** ADR-070
+**Status:** Accepted (implemented — L6 0577–0583) · **Date:** 2026-12-28 · **Feature:** L6 · **Complements:** ADR-070
 
 **Decision.** Allow safety-cleared audio to ship with missing art recorded as partial. Reconcile
 only the bound episode until public verification confirms every requested asset.
@@ -2503,3 +2513,11 @@ only the bound episode until public verification confirms every requested asset.
 article-link update alone could not restore them.
 
 **Detail:** [Episode reconciliation](design/daily-review-recovery.md#episode-reconciliation).
+
+**Implementation note (2026-12-29).** Safety-cleared audio publishes with `partial` artwork recorded
+in the separate `4-publish/artwork-status.json` while frozen bundle bytes stay untouched; unsafe
+audio remains blocked. The bounded `kk news reconcile-artwork` step over an explicit enrollment
+queue repairs only the bound episode under a per-item lease (identity/revision revalidation,
+uploads before mutation, only owned keys, readback on uncertain response, 1/5/15-minute retries
+then `exhausted`). Public-page verification of the episode and expected assets gates `complete`,
+and a confirmed write is never repeated for edge-cache lag; no path creates an episode or fans out.

@@ -106,7 +106,12 @@ async function expectDead(pid: number, timeoutMs = 2000): Promise<void> {
 
 const clientOptions = (mode: string, profiles: string = SHIPPED_PROFILES) => ({
     workerCommand: ['bun', FAKE, mode],
-    env: { ...process.env, VOXCPM_DEVICE: 'cpu', VOXCPM_PROFILES_PATH: profiles } as Record<string, string | undefined>,
+    env: {
+        ...process.env,
+        VOXCPM_DEVICE: 'cpu',
+        VOXCPM_PROFILES_PATH: profiles,
+        KK_LOCAL_GENERATION_LEASE_PATH: join(dir, 'local-generation.lease'),
+    } as Record<string, string | undefined>,
 });
 
 /**
@@ -220,6 +225,7 @@ describe('voxcpm-tts entry (AC4)', () => {
         process.env.VOXCPM_DEVICE = 'cpu';
         process.env.VOXCPM_PROFILES_PATH = SHIPPED_PROFILES;
         process.env.FAKE_CHILD_PID_FILE = pidFile;
+        process.env.KK_LOCAL_GENERATION_LEASE_PATH = join(dir, 'local-generation.lease');
 
         const out = join(dir, 'content.json');
         const result = spawnPluginEntry({

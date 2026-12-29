@@ -23,6 +23,7 @@
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import type { RunCaptureInput, WorkflowName } from '@gobing-ai/kk-board/contracts';
+import type { DailyReviewPolicyReceipt } from '@gobing-ai/kk-core';
 import { openStore, resolveStorePath } from '@gobing-ai/kk-store';
 import {
     createNodeFileSystem,
@@ -38,6 +39,17 @@ import { allowlistedKeys, WORKFLOW_NAMES } from './board/manifest';
 import { syncLedger } from './commands/ledger';
 import { resolveKkConfigPath } from './invoke';
 import { digestPushForLaunch } from './news-digest-push';
+import {
+    classifyNewsRecovery,
+    type NewsRecoveryClassification,
+    type NewsRecoveryOwnership,
+    type NewsRecoveryPolicy,
+    type NewsRecoveryReadback,
+    type NewsRecoverySeams,
+    type NewsRecoverySettlement,
+    type NewsRecoveryState,
+    type NewsRecoveryStrategy,
+} from './news-recovery';
 import { consoleOutput } from './output';
 import { findPackageRoot } from './package-root';
 import { resolveBundlePath } from './publish-matrix';
@@ -72,8 +84,56 @@ export interface LaunchReceipt {
     reason?: string;
     exitCode: number;
     writerSkill?: { dir: string; sha256: string };
+    /** Redacted effective visual-review policy pinned for this run (news generation only). */
+    reviewPolicy?: DailyReviewPolicyReceipt;
+    /** Stable parent identity of a linked/resumed attempt (task 0578 → 0579). */
+    parentRunId?: string;
+    /** Structured recovery evidence retained when an interrupted attempt was reconciled (0578 → 0579). */
+    recovery?: LaunchRecoveryReceipt;
+    /** Publication settlement evidence retained on the receipt for downstream artwork status (0579). */
+    settlement?: NewsRecoverySettlement[];
     dryRun?: { workflowPath: string; vars: Record<string, string>; argv: string[]; chained?: PlannedLaunch[] };
 }
+
+/** Structured recovery fields carried on a reconciled launch receipt (task 0578 → 0579). */
+export interface LaunchRecoveryReceipt {
+    state: NewsRecoveryState;
+    reason: string;
+    parentRunId?: string;
+    resume?: { strategy: NewsRecoveryStrategy; runId: string };
+    ownership: NewsRecoveryOwnership;
+    policy: NewsRecoveryPolicy;
+    reservationDigest: string;
+    selections: string[];
+    artifacts: string[];
+    bundleDigest?: string;
+    settlement: NewsRecoverySettlement[];
+    readback?: NewsRecoveryReadback;
+}
+
+export {
+    type ClassifyNewsRecoveryOptions,
+    type CompletePublishHandoffOptions,
+    classifyNewsRecovery,
+    completePublishHandoff,
+    type NewsRecoveryClassification,
+    type NewsRecoveryHashes,
+    type NewsRecoveryOwnership,
+    type NewsRecoveryPolicy,
+    type NewsRecoveryReadback,
+    type NewsRecoverySeams,
+    type NewsRecoverySettlement,
+    type NewsRecoveryState,
+    type NewsRecoveryStrategy,
+    type PublishHandoffClaim,
+    type PublishHandoffDecision,
+    publishHandoffPath,
+    type ReconcilePublishHandoffOptions,
+    readPublishHandoffClaim,
+    readPublishSettlement,
+    reconcilePublishHandoff,
+    writePublishHandoffClaim,
+} from './news-recovery';
 
 /**
  * One launch a dry run planned but did not perform. A `publish --unattended --dry-run` plans the
@@ -138,6 +198,8 @@ export interface LaunchDeps {
      * sites and tests stay hermetic; the default wires the real `pushDigest`.
      */
     pushDigest?: (input: { workflow: string; workDir: string; runDate: string; trigger: string }) => Promise<void>;
+    /** 0578 recovery seams (0577 lease, Spur attempt status, readback, 0574 policy revision). */
+    recovery?: NewsRecoverySeams;
 }
 
 /** One supervised launch: the resolved run plus the posture flags of the launching verb. */
@@ -172,6 +234,10 @@ export interface LaunchWorkflowOptions {
     dryRun?: boolean;
     /** Writer-skill audit values recorded on the receipt (generate only, design §2.2). */
     writerSkill?: { dir: string; sha256: string };
+    /** Redacted effective visual-review policy pinned on the launch receipt (news generate). */
+    reviewPolicy?: DailyReviewPolicyReceipt;
+    /** Stable parent identity for a linked attempt (task 0578 → 0579); a resume overrides it. */
+    stableParentRunId?: string;
     /** Refusal reasons the launching verb already established (e.g. a missing writer skill, R4). */
     preflightReasons?: string[];
     /**
@@ -474,6 +540,10 @@ export interface RecoverAbandonedRunsOptions {
     workflow: string;
     storePath?: string;
     now?: () => number;
+    /** 0578 recovery seams; production launch passes the engine seam and the resolved spur binary. */
+    seams?: NewsRecoverySeams;
+    spawn?: ProcessExecutor;
+    spurBin?: string;
 }
 
 /**
@@ -512,7 +582,6 @@ export async function recoverAbandonedRuns(options: RecoverAbandonedRunsOptions)
         const runId = typeof receipt.runId === 'string' ? receipt.runId : '';
         const run = typeof receipt.run === 'string' ? receipt.run : '';
         if (runId === '' || run === '') continue;
-        if (await fs.exists(await resolveBundlePath(fs, dir))) continue;
         found.push({ path, receipt, runId, run });
     }
     if (found.length === 0) return [];
@@ -521,10 +590,22 @@ export async function recoverAbandonedRuns(options: RecoverAbandonedRunsOptions)
     const recovered: AbandonedRunRecovery[] = [];
     try {
         for (const candidate of found) {
-            const lock = await store.locks.current(`${workflow}-${candidate.run}`);
-            const live =
-                lock !== undefined && lock.ownerRun === candidate.runId && lock.acquiredAt + lock.ttlMs > nowMs;
-            if (live) continue;
+            // Classify FIRST: reclamation must never discard a resumable or live-owned run before the
+            // resume decision (2026-12-28 refine correction). Only a proven non-resumable abandoned
+            // launch takes the legacy cleanup path.
+            const classification = await classifyNewsRecovery({
+                fs,
+                workDir: join(root, candidate.run),
+                workflow,
+                receiptPath: candidate.path,
+                storePath,
+                now: options.now ?? (() => Date.now()),
+                run: candidate.run,
+                ...(options.seams === undefined ? {} : { seams: options.seams }),
+                ...(options.spawn === undefined ? {} : { spawn: options.spawn }),
+                ...(options.spurBin === undefined ? {} : { spurBin: options.spurBin }),
+            });
+            if (classification.state !== 'abandoned') continue;
             const topics = new Set(
                 (await store.selections.listByRun(candidate.runId))
                     .filter((row) => row.status === 'selected')
@@ -593,6 +674,81 @@ export function createLaunchDeps(): LaunchDeps {
         // the launch receipt, and reports through stderr only.
         pushDigest: (input) => digestPushForLaunch(input),
     };
+}
+
+/** Project a recovery classification onto its receipt-safe structured fields (0578 → 0579). */
+export function launchRecoveryReceiptOf(classification: NewsRecoveryClassification): LaunchRecoveryReceipt {
+    return {
+        state: classification.state,
+        reason: classification.reason,
+        ...(classification.parentRunId === undefined ? {} : { parentRunId: classification.parentRunId }),
+        ...(classification.resume === undefined ? {} : { resume: classification.resume }),
+        ownership: classification.ownership,
+        policy: classification.policy,
+        reservationDigest: classification.hashes.reservationDigest,
+        selections: classification.hashes.selections,
+        artifacts: classification.hashes.artifacts,
+        ...(classification.hashes.bundleDigest === undefined
+            ? {}
+            : { bundleDigest: classification.hashes.bundleDigest }),
+        settlement: classification.settlement,
+        ...(classification.readback === undefined ? {} : { readback: classification.readback }),
+    };
+}
+
+function recoverySeamsFor(options: LaunchWorkflowOptions, deps: LaunchDeps): NewsRecoverySeams {
+    return {
+        ...(deps.recovery ?? {}),
+        ...(options.reviewPolicy === undefined || deps.recovery?.policyRevision !== undefined
+            ? {}
+            : { policyRevision: options.reviewPolicy.revision }),
+    };
+}
+
+/** Recovery decision for the edition this launch is about to (re)enter. */
+interface CurrentLaunchRecovery {
+    classification?: NewsRecoveryClassification;
+    blocked?: { state: NewsRecoveryState; reason: string };
+    settled?: NewsRecoveryClassification;
+    resume?: { strategy: NewsRecoveryStrategy; runId: string; parentRunId: string };
+}
+
+async function inspectCurrentLaunchRecovery(
+    options: LaunchWorkflowOptions,
+    deps: LaunchDeps,
+    context: { receiptPath: string; spurBin: string; seams: NewsRecoverySeams },
+): Promise<CurrentLaunchRecovery> {
+    if (!(await deps.fs.exists(context.receiptPath))) return {};
+    const classification = await classifyNewsRecovery({
+        fs: deps.fs,
+        workDir: options.workDir,
+        workflow: options.workflow,
+        receiptPath: context.receiptPath,
+        now: () => deps.now().getTime(),
+        run: options.run,
+        ...(options.window === undefined ? {} : { window: options.window }),
+        spawn: deps.spawn,
+        spurBin: context.spurBin,
+        seams: context.seams,
+    });
+    if (classification.state === 'live' || classification.state === 'uncertain') {
+        return { classification, blocked: { state: classification.state, reason: classification.reason } };
+    }
+    if (classification.state === 'settled') return { classification, settled: classification };
+    if (classification.state === 'resumable' && classification.resume !== undefined) {
+        if (classification.resume.strategy === 'handoff' && options.workflow !== PUBLISH_WORKFLOW) {
+            return { classification, settled: classification };
+        }
+        return {
+            classification,
+            resume: {
+                strategy: classification.resume.strategy,
+                runId: classification.resume.runId,
+                parentRunId: classification.parentRunId ?? classification.runId,
+            },
+        };
+    }
+    return { classification };
 }
 
 /**
@@ -708,6 +864,8 @@ export async function launchWorkflow(options: LaunchWorkflowOptions): Promise<La
         workDir: options.workDir,
         ...(options.window === undefined ? {} : { window: options.window }),
         ...(options.writerSkill === undefined ? {} : { writerSkill: options.writerSkill }),
+        ...(options.reviewPolicy === undefined ? {} : { reviewPolicy: options.reviewPolicy }),
+        ...(options.stableParentRunId === undefined ? {} : { parentRunId: options.stableParentRunId }),
     };
 
     const preflight = (): Promise<PreflightOutcome> =>
@@ -730,25 +888,6 @@ export async function launchWorkflow(options: LaunchWorkflowOptions): Promise<La
         return { ...base, status: 'running', exitCode: 0, dryRun: { workflowPath: options.workflowPath, vars, argv } };
     }
 
-    // A launch killed without a catchable signal leaves a `running` receipt and reserved store rows;
-    // reclaim them before taking this launch's lock so the next day's pool is not starved (2026-12-26).
-    try {
-        const recovered = await recoverAbandonedRuns({
-            fs: deps.fs,
-            worksDir: options.worksDir,
-            workflow: options.workflow,
-            now: () => deps.now().getTime(),
-        });
-        for (const entry of recovered) {
-            consoleOutput.error(
-                `  ~ recovered abandoned run ${entry.runId} (${entry.run}): released ${entry.released} selection row(s)`,
-            );
-        }
-    } catch (error) {
-        consoleOutput.error(
-            `  ~ abandoned-run recovery warning: ${error instanceof Error ? error.message : String(error)}`,
-        );
-    }
     const lockName = `${options.workflow}-${options.run}`;
     const claim = await deps.lock.acquire(lockName, runId, timeoutMs);
     if (!claim.acquired) {
@@ -774,10 +913,57 @@ export async function launchWorkflow(options: LaunchWorkflowOptions): Promise<La
 
     let unsubscribe: (() => void) | undefined;
     try {
+        const seams = recoverySeamsFor(options, deps);
+        // 0578: classify under the edition lock BEFORE any reclamation. Live or uncertain ownership
+        // stops the launch and leaves the existing receipt and reservations untouched.
+        let recoveryPlan: CurrentLaunchRecovery = {};
+        try {
+            recoveryPlan = await inspectCurrentLaunchRecovery(options, deps, { receiptPath, spurBin, seams });
+        } catch (error) {
+            consoleOutput.error(`  ~ launch recovery warning: ${errorText(error)}`);
+        }
+        if (recoveryPlan.blocked !== undefined) {
+            const reason = `recovery blocked (${recoveryPlan.blocked.state}): ${recoveryPlan.blocked.reason}`;
+            consoleOutput.error(`${options.workflow} ${options.run} launch refused: ${reason}`);
+            return { ...base, status: 'refused', exitCode: 6, reason };
+        }
+        // A launch killed without a catchable signal leaves a `running` receipt and reserved store rows;
+        // reclaim them after classification so the next day's pool is not starved (2026-12-26).
+        try {
+            const recovered = await recoverAbandonedRuns({
+                fs: deps.fs,
+                worksDir: options.worksDir,
+                workflow: options.workflow,
+                now: () => deps.now().getTime(),
+                seams,
+                spawn: deps.spawn,
+                spurBin,
+            });
+            for (const entry of recovered) {
+                consoleOutput.error(
+                    `  ~ recovered abandoned run ${entry.runId} (${entry.run}): released ${entry.released} selection row(s)`,
+                );
+            }
+        } catch (error) {
+            consoleOutput.error(`  ~ abandoned-run recovery warning: ${errorText(error)}`);
+        }
+        const recoveryParent = recoveryPlan.resume?.parentRunId ?? recoveryPlan.classification?.parentRunId;
+        const recoveredBase =
+            recoveryPlan.classification !== undefined &&
+            (recoveryPlan.resume !== undefined || recoveryPlan.settled !== undefined)
+                ? {
+                      ...base,
+                      ...(recoveryParent === undefined ? {} : { parentRunId: recoveryParent }),
+                      recovery: launchRecoveryReceiptOf(recoveryPlan.classification),
+                      ...(recoveryPlan.classification.settlement.length === 0
+                          ? {}
+                          : { settlement: recoveryPlan.classification.settlement }),
+                  }
+                : base;
         const refusal = await preflight();
         if (refusal.reasons.length > 0) {
             const refused: LaunchReceipt = {
-                ...base,
+                ...recoveredBase,
                 status: 'refused',
                 exitCode: 5,
                 finishedAt: deps.now().toISOString(),
@@ -791,6 +977,47 @@ export async function launchWorkflow(options: LaunchWorkflowOptions): Promise<La
         }
         for (const warning of refusal.warnings) consoleOutput.error(`  ~ ${warning}`);
 
+        if (recoveryPlan.settled !== undefined && recoveryPlan.classification !== undefined) {
+            // A reconciled attempt whose work is already settled (or whose frozen bundle hands off to
+            // publication) writes its terminal receipt now without spawning a duplicate workflow
+            // (2026-12-28: a completed recovery left the launch receipt `running`).
+            const settledReceipt: LaunchReceipt = {
+                ...recoveredBase,
+                status: 'done',
+                exitCode: 0,
+                finishedAt: deps.now().toISOString(),
+                reason: `recovered ${options.workflow} ${options.run}: ${recoveryPlan.classification.reason}`,
+            };
+            await writeReceipt(deps.fs, receiptPath, settledReceipt);
+            try {
+                await deps.ledgerSync({
+                    workflow: options.workflow,
+                    worksDir: options.worksDir,
+                    workDir: options.workDir,
+                });
+            } catch (error) {
+                consoleOutput.error(`  ! ledger sync failed: ${errorText(error)}`);
+            }
+            if (deps.pushDigest !== undefined) {
+                try {
+                    await deps.pushDigest({
+                        workflow: options.workflow,
+                        workDir: options.workDir,
+                        runDate: options.run,
+                        trigger: options.workflow === PUBLISH_WORKFLOW ? (options.window ?? 'generate') : 'generate',
+                    });
+                } catch (error) {
+                    consoleOutput.error(`kk.news.digest.push: ${errorText(error)}`);
+                }
+            }
+            return settledReceipt;
+        }
+        if (recoveryPlan.resume !== undefined) {
+            consoleOutput.error(
+                `  ~ resuming interrupted ${options.workflow} ${options.run} via ${recoveryPlan.resume.strategy} ${recoveryPlan.resume.runId}`,
+            );
+        }
+
         // Board capture binding (task 0391) runs while the lock is held, before the running
         // receipt: a refused binding refuses the launch before anything is written; notes ride
         // the terminal receipt.
@@ -798,7 +1025,7 @@ export async function launchWorkflow(options: LaunchWorkflowOptions): Promise<La
         if (bound.refusal !== undefined) {
             // Same fold as the terminal receipt: refusal first, any earlier note after it.
             const refused: LaunchReceipt = {
-                ...base,
+                ...recoveredBase,
                 status: 'refused',
                 exitCode: 5,
                 finishedAt: deps.now().toISOString(),
@@ -811,7 +1038,11 @@ export async function launchWorkflow(options: LaunchWorkflowOptions): Promise<La
         }
         notes.push(...bound.notes);
 
-        await writeReceipt(deps.fs, receiptPath, { ...base, status: 'running', exitCode: 1 });
+        await writeReceipt(deps.fs, receiptPath, { ...recoveredBase, status: 'running', exitCode: 1 });
+        const childArgs =
+            recoveryPlan.resume?.strategy === 'continue'
+                ? ['--no-logo', 'workflow', 'continue', recoveryPlan.resume.runId, '--yes']
+                : argv;
 
         let interrupted = false;
         const controller = new AbortController();
@@ -825,7 +1056,7 @@ export async function launchWorkflow(options: LaunchWorkflowOptions): Promise<La
         });
         const result: ProcessResult = await deps.spawn.run({
             command: spurBin,
-            args: argv,
+            args: childArgs,
             timeout: timeoutMs,
             signal: controller.signal,
             label: `${options.workflow} ${options.run}`,
@@ -908,7 +1139,7 @@ export async function launchWorkflow(options: LaunchWorkflowOptions): Promise<La
         }
 
         const receipt: LaunchReceipt = {
-            ...base,
+            ...recoveredBase,
             status,
             exitCode,
             finishedAt: deps.now().toISOString(),

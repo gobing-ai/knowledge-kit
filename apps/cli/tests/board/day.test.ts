@@ -173,7 +173,42 @@ describe('projectDay — the join (AC1, R1)', () => {
         expect(digest.sources['windows.after-generate']).toBe('4-publish/plan.after-generate.json');
         expect(digest.sources['windows.after-generate.launch']).toBe('4-publish/schedule-receipt.after-generate.json');
         expect(digest.sources.safety).toContain('4-safety-variants');
+        expect(digest.artwork).toMatchObject({ state: 'unknown', source: 'missing', nextAction: 'none' });
         expect(digest.attention).toEqual([]);
+    });
+
+    it('surfaces a partial artwork-status record on the day digest with its source', async () => {
+        const fx = healthyDay('29991230');
+        writeFileSync(
+            join(fx.dir, '4-publish', 'artwork-status.json'),
+            JSON.stringify({
+                schemaVersion: 1,
+                runDate: '2026-12-30',
+                parentRunId: fx.runId,
+                bundleDigest: 'f'.repeat(64),
+                reviewerRevision: 'rev-1',
+                deliveryIdentity: { runDate: '2026-12-30', episodeIdentity: null },
+                intent: { cover: true, social: true, cards: ['card-01'] },
+                assets: [
+                    { group: 'cards', key: 'card-01', path: '25-xhs/cards/c1.png', accepted: false, reason: 'pending' },
+                ],
+                state: 'partial',
+                attempt: 0,
+                maxAttempts: 3,
+                nextAction: 'reconcile-artwork',
+                dueAt: '2026-12-30T12:30:00.000Z',
+                createdAt: '2026-12-30T12:10:00.000Z',
+                updatedAt: '2026-12-30T12:10:00.000Z',
+            }),
+        );
+        const digest = (await projectDay({ projectPath: fx.root, fs }, '29991230')) as DailyDigest;
+        expect(digest.artwork).toMatchObject({
+            state: 'partial',
+            retryState: 'retryable',
+            nextAction: 'reconcile-artwork',
+            reasons: [{ group: 'cards', asset: 'card-01', reason: 'pending' }],
+        });
+        expect(digest.sources.artwork).toBe('4-publish/artwork-status.json');
     });
 
     it('compares a dashed plan run date against the 8-digit day instead of calling it a mismatch', async () => {

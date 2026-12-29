@@ -1,4 +1,5 @@
 import type { DailyDigest, DaySummary } from '@gobing-ai/kk-board/contracts';
+import { artworkStatusMarkdown } from '../artwork-status';
 
 /**
  * The digest renderers (G83, task 0439 — docs/design/daily-voice-ops-console.md §3).
@@ -75,6 +76,10 @@ export function renderDigestMarkdown(digest: DailyDigest): string {
         `- verdict: ${orUnknown(digest.safety.verdict, digest.safety.unknownReason)} · judge: ${digest.safety.judge ?? 'unknown'}`,
         '',
     );
+
+    if (digest.artwork !== undefined) {
+        lines.push(...artworkStatusMarkdown(digest.artwork), '');
+    }
 
     lines.push('## Attention', '');
     if (digest.attention.length === 0) {

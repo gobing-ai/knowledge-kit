@@ -51,6 +51,8 @@ describe('content command module', () => {
             'publish-report',
             'publish-send',
             'publish-settle',
+            // `reconcile-artwork` is the explicit enrolled podcast artwork repair step (0580).
+            'reconcile-artwork',
             'report',
             'status',
         ]);

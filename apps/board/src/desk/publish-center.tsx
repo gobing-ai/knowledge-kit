@@ -9,6 +9,7 @@ import type {
     DeskRunDetail,
 } from './client';
 import {
+    artworkStatusRow,
     buildPublishDagNodes,
     canLaunchPublish,
     channelBadgeLabel,
@@ -252,6 +253,8 @@ export function PublishCenter(props: PublishCenterProps) {
     }, [loadDetail, loadCatalog]);
 
     const bundle = detail?.publishSummary?.bundle;
+    const artwork = detail?.publishSummary?.artwork;
+    const artworkRow = artwork === undefined ? null : artworkStatusRow(artwork);
     const receipts = useMemo<DeskPublishReceiptSummary[]>(
         () => detail?.publishSummary?.receipts ?? [],
         [detail?.publishSummary?.receipts],
@@ -493,6 +496,48 @@ export function PublishCenter(props: PublishCenterProps) {
                     </div>
                 </CardBody>
             </Card>
+
+            {artwork === undefined || artworkRow === null ? null : (
+                <Card
+                    variant="bordered"
+                    className="card-border bg-base-100 shadow-sm kk-desk-publish-card"
+                    data-testid="publish-artwork"
+                >
+                    <CardBody>
+                        <div className="kk-desk-publish-row">
+                            <h4>Artwork Delivery</h4>
+                            <Badge
+                                variant={artworkRow.tone}
+                                size="xs"
+                                className="badge-soft font-mono"
+                                data-testid="publish-artwork-state"
+                                data-state={artworkRow.state}
+                            >
+                                {artworkRow.stateLabel}
+                            </Badge>
+                        </div>
+                        <div className="flex flex-wrap gap-3 text-sm">
+                            <span data-testid="publish-artwork-next">next action: {artworkRow.nextActionLabel}</span>
+                            <span data-testid="publish-artwork-age">age: {artworkRow.ageLabel}</span>
+                            <span data-testid="publish-artwork-retry">{artworkRow.retryLabel}</span>
+                            <span data-testid="publish-artwork-accepted">{artworkRow.acceptedLabel}</span>
+                        </div>
+                        {artworkRow.reasons.length === 0 ? (
+                            <p className="kk-desk-hint">No withheld artwork.</p>
+                        ) : (
+                            <ul className="kk-desk-hint" data-testid="publish-artwork-reasons">
+                                {artworkRow.reasons.map((reason) => (
+                                    <li key={reason}>{reason}</li>
+                                ))}
+                            </ul>
+                        )}
+                        <p className="kk-desk-hint" data-testid="publish-artwork-due">
+                            due {artworkRow.dueLabel} ·{' '}
+                            {artwork?.deliveryIdentity?.episodeIdentity?.title ?? 'identity unknown'}
+                        </p>
+                    </CardBody>
+                </Card>
+            )}
 
             <div className="kk-desk-publish-body">
                 <Card

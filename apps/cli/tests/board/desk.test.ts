@@ -1622,9 +1622,17 @@ describe('publish center backend projections (0560 R1)', () => {
 
         const unfrozen = await handler.handleRequest(get(`/api/desk/items/${id}`));
         const unfrozenBody = await body<{
-            publishSummary: { bundle: { exists: boolean; variants: string[] }; receipts: unknown[] };
+            publishSummary: {
+                bundle: { exists: boolean; variants: string[] };
+                receipts: unknown[];
+                artwork: { state: string; source: string };
+            };
         }>(unfrozen as Response);
-        expect(unfrozenBody.publishSummary).toEqual({ bundle: { exists: false, variants: [] }, receipts: [] });
+        expect(unfrozenBody.publishSummary).toEqual({
+            bundle: { exists: false, variants: [] },
+            receipts: [],
+            artwork: expect.objectContaining({ state: 'unknown', source: 'missing', nextAction: 'none' }),
+        });
 
         const workDir = join(worksDir, 'kk-desk', 'articles', slug);
         const receiptsDir = join(workDir, '4-publish', 'receipts');
@@ -1771,6 +1779,40 @@ describe('publish center backend projections (0560 R1)', () => {
         expect(brokenBody.publishSummary.bundle.exists).toBe(true);
         expect(brokenBody.publishSummary.bundle.sha256).toMatch(/^[0-9a-f]{64}$/);
         expect(brokenBody.publishSummary.bundle.variants).toEqual([]);
+
+        // Task 0579: the item detail surfaces the artwork delivery status for Publish Center.
+        await fs.writeFile(
+            join(workDir, '4-publish', 'artwork-status.json'),
+            JSON.stringify({
+                schemaVersion: 1,
+                runDate: '2026-12-07',
+                parentRunId: 'run-1',
+                bundleDigest: 'f'.repeat(64),
+                reviewerRevision: 'rev-1',
+                deliveryIdentity: { runDate: '2026-12-07', episodeIdentity: null },
+                intent: { cover: true, social: true, cards: ['card-01'] },
+                assets: [{ group: 'cover', key: 'cover', path: '23-cover/c.png', accepted: false, reason: 'pending' }],
+                state: 'partial',
+                attempt: 1,
+                maxAttempts: 3,
+                nextAction: 'reconcile-artwork',
+                dueAt: '2026-12-17T01:00:00.000Z',
+                createdAt: '2026-12-17T00:00:00.000Z',
+                updatedAt: '2026-12-17T00:00:00.000Z',
+            }),
+        );
+        const artwork = await handler.handleRequest(get(`/api/desk/items/${id}`));
+        const artworkBody = await body<{
+            publishSummary: {
+                artwork: { state: string; retryState: string; nextAction: string; reasons: { reason: string }[] };
+            };
+        }>(artwork as Response);
+        expect(artworkBody.publishSummary.artwork).toMatchObject({
+            state: 'partial',
+            retryState: 'retryable',
+            nextAction: 'reconcile-artwork',
+            reasons: [{ group: 'cover', asset: 'cover', reason: 'pending' }],
+        });
     });
 });
 

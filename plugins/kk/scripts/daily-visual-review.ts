@@ -1,9 +1,10 @@
 /** Local review only. A provider result, an OCR scan or process success cannot approve art. */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { archiveReview, rejectedArtwork } from './daily-artwork-cache.ts';
+import { reviewDecisionKey } from './daily-review-ledger.ts';
 
 const groups = { cover: '23-cover', cards: '25-xhs', inline: '22-article/illustrations' };
 type Group = keyof typeof groups;
@@ -13,12 +14,33 @@ export interface ReviewLayer {
     path: string;
     context: Data;
 }
+type PolicyMode = 'offline' | 'gemini';
+type PolicySource = 'config' | 'legacy-env' | 'default' | 'explicit';
+type PolicyAdapter = 'offline-decision' | 'offline-executable' | 'gemini';
+interface ReviewPolicy {
+    version: 1;
+    mode: PolicyMode;
+    adapter: PolicyAdapter;
+    executable: string;
+    model: string;
+    limitUsd: number;
+    source: PolicySource;
+    ready: boolean;
+    missing: string[];
+    revision: string;
+}
+type PolicyReceipt = Omit<ReviewPolicy, 'executable'>;
+const STATE_FILE = '.review-policy.json';
+const APPROVAL_FILE = 'review-policy-approval.json';
+const GEMINI_MODEL = 'gemini-3.1-flash-lite';
+const UNKNOWN_REVIEW_USAGE = { inputTokens: null, outputTokens: null, totalTokens: null, costUsd: 'unknown' };
 interface Inventory {
     version: 1;
     date: string;
     group: Group;
     layers: ReviewLayer[];
     bindings: Record<string, string>;
+    reviewPolicy?: PolicyReceipt;
 }
 interface Report {
     group: Group;
@@ -27,6 +49,7 @@ interface Report {
     reason: string;
     files: Record<string, string>;
     paths: string[];
+    reviewPolicy?: PolicyReceipt;
 }
 const sha = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
 const bytes = (path: string) => {
@@ -61,6 +84,149 @@ const rawChecks = ['pseudo-text', 'quantity', 'unintended-marks', 'source-fideli
 const finalChecks = ['clipping', 'overlap', 'readable-authorized-type', 'role', 'deck-coherence'];
 const nonempty = (value: unknown) => typeof value === 'string' && value.trim().length > 0;
 
+const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+const existingFile = (path: string) => {
+    try {
+        return isAbsolute(path) && statSync(path).isFile();
+    } catch {
+        return false;
+    }
+};
+const credentialAvailable = () => text(process.env.GOOGLE_API_KEY) !== '' || text(process.env.GEMINI_API_KEY) !== '';
+
+function policyRevision(policy: Omit<ReviewPolicy, 'source' | 'ready' | 'missing' | 'revision'>): string {
+    return createHash('sha256')
+        .update(
+            JSON.stringify([
+                policy.version,
+                policy.mode,
+                policy.adapter,
+                policy.executable,
+                policy.model,
+                policy.limitUsd,
+            ]),
+        )
+        .digest('hex')
+        .slice(0, 16);
+}
+
+function validatePolicy(policy: Omit<ReviewPolicy, 'version' | 'ready' | 'missing' | 'revision'>): ReviewPolicy {
+    const missing: string[] = [];
+    if (policy.executable !== '') {
+        if (!isAbsolute(policy.executable)) missing.push('visual_review_executable must be an absolute path');
+        else if (!existingFile(policy.executable)) missing.push('visual_review_executable does not exist');
+    } else if (policy.mode === 'gemini') {
+        missing.push('visual_review_executable is required for gemini mode');
+    }
+    if (policy.mode === 'gemini') {
+        if (!(Number.isFinite(policy.limitUsd) && policy.limitUsd > 0))
+            missing.push('visual_review_limit_usd must be a positive number for gemini mode');
+        if (!credentialAvailable()) missing.push('google credential GOOGLE_API_KEY or GEMINI_API_KEY is required');
+    } else if (!(Number.isFinite(policy.limitUsd) && policy.limitUsd >= 0)) {
+        missing.push('visual_review_limit_usd must be a non-negative number');
+    }
+    const base = { version: 1 as const, ...policy };
+    return {
+        ...base,
+        ready: missing.length === 0,
+        missing,
+        revision: policyRevision(base),
+    };
+}
+
+function offlinePolicy(executable: string, source: PolicySource): ReviewPolicy {
+    const path = executable.trim();
+    return validatePolicy({
+        mode: 'offline',
+        adapter: path !== '' ? 'offline-executable' : 'offline-decision',
+        executable: path,
+        model: '',
+        limitUsd: 0,
+        source,
+    });
+}
+
+function statePolicy(dir: string): ReviewPolicy | undefined {
+    const state = load(join(dir, STATE_FILE));
+    if (state === null) return undefined;
+    const mode = state.mode === 'gemini' ? 'gemini' : state.mode === 'offline' ? 'offline' : undefined;
+    if (mode === undefined) return undefined;
+    const executable = text(state.executable);
+    const model = text(state.model) || (mode === 'gemini' ? GEMINI_MODEL : '');
+    const limitUsd = typeof state.limitUsd === 'number' && Number.isFinite(state.limitUsd) ? state.limitUsd : 0;
+    const rawSource = state.source;
+    const source: PolicySource =
+        rawSource === 'legacy-env' || rawSource === 'default' || rawSource === 'explicit' ? rawSource : 'config';
+    return validatePolicy({
+        mode,
+        adapter: mode === 'gemini' ? 'gemini' : executable !== '' ? 'offline-executable' : 'offline-decision',
+        executable,
+        model,
+        limitUsd,
+        source,
+    });
+}
+
+function resolveReviewPolicy(dir: string, explicitReviewer?: string): ReviewPolicy {
+    if (explicitReviewer !== undefined) return offlinePolicy(explicitReviewer, 'explicit');
+    const state = statePolicy(dir);
+    if (state !== undefined) return state;
+    const legacy = text(process.env.KK_DAILY_VISUAL_REVIEWER);
+    return offlinePolicy(legacy, legacy !== '' ? 'legacy-env' : 'default');
+}
+
+function redactPolicy(policy: ReviewPolicy): PolicyReceipt {
+    return {
+        version: policy.version,
+        mode: policy.mode,
+        adapter: policy.adapter,
+        model: policy.model,
+        limitUsd: policy.limitUsd,
+        source: policy.source,
+        ready: policy.ready,
+        missing: [...policy.missing],
+        revision: policy.revision,
+    };
+}
+
+function approvalRevision(dir: string): string | undefined {
+    const approval = load(join(dir, APPROVAL_FILE));
+    return approval !== null && typeof approval.revision === 'string' ? approval.revision : undefined;
+}
+
+function runPinnedRevision(dir: string): string | undefined {
+    const receipt = load(join(dir, 'schedule-receipt.json'));
+    const policy = receipt !== null && typeof receipt.reviewPolicy === 'object' ? receipt.reviewPolicy : null;
+    if (policy !== null && typeof (policy as Data).revision === 'string' && (policy as Data).revision !== '')
+        return (policy as Data).revision as string;
+    const state = load(join(dir, STATE_FILE));
+    return state !== null && typeof state.revision === 'string' && state.revision !== '' ? state.revision : undefined;
+}
+
+function policyRefused(
+    dir: string,
+    inventoryRevision: string | undefined,
+    policy: ReviewPolicy,
+    explicit: boolean,
+): boolean {
+    if (explicit) return false;
+    if (approvalRevision(dir) === policy.revision) return false;
+    if (inventoryRevision !== undefined && inventoryRevision !== policy.revision) return true;
+    const pinned = runPinnedRevision(dir);
+    return pinned !== undefined && pinned !== policy.revision;
+}
+
+function refusedReport(dir: string, date: string, group: Group, receipt: PolicyReceipt): Report {
+    return {
+        ...inspectArtwork(dir, date, group),
+        accepted: false,
+        reason: 'policy-changed',
+        files: {},
+        paths: [],
+        reviewPolicy: receipt,
+    };
+}
+
 function valid(decision: Data | null, digest: string, checks: string[]) {
     if (!decision || decision.inputDigest !== digest || !nonempty(decision.reviewer) || !nonempty(decision.version))
         return false;
@@ -87,7 +253,7 @@ function valid(decision: Data | null, digest: string, checks: string[]) {
     return decision.outcome === (rows.some((row) => row.result === 'fail') ? 'rejected' : 'accepted');
 }
 
-function evaluate(folder: string, inventory: Inventory, layer: ReviewLayer, reviewer: string) {
+function evaluate(dir: string, folder: string, inventory: Inventory, layer: ReviewLayer, policy: ReviewPolicy) {
     const prefix = join(folder, layer.key);
     const checks = layer.key.endsWith('raw') ? rawChecks : finalChecks;
     const path = resolve(layer.path);
@@ -101,20 +267,25 @@ function evaluate(folder: string, inventory: Inventory, layer: ReviewLayer, revi
         context: layer.context,
         checks,
         bindings: inventory.bindings,
+        reviewPolicy: inventory.reviewPolicy,
     };
-    const inputDigest = sha(JSON.stringify(request));
-    const payload = { ...request, inputDigest };
+    const decisionKey = reviewDecisionKey(request);
+    const signed = { ...request, decisionKey };
+    const inputDigest = sha(JSON.stringify(signed));
+    const payload = { ...signed, inputDigest };
     put(`${prefix}.request.json`, payload);
     const receipt = `${prefix}.receipt.json`;
     const prior = load(receipt);
     const human = `${prefix}.decision.json`;
+    const reviewer = policy.ready ? policy.executable : '';
+    const receiptPolicy = inventory.reviewPolicy ?? redactPolicy(policy);
     let decision: Data | null = null;
-    let reason = 'reviewer-unavailable';
+    let reason = policy.ready ? 'reviewer-unavailable' : 'review-policy-not-ready';
     if (!request.sha256) reason = 'missing-image';
     else if (existsSync(human)) {
         decision = load(human);
         reason = 'invalid-or-stale-decision';
-    } else if (valid(prior, inputDigest, checks)) return;
+    } else if (valid(prior, inputDigest, checks) && prior?.decisionKey === decisionKey) return;
     else if (reviewer && isAbsolute(reviewer)) {
         const result = spawnSync(reviewer, [], {
             input: JSON.stringify(payload),
@@ -124,17 +295,29 @@ function evaluate(folder: string, inventory: Inventory, layer: ReviewLayer, revi
             timeout: 600_000,
             killSignal: 'SIGKILL',
             maxBuffer: 65536,
-            env: { ...process.env, KK_VISUAL_REVIEWER_CLIENT_TIMEOUT: '560' },
+            env: {
+                ...process.env,
+                KK_VISUAL_REVIEWER_CLIENT_TIMEOUT: '560',
+                KK_REVIEW_POLICY_STATE: join(dir, STATE_FILE),
+            },
         });
         if (result.status === 0) {
             decision = parse(result.stdout);
-            reason = 'ambiguous-or-malformed';
+            const pendingReason = text(decision?.reason);
+            reason = decision?.outcome === 'pending' && pendingReason !== '' ? pendingReason : 'ambiguous-or-malformed';
         }
     }
     const unchanged = bytes(path) === request.sha256;
     const acceptedResponse = valid(decision, inputDigest, checks) && unchanged;
     if (acceptedResponse && decision) archiveReview(dirname(folder), layer.context.artwork, payload, decision);
     if (!unchanged) reason = 'image-changed-during-review';
+    const decisionUsage =
+        decision !== null &&
+        typeof decision.usage === 'object' &&
+        decision.usage !== null &&
+        !Array.isArray(decision.usage)
+            ? decision.usage
+            : undefined;
     put(receipt, {
         ...(acceptedResponse
             ? decision
@@ -145,9 +328,16 @@ function evaluate(folder: string, inventory: Inventory, layer: ReviewLayer, revi
                   version: typeof decision?.version === 'string' ? decision.version : 'unknown',
                   checks:
                       decision?.inputDigest === inputDigest && Array.isArray(decision.checks) ? decision.checks : [],
+                  ...(decisionUsage !== undefined
+                      ? { usage: decisionUsage }
+                      : policy.mode === 'gemini'
+                        ? { usage: UNKNOWN_REVIEW_USAGE }
+                        : {}),
               }),
+        decisionKey,
         inputDigest,
         sha256: request.sha256,
+        reviewPolicy: receiptPolicy,
     });
 }
 
@@ -219,25 +409,27 @@ export function inspectArtwork(dir: string, date: string, group: Group): Report 
         const decision = load(`${prefix}.receipt.json`);
         const digest = bytes(layer.path);
         const checks = layer.key.endsWith('raw') ? rawChecks : finalChecks;
-        const expected = sha(
-            JSON.stringify({
-                version: 1,
-                date,
-                group,
-                key: layer.key,
-                path: resolve(layer.path),
-                sha256: digest,
-                context: layer.context,
-                checks,
-                bindings: inventory.bindings,
-            }),
-        );
+        const unsigned = {
+            version: 1,
+            date,
+            group,
+            key: layer.key,
+            path: resolve(layer.path),
+            sha256: digest,
+            context: layer.context,
+            checks,
+            bindings: inventory.bindings,
+            reviewPolicy: inventory.reviewPolicy,
+        };
+        const expectedKey = reviewDecisionKey(unsigned);
+        const expected = sha(JSON.stringify({ ...unsigned, decisionKey: expectedKey }));
         const { inputDigest, ...submitted } = request ?? {};
         if (
             !digest ||
             inputDigest !== expected ||
             sha(JSON.stringify(submitted)) !== expected ||
             !valid(decision, expected, checks) ||
+            decision?.decisionKey !== expectedKey ||
             decision?.outcome !== 'accepted'
         ) {
             report.reason = `${layer.key}: ${decision?.inputDigest !== expected ? 'stale-or-missing' : (decision?.outcome ?? 'pending')}`;
@@ -251,15 +443,25 @@ export function inspectArtwork(dir: string, date: string, group: Group): Report 
     return { ...report, accepted: true, reason: 'accepted' };
 }
 
-export function reviewArtwork(
-    dir: string,
-    date: string,
-    group: Group,
-    layers: ReviewLayer[],
-    reviewer = process.env.KK_DAILY_VISUAL_REVIEWER ?? '',
-) {
+export function reviewArtwork(dir: string, date: string, group: Group, layers: ReviewLayer[], reviewer?: string) {
+    const explicit = reviewer !== undefined;
+    const policy = resolveReviewPolicy(dir, reviewer);
+    const receipt = redactPolicy(policy);
     const folder = root(dir, group);
     mkdirSync(folder, { recursive: true });
+    const prior = load(join(folder, 'inventory.json'));
+    const priorRevision =
+        prior !== null && typeof prior.reviewPolicy === 'object' && prior.reviewPolicy !== null
+            ? (prior.reviewPolicy as Data).revision
+            : undefined;
+    if (policyRefused(dir, typeof priorRevision === 'string' ? priorRevision : undefined, policy, explicit)) {
+        const report = refusedReport(dir, date, group, receipt);
+        put(join(folder, 'report.json'), report);
+        console.error(
+            `visual review: withholding ${group} (policy-changed). Explicit reapproval: ${join(dir, APPROVAL_FILE)}`,
+        );
+        return report;
+    }
     const bindings: Record<string, string> = {};
     for (const rel of [
         `21-plan/${date}_03_plan_plan.json`,
@@ -279,17 +481,21 @@ export function reviewArtwork(
         group,
         layers: layers.map((layer) => ({ ...layer, path: resolve(layer.path) })),
         bindings,
+        reviewPolicy: receipt,
     };
     put(join(folder, 'inventory.json'), inventory);
-    for (const layer of inventory.layers) evaluate(folder, inventory, layer, reviewer);
-    const report = inspectArtwork(dir, date, group);
+    for (const layer of inventory.layers) evaluate(dir, folder, inventory, layer, policy);
+    const report = { ...inspectArtwork(dir, date, group), reviewPolicy: receipt };
     put(join(folder, 'report.json'), report);
     if (layers.length && !report.accepted)
         console.error(`visual review: withholding ${group} (${report.reason}). Inspect ${folder}`);
     return report;
 }
 
-export function refreshReviews(dir: string, date: string, reviewer = process.env.KK_DAILY_VISUAL_REVIEWER ?? '') {
+export function refreshReviews(dir: string, date: string, reviewer?: string) {
+    const explicit = reviewer !== undefined;
+    const policy = resolveReviewPolicy(dir, reviewer);
+    const receipt = redactPolicy(policy);
     const reports: Report[] = [];
     for (const group of Object.keys(groups) as Group[]) {
         const folder = root(dir, group);
@@ -303,13 +509,25 @@ export function refreshReviews(dir: string, date: string, reviewer = process.env
             !complete(group, inventory.layers) ||
             !inventory.bindings
         ) {
-            reports.push(inspectArtwork(dir, date, group));
+            reports.push({ ...inspectArtwork(dir, date, group), reviewPolicy: receipt });
             continue;
         }
-        if (inspectArtwork(dir, date, group).reason !== 'stale-evidence') {
-            for (const layer of inventory.layers) evaluate(folder, inventory, layer, reviewer);
+        const inventoryRevision =
+            typeof inventory.reviewPolicy?.revision === 'string' ? inventory.reviewPolicy.revision : undefined;
+        if (policyRefused(dir, inventoryRevision, policy, explicit)) {
+            const report = refusedReport(dir, date, group, receipt);
+            put(join(folder, 'report.json'), report);
+            reports.push(report);
+            continue;
         }
-        const report = inspectArtwork(dir, date, group);
+        if (JSON.stringify(inventory.reviewPolicy) !== JSON.stringify(receipt)) {
+            inventory.reviewPolicy = receipt;
+            put(join(folder, 'inventory.json'), inventory);
+        }
+        if (inspectArtwork(dir, date, group).reason !== 'stale-evidence') {
+            for (const layer of inventory.layers) evaluate(dir, folder, inventory, layer, policy);
+        }
+        const report = { ...inspectArtwork(dir, date, group), reviewPolicy: receipt };
         put(join(folder, 'report.json'), report);
         reports.push(report);
     }

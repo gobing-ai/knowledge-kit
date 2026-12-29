@@ -6,10 +6,10 @@
 import { describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { itemId, openStore } from '@gobing-ai/kk-store';
-import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
-import { recoverAbandonedRuns } from '../src/launch';
+import { createNodeFileSystem, type ProcessResult } from '@gobing-ai/ts-runtime';
+import { type LaunchDeps, launchWorkflow, recoverAbandonedRuns } from '../src/launch';
 
 const fs = createNodeFileSystem();
 
@@ -234,6 +234,291 @@ describe('recoverAbandonedRuns', () => {
             });
             expect(recovered).toEqual([{ runId: 'unlocked-run', run: '20261219', released: 0 }]);
             expect(JSON.parse(readFileSync(path, 'utf-8')).status).toBe('failed');
+        } finally {
+            if (previous === undefined) delete process.env.KK_CONFIG;
+            else process.env.KK_CONFIG = previous;
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+});
+
+function writeJsonFile(path: string, value: unknown): string {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
+    return path;
+}
+
+function leaseAbsent() {
+    return Promise.resolve({ leasePath: '/tmp/kk-test-lease', state: 'absent' as const });
+}
+
+describe('recoverAbandonedRuns — classification precedes reclamation (0578)', () => {
+    it('preserves resumable and live-lease runs while reclaiming refused and dead ones', async () => {
+        const root = scratch();
+        const works = join(root, 'works');
+        const storePath = join(root, 'store.db');
+        const now = Date.parse('2026-12-27T12:00:00.000Z');
+        try {
+            const pausedDir = join(works, 'kk-news-generate', '20261220');
+            writeJsonFile(join(pausedDir, 'schedule-receipt.json'), receipt('paused-keep', '20261220', 'running'));
+            writeJsonFile(join(pausedDir, '22-article', '20261220_06_article_content.json'), { body: 'kept' });
+            await seed(storePath, [{ id: 'keep-a', title: 'K' }], 'paused-keep');
+
+            const refusedDir = join(works, 'kk-news-generate', '20261221');
+            writeJsonFile(join(refusedDir, 'schedule-receipt.json'), receipt('duration-drop', '20261221', 'running'));
+            writeJsonFile(join(refusedDir, '30-audio', '20261221_11_generate_content_duration-refusal.json'), {
+                reason: 'short',
+            });
+            await seed(storePath, [{ id: 'drop-a', title: 'D' }], 'duration-drop');
+
+            const recovered = await recoverAbandonedRuns({
+                fs,
+                worksDir: works,
+                workflow: 'kk-news-generate',
+                storePath,
+                now: () => now,
+                seams: {
+                    lease: leaseAbsent,
+                    spurStatus: async (runId: string) => (runId === 'paused-keep' ? { status: 'paused' } : null),
+                },
+            });
+            expect(recovered).toEqual([{ runId: 'duration-drop', run: '20261221', released: 1 }]);
+            expect(JSON.parse(readFileSync(join(pausedDir, 'schedule-receipt.json'), 'utf8')).status).toBe('running');
+            expect(JSON.parse(readFileSync(join(refusedDir, 'schedule-receipt.json'), 'utf8')).status).toBe('failed');
+            const check = await openStore({ path: storePath });
+            try {
+                expect((await check.selections.listByRun('paused-keep')).map((row) => row.status)).toEqual([
+                    'selected',
+                ]);
+                expect((await check.selections.listByRun('duration-drop')).map((row) => row.status)).toEqual([
+                    'dropped',
+                ]);
+            } finally {
+                await check.close();
+            }
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('skips reclamation while the shared host lease is held', async () => {
+        const root = scratch();
+        const works = join(root, 'works');
+        const storePath = join(root, 'store.db');
+        const now = Date.parse('2026-12-27T12:00:00.000Z');
+        try {
+            const dir = join(works, 'kk-news-generate', '20261222');
+            writeJsonFile(join(dir, 'schedule-receipt.json'), receipt('lease-block', '20261222', 'running'));
+            await seed(storePath, [{ id: 'lease-a', title: 'L' }], 'lease-block');
+            const recovered = await recoverAbandonedRuns({
+                fs,
+                worksDir: works,
+                workflow: 'kk-news-generate',
+                storePath,
+                now: () => now,
+                seams: {
+                    lease: async () => ({ leasePath: '/tmp/l', state: 'held', ownerPid: 99 }),
+                    spurStatus: async () => null,
+                },
+            });
+            expect(recovered).toEqual([]);
+            expect(JSON.parse(readFileSync(join(dir, 'schedule-receipt.json'), 'utf8')).status).toBe('running');
+            const check = await openStore({ path: storePath });
+            try {
+                expect((await check.selections.listByRun('lease-block')).map((row) => row.status)).toEqual([
+                    'selected',
+                ]);
+            } finally {
+                await check.close();
+            }
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+});
+
+function launchDeps(
+    calls: Array<{ command: string; args: string[] }>,
+    options: { nowMs: number; spurStatus?: (runId: string) => Promise<{ status: string } | null> } = {
+        nowMs: Date.parse('2026-12-27T12:00:00.000Z'),
+    },
+): LaunchDeps {
+    const result = (overrides: Partial<ProcessResult> = {}): ProcessResult => ({
+        command: 'stub',
+        args: [],
+        exitCode: 0,
+        stdout: '',
+        stderr: '',
+        durationMs: 1,
+        outcome: 'exit',
+        ...overrides,
+    });
+    return {
+        spawn: {
+            async run(input) {
+                calls.push({ command: input.command, args: input.args ?? [] });
+                const joined = (input.args ?? []).join(' ');
+                if (input.command === 'git' && joined.includes('rev-parse')) return result({ stdout: 'abc\n' });
+                if (input.command === 'git' && joined.includes('status')) return result({ stdout: '' });
+                return result();
+            },
+            runStreaming() {
+                throw new Error('unused');
+            },
+        },
+        now: () => new Date(options.nowMs),
+        fs,
+        lock: {
+            async acquire() {
+                return { acquired: true };
+            },
+            async release() {
+                return true;
+            },
+        },
+        signals: {
+            subscribe() {
+                return () => undefined;
+            },
+        },
+        recycleRun: async () => ({ released: 0 }),
+        ledgerSync: async () => {
+            throw new Error('ledger unavailable');
+        },
+        installRoot: async () => null,
+        capture: async () => ({ revoked: false, captured: true, record: null, diagnostics: [] }),
+        pushDigest: async () => {
+            throw new Error('digest unavailable');
+        },
+        recovery: {
+            lease: leaseAbsent,
+            spurStatus: options.spurStatus ?? (async () => null),
+        },
+    };
+}
+
+function launchOptions(root: string, workDir: string, workflow: string, extra: Record<string, unknown> = {}) {
+    const workflowPath = join(root, 'workflows', `${workflow}.yaml`);
+    mkdirSync(dirname(workflowPath), { recursive: true });
+    writeFileSync(workflowPath, `name: ${workflow}\n`);
+    return {
+        type: 'news',
+        workflow,
+        workflowPath,
+        run: '20261228',
+        workDir,
+        worksDir: dirname(workDir),
+        harnessRoot: root,
+        allowDirty: true,
+        spurBin: 'spur',
+        ...extra,
+    };
+}
+
+describe('launchWorkflow — 0578 recovery classification before spawn', () => {
+    it('resumes a paused attempt with Spur continue and carries the stable parent and recovery fields', async () => {
+        const root = scratch();
+        const works = join(root, 'works');
+        const configPath = join(root, 'config.yaml');
+        const previous = process.env.KK_CONFIG;
+        const nowMs = Date.parse('2026-12-27T12:00:00.000Z');
+        try {
+            writeFileSync(configPath, `store:\n  db_path: ${join(root, 'store.db')}\n`);
+            process.env.KK_CONFIG = configPath;
+            mkdirSync(join(works, 'kk-news-generate'), { recursive: true });
+            const workDir = join(works, 'kk-news-generate', '20261228');
+            const prior = receipt('original-run', '20261228', 'running');
+            writeJsonFile(join(workDir, 'schedule-receipt.json'), prior);
+            writeJsonFile(join(workDir, '22-article', '20261228_06_article_content.json'), { body: 'approved' });
+            // An abandoned sibling run proves the recovery scan still prints its released count.
+            writeJsonFile(join(works, 'kk-news-generate', '20261227', 'schedule-receipt.json'), {
+                ...receipt('dead-sibling', '20261227', 'running'),
+            });
+            const calls: Array<{ command: string; args: string[] }> = [];
+            const result = await launchWorkflow({
+                ...launchOptions(root, workDir, 'kk-news-generate'),
+                deps: launchDeps(calls, {
+                    nowMs,
+                    spurStatus: async (runId) => (runId === 'original-run' ? { status: 'paused' } : null),
+                }),
+            });
+            expect(result.status).toBe('done');
+            expect(result.parentRunId).toBe('original-run');
+            expect(result.recovery?.state).toBe('resumable');
+            expect(result.recovery?.resume).toEqual({ strategy: 'continue', runId: 'original-run' });
+            expect(result.recovery?.selections).toEqual([]);
+            expect(calls.some((call) => call.args.includes('continue') && call.args.includes('original-run'))).toBe(
+                true,
+            );
+            expect(calls.filter((call) => call.args.includes('run') && call.args.includes('workflow'))).toHaveLength(0);
+            const written = JSON.parse(readFileSync(join(workDir, 'schedule-receipt.json'), 'utf8')) as Record<
+                string,
+                unknown
+            >;
+            expect(written.status).toBe('done');
+            expect(written.parentRunId).toBe('original-run');
+        } finally {
+            if (previous === undefined) delete process.env.KK_CONFIG;
+            else process.env.KK_CONFIG = previous;
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('blocks a live lease and writes a settled terminal receipt for a frozen bundle without a child', async () => {
+        const root = scratch();
+        const works = join(root, 'works');
+        const configPath = join(root, 'config.yaml');
+        const previous = process.env.KK_CONFIG;
+        const nowMs = Date.parse('2026-12-27T12:00:00.000Z');
+        try {
+            writeFileSync(configPath, `store:\n  db_path: ${join(root, 'store.db')}\n`);
+            process.env.KK_CONFIG = configPath;
+            mkdirSync(join(works, 'kk-news-generate'), { recursive: true });
+
+            const blockedDir = join(works, 'kk-news-generate', '20261228');
+            writeJsonFile(join(blockedDir, 'schedule-receipt.json'), receipt('live-run', '20261228', 'running'));
+            const blockedCalls: Array<{ command: string; args: string[] }> = [];
+            const blockedDeps = launchDeps(blockedCalls, { nowMs });
+            blockedDeps.recovery = {
+                lease: async () => ({ leasePath: '/tmp/l', state: 'held', ownerPid: 42 }),
+                spurStatus: async () => null,
+            };
+            const blocked = await launchWorkflow({
+                ...launchOptions(root, blockedDir, 'kk-news-generate'),
+                deps: blockedDeps,
+            });
+            expect(blocked.status).toBe('refused');
+            expect(blocked.exitCode).toBe(6);
+            expect(blocked.reason).toContain('recovery blocked (live)');
+            expect(blockedCalls.some((call) => call.args.includes('workflow') && call.args.includes('run'))).toBe(
+                false,
+            );
+
+            const settledDir = join(works, 'kk-news-generate', '20261229');
+            writeJsonFile(join(settledDir, 'schedule-receipt.json'), {
+                ...receipt('frozen-run', '20261229', 'running'),
+                run: '20261229',
+            });
+            writeJsonFile(join(settledDir, '4-publish', 'bundle.json'), {
+                schemaVersion: 1,
+                runId: 'stable-parent',
+                runDate: '20261229',
+                variants: {},
+            });
+            const settledCalls: Array<{ command: string; args: string[] }> = [];
+            const settled = await launchWorkflow({
+                ...launchOptions(root, settledDir, 'kk-news-generate', { run: '20261229' }),
+                deps: launchDeps(settledCalls, { nowMs }),
+            });
+            expect(settled.status).toBe('done');
+            expect(settled.exitCode).toBe(0);
+            expect(settled.parentRunId).toBe('stable-parent');
+            expect(settled.recovery?.state).toBe('resumable');
+            expect(settled.recovery?.resume?.strategy).toBe('handoff');
+            expect(settled.recovery?.bundleDigest).toMatch(/^[0-9a-f]{64}$/);
+            expect(settledCalls.some((call) => call.args.includes('workflow') && call.args.includes('run'))).toBe(
+                false,
+            );
         } finally {
             if (previous === undefined) delete process.env.KK_CONFIG;
             else process.env.KK_CONFIG = previous;

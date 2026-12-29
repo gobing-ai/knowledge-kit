@@ -145,6 +145,32 @@ describe('fromDailyDigest (R2)', () => {
         expect(model.runId).toBe('kk-news-generate-20261220-1');
     });
 
+    it('carries the artwork delivery status into the console model', () => {
+        const artwork: NonNullable<DailyDigest['artwork']> = {
+            schemaVersion: 1,
+            source: 'record',
+            state: 'partial',
+            retryState: 'retryable',
+            nextAction: 'reconcile-artwork',
+            reasons: [{ group: 'cards', asset: 'card-01', reason: 'pending' }],
+            reason: 'pending',
+            requested: { cover: true, social: true, cards: 6 },
+            accepted: 0,
+            withheld: 8,
+            attempt: 0,
+            maxAttempts: 3,
+            ageMs: 1000,
+            updatedAt: '2026-12-20T12:00:00Z',
+            dueAt: '2026-12-20T12:15:00Z',
+            parentRunId: 'parent-1',
+            bundleDigest: 'd'.repeat(64),
+            reviewerRevision: 'rev-1',
+            deliveryIdentity: null,
+        };
+        expect(fromDailyDigest(digest({ artwork })).artwork).toEqual(artwork);
+        expect(fromDailyDigest(digest()).artwork).toBeUndefined();
+    });
+
     it('renders an unrecorded summary as unknown, never as zero', () => {
         expect(summaryFacts(undefined)).toEqual([{ label: 'progress', value: 'unknown', tone: 'warn' }]);
         expect(summaryFacts({ progress: { stages: 0, current: null, state: 'not-started', elapsedMs: null } })).toEqual(

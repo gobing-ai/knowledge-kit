@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { acquireLocalGenerationLease, type LocalGenerationLeaseGrant } from '@gobing-ai/kk-core';
 import { echoError } from '@gobing-ai/ts-utils';
 import { type ParsedWav, parseWav, type VoiceboxClient, type VoiceboxGenerateBody } from '@gobing-ai/voice-gen';
 
@@ -283,6 +284,12 @@ export function createVoxCpmClient(options: VoxCpmClientOptions = {}): VoxCpmCli
     const signalHandlers = new Map<NodeJS.Signals, () => void>();
     const destinations = new Map<number, string>();
     const profileCache = new Map<string, VoxCpmProfile>();
+    let lease: LocalGenerationLeaseGrant | undefined;
+    let leaseAcquisition: Promise<LocalGenerationLeaseGrant> | undefined;
+    let startPromise: Promise<void> | undefined;
+    let terminationPromise: Promise<void> | undefined;
+    let leaseReleasePromise: Promise<void> | undefined;
+    let closePromise: Promise<void> | undefined;
 
     function fail(error: Error): void {
         if (!fatal) {
@@ -293,7 +300,7 @@ export function createVoxCpmClient(options: VoxCpmClientOptions = {}): VoxCpmCli
         }
         pending.clear();
         renderInFlight = undefined;
-        void terminateChild();
+        void terminateChild().then(releaseLease).catch(reportLeaseReleaseFailure);
     }
 
     function onLine(line: string): void {
@@ -341,9 +348,9 @@ export function createVoxCpmClient(options: VoxCpmClientOptions = {}): VoxCpmCli
         }
     }
 
-    function startWorker(): void {
+    function startWorker(): ChildProcess {
         if (child) {
-            return;
+            return child;
         }
         assertEnvPathsSafe(env);
         const device = assertDeviceSafe(env);
@@ -412,6 +419,63 @@ export function createVoxCpmClient(options: VoxCpmClientOptions = {}): VoxCpmCli
             signalHandlers.set(signal, handler);
             process.on(signal, handler);
         }
+        return proc;
+    }
+
+    async function ensureLease(): Promise<LocalGenerationLeaseGrant> {
+        if (lease !== undefined) return lease;
+        if (leaseAcquisition === undefined) {
+            leaseAcquisition = acquireLocalGenerationLease({ env, label: 'voxcpm-tts' });
+        }
+        try {
+            const grant = await leaseAcquisition;
+            lease = grant;
+            return grant;
+        } catch (error) {
+            leaseAcquisition = undefined;
+            throw error;
+        }
+    }
+
+    function releaseLease(): Promise<void> {
+        if (leaseReleasePromise !== undefined) return leaseReleasePromise;
+        const grant = lease;
+        lease = undefined;
+        leaseAcquisition = undefined;
+        if (grant === undefined) return Promise.resolve();
+        const release = grant.release().finally(() => {
+            leaseReleasePromise = undefined;
+        });
+        leaseReleasePromise = release;
+        return release;
+    }
+
+    async function ensureWorker(): Promise<void> {
+        if (child) return;
+        if (startPromise !== undefined) return startPromise;
+        const starting = (async () => {
+            const grant = await ensureLease();
+            if (fatal) throw fatal;
+            if (closed) {
+                await releaseLease();
+                throw new Error('voxcpm-tts: client is closed');
+            }
+            try {
+                const proc = startWorker();
+                if (proc.pid !== undefined) await grant.attachGroup(proc.pid);
+            } catch (error) {
+                await terminateChild();
+                await releaseLease();
+                throw error;
+            }
+        })();
+        startPromise = starting;
+        try {
+            await starting;
+        } catch (error) {
+            startPromise = undefined;
+            throw error;
+        }
     }
 
     function removeSignalHandlers(): void {
@@ -427,39 +491,43 @@ export function createVoxCpmClient(options: VoxCpmClientOptions = {}): VoxCpmCli
      * requires the invocation to own cleanup, so `close()` must not resolve while a descendant
      * is still alive.
      */
-    async function terminateChild(): Promise<void> {
+    function terminateChild(): Promise<void> {
+        if (terminationPromise !== undefined) return terminationPromise;
         const proc = child;
         child = undefined;
-        if (!proc?.pid) {
+        terminationPromise = (async () => {
+            if (!proc?.pid) {
+                try {
+                    proc?.stdin?.end();
+                } catch {
+                    // stdin already gone
+                }
+                return;
+            }
+            const pgid = proc.pid;
             try {
-                proc?.stdin?.end();
+                proc.stdin?.end();
             } catch {
                 // stdin already gone
             }
-            return;
-        }
-        const pgid = proc.pid;
-        try {
-            proc.stdin?.end();
-        } catch {
-            // stdin already gone
-        }
-        killGroup(pgid, 'SIGTERM');
-        // Escalation is keyed on the OWNED GROUP surviving, not on the direct `uv` child: a
-        // descendant that ignores SIGTERM must still be force-killed, even when `uv` itself
-        // already exited. R4 mandates unconditional escalation (TERM, wait 2s, then force).
-        let groupGone = await waitForGroupGone(pgid, TERM_GRACE_MS);
-        if (!groupGone) {
-            killGroup(pgid, 'SIGKILL');
-            groupGone = await waitForGroupGone(pgid, SIGKILL_GRACE_MS);
-        }
-        await waitForExit(proc, SIGKILL_GRACE_MS); // reap the direct child (bounded)
-        if (!groupGone) {
-            // A group that survives SIGKILL is a cleanup failure, not a silent success.
-            echoError(
-                `voxcpm-tts: cleanup failure: owned worker group ${pgid} still alive after SIGKILL (${SIGKILL_GRACE_MS}ms)`,
-            );
-        }
+            killGroup(pgid, 'SIGTERM');
+            // Escalation is keyed on the OWNED GROUP surviving, not on the direct `uv` child: a
+            // descendant that ignores SIGTERM must still be force-killed, even when `uv` itself
+            // already exited. R4 mandates unconditional escalation (TERM, wait 2s, then force).
+            let groupGone = await waitForGroupGone(pgid, TERM_GRACE_MS);
+            if (!groupGone) {
+                killGroup(pgid, 'SIGKILL');
+                groupGone = await waitForGroupGone(pgid, SIGKILL_GRACE_MS);
+            }
+            await waitForExit(proc, SIGKILL_GRACE_MS); // reap the direct child (bounded)
+            if (!groupGone) {
+                // A group that survives SIGKILL is a cleanup failure, not a silent success.
+                echoError(
+                    `voxcpm-tts: cleanup failure: owned worker group ${pgid} still alive after SIGKILL (${SIGKILL_GRACE_MS}ms)`,
+                );
+            }
+        })();
+        return terminationPromise;
     }
 
     function sendRequest(op: string, extra: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -584,22 +652,28 @@ export function createVoxCpmClient(options: VoxCpmClientOptions = {}): VoxCpmCli
         }
     }
 
-    async function close(): Promise<void> {
-        if (closed) {
-            return;
-        }
+    function close(): Promise<void> {
+        if (closePromise !== undefined) return closePromise;
         closed = true;
         removeSignalHandlers();
         for (const [, request] of pending) {
             request.reject(new Error('voxcpm-tts: client closed'));
         }
         pending.clear();
-        await terminateChild();
-        try {
-            rmSync(scratchDir, { recursive: true, force: true });
-        } catch {
-            // best-effort scratch cleanup
-        }
+        closePromise = (async () => {
+            await terminateChild();
+            try {
+                await releaseLease();
+            } catch (error) {
+                reportLeaseReleaseFailure(error);
+            }
+            try {
+                rmSync(scratchDir, { recursive: true, force: true });
+            } catch {
+                // best-effort scratch cleanup
+            }
+        })();
+        return closePromise;
     }
 
     const client: VoiceboxClient = {
@@ -612,9 +686,7 @@ export function createVoxCpmClient(options: VoxCpmClientOptions = {}): VoxCpmCli
             if (closed) {
                 throw new Error('voxcpm-tts: client is closed');
             }
-            if (!child) {
-                startWorker();
-            }
+            await ensureWorker();
             const response = await awaitResponse(
                 sendRequest('health', {}),
                 startupTimeoutMs,
@@ -643,9 +715,7 @@ export function createVoxCpmClient(options: VoxCpmClientOptions = {}): VoxCpmCli
             const profile = resolveProfileSync(body.profile_id);
             const policy = policyCheck(body, profile);
             warnAdvisory(body);
-            if (!child) {
-                startWorker();
-            }
+            await ensureWorker();
             const id = nextId;
             const dest = assertNoVendorPath(join(scratchDir, `render-${id}.wav`), 'render destination');
             const promise = sendRequest('render', {
@@ -719,6 +789,10 @@ export function createVoxCpmClient(options: VoxCpmClientOptions = {}): VoxCpmCli
     };
 
     return { client, scratchDir, close };
+}
+
+function reportLeaseReleaseFailure(error: unknown): void {
+    echoError(`voxcpm-tts: lease release failed: ${error instanceof Error ? error.message : String(error)}`);
 }
 
 function positiveTimeout(raw: string | undefined, fallback: number): number {

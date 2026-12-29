@@ -10,6 +10,13 @@ import {
 import { echo, echoError } from '@gobing-ai/ts-utils';
 import { z } from 'zod';
 import {
+    ARTWORK_STATUS_REL,
+    ArtworkSnapshotSchema,
+    type ArtworkStatusSnapshot,
+    buildArtworkStatusRecord,
+    writeArtworkStatus,
+} from './artwork-status';
+import {
     carryOfficialAccountLink,
     gateChannelsCard,
     isChannelsCardTarget,
@@ -915,12 +922,20 @@ async function composePlan(
             typeof inherited.coverImage === 'string' && inherited.coverImage.trim() !== ''
                 ? inherited.coverImage
                 : bundleCover;
+        // 0581: a frozen artwork record means the initial publication must verify the public page
+        // and hosted artwork bytes before the channel can be marked complete.
+        const verifyPublicArtwork =
+            target.plugin === 'podcast-pub' && (await fs.exists(join(input.workDir, ARTWORK_STATUS_REL)));
+        const payloadOptions: Record<string, unknown> = {
+            ...(target.options ?? {}),
+            ...(verifyPublicArtwork ? { verifyPublicArtwork: true } : {}),
+        };
         const payload: Content & { options?: Record<string, unknown> } = {
             ...parsedContent.data,
             // Platform-level options (e.g. `headless: true`) ride the payload's top-level `options`:
             // browser plugins read `payload.options?.headless`, while the metadata merge below keeps
             // legacy metadata-shaped options (`collection`) where existing presets expect them.
-            ...(target.options !== undefined ? { options: { ...target.options } } : {}),
+            ...(Object.keys(payloadOptions).length > 0 ? { options: payloadOptions } : {}),
             metadata: {
                 ...inherited,
                 ...(inheritedCover !== undefined ? { coverImage: inheritedCover } : {}),
@@ -2669,6 +2684,7 @@ export async function runPublishMatrixBundle(args: string[], deps: PublishMatrix
         // The ordinary variant digest covers paths only. Recheck the image and
         // decision bytes that were accepted when those paths were attached.
         const artworkPath = join(variantsDir, 'artwork.json');
+        let artworkSnapshot: ArtworkStatusSnapshot | null = null;
         if (!(await fs.exists(artworkPath))) {
             for (const folder of ['23-cover', '25-xhs', '22-article/illustrations']) {
                 if (await fs.exists(join(workDir, folder, 'review/inventory.json')))
@@ -2679,6 +2695,11 @@ export async function runPublishMatrixBundle(args: string[], deps: PublishMatrix
                 version: number;
                 files: Record<string, string>;
                 variants: Record<string, string>;
+                runDate?: unknown;
+                reviewerRevision?: unknown;
+                deliveryIdentity?: unknown;
+                intent?: unknown;
+                assets?: unknown;
             };
             if (
                 evidence.version !== 1 ||
@@ -2693,6 +2714,19 @@ export async function runPublishMatrixBundle(args: string[], deps: PublishMatrix
                         .digest('hex') !== hash
                 )
                     throw new Error('daily artwork changed after review. Rebuild variants and review again.');
+            }
+            if (evidence.intent !== undefined || evidence.assets !== undefined) {
+                const snapshot = ArtworkSnapshotSchema.safeParse({
+                    runDate: evidence.runDate,
+                    reviewerRevision: evidence.reviewerRevision,
+                    deliveryIdentity: evidence.deliveryIdentity,
+                    intent: evidence.intent,
+                    assets: evidence.assets,
+                });
+                if (!snapshot.success) {
+                    throw new Error(`daily artwork snapshot malformed: ${snapshot.error.message}`);
+                }
+                artworkSnapshot = snapshot.data;
             }
         }
         // The publication contract needs at least the shared article or episode variant: they are what
@@ -2789,7 +2823,18 @@ export async function runPublishMatrixBundle(args: string[], deps: PublishMatrix
         }
         if (!validated.runs.includes(parentRunId)) validated.runs.push(parentRunId);
         // Preserve legacy stage bytes; schema defaults are interpreted only when reading.
-        await fs.writeFile(bundlePath, `${JSON.stringify({ ...bundle, runs: validated.runs }, null, 2)}\n`);
+        const bundleText = `${JSON.stringify({ ...bundle, runs: validated.runs }, null, 2)}\n`;
+        await fs.writeFile(bundlePath, bundleText);
+        if (artworkSnapshot !== null) {
+            // Task 0579: the frozen bundle bytes stay untouched; artwork expectations and withheld
+            // reasons live in the separate bound record the repair step (0580) and Board read.
+            const record = buildArtworkStatusRecord({
+                snapshot: artworkSnapshot,
+                parentRunId,
+                bundleDigest: createHash('sha256').update(bundleText).digest('hex'),
+            });
+            await writeArtworkStatus(fs, workDir, record);
+        }
         echo(`bundle frozen: ${Object.keys(variants).length} variant(s) -> ${bundlePath}`);
         return 0;
     } catch (err: unknown) {

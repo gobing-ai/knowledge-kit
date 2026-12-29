@@ -303,6 +303,7 @@ describe('kk command tree shape (0275 AC1 — A22 R1)', () => {
             'news publish-report',
             'news publish-send',
             'news publish-settle',
+            'news reconcile-artwork',
             'news report',
             'news status',
             'plugin check',

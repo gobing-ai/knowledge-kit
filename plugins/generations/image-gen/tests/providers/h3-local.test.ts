@@ -61,6 +61,10 @@ async function fakeWrapper(
     };
 }
 
+function withLease(dir: string, extra: Record<string, string> = {}): Record<string, string> {
+    return { KK_LOCAL_GENERATION_LEASE_PATH: join(dir, 'local-generation.lease'), ...extra };
+}
+
 function flagValue(argv: string[], flag: string): string | undefined {
     const index = argv.indexOf(flag);
     return index === -1 ? undefined : argv[index + 1];
@@ -119,7 +123,7 @@ describe('h3-local provider facts (AC4)', () => {
     test('n > 1 is rejected before spawning', async () => {
         const dir = await mkdtemp(join(tmpdir(), 'h3-local-'));
         const wrapper = await fakeWrapper(dir);
-        const provider = PROVIDERS['h3-local'].create({ env: { H3_IMAGE_MLX_BIN: wrapper.path } });
+        const provider = PROVIDERS['h3-local'].create({ env: withLease(dir, { H3_IMAGE_MLX_BIN: wrapper.path }) });
         expect(() => provider.validate?.({ prompt: 'p', model: 'h3', n: 2 })).toThrow('n=1');
         expect(() => provider.validate?.({ prompt: 'p', model: 'h3', n: 1 })).not.toThrow();
         expect(await wrapper.args()).toBeNull();
@@ -137,7 +141,7 @@ describe('h3-local wrapper invocation (AC2)', () => {
     test('exact canvas is forwarded unchanged with prompt, output and references', async () => {
         const dir = await mkdtemp(join(tmpdir(), 'h3-local-'));
         const wrapper = await fakeWrapper(dir);
-        const provider = PROVIDERS['h3-local'].create({ env: { H3_IMAGE_MLX_BIN: wrapper.path } });
+        const provider = PROVIDERS['h3-local'].create({ env: withLease(dir, { H3_IMAGE_MLX_BIN: wrapper.path }) });
         const result = await provider.generate({
             prompt: 'a teapot',
             model: 'h3',
@@ -164,7 +168,7 @@ describe('h3-local wrapper invocation (AC2)', () => {
     test('aspect-only request becomes a legal canvas and no --aspect flag', async () => {
         const dir = await mkdtemp(join(tmpdir(), 'h3-local-'));
         const wrapper = await fakeWrapper(dir);
-        const provider = PROVIDERS['h3-local'].create({ env: { H3_IMAGE_MLX_BIN: wrapper.path } });
+        const provider = PROVIDERS['h3-local'].create({ env: withLease(dir, { H3_IMAGE_MLX_BIN: wrapper.path }) });
         await provider.generate({ prompt: 'p', model: 'h3', aspectRatio: '21:9' });
 
         const args = (await wrapper.args()) ?? [];
@@ -178,7 +182,7 @@ describe('h3-local wrapper invocation (AC2)', () => {
     test('an unparseable aspect ratio still spawns a legal 1:1 canvas', async () => {
         const dir = await mkdtemp(join(tmpdir(), 'h3-local-'));
         const wrapper = await fakeWrapper(dir);
-        const provider = PROVIDERS['h3-local'].create({ env: { H3_IMAGE_MLX_BIN: wrapper.path } });
+        const provider = PROVIDERS['h3-local'].create({ env: withLease(dir, { H3_IMAGE_MLX_BIN: wrapper.path }) });
         await provider.generate({ prompt: 'p', model: 'h3', aspectRatio: 'wide-ish' });
 
         const args = (await wrapper.args()) ?? [];
@@ -191,7 +195,7 @@ describe('h3-local failure and cleanup (AC2/AC3)', () => {
     test('temporary output is removed after success', async () => {
         const dir = await mkdtemp(join(tmpdir(), 'h3-local-'));
         const wrapper = await fakeWrapper(dir);
-        const provider = PROVIDERS['h3-local'].create({ env: { H3_IMAGE_MLX_BIN: wrapper.path } });
+        const provider = PROVIDERS['h3-local'].create({ env: withLease(dir, { H3_IMAGE_MLX_BIN: wrapper.path }) });
         await provider.generate({ prompt: 'p', model: 'h3' });
 
         const args = (await wrapper.args()) ?? [];
@@ -208,7 +212,7 @@ describe('h3-local failure and cleanup (AC2/AC3)', () => {
     test('temporary output is removed after a non-zero exit, whose stderr is preserved', async () => {
         const dir = await mkdtemp(join(tmpdir(), 'h3-local-'));
         const wrapper = await fakeWrapper(dir, { exitCode: 3, stderr: 'h3gen: FAIL - runtime missing' });
-        const provider = PROVIDERS['h3-local'].create({ env: { H3_IMAGE_MLX_BIN: wrapper.path } });
+        const provider = PROVIDERS['h3-local'].create({ env: withLease(dir, { H3_IMAGE_MLX_BIN: wrapper.path }) });
         const message = await provider.generate({ prompt: 'p', model: 'h3' }).catch((e: Error) => e.message);
         expect(message).toContain('code 3');
         expect(message).toContain('runtime missing');
@@ -249,14 +253,14 @@ describe('h3-local failure and cleanup (AC2/AC3)', () => {
         const dir = await mkdtemp(join(tmpdir(), 'h3-local-'));
         const wrapper = await fakeWrapper(dir, { body: '#!/bin/sh\nsleep 30' });
         const overriding = PROVIDERS['h3-local'].create({
-            env: { H3_IMAGE_MLX_BIN: wrapper.path, H3_LOCAL_TIMEOUT_MS: '200' },
+            env: withLease(dir, { H3_IMAGE_MLX_BIN: wrapper.path, H3_LOCAL_TIMEOUT_MS: '200' }),
         });
         expect(await overriding.generate({ prompt: 'p', model: 'h3' }).catch((e: Error) => e.message)).toContain(
             'timed out after 200ms',
         );
 
         const fallingBack = PROVIDERS['h3-local'].create({
-            env: { H3_IMAGE_MLX_BIN: (await fakeWrapper(dir)).path, H3_LOCAL_TIMEOUT_MS: 'soon' },
+            env: withLease(dir, { H3_IMAGE_MLX_BIN: (await fakeWrapper(dir)).path, H3_LOCAL_TIMEOUT_MS: 'soon' }),
         });
         expect((await fallingBack.generate({ prompt: 'p', model: 'h3' })).provider).toBe('h3-local');
     });
@@ -264,7 +268,7 @@ describe('h3-local failure and cleanup (AC2/AC3)', () => {
     test('a wrapper that writes no file is an actionable error, not a silent empty result', async () => {
         const dir = await mkdtemp(join(tmpdir(), 'h3-local-'));
         const wrapper = await fakeWrapper(dir, { noOutput: true });
-        const provider = PROVIDERS['h3-local'].create({ env: { H3_IMAGE_MLX_BIN: wrapper.path } });
+        const provider = PROVIDERS['h3-local'].create({ env: withLease(dir, { H3_IMAGE_MLX_BIN: wrapper.path }) });
         const message = await provider.generate({ prompt: 'p', model: 'h3' }).catch((e: Error) => e.message);
         expect(message).toContain('no output');
     });
@@ -277,7 +281,7 @@ describe('0541: H3 admission and ownership', () => {
         const wrapper = await fakeWrapper(dir);
         const generate = (extra: Record<string, string> = {}) =>
             PROVIDERS['h3-local']
-                .create({ env: { H3_IMAGE_MLX_BIN: wrapper.path, ...extra } })
+                .create({ env: withLease(dir, { H3_IMAGE_MLX_BIN: wrapper.path, ...extra }) })
                 .generate({ ...req, outputDir: wrapper.path });
         await expect(generate({ H3_IMAGE_MLX_BIN: join(dir, 'missing') })).rejects.toThrow('wrapper missing');
         await expect(generate({ H3_VENV: join(dir, 'missing') })).rejects.toThrow('runtime');
@@ -291,7 +295,7 @@ describe('0541: H3 admission and ownership', () => {
         const dir = await mkdtemp(join(tmpdir(), 'h3-local-'));
         const path = join(dir, 'sequence');
         const wrapper = await fakeWrapper(dir, { body: `echo start >> '${path}'; sleep 0.25; echo end >> '${path}'` });
-        const env = { H3_IMAGE_MLX_BIN: wrapper.path };
+        const env = withLease(dir, { H3_IMAGE_MLX_BIN: wrapper.path });
         const provider = PROVIDERS['h3-local'].create({ env });
         const first = provider.generate(req);
         for (let i = 0; i < 100 && !(await wrapper.args()); i++) await Bun.sleep(10);
@@ -322,12 +326,61 @@ describe('0541: H3 admission and ownership', () => {
         `,
             ],
             {
-                env: { ...process.env, TMPDIR: dir, H3_IMAGE_MLX_BIN: wrapper.path, H3_LOCAL_QUEUE_MS: '20' },
+                env: {
+                    ...process.env,
+                    TMPDIR: dir,
+                    H3_IMAGE_MLX_BIN: wrapper.path,
+                    H3_LOCAL_QUEUE_MS: '20',
+                    KK_LOCAL_GENERATION_LEASE_PATH: join(dir, 'local-generation.lease'),
+                },
             },
         );
         expect(run.stderr.toString()).toContain('GPU queue timed out after 20ms');
         expect(await wrapper.args()).toBeNull();
     });
+    test('a cancellation kills the wrapper group and releases the host lease', async () => {
+        const dir = await mkdtemp(join(tmpdir(), 'h3-local-'));
+        const wrapper = await fakeWrapper(dir, { body: 'sleep 10' });
+        const leasePath = join(dir, 'local-generation.lease');
+        const provider = PROVIDERS['h3-local'].create({ env: withLease(dir, { H3_IMAGE_MLX_BIN: wrapper.path }) });
+        const run = provider.generate(req);
+        for (let i = 0; i < 150 && !(await wrapper.args()); i++) await Bun.sleep(10);
+        process.emit('SIGTERM');
+        await expect(run).rejects.toThrow('cancelled');
+        expect(
+            await access(leasePath).then(
+                () => true,
+                () => false,
+            ),
+        ).toBe(false);
+    }, 15000);
+    test('the group exit probe retries after EPERM before releasing the lease', async () => {
+        const dir = await mkdtemp(join(tmpdir(), 'h3-local-'));
+        const wrapper = await fakeWrapper(dir, { body: 'sleep 0.1' });
+        const leasePath = join(dir, 'local-generation.lease');
+        const originalKill = process.kill;
+        let negativeProbes = 0;
+        process.kill = ((pid: number, signal?: string | number) => {
+            if (pid < 0 && signal === 0) {
+                negativeProbes += 1;
+                if (negativeProbes === 1) throw Object.assign(new Error('busy'), { code: 'EPERM' });
+            }
+            return originalKill.call(process, pid, signal);
+        }) as typeof process.kill;
+        try {
+            const provider = PROVIDERS['h3-local'].create({ env: withLease(dir, { H3_IMAGE_MLX_BIN: wrapper.path }) });
+            expect((await provider.generate(req)).provider).toBe('h3-local');
+            expect(negativeProbes).toBeGreaterThan(1);
+            expect(
+                await access(leasePath).then(
+                    () => true,
+                    () => false,
+                ),
+            ).toBe(false);
+        } finally {
+            process.kill = originalKill;
+        }
+    }, 15000);
     test.each(['SIGTERM', 'SIGKILL'] as const)(
         '%s of the caller cannot leave a concurrent worker on rerun',
         async (signal) => {
@@ -339,7 +392,14 @@ describe('0541: H3 admission and ownership', () => {
                     '-e',
                     `import {createH3Local} from '${import.meta.dir}/../../src/providers/h3-local.ts'; await createH3Local().generate({prompt:'test',model:'h3'})`,
                 ],
-                { env: { ...process.env, H3_IMAGE_MLX_BIN: wrapper.path }, stderr: 'ignore' },
+                {
+                    env: {
+                        ...process.env,
+                        H3_IMAGE_MLX_BIN: wrapper.path,
+                        KK_LOCAL_GENERATION_LEASE_PATH: join(dir, 'local-generation.lease'),
+                    },
+                    stderr: 'ignore',
+                },
             );
             const pidFile = Bun.file(join(dir, 'pid'));
             for (let i = 0; i < 150 && !(await pidFile.exists()); i++) await Bun.sleep(10);
@@ -354,7 +414,9 @@ describe('0541: H3 admission and ownership', () => {
             expect(
                 (
                     await PROVIDERS['h3-local']
-                        .create({ env: { H3_IMAGE_MLX_BIN: ready.path, H3_LOCAL_QUEUE_MS: '1000' } })
+                        .create({
+                            env: withLease(dir, { H3_IMAGE_MLX_BIN: ready.path, H3_LOCAL_QUEUE_MS: '1000' }),
+                        })
                         .generate(req)
                 ).provider,
             ).toBe('h3-local');

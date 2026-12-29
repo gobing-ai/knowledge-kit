@@ -11,6 +11,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { Recipe } from '../contracts';
 import type { BoardClient } from '../shared/api';
 import { type ConsoleTone, type RunConsoleModel, recipeText, traceHref } from './console-view';
+import { artworkStatusRow } from './publish-drawer-view';
 import { formatDuration } from './run-inspector-view';
 
 const BADGE: Record<ConsoleTone, 'success' | 'warning' | 'error' | 'info' | 'neutral'> = {
@@ -286,6 +287,7 @@ export function RunConsole(props: { client: BoardClient; model: RunConsoleModel;
     const { client, model } = props;
     const [artifact, setArtifact] = useState<string | null>(null);
     const trace = traceHref(model.runId);
+    const artwork = model.artwork === undefined ? null : artworkStatusRow(model.artwork);
 
     return (
         <div className="flex flex-col gap-3" data-testid="run-console">
@@ -333,6 +335,34 @@ export function RunConsole(props: { client: BoardClient; model: RunConsoleModel;
             </Section>
 
             <Section title="Verification" testId="console-verification">
+                {artwork === null || model.artwork === undefined ? null : (
+                    <div className="flex flex-col gap-1" data-testid="console-artwork" data-state={artwork.state}>
+                        <div className="flex flex-wrap items-center gap-2 text-sm">
+                            <span className="opacity-60">artwork</span>
+                            <Badge
+                                variant={BADGE[artwork.tone === 'warning' ? 'warn' : artwork.tone]}
+                                size="xs"
+                                data-testid="console-artwork-state"
+                            >
+                                {artwork.stateLabel}
+                            </Badge>
+                            <span data-testid="console-artwork-action">next: {artwork.nextActionLabel}</span>
+                            <span data-testid="console-artwork-age">age: {artwork.ageLabel}</span>
+                            <span data-testid="console-artwork-retry">{artwork.retryLabel}</span>
+                        </div>
+                        {artwork.reasons.length === 0 ? null : (
+                            <ul className="text-xs" data-testid="console-artwork-reasons">
+                                {artwork.reasons.map((reason) => (
+                                    <li key={reason}>{reason}</li>
+                                ))}
+                            </ul>
+                        )}
+                        <span className="text-xs opacity-70" data-testid="console-artwork-detail">
+                            {artwork.acceptedLabel} · due {artwork.dueLabel} · identity{' '}
+                            {model.artwork.deliveryIdentity?.episodeIdentity?.title ?? 'unknown'}
+                        </span>
+                    </div>
+                )}
                 <div className="flex flex-wrap gap-3 text-sm">
                     {model.gates.map((gate) => (
                         <span key={gate.label}>

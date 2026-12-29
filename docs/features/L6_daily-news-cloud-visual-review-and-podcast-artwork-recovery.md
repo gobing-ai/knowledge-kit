@@ -2,11 +2,11 @@
 schema_version: 1
 id: "L6"
 name: "Daily news cloud visual review and podcast artwork recovery"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-28T23:06:35.644Z"
-updated_at: "2026-12-28T23:07:16.575Z"
+updated_at: "2026-12-29T03:07:20.652Z"
 ---
 
 # L6: Daily news cloud visual review and podcast artwork recovery
@@ -120,9 +120,12 @@ Feature: Daily news cloud visual review and podcast artwork recovery
 | 0579 | Expose partial podcast artwork delivery in CLI and Board | todo |
 | 0575 | Add a privacy bounded Gemini visual reviewer | todo |
 | 0581 | Verify podcast artwork on the public episode page | todo |
-| 0574 | Resolve daily reviewer policy across entry points | todo |
+| 0574 | Resolve daily reviewer policy across entry points | testing |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
 
 ## History
+
+- 2026-12-29T03:07:20.652Z backlog → active (system)
+

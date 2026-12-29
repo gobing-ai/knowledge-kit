@@ -116,10 +116,11 @@ test(
             expect(fresh[0].imagePath).toBe(prev[0].imagePath);
             expect(fresh[1].imagePath).not.toBe(prev[1].imagePath);
             expect(calls(dir).map((c) => c.mode)).toEqual(['model', 'model', 'model', 'model', 'compose']);
+            const beforeReviewVersion = calls(dir).length;
             process.env.KK_DAILY_VISUAL_REVIEW_VERSION = 'changed';
             dailyXhsRender(plan(dir, ['a', 'b', 'd'], '新标题'));
             expect(calls(dir).filter((c) => c.mode === 'model')).toHaveLength(4);
-            expect(calls(dir)).toHaveLength(8);
+            expect(calls(dir)).toHaveLength(beforeReviewVersion);
             dailyXhsRender(plan(dir, ['a', 'e', 'd']));
             expect(calls(dir).filter((c) => c.mode === 'model')).toHaveLength(5);
         }),

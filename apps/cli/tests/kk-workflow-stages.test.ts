@@ -299,6 +299,10 @@ describe('kk workflow stage runner (0132)', () => {
                 join(dir, 'daily-visual-review.ts'),
             );
             copyFileSync(
+                join(import.meta.dir, '../../../plugins/kk/scripts/daily-review-ledger.ts'),
+                join(dir, 'daily-review-ledger.ts'),
+            );
+            copyFileSync(
                 join(import.meta.dir, '../../../plugins/kk/scripts/daily-scenes.ts'),
                 join(dir, 'daily-scenes.ts'),
             );
@@ -3722,6 +3726,15 @@ describe('F613 (0162) — script-write stage wiring', () => {
             copyFileSync(
                 join(import.meta.dir, '../../../plugins/kk/scripts/daily-visual-review.ts'),
                 join(dir, 'daily-visual-review.ts'),
+            );
+            copyFileSync(
+                join(import.meta.dir, '../../../plugins/kk/scripts/daily-review-ledger.ts'),
+                join(dir, 'daily-review-ledger.ts'),
+            );
+            // 0579: daily-stages imports the artwork snapshot sibling at module load.
+            copyFileSync(
+                join(import.meta.dir, '../../../plugins/kk/scripts/artwork-status.ts'),
+                join(dir, 'artwork-status.ts'),
             );
             copyFileSync(
                 join(import.meta.dir, '../../../plugins/kk/scripts/daily-scenes.ts'),

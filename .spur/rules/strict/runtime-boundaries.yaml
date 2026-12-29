@@ -134,6 +134,15 @@ rules:
             # discoverPlugins/discoverAllPlugins are a synchronous public API in
             # kk-core consumed by the CLI; the seam would make plugin discovery async.
             - "packages/kk-core/src/registry.ts"
+            # resolveDailyReviewPolicy and the run-dir policy state helpers are a synchronous
+            # public API in kk-core consumed by the CLI launch path; the seam would force an
+            # async API change for no gain (same class as registry.ts).
+            - "packages/kk-core/src/review-policy.ts"
+            # Shared local-generation host lease (task 0577): owner-only 0600 O_EXCL publish,
+            # hard-link claim serialization, atomic owner updates and a 0700 lease directory — the
+            # FileSystem seam has no exclusive create, mode or atomic rename primitives. One file
+            # holds the whole lease filesystem surface.
+            - "packages/kk-core/src/local-generation-lease.ts"
             # Module-scope package.json read for the CLI version banner.
             - "apps/cli/src/config.ts"
             # Single existsSync entry-point probe inside a sync Commander action.

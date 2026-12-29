@@ -2437,3 +2437,214 @@ describe('Collect channel yield over a seeded store (0319)', () => {
  * drill-down coverage returns with 0441 on the existing per-run routes. The reader-level assertions
  * these cases also made survive above (`judge confidence vocabulary` keeps the projection round-trip).
  */
+
+describe('podcast artwork delivery status in CLI and Board (0579 AC1)', () => {
+    const partialRecord = (overrides: Record<string, unknown> = {}) => {
+        const now = Date.now();
+        return {
+            schemaVersion: 1,
+            runDate: '20261229',
+            parentRunId: 'parent-0579',
+            bundleDigest: 'd'.repeat(64),
+            reviewerRevision: 'rev-0579',
+            deliveryIdentity: {
+                runDate: '20261229',
+                episodeIdentity: {
+                    version: 1,
+                    date: '20261229',
+                    issue: '261229',
+                    headline: '测试标题',
+                    title: '第261229期 · 测试标题',
+                    coverHeadline: '测试标题',
+                    supportingSourceIds: ['story-a'],
+                    status: 'frozen',
+                },
+            },
+            intent: {
+                cover: true,
+                social: true,
+                cards: ['card-01', 'card-02', 'card-03', 'card-04', 'card-05', 'card-06'],
+            },
+            assets: [
+                {
+                    group: 'cover',
+                    key: 'cover',
+                    path: '23-cover/20261229_07_cover_cover.png',
+                    accepted: false,
+                    reason: 'pending',
+                },
+                {
+                    group: 'social',
+                    key: 'social',
+                    path: '23-cover/20261229_07_cover_social.jpg',
+                    accepted: false,
+                    reason: 'pending',
+                },
+                ...['01', '02', '03', '04', '05', '06'].map((index) => ({
+                    group: 'cards',
+                    key: `card-${index}`,
+                    path: `25-xhs/cards/card-${index}.png`,
+                    accepted: false,
+                    reason: 'pending',
+                })),
+            ],
+            state: 'partial',
+            attempt: 1,
+            maxAttempts: 3,
+            nextAction: 'reconcile-artwork',
+            dueAt: new Date(now + 13 * 60_000).toISOString(),
+            createdAt: new Date(now - 120_000).toISOString(),
+            updatedAt: new Date(now - 120_000).toISOString(),
+            ...overrides,
+        };
+    };
+
+    const completeRecord = () => {
+        const base = partialRecord();
+        return {
+            ...base,
+            state: 'complete',
+            attempt: 0,
+            nextAction: 'none',
+            dueAt: null,
+            assets: base.assets.map((asset) => ({ ...asset, accepted: true, reason: undefined })),
+        };
+    };
+
+    it('shows partial artwork reasons, age and retry state in Publish Center, the news console and CLI output until verified', async () => {
+        if (!ready || page === null) throw new Error('setup did not complete');
+        const target = page;
+
+        // 1. A frozen desk item with a partial artwork record: Publish Center shows the status.
+        const store = await openDeskStore({ path: storeDbPath() });
+        const item = await store.createItem({ title: 'Artwork partial episode', outputType: 'podcast' });
+        await store.close();
+        const deskWorkDir = join(project, '.works/kk-desk/articles', item.slug === '' ? item.id : item.slug);
+        mkdirSync(join(deskWorkDir, '4-publish'), { recursive: true });
+        writeFileSync(
+            join(deskWorkDir, '4-publish/bundle.json'),
+            JSON.stringify({
+                schemaVersion: 1,
+                runId: 'artwork-0579',
+                runDate: '2026-12-29',
+                contentType: 'news',
+                episode: { title: '第261229期 · 测试标题' },
+                variants: { episode: { path: '30-variants/episode.content.json', sha256: 'a'.repeat(64) } },
+            }),
+        );
+        writeFileSync(join(deskWorkDir, '4-publish/artwork-status.json'), JSON.stringify(partialRecord()));
+        const errors = await consoleErrorsDuring(async () => {
+            await openModule('kk-desk', query(), `tab=publish&item=${encodeURIComponent(item.id)}`);
+            const card = target.getByTestId('publish-artwork');
+            await card.waitFor({ timeout: 15_000 });
+            expect(await target.getByTestId('publish-artwork-state').innerText()).toBe('partial');
+            const reasons = await target.getByTestId('publish-artwork-reasons').innerText();
+            expect(reasons).toContain('cover/cover: pending');
+            expect(reasons).toContain('cards/card-01: pending');
+            expect(reasons).toContain('cards/card-06: pending');
+            expect(await target.getByTestId('publish-artwork-next').innerText()).toContain('reconcile artwork');
+            expect(await target.getByTestId('publish-artwork-age').innerText()).toMatch(/age: \d+[smhd] ago/);
+            expect(await target.getByTestId('publish-artwork-retry').innerText()).toBe('retryable · attempt 1/3');
+            expect(await target.getByTestId('publish-artwork-accepted').innerText()).toContain(
+                '0 accepted · 8 withheld · 6 card(s) requested',
+            );
+            expect(await target.getByTestId('publish-artwork-due').innerText()).toContain('第261229期 · 测试标题');
+
+            // Verification (the complete record) clears partial: the status is not sticky.
+            writeFileSync(join(deskWorkDir, '4-publish/artwork-status.json'), JSON.stringify(completeRecord()));
+            await openModule('kk-desk', query(), `tab=publish&item=${encodeURIComponent(item.id)}`);
+            await target.getByTestId('publish-artwork').waitFor({ timeout: 15_000 });
+            expect(await target.getByTestId('publish-artwork-state').innerText()).toBe('complete');
+            expect(await target.getByTestId('publish-artwork-reasons').count()).toBe(0);
+            expect(await target.getByTestId('publish-artwork-retry').innerText()).toBe('no retry needed');
+        });
+        expect(errors).toEqual([]);
+
+        // 2. The daily edition: CLI `kk news report`, Board API and the Daily news console agree on partial.
+        const day = localDayKey(-2);
+        const dayDir = join(project, '.works/kk-news-generate', day);
+        const record = { ...partialRecord(), runDate: day, parentRunId: `kk-news-generate-${day}-e2e` };
+        record.deliveryIdentity.runDate = day;
+        mkdirSync(join(dayDir, '4-publish'), { recursive: true });
+        mkdirSync(join(dayDir, '10-collect'), { recursive: true });
+        writeFileSync(join(dayDir, '10-collect/pool.json'), '[]');
+        writeFileSync(join(dayDir, '4-publish/artwork-status.json'), JSON.stringify(record));
+
+        const cliOut = shell(process.execPath, [cliEntry, 'news', 'report', '--work-dir', dayDir], project);
+        const cliPayload = JSON.parse(cliOut.trim().split('\n').pop() ?? '{}') as {
+            report: string;
+            artwork: {
+                state: string;
+                retryState: string;
+                nextAction: string;
+                attempt: number;
+                maxAttempts: number;
+                dueAt: string | null;
+                reasons: { group: string; asset: string; reason: string }[];
+            };
+        };
+        expect(cliPayload.artwork).toMatchObject({
+            state: 'partial',
+            retryState: 'retryable',
+            nextAction: 'reconcile-artwork',
+            attempt: 1,
+            maxAttempts: 3,
+            dueAt: record.dueAt,
+        });
+        expect(cliPayload.artwork.reasons).toHaveLength(8);
+        expect(await Bun.file(join(dayDir, '5-report/generation.md')).text()).toContain('## Artwork');
+        expect(await Bun.file(join(dayDir, '5-report/generation.md')).text()).toContain(
+            'withheld cards/card-06: pending',
+        );
+
+        const apiResponse = await boardFetch(`${moduleApi('kk-desk')}/api/days/${day}`, {
+            headers: { origin: boardOrigin },
+        });
+        expect(apiResponse.status).toBe(200);
+        const digest = (await apiResponse.json()) as {
+            artwork: {
+                state: string;
+                retryState: string;
+                nextAction: string;
+                reasons: { group: string; asset: string; reason: string }[];
+                ageMs: number | null;
+                deliveryIdentity: { episodeIdentity: { title: string | null } | null } | null;
+            };
+            sources: Record<string, string>;
+        };
+        expect(digest.artwork).toMatchObject({
+            state: 'partial',
+            retryState: 'retryable',
+            nextAction: 'reconcile-artwork',
+            reasons: cliPayload.artwork.reasons,
+        });
+        expect(digest.artwork.ageMs).not.toBeNull();
+        expect(digest.artwork.deliveryIdentity?.episodeIdentity?.title).toBe('第261229期 · 测试标题');
+        expect(digest.sources.artwork).toBe('4-publish/artwork-status.json');
+
+        const consoleErrors = await consoleErrorsDuring(async () => {
+            await openModule('kk-desk', query(), `tab=daily&day=${day}`);
+            const consoleArtwork = target.getByTestId('console-artwork');
+            await consoleArtwork.waitFor({ timeout: 15_000 });
+            const text = (await consoleArtwork.innerText()).replace(/\s+/g, ' ');
+            expect(text).toContain('partial');
+            expect(text).toContain('cover/cover: pending');
+            expect(text).toContain('cards/card-06: pending');
+            expect(text).toContain('next: reconcile artwork');
+            expect(text).toMatch(/age: \d+[smhd] ago/);
+            expect(text).toContain('retryable · attempt 1/3');
+
+            writeFileSync(
+                join(dayDir, '4-publish/artwork-status.json'),
+                JSON.stringify({ ...record, ...completeRecord(), deliveryIdentity: record.deliveryIdentity }),
+            );
+            await openModule('kk-desk', query(), `tab=daily&day=${day}`);
+            await target.getByTestId('console-artwork').waitFor({ timeout: 15_000 });
+            expect(await target.getByTestId('console-artwork').getAttribute('data-state')).toBe('complete');
+            expect((await target.getByTestId('console-artwork').innerText()).replace(/\s+/g, ' ')).toContain(
+                'complete',
+            );
+        });
+        expect(consoleErrors).toEqual([]);
+    }, 120_000);
+});

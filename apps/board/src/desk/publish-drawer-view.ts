@@ -1,3 +1,4 @@
+import type { ArtworkStatusEvidence } from '../contracts';
 import type { DeskChannelRow, DeskPublishPresetRow, DeskRunDetail, DeskRunStep } from './client';
 
 /**
@@ -294,4 +295,82 @@ function publishDagNodeState(id: PublishDagNodeId, timeline: readonly DeskRunSte
         return 'succeeded';
     }
     return 'pending';
+}
+
+// ---- Artwork delivery status (task 0579, ADR-075) ----
+
+/** The rendered row for an artwork-status record: state, reasons, next action, age and retry state. */
+export interface ArtworkStatusRow {
+    state: ArtworkStatusEvidence['state'];
+    stateLabel: string;
+    tone: 'success' | 'warning' | 'error' | 'neutral';
+    nextAction: ArtworkStatusEvidence['nextAction'];
+    nextActionLabel: string;
+    ageMs: number | null;
+    ageLabel: string;
+    retryState: ArtworkStatusEvidence['retryState'];
+    retryLabel: string;
+    dueLabel: string;
+    reasons: string[];
+    acceptedLabel: string;
+}
+
+/** Human age from milliseconds (`42s ago`, `3m ago`, `2h ago`, `4d ago`), or `unknown`. */
+export function formatArtworkAge(ageMs: number | null): string {
+    if (ageMs === null || !Number.isFinite(ageMs) || ageMs < 0) return 'unknown';
+    if (ageMs < 60_000) return `${Math.floor(ageMs / 1000)}s ago`;
+    if (ageMs < 3_600_000) return `${Math.floor(ageMs / 60_000)}m ago`;
+    if (ageMs < 86_400_000) return `${Math.floor(ageMs / 3_600_000)}h ago`;
+    return `${Math.floor(ageMs / 86_400_000)}d ago`;
+}
+
+/** The operator-facing state label (with its source note for a missing legacy or invalid record). */
+export function artworkStateLabel(view: Pick<ArtworkStatusEvidence, 'state' | 'source'>): string {
+    if (view.source === 'missing') return 'unknown (missing legacy record)';
+    if (view.source === 'invalid') return 'unknown (invalid record)';
+    return view.state;
+}
+
+/** Badge tone for an effective artwork state: complete green, partial/verifying warn, exhausted error. */
+export function artworkStateTone(view: Pick<ArtworkStatusEvidence, 'state'>): ArtworkStatusRow['tone'] {
+    if (view.state === 'complete') return 'success';
+    if (view.state === 'partial' || view.state === 'verifying') return 'warning';
+    if (view.state === 'exhausted') return 'error';
+    return 'neutral';
+}
+
+/** Human next-action label for an artwork status. */
+export function artworkNextActionLabel(action: ArtworkStatusEvidence['nextAction']): string {
+    if (action === 'reconcile-artwork') return 'reconcile artwork';
+    if (action === 'verify-artwork') return 'verify artwork';
+    if (action === 'operator-action') return 'operator action';
+    return 'none';
+}
+
+/** Bounded retry label: retryable attempts against the bound, exhausted, or no retry needed. */
+export function artworkRetryLabel(view: Pick<ArtworkStatusEvidence, 'retryState' | 'attempt' | 'maxAttempts'>): string {
+    const attempts = `attempt ${view.attempt}/${view.maxAttempts}`;
+    if (view.retryState === 'retryable') return `retryable · ${attempts}`;
+    if (view.retryState === 'exhausted') return `exhausted · ${attempts}`;
+    if (view.retryState === 'none') return 'no retry needed';
+    return 'retry unknown';
+}
+
+/** Project the server's artwork evidence into the fields Publish Center and the day console render. */
+export function artworkStatusRow(view: ArtworkStatusEvidence): ArtworkStatusRow {
+    const requestedCards = view.requested.cards;
+    return {
+        state: view.state,
+        stateLabel: artworkStateLabel(view),
+        tone: artworkStateTone(view),
+        nextAction: view.nextAction,
+        nextActionLabel: artworkNextActionLabel(view.nextAction),
+        ageMs: view.ageMs,
+        ageLabel: formatArtworkAge(view.ageMs),
+        retryState: view.retryState,
+        retryLabel: artworkRetryLabel(view),
+        dueLabel: view.dueAt ?? 'none',
+        reasons: view.reasons.map((reason) => `${reason.group}/${reason.asset}: ${reason.reason}`),
+        acceptedLabel: `${view.accepted} accepted · ${view.withheld} withheld · ${requestedCards} card(s) requested`,
+    };
 }

@@ -45,6 +45,26 @@ export function resolveTimeoutMs(raw: string | undefined): number {
     return parsed;
 }
 
+/** Successful bounded public GET result (credential-free, approved-origin only). */
+export interface BoundedFetchSuccess {
+    ok: true;
+    bytes: Uint8Array;
+    contentType: string;
+    finalUrl: string;
+    redirects: number;
+}
+
+/** Failed bounded public GET result with a diagnostic code and redirect count. */
+export interface BoundedFetchFailure {
+    ok: false;
+    code: string;
+    detail: string;
+    redirects: number;
+}
+
+/** Result of a bounded public GET. */
+export type BoundedFetchResult = BoundedFetchSuccess | BoundedFetchFailure;
+
 export class MicrofeedClient {
     private readonly baseUrl: string;
     private readonly apiKey: string;
@@ -221,5 +241,134 @@ export class MicrofeedClient {
                 `microfeed audio upload failed (HTTP ${response.status} ${response.statusText}): ${text.trim() || 'Unknown error'}`,
             );
         }
+    }
+}
+
+async function readBoundedBody(response: Response, maxBytes: number): Promise<Uint8Array | 'too-large'> {
+    const declared = response.headers.get('content-length');
+    if (declared !== null) {
+        const length = Number(declared);
+        if (Number.isFinite(length) && length > maxBytes) {
+            await response.body?.cancel();
+            return 'too-large';
+        }
+    }
+    const reader = response.body?.getReader();
+    if (reader === undefined) {
+        const buffer = new Uint8Array(await response.arrayBuffer());
+        return buffer.byteLength > maxBytes ? 'too-large' : buffer;
+    }
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value === undefined) continue;
+        total += value.byteLength;
+        if (total > maxBytes) {
+            await reader.cancel();
+            return 'too-large';
+        }
+        chunks.push(value);
+    }
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+        merged.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    return merged;
+}
+
+/**
+ * Credential-free, bounded public GET for verification: manual redirects, every hop
+ * restricted to `approvedOrigins`, timeout and byte cap enforced, cache headers disabled.
+ */
+export async function boundedPublicGet(
+    rawUrl: string,
+    approvedOrigins: ReadonlySet<string>,
+    limits: { maxRedirects: number; timeoutMs: number; maxBytes: number; accept: string },
+): Promise<BoundedFetchResult> {
+    let current = rawUrl;
+    for (let redirects = 0; ; redirects += 1) {
+        let target: URL;
+        try {
+            target = new URL(current);
+        } catch {
+            return { ok: false, code: 'invalid-url', detail: `invalid URL ${current}`, redirects };
+        }
+        if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+            return { ok: false, code: 'invalid-url', detail: `unsupported scheme ${target.protocol}`, redirects };
+        }
+        if (target.username !== '' || target.password !== '') {
+            return { ok: false, code: 'credentials-in-url', detail: 'URL carries credentials', redirects };
+        }
+        if (!approvedOrigins.has(target.origin)) {
+            return {
+                ok: false,
+                code: redirects > 0 ? 'redirect-not-approved' : 'origin-not-approved',
+                detail: `${redirects > 0 ? 'redirect target' : 'URL'} origin ${target.origin} is not approved`,
+                redirects,
+            };
+        }
+        let response: Response;
+        try {
+            response = await fetch(target, {
+                method: 'GET',
+                redirect: 'manual',
+                credentials: 'omit',
+                headers: {
+                    Accept: limits.accept,
+                    'Cache-Control': 'no-cache',
+                    Pragma: 'no-cache',
+                },
+                signal: AbortSignal.timeout(limits.timeoutMs),
+            });
+        } catch (error: unknown) {
+            const name = error instanceof Error ? error.name : '';
+            const timeout = name === 'TimeoutError' || name === 'AbortError';
+            return {
+                ok: false,
+                code: timeout ? 'timeout' : 'network',
+                detail: error instanceof Error ? error.message : String(error),
+                redirects,
+            };
+        }
+        if (response.status >= 300 && response.status < 400) {
+            const location = response.headers.get('location');
+            if (location === null || location === '') {
+                return { ok: false, code: 'redirect-invalid', detail: 'redirect without Location', redirects };
+            }
+            if (redirects >= limits.maxRedirects) {
+                return { ok: false, code: 'too-many-redirects', detail: 'redirect bound exceeded', redirects };
+            }
+            current = new URL(location, target).toString();
+            continue;
+        }
+        if (response.status < 200 || response.status >= 300) {
+            await response.body?.cancel();
+            return { ok: false, code: 'http-status', detail: `HTTP ${response.status}`, redirects };
+        }
+        let bytes: Uint8Array | 'too-large';
+        try {
+            bytes = await readBoundedBody(response, limits.maxBytes);
+        } catch (error: unknown) {
+            return {
+                ok: false,
+                code: 'read-failed',
+                detail: error instanceof Error ? error.message : String(error),
+                redirects,
+            };
+        }
+        if (bytes === 'too-large') {
+            return { ok: false, code: 'too-large', detail: `response exceeds ${limits.maxBytes} bytes`, redirects };
+        }
+        return {
+            ok: true,
+            bytes,
+            contentType: response.headers.get('content-type') ?? '',
+            finalUrl: target.toString(),
+            redirects,
+        };
     }
 }

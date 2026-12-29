@@ -3,9 +3,9 @@ name: Design
 doc: 04_DESIGN
 owns: "SURFACE — concrete shapes: every CLI command, flag, config key, env var, table, DTO"
 authority: derived
-version: 2.89.0
+version: 2.90.0
 created_at: 2026-07-22
-updated_at: 2026-12-24
+updated_at: 2026-12-29
 derived_from: [00_ADR, 01_PRD, 03_ARCHITECTURE]
 edit_rules: 99 §6.5
 sync: [T3]
@@ -93,6 +93,7 @@ kk plugin check [<name>…] [--kind <kind>] [--json] [--headed] [--timeout <ms>]
 kk plugin login <name> [--plugins-root <dir>] [--plugins-path <dir> …]
 kk article <verb> …                    # new|status|generate|publish|publish-plan|publish-check|publish-send|publish-settle|publish-report (§1.14)
 kk news    <verb> …                    # same verbs; --type fixed to news, --run-date <YYYYMMDD> instead of --slug
+kk news reconcile-artwork --queue <explicit-enrollments.json> [--db <path>] [--now <iso>]  # 0580 due step
 kk stage run <stage> [args…]
 kk lock acquire --name <lock> --run <id> [--ttl <ms>] [--db <path>]
 kk lock release --name <lock> --run <id> [--db <path>]
@@ -1779,7 +1780,16 @@ kk news <same verbs, --type fixed to news, --run-date <YYYYMMDD> instead of --sl
 kk news generate    [--inline-illustrations]                        # news-only: inline figures in the WeChat article (0426)
 kk news prepare | generate-render | generate-voice [--engine voxcpm|gemini|omnivoice|voicebox|vibe-voice] | generate-cards | report --work-dir <dir> …   # shipped (0367; vibe-voice G16)
 kk news prepare --work-dir <dir> [--refresh] [--ledger-sync]   # --refresh: drop the frozen pool + plan
+kk news reconcile-artwork --queue <explicit-enrollments.json> [--db <path>] [--now <iso>]
 ```
+
+**`kk news reconcile-artwork` (0580).** One deduplicated due step over an explicit enrollment
+queue: it consumes only enrolled records whose `4-publish/artwork-status.json` is due (`partial`,
+`dueAt <= now`), revalidates edition/parent/bundle/review-revision/safety/approved hashes, claims
+item + revision under a store per-item lease, invokes podcast-pub `reconcile-artwork`, and persists
+bounded retry state (retries after 1/5/15 minutes, then `exhausted` requiring operator action) plus
+expected hosted assets and readback evidence in `4-publish/artwork-repair.json` for 0581. A conflict
+is surfaced as `operator-action` and never mutates provider content; a missing queue is a no-op.
 
 **`kk news edit` (G84, task 0444 — `docs/design/daily-voice-ops-console.md` §10).** The one write path
 for a day's allowlisted drafts: `article` → `22-article/<day>_06_article-write_body.md` (which
@@ -1886,6 +1896,16 @@ is accepted design, not surface: do not invoke it as if it exists.
   generation receipt it was admitted on. Both carry `schemaVersion`, `workflow`, `type`, `run`,
   `runId`, `status`, `executor`, `checkoutCommit`, `startedAt`, `finishedAt?`, `workDir`,
   `window?`, `reason?`, `exitCode` (and `writerSkill` on a generate, `dryRun` on a dry run).
+- **Interrupted-launch recovery (task 0578).** Before a launch spawns, `launchWorkflow` classifies
+  the edition attempt under its lock (`classifyNewsRecovery`, `apps/cli/src/news-recovery.ts`):
+  it re-reads the receipt, lock, 0577 host lease, Spur attempt, 0574 pinned policy revision,
+  retained artifact hashes, frozen bundle and settlement. Live or uncertain ownership stops with
+  exit 6 without touching the receipt; only a proven abandoned attempt with no completed work takes
+  the legacy reclamation path; a resumable attempt keeps its reservations and links `parentRunId`
+  (Spur continue when paused/interrupted, a guarded handoff when frozen). Reconciled receipts carry
+  `parentRunId`, `recovery` (`state`, `reason`, `resume`, ownership/policy/hashes) and `settlement`;
+  `4-publish/handoff.<window>.json` is persisted before a publish send and an ambiguous delivery
+  requires readback, never a resend.
 - `generate --publish` prints the generation receipt with the publish receipt nested under
   `publish`; a refused chained publish reports its exit code and message and leaves the green
   generation receipt on disk. When the generation leg itself is not `done` (a `no-content` thin day is
@@ -1906,8 +1926,9 @@ is accepted design, not surface: do not invoke it as if it exists.
   0369 cut the scheduler over to `kk news publish`; both produce the same `4-publish/` file set and outcome per window
   (proven by `apps/cli/tests/kk-publish.e2e.test.ts`, AC3).
 - Shipped workflows: `kk-publish` (0366), `kk-news-generate` (0367, twenty-two nodes — the twenty
-  design nodes plus 0409's pre-freeze `localize` / `localize-check` pair — one executor var)
-  and `kk-article-generate` (0368, thirteen states, one executor var, `executor-probe` first). The
+  design nodes plus 0409's pre-freeze `localize` / `localize-check` pair — one executor var),
+  `kk-article-generate` (0368, thirteen states, one executor var, `executor-probe` first) and
+  `kk-artwork-reconcile` (0580, one shell node invoking `kk news reconcile-artwork --queue`). The
   article steps of the two shared verbs are the article column of one per-type table
   (`apps/cli/src/commands/content-generate-article.ts`): `--step outline` commits
   `2-outline/outline-approved.md` from the bounded pick, `--step judge` turns the agent verdict into
@@ -1936,9 +1957,11 @@ is accepted design, not surface: do not invoke it as if it exists.
 - **Scheduler lines (0369 R1/R2).** The three daily jobs in `.spur/config.yaml` call the verbs
   directly — `kk news generate --publish`, `kk news publish --window overseas-rss --unattended`,
   `kk news publish --window cn-peak --unattended` — and start no entry script
-  (`apps/cli/tests/schedule-no-scripts.e2e.test.ts`). The old launchers and workflows stay in the
-  tree until a production day on the new lines is evidenced; the `kk schedule` cron templates above
-  still render the old launcher commands until that retirement.
+  (`apps/cli/tests/schedule-no-scripts.e2e.test.ts`). The separate `kk-artwork-reconcile` job (0580)
+  runs `plugins/kk/workflows/kk-artwork-reconcile.yaml` every minute with workflow var `queue`
+  (scheduled `.works/kk-news-generate/artwork-repairs.json`; the var default is empty). The old
+  launchers and workflows stay in the tree until a production day on the new lines is evidenced; the
+  `kk schedule` cron templates above still render the old launcher commands until that retirement.
 
 ### 1.15 `music` — shipped (D8, tasks 0397–0405)
 
@@ -2611,8 +2634,9 @@ Product file: `$KK_CONFIG` (default `~/.config/kk/config.yaml`). Spur harness co
 | `VOICEBOX_CROSSFADE_MS` | no (voice-gen) | Crossfade duration in ms (default: `50`, range 0–500) |
 | `VOICE_GEN_MP3` | no (voice-gen, omni-voice-gen, gemini-tts, voxcpm-tts, vibe-voice-tts) | When `true`/`1`/`yes`/`on`, transcode sibling WAV to `<outStem>.mp3` with ffmpeg (`libmp3lame`); `metadata.mp3Path` is the absolute MP3. Default off. Missing ffmpeg or transcode failure → fail-loud, no `--out` |
 | `VOICE_GEN_MAX_RUN_MS` | no (voice-gen, omni-voice-gen, gemini-tts, voxcpm-tts, vibe-voice-tts) | Total render budget in ms, checked between segments (default: unset = unlimited); exceeded → fail loud before the next segment. Guard against a wedged TTS backend crawling for hours (voice-gen D14; omni-voice-gen D6) |
-| `GEMINI_API_KEY` | yes (gemini-tts) | API key sent as `x-goog-api-key` on Gemini TTS and voice-create requests. Missing → exit 1 before any network call |
-| `GOOGLE_BASE_URL` | no (gemini-tts) | Gemini API origin (default `https://generativelanguage.googleapis.com`) |
+| `GEMINI_API_KEY` | yes (gemini-tts, or daily visual reviewer in `gemini` mode) | API key sent as `x-goog-api-key` on Gemini TTS/voice-create requests and on the daily visual-review `generateContent` call (either this or `GOOGLE_API_KEY` satisfies the reviewer). Missing → exit 1 before any network call (gemini-tts); the daily reviewer refuses launch exit 5 before work |
+| `GOOGLE_API_KEY` | no (daily visual reviewer) | Alternative to `GEMINI_API_KEY` for the daily Gemini visual reviewer; either key satisfies readiness. An API key alone never selects `gemini` mode |
+| `GOOGLE_BASE_URL` | no (gemini-tts, daily visual reviewer) | Gemini API origin (default `https://generativelanguage.googleapis.com`); the reviewer calls `<base>/v1beta/models/<model>:generateContent` |
 | `GEMINI_TTS_MODEL` | no (gemini-tts) | `gemini-3.8-flash-tts` (default) or `gemini-3.8-flash-lite-tts`; anything else exits 1 naming both |
 | `GEMINI_TTS_PROFILES` | no (gemini-tts) | Path to the profile map (`name → {voice}`). Default is the plugin `profiles.json` placeholder |
 | `GEMINI_TTS_ASR` | no (gemini-tts) | `off` omits transcription and leaves fidelity/repetition unmeasured; any other value or unset runs ASR |
@@ -2724,6 +2748,8 @@ Already-signalled at the time of the fix and unchanged: `podcast-pub/src/microfe
 | `discoverPlugins(root)`, `discoverAllPlugins(opts)`, `resolvePluginRoots(opts)`, `listByKind`, `getByName` | functions | Per-root scan, merged multi-root discovery, root resolution, and registry filtering (ADR-012) |
 | `PluginRecord`, `PluginOrigin`, `DiscoverAllOptions`, `DiscoveryDiagnostic`, `DiscoveryResult` | interfaces | Structured discovery output types (`misplaced`, `kind_mismatch`, `shadowed` codes; `origin` on every record) |
 | `renderContentMarkdown(content)`, `renderContentMarkdownFile(in, out)`, `main()` | functions | Content → research-report markdown (frozen template) + `--in`/`--out` file/CLI wrapper (task 0058). **C5 (ADR-013):** drops the `## Outline` replay (applied to the byte-identical `plugins/kk/scripts/render-md.ts` copy too); references tail resolves cite ids to cached files |
+| `resolveDailyReviewPolicy`, `redactDailyReviewPolicy`, `writeDailyReviewPolicyState`, `readPinnedReviewPolicyRevision`, `pinnedReviewPolicyConflict`, `reviewPolicyReapproved`, `expandReviewPath`, `reviewPolicyApprovalPath`, `DAILY_REVIEW_MODES`, `REVIEW_POLICY_STATE_FILE`, `REVIEW_POLICY_APPROVAL_FILE`, `DEFAULT_GEMINI_REVIEW_MODEL`, `DailyReviewPolicy*` types | functions, consts & types | One typed daily visual-review policy (L6 0574): explicit config first, `KK_DAILY_VISUAL_REVIEWER` offline-only, offline human default, never infers `gemini` from a key; validates readiness and computes a deterministic revision; redaction drops the executable path; run-level `.review-policy.json` state and pinned-revision approval helpers |
+| `withLocalGenerationLease`, `acquireLocalGenerationLease`, `inspectLocalGenerationLease`, `localGenerationLeasePath`, `defaultLocalGenerationLeasePath`, `readBootId`, `readProcessStart`, `LOCAL_GENERATION_LEASE_WAIT_ENV`, `LOCAL_GENERATION_LEASE_PATH_ENV`, `LOCAL_GENERATION_LEASE_REASONS`, `LocalGenerationLeaseError`, `LocalGenerationLease*` types | functions, consts, class & types | Shared per-user local-generation host lease (L6 0577): owner-only 0600 record under the OS cache root (`~/Library/Caches/kk` on macOS, `$XDG_CACHE_HOME` or `~/.cache/kk` elsewhere), boot/start/group identity, heartbeat, bounded wait, structured contention/timeout/unknown/group-active reasons, read-only liveness inspection, `NODE_ENV=test`-only path override |
 
 ### `@gobing-ai/kk-store` (`packages/kk-store`)
 
@@ -3386,11 +3412,11 @@ Runbook (`VOXCPM_MODEL`/`VOXCPM_DEVICE`/`VOXCPM_PROFILES_PATH`, profile modes, c
 
 | Export | Kind | Notes |
 | -------- | ------ | ------- |
-| `PodcastPubTransport` | class | `file-cli` transport: Bearer REST client + two-phase presigned upload (audio, then optional local episode cover); requires `MICROFEED_BASE_URL`, `MICROFEED_API_KEY`; `publish` accepts additive assembly options `{audioFile, coverPath, durationSec}` and D9 SEO (`_microfeed.seo`, pattern slug on create, iTunes numbers). `options.operation`: `publish`, `show-notes`, `list`, `get`, `update`, `delete`, `validate`, `backfill-seo`, `patch-article-link` (`itemId`, plus `postPath` or `articleUrl` — reads live HTML via `getItem`, inserts/replaces the `完整图文版` link idempotently via `upsertArticleLinkHtml`, and writes `{ content_html }` via `updateItem`), `patch-cards` (`itemId`, plus `cards` or `cardsPath` — uploads the card PNGs to R2 and appends the `<!--kk:cards-->` region to `content_html` via `updateItem`, idempotent) |
+| `PodcastPubTransport` | class | `file-cli` transport: Bearer REST client + two-phase presigned upload (audio, then optional local episode cover); requires `MICROFEED_BASE_URL`, `MICROFEED_API_KEY`; `publish` accepts additive assembly options `{audioFile, coverPath, durationSec}` and D9 SEO (`_microfeed.seo`, pattern slug on create, iTunes numbers). `options.operation`: `publish`, `show-notes`, `list`, `get`, `update`, `delete`, `validate`, `backfill-seo`, `patch-article-link` (`itemId`, plus `postPath` or `articleUrl` — reads live HTML via `getItem`, inserts/replaces the `完整图文版` link idempotently via `upsertArticleLinkHtml`, and writes `{ content_html }` via `updateItem`), `patch-cards` (`itemId`, plus `cards` or `cardsPath` — uploads the card PNGs to R2 and appends the `<!--kk:cards-->` region to `content_html` via `updateItem`, idempotent), `reconcile-artwork` (`itemId` plus bound `guid`/`url`/`edition`/`parentRunId`/`revision`/exclusive `claim`, approved `cover`/`social`/`cards` with sha256 and an `uploaded` hash memo — uploads every missing approved asset before one partial `updateItem` of only owned keys: `image`, `_microfeed.seo.social_image`, and one merged `kk-cards` region; fresh read before PUT, readback after uncertain response, conflict on identity/revision/concurrency mismatch, never creates or fans out; result metadata carries `status`, `changed`, `write`, `readback`, `uploads` and `expectedHostedAssets` for 0581); `verifyPublicArtwork: true` (with optional `approvedOrigins`) runs 0581 public verification on both the `publish` and `reconcile-artwork` paths and adds the structured `verification` observation to result metadata |
 | `mapContentToEpisode(content)` | function | Maps Content to episode fields: `title`, `contentHtml` (sanitized HTML — markdown showNotes/body rendered via the closed-dialect renderer in `show-notes.ts`; `format: 'html'` bodies pass through), `status`, `audio` (`metadata.audioUrl` or `metadata.audioPath`/`audioFile`), `durationSeconds`, `imagePath` (non-http `coverImage`), `imageUrl` (http cover); throws `unsupported audio MIME type "<type>" for Apple Podcasts: expected one of <list>` when the resolved audio MIME (after any `metadata.mimeType` override) is outside the Apple allowlist `audio/mpeg`, `audio/x-m4a`, `audio/mp4`, `video/mp4`, `video/quicktime`, `video/x-m4v` — refused before any network call (0170) |
 | `resolveAudioMimeType(ref, mimeType?)` | function | Extension → audio MIME mapping with override |
 | `getPublishTransport()` | function | Returns `FakeFileCliTransport` when `KNOWLEDGE_KIT_PUBLISH_TRANSPORT=fake`, else `PodcastPubTransport` |
-| `processPublishIO(inputPath, outputPath, transport?)` | function | `--in`/`--out` IO per the publish spec §1; supports `options.operation` (`publish`, `show-notes`, `list`, `get`, `update`, `delete`, `validate`, `backfill-seo`, `patch-article-link`, `patch-cards`); a bare Doc[] `--in` selects `show-notes` and writes the markdown file to `--out` (render options via `PODCAST_PUB_TITLE` / `PODCAST_PUB_RUN_DATE` / `PODCAST_PUB_ARTICLE_BASE_URL` / `PODCAST_PUB_BRIEF_MODE` / `PODCAST_PUB_ARTICLE_POST_PATH`, plus the D9 `PODCAST_PUB_*` keys in `docs/design/podcast-pub.md` D9) |
+| `processPublishIO(inputPath, outputPath, transport?)` | function | `--in`/`--out` IO per the publish spec §1; supports `options.operation` (`publish`, `show-notes`, `list`, `get`, `update`, `delete`, `validate`, `backfill-seo`, `patch-article-link`, `patch-cards`, `reconcile-artwork`); a bare Doc[] `--in` selects `show-notes` and writes the markdown file to `--out` (render options via `PODCAST_PUB_TITLE` / `PODCAST_PUB_RUN_DATE` / `PODCAST_PUB_ARTICLE_BASE_URL` / `PODCAST_PUB_BRIEF_MODE` / `PODCAST_PUB_ARTICLE_POST_PATH`, plus the D9 `PODCAST_PUB_*` keys in `docs/design/podcast-pub.md` D9) |
 | `renderShowNotesMarkdown(docs, opts)` | function | Renders plan Doc[] → show-notes markdown (L1 R6 port of the workflow's inline renderer): `# title`, a D9 summary paragraph (R3 text without the show prefix, then the Surfing cross-link), per-item `## N.` sections capped at two 。！？ sentences, `[来源：…]` links, full-article footer (default base `https://surfing.salty.vip`); with `articlePostPath` (0118) the footer is `<base>/<locale>/posts/<postSlug>` derived O(1) from the published path, else the legacy fallback `<base>/zh/posts/<runDate>-<slug>` and a stderr warning; `briefMode: true` + a postPath renders the timeline layout with `<style>` after the list; golden-fixture byte-pinned in the plugin tests |
 | `main()` | function | CLI `--in`/`--out` entry point; exit 0 success / 1 failure |
 
@@ -3746,6 +3772,149 @@ cover and card hashes. A missing or stale receipt withholds all dependent video 
 Re-render the video against the approved artwork to restore them. Existing safety checks still apply.
 See [local review and release](design/daily-h3-visual-review.md#local-review-and-release-0544).
 
+**Daily visual review policy (0574).** `workflows.kk-news-generate` declares
+`visual_review_mode` (`offline` or `gemini`), `visual_review_executable`,
+`visual_review_model` and `visual_review_limit_usd`. Explicit config wins; the legacy
+`KK_DAILY_VISUAL_REVIEWER` executable applies to offline mode only, and an API key alone never
+selects `gemini`. Without an executable, offline review preserves human `*.decision.json`
+precedence. Launch and direct-generation ingresses resolve the policy through
+`resolveDailyReviewPolicy` in `@gobing-ai/kk-core` and refuse exit 5 before work when the
+executable is not an absolute existing file, the gemini credential (`GOOGLE_API_KEY` or
+`GEMINI_API_KEY`) is absent, or the gemini `visual_review_limit_usd` is not positive. Missing
+setup names carry no credential value, `--dry-run` writes nothing, and `--skip-review` is
+independent. The resolved policy is pinned in `schedule-receipt.json` (`reviewPolicy`, redacted
+without the executable path), stage review receipts/reports, and the run's `.review-policy.json`
+state read by review stages and recovery replay. A changed revision is refused pending explicit
+reapproval with `review-policy-approval.json` containing `{"revision": "<current>"}`.
+
+**Gemini visual reviewer adapter (0575).** In `gemini` mode the configured executable may be
+`plugins/kk/scripts/daily-gemini-review.ts`. It reads the pinned `.review-policy.json` state path
+handed to it as `KK_REVIEW_POLICY_STATE` and sends Gemini 3.1 Flash-Lite one structured-output
+`generateContent` request (no provider tools; base URL overridable with `GOOGLE_BASE_URL`; the
+approved image root is the state file's directory) containing only re-encoded bound pixels without
+metadata, allowlisted role/order/checks/count/headline/facts, and for final cards the
+hash-verified ordered deck thumbnails. Local files, paths, bindings and credentials never leave
+the host. Missing consent, invalid setup, stale or altered bytes, malformed regions, extra or
+duplicate checks and contradictory outcomes stay `pending`; explicit failures stay `rejected`.
+Per-request timeout and deadline are tuning overrides (`KK_REVIEW_REQUEST_TIMEOUT_MS`, default
+60 s; `KK_REVIEW_DEADLINE_MS`, default 560 s via `KK_VISUAL_REVIEWER_CLIENT_TIMEOUT`).
+
+**Review attempt ledger and decision reuse (0576).** Each edition owns a redacted
+`review-ledger.sqlite` (Bun SQLite, independent of attempt ID). Decision identity (`decisionKey`)
+covers role, image bytes and crop, ordered deck when relevant, source bindings, checks, prompt,
+model, policy revision and adapter revision; `daily-visual-review` signs it into each request and
+receipt and revalidates it in `inspectArtwork`. Before network I/O a short immediate transaction
+reserves the request's worst-case billed cost and attempt, coalesces concurrent active claims,
+and aborts with `cost-ceiling-reached` when the configured bound is unavailable or reached.
+Transient timeouts, 429 and 5xx retry at most twice (three total attempts per request, shared
+across restarts) with bounded jitter and `Retry-After` inside the caller deadline; authentication
+failures, invalid output, lost responses and budget exhaustion stop without retry and keep
+ambiguous charges reserved with explicit unknown usage. The ledger stores no credentials,
+paths or payloads. Identical accepted replays make zero calls; changed bytes, deck order,
+bindings or reviewer policy invalidate only affected evidence. Render identity in
+`daily-artwork-cache.ts` excludes reviewer policy and review version, so a policy change never
+re-renders artwork alone.
+
+**Artwork delivery status (0579).** Audio delivery and artwork completeness are independent
+outcomes (ADR-075). `daily-bundle-variants` freezes the enabled cover, social image and ordered
+card intent from the plan files before filtering (zero requested cards is valid) with each asset's
+acceptance, sha256 and withheld reason in `30-variants/artwork.json`; the freeze binds that
+snapshot to `parentRunId`, the frozen bundle digest, reviewer revision and original episode
+identity, and writes the separate versioned `4-publish/artwork-status.json` atomically. The frozen
+bundle bytes stay untouched; a missing legacy record reads `unknown` with `source: missing` and
+never enqueues. States are `partial | verifying | complete | exhausted`, tracked with
+`attempt`/`maxAttempts` (3), `dueAt` (15 minutes after a partial record), age and `nextAction`
+(`reconcile-artwork`, `verify-artwork`, `operator-action`, `none`); records are the durable due
+input for delayed single-episode repair (0580). `kk news report` includes the bounded `artwork`
+object on stdout and an `## Artwork` markdown section when a record exists; `kk news digest`,
+`/api/workflows/kk-news-generate/runs/<id>/results`, `/api/days/<day>`, `GET /api/desk/items/<id>`
+(publish summary), Publish Center and the daily console show the same reason, next action, age and
+retry state. Only accepted assets ship; unsafe audio stays blocked by the safety gate, while
+safety-cleared audio may publish with artwork `partial`.
+
+**Podcast artwork reconciliation (0580).** Late review of one explicitly identified episode uses
+`podcast-pub` operation `reconcile-artwork` under a Spur-owned recurring reconciliation step
+(`plugins/kk/workflows/kk-artwork-reconcile.yaml`, scheduled by `.spur/config.yaml` job
+`kk-artwork-reconcile` every minute; the job passes workflow var `queue:
+.works/kk-news-generate/artwork-repairs.json` and the workflow var defaults to empty). The step
+reads ONLY an explicit enrollment queue
+(`{schemaVersion:1, records:[{edition, workDir, parentRunId, itemId, guid, url, revision,
+title?, datePublishedMs?, expectedItemRevision?, approved:{cover?,social?,cards?}}]}`; no historical
+scan) and claims each item + revision under a store-backed per-item lease. Before any provider write
+it rechecks the 0579 eligible record (`partial`, due), edition/parent binding, frozen bundle
+digest, review revision (new revision requires the matching `review-policy-approval.json` marker),
+safety evidence (`pass` with matching episode variant digest) and approved asset hashes against the
+frozen snapshot. The plugin verifies provider GUID, canonical URL, title/date identity, reuses the
+hash-keyed uploads memo, requires every approved upload to succeed before any public mutation, and
+writes a partial patch containing only changed owned keys (`image`, `_microfeed.seo.social_image`,
+`content_html` with exactly one `kk-cards` region replacing any incomplete/duplicate owned region).
+It re-reads fresh and compares the item digest immediately before PUT (no server ETag assumption;
+exclusive writer guarantee is the per-item lease), preserves surrounding HTML, article link, audio
+attachments, date, title, GUID and all other metadata/SEO/iTunes fields, never creates an episode or
+fans out to another episode/channel, and reconciles an uncertain/lost PUT response by a readback GET
+before any retry (a readback already carrying the expected owned state is success). Outcomes are
+`reconciled | unchanged | verifying | conflict | retryable | uncertain`; conflicts stop the record as
+`exhausted`/`operator-action` without writing, while retryable/uncertain attempts reschedule after
+1, 5 and 15 minutes (initial attempt plus three retries; `attempt`/`maxAttempts` 4) and then surface
+`exhausted`. Success updates the 0579 record (`verifying`, accepted assets, `reviewerRevision`) and
+persists `4-publish/artwork-repair.json` carrying expected hosted assets (cover/social/card URLs,
+sha256, mime, ordered cards and region hash), write confirmation (`performed`, `confirmed`,
+`confirmedBy`, `effect`) and API readback evidence for public verification (0581). Generic
+`patch-cards` and `patch-article-link` behavior is unchanged.
+
+**Public artwork verification (0581).** `verifyPodcastArtwork` in
+`plugins/publishings/podcast-pub/src/public-artwork.ts` treats an API acknowledgment as non-proof of
+public visibility. It runs on the initial publication path (`publish` with `verifyPublicArtwork:
+true`, which `publish-matrix` injects for a podcast target when the frozen
+`4-publish/artwork-status.json` record exists) and on delayed repair (the `kk news reconcile-artwork`
+payload sets `verifyPublicArtwork: true`). Every GET is credential-free (no Authorization/Cookie
+headers, URL credentials refused), cache-aware (`Cache-Control: no-cache` and `Pragma: no-cache`
+request headers), bounded (3 redirects, 5 s timeout, 2 MiB page, 5 MiB image) and restricted to
+approved public origins — the expected canonical/asset URLs' origins or an explicit `approvedOrigins`
+list — enforced on every manual redirect hop (cross-origin and excessive redirects stay partial). It
+checks canonical link/`og:url`/GUID/item-id identity, the episode cover image, exactly one matching
+`og:image`, exactly one ordered `kk-cards` region whose image URLs match the frozen card order (and
+no region when zero cards were requested), decodes PNG/JPEG bytes, rejects default/channel images,
+placeholders, HTML masquerading as images and missing reachable assets, and compares each expected
+asset URL's sha256 with 0580's expected hosted hash (and the canonical card region hash when
+present). Unknown transformations, missing expected hashes, wrong bytes and undecodable responses
+stay `partial`. One call produces one structured observation (`observedAt`, `status:
+complete|partial`, `canonicalUrl`, per-check booleans, discrepancy codes/details and per-asset
+observed hashes); verification retries are separate from writes and run only on the existing
+`kk news reconcile-artwork` due schedule. A repair result with a partial observation keeps the 0579
+record `verifying`/`verify-artwork` with a bounded `dueAt` (1/5/15 min, then `exhausted`); a complete
+observation marks it `complete`/`none`; the next due pass sees the item already reconciled and
+performs zero PUTs/uploads (never repeating a confirmed write for edge-cache lag). The due step
+persists the last `verification` observation and bounded `verificationHistory` (up to 16
+observations with mismatch details and times) in `4-publish/artwork-repair.json` as the structured
+record handed to 0582.
+
+**Cloud review pilot gate and rollback (0583).** The implemented operator keys remain
+`workflows.kk-news-generate.visual_review_mode` (`offline` default, `gemini` opt-in),
+`visual_review_executable`, `visual_review_model` (default `gemini-3.1-flash-lite`) and
+`visual_review_limit_usd` (positive hard ceiling in `gemini` mode; see `plugins/kk/config.example.yaml`
+and `resolveDailyReviewPolicy`). `kk news generate --dry-run` prints the redacted `reviewPolicy`;
+`kk news report --work-dir <dir>` emits the bounded `artwork` object and `## Artwork` section while
+`kk news digest`, Board `/api/workflows/kk-news-generate/runs/<id>/results`, `/api/days/<day>`,
+`GET /api/desk/items/<id>`, Publish Center and the daily console show the same artwork state; and
+`kk news reconcile-artwork --queue <explicit-enrollments.json>` runs the bounded 0579–0581
+repair/verify due step. The pilot decision table in
+[design/daily-review-recovery.md § Proof and rollout](design/daily-review-recovery.md#proof-and-rollout)
+gates opt-in activation: the same cleared labeled set compared under `offline` and `gemini` policies,
+zero critical false accepts, no lower known-good acceptance than offline, no overlapping local
+generation, no host memory alarm (`kern.memorystatus_vm_pressure_level` normal where exposed, swap
+growth ≤ 256 MiB, peak RSS ≤ 1 GiB), completion inside the configured workflow deadline and at most
+USD 0.05 per reference day across the 17-review workload (5 cover views + 12 card checks, counting
+all billed retries and unknowns); any missing measurement or failed target yields HOLD. Paid calls,
+the hard ceiling and activation each need separate operator approval; there is no automatic rollout
+or new runtime API/scheduler surface. Explicit rollback switches `visual_review_mode` to `offline`
+(or leaves reviews pending) under host admission: a changed pinned revision refuses exit 5 until
+`review-policy-approval.json` names the offline revision, and pending repairs
+(`4-publish/artwork-status.json`, repair state/queue), review evidence (`review-ledger.sqlite`,
+receipts) and the 0577 local generation host lease policy stay intact with zero remote calls. L5
+(`design/daily-h3-visual-review.md`) remains the offline baseline. Retained rehearsal evidence:
+`.spur/run/0583-pilot-rehearsal.md` and `.spur/run/0583-pilot-rehearsal.json`.
+
 **Daily scene evidence (0543).** `daily-editorial-render` writes `23-cover/<date>_07_scenes.json`
 (version 1) with the frozen headline, history dates and ordered `cover` / `card-NN` records. Each
 records the role, framing, subject, source IDs, evidence hash, change, uncertainty, visible object,
@@ -3799,6 +3968,24 @@ also waits for a recorded surviving process group to exit before reusing the GPU
 `H3_LOCAL_QUEUE_MS` defaults to 120,000 ms.
 `H3_LOCAL_TIMEOUT_MS` defaults to 1,800,000 ms per render. Timeout, SIGTERM and SIGINT
 stop the wrapper process group. Configure these values in the image-gen plugin environment.
+
+**Local generation host admission (0577).** VoxCPM and H3 share one owner-only (0600) per-user
+host lease under the OS cache root (`kk/local-generation.lease`), independent of cwd, TMPDIR,
+worktree and direct stage invocation. `withLocalGenerationLease` in `@gobing-ai/kk-core` records
+boot id, owner start identity, heartbeat and the heavy child's process-group identity; dead
+ownership is reclaimed only after the recorded group is proven gone, PID/PGID reuse is checked by
+boot and start identity, never by a stale PID, and unknown ownership or an expired wait fails
+closed. H3 acquires before spawning its guarded wrapper group and preserves the SQLite queue
+timeout plus group marker; VoxCPM acquires before lazy worker creation, reuses the grant across
+resident requests, and releases only after the child group is reaped (including cancellation and
+failed startup). The lease is not held over remote or network waits. Failures carry structured
+`local-generation-contention`, `local-generation-timeout`, `local-generation-unknown-ownership`
+or `local-generation-group-active` reasons for recovery classification (0578). Owner liveness follows
+boot id plus process-start identity, so a frozen owner heartbeat never justifies stealing a live
+lease; an expired waiter fails closed instead. Bounded waits
+default to 120,000 ms; H3 overrides with `H3_LOCAL_QUEUE_MS`, VoxCPM with
+`KK_LOCAL_GENERATION_LEASE_WAIT_MS`. Tests (only under `NODE_ENV=test`) pin `KK_LOCAL_GENERATION_LEASE_PATH` at a
+disposable fixture path; the override is never an operator setting.
 
 **Sizes.** `exactSize()` accepts only canvases H3 can render (multiples of 32 within 256–4096), so a
 preset declaring a legal canvas forwards `width`/`height` unchanged (`xhs-card`'s 1080×1440 does

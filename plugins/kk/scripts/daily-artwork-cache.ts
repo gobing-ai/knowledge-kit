@@ -67,9 +67,6 @@ export function artVersions(card: boolean) {
                 bytes(resolve(import.meta.dir, '../../../assets/general/xhxs-transparent.svg')),
             bytes(join(image, 'src/compose/card.ts')),
             bytes(join(image, 'src/compose/chromium.ts')),
-            bytes(join(import.meta.dir, 'daily-visual-review.ts')),
-            process.env.KK_DAILY_VISUAL_REVIEW_VERSION ?? '1',
-            bytes(process.env.KK_DAILY_VISUAL_REVIEWER ?? ''),
         ]),
     };
 }

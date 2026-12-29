@@ -28,6 +28,10 @@ workflows:
   #   xhs_provider: "h3-local"
   #   xhs_model: "h3"
   #   xhs_fallback: ""
+  #   visual_review_mode: "offline"      # offline | gemini (explicit operator consent)
+  #   visual_review_executable: ""      # absolute reviewer executable; empty offline permits human decisions
+  #   visual_review_model: ""           # gemini mode default: gemini-3.1-flash-lite
+  #   visual_review_limit_usd: 0        # required positive cloud ceiling in gemini mode
   kk-daily-ai-voice3:
     publish_preset: "daily-ai-voice"
 

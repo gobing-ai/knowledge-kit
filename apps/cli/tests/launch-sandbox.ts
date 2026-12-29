@@ -17,6 +17,16 @@ export const STUB = `#!/bin/sh
 # A \`*-generate\` run also freezes the bundle its real counterpart would, so \`publish\` has
 # something to admit — the launch contract, not the DAG, is what this suite exercises.
 printf '%s\\n' "$*" >> "\${KK_STUB_LOG}"
+run_id=""
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "--run-id" ]; then run_id="$a"; fi
+  prev="$a"
+done
+crash_parent() {
+  parent=$(ps -o ppid= -p $$ | tr -d ' ')
+  kill -9 "$parent" 2>/dev/null || true
+}
 case "$*" in
   *"agent run"*)
     if [ "\${KK_STUB_PROBE:-ok}" = "dead" ]; then
@@ -27,7 +37,45 @@ case "$*" in
     exit 0
     ;;
   *"workflow cancel"*) exit 0 ;;
-  *"workflow trace"*) echo '{"entries":[]}'; exit 0 ;;
+  *"workflow trace"*)
+    trace_id=$(printf '%s' "$*" | sed -n 's/.*workflow trace \\([^ ]*\\).*/\\1/p')
+    if [ -n "\${KK_STUB_TRACE_DIR:-}" ] && [ -n "$trace_id" ] && [ -f "\${KK_STUB_TRACE_DIR}/$trace_id.json" ]; then
+      cat "\${KK_STUB_TRACE_DIR}/$trace_id.json"
+    else
+      echo '{"entries":[]}'
+    fi
+    exit 0
+    ;;
+  *"workflow continue"*)
+    workdir="\${KK_STUB_WORKDIR:-}"
+    window="\${KK_STUB_WINDOW:-after-generate}"
+    case "\${KK_STUB_CRASH:-}" in
+      after-send)
+        if [ -n "$workdir" ]; then
+          mkdir -p "$workdir/4-publish/receipts"
+          printf '{"schemaVersion":1,"parentRunId":"stub-run","status":"succeeded","effect":"confirmed","mode":"live"}\\n' \
+            > "$workdir/4-publish/receipts/podcast-pub.json"
+        fi
+        crash_parent
+        exit 0
+        ;;
+    esac
+    if [ -n "$workdir" ] && [ "\${KK_STUB_CONTINUE_KIND:-generate}" = "generate" ]; then
+      if [ ! -f "$workdir/4-publish/bundle.json" ] && [ ! -f "$workdir/bundle.json" ]; then
+        mkdir -p "$workdir/4-publish"
+        printf '{"schemaVersion":1,"runId":"stub-run","runDate":"%s","variants":{}}\\n' "\${KK_STUB_RUNDATE:-20260101}" \
+          > "$workdir/4-publish/bundle.json"
+      fi
+    fi
+    if [ "\${KK_STUB_SETTLE:-}" = "1" ] && [ -n "$workdir" ]; then
+      mkdir -p "$workdir/4-publish/receipts"
+      printf '{"schemaVersion":1,"parentRunId":"stub-run","status":"succeeded","effect":"confirmed","mode":"live"}\\n' \
+        > "$workdir/4-publish/receipts/podcast-pub.json"
+      printf '{"schemaVersion":1,"window":"%s","parentRunId":"stub-run","marked":true,"unresolved":[]}\\n' "$window" \
+        > "$workdir/4-publish/settlement.$window.json"
+    fi
+    exit 0
+    ;;
   *"workflow run"*)
     vars=""
     for a in "$@"; do
@@ -37,6 +85,33 @@ case "$*" in
     done
     workdir=$(printf '%s' "$vars" | sed -n 's/.*"work_dir":"\\([^"]*\\)".*/\\1/p')
     rundate=$(printf '%s' "$vars" | sed -n 's/.*"run_date":"\\([^"]*\\)".*/\\1/p')
+    run_id=$(printf '%s' "$vars" | sed -n 's/.*"run_id":"\\([^"]*\\)".*/\\1/p')
+    window=$(printf '%s' "$vars" | sed -n 's/.*"window":"\\([^"]*\\)".*/\\1/p')
+    case "\${KK_STUB_CRASH:-}" in
+      pre-freeze)
+        crash_parent
+        exit 0
+        ;;
+      after-approval)
+        if [ -n "$workdir" ]; then
+          mkdir -p "$workdir/22-article"
+          printf '{"schemaVersion":1,"runDate":"%s"}\\n' "$rundate" \
+            > "$workdir/22-article/\${rundate}_06_article_content.json"
+          printf '{"revision":"stub"}\\n' > "$workdir/.review-policy.json"
+        fi
+        crash_parent
+        exit 0
+        ;;
+      after-send)
+        if [ -n "$workdir" ]; then
+          mkdir -p "$workdir/4-publish/receipts"
+          printf '{"schemaVersion":1,"parentRunId":"stub-run","status":"succeeded","effect":"confirmed","mode":"live"}\\n' \
+            > "$workdir/4-publish/receipts/podcast-pub.json"
+        fi
+        crash_parent
+        exit 0
+        ;;
+    esac
     case "\${KK_STUB_CHILD:-ok}" in
       fail) echo "node voice failed" >&2; exit 1 ;;
       slow) sleep 5; exit 0 ;;
@@ -47,6 +122,15 @@ case "$*" in
           mkdir -p "$workdir/4-publish"
           printf '{"schemaVersion":1,"runId":"stub-run","runDate":"%s","variants":{}}\\n' "$rundate" \
             > "$workdir/4-publish/bundle.json"
+        fi
+        ;;
+      *"kk-publish.yaml"*)
+        if [ "\${KK_STUB_SETTLE:-}" = "1" ] && [ -n "$workdir" ]; then
+          mkdir -p "$workdir/4-publish/receipts"
+          printf '{"schemaVersion":1,"parentRunId":"stub-run","status":"succeeded","effect":"confirmed","mode":"live"}\\n' \
+            > "$workdir/4-publish/receipts/podcast-pub.json"
+          printf '{"schemaVersion":1,"window":"%s","parentRunId":"stub-run","marked":true,"unresolved":[]}\\n' "$window" \
+            > "$workdir/4-publish/settlement.$window.json"
         fi
         ;;
     esac
@@ -72,6 +156,10 @@ export interface ProjectOptions {
     child?: 'ok' | 'fail' | 'slow';
     probe?: 'ok' | 'dead';
     contentTypes?: string;
+    /** Stub crash point for 0578 interruption proofs (empty disables). */
+    crash?: '' | 'pre-freeze' | 'after-approval' | 'after-send';
+    /** Write a marked settlement when the stub publishes. */
+    settle?: boolean;
 }
 
 /** A throwaway project root: temp works dir, temp store, stub spur, stub workflows. */
@@ -113,6 +201,15 @@ export function project(options: ProjectOptions = {}): Project {
         KK_STUB_LOG: process.env.KK_STUB_LOG,
         KK_STUB_CHILD: process.env.KK_STUB_CHILD,
         KK_STUB_PROBE: process.env.KK_STUB_PROBE,
+        KK_STUB_CRASH: process.env.KK_STUB_CRASH,
+        KK_STUB_SETTLE: process.env.KK_STUB_SETTLE,
+        KK_STUB_TRACE_DIR: process.env.KK_STUB_TRACE_DIR,
+        KK_STUB_WORKDIR: process.env.KK_STUB_WORKDIR,
+        KK_STUB_WINDOW: process.env.KK_STUB_WINDOW,
+        KK_STUB_CONTINUE_KIND: process.env.KK_STUB_CONTINUE_KIND,
+        KK_STUB_RUNDATE: process.env.KK_STUB_RUNDATE,
+        KK_LOCAL_GENERATION_LEASE_PATH: process.env.KK_LOCAL_GENERATION_LEASE_PATH,
+        NODE_ENV: process.env.NODE_ENV,
         KK_WORKS_DIR: process.env.KK_WORKS_DIR,
     };
     process.env.PATH = `${bin}:${saved.PATH ?? ''}`;
@@ -121,7 +218,17 @@ export function project(options: ProjectOptions = {}): Project {
     process.env.KK_STUB_LOG = logPath;
     process.env.KK_STUB_CHILD = options.child ?? 'ok';
     process.env.KK_STUB_PROBE = options.probe ?? 'ok';
+    process.env.KK_STUB_CRASH = options.crash ?? '';
+    process.env.KK_STUB_SETTLE = options.settle === true ? '1' : '';
+    process.env.KK_STUB_TRACE_DIR = join(root, 'trace');
+    process.env.KK_STUB_CONTINUE_KIND = 'generate';
+    process.env.KK_LOCAL_GENERATION_LEASE_PATH = join(root, 'local-generation.lease');
+    process.env.NODE_ENV = 'test';
+    delete process.env.KK_STUB_WORKDIR;
+    delete process.env.KK_STUB_WINDOW;
+    delete process.env.KK_STUB_RUNDATE;
     delete process.env.KK_WORKS_DIR;
+    mkdirSync(join(root, 'trace'), { recursive: true });
     const log = (): string[] =>
         readFileSync(logPath, 'utf8')
             .split('\n')
@@ -162,6 +269,25 @@ function runGit(cwd: string, args: string[]): void {
         stderr: 'pipe',
     });
     if (result.exitCode !== 0) throw new Error(`git ${args.join(' ')}: ${result.stderr.toString()}`);
+}
+
+/** Run the CLI in a separate Bun process (isolated-process crash and recovery proofs). */
+export function runCliProcess(
+    sandbox: Project,
+    args: string[],
+    extraEnv: Record<string, string> = {},
+): { code: number | null; stdout: string; stderr: string } {
+    const result = Bun.spawnSync([process.execPath, join(repoRoot, 'apps', 'cli', 'src', 'index.ts'), ...args], {
+        cwd: sandbox.root,
+        env: { ...sandbox.env, ...extraEnv },
+        stdout: 'pipe',
+        stderr: 'pipe',
+    });
+    return {
+        code: result.exitCode,
+        stdout: result.stdout.toString(),
+        stderr: result.stderr.toString(),
+    };
 }
 
 export async function runCli(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {

@@ -1,0 +1,23 @@
+---
+name: kk-artwork-reconcile
+kind: dag
+version: "1"
+description: >-
+  Recurring podcast artwork reconciliation (task 0580, ADR-075): the Spur scheduler owns the
+  cadence and this workflow runs one deduplicated due step over an explicit enrollment queue.
+  Only explicitly enrolled, due edition records are consumed — never a historical scan, never a
+  create and never fan-out to another episode or channel.
+vars:
+  queue: ""
+nodes:
+  - id: reconcile
+    description: >-
+      `kk news reconcile-artwork` — validates each explicitly enrolled due record against the 0579
+      artwork-status record, frozen bundle, review revision, safety evidence and approved hashes,
+      claims it by item + revision under a per-item lease, invokes podcast-pub `reconcile-artwork`,
+      and persists bounded retry state (1/5/15 minutes then exhausted) plus expected hosted assets
+      and readback evidence for 0581. Conflicts stop operator-owned and never mutate the provider.
+    action:
+      kind: shell
+      options:
+        command: 'kk news reconcile-artwork --queue "${vars.queue}"'
