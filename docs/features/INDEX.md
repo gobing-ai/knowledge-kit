@@ -147,7 +147,7 @@
     ├── [done] **L3**: 每日AI乱炖节目定位、判断与分发升级 ([L3_ai.md](./L3_ai.md))
     ├── [done] **L4**: Daily AI news cover and illustration skills ([L4_daily-ai-news-cover-and-illustration-skills.md](./L4_daily-ai-news-cover-and-illustration-skills.md))
     ├── [done] **L5**: Local H3 daily news artwork and visual review ([L5_local-h3-daily-news-artwork-and-visual-review.md](./L5_local-h3-daily-news-artwork-and-visual-review.md))
-    └── [active] **L6**: Daily news cloud visual review and podcast artwork recovery ([L6_daily-news-cloud-visual-review-and-podcast-artwork-recovery.md](./L6_daily-news-cloud-visual-review-and-podcast-artwork-recovery.md))
+    └── [done] **L6**: Daily news cloud visual review and podcast artwork recovery ([L6_daily-news-cloud-visual-review-and-podcast-artwork-recovery.md](./L6_daily-news-cloud-visual-review-and-podcast-artwork-recovery.md))
 [done] **M**: kk-user-config-roots ([M_kk-user-config-roots.md](./M_kk-user-config-roots.md))
 [done] **N**: daily-ai-voice-cover-image-authoring ([N_daily-ai-voice-cover-image-authoring.md](./N_daily-ai-voice-cover-image-authoring.md))
 [done] **O**: kk-daily-ai-voice: run report, show-notes revamp, real surfdash publish ([O_kk-daily-ai-voice-run-report-show-notes-revamp-real-surfdash-publish.md](./O_kk-daily-ai-voice-run-report-show-notes-revamp-real-surfdash-publish.md))
