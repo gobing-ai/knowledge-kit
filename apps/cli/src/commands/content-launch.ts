@@ -723,6 +723,7 @@ async function publishRun(settings: PublishRunSettings): Promise<LaunchReceipt> 
             window: settings.window,
             parentRunId,
             bundleDigest,
+            ...(settings.retry === true ? { allowDigestDrift: true } : {}),
         });
         if (decision.action === 'blocked') fail(5, 'kk.content.publish', decision.reason);
         if (decision.action === 'settled') {

@@ -130,6 +130,8 @@ export interface ReconcilePublishHandoffOptions {
     window: string;
     parentRunId: string;
     bundleDigest: string;
+    /** An explicit bounded retry may resend a not-sent row on the same parent after bundle growth (settle writes `runs`). */
+    allowDigestDrift?: boolean;
     now?: () => number;
     readback?: (input: { workDir: string; window?: string; parentRunId?: string }) => Promise<NewsRecoveryReadback>;
 }
@@ -665,7 +667,10 @@ export async function reconcilePublishHandoff(
         await write(claim);
         return { action: 'launch', claim, reason: `publication handoff claim persisted for ${window} before send` };
     }
-    if (existing.bundleDigest !== bundleDigest || existing.parentRunId !== parentRunId) {
+    if (
+        existing.parentRunId !== parentRunId ||
+        (existing.bundleDigest !== bundleDigest && options.allowDigestDrift !== true)
+    ) {
         return {
             action: 'blocked',
             claim: existing,
