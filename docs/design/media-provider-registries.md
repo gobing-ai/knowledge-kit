@@ -1,7 +1,7 @@
 ---
 kind: design
 title: Media provider registries
-status: proposed
+status: accepted
 created_at: 2026-12-28
 updated_at: 2026-12-28
 related: [B9, B81]
@@ -12,7 +12,7 @@ tags: [contract, B9, cli, config]
 
 ## 1. Issue and scope
 
-Proposed for feature B9; nothing here is implemented. Voice engine facts are repeated in the CLI, the Board
+Approved for feature B9; nothing here is implemented yet. Voice engine facts are repeated in the CLI, the Board
 and the daily stages. Each image caller picks its own provider. Video selects providers with `if` branches
 and repeats its provider list. The change moves those facts into one place per modality. It adds no generic
 media interface: `ImageProvider`, the separate voice plugins, the workflow fallback nodes and the
@@ -62,12 +62,14 @@ Optional per engine: `profiles` (package-relative file) and `batch` (`env`, `man
 The values are today's, moved unchanged. The evidence comments in `daily-stages.ts` move into `evidence`.
 A value changes only with measurements from finished episodes.
 
-- **Stages** read the sibling file through one helper in the scripts directory.
+- One reader, `plugins/kk/scripts/voice-engines.ts`, takes the file path as an argument. **Stages** pass the sibling file.
 - **CLI verbs** read `dirname(resolveStagesScript())`, so the CLI validates against the file its stage will use.
 - **Board and Media Desk** use `resolvePackageRoot`, as Media Desk presets already do, because
   `process.argv[1]` is Spur there.
+- Profile files have two shapes: a name map, and a `profiles` array with a `name` per entry. Media Desk reads both.
 - Every reader accepts names and aliases. The CLI passes the canonical name to the stage. Recorded runs that
   hold an alias stay readable.
+- After landing, sync the scripts before the CLI bundle: an older stage refuses the canonical name `omnivoice`.
 - `VoiceboxClient` becomes `VoiceProvider`. This is a rename inside private workspaces, with no behavior change.
 
 ### 3.2 Image routes: `image_routes` in kk config
@@ -90,7 +92,7 @@ Precedence per use:
 
 1. A provider named in the request.
 2. `cover_*` or `xhs_*` keys. If the provider key is set, the route is ignored for that use, so a provider never
-   gets another provider's model. If only the model or fallback key is set, it replaces that field of the route.
+   gets another provider's model. A key counts as set when it is present in the config block, even if empty. If only the model or fallback key is set, it replaces that field of the route.
 3. The route.
 4. Today's default: `minimax`/`image-01` for cover, cards and figures; for Media Desk, image-gen's own choice.
 
@@ -104,7 +106,8 @@ figure stage gains an optional fallback argument, passed by a new workflow varia
 provider (`h3-local` → `h3`). image-gen's `PROVIDERS` is typed by those names, so a missing row fails typecheck.
 The CLI validates routes against the same names without importing the plugin.
 
-image-gen enforces the pin: it replaces the model and drops the fallback, whoever calls it. The CLI resolver
+image-gen enforces the pin on the provider it resolves, from the request or the environment: it replaces the
+model and drops the fallback, whoever calls it. The CLI resolver
 applies the same constant so budgets and logs are right. The stage keeps `h3` only as the identity in its artwork
 receipts, because it cannot import `kk-core`; an end-to-end check compares the two.
 
@@ -121,8 +124,8 @@ video-gen holds the behavior table, typed as a record over the names:
 | `local-ken-burns` | editorial | none | — | — | error |
 | `wan21-i2v` | editorial | A100, refuses T4 | 600 s | optional | Ken-Burns if allowed |
 | `comfyui-minimax-h3` | editorial | A100, refuses T4 | 1,800 s | required, with cache folder | Ken-Burns if allowed |
-| `musetalk` | avatar, hybrid-pip | T4 | as today | as today | error (ADR-060) |
-| `echomimic-v2` | avatar | A100 | as today | as today | error (ADR-060) |
+| `musetalk` | avatar, hybrid-pip | T4 | 600 s | none | error (ADR-060) |
+| `echomimic-v2` | avatar | A100, refuses T4 | 900 s | none | error (ADR-060) |
 
 One editorial path replaces the two near-identical branches. `GPU_PROVIDERS`, `EDITORIAL_PROVIDERS` and
 `AVATAR_PROVIDERS` derive from the table.
@@ -140,7 +143,8 @@ One editorial path replaces the two near-identical branches. `GPU_PROVIDERS`, `E
 - Existing CLI flags, config keys and recorded runs stay valid.
 - Same-commit documentation: `04_DESIGN.md` §2 for `image_routes`, and the stage and video rows it changes.
 
-**Delivery.** Three separate changes: voice, image, video. None depends on another, so each reverts alone. After
+**Delivery.** Three separate changes: voice, image, video. They land in that order because they share
+one test file and two source files. None depends on another's behavior, so each product change reverts alone. After
 each one lands, sync the installed scripts and CLI bundle before the next 04:30 run.
 
 **Acceptance proof.** `apps/cli/tests/media-provider-registries.e2e.test.ts` starts the real CLI entry in a
