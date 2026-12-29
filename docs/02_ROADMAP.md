@@ -3,9 +3,9 @@ name: Roadmap
 doc: 02_ROADMAP
 owns: WHEN — phases, current vs deferred, sequencing
 authority: derived
-version: 3.23.0
+version: 3.24.0
 created_at: 2026-07-22
-updated_at: 2026-12-23
+updated_at: 2026-12-28
 derived_from: [00_ADR, 01_PRD]
 edit_rules: 99 §6.3
 sync: [T5]
@@ -86,6 +86,14 @@ Knowledge Kit install proof (three module routes + Settings → Workflows under 
 and the operator setup/restart/shutdown steps.
 See [workflow-board-modules.md](design/workflow-board-modules.md).
 
+
+## Daily review and recovery (L6, Phase 3 — planned)
+
+Keep audio available while operators can see and repair missing artwork.
+
+- [ ] Deliver [L6](design/daily-review-recovery.md) after L5 with a measured rollout decision.
+
+**Exit:** Offline recovery drill passes and rollout evidence documents the activation or hold decision.
 
 ## Daily H3 visuals (L5, Phase 3 — done; scheduled activation on hold)
 

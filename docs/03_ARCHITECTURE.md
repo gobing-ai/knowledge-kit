@@ -3,9 +3,9 @@ name: Architecture
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants, rationale-in-depth
 authority: derived
-version: 2.62.0
+version: 2.63.0
 created_at: 2026-07-22
-updated_at: 2026-12-24
+updated_at: 2026-12-28
 derived_from: [00_ADR, 01_PRD]
 edit_rules: 99 §6.4
 sync: [T1]
@@ -900,6 +900,17 @@ Editorial supplies approved evidence. The daily skills plan scenes, image-gen re
 compositors typeset. A daily review step checks raw art and final crops, records input hashes and
 acceptance, and permits one targeted correction. Packaging consumes the matching accepted set.
 See the [design and replay protocol](design/daily-h3-visual-review.md).
+
+### L6 reviewer boundary (accepted design — ADR-074; not yet built)
+
+The daily launcher resolves one policy for all entry points. Local generators share host admission.
+Only the adapter can send allowlisted image inputs. The local gate validates every receipt.
+
+### L6 episode recovery (accepted design — ADR-075; not yet built)
+
+Spur sequences recovery. The daily run tracks expected media separately from the dispatch ledger.
+The podcast plugin alone mutates the bound item. Public readback determines completeness.
+See [design and verification](design/daily-review-recovery.md).
 
 ## External job lifecycle (0464, ADR-066)
 

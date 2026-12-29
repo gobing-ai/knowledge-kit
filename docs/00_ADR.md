@@ -3,9 +3,9 @@ name: Architecture Decision Record
 doc: 00_ADR
 owns: WHY — which cross-cutting decision was made, and the one-line reason
 authority: authoritative
-version: 1.62.0
+version: 1.63.0
 created_at: 2026-05-28
-updated_at: 2026-12-24
+updated_at: 2026-12-28
 edit_rules: 99 §6.1
 sync: [T1, T2]
 ---
@@ -2479,3 +2479,27 @@ evening scan alone (21:00 to 04:30 exceeds the observed idle limit); replacing P
 measured failure is caused by it, and weibo, juejin and xhs depend on behaviour Patchright changes).
 
 **Detail:** [design satellite](design/kk-session-durability.md).
+
+## ADR-074: Daily visual judgment may run remotely under explicit operator policy
+
+**Status:** Accepted (design) · **Date:** 2026-12-28 · **Feature:** L6 · **Complements:** ADR-070
+
+**Decision.** Allow an explicitly selected remote reviewer for daily news. Keep synthesis, rendering,
+evidence validation and publication authority local. An unavailable reviewer leaves pending evidence.
+
+**Why.** Competing local models can exhaust a 16 GiB host, and manual recovery lost the scheduled
+reviewer setting on 28 December. Automatic fallback could recreate the contention during an outage.
+
+**Detail:** [Daily review and recovery](design/daily-review-recovery.md).
+
+## ADR-075: Podcast delivery and artwork completeness have independent outcomes
+
+**Status:** Accepted (design) · **Date:** 2026-12-28 · **Feature:** L6 · **Complements:** ADR-070
+
+**Decision.** Allow safety-cleared audio to ship with missing art recorded as partial. Reconcile
+only the bound episode until public verification confirms every requested asset.
+
+**Why.** On 26–28 December confirmed audio delivery concealed missing card regions. A later
+article-link update alone could not restore them.
+
+**Detail:** [Episode reconciliation](design/daily-review-recovery.md#episode-reconciliation).
