@@ -2263,7 +2263,7 @@ in-process coverage, so every small task paid the full e2e cost; the split cut t
 
 ## ADR-062: The agent-facing MCP surface exposes read-only tools only
 
-**Status:** Accepted (implemented — B8) · **Date:** 2026-11-30
+**Status:** Accepted (implemented — B8) · **Date:** 2026-11-30 · **Amended by:** ADR-074
 
 **Decision.** `kk` registers its MCP surface declaratively and read-only: `plugins/kk/mcp-tools.yaml` names side-effect-free CLI verbs, three workflows opt in through `metadata.mcp.expose` plus a typed `metadata.mcp.params` allowlist, and no mutating verb, publishing channel or HITL-pausing workflow is exposed. Workflow tools are write + non-idempotent (upstream-fixed), so a workflow opts in only when an MCP client can satisfy it unattended.
 
@@ -2479,3 +2479,22 @@ evening scan alone (21:00 to 04:30 exceeds the observed idle limit); replacing P
 measured failure is caused by it, and weibo, juejin and xhs depend on behaviour Patchright changes).
 
 **Detail:** [design satellite](design/kk-session-durability.md).
+
+## ADR-074: Generation jobs may be started over MCP; publishing may not
+
+**Status:** Accepted (Robin, 2026-12-28) · **Date:** 2026-12-28 · **Feature:** B81 · **Amends:** ADR-062
+
+**Decision.** The MCP surface may expose submit and cancel for generation jobs, with a read-only status tool.
+kk itself enforces the limits: a spending cap, one machine-wide slot for heavy local models that yields to the
+daily run, locations chosen by kk, and refusal of cloned voices unless the operator lists them. Missing settings
+mean refusal. Publishing, store and vault writes stay unavailable over MCP.
+
+**Why.** ADR-062 is read-only because Spur cannot ask for confirmation per tool. Generation can be bounded in
+advance, by cost, time and location; publishing cannot be undone. The limits live in kk because Spur's operator
+token passes every scope and the gateway accepts a public hostname.
+
+**Rejected.** Relying on Spur's write scope alone (the operator token bypasses it); one blocking generate tool
+(renders outlast the 120-second tool limit); a separate service repository (a second install that can drift, with
+one consumer today).
+
+**Detail:** [design satellite](design/generation-jobs-over-mcp.md).
