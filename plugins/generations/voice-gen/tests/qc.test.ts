@@ -4,7 +4,7 @@ import {
     computeExpectedDurationRange,
     detectLoudnessDip,
     detectRepetitions,
-    type VoiceboxClient,
+    type VoiceProvider,
     type VoiceScript,
 } from '../src/index';
 
@@ -66,7 +66,7 @@ describe('Voice Quality Control (QC)', () => {
         ];
 
         let callCount = 0;
-        const mockClient: Partial<VoiceboxClient> = {
+        const mockClient: Partial<VoiceProvider> = {
             transcribe: async (_audio, _lang) => {
                 callCount++;
                 if (callCount === 1) {
@@ -76,7 +76,7 @@ describe('Voice Quality Control (QC)', () => {
             },
         };
 
-        const report = await auditVoiceSegments(script, segmentWavs, segmentMetadata, mockClient as VoiceboxClient);
+        const report = await auditVoiceSegments(script, segmentWavs, segmentMetadata, mockClient as VoiceProvider);
 
         expect(report.passed).toBe(false);
         expect(report.overallScore).toBe(50); // 1 passed out of 2
@@ -97,12 +97,12 @@ describe('Voice Quality Control (QC)', () => {
         };
         const segmentWavs = [new Uint8Array(100)];
         const segmentMetadata = [{ generationId: 'g1', profile: 'Robin', duration: 6.5 }]; // in range
-        const mockClient: Partial<VoiceboxClient> = {
+        const mockClient: Partial<VoiceProvider> = {
             transcribe: async (_audio, _lang) => ({
                 text: `在各种技术光环背后正是这样专注而不知疲倦的底层攻坚者${'这个'.repeat(60)}`,
             }),
         };
-        const report = await auditVoiceSegments(script, segmentWavs, segmentMetadata, mockClient as VoiceboxClient);
+        const report = await auditVoiceSegments(script, segmentWavs, segmentMetadata, mockClient as VoiceProvider);
         expect(report.segmentAudits[0]?.repetitionDetected).toBe(true); // raw ASR signal kept
         expect(report.segmentAudits[0]?.passed).toBe(true); // but not corroborated by duration
         expect(report.passed).toBe(true);
@@ -118,10 +118,10 @@ describe('Voice Quality Control (QC)', () => {
         };
         const segmentWavs = [new Uint8Array(100)];
         const segmentMetadata = [{ generationId: 'g1', profile: 'Robin', duration: 6.5 }]; // in range
-        const mockClient: Partial<VoiceboxClient> = {
+        const mockClient: Partial<VoiceProvider> = {
             transcribe: async (_audio, _lang) => ({ text: '这个支持这个支持这个这个这个这个这个这个' }),
         };
-        const report = await auditVoiceSegments(script, segmentWavs, segmentMetadata, mockClient as VoiceboxClient);
+        const report = await auditVoiceSegments(script, segmentWavs, segmentMetadata, mockClient as VoiceProvider);
         expect(report.segmentAudits[0]?.passed).toBe(false);
         expect(report.segmentAudits[0]?.issues[0]).toContain('fidelity');
         expect(report.passed).toBe(false);
@@ -145,7 +145,7 @@ describe('Voice Quality Control (QC)', () => {
 
         // Return each segment's source text in call order (fidelity gate compares to source)
         let call = 0;
-        const mockClient: Partial<VoiceboxClient> = {
+        const mockClient: Partial<VoiceProvider> = {
             transcribe: async (_audio, _lang) => {
                 const text = script.segments[call]?.text ?? '';
                 call++;
@@ -153,7 +153,7 @@ describe('Voice Quality Control (QC)', () => {
             },
         };
 
-        const report = await auditVoiceSegments(script, segmentWavs, segmentMetadata, mockClient as VoiceboxClient);
+        const report = await auditVoiceSegments(script, segmentWavs, segmentMetadata, mockClient as VoiceProvider);
 
         expect(report.passed).toBe(true);
         expect(report.overallScore).toBe(100);

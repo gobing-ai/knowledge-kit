@@ -16,6 +16,11 @@ export {
     validateContentLimits,
 } from './content-limits';
 export {
+    IMAGE_PROVIDER_NAMES,
+    type ImageProviderName,
+    PINNED_IMAGE_MODELS,
+} from './image-providers';
+export {
     collectionForKind,
     isPluginKind,
     type KindContract,
@@ -92,3 +97,4 @@ export {
     type ThreadSplitOptions,
     type ThreadSplitResult,
 } from './thread-segmentation';
+export { VIDEO_RENDER_PROVIDERS, type VideoRenderProviderName } from './video-providers';

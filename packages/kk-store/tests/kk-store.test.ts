@@ -90,6 +90,7 @@ describe('openStore', () => {
             '0005_desk_merge',
             // 0561 R1: captured reader comments beside the cumulative integer count.
             '0006_desk_post_comments',
+            '0007_job_spend',
         ]);
         expect(tables.map((row) => row.name)).toEqual([
             '__kk_store_migrations',
@@ -105,6 +106,7 @@ describe('openStore', () => {
             'external_job_sessions',
             'external_jobs',
             'items',
+            'job_spend',
             'labels',
             'locks',
             'selections',

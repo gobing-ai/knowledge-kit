@@ -1,6 +1,6 @@
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { type Content, ContentSchema, type Doc, DocListSchema } from '@gobing-ai/kk-core';
+import { type Content, ContentSchema, type Doc, DocListSchema, PINNED_IMAGE_MODELS } from '@gobing-ai/kk-core';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { echoError } from '@gobing-ai/ts-utils';
 import { imageDimensions, readBytes, writeBytes } from './bytes';
@@ -23,8 +23,8 @@ import {
     type ImageProvider,
     type ImageRequest,
     type ImageResult,
+    imageProvider,
     isFallbackEligible,
-    PROVIDERS,
     resolveFallbackOrder,
     selectProvider,
 } from './providers/types';
@@ -50,7 +50,7 @@ export type ProviderResolver = (spec: ImageJobSpec) => ImageProvider;
 
 function defaultProviderResolver(spec: ImageJobSpec): ImageProvider {
     const name = selectProvider(spec.provider);
-    const registration = PROVIDERS[name];
+    const registration = imageProvider(name);
     if (registration === undefined) {
         // selectProvider only returns registered names; this guards selector/registry drift.
         throw new Error(`Provider '${name}' was selected but is missing from the registry`);
@@ -60,7 +60,7 @@ function defaultProviderResolver(spec: ImageJobSpec): ImageProvider {
 
 /** Build a fallback candidate from the registry; guards registry drift like defaultProviderResolver. */
 function registeredProvider(name: string): ImageProvider {
-    const registration = PROVIDERS[name];
+    const registration = imageProvider(name);
     if (registration === undefined) {
         // resolveFallbackOrder rejects unknown names before this runs; this guards drift only.
         throw new Error(`Provider '${name}' was selected but is missing from the registry`);
@@ -342,6 +342,13 @@ export async function processGeneratorIO(
 
         const resolveProvider: ProviderResolver = options.providerResolver ?? defaultProviderResolver;
         const primary = reuse ? registeredProvider('h3-local') : resolveProvider(spec);
+        // R4 (0575): a pinned provider always runs its own model with no fallback, whoever
+        // chose it (the request or IMAGE_GEN_PROVIDER). The dry run sees the same model/order.
+        const pinnedModel = Object.hasOwn(PINNED_IMAGE_MODELS, primary.name)
+            ? PINNED_IMAGE_MODELS[primary.name as keyof typeof PINNED_IMAGE_MODELS]
+            : undefined;
+        const effectiveSpec: ImageJobSpec =
+            pinnedModel === undefined ? spec : { ...spec, model: pinnedModel, fallback: undefined };
 
         // D6 (0166): the fallback order is resolved once, before the dry-run branch, so a typo'd
         // name fails with no spend on both branches. Candidates are created once through the
@@ -371,7 +378,7 @@ export async function processGeneratorIO(
             }
             return undefined;
         };
-        const { order, skipped } = resolveFallbackOrder(primary.name, spec.fallback, { skipReason });
+        const { order, skipped } = resolveFallbackOrder(primary.name, effectiveSpec.fallback, { skipReason });
         for (const skip of skipped) {
             echoError(`WARN image-gen: skipping fallback ${skip.provider} (${skip.reason})`);
         }
@@ -424,7 +431,7 @@ export async function processGeneratorIO(
                 }
                 const provider = at === 0 ? primary : createCandidate(name);
                 // spec.model is provider-specific (D6): only the requested provider receives it.
-                const model = at === 0 ? (spec.model ?? provider.defaultModel()) : provider.defaultModel();
+                const model = at === 0 ? (effectiveSpec.model ?? provider.defaultModel()) : provider.defaultModel();
                 // 0182 R1/R4: the exact-size gate runs per candidate, with that candidate's own
                 // model and its own capability report. Without it the request keeps today's
                 // aspect-only shape (R2); on the exact path aspectRatio is omitted (R1 — MiniMax
@@ -447,7 +454,7 @@ export async function processGeneratorIO(
                     const result = await provider.generate(request);
                     return { result, sizeRequest: exact ? 'exact' : 'aspect' };
                 } catch (err: unknown) {
-                    if (spec.fallback === undefined) {
+                    if (effectiveSpec.fallback === undefined) {
                         throw err; // D6 R1: strict mode propagates the original error, unwrapped.
                     }
                     const cls = classifyProviderError(err);
@@ -482,7 +489,7 @@ export async function processGeneratorIO(
                 const bytes = await readBytes(path);
                 if (Bun.SHA256.hash(bytes, 'hex') !== sha256 || !imageDimensions(bytes))
                     throw new Error('daily card: raw digest mismatch or unreadable image');
-                result = { bytes, extension: 'png', provider: 'h3-local', model: spec.model ?? 'h3' };
+                result = { bytes, extension: 'png', provider: 'h3-local', model: effectiveSpec.model ?? 'h3' };
                 sizeRequest = 'aspect';
             } else ({ result, sizeRequest } = await generateWithFallback(index + 1, prompt));
             // 0182 R3: measure the raw provider delivery once — both branches read it. A declared

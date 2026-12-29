@@ -1,8 +1,11 @@
+import { join } from 'node:path';
 import type { RunCaptureInput, WorkflowName } from '@gobing-ai/kk-board/contracts';
 import { type Command, CommanderError } from 'commander';
+import { loadVoiceEngines, voiceEngineNames } from '../../../../plugins/kk/scripts/voice-engines';
 import { captureRun, parseSetting } from '../board/capture';
 import { WORKFLOW_NAMES, workflowFamily } from '../board/manifest';
 import { consoleOutput } from '../output';
+import { resolvePackageRoot } from '../package-root';
 import { resolveWorksDir } from '../run-report';
 
 /** Options accepted by `kk board capture`. */
@@ -42,8 +45,19 @@ async function captureAction(options: CaptureOptions): Promise<void> {
         }
         const workflow = options.workflow as WorkflowName;
         const settings: Record<string, string> = {};
+        let voiceEngines: readonly string[] | undefined;
         for (const raw of options.setting) {
-            const parsed = parseSetting(workflow, raw);
+            const key = raw.split('=')[0]?.trim();
+            let engines: readonly string[] | undefined;
+            if (key === 'vdriver') {
+                voiceEngines ??= voiceEngineNames(
+                    loadVoiceEngines(
+                        join(await resolvePackageRoot(), 'plugins', 'kk', 'scripts', 'voice-engines.json'),
+                    ),
+                );
+                engines = voiceEngines;
+            }
+            const parsed = parseSetting(workflow, raw, engines);
             if (parsed !== null) settings[parsed.key] = parsed.value;
         }
         const input: RunCaptureInput = {

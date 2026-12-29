@@ -1,4 +1,4 @@
-import { parseWav, type VoiceboxClient, type VoiceboxGenerateBody, type VoiceboxProfile } from '@gobing-ai/voice-gen';
+import { parseWav, type VoiceboxProfile, type VoiceGenerateBody, type VoiceProvider } from '@gobing-ai/voice-gen';
 
 export const GEMINI_TTS_MODELS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'] as const;
 export const GEMINI_TTS_DEFAULT_MODEL = GEMINI_TTS_MODELS[0];
@@ -68,11 +68,11 @@ function withDeadline<T>(p: Promise<T>, ms: number): Promise<T> {
 }
 
 /**
- * VoiceboxClient over the Gemini 3.8 TTS REST API, so voice-gen's `processGeneratorIO` pipeline
+ * VoiceProvider over the Gemini 3.8 TTS REST API, so voice-gen's `processGeneratorIO` pipeline
  * (verify-retry, speed, concat, QC, MP3) runs unchanged against a hosted backend (ADR-023).
  * Synthesis is unary: `generate` buffers the WAV and `waitUntilDone` completes immediately.
  */
-export function createGeminiVoiceClient(options: GeminiVoiceClientOptions = {}): VoiceboxClient {
+export function createGeminiVoiceClient(options: GeminiVoiceClientOptions = {}): VoiceProvider {
     const env = options.env ?? process.env;
     const doFetch = options.fetch ?? fetch;
     const sleep = options.sleep ?? ((ms: number) => Bun.sleep(ms));
@@ -165,7 +165,7 @@ export function createGeminiVoiceClient(options: GeminiVoiceClientOptions = {}):
         return profiles;
     }
 
-    const client: VoiceboxClient = {
+    const client: VoiceProvider = {
         url: baseUrl,
 
         async health(): Promise<void> {
@@ -191,7 +191,7 @@ export function createGeminiVoiceClient(options: GeminiVoiceClientOptions = {}):
             return { id: voice, name: nameOrId };
         },
 
-        async generate(body: VoiceboxGenerateBody): Promise<{ id: string }> {
+        async generate(body: VoiceGenerateBody): Promise<{ id: string }> {
             const part: Record<string, unknown> = { type: 'text', text: body.text };
             const style = styleOverride ?? body.instruct;
             if (style) part.annotations = [{ type: 'speech_metadata', style }];

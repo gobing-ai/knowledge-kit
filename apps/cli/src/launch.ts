@@ -32,6 +32,7 @@ import {
     type ProcessResult,
 } from '@gobing-ai/ts-runtime';
 import { setDefaultOutputTargets } from '@gobing-ai/ts-utils';
+import { loadVoiceEngines, voiceEngineNames } from '../../../plugins/kk/scripts/voice-engines';
 import type { CaptureOutcome } from './board/capture';
 import { captureRun, isSafeRunId, isSafeStamp, parseSetting } from './board/capture';
 import { allowlistedKeys, WORKFLOW_NAMES } from './board/manifest';
@@ -39,7 +40,7 @@ import { syncLedger } from './commands/ledger';
 import { resolveKkConfigPath } from './invoke';
 import { digestPushForLaunch } from './news-digest-push';
 import { consoleOutput } from './output';
-import { findPackageRoot } from './package-root';
+import { findPackageRoot, resolvePackageRoot } from './package-root';
 import { resolveBundlePath } from './publish-matrix';
 
 /** Wall-clock deadline for one workflow child: 13 500 000 ms (3 h 45 m) — the legacy default. */
@@ -642,11 +643,18 @@ async function captureForLaunch(
     // allowlist — never free text. A var whose value the capture rule rejects (a duration spelled
     // oddly, say) is simply not snapshotted; the reader reports the gap via `unavailableKeys`.
     const settings: Record<string, string> = {};
+    let voiceEngines: readonly string[] | undefined;
     for (const key of allowlistedKeys(options.workflow as WorkflowName)) {
         const value = vars[key];
         if (value === undefined) continue;
         try {
-            const parsed = parseSetting(options.workflow as WorkflowName, `${key}=${value}`);
+            if (key === 'vdriver' && voiceEngines === undefined) {
+                const root = await resolvePackageRoot();
+                voiceEngines = voiceEngineNames(
+                    loadVoiceEngines(join(root, 'plugins', 'kk', 'scripts', 'voice-engines.json')),
+                );
+            }
+            const parsed = parseSetting(options.workflow as WorkflowName, `${key}=${value}`, voiceEngines);
             if (parsed !== null) settings[parsed.key] = parsed.value;
         } catch {
             // not snapshot-able under the capture rules — skip the key, keep launching

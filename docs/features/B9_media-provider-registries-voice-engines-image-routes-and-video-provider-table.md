@@ -2,11 +2,11 @@
 schema_version: 1
 id: "B9"
 name: "Media provider registries: voice engines, image routes and video provider table"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-29T06:02:13.164Z"
-updated_at: "2026-12-29T06:04:11.942Z"
+updated_at: "2026-12-29T07:46:19.101Z"
 ---
 
 # B9: Media provider registries: voice engines, image routes and video provider table
@@ -146,10 +146,13 @@ Feature: Media provider registries: voice engines, image routes and video provid
 | WBS | Task | Status |
 | --- | ---- | ------ |
 | 0576 | Select video providers from one table and prove the feature end to end | todo |
-| 0574 | Read every voice engine fact from one registry | todo |
+| 0574 | Read every voice engine fact from one registry | testing |
 | 0575 | Choose image providers by named route | todo |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
 
 ## History
+
+- 2026-12-29T07:46:19.101Z backlog → active (system)
+

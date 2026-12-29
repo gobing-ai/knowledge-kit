@@ -1,3 +1,4 @@
+import type { VideoRenderProviderName } from '@gobing-ai/kk-core/video-providers';
 import { boardBasePath } from '../shared/api';
 
 /**
@@ -290,7 +291,7 @@ export interface DeskPromoteVideoPayload {
     audioPath: string;
     format?: 'editorial' | 'avatar' | 'hybrid-pip';
     style?: 'neutral' | 'daily-ai' | 'salty-pilot';
-    provider?: 'local-ken-burns' | 'wan21-i2v' | 'comfyui-minimax-h3' | 'musetalk' | 'echomimic-v2';
+    provider?: VideoRenderProviderName;
     allowEditorialFallback?: boolean;
     createVideoItem?: boolean;
 }

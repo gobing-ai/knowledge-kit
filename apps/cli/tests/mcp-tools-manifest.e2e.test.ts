@@ -39,12 +39,14 @@ type ManifestTool = {
 
 /** Arguments that satisfy each declared param on a seeded temp project. */
 const TEST_VALUES: Record<string, string | number | boolean> = {
-    kind: 'ingestion',
     days: 1,
     prompt: 'retrieval',
     limit: 10,
     topic: 'Alpha',
     depth: 1,
+    key: 'probe',
+    text: 'probe text',
+    job_id: 'job-1',
 };
 
 function valueFor(name: string, spec: ParamSpec): string {
@@ -99,20 +101,46 @@ const manifest = Bun.YAML.parse(await Bun.file(manifestPath).text()) as {
 };
 
 describe('mcp-tools.yaml manifest (0428 R1 / AC1)', () => {
-    it('declares exactly the four read-only tools with the frozen shape', () => {
+    it('declares exactly the four read-only tools and the three job tools with their annotations', () => {
         expect(manifest.schema_version).toBe(1);
         expect(manifest.tools.map((tool) => tool.name)).toEqual([
             'plugin_status',
             'store_stats',
             'wiki_query',
             'wiki_context',
+            'job_submit',
+            'job_status',
+            'job_cancel',
         ]);
+        // No publishing verb is exposed.
+        expect(manifest.tools.some((tool) => /publish|publish/.test(tool.name))).toBe(false);
+        const effects: Record<string, { effect?: string; annotations: Record<string, boolean>; timeoutMs?: number }> = {
+            plugin_status: { annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true } },
+            store_stats: { annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true } },
+            wiki_query: { annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true } },
+            wiki_context: { annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true } },
+            job_submit: {
+                effect: 'write',
+                annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+                timeoutMs: 30000,
+            },
+            job_status: {
+                effect: 'read',
+                annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+                timeoutMs: 30000,
+            },
+            job_cancel: {
+                effect: 'write',
+                annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+                timeoutMs: 120000,
+            },
+        };
         for (const tool of manifest.tools) {
-            expect(tool.annotations).toEqual({
-                readOnlyHint: true,
-                destructiveHint: false,
-                idempotentHint: true,
-            });
+            const expected = effects[tool.name];
+            if (expected === undefined) throw new Error(`no expected entry for ${tool.name}`);
+            expect(tool.annotations).toEqual(expected.annotations);
+            expect((tool as unknown as { effect?: string }).effect).toBe(expected.effect);
+            expect(tool.timeoutMs).toBe(expected.timeoutMs);
             expect(tool.output).toBe('json');
             // The strict upstream schema rejects both keys, so their presence is a build break.
             expect(tool as unknown as Record<string, unknown>).not.toHaveProperty('inputSchema');

@@ -1,3 +1,4 @@
+import { VIDEO_RENDER_PROVIDERS } from '@gobing-ai/kk-core/video-providers';
 import { Badge, type BadgeVariant, Button, Card, CardBody } from '@gobing-ai/spur/board/ui';
 import { useEffect, useRef, useState } from 'react';
 import type { DeskClient, DeskProductionRow, DeskPromoteVideoPayload } from './client';
@@ -59,7 +60,8 @@ export interface StudioStoryboardProps {
 
 const VIDEO_FORMATS = ['editorial', 'avatar', 'hybrid-pip'] as const;
 const VIDEO_STYLES = ['neutral', 'daily-ai', 'salty-pilot'] as const;
-const VIDEO_PROVIDERS = ['local-ken-burns', 'wan21-i2v', 'comfyui-minimax-h3', 'musetalk', 'echomimic-v2'] as const;
+// B9 / 0576: one shared name list for every video surface.
+const VIDEO_PROVIDERS = VIDEO_RENDER_PROVIDERS;
 
 function shotStatusVariant(status: string): BadgeVariant {
     if (status === 'done' || status === 'rendered' || status === 'succeeded') return 'success';

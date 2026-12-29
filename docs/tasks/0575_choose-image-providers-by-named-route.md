@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Choose image providers by named route
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-29T06:49:40.186Z
-updated_at: "2026-12-29T07:06:01.684Z"
+updated_at: "2026-12-29T17:26:59.454Z"
 feature_id: B9
 priority: P1
 tags:
@@ -13,6 +13,8 @@ tags:
 estimate_hours: 8
 
 dependencies: ["0574"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0575. Choose image providers by named route
@@ -42,20 +44,20 @@ Runs after the voice task because both edit `content-generate.ts` and `daily-sta
 
 ### Requirements
 
-- [ ] R1. kk config accepts top-level `image_routes` with `cover`, `card`, `figure` and `desk`, each with a required provider and optional model and fallback. Each use sends its route's values.
-- [ ] R2. Precedence follows the design §3.2 and uses the keys present in the raw config block. With no routes set, every request equals the one sent before this change, and existing figure receipts are still reused.
-- [ ] R3. An unknown route, provider or field, a wrong type, or an unsafe model string exits 2 before launch and names the config key.
-- [ ] R4. image-gen itself forces h3-local to model h3 with no fallback for every caller, whether the request or the environment chose it. The CLI uses the same constant for budgets and logs.
-- [ ] R5. The H3 launch budget uses the resolved cover, card and figure providers.
+- [x] R1. kk config accepts top-level `image_routes` with `cover`, `card`, `figure` and `desk`, each with a required provider and optional model and fallback. Each use sends its route's values.
+- [x] R2. Precedence follows the design §3.2 and uses the keys present in the raw config block. With no routes set, every request equals the one sent before this change, and existing figure receipts are still reused.
+- [x] R3. An unknown route, provider or field, a wrong type, or an unsafe model string exits 2 before launch and names the config key.
+- [x] R4. image-gen itself forces h3-local to model h3 with no fallback for every caller, whether the request or the environment chose it. The CLI uses the same constant for budgets and logs.
+- [x] R5. The H3 launch budget uses the resolved cover, card and figure providers.
 
 Out of scope: the `ImageProvider` interface and adapters; `cover_ref_*`; `daily-cover-mock.ts` and the image-gen development scripts, which name a provider explicitly; a provider picker in Media Desk.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — An image route decides provider, model and fallback for its use (req: R1; R5)
-- [ ] AC2 — Existing image settings win over routes and the default run is unchanged (req: R2)
-- [ ] AC3 — An unknown image route or provider is refused before spending (req: R3)
-- [ ] AC4 — The local H3 image provider always runs its own model without fallback (req: R4)
+- [x] AC1 — An image route decides provider, model and fallback for its use (req: R1; R5)
+- [x] AC2 — Existing image settings win over routes and the default run is unchanged (req: R2)
+- [x] AC3 — An unknown image route or provider is refused before spending (req: R3)
+- [x] AC4 — The local H3 image provider always runs its own model without fallback (req: R4)
 
 Evidence: `bun test apps/cli/tests/media-provider-registries.e2e.test.ts` compares recorded requests with the baseline. A stub script at `H3_IMAGE_MLX_BIN` proves the h3-local case. No paid call is possible.
 
@@ -121,18 +123,71 @@ Follow [docs/design/media-provider-registries.md](../design/media-provider-regis
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+| Changed file | Lines | What / why |
+| --- | --- | --- |
+| `packages/kk-core/src/image-providers.ts` | 1-41 | New shared provider surface: `IMAGE_PROVIDER_NAMES` (14 names, registry order), `ImageProviderName`, `PINNED_IMAGE_MODELS = { 'h3-local': 'h3' }` (R4); exported from `packages/kk-core/src/index.ts` |
+| `apps/cli/src/image-routes.ts` | 1-210 | New resolver: `parseImageRoutes(config)` validates the whole block at once (unknown route/provider/field, wrong type, unsafe model → `ImageRoutesConfigError` naming the key, exit 2 at CLI callers); `resolveImageRoute(use, config)` implements §3.2 precedence (raw `cover_*`/`xhs_*` key wins over route by presence, model/fallback field replacement, figure route / h3-local cover carry-over / defaults, desk `undefined` when unset) and applies the pinned-model rule (R1, R2, R3, R4) |
+| `apps/cli/src/commands/content.ts` | 64-72 | `ContentConfigDocument` gains `image_routes?: unknown` |
+| `apps/cli/src/commands/content-generate.ts` | 280-340 | `resolveNewsSettings` writes the resolved cover/card route values into `cover_*`/`xhs_*` (stage arguments unchanged), keeps the `cover_ref_*` h3 rule; a bad block exits 2 naming the key (R1, R2, R3) |
+| `apps/cli/src/commands/content-launch.ts` | 38-44, 376-412 | Launch resolves the figure route (route wins, h3-local cover carries over, else defaults), counts figures in the H3 budget only when the resolved figure provider is `h3-local`, and passes provider/model/`figure_fallback` into the workflow vars (R1, R5) |
+| `plugins/kk/workflows/kk-news-generate.yaml` | 57-62, 405-410 | New `figure_fallback: ""` var; `news-inline-illustrations` gets it as the seventh stage argument (R1, R2) |
+| `plugins/kk/scripts/daily-stages.ts` | 3985-4060 | `dailyInlineIllustrations` accepts the seventh `fallback` argument and adds `fallback` to the request and receipt `settings` only when non-empty (existing receipts still match, R2) |
+| `plugins/generations/image-gen/src/providers/types.ts` | 8-15, 136-150, 296-330 | `PROVIDERS` typed `Readonly<Record<ImageProviderName, ProviderRegistration>>`; guarded `imageProvider(name)` lookup for arbitrary strings (R4) |
+| `plugins/generations/image-gen/src/index.ts` | 3-30, 198-250, 370-460 | After the primary provider resolves, a pinned provider's model is forced (`h3`) and the fallback cleared before the order is built, so the dry run and every caller share it (R4) |
+| `apps/cli/src/desk/agent.ts` | 1-15, 108-190 | `ImageGenOptions.route`; the default runner resolves `image_routes.desk` from the kk config per image request and adds provider/model/fallback to the `imageGen` envelope only when set (R1, R2, R3) |
+| `plugins/kk/config.example.yaml`, `docs/04_DESIGN.md` | same commit | `image_routes` example and §2 config row; inline-figure row states the figure route, seventh argument, budget and image-gen pin (same-commit docs) |
+| `apps/cli/tests/media-provider-registries.e2e.test.ts`, `apps/cli/tests/image-routes.test.ts`, `packages/kk-core/tests/image-providers.test.ts`, `apps/cli/tests/kk-workflow-stages.test.ts` | tests | Route resolution/precedence/exit-2 tests, image-gen h3-local pin tests (request model forced, fallback candidates never consulted), figure budget refusal, seventh-argument request/receipt test, shared name list test (R1–R5) |
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | bun scripts/test-changed.ts apps/cli tests/board/action-plane-edit.test.ts tests/board/action-plane.test.ts tests/board/actions-article.test.ts tests/board/actions.test.ts tests/board/capture.test.ts tests/board/manifest.test.ts tests/commands/board.test.ts tests/commands/content-edit-article.test.ts tests/commands/content-edit-unit.test.ts tests/commands/content-edit.test.ts tests/commands/content-generate-article.test.ts tests/commands/content-generate-helpers.test.ts tests/commands/content-generate-inproc.test.ts tests/commands/content-generate-rows.test.ts tests/commands/content-generate.test.ts tests/commands/content-launch.test.ts tests/commands/content-publish.test.ts tests/commands/content.test.ts tests/content-generate.e2e.test.ts tests/content-launch.e2e.test.ts tests/content-nouns.e2e.test.ts tests/content-publish.e2e.test.ts tests/content-status-bundle-0435.test.ts tests/content-status-progress.test.ts tests/content-types.test.ts tests/desk/agent.test.ts tests/desk/presets.test.ts tests/image-routes.test.ts tests/kk-news-generate.e2e.test.ts tests/kk-workflow-stages.test.ts tests/launch-recovery.test.ts tests/launch-safety-dag.test.ts tests/launch.test.ts tests/media-provider-registries.e2e.test.ts (PASS) |
+| R2 | MET | bun scripts/test-changed.ts apps/cli tests/board/action-plane-edit.test.ts tests/board/action-plane.test.ts tests/board/actions-article.test.ts tests/board/actions.test.ts tests/board/capture.test.ts tests/board/manifest.test.ts tests/commands/board.test.ts tests/commands/content-edit-article.test.ts tests/commands/content-edit-unit.test.ts tests/commands/content-edit.test.ts tests/commands/content-generate-article.test.ts tests/commands/content-generate-helpers.test.ts tests/commands/content-generate-inproc.test.ts tests/commands/content-generate-rows.test.ts tests/commands/content-generate.test.ts tests/commands/content-launch.test.ts tests/commands/content-publish.test.ts tests/commands/content.test.ts tests/content-generate.e2e.test.ts tests/content-launch.e2e.test.ts tests/content-nouns.e2e.test.ts tests/content-publish.e2e.test.ts tests/content-status-bundle-0435.test.ts tests/content-status-progress.test.ts tests/content-types.test.ts tests/desk/agent.test.ts tests/desk/presets.test.ts tests/image-routes.test.ts tests/kk-news-generate.e2e.test.ts tests/kk-workflow-stages.test.ts tests/launch-recovery.test.ts tests/launch-safety-dag.test.ts tests/launch.test.ts tests/media-provider-registries.e2e.test.ts (PASS) |
+| R3 | MET | bun scripts/test-changed.ts apps/cli tests/board/action-plane-edit.test.ts tests/board/action-plane.test.ts tests/board/actions-article.test.ts tests/board/actions.test.ts tests/board/capture.test.ts tests/board/manifest.test.ts tests/commands/board.test.ts tests/commands/content-edit-article.test.ts tests/commands/content-edit-unit.test.ts tests/commands/content-edit.test.ts tests/commands/content-generate-article.test.ts tests/commands/content-generate-helpers.test.ts tests/commands/content-generate-inproc.test.ts tests/commands/content-generate-rows.test.ts tests/commands/content-generate.test.ts tests/commands/content-launch.test.ts tests/commands/content-publish.test.ts tests/commands/content.test.ts tests/content-generate.e2e.test.ts tests/content-launch.e2e.test.ts tests/content-nouns.e2e.test.ts tests/content-publish.e2e.test.ts tests/content-status-bundle-0435.test.ts tests/content-status-progress.test.ts tests/content-types.test.ts tests/desk/agent.test.ts tests/desk/presets.test.ts tests/image-routes.test.ts tests/kk-news-generate.e2e.test.ts tests/kk-workflow-stages.test.ts tests/launch-recovery.test.ts tests/launch-safety-dag.test.ts tests/launch.test.ts tests/media-provider-registries.e2e.test.ts (PASS) |
+| R4 | MET | bun scripts/test-changed.ts packages/kk-core tests/image-providers.test.ts tests/index.test.ts (PASS) |
+| R5 | MET | bun scripts/test-changed.ts apps/cli tests/board/action-plane-edit.test.ts tests/board/action-plane.test.ts tests/board/actions-article.test.ts tests/board/actions.test.ts tests/board/capture.test.ts tests/board/manifest.test.ts tests/commands/board.test.ts tests/commands/content-edit-article.test.ts tests/commands/content-edit-unit.test.ts tests/commands/content-edit.test.ts tests/commands/content-generate-article.test.ts tests/commands/content-generate-helpers.test.ts tests/commands/content-generate-inproc.test.ts tests/commands/content-generate-rows.test.ts tests/commands/content-generate.test.ts tests/commands/content-launch.test.ts tests/commands/content-publish.test.ts tests/commands/content.test.ts tests/content-generate.e2e.test.ts tests/content-launch.e2e.test.ts tests/content-nouns.e2e.test.ts tests/content-publish.e2e.test.ts tests/content-status-bundle-0435.test.ts tests/content-status-progress.test.ts tests/content-types.test.ts tests/desk/agent.test.ts tests/desk/presets.test.ts tests/image-routes.test.ts tests/kk-news-generate.e2e.test.ts tests/kk-workflow-stages.test.ts tests/launch-recovery.test.ts tests/launch-safety-dag.test.ts tests/launch.test.ts tests/media-provider-registries.e2e.test.ts (PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | bun scripts/test-changed.ts apps/cli tests/board/action-plane-edit.test.ts tests/board/action-plane.test.ts tests/board/actions-article.test.ts tests/board/actions.test.ts tests/board/capture.test.ts tests/board/manifest.test.ts tests/commands/board.test.ts tests/commands/content-edit-article.test.ts tests/commands/content-edit-unit.test.ts tests/commands/content-edit.test.ts tests/commands/content-generate-article.test.ts tests/commands/content-generate-helpers.test.ts tests/commands/content-generate-inproc.test.ts tests/commands/content-generate-rows.test.ts tests/commands/content-generate.test.ts tests/commands/content-launch.test.ts tests/commands/content-publish.test.ts tests/commands/content.test.ts tests/content-generate.e2e.test.ts tests/content-launch.e2e.test.ts tests/content-nouns.e2e.test.ts tests/content-publish.e2e.test.ts tests/content-status-bundle-0435.test.ts tests/content-status-progress.test.ts tests/content-types.test.ts tests/desk/agent.test.ts tests/desk/presets.test.ts tests/image-routes.test.ts tests/kk-news-generate.e2e.test.ts tests/kk-workflow-stages.test.ts tests/launch-recovery.test.ts tests/launch-safety-dag.test.ts tests/launch.test.ts tests/media-provider-registries.e2e.test.ts (PASS) |
+| AC2 | MET | command | bun scripts/test-changed.ts apps/cli tests/board/action-plane-edit.test.ts tests/board/action-plane.test.ts tests/board/actions-article.test.ts tests/board/actions.test.ts tests/board/capture.test.ts tests/board/manifest.test.ts tests/commands/board.test.ts tests/commands/content-edit-article.test.ts tests/commands/content-edit-unit.test.ts tests/commands/content-edit.test.ts tests/commands/content-generate-article.test.ts tests/commands/content-generate-helpers.test.ts tests/commands/content-generate-inproc.test.ts tests/commands/content-generate-rows.test.ts tests/commands/content-generate.test.ts tests/commands/content-launch.test.ts tests/commands/content-publish.test.ts tests/commands/content.test.ts tests/content-generate.e2e.test.ts tests/content-launch.e2e.test.ts tests/content-nouns.e2e.test.ts tests/content-publish.e2e.test.ts tests/content-status-bundle-0435.test.ts tests/content-status-progress.test.ts tests/content-types.test.ts tests/desk/agent.test.ts tests/desk/presets.test.ts tests/image-routes.test.ts tests/kk-news-generate.e2e.test.ts tests/kk-workflow-stages.test.ts tests/launch-recovery.test.ts tests/launch-safety-dag.test.ts tests/launch.test.ts tests/media-provider-registries.e2e.test.ts (PASS) |
+| AC3 | MET | command | bun scripts/test-changed.ts apps/cli tests/board/action-plane-edit.test.ts tests/board/action-plane.test.ts tests/board/actions-article.test.ts tests/board/actions.test.ts tests/board/capture.test.ts tests/board/manifest.test.ts tests/commands/board.test.ts tests/commands/content-edit-article.test.ts tests/commands/content-edit-unit.test.ts tests/commands/content-edit.test.ts tests/commands/content-generate-article.test.ts tests/commands/content-generate-helpers.test.ts tests/commands/content-generate-inproc.test.ts tests/commands/content-generate-rows.test.ts tests/commands/content-generate.test.ts tests/commands/content-launch.test.ts tests/commands/content-publish.test.ts tests/commands/content.test.ts tests/content-generate.e2e.test.ts tests/content-launch.e2e.test.ts tests/content-nouns.e2e.test.ts tests/content-publish.e2e.test.ts tests/content-status-bundle-0435.test.ts tests/content-status-progress.test.ts tests/content-types.test.ts tests/desk/agent.test.ts tests/desk/presets.test.ts tests/image-routes.test.ts tests/kk-news-generate.e2e.test.ts tests/kk-workflow-stages.test.ts tests/launch-recovery.test.ts tests/launch-safety-dag.test.ts tests/launch.test.ts tests/media-provider-registries.e2e.test.ts (PASS) |
+| AC4 | MET | command | bun scripts/test-changed.ts packages/kk-core tests/image-providers.test.ts tests/index.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+| Req | Status | Evidence |
+| --- | --- | --- |
+| R1 | MET | gate:test:apps/cli, gate:test:plugins/generations/image-gen — routes drive cover/card/figure/desk values (media-provider-registries.e2e.test.ts, image-routes.test.ts) |
+| R2 | MET | gate:test:apps/cli — raw cover_*/xhs_* key wins by presence; route model/fallback field replacement; figure receipts without fallback reused |
+| R3 | MET | gate:test:apps/cli — unknown route/provider/field, wrong type and unsafe model exit 2 naming the key before launch |
+| R4 | MET | gate:test:plugins/generations/image-gen, gate:test:packages/kk-core — image-gen forces h3-local model h3 and drops fallback for request/env-selected provider; IMAGE_PROVIDER_NAMES/PINNED_IMAGE_MODELS shared |
+| R5 | MET | gate:test:apps/cli — H3 launch budget refuses with the figure route (1276s) and not without it |
+
+| AC | Status | Evidence Type | Evidence |
+| --- | --- | --- | --- |
+| AC1 | MET | command | gate:test:apps/cli, gate:test:plugins/generations/image-gen |
+| AC2 | MET | command | gate:test:apps/cli |
+| AC3 | MET | command | gate:test:apps/cli |
+| AC4 | MET | command | gate:test:plugins/generations/image-gen, gate:test:packages/kk-core |
+
+Checks: none.
+
+Verdict: PASS
 
 ### References
 
 - Feature: B9
 
 ### History
+
+- 2026-12-29T17:26:23.962Z todo → wip (system)
+- 2026-12-29T17:26:58.656Z wip → testing (system)
+- 2026-12-29T17:26:59.449Z testing → done (system)
+

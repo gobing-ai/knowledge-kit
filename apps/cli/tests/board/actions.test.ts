@@ -12,11 +12,21 @@
  */
 
 import { describe, expect, it } from 'bun:test';
+import { resolve } from 'node:path';
+import { loadVoiceEngines, voiceEngineNames } from '../../../../plugins/kk/scripts/voice-engines';
 import { ActionParamError, recipeOf, resolveArgv } from '../../src/board/actions';
 
-function refusal(kind: Parameters<typeof resolveArgv>[0], params: Record<string, string>): string {
+const VOICE_ENGINES = voiceEngineNames(
+    loadVoiceEngines(resolve(import.meta.dir, '../../../../plugins/kk/scripts/voice-engines.json')),
+);
+
+function refusal(
+    kind: Parameters<typeof resolveArgv>[0],
+    params: Record<string, string>,
+    voiceEngines?: readonly string[],
+): string {
     try {
-        resolveArgv(kind, params);
+        resolveArgv(kind, params, voiceEngines);
     } catch (error) {
         expect(error).toBeInstanceOf(ActionParamError);
         return (error as ActionParamError).param;
@@ -87,12 +97,16 @@ describe('resolveArgv — the frozen argv table (R3, AC3)', () => {
     });
 
     it('rerender-step maps each step to its own verb, and only voice takes an engine', () => {
-        const voice = resolveArgv('rerender-step', {
-            day: '20261125',
-            dayDir: '/works/kk-news-generate/20261125',
-            step: 'voice',
-            engine: 'gemini',
-        });
+        const voice = resolveArgv(
+            'rerender-step',
+            {
+                day: '20261125',
+                dayDir: '/works/kk-news-generate/20261125',
+                step: 'voice',
+                engine: 'gemini',
+            },
+            VOICE_ENGINES,
+        );
         expect(voice.argv).toEqual([
             'kk',
             'news',
@@ -157,21 +171,37 @@ describe('resolveArgv — refusals (task R3)', () => {
         expect(refusal('publish-window', { window: 'cn-peak' })).toBe('day');
     });
 
-    it('refuses an engine on a non-voice step and outside the enum', () => {
+    it('refuses an engine on a non-voice step, outside the list, and without the engine list', () => {
         expect(
-            refusal('rerender-step', {
-                day: '20261125',
-                dayDir: '/works/kk-news-generate/20261125',
-                step: 'cards',
-                engine: 'gemini',
-            }),
+            refusal(
+                'rerender-step',
+                {
+                    day: '20261125',
+                    dayDir: '/works/kk-news-generate/20261125',
+                    step: 'cards',
+                    engine: 'gemini',
+                },
+                VOICE_ENGINES,
+            ),
+        ).toBe('engine');
+        expect(
+            refusal(
+                'rerender-step',
+                {
+                    day: '20261125',
+                    dayDir: '/works/kk-news-generate/20261125',
+                    step: 'voice',
+                    engine: 'elevenlabs',
+                },
+                VOICE_ENGINES,
+            ),
         ).toBe('engine');
         expect(
             refusal('rerender-step', {
                 day: '20261125',
                 dayDir: '/works/kk-news-generate/20261125',
                 step: 'voice',
-                engine: 'elevenlabs',
+                engine: 'gemini',
             }),
         ).toBe('engine');
     });

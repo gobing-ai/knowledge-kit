@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import type { RenderProvenance, VideoRenderProvider, VideoVisualMode } from '@gobing-ai/kk-core';
 import type { ColabGpu } from './ccu-ledger';
 import type { ColabJob, ColabJobResult } from './colab-runner';
+import { requireVideoProviderGpu, requireVideoProviderTimeout, videoProviderRow } from './provider-table';
 
 /**
  * The pluggable visual layer (design §3 step 4). `local-ken-burns` ships here; 0451 adds
@@ -35,7 +36,7 @@ export const localKenBurns: VisualProvider = {
     id: 'local-ken-burns',
     prepare: async (ctx) => {
         if (ctx.images.length === 0) {
-            throw new Error('video-gen: editorial mode needs at least one still (cover or card image)');
+            throw new Error(videoProviderRow('local-ken-burns').messages.needsStill);
         }
         return { kind: 'stills', images: [...ctx.images] };
     },
@@ -67,146 +68,110 @@ export interface Wan21ProviderOptions {
 }
 
 /** Wan2.1 I2V ships 14B checkpoints only, which do not fit a 16 GB T4 (0451 refine). */
-export const WAN21_REFUSED_GPUS: readonly ColabGpu[] = ['T4'];
+export const WAN21_REFUSED_GPUS: readonly ColabGpu[] = requireVideoProviderGpu('wan21-i2v').refused;
 /** 14B on an A100 is the default; L4 is allowed with CPU offload. */
-export const WAN21_DEFAULT_GPU: ColabGpu = 'A100';
-export const WAN21_DEFAULT_TIMEOUT_MS = 600_000;
+export const WAN21_DEFAULT_GPU: ColabGpu = requireVideoProviderGpu('wan21-i2v').default;
+export const WAN21_DEFAULT_TIMEOUT_MS = requireVideoProviderTimeout('wan21-i2v');
 /** Siblings `colab_wan21_i2v.py` imports or reads on the VM (it restores the pinned snapshot through 0458's cache, 0453 R2). */
-export const WAN21_SUPPORT_FILES = [
-    'wan21-i2v-models.json',
-    'comfyui_model_cache.py',
-    'drive_client.py',
-    'wan21-i2v-distill-lora.json', // the step-distill LoRA's own manifest (0492 R2)
-] as const;
+export const WAN21_SUPPORT_FILES = videoProviderRow('wan21-i2v').supportFiles ?? [];
+
+/** H3 (D91 R7, 0459) GPU/deadline/support-file aliases read from the provider table. */
+export const H3_DEFAULT_GPU: ColabGpu = requireVideoProviderGpu('comfyui-minimax-h3').default;
+export const H3_REFUSED_GPUS: readonly ColabGpu[] = requireVideoProviderGpu('comfyui-minimax-h3').refused;
+export const H3_DEFAULT_TIMEOUT_MS = requireVideoProviderTimeout('comfyui-minimax-h3');
+/** Siblings `colab_comfyui_h3.py` imports or reads on the VM (it restores weights through 0458's cache). */
+export const H3_SUPPORT_FILES = videoProviderRow('comfyui-minimax-h3').supportFiles ?? [];
+
+/** The two editorial Colab providers share one prepare path; only their table row differs. */
+type EditorialColabProviderId = 'wan21-i2v' | 'comfyui-minimax-h3';
+
+function createEditorialColabProvider(id: EditorialColabProviderId, options: Wan21ProviderOptions): VisualProvider {
+    const row = videoProviderRow(id);
+    const gpuInfo = requireVideoProviderGpu(id);
+    const defaultTimeoutMs = requireVideoProviderTimeout(id);
+    const supportFiles = row.supportFiles ?? [];
+    const gpu = options.gpu ?? gpuInfo.default;
+    return {
+        id,
+        prepare: async (ctx) => {
+            if (ctx.images.length === 0) {
+                throw new Error(row.messages.needsStill);
+            }
+            if (gpuInfo.refused.includes(gpu)) {
+                throw new Error(row.messages.gpuRefused?.(gpu) ?? `video-gen: ${id} cannot run on ${gpu}`);
+            }
+            // Wan2.1 (drive optional): a missing token is no refusal (0453 R2) — the worker downloads
+            // from the hub and reports `cache: "local"`. H3 (drive required) refuses without it.
+            const tokenPath = process.env.KK_DRIVE_TOKEN_FILE || join(homedir(), '.config', 'kk', 'drive-token.json');
+            const tokenExists = await Bun.file(tokenPath).exists();
+            let driveTokenPath: string | undefined;
+            if (row.drive === 'required') {
+                if (!tokenExists)
+                    throw new Error(row.messages.driveTokenMissing ?? `video-gen: ${id} needs a Drive token`);
+                driveTokenPath = tokenPath;
+            } else if (tokenExists) {
+                driveTokenPath = tokenPath;
+            }
+            const folderId = options.env?.KK_DRIVE_CACHE_FOLDER_ID ?? process.env.KK_DRIVE_CACHE_FOLDER_ID ?? '';
+            if (row.drive === 'required' && folderId.trim() === '') {
+                throw new Error(row.messages.driveFolderMissing ?? `video-gen: ${id} needs KK_DRIVE_CACHE_FOLDER_ID`);
+            }
+            const env =
+                row.drive === 'required'
+                    ? { ...options.env, KK_DRIVE_CACHE_FOLDER_ID: folderId }
+                    : { ...options.env, ...(folderId.trim() === '' ? {} : { KK_DRIVE_CACHE_FOLDER_ID: folderId }) };
+            const outputNames = ctx.images.map((_, index) => `${options.runDate}_clip-${index}.mp4`);
+            const result = await options.runJob({
+                jobType: id,
+                gpu,
+                script: options.script,
+                inputPaths: ctx.images,
+                supportPaths: supportFiles.map((name) => join(dirname(options.script), name)),
+                ...(driveTokenPath === undefined ? {} : { driveTokenPath }),
+                outputNames,
+                remoteDir: options.remoteDir,
+                runDate: options.runDate,
+                timeoutMs: options.timeoutMs ?? defaultTimeoutMs,
+                env,
+            });
+            if (!result.ok) {
+                throw new Error(result.error ?? `${id} job failed`);
+            }
+            if (result.outputs.length === 0) {
+                throw new Error(`${id} job produced no clips`);
+            }
+            if (options.exists !== undefined) {
+                for (const clip of result.outputs) {
+                    if (!(await options.exists(clip))) {
+                        throw new Error(`${id} reported ${clip} but the file is not on disk`);
+                    }
+                }
+            }
+            const provenance = row.provenance?.(result);
+            return {
+                kind: 'clips',
+                clips: result.outputs,
+                ...(provenance === undefined ? {} : { provenance }),
+            };
+        },
+    };
+}
 
 /**
  * The `wan21-i2v` provider (0451 R4): one Colab job turns the cover/card stills into 3–5s 9:16
  * motion loops, which the Remotion shell then composites.
  */
 export function createWan21Provider(options: Wan21ProviderOptions): VisualProvider {
-    const gpu = options.gpu ?? WAN21_DEFAULT_GPU;
-    return {
-        id: 'wan21-i2v',
-        prepare: async (ctx) => {
-            if (ctx.images.length === 0) {
-                throw new Error('video-gen: wan21-i2v needs at least one still (cover or card image)');
-            }
-            if (WAN21_REFUSED_GPUS.includes(gpu)) {
-                throw new Error(
-                    `video-gen: wan21-i2v cannot run on ${gpu} (14B checkpoints need an A100, or an L4 with CPU offload)`,
-                );
-            }
-            // Unlike H3, a missing token is no refusal (0453 R2): without one the worker downloads from
-            // the hub and reports `cache: "local"`, so the daily run never depends on the Drive cache.
-            const tokenPath = process.env.KK_DRIVE_TOKEN_FILE || join(homedir(), '.config', 'kk', 'drive-token.json');
-            const driveTokenPath = (await Bun.file(tokenPath).exists()) ? tokenPath : undefined;
-            const folderId = options.env?.KK_DRIVE_CACHE_FOLDER_ID ?? process.env.KK_DRIVE_CACHE_FOLDER_ID ?? '';
-            const outputNames = ctx.images.map((_, index) => `${options.runDate}_clip-${index}.mp4`);
-            const result = await options.runJob({
-                jobType: 'wan21-i2v',
-                gpu,
-                script: options.script,
-                inputPaths: ctx.images,
-                supportPaths: WAN21_SUPPORT_FILES.map((name) => join(dirname(options.script), name)),
-                ...(driveTokenPath === undefined ? {} : { driveTokenPath }),
-                outputNames,
-                remoteDir: options.remoteDir,
-                runDate: options.runDate,
-                timeoutMs: options.timeoutMs ?? WAN21_DEFAULT_TIMEOUT_MS,
-                env: { ...options.env, ...(folderId.trim() === '' ? {} : { KK_DRIVE_CACHE_FOLDER_ID: folderId }) },
-            });
-            if (!result.ok) {
-                throw new Error(result.error ?? 'wan21-i2v job failed');
-            }
-            if (result.outputs.length === 0) {
-                throw new Error('wan21-i2v job produced no clips');
-            }
-            if (options.exists !== undefined) {
-                for (const clip of result.outputs) {
-                    if (!(await options.exists(clip))) {
-                        throw new Error(`wan21-i2v reported ${clip} but the file is not on disk`);
-                    }
-                }
-            }
-            return { kind: 'clips', clips: result.outputs };
-        },
-    };
+    return createEditorialColabProvider('wan21-i2v', options);
 }
 
 /**
  * The `comfyui-minimax-h3` provider (D91 R7, 0459): first-frame → motion clips through the pinned
- * ComfyUI API graph, executed on Colab by the shared budgeted runner.
- *
- * Same seam as Wan — it returns a `clips` layer — but it names its own worker (`colab_comfyui_h3.py`),
- * its own pinned graph (`python/comfyui-h3-i2v-api.json`) and its own GPU policy (A100 or L4; the
- * pruned int8 checkpoint does not fit a 16 GB T4 with the text encoder resident).
+ * ComfyUI API graph, executed on Colab by the shared budgeted runner. Same seam as Wan — it
+ * returns a `clips` layer — through the one editorial table row.
  */
-export const H3_DEFAULT_GPU: ColabGpu = 'A100';
-export const H3_REFUSED_GPUS: readonly ColabGpu[] = ['T4'];
-export const H3_DEFAULT_TIMEOUT_MS = 1_800_000;
-/** Siblings `colab_comfyui_h3.py` imports or reads on the VM (it restores weights through 0458's cache). */
-export const H3_SUPPORT_FILES = [
-    'drive_client.py',
-    'comfyui_model_cache.py',
-    'comfyui-h3-i2v-api.json',
-    'comfyui-h3-models.json',
-] as const;
-
 export function createComfyuiH3Provider(options: Wan21ProviderOptions): VisualProvider {
-    const gpu = options.gpu ?? H3_DEFAULT_GPU;
-    return {
-        id: 'comfyui-minimax-h3',
-        prepare: async (ctx) => {
-            if (ctx.images.length === 0) {
-                throw new Error('video-gen: comfyui-minimax-h3 needs a first frame (one still)');
-            }
-            if (H3_REFUSED_GPUS.includes(gpu)) {
-                throw new Error(
-                    `video-gen: comfyui-minimax-h3 cannot run on ${gpu} (the pruned int8 graph plus the text encoder need an A100 or an L4)`,
-                );
-            }
-            const tokenPath = process.env.KK_DRIVE_TOKEN_FILE || join(homedir(), '.config', 'kk', 'drive-token.json');
-            if (!(await Bun.file(tokenPath).exists())) {
-                throw new Error('video-gen: comfyui-minimax-h3 needs KK_DRIVE_TOKEN_FILE (README §5c)');
-            }
-            const folderId = options.env?.KK_DRIVE_CACHE_FOLDER_ID ?? process.env.KK_DRIVE_CACHE_FOLDER_ID ?? '';
-            if (folderId.trim() === '') {
-                throw new Error('video-gen: comfyui-minimax-h3 needs KK_DRIVE_CACHE_FOLDER_ID (README §5c)');
-            }
-            const outputNames = ctx.images.map((_, index) => `${options.runDate}_clip-${index}.mp4`);
-            const result = await options.runJob({
-                jobType: 'comfyui-minimax-h3',
-                gpu,
-                script: options.script,
-                inputPaths: ctx.images,
-                supportPaths: H3_SUPPORT_FILES.map((name) => join(dirname(options.script), name)),
-                driveTokenPath: tokenPath,
-                outputNames,
-                remoteDir: options.remoteDir,
-                runDate: options.runDate,
-                timeoutMs: options.timeoutMs ?? H3_DEFAULT_TIMEOUT_MS,
-                env: { ...options.env, KK_DRIVE_CACHE_FOLDER_ID: folderId },
-            });
-            if (!result.ok) {
-                throw new Error(result.error ?? 'comfyui-minimax-h3 job failed');
-            }
-            if (result.outputs.length === 0) {
-                throw new Error('comfyui-minimax-h3 job produced no clips');
-            }
-            if (options.exists !== undefined) {
-                for (const clip of result.outputs) {
-                    if (!(await options.exists(clip))) {
-                        throw new Error(`comfyui-minimax-h3 reported ${clip} but the file is not on disk`);
-                    }
-                }
-            }
-            return {
-                kind: 'clips',
-                clips: result.outputs,
-                provenance: { cache: result.cache, ...result.provenance },
-            };
-        },
-    };
+    return createEditorialColabProvider('comfyui-minimax-h3', options);
 }
 
 /** Options for the `wan21-i2v` fallback decision. */
@@ -239,25 +204,25 @@ export interface PreparedLayer {
  */
 export async function prepareVisualLayer(args: PrepareLayerArgs): Promise<PreparedLayer> {
     const allowFallback = args.allowFallback ?? true;
-    if (args.providerId === 'comfyui-minimax-h3') {
-        // Opt-in provider (D91 R7): the same fallback rule as Wan — daily keeps rendering, a
-        // standalone brief without the switch fails.
+    const row = videoProviderRow(args.providerId);
+    if (row.gpu !== undefined && row.onFailure === 'ken-burns') {
+        // Opt-in editorial GPU providers (D91 R7): the same fallback rule for both — daily keeps
+        // rendering, a standalone brief without the switch fails.
         if (args.wan21 === undefined) {
-            if (!allowFallback) {
-                throw new Error(
-                    'video-gen: comfyui-minimax-h3 requested without Colab options, and fallback was not requested',
-                );
-            }
+            if (!allowFallback) throw new Error(row.messages.missingColab);
             return {
                 layer: await localKenBurns.prepare({ images: args.images }),
                 providerId: 'local-ken-burns',
                 fallbackUsed: true,
-                warnings: ['comfyui-minimax-h3 requested without Colab options; used local Ken-Burns'],
+                warnings: [row.messages.noColabWarning],
             };
         }
         try {
-            const layer = await createComfyuiH3Provider(args.wan21).prepare({ images: args.images });
-            return { layer, providerId: 'comfyui-minimax-h3', fallbackUsed: false, warnings: [] };
+            const layer = await createEditorialColabProvider(
+                args.providerId as 'wan21-i2v' | 'comfyui-minimax-h3',
+                args.wan21,
+            ).prepare({ images: args.images });
+            return { layer, providerId: args.providerId, fallbackUsed: false, warnings: [] };
         } catch (error: unknown) {
             if (!allowFallback) throw error;
             return {
@@ -265,34 +230,7 @@ export async function prepareVisualLayer(args: PrepareLayerArgs): Promise<Prepar
                 providerId: 'local-ken-burns',
                 fallbackUsed: true,
                 warnings: [
-                    `comfyui-minimax-h3 failed, fell back to local Ken-Burns: ${error instanceof Error ? error.message : String(error)}`,
-                ],
-            };
-        }
-    }
-    if (args.providerId === 'wan21-i2v') {
-        if (args.wan21 === undefined) {
-            if (!allowFallback) {
-                throw new Error('video-gen: wan21-i2v requested without Colab options, and fallback was not requested');
-            }
-            return {
-                layer: await localKenBurns.prepare({ images: args.images }),
-                providerId: 'local-ken-burns',
-                fallbackUsed: true,
-                warnings: ['wan21-i2v requested without Colab options; used local Ken-Burns'],
-            };
-        }
-        try {
-            const layer = await createWan21Provider(args.wan21).prepare({ images: args.images });
-            return { layer, providerId: 'wan21-i2v', fallbackUsed: false, warnings: [] };
-        } catch (error: unknown) {
-            if (!allowFallback) throw error;
-            return {
-                layer: await localKenBurns.prepare({ images: args.images }),
-                providerId: 'local-ken-burns',
-                fallbackUsed: true,
-                warnings: [
-                    `wan21-i2v failed, fell back to local Ken-Burns: ${error instanceof Error ? error.message : String(error)}`,
+                    `${row.messages.failedWarningPrefix}: ${error instanceof Error ? error.message : String(error)}`,
                 ],
             };
         }
@@ -320,13 +258,13 @@ export interface AvatarProviderOptions extends Wan21ProviderOptions {
     onJobResult?: (result: import('./colab-runner').ColabJobResult) => void;
 }
 
-/** GPU defaults and deadlines from design §4 / 0452 refine. */
-export const MUSETALK_DEFAULT_GPU: ColabGpu = 'T4';
-export const MUSETALK_DEFAULT_TIMEOUT_MS = 600_000;
-export const ECHOMIMIC_DEFAULT_GPU: ColabGpu = 'A100';
-export const ECHOMIMIC_DEFAULT_TIMEOUT_MS = 900_000;
+/** GPU defaults and deadlines from the provider table (design §4 / 0452 refine). */
+export const MUSETALK_DEFAULT_GPU: ColabGpu = requireVideoProviderGpu('musetalk').default;
+export const MUSETALK_DEFAULT_TIMEOUT_MS = requireVideoProviderTimeout('musetalk');
+export const ECHOMIMIC_DEFAULT_GPU: ColabGpu = requireVideoProviderGpu('echomimic-v2').default;
+export const ECHOMIMIC_DEFAULT_TIMEOUT_MS = requireVideoProviderTimeout('echomimic-v2');
 /** EchoMimicV2 (half-body, 14B-class) does not fit a 16 GB T4. */
-export const ECHOMIMIC_REFUSED_GPUS: readonly ColabGpu[] = ['T4'];
+export const ECHOMIMIC_REFUSED_GPUS: readonly ColabGpu[] = requireVideoProviderGpu('echomimic-v2').refused;
 
 /**
  * MuseTalk T4 cost model (0530), retuned from the 0534 live jobs (ledger `durationSec` 347.38-365.96
@@ -373,16 +311,15 @@ export function numberedPresenterName(base: string, index: number): string {
 }
 
 function createAvatarProvider(jobType: 'musetalk' | 'echomimic-v2', options: AvatarProviderOptions): VisualProvider {
-    const gpu = options.gpu ?? (jobType === 'musetalk' ? MUSETALK_DEFAULT_GPU : ECHOMIMIC_DEFAULT_GPU);
-    const timeoutMs =
-        options.timeoutMs ?? (jobType === 'musetalk' ? MUSETALK_DEFAULT_TIMEOUT_MS : ECHOMIMIC_DEFAULT_TIMEOUT_MS);
+    const row = videoProviderRow(jobType);
+    const gpuInfo = requireVideoProviderGpu(jobType);
+    const gpu = options.gpu ?? gpuInfo.default;
+    const timeoutMs = options.timeoutMs ?? requireVideoProviderTimeout(jobType);
     return {
         id: jobType,
         prepare: async () => {
-            if (jobType === 'echomimic-v2' && ECHOMIMIC_REFUSED_GPUS.includes(gpu)) {
-                throw new Error(
-                    `video-gen: echomimic-v2 cannot run on ${gpu} (half-body synthesis needs an A100, or an L4)`,
-                );
+            if (gpuInfo.refused.includes(gpu)) {
+                throw new Error(row.messages.gpuRefused?.(gpu) ?? `video-gen: ${jobType} cannot run on ${gpu}`);
             }
             const audios = options.audioPaths ?? [options.audioPath];
             if (audios.length === 0) throw new Error(`${jobType} job needs at least one audio segment`);

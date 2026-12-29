@@ -106,6 +106,7 @@ import {
     requireJson,
     SAFETY_PLATFORM_DECISIONS,
     SAFETY_REVISE_COUNT,
+    SCRIPTS_DIR,
     STYLE_CONTRACT,
     StageFailure,
     safetyDigest,
@@ -138,6 +139,13 @@ import {
     recordSelectionStage,
     selectionAttemptsPath,
 } from './topic-selection-attempts.ts';
+import {
+    findVoiceEngine,
+    loadVoiceEngines,
+    type VoiceEngine,
+    type VoiceEngineRegistry,
+    voiceEngineNames,
+} from './voice-engines.ts';
 
 export function dailyQcContent(args: string[]): void {
     const [
@@ -471,7 +479,8 @@ const SPEAK_CHAR_EXPANSION = 1.4;
 /**
  * The cold-start ratio the PRE-SPEND widen decision uses, and it is deliberately not 1.4.
  *
- * The consumers need opposite safe directions (the same argument `SCRIPT_FLOOR_CHAR_RATE` makes about
+ * The consumers need opposite safe directions (the same argument `floorRate` in voice-engines.json
+ * makes about
  * the char rate): the reported arithmetic wants the typical ratio, while the pre-spend gates want
  * the *worst measured* ratio, because a cheap error is a rung too many and the expensive one is an
  * authoring pass the TTS gate then refuses.
@@ -1963,21 +1972,17 @@ export function dailyGenerate(args: string[]): void {
     ] = args;
     // 20260917 review: the workflow picks a voice driver by short name; both drivers' envs are
     // passed unconditionally so switching `vdriver` needs no shell changes. Unknown -> fail loud.
-    const VOICE_DRIVERS: Record<string, string> = {
-        ominivoice: 'omni-voice-gen',
-        voicebox: 'voice-gen',
-        gemini: 'gemini-tts',
-        voxcpm: 'voxcpm-tts',
-        'vibe-voice': 'vibe-voice-tts',
-        vibevoice: 'vibe-voice-tts',
-    };
-    let voiceGenerator = VOICE_DRIVERS[vdriver];
-    if (!voiceGenerator) {
+    // Every fact (plugin, aliases, rates, batch wiring) comes from `voice-engines.json`.
+    const registry = voiceEngineRegistry();
+    const driverEngine = findVoiceEngine(registry, vdriver);
+    if (!driverEngine) {
         failWith(
             1,
-            `generate: unknown vdriver '${vdriver}' (expected one of: ${Object.keys(VOICE_DRIVERS).join(', ')})`,
+            `generate: unknown vdriver '${vdriver}' (expected one of: ${voiceEngineNames(registry).join(', ')})`,
         );
     }
+    let voiceEngine = driverEngine;
+    let voiceGenerator = driverEngine.plugin;
     // Strict `Number`, not `parseFloat`: a typo'd var ('2O') must refuse, not cap the episode at 2 min.
     const maxMinutes = episodeMaxMinutes === '' ? DEFAULT_EPISODE_MAX_MINUTES : Number(episodeMaxMinutes);
     if (!Number.isFinite(maxMinutes) || maxMinutes <= 0) {
@@ -1989,8 +1994,8 @@ export function dailyGenerate(args: string[]): void {
     // Pre-spend script floor gate (2026-10-22). QC's candidate-text estimate does not predict the
     // spoken length — 20261020 planned 3968 chars and rendered 8.4 min, 20261021 planned 4548 and
     // rendered 17.9 — but the authored VoiceScript IS the spoken text, and 14 measured episodes
-    // deliver it at 5.24-5.94 chars/s. The floor estimate uses `SCRIPT_FLOOR_CHAR_RATE`, NOT
-    // `spokenCharRate`: the fit rate's slow calibration over-predicts minutes and passes a thin
+    // deliver it at 5.24-5.94 chars/s. The floor estimate uses `voice-engines.json`'s `floorRate`,
+    // NOT `spokenCharRate`: the fit rate's slow calibration over-predicts minutes and passes a thin
     // script into the full synthesis, which the measured gate then refuses (20261111).
     const minMinutes = episodeMinMinutes === '' ? 0 : Number(episodeMinMinutes);
     if (!Number.isFinite(minMinutes) || minMinutes < 0) {
@@ -2007,7 +2012,7 @@ export function dailyGenerate(args: string[]): void {
                 (sum, segment) => sum + (typeof segment.text === 'string' ? segment.text.length : 0),
                 0,
             );
-            const charRate = SCRIPT_FLOOR_CHAR_RATE;
+            const charRate = scriptFloorCharRate();
             const seconds = 8 + chars / charRate;
             // Record what the writer delivered before judging it: a refused day still teaches the
             // next run's ladder what this pool really yielded (0377 R2/R3).
@@ -2031,13 +2036,14 @@ export function dailyGenerate(args: string[]): void {
             // render (~1 request) before the real episode; ANY probe failure (quota, key, network)
             // flips this run to the local voicebox driver instead of dying mid-episode — voicebox
             // needs no key. Operator decision 20261006: keep the gemini default + auto-fallback.
-            if (vdriver === 'gemini') {
+            if (driverEngine.name === 'gemini') {
                 const docsList = readJson(docs) as Array<Record<string, unknown>>;
                 if (
                     docsList.length > 0 &&
                     !geminiQuotaProbeOk(workDir, pluginsPath, transcodeMp3, [{ ...docsList[0], body: 'Hello.' }])
                 ) {
-                    voiceGenerator = VOICE_DRIVERS.voicebox;
+                    voiceEngine = voiceboxEngine(registry);
+                    voiceGenerator = voiceEngine.plugin;
                     // The fallback driver's own cache may already hold this episode (0257 R2) —
                     // reuse it instead of paying for a second local render. VoxCPM never probes
                     // Gemini and never falls back, so this branch is Gemini-only.
@@ -2184,7 +2190,7 @@ export function dailyGenerate(args: string[]): void {
         // 4300–5800 字 budget (which is 13–29 min at 3.3); using them refused a script that really
         // renders in 17 min. Recalibrate from a fresh pair of `metadata.duration` readings when a
         // driver changes model or speed.
-        const charRate = voiceGenerator === 'gemini-tts' ? 5.4 : 5.6;
+        const charRate = voiceEngine.rates.ceiling.charsPerSecond;
         const totalChars = sectionDefs.reduce((acc, s) => acc + s.characters, 0);
         const estimatedSeconds = 8 + totalChars / charRate;
         if (estimatedSeconds > maxMinutes * 60) {
@@ -2272,7 +2278,7 @@ export function dailyGenerate(args: string[]): void {
         // the cache key, so plans are recomputed and no Gemini file is played as voicebox speech.
         if (
             anySynthesisNeeded &&
-            vdriver === 'gemini' &&
+            driverEngine.name === 'gemini' &&
             !geminiQuotaProbeOk(workDir, pluginsPath, transcodeMp3, [
                 {
                     id: 'probe',
@@ -2287,7 +2293,8 @@ export function dailyGenerate(args: string[]): void {
                 },
             ])
         ) {
-            voiceGenerator = VOICE_DRIVERS.voicebox;
+            voiceEngine = voiceboxEngine(registry);
+            voiceGenerator = voiceEngine.plugin;
             plans = computePlans(voiceGenerator);
         }
 
@@ -2317,15 +2324,7 @@ export function dailyGenerate(args: string[]): void {
             return secDocIn;
         };
 
-        const BATCH_MANIFEST_CONFIG: Record<string, { envKey: string; filename: string; label: string }> = {
-            'voxcpm-tts': { envKey: 'VOXCPM_BATCH_MANIFEST', filename: '.voxcpm_batch.json', label: 'voxcpm' },
-            'vibe-voice-tts': {
-                envKey: 'VIBEVOICE_BATCH_MANIFEST',
-                filename: '.vibe-voice_batch.json',
-                label: 'vibe-voice',
-            },
-        };
-        const batchConfig = BATCH_MANIFEST_CONFIG[voiceGenerator];
+        const batchConfig = voiceEngine.batch;
         if (batchConfig && anySynthesisNeeded) {
             const pendingPlans = plans.filter((p) => p.needsSynthesis);
             for (const plan of plans) {
@@ -2334,14 +2333,14 @@ export function dailyGenerate(args: string[]): void {
                 }
             }
             const secInputs = pendingPlans.map((p) => ({ plan: p, inPath: buildSectionDocIn(p) }));
-            const batchManifestPath = join(secDir, batchConfig.filename);
+            const batchManifestPath = join(secDir, batchConfig.manifest);
             const runBatch = (items: typeof secInputs): number => {
                 writeJsonText(
                     batchManifestPath,
                     items.map((item) => ({ in: item.inPath, out: item.plan.jsonPath })),
                 );
                 return kk(voiceExecutorArgs(voiceGenerator, items[0].inPath, items[0].plan.jsonPath, pluginsPath), {
-                    env: { VOICE_GEN_MP3: transcodeMp3, [batchConfig.envKey]: batchManifestPath },
+                    env: { VOICE_GEN_MP3: transcodeMp3, [batchConfig.env]: batchManifestPath },
                     soft: true,
                 });
             };
@@ -3957,7 +3956,7 @@ function sha256File(path: string): string {
 
 /**
  * 0426 R1/R2 — `kk stage news-inline-illustrations <work_dir> <run_date> <plugins_path> <provider>
- * <model> <preset_path>`.
+ * <model> <preset_path> [fallback]`.
  *
  * Validate the whole plan, then render or resume one figure at a time. A figure is reused only when
  * its receipt matches the current body hash, anchor, concept and settings AND the file on disk still
@@ -3965,8 +3964,16 @@ function sha256File(path: string): string {
  * figure lands, so a partial provider failure keeps the completed figures for the resume run.
  */
 export function dailyInlineIllustrations(args: string[]): void {
-    const [workDir = '', runDate = '', pluginsPath = '', provider = '', requestedModel = '', presetPath = ''] = args;
-    const { model } = dailyImageRoute(provider, requestedModel);
+    const [
+        workDir = '',
+        runDate = '',
+        pluginsPath = '',
+        provider = '',
+        requestedModel = '',
+        presetPath = '',
+        requestedFallback = '',
+    ] = args;
+    const { model, fallback } = dailyImageRoute(provider, requestedModel, requestedFallback);
     const dir = join(workDir, '22-article', 'illustrations');
     const articlePath = join(workDir, '22-article', `${runDate}_06_article_content.json`);
     const planDocsPath = join(workDir, '21-plan', `${runDate}_03_plan_plan.json`);
@@ -3994,7 +4001,15 @@ export function dailyInlineIllustrations(args: string[]): void {
             admittedIds,
         );
         const bodySha256 = createHash('sha256').update(body).digest('hex');
-        const settings = { format: INLINE_FIGURE_FORMAT, style: INLINE_FIGURE_STYLE, provider, model };
+        // B9 / 0575: the 7th argument (fallback) joins the settings only when non-empty, so an
+        // existing receipt without a fallback still matches and is reused (R2).
+        const settings = {
+            format: INLINE_FIGURE_FORMAT,
+            style: INLINE_FIGURE_STYLE,
+            provider,
+            model,
+            ...(fallback === '' ? {} : { fallback }),
+        };
         sted('mkdir', dir, () => mkdirSync(dir, { recursive: true }));
         for (const [position, figure] of plan.figures.entries()) {
             const id = `figure-${position + 1}`;
@@ -4030,6 +4045,7 @@ export function dailyInlineIllustrations(args: string[]): void {
             };
             if (provider !== '') imageGen.provider = provider;
             if (model !== '') imageGen.model = model;
+            if (fallback !== '') imageGen.fallback = imageFallback(fallback);
             sted('write', envPath, () =>
                 writeJsonText(envPath, [{ id, title: runDate, body: '', metadata: { imageGen } }]),
             );
@@ -5262,36 +5278,40 @@ function voicescriptToBlockYaml(script: Record<string, unknown>): string {
 }
 
 /**
- * Floor-gate char rate — deliberately separate from `spokenCharRate` because the two consumers
- * need opposite safe directions. The fit/ceiling budget wants the slow rate (a too-big fit renders
- * an episode the ceiling then rejects — why gemini was recalibrated to 4.95 on 2026-10-15). The
- * pre-spend script floor gate wants the opposite: a slow rate over-predicts minutes and passes a
- * thin script into the 1-2 h synthesis, which the measured gate refuses after the spend
- * (20261111 a17: 4,805-char script estimated 16.3 min at 4.95, rendered 14.2 min at a measured
- * 5.64 chars/s; band 5.24-5.94 across the measured history). 5.6 — the band center
- * and the voicebox default — refuses a17-class days before any spend; slow-mix days near the
- * floor may be refused early, the cheaper error per the ceiling gate's own economics.
- * voxcpm joined the band 2026-11-25: 5.31-5.70 chars/s over 20261118-25 (median 5.6). At its 5.2 fit
- * rate, 20261124's 4,200-char script estimated 13.6 min, passed the 13 min floor, then rendered 12.6.
- * 2026-12-22: the band-center 5.6 let a 4,456-char voxcpm script pass script-check at 13.4 min and
- * render 12.96 min (5.79 chars/s) — refused after 23 min of TTS, script-fix never fired. The floor
- * gate now assumes the fast end of the band (5.94 → 6.0): an under-floor script is flagged by
- * script-check (one targeted script-fix lengthening pass) or refused pre-spend.
- * Every measured driver now sits in the same band, so the floor rate is driver-independent.
+ * The shipped voice engine registry beside the stage scripts. A missing or malformed file stops the
+ * run with the path and the problem (B9 R5).
  */
-const SCRIPT_FLOOR_CHAR_RATE = 6.0;
+function voiceEngineRegistry(): VoiceEngineRegistry {
+    const file = join(SCRIPTS_DIR, 'voice-engines.json');
+    try {
+        return loadVoiceEngines(file);
+    } catch (error) {
+        failWith(1, (error as Error).message);
+    }
+}
 
-/** Measured driver rates from dailyGenerate. Unknown drivers reuse the voicebox rate. */
+/** The registry's `voicebox` entry — the gemini fallback target. */
+function voiceboxEngine(registry: VoiceEngineRegistry): VoiceEngine {
+    const engine = findVoiceEngine(registry, 'voicebox');
+    if (engine === undefined) {
+        failWith(1, `voice-engines: no 'voicebox' fallback engine in ${join(SCRIPTS_DIR, 'voice-engines.json')}`);
+    }
+    return engine;
+}
+
+/** The floor-gate char rate (`floorRate`); deliberately separate from the fit rates. */
+function scriptFloorCharRate(): number {
+    return voiceEngineRegistry().floorRate.charsPerSecond;
+}
+
+/**
+ * Measured fit char rate for a vdriver (names and aliases accepted). Unknown or empty drivers keep
+ * the voicebox rate, as before the registry existed.
+ */
 function spokenCharRate(vdriver: string): number {
-    // Recalibrated 2026-10-15: episode measured 7,395 spoken chars / 1,490.9 s across 12 sections
-    // (4.96 字/秒) — the effective gemini rate dropped ~8% below the 5.33-5.62 band calibrated
-    // 2026-10-04/07, which consumed the fit's 2-min margin and tripped the 25-min gate at 25.2 min.
-    if (vdriver === 'gemini') return 4.95;
-    // voxcpm measured the same day on a 12-section zh+en episode: 6,772 chars / 1,297.7 s speech
-    // (5.19 字/秒). The provisional 5.6 borrowed from voicebox let the fit budget reach 7,683 chars
-    // — 24.6 min of audio, 18 s inside the 25-min gate. 5.2 puts a full-budget script at ~22.9 min.
-    if (vdriver === 'voxcpm' || vdriver === 'vibe-voice' || vdriver === 'vibevoice') return 5.2;
-    return 5.6;
+    const registry = voiceEngineRegistry();
+    const engine = findVoiceEngine(registry, vdriver) ?? voiceboxEngine(registry);
+    return engine.rates.fit.charsPerSecond;
 }
 
 /**
@@ -5576,9 +5596,9 @@ export function dailyScriptCheck(args: string[]): void {
             if (minMinutes !== '' && Number.isFinite(floor) && floor > 0) {
                 const chars = spokenScriptChars(readJson(trialOut));
                 if (chars !== null) {
-                    const seconds = 8 + chars / SCRIPT_FLOOR_CHAR_RATE;
+                    const seconds = 8 + chars / scriptFloorCharRate();
                     if (seconds < floor * 60) {
-                        const needed = Math.ceil((floor * 60 - 8) * SCRIPT_FLOOR_CHAR_RATE);
+                        const needed = Math.ceil((floor * 60 - 8) * scriptFloorCharRate());
                         writeErrors([
                             {
                                 itemId: 'episode',
@@ -5870,9 +5890,9 @@ export function dailyCurateCheck(args: string[]): void {
     const floorMinutes = Number(minMinutes);
     if (minMinutes !== '' && Number.isFinite(floorMinutes) && floorMinutes > 0) {
         const ceilingChars = planSpokenCeilingChars(planDocs);
-        const neededChars = Math.ceil((floorMinutes * 60 - 8) * SCRIPT_FLOOR_CHAR_RATE);
+        const neededChars = Math.ceil((floorMinutes * 60 - 8) * scriptFloorCharRate());
         if (ceilingChars < neededChars) {
-            const ceilingMinutes = (8 + ceilingChars / SCRIPT_FLOOR_CHAR_RATE) / 60;
+            const ceilingMinutes = (8 + ceilingChars / scriptFloorCharRate()) / 60;
             errors.push({
                 itemId: 'episode',
                 rule: 'floor:duration',

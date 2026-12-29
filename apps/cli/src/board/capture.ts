@@ -80,8 +80,17 @@ export function isDefinitionDigest(digest: string): boolean {
     return DEFINITION_DIGEST.test(digest);
 }
 
-/** Parse/validate `--setting key=value` against the workflow's allowlist. */
-export function parseSetting(workflow: WorkflowName, raw: string): { key: string; value: string } | null {
+/**
+ * Parse/validate `--setting key=value` against the workflow's allowlist.
+ *
+ * A `voice-engine` setting is validated against the engine names and aliases the caller loaded from
+ * the voice engine registry (`voice-engines.json`); without that list the value is refused.
+ */
+export function parseSetting(
+    workflow: WorkflowName,
+    raw: string,
+    voiceEngines?: readonly string[],
+): { key: string; value: string } | null {
     const separator = raw.indexOf('=');
     if (separator < 0) throw new Error(`--setting must be 'key=value', got '${raw}'`);
     if (separator === 0) throw new Error(`--setting '${raw}' has an empty key`);
@@ -104,6 +113,11 @@ export function parseSetting(workflow: WorkflowName, raw: string): { key: string
     }
     if (rule.kind === 'choice' && !rule.values.includes(value)) {
         throw new Error(`--setting ${key}: expected one of ${rule.values.join(', ')}, got '${value}'`);
+    }
+    if (rule.kind === 'voice-engine' && (voiceEngines === undefined || !voiceEngines.includes(value))) {
+        throw new Error(
+            `--setting ${key}: expected one of ${voiceEngines?.join(', ') || '(voice engine registry unreadable)'}, got '${value}'`,
+        );
     }
     return { key, value };
 }

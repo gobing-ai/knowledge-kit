@@ -85,6 +85,22 @@ describe('collectPresets (G868 R5)', () => {
             'plugins/generations/gemini-tts/profiles.json',
             JSON.stringify({ 'robin-news': {}, shared: {} }),
         );
+        // B9 / 0574: the shipped voice profile list comes from the voice engine registry.
+        writeFile(
+            root,
+            'plugins/kk/scripts/voice-engines.json',
+            JSON.stringify({
+                floorRate: { charsPerSecond: 6.0 },
+                engines: [
+                    {
+                        name: 'gemini',
+                        plugin: 'gemini-tts',
+                        profiles: 'plugins/generations/gemini-tts/profiles.json',
+                        rates: { fit: { charsPerSecond: 4.95 }, ceiling: { charsPerSecond: 5.4 } },
+                    },
+                ],
+            }),
+        );
         writeFile(home, '.config/kk/voices/gemini-tts-profiles.json', JSON.stringify({ shared: {}, mine: {} }));
         // A malformed registry is skipped, never fatal.
         writeFile(home, '.config/kk/voices/broken-profiles.json', 'not json');

@@ -3526,3 +3526,52 @@ No `00_ADR.md` or `04_DESIGN.md` edit was needed; no task/feature corpus paths w
 - **Byte-identical worktree evidence cleanup must skip git-tracked files.** Deleting `cmp -s` duplicates between invoking and execution tree removed the tracked `.spur/memory/evidence/0564-verdict.json`; restore with `git checkout -- <path>` inside the worktree before `git worktree remove` (it refuses on modified/untracked state).
 - **`reviewer` subagent has no write/shell tools; the host must persist review artifacts.** The task-pipeline review work item expects `-review-cert.{md,json}` + `-review-answer.txt` + the `## Review` section; dispatch the review to a writer-capable agent with review-only instructions, or persist the artifacts from the reviewer's reply in the host session.
 - **Learning capture from a headless wrap can be lost to the anti-hallucination guard.** The wrapup doc-sync `answerFile` came back as a single citation line (the agent's final reply was rewritten) and persist-out appended it to `.spur/memory/learnings.md`; check the captured learnings artifact before accepting the append and revert a junk line.
+Doc sync repaired in `docs/` only:
+- `docs/03_ARCHITECTURE.md` (2.63.0): provider-name modules, MCP write job tools, external job kinds/v2 slot/spend lifecycle.
+- `docs/04_DESIGN.md` (2.90.0): §0 satellite rows shipped, §4 kk-core/kk-store exports + migrations `0007_job_spend`, MCP surface table now lists the three B81 write/read job tools, §1.16 lifecycle updated.
+- `docs/design/generation-jobs-over-mcp.md`, `docs/design/media-provider-registries.md`: `status: accepted` → `shipped`, removed “not implemented yet” drift.
+- `docs/00_ADR.md` (1.63.0): refreshed `updated_at`/version after the prior ADR-074 commit.
+- Wrote `.spur/run/0dae5b91-6326-40bb-b524-d06ded3692df-wrapup-learnings.md`.
+
+No task/feature corpus files or superseded-satellite rows were touched; no runtime checks ran (docs-only).
+
+## 2026-12-29 — 0574
+
+- **Single runtime registry for script-side facts; the path is an argument, never a second lookup.** `plugins/kk/scripts/voice-engines.json` holds names/aliases/plugins/profile files/batch wiring and measured rates because stage scripts can import only builtins and same-directory siblings. Every reader resolves the file against its own root (`SCRIPTS_DIR` for stages, `dirname(resolveStagesScript())` for CLI `--engine`, `resolvePackageRoot()` for Board/Media Desk) and validates synchronously; a malformed/duplicate file fails naming the path, and a Board caller with no list refuses the setting rather than guessing.
+- **Read both profile-file shapes.** `profiles.json` is either a top-level name map or `{"profiles":[{"name",…}]}`; `Object.keys` on the array shape exposed one preset called `profiles`. Media Desk reads `.name` from array entries.
+- **Keep the narrow rename.** `VoiceboxClient` → `VoiceProvider` (and `VoiceboxGenerateBody` → `VoiceGenerateBody`) is the shared private contract rename; the local Voicebox REST client factory/types (`voicebox-client.ts`, `createVoiceboxClient`, `VoiceboxClientOptions`) stay unchanged.
+
+## 2026-12-29 — 0575
+
+- **Precedence against raw config presence, not merged defaults.** The settings resolver merges defaults first, so presence of operator `cover_*`/`xhs_*` keys must be read from the raw `workflows.kk-news-generate` block: a raw provider key (even empty) ignores the route; raw model/fallback replaces only that route field; `figure` route wins and only an `h3-local` cover carries over to figures.
+- **Pin h3-local at the resolved primary provider and keep optional receipt fields absent when empty.** image-gen forces `h3-local` to model `h3` and drops fallback on the provider it resolves (request or `IMAGE_GEN_PROVIDER`), and the CLI mirrors `PINNED_IMAGE_MODELS`; adding an always-present `fallback` to figure request/receipt settings would invalidate existing receipts and re-bill the figures, so it is only written when non-empty.
+
+## 2026-12-29 — 0576
+
+- **Zero-import shared name modules go on a kk-core subpath.** `video-providers.ts` and `image-providers.ts` import nothing; `@gobing-ai/kk-core/video-providers` is exposed as a subpath so the browser Board bundle pulls no Zod, and Board takes kk-core as a workspace devDependency. `PROVIDERS`/schema are typed over the shared list so a missing row fails typecheck.
+- **Move provider policy, not job protocol, into the table.** `colab-runner.ts` keeps job-type branches for output names/input checks/commands; the behavior table carries per-provider limits, GPU/Drive rules, failure behavior and each provider's refusal/missing-setting messages so Wan/H3 behavior stays byte-identical through one editorial path.
+
+## 2026-12-29 — 0577
+
+- **Kind table plugin lookup is a function when the plugin depends on input.** `JOB_KIND_SPECS` yields plugin per kind (`voice` resolves the engine via the voice registry) and `job.json {kind,target,plugin}` beside the request snapshot avoids a schema column; supervisor reads `job.json` (missing = legacy `video-gen`) and drains child stdout/stderr immediately at spawn so a >pipe-buffer log cannot stall. Identity checks cover kind, target, request hash and output path; voice/image hash `[target, requestText]` while video keeps its legacy hash.
+- **Refuse conflicting key sources before election.** `--key` and `SPUR_JOB_KEY` must agree when both set; missing key is exit 2.
+
+## 2026-12-29 — 0578
+
+- **Slot ownership and waiting shape.** The `local-model` lock owner is the job id; a waiting job stays `pending` with the slot/window message, keeps heartbeating, can be cancelled, and gets `startDeadline` only when it takes the slot. An expired holder is reconciled (dead-job cleanup) before acquisition; incomplete cleanup keeps waiting. Releasing deletes the lock row, so the daily-run protection is a 10-minute quiet window after the next protected start plus the lock itself, not "after the run released the slot".
+- **Daily launch takes the same slot.** `kk news generate` (not `--dry-run`) takes the slot at launch, cancels a live holder with a bounded wait (never waits for render), renews every 15 s and releases in `finally`; a slot failure only warns and generation proceeds. Registry `local: false` marks hosted `gemini`; missing reads true.
+
+## 2026-12-29 — 0579
+
+- **Atomic reservation is one conditional INSERT, before election.** `adapter.batch` has no conditional logic, so `JobSpendDao.reserve` is a single `INSERT … SELECT … RETURNING` that checks the 30-day cap and returns `reserved`/`retry` (same hash)/`conflict` (different hash)/`over-cap` with recorded spend; placing it before submitter election stops two concurrent submits from both passing. Settlement writes once on success (voice to estimate, image to sum of priced `Content.metadata.images[].provider`); failed/crashed/cancelled and unpriced settled images keep the estimate. Missing cap or price refuses a paid job; price `0` must be explicit; free jobs (video-gen, local voice, `h3-local` image) skip; every refusal names the setting and says daily-run spend is not counted.
+
+## 2026-12-29 — 0580
+
+- **Agent-mode refusals are JSON + exit 0.** Spur replaces non-zero-exit output with `non-zero exit`, so `kk job … --agent` prints `{"status":"refused","error":…}` and exits 0 for expected refusals while unexpected failures exit 1. Spur limits string params to 1,024 chars; store agent keys as `agent:<key>` (operator mode refuses the prefix, status/cancel only accept agent jobs); require absolute `works_dir` and realpath-confine finished artifacts to `external-jobs/`.
+- **Wrap user text so voice-gen cannot parse it as a script.** `voice-gen` treats text starting `{` or YAML with segments as a VoiceScript that can name any profile; agent mode wraps the plain text itself, and cloned/replicated/operator-added profiles require `jobs.cloned_voices` (stock `instruct`/`prompt` entries without reference audio pass).
+
+## 2026-12-29 — 0574, 0575, 0576, 0577, 0578, 0579, 0580 (wrapup doc sync)
+
+- **Shipped design satellites must flip `status: accepted` → `shipped` and lose "not implemented yet" present tense.** Both B9/B81 design satellites and their `04` §0 rows still read accepted/not-implemented after the tasks landed; the drift is invisible to `04` §1.16/§2 edits because the owner docs updated only the surface they touched. At wrapup, sync `04` §0 rows, satellite frontmatter/body, `04` §4 package surface (`IMAGE_PROVIDER_NAMES`/`VIDEO_RENDER_PROVIDERS` exports, `JobSpendDao`, migrations through `0007_job_spend`) and the §MCP registration table (still "read-only verbs only" after ADR-074 write tools) plus `03` External job lifecycle/MCP paragraphs.
+- **Metadata bookkeeping on untouched key docs is drift too.** `00_ADR.md` `updated_at` stayed 2026-12-24 after the 2026-12-28 ADR-074 commit; repair `updated_at`/minor version when auditing even if the content is clean.
+

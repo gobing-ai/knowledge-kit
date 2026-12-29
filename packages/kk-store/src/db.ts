@@ -2,6 +2,7 @@ import { CollectRunsDao } from './dao/collect-runs';
 import { CollectViewDao } from './dao/collect-view';
 import { ExternalJobsDao } from './dao/external-jobs';
 import { ItemsDao } from './dao/items';
+import { JobSpendDao } from './dao/job-spend';
 import { LabelsDao } from './dao/labels';
 import { LocksDao } from './dao/locks';
 import { SelectionsDao } from './dao/selections';
@@ -33,6 +34,8 @@ export interface Store {
     locks: LocksDao;
     /** Durable Spur external-job identity and per-session reservations (ADR-066). */
     externalJobs: ExternalJobsDao;
+    /** Agent-mode spending reservations and the 30-day cap check (B81 / 0579). */
+    jobSpend: JobSpendDao;
     /** Read-only aggregates for the Board reader's Collect store views (G81). */
     collectView: CollectViewDao;
     /** Migrations applied by this open (`0` when the journal was already complete). */
@@ -99,6 +102,7 @@ export async function openStore(options: OpenStoreOptions): Promise<Store> {
             selections: new SelectionsDao(adapter),
             locks: new LocksDao(adapter),
             externalJobs: new ExternalJobsDao(adapter),
+            jobSpend: new JobSpendDao(adapter),
             collectView: new CollectViewDao(adapter),
             appliedMigrations,
             close: async () => {

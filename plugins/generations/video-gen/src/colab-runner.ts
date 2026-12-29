@@ -1,5 +1,5 @@
 import { basename, dirname, extname, join } from 'node:path';
-import { type RenderProvenance, RenderProvenanceSchema } from '@gobing-ai/kk-core';
+import { type RenderProvenance, RenderProvenanceSchema, type VideoRenderProvider } from '@gobing-ai/kk-core';
 import { type ExternalJobsDao, openStore } from '@gobing-ai/kk-store';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import {
@@ -25,7 +25,7 @@ import type { ProcessResult, RunProcess } from './process';
  */
 
 /** Job kinds this runner can dispatch (0452 adds the avatar workers). */
-export type ColabJobType = 'wan21-i2v' | 'comfyui-minimax-h3' | 'musetalk' | 'echomimic-v2';
+export type ColabJobType = Exclude<VideoRenderProvider, 'local-ken-burns'>;
 
 /** One GPU job. */
 export interface ColabJob {

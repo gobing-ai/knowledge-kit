@@ -97,7 +97,7 @@ export interface VoiceScript {
 export function parseDocToVoiceScript(doc: Doc, envDefaultProfile?: string): VoiceScript;
 export function validateVoiceScript(script: VoiceScript): void; // throws named errors; engine/language enums enforced
 
-export interface VoiceboxGenerateBody {
+export interface VoiceGenerateBody {
     profile_id: string;
     text: string;
     language: string;
@@ -108,10 +108,10 @@ export interface VoiceboxGenerateBody {
     personality: false;       // v1: never personality-rewrite
 }
 
-export interface VoiceboxClient {
+export interface VoiceProvider {
     health(): Promise<void>;
     resolveProfile(nameOrId: string): Promise<{ id: string; name: string }>;
-    generate(body: VoiceboxGenerateBody): Promise<{ id: string }>;
+    generate(body: VoiceGenerateBody): Promise<{ id: string }>;
     waitUntilDone(id: string): Promise<{ status: 'completed' | 'failed'; duration?: number; error?: string }>;
     downloadAudio(id: string): Promise<Uint8Array>;
 }
@@ -159,7 +159,7 @@ GET  {VOICEBOX_URL}/history/{id}      JSON poll (not SSE)
 GET  {VOICEBOX_URL}/audio/{id}
 ```
 
-`POST /generate` body is `VoiceboxGenerateBody`. Success: `{ id, status: "generating", … }`.
+`POST /generate` body is `VoiceGenerateBody`. Success: `{ id, status: "generating", … }`.
 
 Poll `GET /history/{id}` until `status` is `completed` or `failed`. On `failed`, exit 1 with
 `error`. On `completed`, `GET /audio/{id}` (WAV).

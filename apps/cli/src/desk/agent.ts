@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createNodeFileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
+import { configPath, readConfig } from '../commands/content';
+import { type ImageRoute, resolveImageRoute } from '../image-routes';
 import type { AdaptRunner } from './freeze';
 import type { DeskImageRequest, ProduceRunners } from './produce';
 import type { DeskJudgeSkill, JudgeVerdict, QualityRunners } from './quality';
@@ -119,6 +121,8 @@ export interface ImageGenOptions {
     bin?: string;
     executor?: ProcessRunner;
     timeoutMs?: number;
+    /** Explicit desk route (tests); absent reads the kk config's `image_routes.desk` per request. */
+    route?: ImageRoute;
 }
 
 /**
@@ -134,6 +138,9 @@ export function runImageGenExecutor(options: ImageGenOptions = {}): (input: Desk
     const executor = options.executor ?? new NodeProcessExecutor();
     const bin = options.bin ?? 'kk';
     return async (input) => {
+        // B9 / 0575: resolved from the kk config on every request, so a config edit needs no
+        // Board restart. Without a desk route the request names no provider, as today.
+        const route = options.route ?? resolveImageRoute('desk', await readConfig(configPath(), fs));
         const dir = join(tmpdir(), `kk-desk-image-${randomUUID()}`);
         const inPath = join(dir, 'in.json');
         const outPath = join(dir, 'out.json');
@@ -154,6 +161,19 @@ export function runImageGenExecutor(options: ImageGenOptions = {}): (input: Desk
                                 ...(input.style === undefined ? {} : { style: input.style }),
                                 extra: input.prompt,
                                 outputStem: input.filename.replace(/\.[^.]+$/, ''),
+                                ...(route === undefined ? {} : { provider: route.provider }),
+                                ...(route === undefined || route.model === '' ? {} : { model: route.model }),
+                                ...(route === undefined || route.fallback === ''
+                                    ? {}
+                                    : {
+                                          fallback:
+                                              route.fallback === 'true'
+                                                  ? true
+                                                  : route.fallback
+                                                        .split(',')
+                                                        .map((name) => name.trim())
+                                                        .filter((name) => name !== ''),
+                                      }),
                             },
                             // The illustration branch validates its anchor plan before it spends
                             // anything: one figure anchored on its own prompt line (0169).

@@ -3,7 +3,9 @@ import { join } from 'node:path';
 import type { ActionKind, DailyActionLine } from '@gobing-ai/kk-board/contracts';
 import { openStore, resolveStorePath } from '@gobing-ai/kk-store';
 import { type FileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
+import { loadVoiceEngines, voiceEngineNames } from '../../../../plugins/kk/scripts/voice-engines';
 import { resolveKkConfigPath } from '../invoke';
+import { resolvePackageRoot } from '../package-root';
 import {
     ACTION_KINDS,
     ActionParamError,
@@ -112,6 +114,8 @@ export interface ActionPlaneDeps {
     lockHolder?: () => string;
     /** The exact Board origin this reader serves. */
     boardOrigin: string;
+    /** Voice engine names and aliases from the shipped registry, loaded per request when needed. */
+    voiceEngines?: () => Promise<readonly string[]>;
 }
 
 /** The request-shaped input the reader adapts from an HTTP POST. */
@@ -351,9 +355,31 @@ export function createActionPlane(deps: ActionPlaneDeps): ActionPlane {
             });
             return refusal('actions.params.invalid');
         }
+        let voiceEngines: readonly string[] | undefined;
+        if (kind === 'rerender-step' && params.engine !== undefined) {
+            try {
+                voiceEngines = await deps.voiceEngines?.();
+            } catch (error) {
+                await audit({
+                    ...base,
+                    argv: [],
+                    tokenHash: null,
+                    runId: null,
+                    exit: null,
+                    refusal: 'actions.params.invalid',
+                });
+                return {
+                    status: ACTION_REFUSALS['actions.params.invalid'],
+                    body: {
+                        code: 'actions.params.invalid',
+                        message: error instanceof Error ? error.message : String(error),
+                    },
+                };
+            }
+        }
         let resolved: ResolvedAction;
         try {
-            resolved = resolveArgv(kind, params);
+            resolved = resolveArgv(kind, params, voiceEngines);
         } catch (error) {
             if (!(error instanceof ActionParamError)) throw error;
             await audit({
@@ -742,6 +768,10 @@ async function productionPlane(input: {
         now: () => Date.now(),
         randomHex: () => Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('hex'),
         boardOrigin: input.boardOrigin,
+        voiceEngines: async () => {
+            const root = await resolvePackageRoot(input.fs);
+            return voiceEngineNames(loadVoiceEngines(join(root, 'plugins', 'kk', 'scripts', 'voice-engines.json')));
+        },
         spawn: (argv, env, stdin) => spawnArgv(input.executor, argv, input.projectPath, env, stdin),
         artifacts,
         lockHolder: () => holder,

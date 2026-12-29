@@ -1,11 +1,12 @@
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Doc, VideoVisualMode } from '@gobing-ai/kk-core';
+import { type Doc, VIDEO_RENDER_PROVIDERS, type VideoVisualMode } from '@gobing-ai/kk-core';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { z } from 'zod';
 import { nodeFileSystem } from './fs';
 import { probeAudioDuration } from './hook-slicer';
 import { type RunProcess, runtimeRunProcess } from './process';
+import { GPU_PROVIDERS } from './provider-table';
 import {
     AVATAR_PROVIDERS,
     CLIP_ID_PATTERN,
@@ -47,8 +48,7 @@ export const DEFAULT_DURATION_TARGET_SEC = 60;
  */
 const PRESET_NAME_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 
-/** Providers whose work is a Colab GPU job, and therefore need a GPU class. */
-const GPU_PROVIDERS = ['wan21-i2v', 'comfyui-minimax-h3', 'musetalk', 'echomimic-v2'] as const;
+// Providers whose work is a Colab GPU job (needed a GPU class) derive from the provider table.
 
 /**
  * Pilot distribution platforms (0553). A platform key only SELECTS outro copy — it never authorises
@@ -125,7 +125,7 @@ export const VideoStylePresetSchema = z.strictObject({
 export const VideoRuntimeSchema = z.strictObject({
     /** Which platform's outro copy this run targets (0553 R1); text selection only. */
     platform: z.enum(CTA_PLATFORMS).optional(),
-    provider: z.enum(['local-ken-burns', 'wan21-i2v', 'comfyui-minimax-h3', 'musetalk', 'echomimic-v2']).optional(),
+    provider: z.enum(VIDEO_RENDER_PROVIDERS).optional(),
     allowEditorialFallback: z.boolean().optional(),
     colab: ColabRequestSchema.optional(),
 });

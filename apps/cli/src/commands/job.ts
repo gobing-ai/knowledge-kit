@@ -9,14 +9,30 @@ import { consoleOutput } from '../output';
 
 /** Options accepted by `kk job submit`. */
 interface SubmitOptions {
-    in: string;
-    out: string;
-    worksDir: string;
+    in?: string;
+    out?: string;
+    worksDir?: string;
+    key?: string;
+    engine?: string;
+    route?: string;
+    kind?: string;
+    text?: string;
+    voice?: string;
+    format?: string;
+    audioJob?: string;
+    imageJob?: string;
+    jobId?: string;
+    agent?: boolean;
+    json?: boolean;
 }
 
 /** Options accepted by `kk job status|cancel`. */
 interface JobRefOptions {
-    worksDir: string;
+    worksDir?: string;
+    kind?: string;
+    jobId?: string;
+    agent?: boolean;
+    json?: boolean;
 }
 
 /** Options accepted by the hidden `kk job __supervise`. */
@@ -42,17 +58,73 @@ async function fail(code: string, error: unknown): Promise<never> {
     throw new CommanderError(error instanceof JobUsageError ? USAGE_EXIT : 1, code, message);
 }
 
-/** `kk job submit <kind> --in <request.json> --out <content.json> --works-dir <abs>`. */
-async function submitAction(kind: string, options: SubmitOptions): Promise<void> {
+/**
+ * Agent-mode outcome (R8): a JobUsageError prints `{"status":"refused","error":"<reason>"}` on
+ * stdout and exits 0 so the agent can read why; an unexpected failure still exits 1.
+ */
+async function agentOutcome(run: () => Promise<unknown>): Promise<void> {
     try {
-        const { assertJobKind, emitJobJson, resolveJobWorkspace, submitVideoJob } = await import('../job');
+        const { emitJobJson, JobUsageError } = await import('../job');
+        try {
+            emitJobJson(await run());
+        } catch (error) {
+            if (error instanceof JobUsageError) {
+                emitJobJson({ status: 'refused', error: error.message });
+                return;
+            }
+            throw error;
+        }
+    } catch (error) {
+        await fail('kk.job.agent.failed', error);
+    }
+}
+
+/** `kk job submit <kind> --in <request.json> --out <content.json> --works-dir <abs>`. */
+async function submitAction(kind: string | undefined, options: SubmitOptions): Promise<void> {
+    if (options.agent === true) {
+        await agentOutcome(async () => {
+            if (kind !== undefined) {
+                const { JobUsageError } = await import('../job');
+                throw new JobUsageError('--agent takes --kind, not a positional argument');
+            }
+            if (options.in !== undefined || options.out !== undefined || options.worksDir !== undefined) {
+                const { JobUsageError } = await import('../job');
+                throw new JobUsageError(
+                    '--agent refuses --in, --out and --works-dir; the request and paths are built by kk',
+                );
+            }
+            const { agentSubmit } = await import('../job-agent');
+            return agentSubmit({
+                kind: options.kind,
+                key: options.key,
+                text: options.text,
+                ...(options.engine === undefined ? {} : { engine: options.engine }),
+                ...(options.voice === undefined ? {} : { voice: options.voice }),
+                ...(options.route === undefined ? {} : { route: options.route }),
+                ...(options.format === undefined ? {} : { format: options.format }),
+                ...(options.audioJob === undefined ? {} : { audioJob: options.audioJob }),
+                ...(options.imageJob === undefined ? {} : { imageJob: options.imageJob }),
+            });
+        });
+        return;
+    }
+    try {
+        const { assertJobKind, emitJobJson, JobUsageError, resolveJobWorkspace, submitJob } = await import('../job');
+        if (kind === undefined) throw new JobUsageError('missing job kind');
+        if (options.in === undefined || options.out === undefined || options.worksDir === undefined) {
+            throw new JobUsageError('operator mode needs --in, --out and --works-dir');
+        }
         assertJobKind(kind);
         resolveJobWorkspace(options.worksDir, kind);
-        const result = await submitVideoJob({
+        const result = await submitJob({
             requestPath: options.in,
             outputPath: options.out,
             worksDir: options.worksDir,
-            key: process.env.SPUR_JOB_KEY ?? '',
+            key: options.key,
+            envKey: process.env.SPUR_JOB_KEY ?? '',
+            kind: assertJobKind(kind),
+            ...(options.engine === undefined ? {} : { engine: options.engine }),
+            ...(options.route === undefined ? {} : { route: options.route }),
         });
         emitJobJson(result);
     } catch (error) {
@@ -61,11 +133,32 @@ async function submitAction(kind: string, options: SubmitOptions): Promise<void>
 }
 
 /** `kk job status <kind> <jobId> --works-dir <abs>` — the `spur.job/v1` status payload. */
-async function statusAction(kind: string, jobId: string, options: JobRefOptions): Promise<void> {
+async function statusAction(
+    kind: string | undefined,
+    jobId: string | undefined,
+    options: JobRefOptions,
+): Promise<void> {
+    if (options.agent === true) {
+        await agentOutcome(async () => {
+            if (kind !== undefined || jobId !== undefined) {
+                const { JobUsageError } = await import('../job');
+                throw new JobUsageError('--agent takes --kind and --job-id, not positional arguments');
+            }
+            if (options.worksDir !== undefined) {
+                const { JobUsageError } = await import('../job');
+                throw new JobUsageError('--agent refuses --works-dir; it reads the absolute works_dir from kk config');
+            }
+            const { agentStatus } = await import('../job-agent');
+            return agentStatus({ kind: options.kind, jobId: options.jobId });
+        });
+        return;
+    }
     try {
-        const { assertJobKind, emitJobJson, statusVideoJob } = await import('../job');
-        assertJobKind(kind);
-        const status = await statusVideoJob({ jobId, worksDir: options.worksDir });
+        const { assertJobKind, emitJobJson, JobUsageError, statusJob } = await import('../job');
+        if (kind === undefined || jobId === undefined || options.worksDir === undefined) {
+            throw new JobUsageError('operator mode needs <kind> <jobId> and --works-dir');
+        }
+        const status = await statusJob({ kind: assertJobKind(kind), jobId, worksDir: options.worksDir });
         emitJobJson(status);
     } catch (error) {
         await fail('kk.job.status.failed', error);
@@ -73,11 +166,32 @@ async function statusAction(kind: string, jobId: string, options: JobRefOptions)
 }
 
 /** `kk job cancel <kind> <jobId> --works-dir <abs>` — idempotent, JSON-answering. */
-async function cancelAction(kind: string, jobId: string, options: JobRefOptions): Promise<void> {
+async function cancelAction(
+    kind: string | undefined,
+    jobId: string | undefined,
+    options: JobRefOptions,
+): Promise<void> {
+    if (options.agent === true) {
+        await agentOutcome(async () => {
+            if (kind !== undefined || jobId !== undefined) {
+                const { JobUsageError } = await import('../job');
+                throw new JobUsageError('--agent takes --kind and --job-id, not positional arguments');
+            }
+            if (options.worksDir !== undefined) {
+                const { JobUsageError } = await import('../job');
+                throw new JobUsageError('--agent refuses --works-dir; it reads the absolute works_dir from kk config');
+            }
+            const { agentCancel } = await import('../job-agent');
+            return agentCancel({ kind: options.kind, jobId: options.jobId });
+        });
+        return;
+    }
     try {
-        const { assertJobKind, cancelVideoJob, emitJobJson } = await import('../job');
-        assertJobKind(kind);
-        const result = await cancelVideoJob({ jobId, worksDir: options.worksDir });
+        const { assertJobKind, cancelJob, emitJobJson, JobUsageError } = await import('../job');
+        if (kind === undefined || jobId === undefined || options.worksDir === undefined) {
+            throw new JobUsageError('operator mode needs <kind> <jobId> and --works-dir');
+        }
+        const result = await cancelJob({ kind: assertJobKind(kind), jobId, worksDir: options.worksDir });
         emitJobJson(result);
     } catch (error) {
         await fail('kk.job.cancel.failed', error);
@@ -93,9 +207,13 @@ async function cancelAction(kind: string, jobId: string, options: JobRefOptions)
 async function superviseAction(kind: string, jobId: string, options: SuperviseOptions): Promise<void> {
     try {
         const { assertJobKind } = await import('../job');
-        const { superviseVideoJob } = await import('../job-supervisor');
-        assertJobKind(kind);
-        const code = await superviseVideoJob({ jobId, worksDir: options.worksDir, token: options.token });
+        const { superviseJob } = await import('../job-supervisor');
+        const code = await superviseJob({
+            kind: assertJobKind(kind),
+            jobId,
+            worksDir: options.worksDir,
+            token: options.token,
+        });
         // The supervisor's exit code is its contract with the run that started it: nonzero means the
         // job is NOT settled, so the caller reconciles instead of reading a clean exit.
         if (code !== 0) throw new CommanderError(code, 'kk.job.supervise.not-owner', `supervisor exited ${code}`);
@@ -118,29 +236,48 @@ export function registerJobCommand(program: Command): void {
 
     job.command('submit')
         .description('submit a long render as a durable external job (reads SPUR_JOB_KEY)')
-        .argument('<kind>', 'job kind (video-gen)')
-        .requiredOption('--in <path>', 'request JSON path')
-        .requiredOption('--out <path>', 'content.json path the job must produce')
-        .requiredOption('--works-dir <path>', 'absolute works root holding kk.db')
+        .argument('[kind]', 'job kind (video-gen|voice|image)')
+        .option('--in <path>', 'request JSON path (operator mode)')
+        .option('--out <path>', 'content.json path the job must produce (operator mode)')
+        .option('--works-dir <path>', 'absolute works root holding kk.db (operator mode)')
+        .option('--key <key>', 'job key (also read from SPUR_JOB_KEY)')
+        .option('--engine <name>', 'voice job: engine name or alias from the voice registry')
+        .option('--route <route>', 'image job: image route (cover|card|figure|desk)')
+        .option('--voice <voice>', 'agent mode: voice profile name')
+        .option('--text <text>', 'agent mode: text to synthesize or render')
+        .option('--format <format>', 'agent mode: image format (free|xhs-card) or editorial video')
+        .option('--audio-job <jobId>', 'agent video: finished voice job id')
+        .option('--image-job <jobId>', 'agent video: finished image job id')
+        .option('--kind <kind>', 'agent mode: job kind (video-gen|voice|image)')
+        .option('--agent', 'build the request under external-jobs for an MCP agent')
+        .option('--json', 'emit JSON (accepted for the MCP manifest; job verbs always print JSON)')
         .action(submitAction);
 
     job.command('status')
         .description('report one job in the spur.job/v1 status shape')
-        .argument('<kind>', 'job kind (video-gen)')
-        .argument('<jobId>', 'durable job id')
-        .requiredOption('--works-dir <path>', 'absolute works root holding kk.db')
+        .argument('[kind]', 'job kind (video-gen|voice|image)')
+        .argument('[jobId]', 'durable job id')
+        .option('--kind <kind>', 'agent mode: job kind')
+        .option('--job-id <jobId>', 'agent mode: durable job id')
+        .option('--works-dir <path>', 'absolute works root holding kk.db (operator mode)')
+        .option('--agent', 'read an agent-mode job')
+        .option('--json', 'emit JSON (accepted for the MCP manifest; job verbs always print JSON)')
         .action(statusAction);
 
     job.command('cancel')
         .description('cancel one job: persist intent, reap its tree, stop its sessions')
-        .argument('<kind>', 'job kind (video-gen)')
-        .argument('<jobId>', 'durable job id')
-        .requiredOption('--works-dir <path>', 'absolute works root holding kk.db')
+        .argument('[kind]', 'job kind (video-gen|voice|image)')
+        .argument('[jobId]', 'durable job id')
+        .option('--kind <kind>', 'agent mode: job kind')
+        .option('--job-id <jobId>', 'agent mode: durable job id')
+        .option('--works-dir <path>', 'absolute works root holding kk.db (operator mode)')
+        .option('--agent', 'cancel an agent-mode job')
+        .option('--json', 'emit JSON (accepted for the MCP manifest; job verbs always print JSON)')
         .action(cancelAction);
 
     job.command('__supervise', { hidden: true })
         .description('internal: detached supervisor started by `kk job submit`')
-        .argument('<kind>', 'job kind (video-gen)')
+        .argument('<kind>', 'job kind (video-gen|voice|image)')
         .argument('<jobId>', 'durable job id')
         .requiredOption('--works-dir <path>', 'absolute works root holding kk.db')
         .requiredOption('--token <token>', 'supervisor ownership nonce recorded at submit')

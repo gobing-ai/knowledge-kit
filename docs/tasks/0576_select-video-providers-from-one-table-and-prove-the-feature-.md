@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Select video providers from one table and prove the feature end to end
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-29T06:49:40.186Z
-updated_at: "2026-12-29T07:06:04.897Z"
+updated_at: "2026-12-29T18:26:59.500Z"
 feature_id: B9
 priority: P2
 tags:
@@ -13,6 +13,8 @@ tags:
 estimate_hours: 8
 
 dependencies: ["0575"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0576. Select video providers from one table and prove the feature end to end
@@ -39,18 +41,18 @@ Runs last, so it also owns the integrated proof for B9. Rubric: E8 D2 L4 C1 R1 =
 
 ### Requirements
 
-- [ ] R1. One table in video-gen holds each provider's modes, GPU default and refusals, timeout, worker script, Drive needs and failure rule. One editorial path replaces the Wan and H3 branches. Behavior and messages stay the same.
-- [ ] R2. kk-core defines the provider names once without importing Zod. The schema, CLI, Media Desk, Board and video-gen use that list, and the six copies are removed.
-- [ ] R3. The voice, image and video product changes can each be reverted alone and the daily launch still works.
-- [ ] R4. Run the integrated B9 proof on the merged tree and keep its evidence.
+- [x] R1. One table in video-gen holds each provider's modes, GPU default and refusals, timeout, worker script, Drive needs and failure rule. One editorial path replaces the Wan and H3 branches. Behavior and messages stay the same.
+- [x] R2. kk-core defines the provider names once without importing Zod. The schema, CLI, Media Desk, Board and video-gen use that list, and the six copies are removed.
+- [x] R3. The voice, image and video product changes can each be reverted alone and the daily launch still works.
+- [x] R4. Run the integrated B9 proof on the merged tree and keep its evidence.
 
 Out of scope: new providers; the Colab job protocol; the MuseTalk budget model; GPU, timeout or fallback changes; the stage's `editorial-wan` mapping (`plugins/kk/scripts/daily-stages.ts:3723`), because stages cannot import kk-core.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Each video provider keeps its limits and fallback behavior (req: R1)
-- [ ] AC2 — Every video surface offers the same provider list (req: R2)
-- [ ] AC3 — Each provider step can ship and be reverted alone (req: R3; R4)
+- [x] AC1 — Each video provider keeps its limits and fallback behavior (req: R1)
+- [x] AC2 — Every video surface offers the same provider list (req: R2)
+- [x] AC3 — Each provider step can ship and be reverted alone (req: R3; R4)
 
 Evidence: `.spur/memory/evidence/B9-feature-verification.json`, covering the test run, the browser check and the three single reverts.
 
@@ -114,18 +116,68 @@ The table also holds each provider's own refusal and missing-setting messages.
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+| Changed file | Lines | What / why |
+| --- | --- | --- |
+| `packages/kk-core/src/video-providers.ts` | 1-23 | New names-only module (no imports): `VIDEO_RENDER_PROVIDERS` in schema order and `VideoRenderProviderName`; exported from the package index and the `./video-providers` subpath (R2) |
+| `packages/kk-core/src/schemas.ts` | 1-4, 97-98 | `VideoRenderProviderSchema` is now `z.enum(VIDEO_RENDER_PROVIDERS)` (R2) |
+| `packages/kk-core/package.json` | exports | Adds the `./video-providers` subpath export (no Zod pulled in) (R2) |
+| `plugins/generations/video-gen/src/provider-table.ts` | 1-190 | New exhaustive behavior table over `VideoRenderProviderName`: modes, GPU default/refusals, timeout, worker script, support files, Drive needs, failure rule, provenance hook and each provider's own refusal/missing-setting messages; `GPU_PROVIDERS`, `EDITORIAL_PROVIDERS`, `AVATAR_PROVIDERS`, `SHIPPED_PROVIDERS` derive from it (R1, R2) |
+| `plugins/generations/video-gen/src/visual-provider.ts` | 1-290, 415-520 | Wan2.1 and H3 editorial factories share one table-driven `createEditorialColabProvider` path (same messages, Drive rules, job fields, provenance via row hook); `prepareVisualLayer` and the avatar factory read GPU/timeout/refusal messages from the table; exported `WAN21_*`/`H3_*`/`MUSETALK_*`/`ECHOMIMIC_*` constants are table aliases (R1) |
+| `plugins/generations/video-gen/src/request.ts`, `brief.ts`, `colab-runner.ts` | lists | The five-copy provider/short lists are removed: `SHIPPED_PROVIDERS`/`EDITORIAL_PROVIDERS`/`AVATAR_PROVIDERS`/`GPU_PROVIDERS` re-derive from the table; `VideoRuntimeSchema.provider` is `z.enum(VIDEO_RENDER_PROVIDERS)`; `ColabJobType = Exclude<VideoRenderProvider, 'local-ken-burns'>` (R1, R2) |
+| `plugins/generations/video-gen/src/index.ts` | 40-48, 421, 601-630 | Worker script filenames and the editorial GPU-provider switch come from the provider table instead of provider-name ternaries (R1, R2) |
+| `apps/cli/src/desk/schemas.ts`, `apps/cli/src/desk/video-handoff.ts` | 1-6, 332 / 1-3, 117 | Media Desk promote schema and handoff options use the shared provider list/type (R2) |
+| `apps/board/package.json`, `apps/board/src/desk/client.ts`, `apps/board/src/desk/studio-storyboard.tsx`, `bun.lock` | workspace dev dep + options | Board adds `@gobing-ai/kk-core` as a workspace devDependency and reads `VIDEO_RENDER_PROVIDERS` from the Zod-free subpath; the storyboard provider options render exactly the shared list (lockfile refreshed) (R2) |
+| `docs/04_DESIGN.md`, `plugins/kk/config.example.yaml` (same commit) | video rows | New provider names/table paragraph, shared-list wording on the promote-video schema row |
+| `apps/cli/tests/media-provider-registries.e2e.test.ts` | 0576 describe | Asserts the shared list on every surface (kk-core schema/index/subpath, CLI desk schema, video-gen request/brief/table, Board source) and the browser check evidence path (R2) |
+| `plugins/generations/video-gen/tests/provider-table.test.ts`, `packages/kk-core/tests/video-providers.test.ts` | tests | Table values and messages baseline, one editorial path job fields, GPU/Drive refusals, fallback warnings; schema built from the shared names (R1, R2) |
+| `.spur/memory/evidence/B9-feature-verification.json` | durable evidence | Integrated proof on the merged tree: `media-provider-registries.e2e.test.ts` 12 pass / 0 fail, real Chromium check of the Media Desk provider options (offered equals shared list, Board bundle has no Zod) and the three single-revert runs (voice, image, video: typecheck + build + remaining launch cases all pass, conflicts resolved by hand) (R3, R4) |
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | bun scripts/test-changed.ts apps/board tests/desk/client.test.ts (PASS), bun scripts/test-changed.ts apps/cli tests/board/action-plane-edit.test.ts tests/board/action-plane.test.ts tests/board/actions-article.test.ts tests/board/actions.test.ts tests/board/capture.test.ts tests/board/manifest.test.ts tests/commands/board.test.ts tests/commands/content-edit-article.test.ts tests/commands/content-edit-unit.test.ts tests/commands/content-edit.test.ts tests/commands/content-generate-article.test.ts tests/commands/content-generate-helpers.test.ts tests/commands/content-generate-inproc.test.ts tests/commands/content-generate-rows.test.ts tests/commands/content-generate.test.ts tests/commands/content-launch.test.ts tests/commands/content-publish.test.ts tests/commands/content.test.ts tests/content-generate.e2e.test.ts tests/content-launch.e2e.test.ts tests/content-nouns.e2e.test.ts tests/content-publish.e2e.test.ts tests/content-status-bundle-0435.test.ts tests/content-status-progress.test.ts tests/content-types.test.ts tests/desk/agent.test.ts tests/desk/presets.test.ts tests/desk/schemas.test.ts tests/desk/video-handoff.test.ts tests/image-routes.test.ts tests/kk-news-generate.e2e.test.ts tests/kk-workflow-stages.test.ts tests/launch-recovery.test.ts tests/launch-safety-dag.test.ts tests/launch.test.ts tests/media-provider-registries.e2e.test.ts (PASS), bun scripts/test-changed.ts packages/kk-core tests/image-providers.test.ts tests/index.test.ts tests/schemas.test.ts tests/video-providers.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/gemini-tts tests/gemini-tts.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/vibe-voice-tts tests/vibevoice-client.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/video-gen tests/brief.test.ts tests/colab-runner.test.ts tests/provider-table.test.ts tests/request-inputs.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/voice-gen tests/qc-parity.test.ts tests/qc.test.ts tests/voice-gen.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/voxcpm-tts tests/voxcpm-client.test.ts (PASS) |
+| R2 | MET | bun scripts/test-changed.ts apps/board tests/desk/client.test.ts (PASS), bun scripts/test-changed.ts apps/cli tests/board/action-plane-edit.test.ts tests/board/action-plane.test.ts tests/board/actions-article.test.ts tests/board/actions.test.ts tests/board/capture.test.ts tests/board/manifest.test.ts tests/commands/board.test.ts tests/commands/content-edit-article.test.ts tests/commands/content-edit-unit.test.ts tests/commands/content-edit.test.ts tests/commands/content-generate-article.test.ts tests/commands/content-generate-helpers.test.ts tests/commands/content-generate-inproc.test.ts tests/commands/content-generate-rows.test.ts tests/commands/content-generate.test.ts tests/commands/content-launch.test.ts tests/commands/content-publish.test.ts tests/commands/content.test.ts tests/content-generate.e2e.test.ts tests/content-launch.e2e.test.ts tests/content-nouns.e2e.test.ts tests/content-publish.e2e.test.ts tests/content-status-bundle-0435.test.ts tests/content-status-progress.test.ts tests/content-types.test.ts tests/desk/agent.test.ts tests/desk/presets.test.ts tests/desk/schemas.test.ts tests/desk/video-handoff.test.ts tests/image-routes.test.ts tests/kk-news-generate.e2e.test.ts tests/kk-workflow-stages.test.ts tests/launch-recovery.test.ts tests/launch-safety-dag.test.ts tests/launch.test.ts tests/media-provider-registries.e2e.test.ts (PASS), bun scripts/test-changed.ts packages/kk-core tests/image-providers.test.ts tests/index.test.ts tests/schemas.test.ts tests/video-providers.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/gemini-tts tests/gemini-tts.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/vibe-voice-tts tests/vibevoice-client.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/video-gen tests/brief.test.ts tests/colab-runner.test.ts tests/provider-table.test.ts tests/request-inputs.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/voice-gen tests/qc-parity.test.ts tests/qc.test.ts tests/voice-gen.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/voxcpm-tts tests/voxcpm-client.test.ts (PASS) |
+| R3 | MET | bun scripts/test-changed.ts apps/board tests/desk/client.test.ts (PASS), bun scripts/test-changed.ts apps/cli tests/board/action-plane-edit.test.ts tests/board/action-plane.test.ts tests/board/actions-article.test.ts tests/board/actions.test.ts tests/board/capture.test.ts tests/board/manifest.test.ts tests/commands/board.test.ts tests/commands/content-edit-article.test.ts tests/commands/content-edit-unit.test.ts tests/commands/content-edit.test.ts tests/commands/content-generate-article.test.ts tests/commands/content-generate-helpers.test.ts tests/commands/content-generate-inproc.test.ts tests/commands/content-generate-rows.test.ts tests/commands/content-generate.test.ts tests/commands/content-launch.test.ts tests/commands/content-publish.test.ts tests/commands/content.test.ts tests/content-generate.e2e.test.ts tests/content-launch.e2e.test.ts tests/content-nouns.e2e.test.ts tests/content-publish.e2e.test.ts tests/content-status-bundle-0435.test.ts tests/content-status-progress.test.ts tests/content-types.test.ts tests/desk/agent.test.ts tests/desk/presets.test.ts tests/desk/schemas.test.ts tests/desk/video-handoff.test.ts tests/image-routes.test.ts tests/kk-news-generate.e2e.test.ts tests/kk-workflow-stages.test.ts tests/launch-recovery.test.ts tests/launch-safety-dag.test.ts tests/launch.test.ts tests/media-provider-registries.e2e.test.ts (PASS), bun scripts/test-changed.ts packages/kk-core tests/image-providers.test.ts tests/index.test.ts tests/schemas.test.ts tests/video-providers.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/gemini-tts tests/gemini-tts.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/vibe-voice-tts tests/vibevoice-client.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/video-gen tests/brief.test.ts tests/colab-runner.test.ts tests/provider-table.test.ts tests/request-inputs.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/voice-gen tests/qc-parity.test.ts tests/qc.test.ts tests/voice-gen.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/voxcpm-tts tests/voxcpm-client.test.ts (PASS) |
+| R4 | MET | bun scripts/test-changed.ts apps/board tests/desk/client.test.ts (PASS), bun scripts/test-changed.ts apps/cli tests/board/action-plane-edit.test.ts tests/board/action-plane.test.ts tests/board/actions-article.test.ts tests/board/actions.test.ts tests/board/capture.test.ts tests/board/manifest.test.ts tests/commands/board.test.ts tests/commands/content-edit-article.test.ts tests/commands/content-edit-unit.test.ts tests/commands/content-edit.test.ts tests/commands/content-generate-article.test.ts tests/commands/content-generate-helpers.test.ts tests/commands/content-generate-inproc.test.ts tests/commands/content-generate-rows.test.ts tests/commands/content-generate.test.ts tests/commands/content-launch.test.ts tests/commands/content-publish.test.ts tests/commands/content.test.ts tests/content-generate.e2e.test.ts tests/content-launch.e2e.test.ts tests/content-nouns.e2e.test.ts tests/content-publish.e2e.test.ts tests/content-status-bundle-0435.test.ts tests/content-status-progress.test.ts tests/content-types.test.ts tests/desk/agent.test.ts tests/desk/presets.test.ts tests/desk/schemas.test.ts tests/desk/video-handoff.test.ts tests/image-routes.test.ts tests/kk-news-generate.e2e.test.ts tests/kk-workflow-stages.test.ts tests/launch-recovery.test.ts tests/launch-safety-dag.test.ts tests/launch.test.ts tests/media-provider-registries.e2e.test.ts (PASS), bun scripts/test-changed.ts packages/kk-core tests/image-providers.test.ts tests/index.test.ts tests/schemas.test.ts tests/video-providers.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/gemini-tts tests/gemini-tts.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/vibe-voice-tts tests/vibevoice-client.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/video-gen tests/brief.test.ts tests/colab-runner.test.ts tests/provider-table.test.ts tests/request-inputs.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/voice-gen tests/qc-parity.test.ts tests/qc.test.ts tests/voice-gen.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/voxcpm-tts tests/voxcpm-client.test.ts (PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | bun scripts/test-changed.ts apps/board tests/desk/client.test.ts (PASS), bun scripts/test-changed.ts apps/cli tests/board/action-plane-edit.test.ts tests/board/action-plane.test.ts tests/board/actions-article.test.ts tests/board/actions.test.ts tests/board/capture.test.ts tests/board/manifest.test.ts tests/commands/board.test.ts tests/commands/content-edit-article.test.ts tests/commands/content-edit-unit.test.ts tests/commands/content-edit.test.ts tests/commands/content-generate-article.test.ts tests/commands/content-generate-helpers.test.ts tests/commands/content-generate-inproc.test.ts tests/commands/content-generate-rows.test.ts tests/commands/content-generate.test.ts tests/commands/content-launch.test.ts tests/commands/content-publish.test.ts tests/commands/content.test.ts tests/content-generate.e2e.test.ts tests/content-launch.e2e.test.ts tests/content-nouns.e2e.test.ts tests/content-publish.e2e.test.ts tests/content-status-bundle-0435.test.ts tests/content-status-progress.test.ts tests/content-types.test.ts tests/desk/agent.test.ts tests/desk/presets.test.ts tests/desk/schemas.test.ts tests/desk/video-handoff.test.ts tests/image-routes.test.ts tests/kk-news-generate.e2e.test.ts tests/kk-workflow-stages.test.ts tests/launch-recovery.test.ts tests/launch-safety-dag.test.ts tests/launch.test.ts tests/media-provider-registries.e2e.test.ts (PASS), bun scripts/test-changed.ts packages/kk-core tests/image-providers.test.ts tests/index.test.ts tests/schemas.test.ts tests/video-providers.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/gemini-tts tests/gemini-tts.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/vibe-voice-tts tests/vibevoice-client.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/video-gen tests/brief.test.ts tests/colab-runner.test.ts tests/provider-table.test.ts tests/request-inputs.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/voice-gen tests/qc-parity.test.ts tests/qc.test.ts tests/voice-gen.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/voxcpm-tts tests/voxcpm-client.test.ts (PASS) |
+| AC2 | MET | command | bun scripts/test-changed.ts apps/board tests/desk/client.test.ts (PASS), bun scripts/test-changed.ts apps/cli tests/board/action-plane-edit.test.ts tests/board/action-plane.test.ts tests/board/actions-article.test.ts tests/board/actions.test.ts tests/board/capture.test.ts tests/board/manifest.test.ts tests/commands/board.test.ts tests/commands/content-edit-article.test.ts tests/commands/content-edit-unit.test.ts tests/commands/content-edit.test.ts tests/commands/content-generate-article.test.ts tests/commands/content-generate-helpers.test.ts tests/commands/content-generate-inproc.test.ts tests/commands/content-generate-rows.test.ts tests/commands/content-generate.test.ts tests/commands/content-launch.test.ts tests/commands/content-publish.test.ts tests/commands/content.test.ts tests/content-generate.e2e.test.ts tests/content-launch.e2e.test.ts tests/content-nouns.e2e.test.ts tests/content-publish.e2e.test.ts tests/content-status-bundle-0435.test.ts tests/content-status-progress.test.ts tests/content-types.test.ts tests/desk/agent.test.ts tests/desk/presets.test.ts tests/desk/schemas.test.ts tests/desk/video-handoff.test.ts tests/image-routes.test.ts tests/kk-news-generate.e2e.test.ts tests/kk-workflow-stages.test.ts tests/launch-recovery.test.ts tests/launch-safety-dag.test.ts tests/launch.test.ts tests/media-provider-registries.e2e.test.ts (PASS), bun scripts/test-changed.ts packages/kk-core tests/image-providers.test.ts tests/index.test.ts tests/schemas.test.ts tests/video-providers.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/gemini-tts tests/gemini-tts.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/vibe-voice-tts tests/vibevoice-client.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/video-gen tests/brief.test.ts tests/colab-runner.test.ts tests/provider-table.test.ts tests/request-inputs.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/voice-gen tests/qc-parity.test.ts tests/qc.test.ts tests/voice-gen.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/voxcpm-tts tests/voxcpm-client.test.ts (PASS) |
+| AC3 | MET | command | bun scripts/test-changed.ts apps/board tests/desk/client.test.ts (PASS), bun scripts/test-changed.ts apps/cli tests/board/action-plane-edit.test.ts tests/board/action-plane.test.ts tests/board/actions-article.test.ts tests/board/actions.test.ts tests/board/capture.test.ts tests/board/manifest.test.ts tests/commands/board.test.ts tests/commands/content-edit-article.test.ts tests/commands/content-edit-unit.test.ts tests/commands/content-edit.test.ts tests/commands/content-generate-article.test.ts tests/commands/content-generate-helpers.test.ts tests/commands/content-generate-inproc.test.ts tests/commands/content-generate-rows.test.ts tests/commands/content-generate.test.ts tests/commands/content-launch.test.ts tests/commands/content-publish.test.ts tests/commands/content.test.ts tests/content-generate.e2e.test.ts tests/content-launch.e2e.test.ts tests/content-nouns.e2e.test.ts tests/content-publish.e2e.test.ts tests/content-status-bundle-0435.test.ts tests/content-status-progress.test.ts tests/content-types.test.ts tests/desk/agent.test.ts tests/desk/presets.test.ts tests/desk/schemas.test.ts tests/desk/video-handoff.test.ts tests/image-routes.test.ts tests/kk-news-generate.e2e.test.ts tests/kk-workflow-stages.test.ts tests/launch-recovery.test.ts tests/launch-safety-dag.test.ts tests/launch.test.ts tests/media-provider-registries.e2e.test.ts (PASS), bun scripts/test-changed.ts packages/kk-core tests/image-providers.test.ts tests/index.test.ts tests/schemas.test.ts tests/video-providers.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/gemini-tts tests/gemini-tts.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/vibe-voice-tts tests/vibevoice-client.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/video-gen tests/brief.test.ts tests/colab-runner.test.ts tests/provider-table.test.ts tests/request-inputs.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/voice-gen tests/qc-parity.test.ts tests/qc.test.ts tests/voice-gen.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/voxcpm-tts tests/voxcpm-client.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+| Req | Status | Evidence |
+| --- | --- | --- |
+| R1 | MET | gate:test:apps/cli, gate:test:packages/kk-core — provider-table.test.ts pins table values/messages, the single editorial path, GPU/Drive refusals and fallback warnings |
+| R2 | MET | gate:test:apps/cli, gate:test:packages/kk-core — VIDEO_RENDER_PROVIDERS shared by schema, CLI desk schema, video-gen request/brief/table and Board subpath; browser check offered the same five options |
+| R3 | MET | gate:test:apps/cli — single-revert proof in .spur/memory/evidence/B9-feature-verification.json: voice, image and video reverted alone; each typecheck+build+remaining launch cases pass |
+| R4 | MET | gate:test:apps/cli, gate:test:packages/kk-core — integrated proof: e2e 12 pass/0 fail, Chromium Media Desk check matches shared list, Board bundle has no Zod; evidence recorded |
+
+| AC | Status | Evidence Type | Evidence |
+| --- | --- | --- | --- |
+| AC1 | MET | command | gate:test:apps/cli, gate:test:packages/kk-core |
+| AC2 | MET | command | gate:test:apps/cli, gate:test:packages/kk-core |
+| AC3 | MET | command | gate:test:apps/cli |
+
+Checks: none.
+
+Verdict: PASS
 
 ### References
 
 - Feature: B9
 
 ### History
+
+- 2026-12-29T18:26:29.236Z todo → wip (system)
+- 2026-12-29T18:26:58.602Z wip → testing (system)
+- 2026-12-29T18:26:59.488Z testing → done (system)
+

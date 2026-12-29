@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { echoError } from '@gobing-ai/ts-utils';
-import { type ParsedWav, parseWav, type VoiceboxClient, type VoiceboxGenerateBody } from '@gobing-ai/voice-gen';
+import { type ParsedWav, parseWav, type VoiceGenerateBody, type VoiceProvider } from '@gobing-ai/voice-gen';
 
 /** Generator identity stamped into `metadata.generator` by the shared pipeline. */
 export const VIBEVOICE_TTS_GENERATOR = 'kk:vibe-voice-tts';
@@ -53,7 +53,7 @@ export interface VibeVoiceSpawnOptions {
 export type VibeVoiceSpawn = (command: string[], options: VibeVoiceSpawnOptions) => ChildProcess;
 
 export interface VibeVoiceClientHandle {
-    readonly client: VoiceboxClient;
+    readonly client: VoiceProvider;
     readonly scratchDir: string;
     close(): Promise<void>;
 }
@@ -278,7 +278,7 @@ function readWavFile(path: string): ParsedWav {
 }
 
 /**
- * Invocation-scoped VibeVoice adapter over the shared `VoiceboxClient` contract: a private uv
+ * Invocation-scoped VibeVoice adapter over the shared `VoiceProvider` contract: a private uv
  * Python worker speaking bounded integer-id NDJSON, at most one model load per invocation, one
  * in-flight render, and signal/deadline-scoped process-group teardown. Returns the client plus an
  * async `close()` the entry calls from `finally`.
@@ -539,7 +539,7 @@ export function createVibeVoiceClient(options: VibeVoiceClientOptions = {}): Vib
     }
 
     function policyCheck(
-        body: VoiceboxGenerateBody,
+        body: VoiceGenerateBody,
         profile: VibeVoiceProfile,
     ): { instruct?: string; normalize: boolean } {
         if (body.engine?.trim()) {
@@ -582,7 +582,7 @@ export function createVibeVoiceClient(options: VibeVoiceClientOptions = {}): Vib
         return { normalize: body.normalize ?? true };
     }
 
-    function warnAdvisory(body: VoiceboxGenerateBody): void {
+    function warnAdvisory(body: VoiceGenerateBody): void {
         if (!warnedChunk && (body.max_chunk_chars !== undefined || body.crossfade_ms !== undefined)) {
             warnedChunk = true;
             echoError(
@@ -615,7 +615,7 @@ export function createVibeVoiceClient(options: VibeVoiceClientOptions = {}): Vib
         }
     }
 
-    const client: VoiceboxClient = {
+    const client: VoiceProvider = {
         url: `uv://${pluginRoot}`,
 
         async health(): Promise<void> {
@@ -643,7 +643,7 @@ export function createVibeVoiceClient(options: VibeVoiceClientOptions = {}): Vib
             return { id: profile.id, name: profile.name };
         },
 
-        async generate(body: VoiceboxGenerateBody): Promise<{ id: string }> {
+        async generate(body: VoiceGenerateBody): Promise<{ id: string }> {
             if (fatal) {
                 throw fatal;
             }

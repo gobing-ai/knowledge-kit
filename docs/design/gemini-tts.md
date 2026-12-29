@@ -9,7 +9,7 @@ here. Where this doc and `voice-gen.md` disagree, this doc wins for gemini-tts.
 - **D1 — Backend adapter, not a port.** voice-gen's `processGeneratorIO(in, out, clientOverride?, …)`
   already owns VoiceScript parsing, profile resolution order, instruct/emotion resolution
   (`resolveInstruct`), verify-retry, loudness-dip gate, `applySpeed`, `concatWavs`, QC audit, and MP3.
-  gemini-tts implements the `VoiceboxClient` interface over the Gemini REST API and calls
+  gemini-tts implements the `VoiceProvider` interface over the Gemini REST API and calls
   `processGeneratorIO` with it. No pipeline logic is duplicated (contrast omni-voice-gen, which had to
   port it to Python). Seam: ADR-023.
 - **D2 — REST over `fetch`, no SDK.** Same precedent as `image-gen/src/providers/google.ts`
@@ -43,7 +43,7 @@ plugins/generations/gemini-tts/
   package.json         # @gobing-ai/gemini-tts; deps: @gobing-ai/voice-gen workspace:*
   profiles.json        # { "robin-news": { "voice": "voice_REPLACE_ME" } }
   README.md            # operator runbook (§4)
-  src/gemini-client.ts # createGeminiVoiceClient(): VoiceboxClient
+  src/gemini-client.ts # createGeminiVoiceClient(): VoiceProvider
   src/voice-create.ts  # one-time replicated-voice creation CLI (§4)
   src/index.ts         # main(): parse --in/--out → processGeneratorIO(in, out, geminiClient, …, 'kk:gemini-tts')
   tests/*.test.ts      # fetch stubbed; no live API in the gate
@@ -52,13 +52,13 @@ plugins/generations/gemini-tts/
 voice-gen changes (the only edits outside the new plugin):
 
 - `package.json`: `"exports": { ".": "./src/index.ts" }` (same shape as kk-core) so the workspace import resolves.
-- `VoiceboxClient.transcribe` becomes optional (`transcribe?`) — both call sites already guard with
+- `VoiceProvider.transcribe` becomes optional (`transcribe?`) — both call sites already guard with
   `typeof client.transcribe === 'function'`.
 - `processGeneratorIO` takes an optional generator tag (default `'kk:voice-gen'`) for `metadata.generator`.
 
-## 3. Adapter mapping (`VoiceboxClient` → Gemini)
+## 3. Adapter mapping (`VoiceProvider` → Gemini)
 
-| VoiceboxClient | Gemini behaviour |
+| VoiceProvider | Gemini behaviour |
 | --- | --- |
 | `health()` | assert `GEMINI_API_KEY` + valid `GEMINI_TTS_MODEL`; no network |
 | `resolveProfile(name)` | profile map lookup → `{ id: voice, name }` |

@@ -1,8 +1,9 @@
-# MCP tool registration surface (task 0428) — consumed by Spur's embedded MCP server (spur-new 1447).
-# Read-only verbs only: the namespace `kk` comes from plugins/kk/plugin.json, so a tool named
-# `store_stats` is exposed as `kk_store_stats`. Mutating verbs are deliberately absent — Spur has
-# no per-tool confirmation hook, so a write tool would bypass operator authorization.
-# `command` stays on checkout source: the installed `kk` is known to drift from this tree.
+# MCP tool registration surface (task 0428; write job tools added by B81 / 0580) — consumed by
+# Spur's embedded MCP server (spur-new 1447). The namespace `kk` comes from plugins/kk/plugin.json,
+# so a tool named `store_stats` is exposed as `kk_store_stats`. The original four read-only tools
+# carry no `effect` (legacy, never delegated); the three job tools declare `effect` (`job_submit` /
+# `job_cancel` write, `job_status` read) and kk enforces its own guards in `--agent` mode. No
+# publishing verb is exposed. `command` stays on checkout source: the installed `kk` is known to drift from this tree.
 schema_version: 1
 tools:
     - name: plugin_status
@@ -44,4 +45,58 @@ tools:
       args:
           topic: ['{value}']
           depth: ['--depth', '{value}']
+      output: json
+
+    - name: job_submit
+      description: Submit a durable voice, image or editorial video generation job under external-jobs.
+      effect: write
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+      timeoutMs: 30000
+      params:
+          kind: { type: string, enum: [voice, image, video-gen], required: true, description: Job kind }
+          key: { type: string, required: true, description: Idempotency key (stored as agent:<key>) }
+          text: { type: string, required: true, description: "Plain text, 1 to 1024 characters" }
+          engine: { type: string, description: Voice engine name or alias }
+          voice: { type: string, description: Voice profile name (permission checked) }
+          route: { type: string, enum: [cover, card, figure, desk], description: Image route }
+          format: { type: string, enum: [free, xhs-card, editorial], description: Image format (default free) }
+          audio_job: { type: string, description: Finished agent voice job id for a video job }
+          image_job: { type: string, description: Finished agent image job id for a video job }
+      command: [bun, apps/cli/src/index.ts, job, submit, --agent, --json]
+      args:
+          kind: ['--kind', '{value}']
+          key: ['--key', '{value}']
+          text: ['--text', '{value}']
+          engine: ['--engine', '{value}']
+          voice: ['--voice', '{value}']
+          route: ['--route', '{value}']
+          format: ['--format', '{value}']
+          audio_job: ['--audio-job', '{value}']
+          image_job: ['--image-job', '{value}']
+      output: json
+    - name: job_status
+      description: Report one agent-mode generation job in the spur.job/v1 status shape.
+      effect: read
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true }
+      timeoutMs: 30000
+      params:
+          kind: { type: string, enum: [voice, image, video-gen], required: true, description: Job kind }
+          job_id: { type: string, required: true, description: Durable job id }
+      command: [bun, apps/cli/src/index.ts, job, status, --agent, --json]
+      args:
+          kind: ['--kind', '{value}']
+          job_id: ['--job-id', '{value}']
+      output: json
+    - name: job_cancel
+      description: Cancel one agent-mode generation job and reap its process tree.
+      effect: write
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true }
+      timeoutMs: 120000
+      params:
+          kind: { type: string, enum: [voice, image, video-gen], required: true, description: Job kind }
+          job_id: { type: string, required: true, description: Durable job id }
+      command: [bun, apps/cli/src/index.ts, job, cancel, --agent, --json]
+      args:
+          kind: ['--kind', '{value}']
+          job_id: ['--job-id', '{value}']
       output: json

@@ -6,7 +6,7 @@ export interface EffectConfig {
     params?: Record<string, number>;
 }
 
-export interface VoiceboxGenerateBody {
+export interface VoiceGenerateBody {
     profile_id: string;
     text: string;
     language: string;
@@ -35,11 +35,11 @@ export interface VoiceboxHistory {
     error?: string;
 }
 
-export interface VoiceboxClient {
+export interface VoiceProvider {
     readonly url: string;
     health(): Promise<void>;
     resolveProfile(nameOrId: string): Promise<VoiceboxProfile>;
-    generate(body: VoiceboxGenerateBody): Promise<{ id: string }>;
+    generate(body: VoiceGenerateBody): Promise<{ id: string }>;
     waitUntilDone(
         id: string,
         timeoutMs?: number,
@@ -99,7 +99,7 @@ export function resolveVoiceboxTimeoutMs(): number {
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 600_000;
 }
 
-export function createVoiceboxClient(options: VoiceboxClientOptions = {}): VoiceboxClient {
+export function createVoiceboxClient(options: VoiceboxClientOptions = {}): VoiceProvider {
     const rawUrl = options.url || process.env.VOICEBOX_URL || 'http://127.0.0.1:17493';
     const url = rawUrl.replace(/\/+$/, '');
     const customFetch = options.fetch ?? globalThis.fetch;
@@ -176,7 +176,7 @@ export function createVoiceboxClient(options: VoiceboxClientOptions = {}): Voice
             return matched;
         },
 
-        async generate(body: VoiceboxGenerateBody): Promise<{ id: string }> {
+        async generate(body: VoiceGenerateBody): Promise<{ id: string }> {
             let res: Response;
             try {
                 res = await customFetch(`${url}/generate`, {

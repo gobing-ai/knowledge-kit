@@ -3,9 +3,9 @@ name: Design
 doc: 04_DESIGN
 owns: "SURFACE — concrete shapes: every CLI command, flag, config key, env var, table, DTO"
 authority: derived
-version: 2.89.0
+version: 2.90.0
 created_at: 2026-07-22
-updated_at: 2026-12-24
+updated_at: 2026-12-29
 derived_from: [00_ADR, 01_PRD, 03_ARCHITECTURE]
 edit_rules: 99 §6.5
 sync: [T3]
@@ -72,8 +72,8 @@ sync: [T3]
 | [daily-news-podcast-cover.md](design/daily-news-podcast-cover.md) | Quasi-news podcast cover rendering via layered generation and deterministic typography compositing (ADR-046) | done (L2; tasks 0347–0349, 2026-11-10) |
 | [daily-news-visual-skills.md](design/daily-news-visual-skills.md) | Daily AI news cover, card and optional inline illustration authoring (ADR-057) | shipped (L4; 0424–0427, packaged replay verifies installed skill discovery) |
 | [music-gen.md](design/music-gen.md) | Music brief → prompt text → `POST /api/lyria/generate`: brief schema and render order, request mapping with no instance defaults, preset precedence over portable data, non-idempotent paid-call policy, digest input, artifact record | shipped (D8; 0397 contract, 0398 plugin, 0399 presets, 0400 spend guard, 0401 `kk music`, 0402 authoring + judge, 0403 `kk-music` workflow, 0405 checks/delivery; 0404 dogfooded one accepted track 2026-11-20) |
-| [media-provider-registries.md](design/media-provider-registries.md) | Voice engine registry, image routes and video provider table | accepted (B9) |
-| [generation-jobs-over-mcp.md](design/generation-jobs-over-mcp.md) | Voice, image and video generation jobs over MCP: slot, spending cap and tool limits | accepted (B81, ADR-074) |
+| [media-provider-registries.md](design/media-provider-registries.md) | Voice engine registry, image routes and video provider table | shipped (B9; 0574–0576) |
+| [generation-jobs-over-mcp.md](design/generation-jobs-over-mcp.md) | Voice, image and video generation jobs over MCP: slot, spending cap and tool limits | shipped (B81, ADR-074; 0577–0580) |
 | [short-form-video-promotion.md](design/short-form-video-promotion.md) | Unified 9:16 vertical video generator (`video-gen`, Remotion + optional `google-colab-cli` GPU providers for Wan2.1 I2V / MuseTalk / EchoMimicV2) and three-channel publishing (`shipinhao-pub`, `xhs-pub` video profile, `youtube-pub`) (ADR-060) | implemented (D9; feature still active, children D92/D93 open) |
 
 ## 1. CLI commands
@@ -98,7 +98,7 @@ kk news    <verb> …                    # same verbs; --type fixed to news, --r
 kk stage run <stage> [args…]
 kk lock acquire --name <lock> --run <id> [--ttl <ms>] [--db <path>]
 kk lock release --name <lock> --run <id> [--db <path>]
-kk job submit <kind> --in <request.json> --out <content.json> --works-dir <abs>   # spur.job/v1, §1.16
+kk job submit <kind> --in <request.json> --out <content.json> --works-dir <abs> [--key <key>] [--engine <name>] [--route <route>]   # spur.job/v1, §1.16
 kk job status <kind> <jobId> --works-dir <abs>
 kk job cancel <kind> <jobId> --works-dir <abs>
 kk bot list
@@ -886,6 +886,17 @@ instead of the hardcoded `article`.
   of at most 15 seconds in one session. Set `colab.timeoutMs: 2400000` for three 15-second segments.
 - `bun plugins/publishings/youtube-pub/src/index.ts --preflight` checks local OAuth configuration
   without network access. It refuses `--in` and `--out` and exits 1 on missing or invalid configuration.
+
+**Video provider names and behavior table (B9 / 0576).** `packages/kk-core/src/video-providers.ts`
+(subpath export `@gobing-ai/kk-core/video-providers`, no imports so the Board bundle pulls no Zod)
+defines `VIDEO_RENDER_PROVIDERS` and `VideoRenderProviderName`; `VideoRenderProviderSchema` is
+`z.enum(VIDEO_RENDER_PROVIDERS)`, and the CLI Media Desk schema, the storyboard handoff, the Board
+storyboard options and video-gen all read that one list. `plugins/generations/video-gen/src/provider-table.ts`
+owns one behavior row per provider (`VIDEO_PROVIDERS`, exhaustive over the names): modes, GPU default
+and refusals, timeout, worker script and support files, Drive needs, failure rule and each provider's own
+refusal/missing-setting messages; `GPU_PROVIDERS`, `EDITORIAL_PROVIDERS`, `AVATAR_PROVIDERS` and
+`SHIPPED_PROVIDERS` derive from it. The two editorial Colab factories share one prepare path (H3's
+provenance rides an optional table hook); avatar providers never fall back.
 
 **Standalone video stages and the `kk-video-generate` workflow (D91, task 0457):**
 
@@ -1779,7 +1790,7 @@ kk article generate-bundle --work-dir <dir> --stage variants|freeze          # s
 
 kk news <same verbs, --type fixed to news, --run-date <YYYYMMDD> instead of --slug>
 kk news generate    [--inline-illustrations]                        # news-only: inline figures in the WeChat article (0426)
-kk news prepare | generate-render | generate-voice [--engine voxcpm|gemini|omnivoice|voicebox|vibe-voice] | generate-cards | report --work-dir <dir> …   # shipped (0367; vibe-voice G16)
+kk news prepare | generate-render | generate-voice [--engine <engine>] | generate-cards | report --work-dir <dir> …   # shipped (0367; vibe-voice G16; B9/0574: --engine accepts the names and aliases in plugins/kk/scripts/voice-engines.json and passes the canonical name on)
 kk news prepare --work-dir <dir> [--refresh] [--ledger-sync]   # --refresh: drop the frozen pool + plan
 ```
 
@@ -2267,8 +2278,10 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
 - **Styles, rules and the preset catalog (G868 R5):** `GET /api/desk/presets` (read-only) projects the
   four preset families the Styles tab browses — `image`, `music` and `video` as the YAML files under
   their generator plugins' `presets/{formats,styles|themes}` with a `~/.config/kk/<family>-presets`
-  user overlay, and `voice` as the profile names inside the TTS registries
-  (`plugins/generations/<plugin>/profiles.json` and `~/.config/kk/voices/*-profiles.json`). Order is
+  user overlay, and `voice` as the profile names of every engine whose entry in
+  `plugins/kk/scripts/voice-engines.json` names a `profiles` file (both shapes: a top-level name map,
+  or a `profiles` array whose entries carry a `name`) plus `~/.config/kk/voices/*-profiles.json`.
+  An unreadable voice registry leaves the shipped list empty; user files still show. Order is
   low → high, so a user preset replaces the shipped one of the same name; an absent root is an empty
   family and one malformed registry is skipped, never a failed route. No plugin is imported, so no
   generator runtime reaches the Board API bundle. Writing rules and operator style cards are mutated
@@ -2513,7 +2526,7 @@ The Media Desk workbench: an interactive multi-format pipeline over a rebuildabl
   use `produce`) and for a `video` item with no promoted brief.
   `POST /api/desk/storyboard/promote-video` (`DeskPromoteVideoSchema`: `{id, audioPath, format?`
   (`editorial`|`avatar`|`hybrid-pip`, default `editorial`), `style?` (`neutral`|`daily-ai`|`salty-pilot`,
-  default `neutral`), `provider?` (`local-ken-burns`|`wan21-i2v`|`comfyui-minimax-h3`|`musetalk`|
+  default `neutral`), `provider?` (one of the shared `VIDEO_RENDER_PROVIDERS` names: `local-ken-burns`|`wan21-i2v`|`comfyui-minimax-h3`|`musetalk`|
   `echomimic-v2`), `allowEditorialFallback?`, `createVideoItem?` (default `false`)}) materializes
   `<works>/kk-video-generate/<slug>/brief.yaml` from a `storyboard`/`video` item's shots: the audio
   path is realpath-jailed inside `worksDir` (403 `desk.video.audio_refused` on escape, 400
@@ -2564,6 +2577,11 @@ Product file: `$KK_CONFIG` (default `~/.config/kk/config.yaml`). Spur harness co
 | `defaults.maxResults` | int | `8` | STORM ingest cap |
 | `defaults.fixture` | bool | `false` | STORM live vs fixture |
 | `content_types.<type>` | object | built-in `itc` / `news` + the six Media Desk formats (G866) | Content workflow, writer skill, publish preset and per-channel mode switches; resolved by `kk article` / `kk news` (`0363`) |
+| `image_routes.<cover\|card\|figure\|desk>` | object (`provider` required; optional `model`, `fallback`) | none |
+| `jobs.cloned_voices` | list of profile names | empty (all cloned/replicated profiles refused) | B81 / 0580: voice profiles permitted for agent-mode jobs beyond stock `instruct`/`prompt` entries with no reference audio (every Gemini and Voicebox profile, every operator-added one). A refusal names this setting |
+| `jobs.spend` | object (`cap_usd_30d`, `image_usd`, `voice_usd_per_1k_chars`) | none (paid agent jobs refused) | Agent-mode spending cap (B81 / 0579): a 30-day USD cap and per-provider prices (per image; per 1,000 voice characters); wrong types or negative numbers exit 2 naming the key; a paid provider without a price or a missing cap refuses the job, and every refusal says daily-run spending is not counted. Reservations live in `job_spend` (migration `0007_job_spend`), reserved atomically with the cap check before election and settled on success (voice to its estimate; image to priced `metadata.images[].provider`). A price of 0 must be written explicitly |
+| `jobs.protected_start` | `HH:MM` local time | `04:30` | Daily-run protected window (B81 / 0578): a heavy local job starts only when its full deadline ends at or before the next occurrence and never within the 10 minutes after it; an invalid value exits 2 naming the key. The local-model slot lives as one `local-model` lock row in the `kk.db` of a configured absolute `works_dir` (or the job's own works root) |
+ Named image provider routes (B9 / 0575, `docs/design/media-provider-registries.md` §3.2): `provider` is one of the 14 image provider names; omitted `model` means the provider's default; `fallback` is `true` or a provider list and omitting it means no fallback. Cover/card routes lose to a raw `cover_provider` / `xhs_provider` key in `workflows.kk-news-generate`; a raw `cover_model` / `cover_fallback` (or `xhs_*`) key replaces that route field; a figure route wins, else an h3-local cover carries over. `h3-local` always runs model `h3` with no fallback. An unknown route, provider, field, wrong type or unsafe model exits 2 naming the key; Media Desk resolves `desk` from the config per image request |
 | `desk.root` | string | `~/kk-desk/ideas` | Durable Media Desk ideas root: one `<slug>.md` (`desk-idea/v1`) per item, outside disposable `.works/` (ADR-042). `--desk-root` beats `KK_DESK_ROOT`, which beats this key. A value resolving inside `works_dir` is refused (`kk.desk.root`, exit 1); `kk desk sync` rebuilds `desk.db` from it |
 | `plugins.<collection>.<name>.env` | map of scalars | — | Injected into that plugin's process env at `spawnPluginEntry`. Real env vars win (`flag > env > config > compiled default`). Collection names: `ingestions` / `generations` / `publishings`. Missing file or missing key → no extra env. Empty-string values are skipped. |
 
@@ -2725,6 +2743,8 @@ Already-signalled at the time of the fix and unchanged: `podcast-pub/src/microfe
 | `OperationIOSchema`, `OperationIO`, `PluginOperation` | schema & types | Declared auxiliary-operation IO forms (`doc-list \| markdown`); surface on `PluginRecord.operations` (0110 I3) |
 | `discoverPlugins(root)`, `discoverAllPlugins(opts)`, `resolvePluginRoots(opts)`, `listByKind`, `getByName` | functions | Per-root scan, merged multi-root discovery, root resolution, and registry filtering (ADR-012) |
 | `PluginRecord`, `PluginOrigin`, `DiscoverAllOptions`, `DiscoveryDiagnostic`, `DiscoveryResult` | interfaces | Structured discovery output types (`misplaced`, `kind_mismatch`, `shadowed` codes; `origin` on every record) |
+| `IMAGE_PROVIDER_NAMES`, `ImageProviderName`, `PINNED_IMAGE_MODELS` | constants / type | Shared image provider names (14, registry order) and the `h3-local` model pin `h3` (B9 0575) |
+| `VIDEO_RENDER_PROVIDERS`, `VideoRenderProviderName`, `VideoRenderProviderSchema` | constants / type / schema | Ordered video provider names (zod-free `./video-providers` subpath) and the schema built from them (B9 0576) |
 | `renderContentMarkdown(content)`, `renderContentMarkdownFile(in, out)`, `main()` | functions | Content → research-report markdown (frozen template) + `--in`/`--out` file/CLI wrapper (task 0058). **C5 (ADR-013):** drops the `## Outline` replay (applied to the byte-identical `plugins/kk/scripts/render-md.ts` copy too); references tail resolves cite ids to cached files |
 
 ### `@gobing-ai/kk-store` (`packages/kk-store`)
@@ -2745,9 +2765,10 @@ type crosses `src/index.ts`.
 | `ItemRecord`, `UpsertDocsResult`, `CollectRunRecord`, `LabelRecord`, `LabelSource`, `LabelConfidence`, `LockRecord`, … | types | Row and input types for the DAOs above; `LabelRecord.confidence` is the `HIGH \| MEDIUM \| LOW` level, `null` only on a row no `kk store label` pass wrote |
 | `CollectViewDao`, `CollectViewChannelDay`, `CollectViewRunDay` | class / type | Read-only aggregate tier over the four Collect tables (GROUP BY only, no writes): `channelYield(sinceMs, untilMs?)` — new items per local day per `items.source`, behind `kk store stats` and the 0319 channels route — plus `channelRunYield(fromMs, untilMs)` (daily `collect_runs` ticks and validated plugin counts), and the Board reader's `runRows` / `itemSources` / `itemsPage` views |
 | `openDeskStore(opts)`, `DeskStore`, `OpenDeskStoreOptions`, `Desk*Record`, `DESK_UNDO_LIMIT`, `jsonEqual`, `revertField` | function / interfaces / consts | The Media Desk store (ADR-069 amendment): opens `<works_dir>/kk.db` (WAL, shared 30 s `busy_timeout`), applies the store's migrations (`0005_desk_merge`), folds `legacyDeskDbPath` in via `migrateLegacyDeskDb`, still adopts a standalone pre-merge `desk.db` under `__kk_desk_migrations`, and mirrors `openStore`'s lifecycle — WAL suppressed when `migrate === false`, `close(): Promise<void>` — with `deleteItem(id)` cascading productions, chat and undo rows in one batch |
+| `JobSpendDao`, `JobSpendRow` | class / type | Agent spending reservations over `job_spend` (migration `0007_job_spend`): `reserve(row, capUsd, now)` is one conditional INSERT with the 30-day cap check returning `reserved`/`retry`/`conflict`/`over-cap`, `settle(key, usd)` writes once, `settleToEstimate(key)` and `spentUsd(now)` (B81 0579) |
 
 Migrations are embedded `KkMigration[]` (`{id, sql}`, append-only; `0001_kk_store_init` through
-`0004_external_jobs` today) whose DDL is derived from each `defineTable(...).createTableSql` — there is no hand-written DDL file — and
+`0007_job_spend` today) whose DDL is derived from each `defineTable(...).createTableSql` — there is no hand-written DDL file — and
 journaled in `__kk_store_migrations(id TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)`. A released id
 is never edited. Because a fresh `0001` derives its DDL from the live schema, it already carries any
 column a later migration adds; `applyKkMigrations` therefore skips (and reports) a `duplicate column
@@ -3288,6 +3309,8 @@ the audio script, and the show notes.
 
 Daily workflow wiring: `plan_max_items` (default `"20"`) caps selection; `plan-translate` (agent.run, gated by `plan_translate_enabled`) translates `needsTranslation` items in place before the article step consumes the plan. `DAILYNEWS_MAX_ITEMS` is no longer set by the workflow — the plan is the single limiter. `--mode filter` (0094) is wired into the workflow since 0097: the `quality-control-content` state runs it as `EPISODE_PLAN_MODE=filter` (`kk executor run` forwards only `--in`/`--out`, so the mode rides the env channel) with the `done-no-content` terminal + `qc_*` vars + rejection audit at `21-plan/candidates.rejected.json`. Task 0189 R2: after the filter, the stage also applies the topic-boundary admission pass (data-driven rules from `plugins/kk/scripts/topic-boundary.json`, plus a published-after-run-date date-conflict check) to the candidates, recording each exclusion with id/rule/matched keyword at `${run_date}_04_quality-control-content_exclusions.json` and rewriting the candidates in place; zero kept docs leaves the empty candidates for the `done-no-content` edge. That pass runs **last**, after title dedup, so its exclusions are inside the floor-gate estimate (2026-10-22). The spec holds one rule since 2026-10-22 — `prc-leadership` (现任及历任国家最高领导人, zh names/titles plus pinyin) — because the five 0189 rules excluded whole classes of AI-industry news: every exclusion the store ever recorded was a `lawsuit` hit, including Character.AI's acquisition and Meta's torrent training-data case (operator ruling, spec `version: 2`).
 
+**Voice engine registry (B9, 0574).** `plugins/kk/scripts/voice-engines.json` is the one source of voice engine facts: names, aliases, plugins, optional profile files and batch wiring (`env`, `manifest`, `label`), and the measured speech rates (`floorRate` plus each engine's `rates.fit` and `rates.ceiling`, each with its evidence). `plugins/kk/scripts/voice-engines.ts` exports `loadVoiceEngines(file)` (validates a non-empty engines array, required name/plugin/rates, positive finite rates, and unique names and aliases across the file; throws an `Error` carrying the path and the problem), `findVoiceEngine(registry, nameOrAlias)` and `voiceEngineNames(registry)`. The path is always an argument: stages use `SCRIPTS_DIR` (missing/malformed exits 1 before synthesis), the CLI `--engine` reads `dirname(resolveStagesScript())` (names and aliases accepted, canonical name passed to the stage, unknown engine exit 2), Board action/capture and `kk board capture` use `resolvePackageRoot()` + `plugins/kk/scripts` (action refused with the message; launch skips that setting), Media Desk presets use the `packageRoot` they already receive. The Board manifest's `vdriver` setting rule is `{ kind: 'voice-engine' }`; `resolveArgv` and `parseSetting` take the optional engine list and refuse the value when it is absent.
+
 ### `@gobing-ai/dailynews-gen` (`plugins/generations/dailynews-gen`, kind `generator`)
 
 | Export | Kind | Notes |
@@ -3311,7 +3334,7 @@ Daily workflow wiring: `plan_max_items` (default `"20"`) caps selection; `plan-t
 | `createVoiceboxClient(opts?)` | function | Client factory for local Voicebox REST API |
 | `main()` | function | CLI `--in`/`--out` entry point; exit 0 success / 1 failure |
 
-`VoiceboxClient.transcribe` is optional (`transcribe?`); both call sites guard with
+`VoiceProvider.transcribe` is optional (`transcribe?`); both call sites guard with
 `typeof client.transcribe === 'function'` (ADR-023). `package.json` declares
 `"exports": { ".": "./src/index.ts" }` so a sibling plugin can import the pipeline as a workspace
 dependency.
@@ -3341,14 +3364,14 @@ production episode); see `docs/design/omni-voice-gen.md`, `docs/design/voxcpm-da
 ### `@gobing-ai/gemini-tts` (`plugins/generations/gemini-tts`, kind `generator`)
 
 Hosted backend adapter over voice-gen's pipeline (ADR-023): the only backend-specific code is the
-`VoiceboxClient` implementation; VoiceScript parsing, verify-retry, speed, concat, QC, and MP3 stay
+`VoiceProvider` implementation; VoiceScript parsing, verify-retry, speed, concat, QC, and MP3 stay
 voice-gen's. Depends on `@gobing-ai/voice-gen` (`workspace:*`); `scripts/bundle-plugins.ts` inlines
 that import into the shipped `dist/index.js`.
 
 | Export | Kind | Notes |
 | -------- | ------ | ------- |
 | `main(argv?)` | function | CLI `--in`/`--out` entry; calls `processGeneratorIO(in, out, geminiClient, undefined, 'kk:gemini-tts')`; missing args exit 1 |
-| `createGeminiVoiceClient(opts?)` | function | `VoiceboxClient` over `POST {GOOGLE_BASE_URL}/v1beta/interactions` (`x-goog-api-key`); `health()` asserts the key + model allowlist with no network; `resolveProfile` passes `voice_…`/`voicekey_…` through and maps names via `GEMINI_TTS_PROFILES`/`profiles.json`; `generate` sends `speech_config` voice + `speech_metadata` style and buffers the decoded 24 kHz mono s16 WAV; `waitUntilDone` completes immediately; `downloadAudio` returns and evicts; `transcribe` omitted when `GEMINI_TTS_ASR=off` |
+| `createGeminiVoiceClient(opts?)` | function | `VoiceProvider` over `POST {GOOGLE_BASE_URL}/v1beta/interactions` (`x-goog-api-key`); `health()` asserts the key + model allowlist with no network; `resolveProfile` passes `voice_…`/`voicekey_…` through and maps names via `GEMINI_TTS_PROFILES`/`profiles.json`; `generate` sends `speech_config` voice + `speech_metadata` style and buffers the decoded 24 kHz mono s16 WAV; `waitUntilDone` completes immediately; `downloadAudio` returns and evicts; `transcribe` omitted when `GEMINI_TTS_ASR=off` |
 | `GEMINI_TTS_MODELS` / `GEMINI_TTS_DEFAULT_MODEL` / `GEMINI_ASR_DEFAULT_MODEL` | constants | `['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']`; defaults `gemini-3.8-flash-tts` / `gemini-3.8-flash` |
 
 Operator helper `src/voice-create.ts` (run directly with `bun`, not a `kk` subcommand):
@@ -3364,7 +3387,7 @@ Runbook (consent clip, renewal, profile-map wiring): `plugins/generations/gemini
 
 ### `@gobing-ai/voxcpm-tts` (`plugins/generations/voxcpm-tts`, kind `generator`)
 
-Standalone VoxCPM generator (ADR-036): the only backend-specific code is the `VoiceboxClient`
+Standalone VoxCPM generator (ADR-036): the only backend-specific code is the `VoiceProvider`
 adapter — VoiceScript parsing, gaps, speed, concat, QC, and MP3 stay voice-gen's. Depends on
 `@gobing-ai/voice-gen` (`workspace:*`) and ships an independent uv project (`pyproject.toml` +
 `uv.lock`, `voxcpm==2.0.3` on Python 3.12) plus a private NDJSON worker `python/worker.py` the
@@ -3438,7 +3461,7 @@ File: `.spur/config.yaml`
 | Daily voice script plan | `docs/design/daily-voice-script-plan.md` | `script-write` agent.run -> per-item script plan (intro/outro/lead/insight) under a checked-in style contract; dailynews-gen validates + builds from it, template fallback stamped `scriptSource` in the run report (F613 **shipped** 2026-09-25 by 0161+0162: `kk stage daily-script-style` snapshot, `script_write_enabled`+zh guarded `script-write` state with `onError: continue`, `NEWS_REPORT_SCRIPT_FILE` -> `脚本来源` line). ADR-045 / 0345: editorial selection and style contract live in `kk:news-editorial` skill (`plugins/kk/skills/news-editorial/`); `daily-script-style` snapshots it to `20-editorial/news-editorial/`; `curate` replaces plan-translate with deterministic `daily-curate-check <work_dir> <run_date> [--final]` gating; master script plan carries optional `cover`, `cards`, `items[].card`, `social` fields validated with style caps/banned phrases; `daily-script-check <work_dir> <run_date> <plugins_path> [min_minutes]` validates and conditions `script-write-fix` (with `min_minutes`, a rendered trial below the floor writes a `floor:duration` error so the fix rung can lengthen before render); `daily-editorial-render <work_dir> <run_date> <cards_enabled> <cards>` deterministically renders article body, cover brief, XHS card plan, and social copy; advisory `editorial-judge` evaluates news balance under `news-balance` rubric |
 | Image-gen runtime fallback | `docs/features/D6_image-gen-runtime-fallback.md` | Opt-in `metadata.imageGen.fallback` on the image-gen envelope: absent = strict fail-fast (one provider, original error), `true` = retry down AUTO_ORDER (minus NEVER_AUTO), a list = retry in exactly that order; `metadata.attempts` records every failed provider try `{image, provider, model, errorClass, message}` (present only when non-empty), policy rejections never fall back, and each paid retry is WARN-logged on stderr first (D6 **shipped** 2026-09-25 by 0164–0166) |
 | Audio quality stage | `docs/dogfood/2026-10-20-voxcpm-echo-triage.md` (local evidence), `docs/design/kk-daily-ai-voice.md` | `kk stage audio-quality [--json] [--baseline <file>] <file…>` and `kk stage audio-quality --treat <ref-in> <ref-out>`: a MEASURE-ONLY diagnostic for narrated audio, deliberately outside every workflow node. Reports peak/rms/crest/DC/clipping, short-term envelope quantiles (the room/wash floor), the energy-decay curve 50/100/200 ms after each phrase end, the real-cepstrum echo peak (delay + prominence), an envelope-autocorrelation repetition and the octave-band balance with centroid/rolloff; `--baseline` adds per-band deltas, `--treat` writes a de-boxed REFERENCE clip (82 Hz high-pass, −3.5 dB at 320 Hz, +2 dB at 3 kHz, compression, limiting). Thresholds are advisory and calibrated on this repo's own corpus (dry `gemini-tts` `20–25 ms @ 19–20 dB / −34…−37 dB` versus `voxcpm-tts` `40 ms @ 27–30 dB / −16…−22 dB`); `plugins/generations/voxcpm-tts/scripts/probe-long-render.py` renders a ~60 s sample so a driver or checkpoint change can be judged numerically in ~2.5 min (2026-10-20, task-less operator tooling) |
-| Inline news figures (0426) | `docs/design/daily-news-visual-skills.md` | Opt-in via `kk news generate --inline-illustrations` (news-only, exit 2 on another noun). The launcher admits the target from the resolved publish preset — an enabled `wechatmp-pub` `文章`/`article` row, and `--channels` must select it — otherwise exit 5 **before** the launch. The workflow declares `inline_illustrations` (default `false`) plus the pinned `cover_provider`/`cover_model` the figure requests reuse; nodes `illustrations-plan` (agent, mode `inline`, after `safety` **and** `review`) and `illustrations-render` (`kk stage news-inline-illustrations`) are gated on the opt-in and the pool gate, and `variants` waits on the render node. The stage validates the whole plan before any provider call — 1–2 figures, each anchored to one unique whole prose paragraph in body order (code/heading/quote/list/image blocks are ineligible), `sourceId` admitted, draft content-safety stamp + digest + `wechatmp` exclusion, and the same target admission on a direct workflow call — then renders or resumes one pinned `job: illustration` request per figure (`count`/`maxImages` 1, `format: illustration`, `style: technical-diagram`, `positions: [anchor]`, explicit `vars.concept`, no implicit fallback) and writes a per-figure receipt binding the article body hash, the settings and the image path + SHA-256; a figure is reused only when all four still match. `dailyBundleVariants` refuses a missing/stale receipt or a changed binary and materializes `![alt](kk-inline:figure-N)` + a caption paragraph **only** in `article@wechatmp-pub`, pinning `metadata.wechatmp.inlineFigures` (`{id,path,sha256,altText,caption}`); a run without a plan is byte-identical to before.`wechatmp-pub` uploads the pinned figures through the editor's own image input (the platform assigns the CDN URLs), inserts the body with each figure at its anchor and verifies the DOM holds every figure with its URL, escaped alt text, caption and order before saving — a text-only or appended-at-end body is a named failure, never a saved draft. **Packaged replay verification (L4 0427):** `apps/cli/tests/kk-news-generate.e2e.test.ts` packs and extracts the CLI outside the repo, executes its `dist/index.js` from a cwd without project kk assets, and proves installed writer-skill resolution with both success and missing-shipped-skill refusal. It checks both visual skills and their shared reference, replays default/cache/inline workflow wiring with explicit offline stage fixtures, and retains the tarball, fixture doubles and scenario outputs beside `.works/tmp/test-news-generate/0427-packaged-replay-receipt.json`. Real stage checks in `apps/cli/tests/kk-workflow-stages.test.ts` and `plugins/kk/tests/daily-cover-normalize.test.ts` prove renderer pins, legacy cover fallback, crop dimensions, card cache/order/attachment, and target-specific inline variants; the workflow fixture alone does not prove those stage semantics. |
+| Inline news figures (0426) | `docs/design/daily-news-visual-skills.md` | Opt-in via `kk news generate --inline-illustrations` (news-only, exit 2 on another noun). The launcher admits the target from the resolved publish preset — an enabled `wechatmp-pub` `文章`/`article` row, and `--channels` must select it — otherwise exit 5 **before** the launch. The workflow declares `inline_illustrations` (default `false`) plus the pinned `cover_provider`/`cover_model` the figure requests reuse; nodes `illustrations-plan` (agent, mode `inline`, after `safety` **and** `review`) and `illustrations-render` (`kk stage news-inline-illustrations`) are gated on the opt-in and the pool gate, and `variants` waits on the render node. The launcher passes the resolved figure provider/model/fallback through `cover_provider`/`cover_model` and `figure_fallback` (default `''`, the stage's seventh argument) — a `figure` route wins, else an h3-local cover carries over, else the workflow defaults — and the H3 budget counts figures when the resolved figure provider is `h3-local`; `image-gen` forces `h3-local` to model `h3` with no fallback for every caller (`PINNED_IMAGE_MODELS` in `@gobing-ai/kk-core`), and the stage adds `fallback` to its request and receipt settings only when non-empty. The stage validates the whole plan before any provider call — 1–2 figures, each anchored to one unique whole prose paragraph in body order (code/heading/quote/list/image blocks are ineligible), `sourceId` admitted, draft content-safety stamp + digest + `wechatmp` exclusion, and the same target admission on a direct workflow call — then renders or resumes one pinned `job: illustration` request per figure (`count`/`maxImages` 1, `format: illustration`, `style: technical-diagram`, `positions: [anchor]`, explicit `vars.concept`, no implicit fallback) and writes a per-figure receipt binding the article body hash, the settings and the image path + SHA-256; a figure is reused only when all four still match. `dailyBundleVariants` refuses a missing/stale receipt or a changed binary and materializes `![alt](kk-inline:figure-N)` + a caption paragraph **only** in `article@wechatmp-pub`, pinning `metadata.wechatmp.inlineFigures` (`{id,path,sha256,altText,caption}`); a run without a plan is byte-identical to before.`wechatmp-pub` uploads the pinned figures through the editor's own image input (the platform assigns the CDN URLs), inserts the body with each figure at its anchor and verifies the DOM holds every figure with its URL, escaped alt text, caption and order before saving — a text-only or appended-at-end body is a named failure, never a saved draft. **Packaged replay verification (L4 0427):** `apps/cli/tests/kk-news-generate.e2e.test.ts` packs and extracts the CLI outside the repo, executes its `dist/index.js` from a cwd without project kk assets, and proves installed writer-skill resolution with both success and missing-shipped-skill refusal. It checks both visual skills and their shared reference, replays default/cache/inline workflow wiring with explicit offline stage fixtures, and retains the tarball, fixture doubles and scenario outputs beside `.works/tmp/test-news-generate/0427-packaged-replay-receipt.json`. Real stage checks in `apps/cli/tests/kk-workflow-stages.test.ts` and `plugins/kk/tests/daily-cover-normalize.test.ts` prove renderer pins, legacy cover fallback, crop dimensions, card cache/order/attachment, and target-specific inline variants; the workflow fixture alone does not prove those stage semantics. |
 | Daily news cover stage | `docs/design/kk-daily-ai-voice.md` | `kk stage daily-cover <work_dir> <run_date> <plugins_path> <provider> <model> <fallback> [<ref_provider> <ref_model>]`: reads the lead-item subject brief (`23-cover/<run_date>_07_cover-brief.json`, carrying `subject`, `headline`, optional `theme`/`category`/`leadSourceUri`/`referenceImages`), writes the image-gen `--in` envelope pinned to the shipped `daily-news-podcast-cover` format x `quasi-news-podcast` style (subject is the only per-run var, `maxImages: 1`; 0349 re-pin 2026-11-10), and runs `kk executor run image-gen`; a missing/invalid brief logs a fallback reason and renders the format's default subject (F614 **shipped** 2026-09-25 by 0163); an empty `<fallback>` (the `cover_fallback` var default) keeps strict fail-fast, `true`/a comma list opts into D6 runtime fallback (0166). **Lead og:image reference (0538):** opt-in via `workflows.kk-news-generate.cover_ref_provider` / `cover_ref_model` (both default `''`, appended as args 7–8 by `ARGS.cover`). When `<ref_provider>` is empty (default), no acquisition or network I/O occurs and the envelope is byte-identical to pre-0538. When `<ref_provider>` is set, `plugins/kk/scripts/cover-reference.ts` (`acquireLeadReference`) checks `KK_COVER_DISABLE_OG_REF=1`, operator `referenceImages[0]`, cached `23-cover/<date>_07_cover_source-ref.{jpg,png}`, or bounded https-only `og:image` fetch (≤5 s, ≤3 https redirects, ≤1 MB page, ≤5 MB JPEG/PNG with magic-byte check; skips `news.google.com`, `youtube.com`/`youtu.be`, `news.ycombinator.com`). On a hit, the stage renders once on `<ref_provider>`/`<ref_model>` with `referenceImages: [path]`, `extra: COVER_REF_INSTRUCTION`, and no `fallback`, then stamps `metadata.coverReference: { path, provider, model, url? }` into `23-cover/content.json`. Any acquisition miss or reference-render error logs one stderr line and falls back to the pinned text-only envelope on `<provider>`/`<model>`/`<fallback>` (never copies the ref outside `23-cover/`). `acquireLeadReference` never throws — it returns `LeadReference { path, url?, reason }`; `reason` is a hit (`override | cached | hit`, with `path` set) or a miss (`disabled | no-source | non-https | skip-host | page-fetch | no-og-image | image-fetch | content-type | too-large | bad-magic | write-failed`, with `path: null`). A filesystem failure after a validated download is the typed miss `write-failed` (0538 review fix: the stage calls it outside its render `try`, so a raw throw would cost the day its cover instead of degrading). `kk stage daily-cover-normalize <work_dir> <run_date>` normalizes the artifact to `23-cover/<run_date>_07_cover_cover.png` with deterministic CJK headline compositing + logo badge (0348); standalone verification runs without a cron: `bun plugins/kk/scripts/daily-cover-mock.ts --headline "…" --scene "…" --out <png> [--provider <p>] [--mock-bg]` (0349). **Scene direction is a skill, not a prompt** (L4 0424): `plugins/kk/skills/daily-news-cover/SKILL.md` (modes `scene` for the news plan, `brief` for the legacy `{"subject":…}` file) composes against the shared `plugins/kk/skills/news-editorial/references/daily-visual-composition.md` — ten patterns, nine worked examples, the protected headline/logo zones and the refusal list. Both prompt families read it in place from `visual_skill_root` (`kk news generate` passes `<package>/plugins/kk/skills`; the tracked voice/voice2 workflows default to the checkout-relative `plugins/kk/skills`), and the skill owns the scene only — `cover.headline`/`sourceIds`, the pins, the paths, the cache and the fallback stay with their existing owners |
 | Daily XHS card stages | `docs/design/kk-daily-ai-voice.md` §7 · `docs/design/kk-collect-and-daily-voice2.md` §6 (`note_scope` / `podcast`; both workflows retired 2026-12-02, the stages stay live under `kk news generate-cards`) | `kk stage daily-xhs-render <work_dir> <run_date> <plugins_path> <count> <style> <provider> <model> <fallback> [<note_scope>]`: validates the card plan (exact count, cover-first, per-field caps). A shorter editorial plan must carry `requestedCards` equal to the configured count and contain cover, one or more content cards and closing in that order. Master-plan content subjects must be distinct, nonblank and ≤240 characters, renders one card per `kk executor run image-gen` call sequentially through the shipped internal recipe `presets/internal/daily-news-card.yaml` pinned to `quasi-news-podcast` in episode mode (generic decks retain `xhs-card` and the supplied style), checks keyed H3 episode receipts before reuse (legacy decks retain positional reuse), and packages `25-xhs/cards.json` + `25-xhs/content.json` with `metadata.images` in image order and `metadata.publishStatus: draft`. The optional `<fallback>` arg (0219, `xhs_fallback`, shipped `"true"`) is the cover stage's opt-in (0219 R1, shared `imageFallback` parse: `''`/absent keeps strict fail-fast, `'true'` retries down image-gen's AUTO_ORDER, anything else is a candidate list); a card whose `image-gen` call fails stops the loop with `xhs render: card <NN> failed … re-run daily-xhs-render to resume from card <NN>` and exits with the child's status (0219 R2) — with a generic-deck carve-out (0251): when the failure stderr names a compose safe-area overflow on `points[n]` fields only, the stage shortens those points (cut at the last non-final `。`/`！`/`？`, else keep 36 code points + `…`; nothing shortened means no retry), rewrites `25-xhs/cards/card-<NN>.in.json` in the same envelope shape, and retries image-gen once via the stderr-capturing `kkCaptured` sibling of `kk()` before taking the same stop; 0269 adds the companion carve-out — a failure the overflow sentence does NOT explain is the provider's, so the SAME envelope is retried once (the 2026-10-12 loss was a vendor flake on the call right after an overflow rewrite, and that exact saved envelope rendered first try by hand), while a failure that persists through both calls still stops the series, so a broken card costs one extra illustration and not the run's whole budget. `<note_scope>` (0235, voice2 passes `episode`) addresses the 上传图文 note to the whole episode: the packaged set appends the episode cover `23-cover/<date>_07_cover_cover.png` last when it exists (a 3:4 card 01 leads because image 1 sets the note's grid ratio; the set stays ≤ `XHS_MAX_CARDS` + 1, inside xhs-pub's `XHS_IMAGE_MAX` 18) and the body becomes the agent's lead paragraph (hashtags split off), then one numbered line per attached image in attach order — a card's `copy` + its first `points` entry, the cover `每日AI乱炖 <date> 本期封面` — then the hashtags; over `XHS_NOTE_BODY_MAX` (1000) only the lead is trimmed, never a numbered line, and a body that still overflows fails before the first card is rendered (nothing billed), and a missing cover logs `xhs render: no episode cover at <path> — the note carries the <N> cards only` without failing (R1/R2). A plan card's optional `itemId` (voice2's per-item content cards) is recorded on its `cards.json` entry. Absent or any other `<note_scope>` keeps the lead-item series and the agent's body byte-for-byte, which is what voice1 packages (R4). `kk stage daily-publish-xhs <work_dir> <run_date> <plugins_path> <live> [<podcast>]`: resolves `draft`|`public` from `<live>` (`xhs_live`, ADR-022) and runs `kk executor run xhs-pub` (default `script` driver, ADR-024), soft on failure and cached per requested status (a cache hit logs each recorded follow-up that did not complete — `publish-xhs cached: follow-up <operation> did not complete: <error>` — and never re-visits, since a re-visit would post a second 图文 draft). `<podcast>` (0236, voice2 passes `true`) attaches the episode's 发播客 note to the packaged note as `metadata.followUps`, built from the run's own `31-publish/<date>_13_publish-prep_content.json` — the final mp3 (`metadata.audioFile`, repeated as `metadata.audio`, the key `xhs-pub`'s 发播客 mode reads) and `23-cover`'s `metadata.coverImage`, plus `metadata.operation: "发播客"` and the run's `publishStatus`; a run with no such prep output logs `publish-xhs: no publish-prep Content at <path> — the 发播客 note is skipped` and carries the 图文 note alone, and a call without the trailing arg packages the 图文 note byte-for-byte as before (voice1). The pair is an independent, non-blocking target: it never contributes to `publish_status` (E8). `xhs_enabled` ships **on** (`xhs_enabled: "true"`, restored 2026-11-09; draft-only either way), and the plugin enforces a readiness gate inside its single headed visit plus a 2h publish/headed-check cap; default checks are offline (ADR-025). **Card art direction is a skill, not a prompt** (L4 0425): `plugins/kk/skills/daily-news-illustrations/SKILL.md` mode `card` owns each card's `subject` (one sourced scene per card, composed against the shared `news-editorial/references/daily-visual-composition.md`, cover/closing from the existing `dailyEditorialRender` fallback), while `copy`/`points`/`role`/`layout`/order, the pins, the per-card retry, the cached-artifact resume and the episode-cover attachment stay with their existing owners; every card-authoring prompt (`kk-news-generate` `script-write`/`script-fix`, both legacy `xhs-write`) resolves it from `visual_skill_root` |
 | Daily AI voice gap analysis | `docs/design/kk-daily-ai-voice-gap-analysis.md` | Gap analysis vs ideal 3-stage daily pipeline (F61 task 0088) |
@@ -3828,11 +3851,12 @@ feature verification runs through the bundled `feature-lifecycle` FSM — enteri
 (fast `spur-check` gate plus `test:heavy`) — and records a receipt bound to `feature-lifecycle`, never to
 a project workflow of that name.
 
-## MCP tool registration surface — shipped (B8; task 0428)
+## MCP tool registration surface — shipped (B8; task 0428; B81 0580 write job tools)
 
 Spur's embedded MCP server reads two declarative surfaces here; `kk` owns neither the transport nor
 the schemas (upstream `spur-new` 1447). An exposed name is `<namespace>_<name>`, where the namespace
-comes from `plugins/kk/plugin.json` (`kk`). Read-only verbs only (ADR-062).
+comes from `plugins/kk/plugin.json` (`kk`). ADR-062 keeps the original four verbs read-only; ADR-074
+adds the three generation-job write tools and still bars publishing, store and vault writes.
 
 ### `plugins/kk/mcp-tools.yaml`
 
@@ -3851,15 +3875,19 @@ do not exist.
 | `tools[].output` | `json` \| `text` (default `text`) | no | `json` parses stdout; a non-zero exit becomes a tool error carrying the stderr tail |
 | `tools[].timeoutMs` | number (1000–120000, default 30000) | no | Per-call timeout |
 
-Shipped tools — all `readOnlyHint: true`, `output: json`, `command` on checkout source
-(`bun apps/cli/src/index.ts … --json`), so this is a checkout-only surface:
+Shipped tools — `output: json`, `command` on checkout source (`bun apps/cli/src/index.ts … --json`),
+so this is a checkout-only surface. The original four carry `readOnlyHint: true` and no `effect`; the
+three job tools (B81 0580) carry `effect` (`write`/`read`), annotations and a timeout:
 
-| Tool | CLI verb | Params |
-| ------ | ---------- | -------- |
-| `kk_plugin_status` | `kk plugin status` | `kind` (enum `ingestion\|generator\|publish`) |
-| `kk_store_stats` | `kk store stats` | `days` (number) |
-| `kk_wiki_query` | `kk wiki query` | `prompt` (string, required), `limit` (number) |
-| `kk_wiki_context` | `kk wiki context` | `topic` (string, required), `depth` (number) |
+| Tool | CLI verb | Effect / annotations / timeout | Params |
+| ------ | ---------- | -------- | -------- |
+| `kk_plugin_status` | `kk plugin status` | read-only, no `effect` | `kind` (enum `ingestion\|generator\|publish`) |
+| `kk_store_stats` | `kk store stats` | read-only, no `effect` | `days` (number) |
+| `kk_wiki_query` | `kk wiki query` | read-only, no `effect` | `prompt` (string, required), `limit` (number) |
+| `kk_wiki_context` | `kk wiki context` | read-only, no `effect` | `topic` (string, required), `depth` (number) |
+| `kk_job_submit` | `kk job submit --agent` | `write`, `readOnlyHint:false`, `destructiveHint:false`, `idempotentHint:true`, 30000 ms | `kind` (`voice\|image\|video-gen`, required), `key` (required), `text` (required, 1–1024 chars), optional `engine`, `voice`, `route` (`cover\|card\|figure\|desk`), `format` (`free\|xhs-card\|editorial`), `audio_job`, `image_job` |
+| `kk_job_status` | `kk job status --agent` | `read`, `readOnlyHint:true`, `destructiveHint:false`, `idempotentHint:true`, 30000 ms | `kind` (`voice\|image\|video-gen`, required), `job_id` (required) |
+| `kk_job_cancel` | `kk job cancel --agent` | `write`, `readOnlyHint:false`, `destructiveHint:true`, `idempotentHint:true`, 120000 ms | `kind` (`voice\|image\|video-gen`, required), `job_id` (required) |
 
 A verb that exits 1 to report a finding (`kk wiki lint`) cannot be a manifest tool: the finding
 list is lost to the stderr-tail error. With no configured vault the two wiki tools return an
@@ -4324,29 +4352,45 @@ Each public call prints exactly one JSON object on stdout; diagnostics go to std
 
 | Verb | argv | prints |
 | --- | --- | --- |
-| `submit <kind>` | `--in <request.json> --out <content.json> --works-dir <abs>` (reads `SPUR_JOB_KEY`) | `{jobId, provider:"colab"}` |
+| `submit <kind>` | `--in <request.json> --out <content.json> --works-dir <abs> [--key <key>]` (reads `SPUR_JOB_KEY`); `voice` adds `--engine <name or alias>`, `image` adds `--route <cover\|card\|figure\|desk>` | `{jobId, provider}` (`colab` for video-gen, the canonical engine for voice, `image-gen` for image) |
 | `status <kind> <jobId>` | `--works-dir <abs>` | `{state, progress?, message?, outputs?, error?}` |
 | `cancel <kind> <jobId>` | `--works-dir <abs>` | `{cancelled, message?}` |
 | `__supervise <kind> <jobId>` | `--works-dir <abs> --token <token>` | hidden: no JSON, exit code only |
 
-`kind` is `video-gen` only. `--works-dir` is mandatory and must be ABSOLUTE on every verb: the Spur
+`kind` is `video-gen`, `voice` or `image` (0577), one table per kind for plugin lookup, provider label
+and deadline (video 2 h, voice 2 h, image 1 h); `voice` resolves its engine through the voice registry
+(`--engine` name or alias, no fallback chain) and `image` resolves its route at submit into the request
+snapshot's `docs[0].metadata.imageGen` (`provider`/`model`/`fallback`; a request that already names any
+of the three is refused). The elected submitter writes `job.json` `{kind, target, plugin}` beside
+`request.json`; the supervisor runs that plugin (missing file = legacy `video-gen`). `--key` and
+`SPUR_JOB_KEY` must agree when both are set; a missing key is exit 2. Video keeps today's request hash;
+voice and image hash `[target, requestText]`. `--works-dir` is mandatory and must be ABSOLUTE on every verb: the Spur
 daemon polls `status`/`cancel` from its own environment, so a cwd fallback would read a different
-store. The store is `<works-dir>/kk.db` (`external_jobs`, `external_job_sessions`, migration `0004`).
+store. The store is `<works-dir>/kk.db` (`external_jobs`, `external_job_sessions`, `job_spend`, migrations `0004`/`0007`).
 
 **Exit codes.** Unknown kind/job, missing `SPUR_JOB_KEY`, invalid or aliasing paths, malformed request
 JSON, and a repeated key with a different payload → `2`. Infrastructure or cleanup failures → nonzero
 (the error keeps the job's ownership and reservation visible). A known terminal job failure is
 `status` exit `0` — the failure is the payload, not the call.
 
+**Agent mode over MCP (0580).** `plugins/kk/mcp-tools.yaml` adds `job_submit` (write, idempotent), `job_status` (read) and `job_cancel` (write, destructive) calling `bun apps/cli/src/index.ts job … --agent --json`; no publishing verb is exposed and the four existing read-only tools stay unchanged. `kk job … --agent` builds the request itself under `<works root>/external-jobs/agent-<first 16 hex of sha256(key)>/` (output `content.json`), refuses `--in`/`--out`/`--works-dir`/`--plugins-dir` and needs an absolute `works_dir` in kk config; it stores the key as `agent:<key>` (operator mode refuses that prefix) and status/cancel act only on agent-mode jobs. Refusals print `{"status":"refused","error":"<reason>"}` and exit 0; unexpected failures still exit 1. Voice jobs need `engine` and `voice`, with the profile checked against the file the engine will load and `jobs.cloned_voices`; image jobs need `route` and optional `format` (`free` or `xhs-card`); video jobs are editorial only and name a finished agent voice job (`audio_job`) and image job (`image_job`), resolved through the existing `video-prepare` stage, with artifacts confined to `external-jobs/`.
+
+**Agent spending cap (0579).** `jobs.spend` (`cap_usd_30d`, `image_usd`, `voice_usd_per_1k_chars`) caps paid agent-mode jobs over the last 30 days by `created_at`. A local voice engine, an `h3-local` image job (same rule as the local slot) and adult agent video are free and skip the reservation. `job_spend` rows reserve the estimate in one conditional statement with the cap check before the submitter is elected, so two concurrent submits cannot both pass; the same key with the same hash proceeds as a retry, a different hash conflicts and an over-cap reserve names the estimate, recorded spend and cap. Estimates: voice price × characters ÷ 1000 × `VOICEBOX_MAX_VERIFY_ATTEMPTS` (default 2); image highest price among provider and explicit fallbacks × count (`fallback: true` or no explicit provider refused). A missing price names `jobs.spend.<map>.<provider>`; a price of 0 must be written explicitly. Settlement on success: voice to its estimate, image to the sum of priced `Content.metadata.images[].provider`; a failed, crashed or cancelled job keeps its estimate, and an unpriced settled image keeps its estimate.
+
+**Local-model slot (0578).** The `local-model` lock admits one heavy local job at a time: every voice engine except `gemini` (`local: false` in the voice registry; a missing value reads as true) and any image job whose resolved provider or explicit fallback list names `h3-local` (never `fallback: true`; without a provider the `IMAGE_GEN_PROVIDER` env decides). A waiting job stays `pending` with the message `waiting for the local model slot or the daily-run window`, keeps heartbeating, can be cancelled, and its deadline is set with `startDeadline` only when it takes the slot. An expired claim held by a dead job is cleaned up (reconcile) before the slot is taken; incomplete cleanup keeps waiting. `kk news generate` (not `--dry-run`) takes the slot at launch, cancelling a job that still holds it (bounded wait, never waits for the render), renews every 15 s and releases in `finally`; a slot failure only warns and generation starts anyway.
+
 **Idempotency.** The unique-key insert is the submitter election: a repeated `SPUR_JOB_KEY` returns the
 same `jobId` and never respawns, and a repeated key whose request hash or output path differs is
-refused before anything is spawned or rewritten. The elected submitter snapshots the request under
-`<works-dir>/external-jobs/video-gen/<jobId>/request.json` and the child reads only that copy.
+refused before anything is spawned or rewritten — kind, target, hash and output path all take part in
+the identity check. The elected submitter snapshots the request under
+`<works-dir>/external-jobs/<kind>/<jobId>/request.json` (+ `job.json`) and the child reads only that copy.
 
 **Lifecycle.** `submit` starts a detached, unreferenced `kk job __supervise` (stdin closed, stdout and
-stderr redirected to the job's `executor.log`), which spawns the ordinary
-`kk executor run video-gen --in <snapshot> --out <content>` as an async child, heartbeats every 15 s,
-enforces the persisted 2 h deadline, and stores a terminal state only after fresh Content validation.
+stderr redirected to the job's `executor.log`), which spawns the plugin named in `job.json` (missing
+file = legacy `video-gen`) as an ordinary `kk executor run <plugin> --in <snapshot> --out <content>`
+async child, heartbeats every 15 s, enforces the persisted per-kind deadline (video 2 h, voice 2 h,
+image 1 h; a waiting job gets its deadline when it takes the local-model slot), and stores a terminal
+state only after fresh Content validation.
 `cancel` persists the intent first, verifies the pid's argv carries this job's id AND token before
 signalling it, then reaps the owned child tree and stops every unclosed remote session before
 recording `failed`. A stop that cannot be confirmed fails the call (exit 1, one JSON error naming

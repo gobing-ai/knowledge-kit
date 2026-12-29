@@ -3699,6 +3699,16 @@ describe('F613 (0162) — script-write stage wiring', () => {
             const loneRunner = join(dir, 'kk-workflow-stages.ts');
             copyFileSync(runner, loneRunner);
             copyFileSync(dailyStages, join(dir, 'daily-stages.ts'));
+            // B9 / 0574: daily-stages imports the voice engine registry reader, so the lone-runner
+            // fixture needs that sibling (and the registry it reads).
+            copyFileSync(
+                join(import.meta.dir, '../../../plugins/kk/scripts/voice-engines.ts'),
+                join(dir, 'voice-engines.ts'),
+            );
+            copyFileSync(
+                join(import.meta.dir, '../../../plugins/kk/scripts/voice-engines.json'),
+                join(dir, 'voice-engines.json'),
+            );
             copyFileSync(
                 join(import.meta.dir, '../../../plugins/kk/scripts/audio-master.ts'),
                 join(dir, 'audio-master.ts'),
@@ -4517,6 +4527,41 @@ describe('news-inline-illustrations (0426 R1/R2)', () => {
                 .metadata.imageGen;
             expect(spec).toMatchObject({ provider: 'h3-local', model: 'h3' });
             expect(spec.fallback).toBeUndefined();
+        });
+    });
+
+    it('0575: receives the figure fallback as the seventh argument and keeps receipts without one reusable', () => {
+        withTempDir((dir) => {
+            const record = join(dir, 'calls');
+            const presetPath = seed(dir, [figure(PARA_ONE, 'doc-1')]);
+            const env = fakeImageGen(dir, record);
+            const base = ['news-inline-illustrations', dir, DATE, '', 'minimax', 'image-01', presetPath];
+            const readSpec = (): Record<string, unknown> => {
+                const [entry] = JSON.parse(
+                    readFileSync(join(dir, '22-article/illustrations/figure-1.in.json'), 'utf-8'),
+                ) as { metadata: { imageGen: Record<string, unknown> } }[];
+                if (entry === undefined) throw new Error('missing figure-1 envelope');
+                return entry.metadata.imageGen;
+            };
+            const readReceipt = (): { settings: Record<string, unknown> } =>
+                JSON.parse(readFileSync(join(dir, '22-article/illustrations/figure-1.receipt.json'), 'utf-8')) as {
+                    settings: Record<string, unknown>;
+                };
+            // No fallback argument: neither request nor receipt carries a fallback.
+            expect(run(base, env).status).toBe(0);
+            expect(readSpec().fallback).toBeUndefined();
+            expect(readReceipt().settings).not.toHaveProperty('fallback');
+            // The unchanged 6-argument call reuses the receipt: no second provider call.
+            expect(run(base, env).status).toBe(0);
+            expect(calls(record)).toHaveLength(1);
+            // A list fallback joins the request and the receipt settings, so it re-renders once.
+            expect(run([...base, 'google,zai'], env).status).toBe(0);
+            expect(readSpec().fallback).toEqual(['google', 'zai']);
+            expect(readReceipt().settings.fallback).toBe('google,zai');
+            // `true` keeps its boolean request spelling and its string receipt spelling.
+            expect(run([...base, 'true'], env).status).toBe(0);
+            expect(readSpec().fallback).toBe(true);
+            expect(readReceipt().settings.fallback).toBe('true');
         });
     });
 

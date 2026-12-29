@@ -2,7 +2,7 @@
 
 Standalone VoxCPM voice generator plugin for [knowledge-kit](../../../README.md). A TypeScript
 generator that reuses **voice-gen's** pipeline (VoiceScript parsing, gaps, speed, WAV
-concatenation, QC, optional MP3) behind the existing `VoiceboxClient` contract, backed by a
+concatenation, QC, optional MP3) behind the existing `VoiceProvider` contract, backed by a
 private **uv-managed Python worker** that runs `voxcpm==2.0.3` (ADR-036). The default daily
 drivers are unchanged: opt in with `vdriver: voxcpm` (wired by task 0257).
 

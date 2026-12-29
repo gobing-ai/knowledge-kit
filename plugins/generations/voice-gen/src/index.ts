@@ -6,7 +6,7 @@ import { echoError } from '@gobing-ai/ts-utils';
 import { applySpeed, concatWavs } from './concat';
 import { isMp3Requested, type Mp3Transcoder, transcodeWavToMp3 } from './mp3';
 import { auditVoiceSegments, detectLoudnessDip, TRANSCRIPTION_FIDELITY_FLOOR, transcriptionFidelity } from './qc';
-import { createVoiceboxClient, type VoiceboxClient, type VoiceboxGenerateBody } from './voicebox-client';
+import { createVoiceboxClient, type VoiceGenerateBody, type VoiceProvider } from './voicebox-client';
 import { ensureVoiceboxRunning } from './voicebox-server';
 import {
     mergeVoiceScripts,
@@ -41,7 +41,7 @@ const EMPTY_CONTENT: Content = {
 export async function processGeneratorIO(
     inputPath: string,
     outputPath: string,
-    clientOverride?: VoiceboxClient,
+    clientOverride?: VoiceProvider,
     transcodeMp3?: Mp3Transcoder,
     generator = 'kk:voice-gen',
 ): Promise<void> {
@@ -181,7 +181,7 @@ export async function processGeneratorIO(
                 );
             }
 
-            const generateBody: VoiceboxGenerateBody = {
+            const generateBody: VoiceGenerateBody = {
                 profile_id: resolvedProfile.id,
                 text: segment.text,
                 language,

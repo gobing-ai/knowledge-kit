@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
+import { loadVoiceEngines } from '../../../../plugins/kk/scripts/voice-engines';
 
 /**
  * The read-only preset catalog behind `GET /api/desk/presets` (G868 R5).
@@ -52,8 +53,8 @@ const YAML_ROOTS: Readonly<Record<'image' | 'music' | 'video', { shipped: string
     },
 };
 
-/** Voice registries: `plugins/generations/<plugin>/profiles.json` and `~/.config/kk/voices/*-profiles.json`. */
-const VOICE_SHIPPED = ['plugins/generations/gemini-tts/profiles.json', 'plugins/generations/voxcpm-tts/profiles.json'];
+/** Voice profile files: each engine's `profiles` entry in the shipped registry; user files live here. */
+const VOICE_REGISTRY_REL = ['plugins', 'kk', 'scripts', 'voice-engines.json'];
 const VOICE_USER_DIR = '.config/kk/voices';
 
 /** Preset files carry one of these suffixes; anything else in a preset directory is ignored. */
@@ -99,7 +100,22 @@ function overlay(base: readonly PresetEntry[], over: readonly PresetEntry[]): Pr
     return [...byName.values()].sort((left, right) => left.name.localeCompare(right.name));
 }
 
-/** Read one voice registry (`{name: settings}`) into presets; malformed JSON is skipped. */
+/** The profile files the shipped voice engine registry names (an unreadable registry is no shipped profiles). */
+function shippedVoiceProfiles(packageRoot: string): string[] {
+    try {
+        const registry = loadVoiceEngines(join(packageRoot, ...VOICE_REGISTRY_REL));
+        return registry.engines.flatMap((engine) => (engine.profiles === undefined ? [] : [engine.profiles]));
+    } catch {
+        return [];
+    }
+}
+
+/**
+ * Read one voice registry into presets; malformed JSON is skipped.
+ *
+ * Two shapes ship: a top-level name map (`{name: settings}`) and a `profiles` array whose entries
+ * carry a `name` (`{profiles: [{id, name, ...}]}`). Both list their profile names.
+ */
 async function voiceRegistry(file: string, source: PresetEntry['source'], fs: FileSystem): Promise<PresetEntry[]> {
     if (!(await fs.exists(file))) return [];
     let parsed: unknown;
@@ -109,9 +125,15 @@ async function voiceRegistry(file: string, source: PresetEntry['source'], fs: Fi
         return [];
     }
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return [];
-    return Object.keys(parsed as Record<string, unknown>)
-        .sort((left, right) => left.localeCompare(right))
-        .map((name) => ({ name, source, file }));
+    const record = parsed as Record<string, unknown>;
+    const names = Array.isArray(record.profiles)
+        ? record.profiles
+              .map((entry) =>
+                  entry !== null && typeof entry === 'object' ? (entry as Record<string, unknown>).name : undefined,
+              )
+              .filter((name): name is string => typeof name === 'string' && name !== '')
+        : Object.keys(record);
+    return [...new Set(names)].sort((left, right) => left.localeCompare(right)).map((name) => ({ name, source, file }));
 }
 
 /**
@@ -138,7 +160,7 @@ export async function collectPresets(options: CollectPresetsOptions): Promise<Pr
     }
 
     const shippedVoice: PresetEntry[] = [];
-    for (const relative of VOICE_SHIPPED) {
+    for (const relative of shippedVoiceProfiles(packageRoot)) {
         shippedVoice.push(...(await voiceRegistry(join(packageRoot, relative), 'shipped', fs)));
     }
     const userVoice: PresetEntry[] = [];

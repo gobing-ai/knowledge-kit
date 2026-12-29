@@ -1,3 +1,4 @@
+import { VIDEO_RENDER_PROVIDERS } from '@gobing-ai/kk-core';
 import { z } from 'zod';
 import { canonicalPlatformId, isCanonicalPlatformId } from './channels';
 
@@ -328,7 +329,7 @@ export const DeskPromoteVideoSchema = z
         audioPath: z.string().min(1).max(1000),
         format: z.enum(['editorial', 'avatar', 'hybrid-pip']).default('editorial'),
         style: z.enum(['neutral', 'daily-ai', 'salty-pilot']).default('neutral'),
-        provider: z.enum(['local-ken-burns', 'wan21-i2v', 'comfyui-minimax-h3', 'musetalk', 'echomimic-v2']).optional(),
+        provider: z.enum(VIDEO_RENDER_PROVIDERS).optional(),
         allowEditorialFallback: z.boolean().optional(),
         createVideoItem: z.boolean().default(false),
     })

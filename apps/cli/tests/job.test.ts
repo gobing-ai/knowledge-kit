@@ -6,14 +6,14 @@ import { openStore } from '@gobing-ai/kk-store';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import {
     CANCEL_SETTLE_WAIT_MS,
-    cancelVideoJob,
+    cancelJob,
     JobUsageError,
     reconcile,
     requestHash,
     resolveJobWorkspace,
     SUPERVISOR_STALE_MS,
-    statusVideoJob,
-    submitVideoJob,
+    statusJob,
+    submitJob,
     VIDEO_JOB_PROVIDER,
 } from '../src/job';
 import { main } from '../src/main';
@@ -113,7 +113,8 @@ describe('kk job — caller errors exit 2 without spawning', () => {
         const works = tempWorks();
         const bad = join(works, 'bad.json');
         createNodeFileSystem().writeFile(bad, '{ not json');
-        const malformed = await submitVideoJob({
+        const malformed = await submitJob({
+            kind: 'video-gen',
             requestPath: bad,
             outputPath: join(works, 'content.json'),
             worksDir: works,
@@ -122,7 +123,8 @@ describe('kk job — caller errors exit 2 without spawning', () => {
         }).catch((error: unknown) => error);
         expect(malformed).toBeInstanceOf(JobUsageError);
 
-        const missing = await submitVideoJob({
+        const missing = await submitJob({
+            kind: 'video-gen',
             requestPath: join(works, 'nope.json'),
             outputPath: join(works, 'content.json'),
             worksDir: works,
@@ -175,7 +177,8 @@ describe('kk job — submitter election', () => {
             },
         };
 
-        const first = await submitVideoJob({
+        const first = await submitJob({
+            kind: 'video-gen',
             requestPath: request,
             outputPath: output,
             worksDir: works,
@@ -185,7 +188,8 @@ describe('kk job — submitter election', () => {
         expect(first.provider).toBe(VIDEO_JOB_PROVIDER);
         expect(first.jobId.startsWith('vg-')).toBe(true);
 
-        const replay = await submitVideoJob({
+        const replay = await submitJob({
+            kind: 'video-gen',
             requestPath: request,
             outputPath: output,
             worksDir: works,
@@ -222,7 +226,8 @@ describe('kk job — submitter election', () => {
                 return 4_100;
             },
         };
-        const first = await submitVideoJob({
+        const first = await submitJob({
+            kind: 'video-gen',
             requestPath: request,
             outputPath: output,
             worksDir: works,
@@ -231,7 +236,8 @@ describe('kk job — submitter election', () => {
         });
 
         const otherOutput = join(works, 'other.json');
-        const mismatch = await submitVideoJob({
+        const mismatch = await submitJob({
+            kind: 'video-gen',
             requestPath: request,
             outputPath: otherOutput,
             worksDir: works,
@@ -253,7 +259,8 @@ describe('kk job — submitter election', () => {
     it('records a failed job when the supervisor cannot start', async () => {
         const works = tempWorks();
         const request = writeRequest(works);
-        const failed = await submitVideoJob({
+        const failed = await submitJob({
+            kind: 'video-gen',
             requestPath: request,
             outputPath: join(works, 'content.json'),
             worksDir: works,
@@ -281,7 +288,8 @@ describe('kk job — status and cancellation', () => {
     /** Seed a running job whose supervisor is this test process (alive, so no reconciliation). */
     async function seedRunning(works: string, key: string, supervisorPid = process.pid): Promise<string> {
         const request = writeRequest(works);
-        const { jobId } = await submitVideoJob({
+        const { jobId } = await submitJob({
+            kind: 'video-gen',
             requestPath: request,
             outputPath: join(works, 'content.json'),
             worksDir: works,
@@ -294,7 +302,7 @@ describe('kk job — status and cancellation', () => {
     it('reports pending/running as pending or running without reconciling a live supervisor', async () => {
         const works = tempWorks();
         const jobId = await seedRunning(works, 'k-status');
-        const status = await statusVideoJob({ jobId, worksDir: works });
+        const status = await statusJob({ kind: 'video-gen', jobId, worksDir: works });
         expect(status.state).toBe('pending');
 
         const store = await openStore({ path: resolveJobWorkspace(works, 'video-gen').storePath });
@@ -303,7 +311,7 @@ describe('kk job — status and cancellation', () => {
         } finally {
             await store.close();
         }
-        const running = await statusVideoJob({ jobId, worksDir: works });
+        const running = await statusJob({ kind: 'video-gen', jobId, worksDir: works });
         expect(running.state).toBe('running');
         expect(running.message).toBe('render in progress');
     });
@@ -320,7 +328,7 @@ describe('kk job — status and cancellation', () => {
         } finally {
             await store.close();
         }
-        const status = await statusVideoJob({ jobId, worksDir: works });
+        const status = await statusJob({ kind: 'video-gen', jobId, worksDir: works });
         expect(status.state).toBe('succeeded');
         expect(status.outputs).toEqual({ content_path: output });
     });
@@ -345,7 +353,8 @@ describe('kk job — status and cancellation', () => {
         }
 
         const stopCalls: string[][] = [];
-        const result = await cancelVideoJob({
+        const result = await cancelJob({
+            kind: 'video-gen',
             jobId,
             worksDir: works,
             deps: {
@@ -424,7 +433,7 @@ describe('kk job — status and cancellation', () => {
 
         // A failed stop is a command failure, never `{cancelled:true}` — and never a terminal row,
         // or the next cancel would answer "already terminal" and the session would leak for good.
-        await expect(cancelVideoJob({ jobId, worksDir: works, deps: stopWith(1) })).rejects.toThrow(
+        await expect(cancelJob({ kind: 'video-gen', jobId, worksDir: works, deps: stopWith(1) })).rejects.toThrow(
             /kk-video-session-f.*quota service unavailable.*reservation retained/,
         );
         const mid = await openStore({ path: storePath });
@@ -438,7 +447,9 @@ describe('kk job — status and cancellation', () => {
             await mid.close();
         }
 
-        expect(await cancelVideoJob({ jobId, worksDir: works, deps: stopWith(0) })).toEqual({ cancelled: true });
+        expect(await cancelJob({ kind: 'video-gen', jobId, worksDir: works, deps: stopWith(0) })).toEqual({
+            cancelled: true,
+        });
         const after = await openStore({ path: storePath });
         try {
             expect((await after.externalJobs.findByJobId(jobId))?.state).toBe('failed');
@@ -452,7 +463,8 @@ describe('kk job — status and cancellation', () => {
         const works = tempWorks();
         const jobId = await seedRunning(works, 'k-signalled');
         const signals: { pid: number; signal: string }[] = [];
-        const result = await cancelVideoJob({
+        const result = await cancelJob({
+            kind: 'video-gen',
             jobId,
             worksDir: works,
             deps: {
@@ -489,7 +501,8 @@ describe('kk job — status and cancellation', () => {
         const jobId = await seedRunning(works, 'k-lost', 999_999);
         // Far past the startup grace, with no live supervisor and a stale heartbeat.
         const later = Date.now() + SUPERVISOR_STALE_MS * 10;
-        const status = await statusVideoJob({
+        const status = await statusJob({
+            kind: 'video-gen',
             jobId,
             worksDir: works,
             deps: { now: () => later, processExecutor: quietExecutor(), sleep: async () => undefined },

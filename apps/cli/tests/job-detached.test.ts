@@ -10,6 +10,7 @@ import { type DetachedSupervisorArgs, launchDetachedSupervisor, supervisorArgv }
  */
 
 const ARGS: DetachedSupervisorArgs = {
+    kind: 'video-gen',
     jobId: 'vg-1234',
     worksDir: '/works',
     token: 'token-5678',

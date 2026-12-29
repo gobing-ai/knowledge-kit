@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import parityVectors from '../../omni-voice-gen/tests/fixtures/qc-parity-vectors.json';
-import { auditVoiceSegments, type VoiceboxClient, type VoiceScript } from '../src/index';
+import { auditVoiceSegments, type VoiceProvider, type VoiceScript } from '../src/index';
 
 interface ParityVector {
     name: string;
@@ -28,7 +28,7 @@ describe('QC parity vectors (shared with omni-voice-gen qc.py)', () => {
                 transcribe: async () => {
                     throw new Error('transcription must come from metadata in parity vectors');
                 },
-            } as unknown as VoiceboxClient;
+            } as unknown as VoiceProvider;
 
             const report = await auditVoiceSegments(script, [new Uint8Array(100)], [meta], neverClient);
 

@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { closeSync, openSync } from 'node:fs';
+import type { JobKind } from './job';
 
 /**
  * Detached launch of the `kk job __supervise` child (task 0464 R3, ADR-066).
@@ -16,6 +17,7 @@ import { closeSync, openSync } from 'node:fs';
 
 /** What the supervisor needs to identify itself and find its run directory. */
 export interface DetachedSupervisorArgs {
+    kind: JobKind;
     jobId: string;
     worksDir: string;
     token: string;
@@ -28,7 +30,7 @@ export interface DetachedSupervisorArgs {
  * spawning anything.
  */
 export function supervisorArgv(args: DetachedSupervisorArgs, entry: string): string[] {
-    return [entry, 'job', '__supervise', 'video-gen', args.jobId, '--works-dir', args.worksDir, '--token', args.token];
+    return [entry, 'job', '__supervise', args.kind, args.jobId, '--works-dir', args.worksDir, '--token', args.token];
 }
 
 /**
@@ -44,11 +46,11 @@ export function launchDetachedSupervisor(args: DetachedSupervisorArgs): number {
     }
     const log = openSync(args.logPath, 'a');
     try {
-        const child = spawn(
-            process.execPath,
-            [entry, 'job', '__supervise', 'video-gen', args.jobId, '--works-dir', args.worksDir, '--token', args.token],
-            { detached: true, stdio: ['ignore', log, log], env: process.env },
-        );
+        const child = spawn(process.execPath, supervisorArgv(args, entry), {
+            detached: true,
+            stdio: ['ignore', log, log],
+            env: process.env,
+        });
         child.unref();
         if (child.pid === undefined) throw new Error('supervisor spawn returned no pid');
         return child.pid;

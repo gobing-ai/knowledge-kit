@@ -358,6 +358,12 @@ function makeFixture(packageRoot?: string): Fixture {
         ? join(packageRoot, 'plugins/kk/scripts/kk-workflow-stages.ts')
         : join(pkg, 'apps/cli/plugins/kk/scripts/kk-workflow-stages.ts');
     writeFileSync(stagePath, STAGE_STUB);
+    if (!packageRoot) {
+        writeFileSync(
+            join(pkg, 'apps/cli/plugins/kk/scripts/voice-engines.json'),
+            readFileSync(join(REPO, 'plugins/kk/scripts/voice-engines.json'), 'utf-8'),
+        );
+    }
     writeFileSync(
         join(plugins, 'generations/news-report-gen/plugin.json'),
         JSON.stringify({ name: 'news-report-gen', kind: 'generator', entry: 'entry.ts', version: '0.0.1' }),

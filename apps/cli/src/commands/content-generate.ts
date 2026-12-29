@@ -31,16 +31,23 @@
  * validates against the noun's own enum, so `kk article generate-check --step curate` is a usage
  * error and `kk news generate-check --step outline` is one too.
  */
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { createNodeFileSystem, type FileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { setDefaultOutputTargets } from '@gobing-ai/ts-utils';
 import { type Command, CommanderError } from 'commander';
+import {
+    findVoiceEngine,
+    loadVoiceEngines,
+    type VoiceEngineRegistry,
+    voiceEngineNames,
+} from '../../../../plugins/kk/scripts/voice-engines';
 import { ContentTypeSkillMissingError, resolveContentType, resolveRun } from '../content-types';
+import { type ImageRoute, ImageRoutesConfigError, resolveImageRoute } from '../image-routes';
 import { consoleOutput } from '../output';
 import { resolvePackageRoot } from '../package-root';
 import { BundleSchema, checkPublishMatrix, resolveBundlePath, runPublishMatrixBundle } from '../publish-matrix';
 import { generateRunReport, noContentReason } from '../run-report';
-import { runStage } from '../stage';
+import { resolveStagesScript, runStage } from '../stage';
 import { type ContentConfigDocument, configPath, expandHome, readConfig, resolveWorksDir } from './content';
 import {
     ARTICLE_CHECK_STEPS,
@@ -62,29 +69,22 @@ const PARSE_JSON: (raw: string) => unknown = JSON.parse.bind(JSON);
 const NEWS_TOPIC = 'ai-news';
 
 /**
- * The engines `generate-voice --engine` accepts (design §1.3).
- *
- * `voicebox` is the local REST renderer (`voice-gen`, the shared pipeline every other engine
- * reuses): `daily-generate` has always mapped it (`VOICE_DRIVERS.voicebox = 'voice-gen'`,
- * `plugins/kk/scripts/daily-stages.ts:1376`), but this list omitted it, so the one engine that needs
- * no cloud credits could not be selected by the verb (2026-11-20: voxcpm measured ~19x realtime and
- * its worker died mid-section, gemini's primary project answered HTTP 402 on every call).
+ * The engines `generate-voice --engine` accepts (design §1.3) live in
+ * `plugins/kk/scripts/voice-engines.json` — read beside the stage script, so the CLI validates
+ * against the file its stage will use. The `--engine` help text is static: commands are registered
+ * before any file is read.
  */
-const VOICE_ENGINES = ['voxcpm', 'gemini', 'omnivoice', 'voicebox', 'vibe-voice'] as const;
-type VoiceEngine = (typeof VOICE_ENGINES)[number];
+const VOICE_ENGINE_HELP = 'one engine name or alias from the voice engine registry (default voxcpm)';
 
-/**
- * Engine → the driver token the stage bodies use. `daily-generate` spells its third driver
- * `ominivoice` (its own key, kept as it is — a stage body is never edited here) while design §1.3
- * spells the flag value `omnivoice`.
- */
-const ENGINE_DRIVERS: Record<VoiceEngine, string> = {
-    voxcpm: 'voxcpm',
-    gemini: 'gemini',
-    omnivoice: 'ominivoice',
-    voicebox: 'voicebox',
-    'vibe-voice': 'vibe-voice',
-};
+/** The registry file the stage sibling beside the resolved stages script owns. */
+function voiceEngineRegistry(verb: string): VoiceEngineRegistry {
+    const file = join(dirname(resolveStagesScript()), 'voice-engines.json');
+    try {
+        return loadVoiceEngines(file);
+    } catch (error) {
+        return fail(1, `kk.content.${verb}`, `kk ${verb}: ${(error as Error).message}`);
+    }
+}
 
 /** The steps `generate-check --step` accepts for the news noun (design §1.3; the article column lives in `content-generate-article.ts`). */
 const NEWS_CHECK_STEPS = ['curate', 'script'] as const;
@@ -187,8 +187,8 @@ export interface GenerateContext {
     /** The run identity the store selection and the bundle namings record. */
     runId: string;
     settings: NewsStageSettings;
-    /** `--engine`, for the one row that takes it. */
-    engine: VoiceEngine;
+    /** `--engine`, canonical voice engine name, for the one row that takes it. */
+    engine: string;
     /** `--step`, for `generate-check`. */
     step: string;
     /** `--final`, for `generate-check`. */
@@ -307,19 +307,31 @@ export function resolveNewsSettings(config: ContentConfigDocument): NewsStageSet
         }
         Object.assign(settings, { [key]: value });
     }
+    // B9 / 0575: `image_routes` decides provider/model/fallback per use; existing cover_*/xhs_*
+    // settings win over routes when their key is present in the raw block. The whole block is
+    // validated at once (exit 2 naming the key) before anything is spent.
+    let cover: ImageRoute;
+    let card: ImageRoute;
+    try {
+        cover = resolveImageRoute('cover', config) as ImageRoute;
+        card = resolveImageRoute('card', config) as ImageRoute;
+    } catch (error) {
+        if (error instanceof ImageRoutesConfigError) fail(2, 'kk.content.generate', error.message);
+        throw error;
+    }
+    settings.cover_provider = cover.provider;
+    settings.cover_model = cover.model;
+    settings.cover_fallback = cover.fallback;
+    settings.xhs_provider = card.provider;
+    settings.xhs_model = card.model;
+    settings.xhs_fallback = card.fallback;
     // A local pin is strict even if an older profile still carries MiniMax's model
     // and fallback. Cover and XHS remain independent for intentionally mixed runs.
     if (settings.cover_provider === 'h3-local') {
-        settings.cover_model = 'h3';
-        settings.cover_fallback = '';
         if (settings.cover_ref_provider) {
             settings.cover_ref_provider = 'h3-local';
             settings.cover_ref_model = 'h3';
         }
-    }
-    if (settings.xhs_provider === 'h3-local') {
-        settings.xhs_model = 'h3';
-        settings.xhs_fallback = '';
     }
     return settings;
 }
@@ -759,7 +771,7 @@ const ARGS = {
         ctx.runDate,
         ctx.settings.plugins_path,
         String(ctx.settings.transcode_mp3),
-        ENGINE_DRIVERS[ctx.engine],
+        ctx.engine,
         '1',
         String(ctx.settings.episode_max_minutes),
         String(ctx.settings.episode_min_minutes),
@@ -1247,12 +1259,18 @@ function validRunDate(raw: string | undefined, verb: string): string | undefined
     return digits;
 }
 
-function parseEngine(raw: string | undefined, verb: string): VoiceEngine {
-    const engine = raw ?? 'voxcpm';
-    if (!(VOICE_ENGINES as readonly string[]).includes(engine)) {
-        return fail(2, `kk.content.${verb}`, `kk ${verb}: --engine must be one of ${VOICE_ENGINES.join('|')}`);
+function parseEngine(raw: string | undefined, verb: string): string {
+    const requested = raw ?? 'voxcpm';
+    const registry = voiceEngineRegistry(verb);
+    const engine = findVoiceEngine(registry, requested);
+    if (engine === undefined) {
+        return fail(
+            2,
+            `kk.content.${verb}`,
+            `kk ${verb}: --engine must be one of ${voiceEngineNames(registry).join('|')}`,
+        );
     }
-    return engine as VoiceEngine;
+    return engine.name;
 }
 
 function parseBundleStage(raw: string | undefined, verb: string): BundleStage {
@@ -1517,7 +1535,7 @@ export function registerContentGenerateVerbs(group: Command, noun: string, defau
         defaultType,
         'generate-voice',
         'synthesize the episode with exactly one engine',
-        (command) => workDir(command).option('--engine <engine>', VOICE_ENGINES.join('|'), 'voxcpm'),
+        (command) => workDir(command).option('--engine <engine>', VOICE_ENGINE_HELP, 'voxcpm'),
     );
     verbCommand(group, noun, defaultType, 'generate-cards', 'render the card series', (command) => workDir(command));
     verbCommand(

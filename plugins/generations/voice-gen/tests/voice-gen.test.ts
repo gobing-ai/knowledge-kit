@@ -18,9 +18,9 @@ import {
     resolveEffectsChain,
     resolveInstruct,
     transcodeWavToMp3,
-    type VoiceboxClient,
-    type VoiceboxGenerateBody,
     type VoiceboxProfile,
+    type VoiceGenerateBody,
+    type VoiceProvider,
     validateVoiceScript,
 } from '../src/index';
 
@@ -87,14 +87,14 @@ describe('voice-gen generator plugin (0070)', () => {
         }
     });
 
-    function createMockClient(overrides: Partial<VoiceboxClient> = {}): VoiceboxClient {
+    function createMockClient(overrides: Partial<VoiceProvider> = {}): VoiceProvider {
         const defaultProfiles: VoiceboxProfile[] = [
             { id: 'prof-1', name: 'Robin' },
             { id: 'prof-2', name: 'Narrator' },
             { id: 'prof-3', name: 'Host' },
         ];
 
-        const generatedBodies: VoiceboxGenerateBody[] = [];
+        const generatedBodies: VoiceGenerateBody[] = [];
         let genCounter = 0;
 
         return {
@@ -108,7 +108,7 @@ describe('voice-gen generator plugin (0070)', () => {
                 }
                 return matched;
             },
-            generate: async (body: VoiceboxGenerateBody) => {
+            generate: async (body: VoiceGenerateBody) => {
                 generatedBodies.push(body);
                 genCounter++;
                 return { id: `gen-${genCounter}` };
@@ -158,7 +158,7 @@ describe('voice-gen generator plugin (0070)', () => {
         };
         writeFileSync(inputPath, JSON.stringify([doc]));
 
-        const calls: VoiceboxGenerateBody[] = [];
+        const calls: VoiceGenerateBody[] = [];
         const client = createMockClient({
             generate: async (body) => {
                 calls.push(body);
@@ -210,7 +210,7 @@ segments:
         };
         writeFileSync(inputPath, JSON.stringify([doc]));
 
-        const calls: VoiceboxGenerateBody[] = [];
+        const calls: VoiceGenerateBody[] = [];
         const client = createMockClient({
             generate: async (body) => {
                 calls.push(body);
@@ -304,7 +304,7 @@ segments:
         };
         writeFileSync(inputPath, JSON.stringify([doc]));
 
-        const calls: VoiceboxGenerateBody[] = [];
+        const calls: VoiceGenerateBody[] = [];
         let transcribeCount = 0;
         const client = createMockClient({
             generate: async (body) => {
@@ -351,7 +351,7 @@ segments:
         };
         writeFileSync(inputPath, JSON.stringify([doc]));
 
-        const calls: VoiceboxGenerateBody[] = [];
+        const calls: VoiceGenerateBody[] = [];
         let transcribeCount = 0;
         const client = createMockClient({
             generate: async (body) => {
@@ -535,7 +535,7 @@ segments:
         };
         writeFileSync(inputPath, JSON.stringify([doc]));
 
-        const calls: VoiceboxGenerateBody[] = [];
+        const calls: VoiceGenerateBody[] = [];
         const client = createMockClient({
             generate: async (body) => {
                 calls.push(body);
@@ -613,7 +613,7 @@ segments:
         };
         writeFileSync(inputPath, JSON.stringify([doc]));
 
-        const calls: VoiceboxGenerateBody[] = [];
+        const calls: VoiceGenerateBody[] = [];
         const client = createMockClient({
             generate: async (body) => {
                 calls.push(body);
@@ -1105,7 +1105,7 @@ segments:
         };
 
         writeFileSync(inputPath, JSON.stringify([multiSpeakerDoc]));
-        const generatedBodies: VoiceboxGenerateBody[] = [];
+        const generatedBodies: VoiceGenerateBody[] = [];
         const mockClient = createMockClient({
             generate: async (body) => {
                 generatedBodies.push(body);

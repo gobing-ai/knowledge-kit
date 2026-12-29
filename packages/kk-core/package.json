@@ -3,7 +3,8 @@
     "type": "module",
     "private": true,
     "exports": {
-        ".": "./src/index.ts"
+        ".": "./src/index.ts",
+        "./video-providers": "./src/video-providers.ts"
     },
     "scripts": {
         "test": "NODE_ENV=test bun test --coverage --coverage-dir=.coverage --reporter=dots",

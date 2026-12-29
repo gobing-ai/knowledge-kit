@@ -2,11 +2,11 @@
 schema_version: 1
 id: "B81"
 name: "Generation jobs over MCP"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-29T06:02:13.477Z"
-updated_at: "2026-12-29T06:51:06.556Z"
+updated_at: "2026-12-29T18:35:24.328Z"
 ---
 
 # B81: Generation jobs over MCP
@@ -125,7 +125,7 @@ Feature: Generation jobs over MCP
 | WBS | Task | Status |
 | --- | ---- | ------ |
 | 0580 | Expose generation jobs over MCP and prove the feature end to end | todo |
-| 0577 | Run voice and image generation as durable jobs | todo |
+| 0577 | Run voice and image generation as durable jobs | testing |
 | 0578 | Run heavy local models one at a time and protect the daily run | todo |
 | 0579 | Cap agent spending before a paid job starts | todo |
 <!-- END AUTO-GENERATED -->
@@ -133,3 +133,6 @@ Feature: Generation jobs over MCP
 ## Notes
 
 ## History
+
+- 2026-12-29T18:35:24.328Z backlog → active (system)
+

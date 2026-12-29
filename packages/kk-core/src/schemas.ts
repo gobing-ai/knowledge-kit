@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { VIDEO_RENDER_PROVIDERS } from './video-providers';
 
 /** One ingested document unit; `body` is the primary text/markdown payload. */
 export const DocSchema = z.object({
@@ -94,14 +95,7 @@ export const omniVoiceGenContentSchema = ContentSchema.extend({
 export const VideoVisualModeSchema = z.enum(['editorial', 'avatar', 'hybrid-pip']);
 
 /** Renderer that produced the visual layer; the local provider ships first, Colab GPU providers follow. */
-export const VideoRenderProviderSchema = z.enum([
-    'local-ken-burns',
-    'wan21-i2v',
-    // D91 R7 (0459): opt-in MiniMax H3 motion loops through a pinned ComfyUI API graph on Colab.
-    'comfyui-minimax-h3',
-    'musetalk',
-    'echomimic-v2',
-]);
+export const VideoRenderProviderSchema = z.enum(VIDEO_RENDER_PROVIDERS);
 
 /**
  * Where a Colab-rendered visual layer came from (D91 0459 R2): the job's cache mode, the pinned and the

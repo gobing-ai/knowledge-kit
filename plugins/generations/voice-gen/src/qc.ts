@@ -1,5 +1,5 @@
 import { type ParsedWav, parseWav } from './concat';
-import type { VoiceboxClient } from './voicebox-client';
+import type { VoiceProvider } from './voicebox-client';
 import type { VoiceScript, VoiceSegment } from './voicescript';
 
 export interface SegmentQualityAudit {
@@ -190,7 +190,7 @@ export async function auditVoiceSegments(
         verifyRetries?: number;
         loudnessDip?: boolean;
     }>,
-    client?: VoiceboxClient,
+    client?: VoiceProvider,
 ): Promise<VoiceQualityReport> {
     const audits: SegmentQualityAudit[] = [];
     const criticalIssues: string[] = [];

@@ -9,6 +9,16 @@ defaults:
   maxResults: 8
   fixture: false
 
+# Named image routes (B9 / 0575): `provider` is required (a name from kk-core's
+# IMAGE_PROVIDER_NAMES); `model` is optional (the provider's own default when omitted); `fallback`
+# is `true` or a list of provider names, and omitting it means no fallback. A `cover_*` / `xhs_*`
+# provider key in `workflows.kk-news-generate` still wins over the route for that use.
+# image_routes:
+#   cover:  { provider: minimax, model: image-01 }
+#   card:   { provider: minimax, model: image-01, fallback: true }
+#   figure: { provider: minimax }
+#   desk:   { provider: openai, fallback: [google] }
+
 # Per-workflow settings. `publish_preset` names the publish preset that owns the daily channel
 # matrix (files live in `plugins/kk/publish-presets/`, overridable per project under
 # `.kk/publish-presets/`). The preset decides WHICH channels publish, and since the ADR-022

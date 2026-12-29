@@ -70,6 +70,10 @@ export interface ContentConfigDocument extends ContentTypeConfig {
     workflows_dir?: unknown;
     /** Per-workflow settings (design §2: everything `content_types` does not answer). */
     workflows?: unknown;
+    /** Image provider routes per use (`cover`, `card`, `figure`, `desk`; B9 / 0575). */
+    image_routes?: unknown;
+    /** Durable job settings (`protected_start`; B81 / 0578). */
+    jobs?: unknown;
 }
 
 const parseYaml = Bun.YAML.parse.bind(Bun.YAML);

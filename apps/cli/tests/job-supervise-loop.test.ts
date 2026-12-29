@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStore } from '@gobing-ai/kk-store';
 import { createNodeFileSystem, type PipeProcess } from '@gobing-ai/ts-runtime';
-import { resolveJobWorkspace, submitVideoJob, VIDEO_JOB_DEADLINE_MS } from '../src/job';
-import { superviseVideoJob } from '../src/job-supervisor';
+import { resolveJobWorkspace, submitJob, VIDEO_JOB_DEADLINE_MS } from '../src/job';
+import { superviseJob } from '../src/job-supervisor';
 
 /**
  * 0464 R3/R6 — the supervision loop itself: spawn the executor child, heartbeat, honour the
@@ -52,7 +52,8 @@ async function seed(works: string, key: string, options: { pastDeadline?: boolea
     const request = join(works, 'request.json');
     await fs.writeFile(request, '{"topic":"t"}');
     const output = join(works, 'content.json');
-    const { jobId } = await submitVideoJob({
+    const { jobId } = await submitJob({
+        kind: 'video-gen',
         requestPath: request,
         outputPath: output,
         worksDir: works,
@@ -78,12 +79,13 @@ const executorThat = (child: PipeProcess) => ({
     runStreaming: () => child,
 });
 
-describe('superviseVideoJob', () => {
+describe('superviseJob', () => {
     it('stores succeeded with the bound content_path after a fresh output lands', async () => {
         const works = tempDir();
         const { jobId, output } = await seed(works, 'k-success');
         process.env.KK_FAKE_CHILD_OUT = output;
-        const code = await superviseVideoJob({
+        const code = await superviseJob({
+            kind: 'video-gen',
             jobId,
             worksDir: works,
             token: (await tokenOf(works, jobId)) ?? '',
@@ -106,7 +108,8 @@ describe('superviseVideoJob', () => {
     it('fails the job when the executor leaves no fresh Content', async () => {
         const works = tempDir();
         const { jobId } = await seed(works, 'k-no-output');
-        const code = await superviseVideoJob({
+        const code = await superviseJob({
+            kind: 'video-gen',
             jobId,
             worksDir: works,
             token: (await tokenOf(works, jobId)) ?? '',
@@ -128,7 +131,8 @@ describe('superviseVideoJob', () => {
         const { jobId } = await seed(works, 'k-deadline', { pastDeadline: true });
         // Submitting two hours "ago" puts the persisted 2 h deadline in the past, so the supervisor's
         // own timer fires on its first tick — the same path a real expired render takes.
-        const code = await superviseVideoJob({
+        const code = await superviseJob({
+            kind: 'video-gen',
             jobId,
             worksDir: works,
             token: (await tokenOf(works, jobId)) ?? '',
@@ -152,7 +156,8 @@ describe('superviseVideoJob', () => {
     it('refuses to supervise a job it does not own, and touches nothing', async () => {
         const works = tempDir();
         const { jobId } = await seed(works, 'k-owner');
-        const code = await superviseVideoJob({
+        const code = await superviseJob({
+            kind: 'video-gen',
             jobId,
             worksDir: works,
             token: 'not-the-token',
@@ -176,7 +181,8 @@ describe('superviseVideoJob', () => {
         } finally {
             await store.close();
         }
-        const code = await superviseVideoJob({
+        const code = await superviseJob({
+            kind: 'video-gen',
             jobId,
             worksDir: works,
             token: (await tokenOf(works, jobId)) ?? '',
@@ -194,7 +200,8 @@ describe('superviseVideoJob', () => {
     it('fails closed when the CLI entry cannot be resolved', async () => {
         const works = tempDir();
         const { jobId } = await seed(works, 'k-no-entry');
-        const code = await superviseVideoJob({
+        const code = await superviseJob({
+            kind: 'video-gen',
             jobId,
             worksDir: works,
             token: (await tokenOf(works, jobId)) ?? '',
@@ -216,7 +223,8 @@ describe('superviseVideoJob', () => {
         const { jobId } = await seed(works, 'k-sigterm');
         const killed: number[] = [];
         const slow = fakeChild({ content: '{"body":"too late"}', delayMs: 5_000, pid: 6161 });
-        const running = superviseVideoJob({
+        const running = superviseJob({
+            kind: 'video-gen',
             jobId,
             worksDir: works,
             token: (await tokenOf(works, jobId)) ?? '',
@@ -248,7 +256,8 @@ describe('superviseVideoJob', () => {
         } finally {
             await store.close();
         }
-        const code = await superviseVideoJob({
+        const code = await superviseJob({
+            kind: 'video-gen',
             jobId,
             worksDir: works,
             token: (await tokenOf(works, jobId)) ?? '',

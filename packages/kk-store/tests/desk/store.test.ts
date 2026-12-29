@@ -25,7 +25,7 @@ describe('openDeskStore', () => {
         // tables arrive through `0005_desk_merge`, the reader-comment column via `0006_desk_post_comments`),
         // not the desk's own pre-merge set.
         const store = await openDeskDb();
-        expect(store.appliedMigrations).toBe(6);
+        expect(store.appliedMigrations).toBe(7);
         expect(await store.listItems()).toEqual([]);
         expect(await store.listMetrics()).toEqual([]);
     });

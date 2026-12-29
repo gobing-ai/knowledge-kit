@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ContentSchema, type Doc } from '@gobing-ai/kk-core';
 import { createBufferTarget, setDefaultOutputTargets } from '@gobing-ai/ts-utils';
-import type { VoiceboxGenerateBody } from '@gobing-ai/voice-gen';
+import type { VoiceGenerateBody } from '@gobing-ai/voice-gen';
 import { createGeminiVoiceClient, GEMINI_TTS_DEFAULT_MODEL, main } from '../src/index';
 
 /** 24 kHz mono s16le WAV with a constant non-zero level (no loudness dip). */
@@ -59,7 +59,7 @@ function stubFetch(responder: (call: Call, n: number) => Response | Promise<Resp
 }
 
 const noSleep = async () => {};
-const body = (over: Partial<VoiceboxGenerateBody> = {}): VoiceboxGenerateBody => ({
+const body = (over: Partial<VoiceGenerateBody> = {}): VoiceGenerateBody => ({
     profile_id: 'voice_abc',
     text: '你好世界',
     language: 'zh',

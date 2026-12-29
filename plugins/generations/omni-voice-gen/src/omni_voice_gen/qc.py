@@ -2,7 +2,7 @@
 aggregate). Loudness-dip detection lives in audio.py (spec §2 layout); thresholds identical (D7).
 
 Delta from the TS source: transcription is supplied by a Backend (sync
-`transcribe(wav, language) -> str`, may raise) instead of the async VoiceboxClient.
+`transcribe(wav, language) -> str`, may raise) instead of the async VoiceProvider.
 """
 
 from __future__ import annotations

@@ -208,6 +208,15 @@ const STORE_V2_SQL = [
  * `SPUR_JOB_KEY`, so its PRIMARY KEY is the submitter election; `external_job_sessions.ref` is the
  * unique Colab session name, so the reservation ledger is keyed by the thing that actually spends.
  */
+const JOB_SPEND_DDL = `CREATE TABLE IF NOT EXISTS "job_spend" (
+  "key" text PRIMARY KEY NOT NULL,
+  "request_hash" text NOT NULL,
+  "provider" text NOT NULL,
+  "estimate_usd" real NOT NULL,
+  "settled_usd" real,
+  "created_at" integer NOT NULL DEFAULT 0
+);`;
+
 const EXTERNAL_JOBS_DDL = `CREATE TABLE IF NOT EXISTS "external_jobs" (
   "key" text PRIMARY KEY NOT NULL,
   "job_id" text NOT NULL UNIQUE,
@@ -391,6 +400,7 @@ export const KK_MIGRATIONS: readonly KkMigration[] = [
         id: '0006_desk_post_comments',
         sql: "ALTER TABLE desk_account_posts ADD COLUMN comments_json TEXT NOT NULL DEFAULT '[]';",
     },
+    { id: '0007_job_spend', sql: JOB_SPEND_DDL, atomic: true },
 ];
 
 /**

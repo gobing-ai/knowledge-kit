@@ -39,7 +39,8 @@ export type SettingRule =
     | { kind: 'number' }
     | { kind: 'boolean' }
     | { kind: 'duration' }
-    | { kind: 'choice'; values: readonly string[] };
+    | { kind: 'choice'; values: readonly string[] }
+    | { kind: 'voice-engine' };
 
 /**
  * The per-workflow allowlisted settings (§9). Every key absent from this table — free text,
@@ -53,7 +54,7 @@ const FAMILY_SETTINGS: Readonly<Record<WorkflowFamily, Readonly<Record<string, S
     'kk-daily-ai-voice2': {
         window: { kind: 'duration' },
         language: { kind: 'choice', values: ['en', 'zh', 'ja'] },
-        vdriver: { kind: 'choice', values: ['voicebox', 'ominivoice', 'gemini', 'voxcpm', 'vibe-voice', 'vibevoice'] },
+        vdriver: { kind: 'voice-engine' },
         skip_review: { kind: 'boolean' },
         transcode_mp3: { kind: 'boolean' },
         cover_enabled: { kind: 'boolean' },

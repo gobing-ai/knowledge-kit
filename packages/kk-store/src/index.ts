@@ -52,6 +52,12 @@ export {
 } from './dao/external-jobs';
 export { type ItemRecord, ItemsDao, type StoredDoc, type UpsertDocsResult } from './dao/items';
 export {
+    JobSpendDao,
+    type JobSpendRecord,
+    type JobSpendReserveInput,
+    type JobSpendReserveResult,
+} from './dao/job-spend';
+export {
     type CurrentLabelRecord,
     HIGH_CONFIDENCE_MIN,
     LABEL_CONFIDENCE_LEVELS,

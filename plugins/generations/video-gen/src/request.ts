@@ -6,6 +6,7 @@ import {
     VideoVisualModeSchema,
 } from '@gobing-ai/kk-core';
 import { z } from 'zod';
+import { AVATAR_PROVIDERS, EDITORIAL_PROVIDERS } from './provider-table';
 
 /**
  * Visual modes this milestone actually renders. `avatar` and `hybrid-pip` are declared in the
@@ -15,20 +16,8 @@ import { z } from 'zod';
 /** Visual modes this build renders (0452 lifts the editorial-only guard). */
 export const SHIPPED_VISUAL_MODES = ['editorial', 'avatar', 'hybrid-pip'] as const;
 
-/** Visual providers this build can actually produce. */
-export const SHIPPED_PROVIDERS = [
-    'local-ken-burns',
-    'wan21-i2v',
-    'comfyui-minimax-h3',
-    'musetalk',
-    'echomimic-v2',
-] as const;
-
-/** Providers an editorial reel can render. */
-export const EDITORIAL_PROVIDERS = ['local-ken-burns', 'wan21-i2v', 'comfyui-minimax-h3'] as const;
-
-/** Providers an avatar request may name; `hybrid-pip` overlays a MuseTalk bubble only. */
-export const AVATAR_PROVIDERS = ['musetalk', 'echomimic-v2'] as const;
+// B9 / 0576: the provider lists derive from the behavior table; the names come from kk-core.
+export { AVATAR_PROVIDERS, EDITORIAL_PROVIDERS, SHIPPED_PROVIDERS } from './provider-table';
 
 /** Image extensions an accepted host portrait may carry. */
 export const PORTRAIT_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp'] as const;

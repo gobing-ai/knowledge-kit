@@ -1,9 +1,9 @@
 ---
 kind: design
 title: Media provider registries
-status: accepted
+status: shipped
 created_at: 2026-12-28
-updated_at: 2026-12-28
+updated_at: 2026-12-29
 related: [B9, B81]
 tags: [contract, B9, cli, config]
 ---
@@ -12,8 +12,8 @@ tags: [contract, B9, cli, config]
 
 ## 1. Issue and scope
 
-Approved for feature B9; nothing here is implemented yet. Voice engine facts are repeated in the CLI, the Board
-and the daily stages. Each image caller picks its own provider. Video selects providers with `if` branches
+Shipped for feature B9 (tasks 0574–0576, 2026-12-29). At design time voice engine facts were repeated in the CLI, the Board
+and the daily stages. At design time each image caller picked its own provider. Video selected providers with `if` branches
 and repeats its provider list. The change moves those facts into one place per modality. It adds no generic
 media interface: `ImageProvider`, the separate voice plugins, the workflow fallback nodes and the
 omni-voice-gen Python pipeline stay as they are. Generation jobs over MCP are B81
@@ -49,7 +49,7 @@ omni-voice-gen Python pipeline stay as they are. Generation jobs over MCP are B8
 }
 ```
 
-Optional per engine: `profiles` (package-relative file) and `batch` (`env`, `manifest`, `label`).
+Optional per engine: `profiles` (package-relative file), `batch` (`env`, `manifest`, `label`) and `local` (boolean; `false` for hosted `gemini`; a missing value reads as true, B81 0578).
 
 | Engine | Alias | Plugin | Fit | Ceiling |
 | --- | --- | --- | --- | --- |

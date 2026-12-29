@@ -1,10 +1,10 @@
 import { afterAll, describe, expect, it } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
-import { requestHash, submitVideoJob } from '../../src/job';
+import { requestHash, submitJob } from '../../src/job';
 import { main } from '../../src/main';
 import { captureOutput } from '../capture';
 
@@ -63,7 +63,8 @@ describe('kk job — argv surface', () => {
         const request = writeRequest(works);
         const output = join(works, 'content.json');
         // Seed the row through the function seam so the argv call exercises only the mismatch path.
-        await submitVideoJob({
+        await submitJob({
+            kind: 'video-gen',
             requestPath: request,
             outputPath: output,
             worksDir: works,
@@ -103,6 +104,86 @@ describe('kk job — argv surface', () => {
         ]);
         expect(result.code).toBe(1);
         expect(result.err).toContain('kk.job.supervise.failed');
+    });
+
+    it('agent mode refuses misplaced args with exit-0 JSON and operator mode keeps exit 2', async () => {
+        const works = tempWorks();
+        const configFile = join(works, 'agent-config.yaml');
+        writeFileSync(configFile, `works_dir: ${works}\n`);
+        const previous = process.env.KK_CONFIG;
+        process.env.KK_CONFIG = configFile;
+        try {
+            const refused = async (args: string[]) => {
+                const result = await run(args);
+                expect(result.code, result.err).toBe(0);
+                return onlyJsonObject(result.out);
+            };
+            expect((await refused(['job', 'submit', 'voice', '--agent', '--json', '--kind', 'voice'])).status).toBe(
+                'refused',
+            );
+            expect(
+                (
+                    await refused([
+                        'job',
+                        'submit',
+                        '--agent',
+                        '--json',
+                        '--kind',
+                        'voice',
+                        '--key',
+                        'k',
+                        '--text',
+                        't',
+                        '--in',
+                        'x',
+                    ])
+                ).status,
+            ).toBe('refused');
+            expect(
+                (await refused(['job', 'submit', '--agent', '--json', '--kind', 'voice', '--key', 'k', '--text', 't']))
+                    .error,
+            ).toContain('engine');
+            expect(
+                (await refused(['job', 'status', 'voice', 'id', '--agent', '--json', '--kind', 'voice'])).status,
+            ).toBe('refused');
+            expect(
+                (
+                    await refused([
+                        'job',
+                        'status',
+                        '--agent',
+                        '--json',
+                        '--kind',
+                        'voice',
+                        '--job-id',
+                        'nope',
+                        '--works-dir',
+                        works,
+                    ])
+                ).status,
+            ).toBe('refused');
+            expect(
+                (await refused(['job', 'status', '--agent', '--json', '--kind', 'voice', '--job-id', 'nope'])).error,
+            ).toContain('unknown agent');
+            expect((await refused(['job', 'cancel', 'voice', 'id', '--agent', '--json'])).status).toBe('refused');
+            expect(
+                (await refused(['job', 'cancel', '--agent', '--json', '--kind', 'voice', '--job-id', 'nope'])).error,
+            ).toContain('unknown agent');
+        } finally {
+            if (previous === undefined) delete process.env.KK_CONFIG;
+            else process.env.KK_CONFIG = previous;
+        }
+
+        // Operator mode errors stay exit 2 and name the missing pieces.
+        const missingKind = await run(['job', 'submit', '--in', join(works, 'request.json')]);
+        expect(missingKind.code).toBe(2);
+        const missingPaths = await run(['job', 'submit', 'video-gen']);
+        expect(missingPaths.code).toBe(2);
+        expect(onlyJsonObject(missingPaths.out).error).toContain('operator mode needs');
+        const missingStatus = await run(['job', 'status']);
+        expect(missingStatus.code).toBe(2);
+        const missingCancel = await run(['job', 'cancel']);
+        expect(missingCancel.code).toBe(2);
     });
 
     it('hashes the request payload deterministically', () => {

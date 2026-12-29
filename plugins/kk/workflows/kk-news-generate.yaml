@@ -56,6 +56,9 @@ vars:
   # fallback) — the same pair the daily voice workflows ship.
   cover_provider: "minimax"
   cover_model: "image-01"
+  # 0575: the resolved figure route's fallback ('' = none, 'true' = AUTO_ORDER, or a comma list).
+  # Only set by `kk news generate --inline-illustrations` when a figure route carries one.
+  figure_fallback: ""
   # The extra product-plugin root the figure requests may resolve presets from; "" keeps the
   # executor's own resolution (the voice workflows' default).
   plugins_path: ""
@@ -406,6 +409,7 @@ nodes:
           "${vars.work_dir}" "${vars.run_date}" "${vars.plugins_path}"
           "${vars.cover_provider}" "${vars.cover_model}"
           "${vars.visual_skill_root}/../publish-presets/${vars.preset}.json"
+          "${vars.figure_fallback}"
 
   - id: localize
     description: >-

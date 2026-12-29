@@ -15,6 +15,7 @@
       "name": "@gobing-ai/kk-board",
       "version": "0.0.0",
       "devDependencies": {
+        "@gobing-ai/kk-core": "workspace:*",
         "@gobing-ai/kk-store": "workspace:*",
         "@types/react": "^19.2.0",
         "@types/react-dom": "^19.2.0",
@@ -25,7 +26,7 @@
     },
     "apps/cli": {
       "name": "@gobing-ai/knowledge-kit",
-      "version": "0.2.18",
+      "version": "0.2.20",
       "bin": {
         "kk": "./dist/index.js",
         "knowledge-kit": "./dist/index.js",

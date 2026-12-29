@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { type ExternalJobRecord, type ExternalJobSessionRecord, openStore, type Store } from '@gobing-ai/kk-store';
 import {
     createNodeFileSystem,
@@ -7,9 +7,13 @@ import {
     NodeProcessExecutor,
     type ProcessExecutor,
 } from '@gobing-ai/ts-runtime';
+import { findVoiceEngine, loadVoiceEngines, voiceEngineNames } from '../../../plugins/kk/scripts/voice-engines';
+import { configPath, readConfig } from './commands/content';
+import { ImageRoutesConfigError, type ImageRouteUse, resolveImageRoute } from './image-routes';
 import { killProcessTree } from './invoke';
 import { launchDetachedSupervisor } from './job-detached';
 import { consoleOutput } from './output';
+import { resolveStagesScript } from './stage';
 
 /**
  * `kk job` — the `spur.job/v1` external-job contract for kk's long renders (ADR-066, task 0464).
@@ -25,16 +29,53 @@ import { consoleOutput } from './output';
  * settlement overcounts rather than undercounts (the conservative direction).
  */
 
-/** Job kinds this contract serves. Video rendering is the only blocking Colab render today. */
-export const JOB_KINDS = ['video-gen'] as const;
+/** Job kinds this contract serves: video, voice and image renders (B81 / 0577). */
+export const JOB_KINDS = ['video-gen', 'voice', 'image'] as const;
 /** A kind accepted by `kk job submit|status|cancel`. */
 export type JobKind = (typeof JOB_KINDS)[number];
 
+/** One kind's plugin lookup, provider label and deadline. */
+export interface JobKindSpec {
+    provider: string;
+    deadlineMs: number;
+    plugin(target?: string): string;
+}
+
+/** One table for every job kind: plugin lookup, provider label and deadline. */
+export const JOB_KIND_SPECS: Record<JobKind, JobKindSpec> = {
+    'video-gen': { provider: 'colab', deadlineMs: 7_200_000, plugin: () => 'video-gen' },
+    voice: {
+        // The provider label of a voice job is its canonical engine name (resolved at submit).
+        provider: 'engine',
+        deadlineMs: 7_200_000,
+        plugin: (target) => voiceJobEngine(target).plugin,
+    },
+    image: { provider: 'image-gen', deadlineMs: 3_600_000, plugin: () => 'image-gen' },
+};
+
 /** Provider recorded on the submit response and in the job row. */
-export const VIDEO_JOB_PROVIDER = 'colab';
+export const VIDEO_JOB_PROVIDER = JOB_KIND_SPECS['video-gen'].provider;
 
 /** The persisted deadline for one video render: 2 h, matching aided H3/UGC worst cases. */
-export const VIDEO_JOB_DEADLINE_MS = 7_200_000;
+export const VIDEO_JOB_DEADLINE_MS = JOB_KIND_SPECS['video-gen'].deadlineMs;
+
+/** Load the voice registry and resolve one engine (name or alias) to its canonical entry. */
+function voiceJobEngine(target: string | undefined) {
+    const file = join(dirname(resolveStagesScript()), 'voice-engines.json');
+    let registry: ReturnType<typeof loadVoiceEngines>;
+    try {
+        registry = loadVoiceEngines(file);
+    } catch (error) {
+        throw new JobUsageError((error as Error).message);
+    }
+    const engine = target === undefined ? undefined : findVoiceEngine(registry, target);
+    if (engine === undefined) {
+        throw new JobUsageError(
+            `voice job needs --engine <name or alias> (expected one of: ${voiceEngineNames(registry).join(', ')})`,
+        );
+    }
+    return engine;
+}
 /** Supervisor heartbeat cadence (R3). */
 export const SUPERVISOR_HEARTBEAT_MS = 15_000;
 /** How stale a heartbeat may be before `status` treats the supervisor as lost (R3). */
@@ -72,6 +113,7 @@ export interface JobWorkspace {
     worksDir: string;
     storePath: string;
     jobDir: string;
+    kind: JobKind;
 }
 
 /** Injectable seams so the E2E can drive real subprocesses while unit tests stay in-process. */
@@ -80,7 +122,13 @@ export interface JobDeps {
     processExecutor?: ProcessExecutor;
     now?: () => number;
     /** Spawn the detached supervisor; returns its pid. Tests replace it. */
-    spawnSupervisor?: (args: { jobId: string; worksDir: string; token: string; logPath: string }) => number;
+    spawnSupervisor?: (args: {
+        jobId: string;
+        worksDir: string;
+        token: string;
+        logPath: string;
+        kind: JobKind;
+    }) => number;
     /** Send a signal to a pid; tests record it instead. */
     signal?: (pid: number, signal: 'SIGTERM' | 'SIGKILL') => void;
     /** Sleep between bounded polls. */
@@ -93,7 +141,12 @@ export function resolveJobWorkspace(worksDir: string, kind: string): JobWorkspac
         throw new JobUsageError(`--works-dir must be an absolute path (got '${worksDir}')`);
     }
     const root = resolve(worksDir);
-    return { worksDir: root, storePath: join(root, 'kk.db'), jobDir: join(root, 'external-jobs', kind) };
+    return {
+        worksDir: root,
+        storePath: join(root, 'kk.db'),
+        jobDir: join(root, 'external-jobs', kind),
+        kind: kind as JobKind,
+    };
 }
 
 /** Reject an unknown kind before any store or filesystem work. */
@@ -120,12 +173,29 @@ export function jobOutputs(outputPath: string): Record<string, string> {
 }
 
 /** The submit response Spur records before polling. */
-export interface SubmitVideoJobOptions {
+export interface SubmitJobOptions {
     requestPath: string;
     outputPath: string;
     worksDir: string;
-    key: string;
+    /** `--key` flag value; falls back to SPUR_JOB_KEY (`envKey`). */
+    key?: string;
+    /** SPUR_JOB_KEY from the environment. */
+    envKey?: string;
+    kind: JobKind;
+    /** `voice` only: engine name or alias from the voice registry. */
+    engine?: string;
+    /** `image` only: image route name (cover, card, figure, desk). */
+    route?: string;
+    /** Agent mode (0579/0580): paid jobs reserve against the jobs.spend cap before election. */
+    agent?: boolean;
     deps?: JobDeps;
+}
+
+/** The `job.json` written beside the request snapshot (kind, plugin and resolved target). */
+export interface JobIdentity {
+    kind: JobKind;
+    target: string | null;
+    plugin: string;
 }
 
 /** The submit response body. */
@@ -135,21 +205,55 @@ export interface SubmitJobResult {
 }
 
 /**
- * `kk job submit video-gen` — elect one submitter per `SPUR_JOB_KEY`, snapshot the request, and
- * start the detached supervisor.
+ * `kk job submit <kind>` — elect one submitter per key, snapshot the request, and start the
+ * detached supervisor (B81 / 0577).
  *
  * A repeated key returns the SAME job id (Spur's recovery contract) and never respawns. A
- * repeated key whose payload differs is refused, still without spawning or mutating artifacts.
+ * repeated key whose payload, kind, target or output differs is refused, still without spawning
+ * or mutating artifacts. Video keeps today's request hash; voice and image hash `[target, text]`.
  */
-export async function submitVideoJob(options: SubmitVideoJobOptions): Promise<SubmitJobResult> {
+export async function submitJob(options: SubmitJobOptions): Promise<SubmitJobResult> {
     const deps = options.deps ?? {};
     const fs = deps.fs ?? createNodeFileSystem();
     const now = deps.now ?? Date.now;
-    const key = options.key.trim();
-    if (key === '') {
-        throw new JobUsageError('SPUR_JOB_KEY is required (Spur passes the job key in the environment)');
+    const kind = options.kind;
+    if (!(JOB_KINDS as readonly string[]).includes(kind)) {
+        throw new JobUsageError(`unknown job kind '${String(kind)}' (known: ${JOB_KINDS.join(', ')})`);
     }
-    const workspace = resolveJobWorkspace(options.worksDir, 'video-gen');
+    const flagKey = (options.key ?? '').trim();
+    const envKey = (options.envKey ?? '').trim();
+    if (flagKey !== '' && envKey !== '' && flagKey !== envKey) {
+        throw new JobUsageError('--key and SPUR_JOB_KEY disagree; pass one job key');
+    }
+    const key = flagKey !== '' ? flagKey : envKey;
+    if (options.agent !== true && key.startsWith('agent:')) {
+        throw new JobUsageError("job keys starting 'agent:' are reserved for agent-mode jobs; choose another key");
+    }
+    if (key === '') {
+        throw new JobUsageError('SPUR_JOB_KEY is required (Spur passes the job key in the environment) or pass --key');
+    }
+    const spec = JOB_KIND_SPECS[kind];
+    // 0578 R6: a bad `jobs.protected_start` is refused (exit 2) before a job exists.
+    {
+        const config = await readConfig(configPath(), fs);
+        const { protectedStart } = await import('./local-slot');
+        protectedStart(config);
+    }
+    if (kind === 'voice') {
+        if (options.route !== undefined) throw new JobUsageError('--route applies to an image job only');
+        if (options.engine === undefined || options.engine.trim() === '') {
+            throw new JobUsageError('a voice job needs --engine <name or alias>');
+        }
+    } else if (kind === 'image') {
+        if (options.engine !== undefined) throw new JobUsageError('--engine applies to a voice job only');
+        if (options.route === undefined || options.route.trim() === '') {
+            throw new JobUsageError('an image job needs --route <cover|card|figure|desk>');
+        }
+    } else if (options.engine !== undefined || options.route !== undefined) {
+        throw new JobUsageError('--engine and --route apply to voice and image jobs only');
+    }
+
+    const workspace = resolveJobWorkspace(options.worksDir, kind);
     const requestPath = resolve(options.requestPath);
     const outputPath = resolve(options.outputPath);
     if (requestPath === outputPath) {
@@ -159,27 +263,84 @@ export async function submitVideoJob(options: SubmitVideoJobOptions): Promise<Su
         throw new JobUsageError(`request file not found: ${requestPath}`);
     }
     const requestText = await fs.readFile(requestPath);
+    let parsedRequest: unknown;
     try {
-        JSON.parse(requestText);
+        parsedRequest = JSON.parse(requestText);
     } catch (thrown) {
         throw new JobUsageError(
             `request is not valid JSON (${requestPath}): ${thrown instanceof Error ? thrown.message : String(thrown)}`,
         );
     }
-    const hash = requestHash(requestText);
+
+    // Resolve the target (canonical engine for voice, validated route for image) into the snapshot.
+    let target: string | null = null;
+    let plugin = '';
+    let providerLabel = spec.provider;
+    let snapshotRequest = requestText;
+    if (kind === 'voice') {
+        const engine = voiceJobEngine(options.engine?.trim());
+        target = engine.name;
+        plugin = engine.plugin;
+        providerLabel = engine.name;
+    } else if (kind === 'image') {
+        plugin = spec.plugin();
+        const route = options.route?.trim() as ImageRouteUse;
+        if (!(['cover', 'card', 'figure', 'desk'] as readonly string[]).includes(route)) {
+            throw new JobUsageError(
+                `unknown image route '${String(options.route)}' (expected cover, card, figure or desk)`,
+            );
+        }
+        target = route;
+        try {
+            const config = await readConfig(configPath(), fs);
+            snapshotRequest = await buildImageSnapshot(requestText, parsedRequest, route, config);
+        } catch (error) {
+            if (error instanceof ImageRoutesConfigError) throw new JobUsageError(error.message);
+            throw error;
+        }
+    } else {
+        plugin = spec.plugin();
+    }
+    const hash = kind === 'video-gen' ? requestHash(requestText) : requestHash(JSON.stringify([target, requestText]));
 
     const store = await openStore({ path: workspace.storePath });
     try {
-        const jobId = newJobId('video-gen');
-        const deadlineAt = now() + VIDEO_JOB_DEADLINE_MS;
+        const jobId = newJobId(kind);
+        const deadlineAt = now() + spec.deadlineMs;
         // The child reads only this immutable snapshot, so a later caller cannot change the
         // queued input, and the stored request path is never a path the caller can rewrite.
         const snapshotDir = join(workspace.jobDir, jobId);
         const snapshotPath = join(snapshotDir, 'request.json');
+        if (options.agent === true) {
+            const config = await readConfig(configPath(), fs).catch(() => ({}));
+            const { overCapError, priceAgentJob } = await import('./job-spend');
+            // The image route is resolved into the snapshot (provider/model/fallback), so pricing
+            // reads the snapshot's imageGen rather than the caller's pre-route request.
+            const spendRequest =
+                kind === 'image' && snapshotRequest !== requestText
+                    ? (JSON.parse(snapshotRequest) as unknown)
+                    : parsedRequest;
+            const plan = priceAgentJob({ kind, target, parsedRequest: spendRequest, config, env: process.env });
+            if (!plan.free) {
+                const reservation = await store.jobSpend.reserve(
+                    { key, requestHash: hash, provider: plan.provider, estimateUsd: plan.estimateUsd },
+                    plan.capUsd30d,
+                    now(),
+                );
+                if (reservation.status === 'conflict') {
+                    throw new JobUsageError(
+                        `job key '${key}' already names a different request identity; refusing to spawn; daily-run spending is not counted`,
+                    );
+                }
+                if (reservation.status === 'over-cap') {
+                    throw overCapError(plan.estimateUsd, reservation.spentUsd, plan.capUsd30d);
+                }
+            }
+        }
         const { elected, row } = await store.externalJobs.elect({
             key,
             jobId,
-            kind: 'video-gen',
+            kind,
             requestPath: snapshotPath,
             requestHash: hash,
             outputPath,
@@ -192,24 +353,26 @@ export async function submitVideoJob(options: SubmitVideoJobOptions): Promise<Su
             // The stored identity is immutable; a different payload under the same key is a
             // caller error, not a second render. The payload hash — not the caller's path — is
             // the identity, so the same request file at a new path is still the same job.
-            if (row.requestHash !== hash || row.outputPath !== outputPath) {
+            if (row.kind !== kind || row.requestHash !== hash || row.outputPath !== outputPath) {
                 throw new JobUsageError(
                     `job key '${key}' already names ${row.jobId} with a different request/output identity; refusing to spawn`,
                 );
             }
-            return { jobId: row.jobId, provider: VIDEO_JOB_PROVIDER };
+            return { jobId: row.jobId, provider: providerLabel };
         }
 
         // Only the elected submitter writes: a losing key never mutates an artifact.
         await fs.ensureDir(snapshotDir);
-        await fs.writeFile(snapshotPath, requestText);
+        await fs.writeFile(snapshotPath, snapshotRequest);
+        const identity: JobIdentity = { kind, target, plugin };
+        await fs.writeFile(join(snapshotDir, 'job.json'), JSON.stringify(identity));
 
         const logPath = join(snapshotDir, JOB_LOG_NAME);
         const token = row.supervisorToken;
         try {
             // The detached launcher is the default; tests inject a recorder instead of spawning.
             const spawn = deps.spawnSupervisor ?? launchDetachedSupervisor;
-            const pid = spawn({ jobId: row.jobId, worksDir: workspace.worksDir, token, logPath });
+            const pid = spawn({ jobId: row.jobId, worksDir: workspace.worksDir, token, logPath, kind });
             await store.externalJobs.claimSupervisor(row.jobId, pid, now());
         } catch (thrown) {
             // A submitter that cannot start its supervisor records the failure; the row is never
@@ -222,31 +385,89 @@ export async function submitVideoJob(options: SubmitVideoJobOptions): Promise<Su
             );
             throw new Error(`kk.job.submit.failed: could not start the supervisor for ${row.jobId}`);
         }
-        return { jobId: row.jobId, provider: VIDEO_JOB_PROVIDER };
+        return { jobId: row.jobId, provider: providerLabel };
     } finally {
         await store.close();
     }
 }
 
 /**
- * `kk job status` — read the job, reconcile a lost supervisor, and emit the Spur status shape.
+ * The image snapshot (0577): put the route's resolved provider/model/fallback into
+ * `docs[0].metadata.imageGen`. A request that already names provider/model/fallback is refused
+ * (the route is the one source); an unset desk route leaves the request untouched.
+ */
+async function buildImageSnapshot(
+    requestText: string,
+    parsed: unknown,
+    route: ImageRouteUse,
+    config: Awaited<ReturnType<typeof readConfig>>,
+): Promise<string> {
+    if (!Array.isArray(parsed) || parsed.length === 0 || parsed[0] === null || typeof parsed[0] !== 'object') {
+        throw new JobUsageError('an image request must be a non-empty Doc[] array');
+    }
+    const docs = parsed as Record<string, unknown>[];
+    const doc = docs[0] as Record<string, unknown>;
+    const metadata =
+        doc.metadata !== null && typeof doc.metadata === 'object' && !Array.isArray(doc.metadata)
+            ? (doc.metadata as Record<string, unknown>)
+            : {};
+    const imageGen =
+        metadata.imageGen !== null && typeof metadata.imageGen === 'object' && !Array.isArray(metadata.imageGen)
+            ? (metadata.imageGen as Record<string, unknown>)
+            : {};
+    for (const key of ['provider', 'model', 'fallback']) {
+        if (Object.hasOwn(imageGen, key)) {
+            throw new JobUsageError(`image request must not name '${key}' when --route is given`);
+        }
+    }
+    let resolved: ReturnType<typeof resolveImageRoute>;
+    try {
+        resolved = resolveImageRoute(route, config);
+    } catch (error) {
+        if (error instanceof ImageRoutesConfigError) throw new JobUsageError(error.message);
+        throw error;
+    }
+    if (resolved === undefined) return requestText;
+    const nextImageGen: Record<string, unknown> = {
+        ...imageGen,
+        provider: resolved.provider,
+        ...(resolved.model === '' ? {} : { model: resolved.model }),
+        ...(resolved.fallback === ''
+            ? {}
+            : {
+                  fallback:
+                      resolved.fallback === 'true'
+                          ? true
+                          : resolved.fallback
+                                .split(',')
+                                .map((name) => name.trim())
+                                .filter((name) => name !== ''),
+              }),
+    };
+    const nextDocs = [{ ...doc, metadata: { ...metadata, imageGen: nextImageGen } }, ...docs.slice(1)];
+    return JSON.stringify(nextDocs);
+}
+
+/**
+ * `kk job status <kind> <jobId>` — read the job, reconcile a lost supervisor, and emit the Spur status shape.
  *
  * A terminal job is returned as stored. A non-terminal job whose supervisor is gone (dead pid or
  * a heartbeat older than the grace window) takes the SAME cleanup path `cancel` uses — reconcile
  * the evidence, never resubmit.
  */
-export async function statusVideoJob(options: {
+export async function statusJob(options: {
+    kind: JobKind;
     jobId: string;
     worksDir: string;
     deps?: JobDeps;
 }): Promise<SpurJobStatus> {
     const deps = options.deps ?? {};
-    const workspace = resolveJobWorkspace(options.worksDir, 'video-gen');
+    const workspace = resolveJobWorkspace(options.worksDir, options.kind);
     const store = await openStore({ path: workspace.storePath });
     try {
         const row = await store.externalJobs.findByJobId(options.jobId);
-        if (row === undefined || row.kind !== 'video-gen') {
-            throw new JobUsageError(`unknown video-gen job '${options.jobId}' in ${workspace.worksDir}`);
+        if (row === undefined || row.kind !== options.kind) {
+            throw new JobUsageError(`unknown ${options.kind} job '${options.jobId}' in ${workspace.worksDir}`);
         }
         if (row.state === 'succeeded' || row.state === 'failed') {
             return toStatus(row);
@@ -279,35 +500,39 @@ export function toStatus(row: ExternalJobRecord): SpurJobStatus {
     }
     if (row.state === 'failed' && row.error !== null) status.error = row.error;
     if (row.state === 'running') status.message = 'render in progress';
+    if (row.state === 'pending' && row.heartbeatAt !== null) {
+        status.message = 'waiting for the local model slot or the daily-run window';
+    }
     return status;
 }
 
 /**
- * `kk job cancel` — persist the intent, signal the verified supervisor, then reconcile.
+ * `kk job cancel <kind> <jobId>` — persist the intent, signal the verified supervisor, then reconcile.
  *
  * The intent is written BEFORE any signal so a supervisor that dies mid-cleanup cannot be read
  * as a success. A terminal job is a JSON no-op (`cancelled: false`), never an error.
  */
-export async function cancelVideoJob(options: {
+export async function cancelJob(options: {
+    kind: JobKind;
     jobId: string;
     worksDir: string;
     deps?: JobDeps;
 }): Promise<{ cancelled: boolean; message?: string }> {
     const deps = options.deps ?? {};
     const now = deps.now ?? Date.now;
-    const workspace = resolveJobWorkspace(options.worksDir, 'video-gen');
+    const workspace = resolveJobWorkspace(options.worksDir, options.kind);
     const store = await openStore({ path: workspace.storePath });
     try {
         const existing = await store.externalJobs.findByJobId(options.jobId);
-        if (existing === undefined || existing.kind !== 'video-gen') {
-            throw new JobUsageError(`unknown video-gen job '${options.jobId}' in ${workspace.worksDir}`);
+        if (existing === undefined || existing.kind !== options.kind) {
+            throw new JobUsageError(`unknown ${options.kind} job '${options.jobId}' in ${workspace.worksDir}`);
         }
         if (existing.state === 'succeeded' || existing.state === 'failed') {
             return { cancelled: false, message: 'already terminal' };
         }
         const requested = await store.externalJobs.requestCancel(options.jobId, now());
         if (requested === undefined) {
-            throw new JobUsageError(`unknown video-gen job '${options.jobId}' in ${workspace.worksDir}`);
+            throw new JobUsageError(`unknown ${options.kind} job '${options.jobId}' in ${workspace.worksDir}`);
         }
         const pid = requested.supervisorPid;
         if (pid !== null && (await supervisorOwns(pid, options.jobId, requested.supervisorToken, deps))) {

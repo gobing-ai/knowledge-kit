@@ -294,6 +294,11 @@ function makeFixture(): Fixture {
     );
     const stages = join(pkg, 'apps/cli/plugins/kk/scripts/kk-workflow-stages.ts');
     writeFileSync(stages, STAGE_STUB);
+    // B9 / 0574: the CLI reads the voice engine registry beside the resolved stage script.
+    writeFileSync(
+        join(pkg, 'apps/cli/plugins/kk/scripts/voice-engines.json'),
+        readFileSync(join(REPO, 'plugins/kk/scripts/voice-engines.json'), 'utf-8'),
+    );
     writeFileSync(
         join(plugins, 'generations/news-report-gen/plugin.json'),
         JSON.stringify({ name: 'news-report-gen', kind: 'generator', entry: 'entry.ts', version: '0.0.1' }),

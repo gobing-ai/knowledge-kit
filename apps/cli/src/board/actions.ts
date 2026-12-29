@@ -37,9 +37,6 @@ export const ARTICLE_EDIT_ARTIFACTS = ['draft', 'draft-ja', 'draft-zh'] as const
 /** The workflow folder every article run lives under; a `workDir` outside it is refused. */
 const ARTICLE_RUNS_DIR = 'kk-article-generate';
 
-/** The engines `kk news generate-voice --engine` accepts (its `--help` enum, frozen here). */
-export const VOICE_ENGINES = ['voxcpm', 'gemini', 'omnivoice', 'voicebox', 'vibe-voice'] as const;
-
 /** The steps `rerender-step` can re-render, each with its own verb. */
 export const RERENDER_STEPS = ['voice', 'cards', 'render'] as const;
 
@@ -147,6 +144,16 @@ function oneOf(params: Record<string, string>, key: string, values: readonly str
     return value;
 }
 
+/** A voice engine name or alias from the registry list the caller loaded; absent list refuses. */
+function voiceEngineOf(params: Record<string, string>, key: string, engines?: readonly string[]): string {
+    const value = required(params, key);
+    if (engines === undefined || engines.length === 0) {
+        throw new ActionParamError(key, `'${key}' needs the voice engine registry list.`);
+    }
+    if (!engines.includes(value)) throw new ActionParamError(key, `'${key}' must be one of ${engines.join(', ')}.`);
+    return value;
+}
+
 /** An absolute directory named exactly for the run it belongs to (a day or an article slug). */
 function runDir(params: Record<string, string>, key: string, name: string, parent?: string): string {
     const value = required(params, key);
@@ -188,9 +195,15 @@ function channels(params: Record<string, string>): string[] {
  * Resolve one action kind's argv from validated params.
  *
  * Throws {@link ActionParamError} naming the offending key; nothing is spawned here, and a caller
- * that cannot satisfy the parameter domain must not emit the recipe.
+ * that cannot satisfy the parameter domain must not emit the recipe. The voice engine list is
+ * loaded by the caller and passed in — only a request carrying an `engine` parameter needs it; an
+ * absent list refuses that value.
  */
-export function resolveArgv(kind: ActionKind, params: Record<string, string>): ResolvedAction {
+export function resolveArgv(
+    kind: ActionKind,
+    params: Record<string, string>,
+    voiceEngines?: readonly string[],
+): ResolvedAction {
     allow(kind, params);
     switch (kind) {
         case 'generate-from-node': {
@@ -232,7 +245,8 @@ export function resolveArgv(kind: ActionKind, params: Record<string, string>): R
             const day = match(params, 'day', DAY_PATTERN, 'a YYYYMMDD day');
             const dir = dayDir(params, day);
             const step = oneOf(params, 'step', RERENDER_STEPS);
-            const engine = params.engine === undefined ? [] : ['--engine', oneOf(params, 'engine', VOICE_ENGINES)];
+            const engine =
+                params.engine === undefined ? [] : ['--engine', voiceEngineOf(params, 'engine', voiceEngines)];
             if (engine.length > 0 && step !== 'voice') {
                 throw new ActionParamError('engine', "'engine' applies to the voice step only.");
             }

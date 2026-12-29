@@ -3,9 +3,9 @@ name: Architecture
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants, rationale-in-depth
 authority: derived
-version: 2.62.0
+version: 2.63.0
 created_at: 2026-07-22
-updated_at: 2026-12-24
+updated_at: 2026-12-29
 derived_from: [00_ADR, 01_PRD]
 edit_rules: 99 §6.4
 sync: [T1]
@@ -101,7 +101,7 @@ Mechanism, DDL and route detail: [design satellite](design/kk-desk-v2-media-desk
 
 ## System shape
 
-**VoxCPM adapter (G14, ADR-036 — shipped).** `voxcpm-tts` supplies a `VoiceboxClient` to the
+**VoxCPM adapter (G14, ADR-036 — shipped).** `voxcpm-tts` supplies a `VoiceProvider` to the
 existing voice-gen pipeline and owns one private Python worker per generator invocation. Its
 model, package, profile and worker assets resolve independently of the reference-only `vendors/`
 tree. Both daily workflows opt in through the existing `vdriver` variable; defaults stay as shipped.
@@ -109,7 +109,7 @@ Driver-aware one-shot cache validation ships with it. [The design satellite](des
 owns the worker protocol, profile behavior, distribution checks and comparison procedure.
 
 **VibeVoice adapter (G16, ADR-055 — shipped).** `vibe-voice-tts` (`kk:vibe-voice-tts`) supplies a
-`VoiceboxClient` to the shared voice-gen pipeline (`processGeneratorIO`) over a private uv Python 3.12
+`VoiceProvider` to the shared voice-gen pipeline (`processGeneratorIO`) over a private uv Python 3.12
 NDJSON worker (`vibevoice==0.0.1`, default checkpoint `microsoft/VibeVoice-1.5B`). `vendors/VibeVoice`
 is reference-only and blocked at runtime across all paths and env vars. Both daily workflows,
 `kk news generate-voice --engine vibe-voice`, and the Board settings allowlist accept `vibe-voice`
@@ -121,7 +121,7 @@ apps/
   cli/              # @gobing-ai/knowledge-kit — Commander binary (createProgram factory)
   board/            # @gobing-ai/kk-board — native Spur Board browser contributions (G8, ADR-035)
 packages/
-  kk-core/          # @gobing-ai/kk-core — Doc/Content/Result Zod contracts + kindContract
+  kk-core/          # @gobing-ai/kk-core — Doc/Content/Result Zod contracts, kindContract, image/video provider name lists
   kk-wiki/          # @gobing-ai/kk-wiki — vault mechanics: page model, journal, recovery, query, computation (I, ADR-048)
   kk-store/         # @gobing-ai/kk-store — SQLite store: items/labels/stories DAOs, profiles, current-label resolution, config reader
   publish-harness/  # @gobing-ai/publish-harness — publish transport abstraction + fake transports (E2); shared `./browser` command library (E91, ADR-027); `./mermaid-images` offline diagram transform (0552)
@@ -536,7 +536,7 @@ Full spec: `docs/design/storm-evidence-cache.md`.
 | Module | Package name | Responsibility | May depend on |
 | -------- | -------------- | ---------------- | --------------- |
 | `apps/cli` | `@gobing-ai/knowledge-kit` | Commander surface (`executor`, `plugin`; hidden aliases `invoke`/`fanin`/`fanout`/`plugins *`), arg coercion, wiring | `@gobing-ai/kk-core`, `@gobing-ai/ts-utils`, `@gobing-ai/ts-infra`, `commander` |
-| `packages/kk-core` | `@gobing-ai/kk-core` | Doc/Content/Result + fan-out aggregate schemas (`TargetOutcomeSchema` / `AggregateResultSchema`, 0157 R11), `PluginKind` / `kindContract`, filesystem plugin discovery | `zod` + `node:fs` / `node:path` (discovery only) |
+| `packages/kk-core` | `@gobing-ai/kk-core` | Doc/Content/Result + fan-out aggregate schemas (`TargetOutcomeSchema` / `AggregateResultSchema`, 0157 R11), `PluginKind` / `kindContract`, filesystem plugin discovery, zod-free provider-name modules (`./image-providers`, `./video-providers`, B9 0575/0576) | `zod` + `node:fs` / `node:path` (discovery only); the provider-name subpaths import nothing |
 | `packages/kk-wiki` | `@gobing-ai/kk-wiki` | Implemented I1 (ADR-048): vault page model, Markdown-link graph, link/lint, merge with redirect, index/MAP compile, gc, `user_edited` guard, raw snapshot writer, Quartz publish projection | `@gobing-ai/ts-runtime`, `zod`, `node:fs` / `node:path` |
 | `packages/publish-harness` | `@gobing-ai/publish-harness` | Publish transport abstraction; `FakeFileCliTransport` / `FakeBrowserTransport`; browser session helpers (`resolveBrowserProfileDir`, `trySelectors`; browser launch moved upstream to `@gobing-ai/ts-browser-automation`, task 0177); shared `./browser` command library — channel profile-dir precedence, `login\|check` profile CLI, poll/editor-input/observed-outcome helpers (E91, ADR-027); `./mermaid-images` fenced-Mermaid to cached PNG transform over isolated offline Chromium (0552) | `@gobing-ai/kk-core`, `@gobing-ai/ts-browser-automation`, `@gobing-ai/ts-utils`, `mermaid` (bundled browser asset) |
 | `plugins/ingestions/aihot-ingest` | `@gobing-ai/aihot-ingest` | Aihot selected snapshot/changes → attributed `Doc[]`; atomic cursor state (F6) | `@gobing-ai/kk-core`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `zod` |
@@ -548,8 +548,8 @@ Full spec: `docs/design/storm-evidence-cache.md`.
 | `plugins/generations/dailynews-gen` | `@gobing-ai/dailynews-gen` | News `Doc[]` → validated VoiceScript YAML in markdown `Content` (F6) | `@gobing-ai/kk-core`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `zod` |
 | `plugins/generations/voice-gen` | `@gobing-ai/voice-gen` | VoiceScript/plain-text `Doc[]` → Voicebox WAV/optional MP3 audio `Content` (D5) | `@gobing-ai/kk-core`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `zod` |
 | `plugins/generations/omni-voice-gen` | — (Python, uv — not a Bun workspace) | VoiceScript/plain-text `Doc[]` → OmniVoice WAV/optional MP3 audio `Content`; drop-in for voice-gen via the `vdriver` workflow var (F611, ADR-020) | PyPI `omnivoice` (torch stack), stdlib |
-| `plugins/generations/gemini-tts` | `@gobing-ai/gemini-tts` | VoiceScript/plain-text `Doc[]` → hosted Gemini 3.8 TTS WAV/optional MP3 audio `Content`; supplies a Gemini-backed `VoiceboxClient` to voice-gen's `processGeneratorIO` rather than porting the pipeline (F612, ADR-023), plus the one-time replicated-voice creation CLI | `@gobing-ai/voice-gen`, `@gobing-ai/ts-utils` |
-| `plugins/generations/vibe-voice-tts` | `@gobing-ai/vibe-voice-tts` | VoiceScript/plain-text `Doc[]` → VibeVoice WAV/optional MP3 audio `Content`; supplies an isolated uv Python 3.12 NDJSON worker (`vibevoice==0.0.1`) behind `VoiceboxClient` + `processGeneratorIO`, selected via `vdriver: vibe-voice` / `vibevoice` or `--engine vibe-voice` (G16, ADR-055) | `@gobing-ai/voice-gen`, `@gobing-ai/ts-utils` (runtime isolated uv `vibevoice==0.0.1`) |
+| `plugins/generations/gemini-tts` | `@gobing-ai/gemini-tts` | VoiceScript/plain-text `Doc[]` → hosted Gemini 3.8 TTS WAV/optional MP3 audio `Content`; supplies a Gemini-backed `VoiceProvider` to voice-gen's `processGeneratorIO` rather than porting the pipeline (F612, ADR-023), plus the one-time replicated-voice creation CLI | `@gobing-ai/voice-gen`, `@gobing-ai/ts-utils` |
+| `plugins/generations/vibe-voice-tts` | `@gobing-ai/vibe-voice-tts` | VoiceScript/plain-text `Doc[]` → VibeVoice WAV/optional MP3 audio `Content`; supplies an isolated uv Python 3.12 NDJSON worker (`vibevoice==0.0.1`) behind `VoiceProvider` + `processGeneratorIO`, selected via `vdriver: vibe-voice` / `vibevoice` or `--engine vibe-voice` (G16, ADR-055) | `@gobing-ai/voice-gen`, `@gobing-ai/ts-utils` (runtime isolated uv `vibevoice==0.0.1`) |
 | `plugins/generations/core-facts-gen` | `@gobing-ai/core-facts-gen` | Merged `Doc[]` → one dated core-facts markdown `Content` (mechanical, no LLM; F61) | `@gobing-ai/kk-core`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `zod` |
 | `plugins/generations/daily-article-gen` | `@gobing-ai/daily-article-gen` | Merged `Doc[]` → readable daily AI-news article with per-item source links (mechanical template, no LLM) | `@gobing-ai/kk-core`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `zod` |
 | `plugins/generations/episode-plan-gen` | `@gobing-ai/episode-plan-gen` | Scores/dedups/selects blended `Doc[]` into the daily episode plan, plus the `--mode filter` quality gate (mechanical, no LLM; F61) | `@gobing-ai/kk-core`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `zod` |
@@ -854,10 +854,13 @@ Repository workflows have one physical home at
 legacy callers (ADR-009 amendment 2026-10-11).
 
 **MCP registration** is declarative and lives beside the plugin manifest: `plugins/kk/mcp-tools.yaml`
-declares the namespace's read-only CLI tools (`kk_plugin_status`, `kk_store_stats`, `kk_wiki_query`,
-`kk_wiki_context`) and three workflows opt in with `metadata.mcp.expose` plus a typed
-`metadata.mcp.params` allowlist (task 0428). Spur's embedded MCP server reads both surfaces
-(spur-new 1447); `kk` owns neither the transport nor the schemas.
+declares the namespace's CLI tools — the four read-only ones (`kk_plugin_status`, `kk_store_stats`,
+`kk_wiki_query`, `kk_wiki_context`) plus the B81 generation-job tools (`kk_job_submit` write,
+`kk_job_status` read, `kk_job_cancel` write) that ADR-074 allows — and three workflows opt in with
+`metadata.mcp.expose` plus a typed `metadata.mcp.params` allowlist (task 0428). Spur's embedded MCP
+server reads both surfaces (spur-new 1447); `kk` owns neither the transport nor the schemas. The job
+tools delegate to `kk job … --agent`, which enforces locations, cloned-voice refusal, the spending
+cap and the local-model slot in kk; publishing, store and vault writes stay unavailable over MCP.
 
 #### API/library claim sources and confidence
 
@@ -901,30 +904,46 @@ compositors typeset. A daily review step checks raw art and final crops, records
 acceptance, and permits one targeted correction. Packaging consumes the matching accepted set.
 See the [design and replay protocol](design/daily-h3-visual-review.md).
 
-## External job lifecycle (0464, ADR-066)
+## External job lifecycle (0464, ADR-066; 0577–0580, ADR-074)
 
-A blocking Colab render is a Spur external job, not a worker-held poll. The seam has three owners:
+A blocking render (video-gen, voice or image) is a Spur external job, not a worker-held poll. The seam
+has three owners:
 
 | Owner | Owns |
 | --- | --- |
 | Spur (`job.await`) | the job record, the poll/backoff, `wait: daemon` release of the worker, recovery (re-poll, never resubmit), the `colab-gpu` admission lease, cancel propagation |
-| `kk job` | the `spur.job/v1` argv contract, the submitter election, the detached supervisor, child-tree ownership, remote-session teardown, terminal state |
+| `kk job` | the `spur.job/v1` argv contract, the kind table (plugin lookup, provider label, deadline), the submitter election, the detached supervisor, child-tree ownership, remote-session teardown, terminal state, the local-model slot, the agent spending ledger |
 | `video-gen` runner | the Colab lifecycle itself, the CCU reservation and its single settlement |
 
 **Durable identity** lives in `kk-store` (`external_jobs`, `external_job_sessions`, migration
-`0004`) because four separate processes write it: the submitter, the detached supervisor, `status`
-reconciliation and `cancel`. Every transition is a conditional single statement — the unique-key
-insert is the election, `markRunning`/`finish` refuse once `cancel_requested` is set,
-`markSettled` succeeds at most once per session, and cleanup runs under a TTL lease so `status` and
-`cancel` cannot both tear a job down.
+`0004`; `job_spend`, migration `0007`) because four separate processes write it: the submitter, the
+detached supervisor, `status` reconciliation and `cancel`. Every transition is a conditional single
+statement — the unique-key insert is the election, `markRunning`/`finish` refuse once
+`cancel_requested` is set, `markSettled` succeeds at most once per session, and cleanup runs under a
+TTL lease so `status` and `cancel` cannot both tear a job down. The elected submitter writes
+`job.json` `{kind, target, plugin}` beside `request.json`; identity checks include kind, target, hash
+and output path.
 
 **Supervision.** `kk job submit` starts a detached, unreferenced `kk job __supervise` child with stdin
 closed and stdout/stderr redirected into the run directory (`apps/cli/src/job-detached.ts` is the one
 sanctioned direct spawn; a one-shot `ProcessExecutor` cannot express it). The supervisor claims its
-own identity with the ownership token from its argv, spawns the ordinary `kk executor run video-gen`
-through `ProcessExecutor.runStreaming`, drains child output into the job log, heartbeats every 15 s,
-and enforces the persisted deadline. Killing the Spur worker leaves it alive; killing it leaves the job
-recoverable through `status`, which reconciles — never resubmits.
+own identity with the ownership token from its argv, waits for the local-model slot when the job
+needs it, then spawns the plugin named in `job.json` (missing file = legacy `video-gen`) through
+`ProcessExecutor.runStreaming`, drains child output into the job log, heartbeats every 15 s, and
+enforces the persisted deadline (video/voice 2 h, image 1 h; set at slot claim for waiting jobs).
+Killing the Spur worker leaves it alive; killing it leaves the job recoverable through `status`,
+which reconciles — never resubmits.
+
+**Local-model slot.** One `local-model` lock row admits one heavy local job at a time: every voice
+engine except `gemini` (`local: false` in the voice registry; missing reads as true) and any image job
+whose provider or explicit fallback names `h3-local`. A job starts only when its full deadline ends
+before the next protected start (`jobs.protected_start`, default 04:30 local) and never in the
+10 minutes after it; `kk news generate` takes the same slot at launch and releases it in `finally`.
+
+**Agent spending.** Agent-mode submits reserve an estimate in `job_spend` in one conditional insert
+that also checks the `jobs.spend` 30-day cap, before the submitter is elected; success settles once
+(voice to its estimate, image to priced providers), while failure, crash or cancel keeps the
+estimate. Daily-run spending is not counted and every refusal says so.
 
 **Accounting.** The runner reserves the full projected budget window (the same
 `budgetWindowMs` the old whole-job claim covered) under a SHORT `kk lock` claim, appends a typed

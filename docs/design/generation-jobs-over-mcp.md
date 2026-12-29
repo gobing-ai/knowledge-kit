@@ -1,9 +1,9 @@
 ---
 kind: design
 title: Generation jobs over MCP
-status: accepted
+status: shipped
 created_at: 2026-12-28
-updated_at: 2026-12-28
+updated_at: 2026-12-29
 related: [B81, B9, B8]
 tags: [contract, B81, cli, mcp]
 ---
@@ -12,14 +12,14 @@ tags: [contract, B81, cli, mcp]
 
 ## 1. Issue and scope
 
-Approved for feature B81; not implemented yet. ADR-074 (Accepted) allows the write tools. Agents
-cannot start voice or image generation as a durable job, and ADR-062 keeps the MCP surface read-only. This design
+Shipped for feature B81 (tasks 0577–0580, 2026-12-29). ADR-074 (Accepted) allows the write tools. At
+design time agents could not start voice or image generation as a durable job, and ADR-062 kept the MCP surface read-only. This design
 extends `kk job` and wraps it in three MCP tools. Publishing, store and vault writes, music jobs and changes in
 Spur are out of scope.
 
 ## 2. Context and constraints
 
-- `kk job` handles `video-gen` only (`apps/cli/src/job.ts:29`; [04 §1.16](../04_DESIGN.md)).
+- At design time `kk job` handled `video-gen` only; §3.1 adds voice and image ([04 §1.16](../04_DESIGN.md)).
 - Manifest tools take string, number or boolean parameters, cannot set environment variables, and must return
   within 120 seconds (30 by default). A string over 1,024 characters, or one that starts with `-`, is refused.
 - Spur hides the output of a command that exits non-zero, so the agent sees only `non-zero exit`.
@@ -95,7 +95,7 @@ profile and every operator-added profile therefore needs permission.
 - Refusals happen before any provider call and name the setting, estimate, recorded spend and cap that apply. Operator
   mode exits 2. Agent mode prints `{"status":"refused","error":"…"}` and exits 0, so that the agent can read it.
 - `--agent` needs an absolute `works_dir` in kk config; otherwise the slot would not be machine-wide.
-- A new store migration adds the spend reservations. Existing tables keep their columns.
+- Migration `0007_job_spend` adds the spend reservations; existing tables keep their columns.
 - `job_status` returns output paths on this machine. Transferring files to a remote agent is not included.
 
 **Acceptance proof.** `apps/cli/tests/generation-jobs-mcp.e2e.test.ts` starts an isolated Spur server and calls the

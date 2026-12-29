@@ -9,6 +9,7 @@
  * are new, `ImageResult` wraps the bytes — are recorded in the task Design.
  */
 
+import type { ImageProviderName } from '@gobing-ai/kk-core';
 import { createAgnes } from './agnes';
 import { createAzure } from './azure';
 import { createCodexCli } from './codex-cli';
@@ -23,6 +24,11 @@ import { createOpenrouter } from './openrouter';
 import { createReplicate } from './replicate';
 import { createSeedream } from './seedream';
 import { createZai } from './zai';
+
+/** Guarded registry lookup for an arbitrary string name (config/env/provider list). */
+export function imageProvider(name: string): ProviderRegistration | undefined {
+    return (PROVIDERS as Readonly<Record<string, ProviderRegistration | undefined>>)[name];
+}
 
 /** The two quality levels baoyu exposes (SKILL.md); every provider maps or ignores them. */
 export type ImageQuality = 'normal' | '2k';
@@ -133,7 +139,7 @@ interface ProviderSpec {
 type ProviderRegistration = ProviderSpec & { readonly create: ProviderFactory };
 
 /** The 12 baoyu adapters, one row each (task 0103 R1 inventory). Keys sorted alphabetically. */
-export const PROVIDERS: Readonly<Record<string, ProviderRegistration>> = {
+export const PROVIDERS: Readonly<Record<ImageProviderName, ProviderRegistration>> = {
     agnes: {
         name: 'agnes',
         env: ['AGNES_API_KEY'],
@@ -295,14 +301,14 @@ export function selectProvider(
     const available =
         options?.isAvailable ??
         ((name: string): boolean => {
-            const reg = PROVIDERS[name];
+            const reg = imageProvider(name);
             return reg?.create({ env }).isAvailable() ?? false;
         });
     const names = Object.keys(PROVIDERS).sort();
 
     const explicit = requested ?? env[IMAGE_GEN_PROVIDER_ENV];
     if (explicit !== undefined && explicit !== '') {
-        const reg = PROVIDERS[explicit];
+        const reg = imageProvider(explicit);
         if (reg === undefined) {
             throw new Error(`Unknown image provider '${explicit}'. Valid providers: ${names.join(', ')}`);
         }
@@ -319,7 +325,7 @@ export function selectProvider(
     }
     const wanted = names
         .map((name) => {
-            const reg = PROVIDERS[name];
+            const reg = imageProvider(name);
             return reg === undefined ? name : `${name}: ${envSummary(reg)}`;
         })
         .join('; ');
@@ -373,7 +379,7 @@ export function resolveFallbackOrder(
         const seen = new Set<string>([requested]);
         const listed: string[] = [];
         for (const name of fallback) {
-            if (PROVIDERS[name] === undefined) {
+            if (imageProvider(name) === undefined) {
                 throw new Error(`Unknown fallback provider '${name}'. Valid providers: ${names.join(', ')}`);
             }
             if (!seen.has(name)) {

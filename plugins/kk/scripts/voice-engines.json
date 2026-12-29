@@ -1,0 +1,98 @@
+{
+    "floorRate": {
+        "charsPerSecond": 6.0,
+        "evidence": "Floor-gate char rate, deliberately separate from the fit rates because the two consumers need opposite safe directions (the fit over-predicts minutes to refuse early; the floor under-predicts to avoid passing a thin script into the synthesis from which the ceiling then refuses \u2014 why gemini was recalibrated to 4.95 on 2026-10-15). Measured history: 20261111 a17: 4,805-char script estimated 16.3 min at 4.95, rendered 14.2 min at a measured 5.64 chars/s; band 5.24-5.94 across the measured history. voxcpm joined the band 2026-11-25: 5.31-5.70 chars/s over 20261118-25 (median 5.6). At its 5.2 fit rate 20261124's 4,200-char script estimated 13.6 min, passed the 13 min floor, then rendered 12.6 min. 2026-12-22: the band-center 5.6 let a 4,456-char voxcpm script pass script-check at 13.4 min and render 12.96 min (5.79 chars/s) \u2014 refused after 23 min of TTS. The floor gate now assumes the fast end of the band (5.94 -> 6.0): an under-floor script is flagged by script-check or refused pre-spend. Every measured driver now sits in the same band, so the floor rate is driver-independent."
+    },
+    "engines": [
+        {
+            "name": "voxcpm",
+            "aliases": [],
+            "plugin": "voxcpm-tts",
+            "profiles": "plugins/generations/voxcpm-tts/profiles.json",
+            "batch": {
+                "env": "VOXCPM_BATCH_MANIFEST",
+                "manifest": ".voxcpm_batch.json",
+                "label": "voxcpm"
+            },
+            "rates": {
+                "fit": {
+                    "charsPerSecond": 5.2,
+                    "evidence": "voxcpm measured 2026-10-15 on a 12-section zh+en episode: 6,772 chars / 1,297.7 s speech (5.19 chars/s). The provisional 5.6 borrowed from voicebox let the fit budget reach 7,683 chars \u2014 24.6 min of audio, 18 s inside the 25-min gate; 5.2 puts a full-budget script at ~22.9 min. Joined the measured band 2026-11-25: 5.31-5.70 chars/s over 20261118-25 (median 5.6)."
+                },
+                "ceiling": {
+                    "charsPerSecond": 5.6,
+                    "evidence": "VoxCPM (voxcpm-tts) shares the 5.6 voicebox estimate \u2014 PROVISIONAL: no measured VoxCPM episode exists yet (0258 supplies the evidence); the measured duration stays authoritative."
+                }
+            }
+        },
+        {
+            "name": "gemini",
+            "aliases": [],
+            "plugin": "gemini-tts",
+            "profiles": "plugins/generations/gemini-tts/profiles.json",
+            "rates": {
+                "fit": {
+                    "charsPerSecond": 4.95,
+                    "evidence": "Recalibrated 2026-10-15: episode measured 7,395 spoken chars / 1,490.9 s across 12 sections (4.96 chars/s) \u2014 the effective gemini rate dropped ~8% below the 5.33-5.62 band calibrated 2026-10-04/07, which consumed the fit's 2-min margin and tripped the 25-min gate at 25.2 min."
+                },
+                "ceiling": {
+                    "charsPerSecond": 5.4,
+                    "evidence": "Measured from shipped renders: 20261004 5466 chars / 1026 s = 5.33, 20261007 5970 / 1096 = 5.45, the 0237 live dry run 4645 / 789.9 s of section speech = 5.88 \u2014 a 5.3-5.9 range, so 5.4 deliberately errs low (a slightly early refusal is cheaper than a rendered episode the duration gate then rejects)."
+                }
+            },
+            "local": false
+        },
+        {
+            "name": "omnivoice",
+            "aliases": ["ominivoice"],
+            "plugin": "omni-voice-gen",
+            "profiles": "plugins/generations/omni-voice-gen/profiles.json",
+            "rates": {
+                "fit": {
+                    "charsPerSecond": 5.6,
+                    "evidence": "5.6 \u2014 the band center and the voicebox default; 20261111 a17: 4,805-char script estimated 16.3 min at 4.95, rendered 14.2 min at a measured 5.64 chars/s; band 5.24-5.94 across the measured history."
+                },
+                "ceiling": {
+                    "charsPerSecond": 5.6,
+                    "evidence": "5.6 \u2014 the band center and the voicebox default; voice-gen measured 20261006 6376 / 1135 = 5.62."
+                }
+            }
+        },
+        {
+            "name": "voicebox",
+            "aliases": [],
+            "plugin": "voice-gen",
+            "rates": {
+                "fit": {
+                    "charsPerSecond": 5.6,
+                    "evidence": "voice-gen: 20261006 6376 / 1135 = 5.62; 5.6 \u2014 the band center and the voicebox default."
+                },
+                "ceiling": {
+                    "charsPerSecond": 5.6,
+                    "evidence": "voice-gen: 20261006 6376 / 1135 = 5.62; 5.6 \u2014 the band center and the voicebox default."
+                }
+            }
+        },
+        {
+            "name": "vibe-voice",
+            "aliases": ["vibevoice"],
+            "plugin": "vibe-voice-tts",
+            "profiles": "plugins/generations/vibe-voice-tts/profiles.json",
+            "batch": {
+                "env": "VIBEVOICE_BATCH_MANIFEST",
+                "manifest": ".vibe-voice_batch.json",
+                "label": "vibe-voice"
+            },
+            "rates": {
+                "fit": {
+                    "charsPerSecond": 5.2,
+                    "evidence": "vibe-voice shares the voxcpm 5.2 driver rate (measured 2026-10-15 on a 12-section zh+en episode: 6,772 chars / 1,297.7 s speech, 5.19 chars/s); 5.6 over-predicts minutes and lets a full-budget script run past 24 min."
+                },
+                "ceiling": {
+                    "charsPerSecond": 5.6,
+                    "evidence": "vibe-voice shares the 5.6 voicebox estimate \u2014 PROVISIONAL: no measured vibe-voice episode exists yet; the measured duration stays authoritative."
+                }
+            }
+        }
+    ]
+}

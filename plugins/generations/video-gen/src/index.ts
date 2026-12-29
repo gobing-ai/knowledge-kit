@@ -40,6 +40,7 @@ import {
 } from './musetalk-segments';
 import { type RunProcess, runtimeRunProcess } from './process';
 import { buildAvatarProps, buildEditorialProps, buildHybridPipProps } from './props';
+import { requireVideoProviderScript, videoProviderGpu, videoProviderRow } from './provider-table';
 import { type RenderVideo, renderReel, stageAssets, stageAudio } from './render';
 import { parseVideoGenRequestInput } from './request';
 import {
@@ -415,11 +416,7 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
                     runJob,
                     outputDir: input.outputDir,
                     runDate: input.providerNameBase,
-                    script: join(
-                        pluginRoot,
-                        'python',
-                        providerId === 'echomimic-v2' ? 'colab_echomimic_v2.py' : 'colab_musetalk.py',
-                    ),
+                    script: join(pluginRoot, 'python', requireVideoProviderScript(providerId)),
                     remoteDir: '/content/kk-video',
                     portraitPath,
                     audioPath: audioPaths[0] as string,
@@ -610,9 +607,11 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
         }
 
         const wantedProvider = input.provider ?? 'local-ken-burns';
-        // Both GPU editorial providers take the same seam: a worker script, its output dir and the
-        // job runner. Only the script differs (D91 R7).
-        const gpuEditorial = wantedProvider === 'wan21-i2v' || wantedProvider === 'comfyui-minimax-h3';
+        // Both GPU editorial providers take the same seam (table row): a worker script, its output
+        // dir and the job runner.
+        const gpuEditorial =
+            videoProviderGpu(wantedProvider) !== undefined &&
+            videoProviderRow(wantedProvider).onFailure === 'ken-burns';
         const prepared = await prepareVisualLayer({
             mode: input.visualMode,
             providerId: wantedProvider,
@@ -624,11 +623,7 @@ export async function main(argv: string[] = process.argv.slice(2), deps?: Partia
                           runJob,
                           outputDir: input.outputDir,
                           runDate: input.providerNameBase,
-                          script: join(
-                              pluginRoot,
-                              'python',
-                              wantedProvider === 'comfyui-minimax-h3' ? 'colab_comfyui_h3.py' : 'colab_wan21_i2v.py',
-                          ),
+                          script: join(pluginRoot, 'python', requireVideoProviderScript(wantedProvider)),
                           remoteDir: '/content/kk-video',
                           exists: async (path: string) => (await fs.exists(path)) === true,
                           ...(input.colab?.gpu === undefined ? {} : { gpu: input.colab.gpu }),

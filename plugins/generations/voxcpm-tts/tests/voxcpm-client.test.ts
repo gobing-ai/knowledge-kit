@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { VoiceboxGenerateBody } from '@gobing-ai/voice-gen';
+import type { VoiceGenerateBody } from '@gobing-ai/voice-gen';
 import {
     assertNoVendorPath,
     createVoxCpmClient,
@@ -36,7 +36,7 @@ function client(mode: string, options: { env?: Record<string, string | undefined
     return createVoxCpmClient(opts);
 }
 
-function body(profileId = 'robin-news', over: Partial<VoiceboxGenerateBody> = {}): VoiceboxGenerateBody {
+function body(profileId = 'robin-news', over: Partial<VoiceGenerateBody> = {}): VoiceGenerateBody {
     return { profile_id: profileId, text: '你好世界', language: 'zh', max_chunk_chars: 800, crossfade_ms: 50, ...over };
 }
 

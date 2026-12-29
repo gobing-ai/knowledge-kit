@@ -1,4 +1,5 @@
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import type { VideoRenderProviderName } from '@gobing-ai/kk-core';
 import type { DeskStore } from '@gobing-ai/kk-store';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import { VideoBriefSchema, VideoRuntimeSchema } from '../../../../plugins/generations/video-gen/src/brief';
@@ -114,7 +115,7 @@ export interface PromoteVideoOptions {
     audioPath: string;
     format?: 'editorial' | 'avatar' | 'hybrid-pip';
     style?: 'neutral' | 'daily-ai' | 'salty-pilot';
-    provider?: 'local-ken-burns' | 'wan21-i2v' | 'comfyui-minimax-h3' | 'musetalk' | 'echomimic-v2';
+    provider?: VideoRenderProviderName;
     allowEditorialFallback?: boolean;
     createVideoItem?: boolean;
     fs?: FileSystem;

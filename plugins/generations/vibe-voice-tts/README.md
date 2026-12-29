@@ -2,7 +2,7 @@
 
 Standalone Microsoft VibeVoice generator plugin for [knowledge-kit](../../../README.md). A
 TypeScript generator that reuses **voice-gen's** pipeline (VoiceScript parsing, gaps, speed, WAV
-concatenation, QC, optional MP3) behind the existing `VoiceboxClient` contract, backed by a
+concatenation, QC, optional MP3) behind the existing `VoiceProvider` contract, backed by a
 private **uv-managed Python worker** that runs PyPI `vibevoice==0.0.1` (ADR-055). Existing daily
 defaults are unchanged: opt in with `vdriver: vibe-voice` / `vdriver: vibevoice` or
 `kk news generate-voice --engine vibe-voice`.

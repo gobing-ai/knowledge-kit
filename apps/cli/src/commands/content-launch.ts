@@ -27,6 +27,7 @@ import {
     resolveContentType,
     resolveRun,
 } from '../content-types';
+import { resolveImageRoute } from '../image-routes';
 import {
     DEFAULT_TIMEOUT_MS,
     type LaunchReceipt,
@@ -34,6 +35,7 @@ import {
     type PlannedLaunch,
     PUBLISH_WORKFLOW,
 } from '../launch';
+import { takeDailySlot } from '../local-slot';
 import { consoleOutput } from '../output';
 import { resolvePackageRoot } from '../package-root';
 import { PublishWindowSchema } from '../publish-core';
@@ -378,12 +380,15 @@ async function generateAction(noun: string, defaultType: string, options: Genera
     if (type === 'news') {
         vars.visual_skill_root = join(packageRoot, 'plugins', 'kk', 'skills');
         const settings = resolveNewsSettings(config);
+        // B9 / 0575: the resolved figure route (a figure route, an h3-local cover carry-over, or
+        // today's defaults) feeds both the H3 budget and the figure node's variables.
+        const figure = resolveImageRoute('figure', config);
         // L5 rehearsal in docs/design/daily-h3-visual-review.md. Reserve one repair
         // per asset, up to two inline figures and a text-only retry after a reference.
         const localCover = settings.cover_provider === 'h3-local';
         const coverSeconds = localCover && settings.cover_enabled ? 287 + (settings.cover_ref_provider ? 1666 : 0) : 0;
         const cards = settings.cards_enabled && settings.xhs_provider === 'h3-local' ? settings.cards : 0;
-        const figures = localCover && options.inlineIllustrations ? 2 : 0;
+        const figures = figure?.provider === 'h3-local' && options.inlineIllustrations ? 2 : 0;
         const seconds = 2 * (coverSeconds + 319 * (cards + figures));
         if (seconds > 0) {
             const windowMs = timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -393,15 +398,15 @@ async function generateAction(noun: string, defaultType: string, options: Genera
             consoleOutput.error(budget);
         }
         // Only the optional inline stage takes provider arguments from the workflow.
-        // Keep arbitrary config strings out of its interpolated shell command.
-        if (settings.cover_provider === 'h3-local') {
-            consoleOutput.error('news cover: h3-local/h3 fallback=off');
-            if (options.inlineIllustrations === true) {
-                vars.cover_provider = settings.cover_provider;
-                vars.cover_model = settings.cover_model;
-            }
-        }
+        if (settings.cover_provider === 'h3-local') consoleOutput.error('news cover: h3-local/h3 fallback=off');
         if (settings.xhs_provider === 'h3-local') consoleOutput.error('news cards: h3-local/h3 fallback=off');
+        // The resolved figure provider/model/fallback reach the figure shell command through the
+        // existing variables plus `figure_fallback` (validated when the block was parsed).
+        if (options.inlineIllustrations === true && figure !== undefined) {
+            vars.cover_provider = figure.provider;
+            vars.cover_model = figure.model;
+            if (figure.fallback !== '') vars.figure_fallback = figure.fallback;
+        }
     }
     // 0464 R4: the video node submits a Spur external job whose root must be ABSOLUTE and identical
     // for submit/status/cancel — the daemon polling it runs from a different cwd than this launch.
@@ -451,22 +456,38 @@ async function generateAction(noun: string, defaultType: string, options: Genera
         vars.adapt_only = 'true';
     }
 
-    const receipt = await launchWorkflow({
-        type,
-        workflow: resolved.workflow,
-        workflowPath,
-        run: run.run,
-        workDir: run.workDir,
-        worksDir,
-        harnessRoot: packageRoot,
-        identityVar: type === 'news' ? 'run_date' : 'slug',
-        vars,
-        writerSkill: { dir: resolved.skillDir, sha256: resolved.skillSha256 },
-        ...(options.agent === undefined ? {} : { agent: options.agent }),
-        ...(timeoutMs === undefined ? {} : { timeoutMs }),
-        ...(options.allowDirty === undefined ? {} : { allowDirty: options.allowDirty }),
-        ...(options.dryRun === undefined ? {} : { dryRun: options.dryRun }),
-    });
+    // 0578 R4: the daily news generation takes the local-model slot (not on --dry-run); it cancels
+    // a job still holding the slot, never waits for a render, and starts even if the slot fails.
+    const slot =
+        type === 'news' && options.dryRun !== true
+            ? await takeDailySlot({
+                  config,
+                  worksDir,
+                  owner: `daily:${run.run}`,
+                  warn: (message) => consoleOutput.error(message),
+              })
+            : null;
+    let receipt: LaunchReceipt;
+    try {
+        receipt = await launchWorkflow({
+            type,
+            workflow: resolved.workflow,
+            workflowPath,
+            run: run.run,
+            workDir: run.workDir,
+            worksDir,
+            harnessRoot: packageRoot,
+            identityVar: type === 'news' ? 'run_date' : 'slug',
+            vars,
+            writerSkill: { dir: resolved.skillDir, sha256: resolved.skillSha256 },
+            ...(options.agent === undefined ? {} : { agent: options.agent }),
+            ...(timeoutMs === undefined ? {} : { timeoutMs }),
+            ...(options.allowDirty === undefined ? {} : { allowDirty: options.allowDirty }),
+            ...(options.dryRun === undefined ? {} : { dryRun: options.dryRun }),
+        });
+    } finally {
+        await slot?.release();
+    }
 
     if (receipt.status !== 'done' || options.publish !== true) {
         // A `--publish` request whose generation leg did not finish still reports the chained leg: the
