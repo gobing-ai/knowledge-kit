@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createNodeFileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
-import { configPath, readConfig } from '../commands/content';
 import { type ImageRoute, resolveImageRoute } from '../image-routes';
+import { resolveKkConfigPath } from '../invoke';
+import { readConfig } from '../kk-config';
 import type { AdaptRunner } from './freeze';
 import type { DeskImageRequest, ProduceRunners } from './produce';
 import type { DeskJudgeSkill, JudgeVerdict, QualityRunners } from './quality';
@@ -140,7 +141,7 @@ export function runImageGenExecutor(options: ImageGenOptions = {}): (input: Desk
     return async (input) => {
         // B9 / 0575: resolved from the kk config on every request, so a config edit needs no
         // Board restart. Without a desk route the request names no provider, as today.
-        const route = options.route ?? resolveImageRoute('desk', await readConfig(configPath(), fs));
+        const route = options.route ?? resolveImageRoute('desk', await readConfig(resolveKkConfigPath(), fs));
         const dir = join(tmpdir(), `kk-desk-image-${randomUUID()}`);
         const inPath = join(dir, 'in.json');
         const outPath = join(dir, 'out.json');

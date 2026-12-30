@@ -14,6 +14,7 @@ import {
     resolveRun,
 } from '../content-types';
 import { runItcStage } from '../itc-stage';
+import { readConfig } from '../kk-config';
 import {
     DIGEST_TRIGGERS,
     type DigestTrigger,
@@ -76,34 +77,15 @@ export interface ContentConfigDocument extends ContentTypeConfig {
     jobs?: unknown;
 }
 
-const parseYaml = Bun.YAML.parse.bind(Bun.YAML);
+export { readConfig };
 
 interface JsonObject {
     [key: string]: unknown;
 }
 
-function isObject(value: unknown): value is JsonObject {
-    return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
 /** Resolve the operator's active configuration file. */
 export function configPath(): string {
     return resolveConfigPath(process.env, homedir());
-}
-
-/** Read the content configuration, using defaults when no file exists. */
-export async function readConfig(
-    path: string,
-    fs: FileSystem = createNodeFileSystem(),
-): Promise<ContentConfigDocument> {
-    if (!(await fs.exists(path))) return {};
-    try {
-        const parsed: unknown = parseYaml(await fs.readFile(path));
-        if (!isObject(parsed)) throw new Error('expected a YAML mapping');
-        return parsed as ContentConfigDocument;
-    } catch (error) {
-        throw new Error(`cannot read config ${path}: ${error instanceof Error ? error.message : String(error)}`);
-    }
 }
 
 /** Expand a leading `~` or `$HOME` so a config path may be written either way. */
