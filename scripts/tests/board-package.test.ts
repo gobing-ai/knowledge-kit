@@ -94,6 +94,21 @@ describe('buildBoard', () => {
         }
     });
 
+    it('keeps the Commander command tree out of the native API bundle', async () => {
+        // The host loads `api.js` in-process; a value import from `commands/*` made every Board API
+        // call answer 500 (aa59caf9f). Shared helpers belong in `apps/cli/src/`, e.g. `kk-config.ts`.
+        const built = await Bun.build({
+            entrypoints: [join(REPO_ROOT, 'apps/cli/src/board/reader.ts')],
+            target: 'bun',
+            metafile: true,
+        });
+        const inputs = Object.keys(built.metafile?.inputs ?? {});
+        expect(inputs.some((path) => path.endsWith('board/reader.ts'))).toBe(true);
+        expect(inputs.filter((path) => /cli\/src\/(commands\/|cli\.ts)|node_modules\/commander\//.test(path))).toEqual(
+            [],
+        );
+    });
+
     it('emits the kk-desk module with the same externalization contract as every survivor', () => {
         const desk = BOARD_ENTRIES.find((entry) => entry.name === 'desk');
         expect(desk).toBeDefined();
