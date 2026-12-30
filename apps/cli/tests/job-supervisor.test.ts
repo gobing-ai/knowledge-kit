@@ -172,6 +172,69 @@ describe('supervisor local-model slot branches (0578)', () => {
         }
     }, 30_000);
 
+    // R5: an expired claim is not enough; the holder must be settled before the slot is taken.
+    it.each(['cleanup incomplete', 'supervisor alive'])(
+        'keeps waiting on an expired holder: %s',
+        async (reason) => {
+            const works = tempDir();
+            const configFile = join(works, 'config.yaml');
+            const previous = process.env.KK_CONFIG;
+            process.env.KK_CONFIG = configFile;
+            try {
+                const { jobId, outputPath, token } = await seedLocal(works, configFile, 'slot-r5');
+                const store = await openStore({ path: join(works, 'kk.db') });
+                await store.externalJobs.elect({
+                    key: 'holder',
+                    jobId: 'voice-holder',
+                    kind: 'voice',
+                    requestPath: join(works, 'holder.json'),
+                    requestHash: 'sha256:holder',
+                    outputPath: join(works, 'holder-out.json'),
+                    worksRoot: works,
+                    supervisorToken: 'holder-tok',
+                    deadlineAt: fixedNoon,
+                    now: fixedNoon,
+                });
+                let ps = '';
+                if (reason === 'supervisor alive') {
+                    await store.externalJobs.claimSupervisor('voice-holder', process.pid, fixedNoon);
+                    ps = 'kk job __supervise voice voice-holder --token holder-tok';
+                } else {
+                    await store.externalJobs.claimCleanup('voice-holder', 'another-cleaner', 600_000, fixedNoon);
+                }
+                await store.locks.acquire(LOCAL_SLOT, 'voice-holder', 1000, fixedNoon - 5000);
+                let sleeps = 0;
+                await superviseJob({
+                    kind: 'voice',
+                    jobId,
+                    worksDir: works,
+                    token,
+                    deps: {
+                        now: () => fixedNoon,
+                        sleep: async () => {
+                            sleeps += 1;
+                            if (sleeps >= 2) await store.externalJobs.requestCancel(jobId, fixedNoon);
+                        },
+                        heartbeatMs: 500_000,
+                        processExecutor: {
+                            ...(fakeExec(outputPath) as object),
+                            run: async () => ({ exitCode: 0, stdout: ps, stderr: '' }),
+                        } as never,
+                    },
+                });
+                expect(sleeps).toBeGreaterThanOrEqual(2);
+                expect((await store.externalJobs.findByJobId('voice-holder'))?.state).toBe('pending');
+                expect((await store.locks.current(LOCAL_SLOT))?.ownerRun).toBe('voice-holder');
+                expect((await store.externalJobs.findByJobId(jobId))?.state).toBe('failed');
+                await store.close();
+            } finally {
+                if (previous === undefined) delete process.env.KK_CONFIG;
+                else process.env.KK_CONFIG = previous;
+            }
+        },
+        30_000,
+    );
+
     it('waits while the daily run holds the slot and settles cancelled while waiting', async () => {
         const works = tempDir();
         const configFile = join(works, 'config.yaml');
@@ -201,6 +264,55 @@ describe('supervisor local-model slot branches (0578)', () => {
             expect(sleeps).toBeGreaterThanOrEqual(2);
             expect((await store.externalJobs.findByJobId(jobId))?.state).toBe('failed');
             await store.locks.release(LOCAL_SLOT, 'daily:other');
+            await store.close();
+        } finally {
+            if (previous === undefined) delete process.env.KK_CONFIG;
+            else process.env.KK_CONFIG = previous;
+        }
+    }, 30_000);
+
+    it("takes the slot when only the image plugin's config env selects h3-local", async () => {
+        const works = tempDir();
+        const configFile = join(works, 'config.yaml');
+        const previous = process.env.KK_CONFIG;
+        process.env.KK_CONFIG = configFile;
+        try {
+            writeFileSync(
+                configFile,
+                `works_dir: ${works}\nplugins:\n  generations:\n    image-gen:\n      env: { IMAGE_GEN_PROVIDER: h3-local }\n`,
+            );
+            writeFileSync(join(works, 'req.json'), JSON.stringify([{ id: 'd', body: 'hello' }]));
+            const outputPath = join(works, 'image-out.json');
+            const { jobId } = await submitJob({
+                kind: 'image',
+                // Only desk has no default provider, so image-gen's env decides.
+                route: 'desk',
+                requestPath: join(works, 'req.json'),
+                outputPath,
+                worksDir: works,
+                key: 'slot-image-env',
+                deps: { spawnSupervisor: () => process.pid },
+            });
+            const store = await openStore({ path: join(works, 'kk.db') });
+            const token = (await store.externalJobs.findByJobId(jobId))?.supervisorToken ?? '';
+            await store.locks.acquire(LOCAL_SLOT, 'daily:other', 60_000, fixedNoon);
+            let sleeps = 0;
+            await superviseJob({
+                kind: 'image',
+                jobId,
+                worksDir: works,
+                token,
+                deps: {
+                    now: () => fixedNoon,
+                    sleep: async () => {
+                        sleeps += 1;
+                        if (sleeps >= 2) await store.externalJobs.requestCancel(jobId, fixedNoon);
+                    },
+                    heartbeatMs: 500_000,
+                    processExecutor: fakeExec(outputPath),
+                },
+            });
+            expect(sleeps).toBeGreaterThanOrEqual(2);
             await store.close();
         } finally {
             if (previous === undefined) delete process.env.KK_CONFIG;

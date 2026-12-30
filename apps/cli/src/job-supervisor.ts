@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { type ExternalJobRecord, openStore } from '@gobing-ai/kk-store';
+import { type ExternalJobRecord, openStore, type Store } from '@gobing-ai/kk-store';
 import {
     createNodeFileSystem,
     type FileSystem,
@@ -8,23 +8,24 @@ import {
     type ProcessExecutor,
 } from '@gobing-ai/ts-runtime';
 import { configPath, readConfig } from './commands/content';
-import { killProcessTree } from './invoke';
+import { killProcessTree, pluginProcessEnv } from './invoke';
 import {
     JOB_KIND_SPECS,
     JOB_LOG_NAME,
     type JobDeps,
     type JobKind,
+    type JobWorkspace,
     jobOutputs,
     reconcile,
     resolveJobWorkspace,
     SUPERVISOR_HEARTBEAT_MS,
     stopOpenSessions,
+    supervisorOwns,
 } from './job';
 import {
     LOCAL_SLOT,
     LOCAL_SLOT_TTL_MS,
     localSlotDir,
-    localSlotJobKind,
     mayStart,
     needsLocalSlot,
     protectedStart,
@@ -99,7 +100,8 @@ export async function superviseJob(options: {
             identity.kind,
             identity.target,
             await readImageGen(fs, row.requestPath),
-            process.env,
+            // The env the plugin child runs with, so a provider set in the config env block counts.
+            pluginProcessEnv('generator', identity.plugin),
         );
         let slotHeld = false;
 
@@ -186,26 +188,10 @@ export async function superviseJob(options: {
                         current.acquiredAt + current.ttlMs <= clock() &&
                         !current.ownerRun.startsWith('daily:')
                     ) {
-                        // R5: an expired claim held by a dead job is cleaned up before the slot is taken.
-                        const holderKind = localSlotJobKind(current.ownerRun);
-                        if (holderKind !== undefined) {
-                            try {
-                                const cleaned = await reconcile(
-                                    current.ownerRun,
-                                    workspace,
-                                    store,
-                                    deps,
-                                    'local model slot holder died',
-                                );
-                                if (
-                                    cleaned !== undefined &&
-                                    (cleaned.state === 'pending' || cleaned.state === 'running')
-                                ) {
-                                    // Holder still alive: keep waiting.
-                                }
-                            } catch {
-                                // Cleanup incomplete: keep waiting.
-                            }
+                        // R5: a dead job is cleaned up before its expired claim is taken over.
+                        if (!(await holderSettled(current.ownerRun, workspace, store, deps))) {
+                            await sleep(SLOT_POLL_MS);
+                            continue;
                         }
                     }
                     if (await slotStore.locks.acquire(LOCAL_SLOT, options.jobId, LOCAL_SLOT_TTL_MS, clock())) {
@@ -355,6 +341,33 @@ export async function superviseJob(options: {
             }
         }
         await store.close();
+    }
+}
+
+/**
+ * Settle the job behind an expired slot claim. `false` = keep waiting: its supervisor is still alive
+ * (a sleeping Mac expires a healthy claim), another cleaner owns it, or its cleanup is incomplete.
+ */
+async function holderSettled(
+    holderId: string,
+    workspace: JobWorkspace,
+    store: Store,
+    deps: SuperviseDeps,
+): Promise<boolean> {
+    const holder = await store.externalJobs.findByJobId(holderId);
+    // No row here: nothing this store can clean up, so the expired claim is simply free.
+    if (holder === undefined || holder.state === 'succeeded' || holder.state === 'failed') return true;
+    if (
+        holder.supervisorPid !== null &&
+        (await supervisorOwns(holder.supervisorPid, holderId, holder.supervisorToken, deps))
+    ) {
+        return false;
+    }
+    try {
+        const cleaned = await reconcile(holderId, workspace, store, deps, 'local model slot holder died');
+        return cleaned !== undefined && cleaned.state !== 'pending' && cleaned.state !== 'running';
+    } catch {
+        return false;
     }
 }
 

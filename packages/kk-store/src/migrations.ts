@@ -201,13 +201,7 @@ const STORE_V2_SQL = [
     'DROP TABLE episode_usage',
 ].join(';\n');
 
-/**
- * `0004`: durable Spur external-job identity (ADR-066).
- *
- * Two additive tables, no column touched on an existing one. `external_jobs.key` is the caller's
- * `SPUR_JOB_KEY`, so its PRIMARY KEY is the submitter election; `external_job_sessions.ref` is the
- * unique Colab session name, so the reservation ledger is keyed by the thing that actually spends.
- */
+/** `0007`: agent-mode spending reservations, keyed by job key (ADR-074). */
 const JOB_SPEND_DDL = `CREATE TABLE IF NOT EXISTS "job_spend" (
   "key" text PRIMARY KEY NOT NULL,
   "request_hash" text NOT NULL,
@@ -217,6 +211,13 @@ const JOB_SPEND_DDL = `CREATE TABLE IF NOT EXISTS "job_spend" (
   "created_at" integer NOT NULL DEFAULT 0
 );`;
 
+/**
+ * `0004`: durable Spur external-job identity (ADR-066).
+ *
+ * Two additive tables, no column touched on an existing one. `external_jobs.key` is the caller's
+ * `SPUR_JOB_KEY`, so its PRIMARY KEY is the submitter election; `external_job_sessions.ref` is the
+ * unique Colab session name, so the reservation ledger is keyed by the thing that actually spends.
+ */
 const EXTERNAL_JOBS_DDL = `CREATE TABLE IF NOT EXISTS "external_jobs" (
   "key" text PRIMARY KEY NOT NULL,
   "job_id" text NOT NULL UNIQUE,
