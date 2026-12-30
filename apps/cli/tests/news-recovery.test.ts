@@ -88,6 +88,67 @@ function classifyBase(workDir: string, storePath: string, now: number) {
     };
 }
 describe('classifyNewsRecovery — 0578 evidence and classification', () => {
+    it('keeps the original Spur owner through repeated interrupted continuations', async () => {
+        const dir = scratch();
+        try {
+            writeJsonFile(join(dir, 'schedule-receipt.json'), {
+                ...receipt('second-launch', '20261217', 'running'),
+                recovery: { resume: { strategy: 'continue', runId: 'original' } },
+            });
+            const base = classifyBase(dir, join(dir, 'store.db'), Date.now());
+            for (const status of ['running', 'paused']) {
+                const result = await classifyNewsRecovery({
+                    ...base,
+                    seams: { lease: leaseAbsent, spurStatus: async (id) => (id === 'original' ? { status } : null) },
+                });
+                if (status === 'running') expect(result.state).toBe('live');
+                else expect(result.resume).toEqual({ strategy: 'continue', runId: 'original' });
+            }
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    it('requires an explicit missing trace before treating a failed lookup as absence', async () => {
+        const dir = scratch();
+        try {
+            writeJsonFile(join(dir, 'schedule-receipt.json'), receipt('attempt', '20261217', 'running'));
+            for (const [exitCode, stdout, stderr, expected] of [
+                [1, '', 'Run not found: attempt', 'absent'],
+                [1, '', 'database unavailable', 'unknown'],
+                [0, '{', '', 'unknown'],
+                [0, '{}', '', 'unknown'],
+                [0, '{"run":{"status":"running"}}', '', 'running'],
+                [0, '{"run":{"status":"new-state"}}', '', 'unknown'],
+            ] as const) {
+                const result = await classifyNewsRecovery({
+                    ...classifyBase(dir, join(dir, 'store.db'), Date.now()),
+                    seams: { lease: leaseAbsent },
+                    spawn: {
+                        async run() {
+                            return {
+                                command: 'spur',
+                                args: [],
+                                exitCode,
+                                stdout,
+                                stderr,
+                                durationMs: 1,
+                                outcome: 'exit',
+                            };
+                        },
+                        runStreaming() {
+                            throw new Error('unexpected stream');
+                        },
+                    },
+                });
+                expect(result.ownership.spur).toBe(expected);
+                if (expected === 'unknown') expect(result.state).toBe('uncertain');
+            }
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     it('returns none for a missing or mismatched receipt and terminal for finished receipts', async () => {
         const root = scratch();
         const storePath = join(root, 'store.db');
@@ -421,6 +482,12 @@ describe('classifyNewsRecovery — 0578 evidence and classification', () => {
                 window: 'cn-peak',
                 receiptPath: join(dir, '4-publish', 'schedule-receipt.cn-peak.json'),
             };
+            writeJsonFile(join(dir, '4-publish', 'receipts', 'dummy.json'), {
+                parentRunId: 'bundle-parent',
+                dummy: true,
+                status: 'succeeded',
+                effect: 'confirmed',
+            });
             const unknown = await classifyNewsRecovery(base);
             expect(unknown.state).toBe('uncertain');
             expect(unknown.readback).toBe('unknown');

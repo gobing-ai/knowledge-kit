@@ -84,15 +84,17 @@ solely because an edge cache lags.
 
 ## Proof and rollout
 
-The integration command is `bun test scripts/tests/daily-review-recovery.heavy.test.ts`.
+Run `bun run test:heavy` for the integration tier. To repeat just this drill with the generated heavy-test configuration,
+run `bun --config=.works/tmp/heavy-bunfig.toml test scripts/tests/daily-review-recovery.heavy.test.ts`.
 Use a disposable checkout, store, real kk and Spur entry points, loopback model and podcast endpoints,
 and a browser against the Board and public fixture. Deny external calls. Inject competing processes,
 a dead launch, missing credentials, invalid review, throttling and a lost update response. Run twice.
 Retain redacted event order, lease intervals, usage, hashes, item diffs, DOM checks and request counts
 with task evidence. Expect one created episode, six ordered cards, zero duplicate sends and an
 unchanged control item. Test zero cards separately. Run the full project gate on the integrated tree.
-The R1–R11 drill evidence is retained at `.spur/run/0582-drill-report.md` and
-`.spur/run/0582-drill-matrix.json`; the R12 pilot rehearsal is retained at
+The drill writes `report.md`, `matrix.json`, events and browser screenshots under
+`.works/test-artifacts/0582-daily-review-recovery/` by default. Set `KK_RECOVERY_DRILL_EVIDENCE_DIR`
+to retain each run separately. The R12 pilot rehearsal also writes
 `.spur/run/0583-pilot-rehearsal.md` and `.spur/run/0583-pilot-rehearsal.json`.
 
 Use five cover views and twelve card checks as a workload, not a fixed quota. At the

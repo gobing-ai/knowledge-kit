@@ -713,7 +713,8 @@ async function publishRun(settings: PublishRunSettings): Promise<LaunchReceipt> 
 
     const parentRunId = stableParentRunId(bundle, run.run);
     let claim: PublishHandoffClaim | undefined;
-    if (settings.dryRun !== true && bundle !== null) {
+    // Dummy runs validate rows without dispatching and must never claim a live delivery window.
+    if (settings.dryRun !== true && settings.dummy !== true && bundle !== null) {
         const bundleDigest = createHash('sha256')
             .update(await fs.readFile(bundlePath))
             .digest('hex');

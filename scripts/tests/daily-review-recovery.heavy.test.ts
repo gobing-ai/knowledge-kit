@@ -334,8 +334,40 @@ function maxMtimeMs(dir: string): number {
     return newest;
 }
 
+// Count and reject proxy-aware child HTTP and CONNECT requests without logging their contents.
+let deniedChildRequests = 0;
+let unexpectedPublisherOrigins = 0;
+let unexpectedGeminiOrigins = 0;
+const blockedExternal: string[] = [];
+function startDenyProxy() {
+    return Bun.listen({
+        hostname: '127.0.0.1',
+        port: 0,
+        socket: {
+            data(socket) {
+                deniedChildRequests++;
+                socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
+            },
+        },
+    });
+}
+let denyProxy: ReturnType<typeof startDenyProxy> | undefined;
+
+function unexpectedTraffic(): number {
+    return unexpectedPublisherOrigins + unexpectedGeminiOrigins + deniedChildRequests + blockedExternal.length;
+}
+
 function cleanChildEnv(overrides: Record<string, string | undefined> = {}): Record<string, string> {
+    if (!denyProxy) throw new Error('Missing drill proxy');
+    const proxy = `http://127.0.0.1:${denyProxy.port}`;
+    const direct = '127.0.0.1,localhost,::1';
     const env: Record<string, string | undefined> = {
+        HTTP_PROXY: proxy,
+        HTTPS_PROXY: proxy,
+        NO_PROXY: direct,
+        http_proxy: proxy,
+        https_proxy: proxy,
+        no_proxy: direct,
         PATH: `${join(rootDir, 'bin')}:${process.env.PATH ?? '/usr/bin:/bin'}`,
         HOME: join(rootDir, 'home'),
         TMPDIR: join(rootDir, 'tmp'),
@@ -812,6 +844,7 @@ function startPublisher(): void {
         port: 0,
         async fetch(request: Request): Promise<Response> {
             const url = new URL(request.url);
+            if (url.origin !== publisher.origin) unexpectedPublisherOrigins++;
             const method = request.method;
             const path = `${url.pathname}${url.search}`;
             const publicRead =
@@ -1033,6 +1066,7 @@ function startGemini(): void {
         hostname: '127.0.0.1',
         port: 0,
         async fetch(request: Request): Promise<Response> {
+            if (new URL(request.url).origin !== gemini.origin) unexpectedGeminiOrigins++;
             const body = await request.text();
             const parsedBody = JSON.parse(body) as {
                 contents?: Array<{ parts?: Array<{ text?: string; inlineData?: { data?: string } }> }>;
@@ -2296,8 +2330,8 @@ function flushEvidence(): void {
             liveCredentialsUsed: false,
             hostProfilesTouched: false,
             productionSends: 0,
-            loopbackOnly: true,
-            unapprovedNetworkTraffic: 0,
+            loopbackOnly: unexpectedTraffic() === 0,
+            unapprovedNetworkTraffic: unexpectedTraffic(),
         },
         matrix,
         policy: evidence.policy,
@@ -2508,6 +2542,7 @@ exec "${process.execPath}" "${spurJs}" "$@"
             '',
         ].join('\n'),
     );
+    denyProxy = startDenyProxy();
     startPublisher();
     startGemini();
     // Register the disposable project with an isolated Spur registry (never the operator's registry).
@@ -2545,6 +2580,7 @@ afterAll(async () => {
     }
     publisher.server?.stop(true);
     gemini.server?.stop(true);
+    denyProxy?.stop(true);
     await Promise.resolve();
     try {
         rmSync(rootDir, { recursive: true, force: true });
@@ -2557,6 +2593,21 @@ afterAll(async () => {
 // Tests: R1–R5 review policy, privacy, malformed and bounded spend
 // ---------------------------------------------------------------------------
 describe('daily review recovery drill and cloud review pilot (0582 AC1, 0583 AC1, L6 R1–R12)', () => {
+    test('R11 — child HTTP clients receive a loopback deny proxy while fixtures stay direct', async () => {
+        const env = cleanChildEnv();
+        expect(env.HTTP_PROXY).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+        expect(env.HTTPS_PROXY).toBe(env.HTTP_PROXY);
+        expect(env.NO_PROXY).toBe('127.0.0.1,localhost,::1');
+        const probe = await runProcess([
+            process.execPath,
+            '-e',
+            'console.log((await fetch(process.env.HTTP_PROXY)).status)',
+        ]);
+        expect(probe.stdout.trim()).toBe('403');
+        expect(deniedChildRequests).toBe(1);
+        deniedChildRequests--; // Exclude only the deliberate loopback probe.
+    });
+
     test('R1–R5 — policy parity, privacy-bounded Gemini, malformed reply, budget and zero-call replay', async () => {
         const date = '20260105';
         // R1: schedule/manual entry points resolve the same explicit policy; missing setup refuses before work.
@@ -3132,7 +3183,7 @@ describe('daily review recovery drill and cloud review pilot (0582 AC1, 0583 AC1
             createRequests: publisher.createRequests,
             createApplied: publisher.createApplied,
             initialPublishPuts: publisher.itemPuts['EP-20261228'] ?? 0,
-            duplicateCreatedEpisodes: 0,
+            duplicateCreatedEpisodes: Math.max(0, publisher.createApplied - 1),
         };
 
         // Late review approval: explicit enrollment of the six cards + cover/social for the bound episode.
@@ -3270,7 +3321,7 @@ describe('daily review recovery drill and cloud review pilot (0582 AC1, 0583 AC1
             mediaUploadRequests: publisher.mediaUploadRequests,
             totalRequests: publisher.requests.length,
             unauthorized: publisher.requests.filter((request) => !request.authorized).length,
-            nonLoopback: 0,
+            nonLoopback: unexpectedPublisherOrigins,
         };
         recordScenario(
             'R8',
@@ -3452,10 +3503,11 @@ describe('daily review recovery drill and cloud review pilot (0582 AC1, 0583 AC1
             zeroCardPuts: publisher.itemPuts['EP-ZERO-20261229'] ?? 0,
             conflictPuts: publisher.itemPuts['EP-CONFLICT-20261227'] ?? 0,
             controlPuts: publisher.itemPuts['CONTROL-20261228'] ?? 0,
-            duplicateCreatedEpisodes: 0,
-            duplicateSends: 0,
+            duplicateCreatedEpisodes: Math.max(0, publisher.createApplied - 1),
+            duplicateSends:
+                Math.max(0, publisher.createApplied - 1) + Math.max(0, (publisher.itemPuts['EP-20261228'] ?? 0) - 1),
             totalPublisherRequests: publisher.requestsTotal,
-            nonLoopback: 0,
+            nonLoopback: unexpectedPublisherOrigins,
             unauthorizedPublisherRequests: publisher.unauthorizedTotal,
         };
         recordEvent('R11', 'remote-ack crash idempotency replay kept one created episode', {
@@ -4184,7 +4236,6 @@ describe('daily review recovery drill and cloud review pilot (0582 AC1, 0583 AC1
         });
         const context: BrowserContext = await browser.newContext({ viewport: { width: 1440, height: 980 } });
         const allowedOrigins = new Set([boardOrigin, publisher.origin]);
-        const blockedExternal: string[] = [];
         const observedRequests = new Set<string>();
         await context.route('**/*', async (route) => {
             const requestUrl = route.request().url();
@@ -4337,9 +4388,8 @@ describe('daily review recovery drill and cloud review pilot (0582 AC1, 0583 AC1
 
         expect(consoleErrors).toEqual([]);
         expect(blockedExternal).toEqual([]);
-        const nonLoopbackRequests = publisher.requests.filter((request) => !request.path.startsWith('/'));
-        expect(nonLoopbackRequests).toEqual([]);
-        expect(publisher.requests.every((request) => request.path.startsWith('/'))).toBe(true);
+        expect(publisher.requestsTotal).toBeGreaterThan(0);
+        expect(unexpectedTraffic()).toBe(0);
         evidence.requestCounts = {
             ...evidence.requestCounts,
             browser: {
@@ -4348,8 +4398,10 @@ describe('daily review recovery drill and cloud review pilot (0582 AC1, 0583 AC1
                 blockedExternal: blockedExternal.length,
                 observedDomUrls: [`${publisher.origin}/i/EP-20261228/`, `${publisher.origin}/i/CONTROL-20261228/`],
             },
-            nonLoopbackPublisherRequests: nonLoopbackRequests.length,
-            unapprovedNetworkTraffic: blockedExternal.length,
+            nonLoopbackPublisherRequests: unexpectedPublisherOrigins,
+            nonLoopbackGeminiRequests: unexpectedGeminiOrigins,
+            deniedChildRequests,
+            unapprovedNetworkTraffic: unexpectedTraffic(),
         };
         evidence.hashes.episodeDom = sha256Bytes(JSON.stringify(dom));
         evidence.hashes.controlDom = sha256Bytes(JSON.stringify(controlDom));

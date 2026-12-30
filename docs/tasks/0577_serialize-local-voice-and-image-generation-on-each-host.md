@@ -4,7 +4,7 @@ name: Serialize local voice and image generation on each host
 status: done
 template: feature-impl
 created_at: 2026-12-28T23:11:02.241Z
-updated_at: "2026-12-29T18:15:33.490Z"
+updated_at: "2026-12-29T20:57:05.451Z"
 feature_id: L6
 priority: P2
 estimate_hours: 6
@@ -108,12 +108,12 @@ Post-review hardening (inline session-review `--fix all`, 2026-12-29): dead-clai
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/kk-core/src/local-generation-lease.ts:23, packages/kk-core/src/local-generation-lease.ts:113, packages/kk-core/src/local-generation-lease.ts:167, packages/kk-core/src/local-generation-lease.ts:188, packages/kk-core/src/local-generation-lease.ts:192, packages/kk-core/src/local-generation-lease.ts:323, packages/kk-core/src/local-generation-lease.ts:358, packages/kk-core/src/local-generation-lease.ts:365, packages/kk-core/src/local-generation-lease.ts:443, packages/kk-core/src/local-generation-lease.ts:477, packages/kk-core/src/local-generation-lease.ts:567, packages/kk-core/src/local-generation-lease.ts:641, plugins/generations/image-gen/src/providers/h3-local.ts:162, plugins/generations/image-gen/src/providers/h3-local.ts:266, plugins/generations/image-gen/src/providers/h3-local.ts:298, plugins/generations/image-gen/src/providers/h3-local.ts:387, plugins/generations/voxcpm-tts/src/voxcpm-client.ts:425, plugins/generations/voxcpm-tts/src/voxcpm-client.ts:453, plugins/generations/voxcpm-tts/src/voxcpm-client.ts:494, plugins/generations/voxcpm-tts/src/voxcpm-client.ts:655, scripts/tests/daily-local-admission.heavy.test.ts:573, scripts/tests/daily-local-admission.heavy.test.ts:780, scripts/tests/daily-local-admission.heavy.test.ts:809, packages/kk-core/tests/local-generation-lease.test.ts:195, packages/kk-core/tests/local-generation-lease.test.ts:347, packages/kk-core/tests/local-generation-lease.test.ts:438, plugins/generations/image-gen/tests/providers/h3-local.test.ts:341, plugins/generations/image-gen/tests/providers/h3-local.test.ts:357 |
-| R2 | MET | scripts/tests/daily-local-admission.heavy.test.ts:573, scripts/tests/daily-local-admission.heavy.test.ts:645, scripts/tests/daily-local-admission.heavy.test.ts:688, scripts/tests/daily-local-admission.heavy.test.ts:737, scripts/tests/daily-local-admission.heavy.test.ts:780, scripts/tests/daily-local-admission.heavy.test.ts:809, packages/kk-core/tests/local-generation-lease.test.ts:245, packages/kk-core/tests/local-generation-lease.test.ts:383, packages/kk-core/tests/local-generation-lease.test.ts:399, packages/kk-core/tests/local-generation-lease.test.ts:474, scripts/test-suites.ts:82, docs/04_DESIGN.md:3843, packages/kk-core/src/local-generation-lease.ts:477, packages/kk-core/src/local-generation-lease.ts:665 |
+| R1 | MET | packages/kk-core/src/local-generation-lease.ts:481, plugins/generations/image-gen/src/providers/h3-local.ts:387, plugins/generations/voxcpm-tts/src/voxcpm-client.ts:457, scripts/tests/daily-local-admission.heavy.test.ts:688, scripts/tests/daily-review-recovery.heavy.test.ts:2915 |
+| R2 | MET | packages/kk-core/src/local-generation-lease.ts:481, plugins/generations/image-gen/src/providers/h3-local.ts:387, plugins/generations/voxcpm-tts/src/voxcpm-client.ts:457, scripts/tests/daily-local-admission.heavy.test.ts:688, scripts/tests/daily-review-recovery.heavy.test.ts:2915 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bun scripts/test-changed.ts packages/kk-core tests/index.test.ts tests/local-generation-lease.test.ts tests/review-policy.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/image-gen tests/providers/h3-local.test.ts (PASS), bun scripts/test-changed.ts plugins/generations/voxcpm-tts tests/voxcpm-client.test.ts tests/voxcpm-tts.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

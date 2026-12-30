@@ -4,7 +4,7 @@ name: Document and gate the cloud review pilot and rollback
 status: done
 template: feature-impl
 created_at: 2026-12-28T23:11:02.244Z
-updated_at: "2026-12-29T18:14:42.685Z"
+updated_at: "2026-12-29T20:58:36.173Z"
 feature_id: L6
 priority: P2
 estimate_hours: 4
@@ -103,12 +103,12 @@ Post-review hardening (inline session-review `--fix all`, 2026-12-29): the pilot
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | docs/design/daily-review-recovery.md:109, docs/design/daily-review-recovery.md:132, docs/design/daily-review-recovery.md:136, docs/04_DESIGN.md:3881, plugins/kk/config.example.yaml:31, scripts/tests/daily-review-recovery.heavy.test.ts:3507, scripts/tests/daily-review-recovery.heavy.test.ts:3518, scripts/tests/daily-review-recovery.heavy.test.ts:3665, scripts/tests/daily-review-recovery.heavy.test.ts:3943, docs/tasks/0583_document-and-gate-the-cloud-review-pilot-and-rollback.md:77 |
-| R2 | MET | docs/design/daily-review-recovery.md:109, docs/design/daily-review-recovery.md:136, docs/04_DESIGN.md:3881, scripts/tests/daily-review-recovery.heavy.test.ts:57, scripts/tests/daily-review-recovery.heavy.test.ts:2120, scripts/tests/daily-review-recovery.heavy.test.ts:2132, scripts/tests/daily-review-recovery.heavy.test.ts:2135, scripts/tests/daily-review-recovery.heavy.test.ts:2145, scripts/tests/daily-review-recovery.heavy.test.ts:2161, scripts/tests/daily-review-recovery.heavy.test.ts:2166, scripts/tests/daily-review-recovery.heavy.test.ts:2171, scripts/tests/daily-review-recovery.heavy.test.ts:2176, scripts/tests/daily-review-recovery.heavy.test.ts:2223, scripts/tests/daily-review-recovery.heavy.test.ts:3461, scripts/tests/daily-review-recovery.heavy.test.ts:3557, scripts/tests/daily-review-recovery.heavy.test.ts:3571, scripts/tests/daily-review-recovery.heavy.test.ts:3808, scripts/tests/daily-review-recovery.heavy.test.ts:3922, scripts/tests/daily-review-recovery.heavy.test.ts:3943, scripts/tests/daily-review-recovery.heavy.test.ts:4346, docs/tasks/0583_document-and-gate-the-cloud-review-pilot-and-rollback.md:27 |
+| R1 | MET | scripts/tests/daily-review-recovery.heavy.test.ts:2158, scripts/tests/daily-review-recovery.heavy.test.ts:2263, scripts/tests/daily-review-recovery.heavy.test.ts:3519, scripts/tests/daily-review-recovery.heavy.test.ts:3862, docs/design/daily-review-recovery.md:113 |
+| R2 | MET | scripts/tests/daily-review-recovery.heavy.test.ts:2158, scripts/tests/daily-review-recovery.heavy.test.ts:2263, scripts/tests/daily-review-recovery.heavy.test.ts:3519, scripts/tests/daily-review-recovery.heavy.test.ts:3862, docs/design/daily-review-recovery.md:113 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bun scripts/test-changed.ts scripts tests/session-evening-check.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

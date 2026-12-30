@@ -159,7 +159,6 @@ interface PublishReceiptEvidence {
     effect?: string;
     parentRunId?: string;
     mode?: string;
-    dummy?: boolean;
 }
 
 /** Parse a JSON object; malformed or non-object values answer null (never trust malformed evidence). */
@@ -280,7 +279,7 @@ async function readPublishReceipts(
     const receipts: PublishReceiptEvidence[] = [];
     for (const name of entries.filter((entry) => entry.endsWith('.json')).sort()) {
         const parsed = await readJsonObject(fs, join(dir, name));
-        if (parsed === null) continue;
+        if (parsed === null || parsed.dummy === true) continue;
         const receiptParent = nonEmpty(parsed.parentRunId);
         if (parentRunId !== undefined && receiptParent !== undefined && receiptParent !== parentRunId) continue;
         const status = nonEmpty(parsed.status);
@@ -291,7 +290,6 @@ async function readPublishReceipts(
             ...(effect === undefined ? {} : { effect }),
             ...(receiptParent === undefined ? {} : { parentRunId: receiptParent }),
             ...(mode === undefined ? {} : { mode }),
-            ...(parsed.dummy === true ? { dummy: true } : {}),
         });
     }
     return receipts;
@@ -375,14 +373,17 @@ async function defaultSpurStatus(
         args: ['--no-logo', 'workflow', 'trace', runId, '--json'],
         timeout: 15_000,
     });
-    if (result.exitCode !== 0) return null;
-    try {
-        const parsed = JSON.parse(result.stdout) as { run?: { status?: unknown } };
-        const status = nonEmpty(parsed.run?.status);
-        return status === undefined ? null : { status };
-    } catch {
-        return null;
+    if (result.exitCode !== 0) {
+        const message = result.stderr.trim() || result.stdout.trim();
+        if (result.outcome === 'exit' && result.exitCode === 1 && message === `Run not found: ${runId}`) return null;
+        throw new Error('Spur trace unavailable');
     }
+    const parsed = JSON.parse(result.stdout) as { run?: { status?: unknown } };
+    const status = nonEmpty(parsed.run?.status);
+    if (status === undefined || !['running', 'paused', 'interrupted', 'done', 'failed'].includes(status)) {
+        throw new Error('Unrecognized Spur trace status');
+    }
+    return { status };
 }
 
 function emptyClassification(
@@ -490,11 +491,24 @@ export async function classifyNewsRecovery(options: ClassifyNewsRecoveryOptions)
         (options.spawn === undefined
             ? undefined
             : (id: string) => defaultSpurStatus(options.spawn as ProcessExecutor, options.spurBin ?? 'spur', id));
+    // A new launcher receipt can still own the original Spur attempt after a continuation.
+    const recovery = receipt.recovery;
+    const prior =
+        typeof recovery === 'object' && recovery !== null && 'resume' in recovery ? recovery.resume : undefined;
+    const continuedId =
+        typeof prior === 'object' &&
+        prior !== null &&
+        'strategy' in prior &&
+        prior.strategy === 'continue' &&
+        'runId' in prior
+            ? nonEmpty(prior.runId)
+            : undefined;
+    const attemptId = continuedId ?? runId;
     let spurStatus = 'absent';
     let spurUncertain = false;
     if (spurFn !== undefined) {
         try {
-            const answer = await spurFn(runId);
+            const answer = await spurFn(attemptId);
             spurStatus = answer === null ? 'absent' : answer.status;
         } catch {
             spurStatus = 'unknown';
@@ -611,7 +625,7 @@ export async function classifyNewsRecovery(options: ClassifyNewsRecoveryOptions)
     if (spurStatus === 'paused' || spurStatus === 'interrupted') {
         return direct('resumable', `Spur attempt ${spurStatus}; resume validated steps`, {
             ...(readback === undefined ? {} : { readback }),
-            resume: { strategy: 'continue', runId },
+            resume: { strategy: 'continue', runId: attemptId },
         });
     }
     if (bundle !== undefined) {

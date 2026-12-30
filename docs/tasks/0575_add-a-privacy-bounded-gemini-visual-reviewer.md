@@ -4,7 +4,7 @@ name: Add a privacy bounded Gemini visual reviewer
 status: done
 template: feature-impl
 created_at: 2026-12-28T23:11:02.239Z
-updated_at: "2026-12-29T03:48:22.242Z"
+updated_at: "2026-12-29T20:56:36.148Z"
 feature_id: L6
 priority: P2
 estimate_hours: 7
@@ -113,14 +113,14 @@ Non-obvious rules:
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | plugins/kk/scripts/daily-gemini-review.ts:497, plugins/kk/scripts/daily-visual-review.ts:297, plugins/kk/scripts/daily-gemini-review.ts:175, plugins/kk/scripts/daily-gemini-review.ts:190, plugins/kk/scripts/daily-gemini-review.ts:228, plugins/kk/scripts/daily-gemini-review.ts:303, plugins/kk/scripts/daily-gemini-review.ts:333, plugins/kk/scripts/daily-gemini-review.ts:566, plugins/kk/scripts/daily-gemini-review.ts:274, plugins/kk/scripts/daily-gemini-review.ts:424, plugins/kk/scripts/daily-gemini-review.ts:434, plugins/kk/scripts/daily-gemini-review.ts:531, plugins/kk/tests/daily-visual-review.test.ts:943, plugins/kk/tests/daily-visual-review.test.ts:1256 |
-| R2 | MET | plugins/kk/scripts/daily-gemini-review.ts:303, plugins/kk/scripts/daily-gemini-review.ts:333, plugins/kk/scripts/daily-gemini-review.ts:518, plugins/kk/scripts/daily-gemini-review.ts:505, plugins/kk/scripts/daily-gemini-review.ts:566, plugins/kk/scripts/daily-gemini-review.ts:577, plugins/kk/tests/daily-visual-review.test.ts:943, plugins/kk/tests/daily-visual-review.test.ts:1000, docs/04_DESIGN.md:3764, plugins/kk/config.example.yaml:31 |
-| R3 | MET | plugins/kk/scripts/daily-gemini-review.ts:424, plugins/kk/scripts/daily-gemini-review.ts:434, plugins/kk/scripts/daily-gemini-review.ts:228, plugins/kk/scripts/daily-gemini-review.ts:274, plugins/kk/scripts/daily-gemini-review.ts:531, plugins/kk/scripts/daily-gemini-review.ts:614, plugins/kk/scripts/daily-visual-review.ts:254, plugins/kk/scripts/daily-visual-review.ts:302, plugins/kk/tests/daily-visual-review.test.ts:1065, plugins/kk/tests/daily-visual-review.test.ts:1112, plugins/kk/tests/daily-visual-review.test.ts:1147, plugins/kk/tests/daily-visual-review.test.ts:1218, plugins/kk/tests/daily-visual-review.test.ts:1256, plugins/kk/tests/daily-visual-review.test.ts:1444 |
+| R1 | MET | plugins/kk/scripts/daily-gemini-review.ts:239, plugins/kk/scripts/daily-gemini-review.ts:314, plugins/kk/scripts/daily-gemini-review.ts:452, plugins/kk/scripts/daily-visual-review.ts:230, scripts/tests/daily-review-recovery.heavy.test.ts:2611 |
+| R2 | MET | plugins/kk/scripts/daily-gemini-review.ts:239, plugins/kk/scripts/daily-gemini-review.ts:314, plugins/kk/scripts/daily-gemini-review.ts:452, plugins/kk/scripts/daily-visual-review.ts:230, scripts/tests/daily-review-recovery.heavy.test.ts:2611 |
+| R3 | MET | plugins/kk/scripts/daily-gemini-review.ts:239, plugins/kk/scripts/daily-gemini-review.ts:314, plugins/kk/scripts/daily-gemini-review.ts:452, plugins/kk/scripts/daily-visual-review.ts:230, scripts/tests/daily-review-recovery.heavy.test.ts:2611 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bun scripts/test-changed.ts apps/cli tests/commands/content-generate-article.test.ts tests/commands/content-generate-helpers.test.ts tests/commands/content-generate-inproc.test.ts tests/commands/content-generate-rows.test.ts tests/commands/content-generate.test.ts tests/commands/content-launch.test.ts tests/content-launch.e2e.test.ts tests/launch-recovery.test.ts tests/launch-safety-dag.test.ts tests/launch.test.ts (PASS), bun scripts/test-changed.ts packages/kk-core tests/index.test.ts tests/review-policy.test.ts (PASS), bun scripts/lint-changed.ts .spur/rules/strict/runtime-boundaries.yaml apps/cli/src/commands/content-generate.ts apps/cli/src/commands/content-launch.ts apps/cli/src/launch.ts apps/cli/tests/content-launch.e2e.test.ts packages/kk-core/src/index.ts packages/kk-core/src/review-policy.ts packages/kk-core/tests/review-policy.test.ts plugins/kk/config.example.yaml plugins/kk/scripts/daily-gemini-review.ts plugins/kk/scripts/daily-visual-review.ts plugins/kk/tests/daily-visual-review.test.ts (PASS) |
-| AC2 | MET | command | bun scripts/test-changed.ts apps/cli tests/commands/content-generate-article.test.ts tests/commands/content-generate-helpers.test.ts tests/commands/content-generate-inproc.test.ts tests/commands/content-generate-rows.test.ts tests/commands/content-generate.test.ts tests/commands/content-launch.test.ts tests/content-launch.e2e.test.ts tests/launch-recovery.test.ts tests/launch-safety-dag.test.ts tests/launch.test.ts (PASS), bun scripts/test-changed.ts packages/kk-core tests/index.test.ts tests/review-policy.test.ts (PASS), bun scripts/lint-changed.ts .spur/rules/strict/runtime-boundaries.yaml apps/cli/src/commands/content-generate.ts apps/cli/src/commands/content-launch.ts apps/cli/src/launch.ts apps/cli/tests/content-launch.e2e.test.ts packages/kk-core/src/index.ts packages/kk-core/src/review-policy.ts packages/kk-core/tests/review-policy.test.ts plugins/kk/config.example.yaml plugins/kk/scripts/daily-gemini-review.ts plugins/kk/scripts/daily-visual-review.ts plugins/kk/tests/daily-visual-review.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

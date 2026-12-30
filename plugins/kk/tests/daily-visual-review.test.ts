@@ -2240,6 +2240,36 @@ test('0576 AC1: configured cost ceiling aborts before dispatch and unavailable b
     }
 });
 
+test('0576 AC1: reserve unknown usage and account for billed thinking tokens even when only the total reveals them', async () => {
+    const cards = await cardsFixture0575();
+    const config = writeGeminiPolicy(cards.dir);
+    const server = loopback0575({});
+    try {
+        const env = geminiEnv0575(cards.dir, server.baseUrl);
+        for (const [index, usage] of [
+            { thoughtsTokenCount: 30, totalTokenCount: 45 },
+            { totalTokenCount: 45 },
+            { thoughtsTokenCount: 'invalid' },
+        ].entries()) {
+            server.setReply(
+                providerReply0575(FINAL_CHECKS_0575, {
+                    usage: { promptTokenCount: 10, candidatesTokenCount: 5, ...usage },
+                }),
+            );
+            await reviewWithGemini(cardsFinalRequest0575(cards, config, index + 1), env);
+        }
+        const entries = inspectReviewLedger(cards.dir);
+        expect(entries).toHaveLength(3);
+        for (const entry of entries.slice(0, 2)) {
+            expect(entry.usage).toEqual({ inputTokens: 10, outputTokens: 35, totalTokens: 45 });
+            expect(entry.chargedUsd).toBe(knownUsageCostUsd({ inputTokens: 10, outputTokens: 35 }));
+        }
+        expect(entries[2]?.chargedUsd).toBe('unknown');
+    } finally {
+        server.close();
+    }
+});
+
 test('0576 AC1: concurrent identical review calls coalesce into one reserved request', async () => {
     const cards = await cardsFixture0575();
     const config = writeGeminiPolicy(cards.dir);

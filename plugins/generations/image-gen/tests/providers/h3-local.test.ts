@@ -231,7 +231,7 @@ describe('h3-local failure and cleanup (AC2/AC3)', () => {
         const dir = await mkdtemp(join(tmpdir(), 'h3-local-'));
         const wrapper = await fakeWrapper(dir, { body: '#!/bin/sh\nsleep 30' });
         const provider = PROVIDERS['h3-local'].create({
-            env: { H3_IMAGE_MLX_BIN: wrapper.path },
+            env: withLease(dir, { H3_IMAGE_MLX_BIN: wrapper.path }),
             timeoutMs: 300,
         });
         const message = await provider.generate({ prompt: 'p', model: 'h3' }).catch((e: Error) => e.message);
@@ -244,7 +244,7 @@ describe('h3-local failure and cleanup (AC2/AC3)', () => {
         const dir = await mkdtemp(join(tmpdir(), 'h3-local-'));
         const notExecutable = join(dir, 'h3gen.sh');
         await writeFile(notExecutable, '#!/bin/sh\n', { mode: 0o644 });
-        const provider = PROVIDERS['h3-local'].create({ env: { H3_IMAGE_MLX_BIN: notExecutable } });
+        const provider = PROVIDERS['h3-local'].create({ env: withLease(dir, { H3_IMAGE_MLX_BIN: notExecutable }) });
         const message = await provider.generate({ prompt: 'p', model: 'h3' }).catch((e: Error) => e.message);
         expect(message).toMatch(/EACCES|permission/i);
     });

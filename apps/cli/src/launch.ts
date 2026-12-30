@@ -1039,6 +1039,7 @@ export async function launchWorkflow(options: LaunchWorkflowOptions): Promise<La
         notes.push(...bound.notes);
 
         await writeReceipt(deps.fs, receiptPath, { ...recoveredBase, status: 'running', exitCode: 1 });
+        const attemptId = recoveryPlan.resume?.strategy === 'continue' ? recoveryPlan.resume.runId : runId;
         const childArgs =
             recoveryPlan.resume?.strategy === 'continue'
                 ? ['--no-logo', 'workflow', 'continue', recoveryPlan.resume.runId, '--yes']
@@ -1094,7 +1095,7 @@ export async function launchWorkflow(options: LaunchWorkflowOptions): Promise<La
                   : timedOut
                     ? `workflow exceeded --timeout-ms ${timeoutMs}`
                     : pausedAt !== undefined
-                      ? `paused at ${pausedAt}; resume with \`spur workflow continue ${runId}\``
+                      ? `paused at ${pausedAt}; resume with \`spur workflow continue ${attemptId}\``
                       : `workflow ${status === 'failed' ? 'failed' : 'ended'}: ${refusalDetail(result.stdout, result.stderr, result.exitCode)}`;
 
         // Cleanup (design §3.1 lines 294–423): each step is isolated so one failure cannot skip the
@@ -1103,14 +1104,14 @@ export async function launchWorkflow(options: LaunchWorkflowOptions): Promise<La
             // The generation workflow starts the safety review as a nested run named `<runId>-safety`
             // (design §5.1 nodes 12/19), and a failed parent leaves it running: cancel both, the
             // nested one best-effort because most workflows never create it.
-            for (const target of [runId, `${runId}-safety`]) {
+            for (const target of [attemptId, `${attemptId}-safety`]) {
                 const cancel = await deps.spawn
                     .run({ command: spurBin, args: ['workflow', 'cancel', target, '--json'], timeout: 20_000 })
                     .catch((error: unknown) => {
                         notes.push(`workflow cancel ${target} failed: ${errorText(error)}`);
                         return null;
                     });
-                const missing = target !== runId && cancel !== null && cancel.exitCode !== 0;
+                const missing = target !== attemptId && cancel !== null && cancel.exitCode !== 0;
                 if (cancel !== null && cancel.exitCode !== 0 && !missing) {
                     notes.push(`workflow cancel ${target} exited ${cancel.exitCode ?? '?'}`);
                 }

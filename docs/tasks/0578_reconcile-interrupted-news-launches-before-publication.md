@@ -4,7 +4,7 @@ name: Reconcile interrupted news launches before publication
 status: done
 template: feature-impl
 created_at: 2026-12-28T23:11:02.242Z
-updated_at: "2026-12-29T18:15:34.034Z"
+updated_at: "2026-12-29T21:51:44.155Z"
 feature_id: L6
 priority: P2
 estimate_hours: 7
@@ -109,12 +109,12 @@ Post-review hardening (inline session-review `--fix all`, 2026-12-29): a corrupt
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | apps/cli/src/news-recovery.ts:412, apps/cli/src/news-recovery.ts:331, apps/cli/src/launch.ts:556, apps/cli/src/launch.ts:716, apps/cli/src/launch.ts:925, apps/cli/src/launch.ts:980, apps/cli/src/launch.ts:1042, apps/cli/src/commands/content-launch.ts:701, apps/cli/tests/news-recovery.test.ts:120, apps/cli/tests/news-recovery.test.ts:164, apps/cli/tests/news-recovery.test.ts:215, apps/cli/tests/news-recovery.test.ts:298, apps/cli/tests/news-recovery.test.ts:336, apps/cli/tests/launch-recovery.test.ts:256, apps/cli/tests/launch-recovery.test.ts:419, apps/cli/tests/content-launch.e2e.test.ts:1527 |
-| R2 | MET | apps/cli/src/news-recovery.ts:299, apps/cli/src/news-recovery.ts:628, apps/cli/src/news-recovery.ts:707, apps/cli/src/commands/content-launch.ts:714, apps/cli/src/commands/content-launch.ts:720, apps/cli/src/commands/content-launch.ts:729, apps/cli/src/commands/content-launch.ts:760, apps/cli/src/commands/content-launch.ts:794, apps/cli/tests/content-launch.e2e.test.ts:1222, apps/cli/tests/content-launch.e2e.test.ts:1268, apps/cli/tests/content-launch.e2e.test.ts:1312, apps/cli/tests/content-launch.e2e.test.ts:1378, apps/cli/tests/content-launch.e2e.test.ts:1430, apps/cli/tests/content-launch.e2e.test.ts:1494, apps/cli/tests/news-recovery.test.ts:371, apps/cli/tests/news-recovery.test.ts:447 |
+| R1 | MET | apps/cli/src/launch.ts:722, apps/cli/src/news-recovery.ts:282, apps/cli/src/news-recovery.ts:378, apps/cli/src/news-recovery.ts:506, apps/cli/src/news-recovery.ts:650, apps/cli/src/launch.ts:1042, apps/cli/tests/news-recovery.test.ts:91, apps/cli/src/commands/content-launch.ts:721, scripts/tests/daily-review-recovery.heavy.test.ts:2935 |
+| R2 | MET | apps/cli/src/launch.ts:722, apps/cli/src/news-recovery.ts:282, apps/cli/src/news-recovery.ts:378, apps/cli/src/news-recovery.ts:506, apps/cli/src/news-recovery.ts:650, apps/cli/src/launch.ts:1042, apps/cli/tests/news-recovery.test.ts:91, apps/cli/src/commands/content-launch.ts:721, scripts/tests/daily-review-recovery.heavy.test.ts:2935 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bun scripts/test-changed.ts apps/cli tests/commands/content-generate-article.test.ts tests/commands/content-generate-helpers.test.ts tests/commands/content-generate-inproc.test.ts tests/commands/content-generate-rows.test.ts tests/commands/content-generate.test.ts tests/commands/content-launch.test.ts tests/content-launch.e2e.test.ts tests/kk-workflow-stages.test.ts tests/launch-recovery.test.ts tests/launch-safety-dag.test.ts tests/launch.test.ts tests/news-recovery.test.ts (PASS), bun scripts/lint-changed.ts .spur/rules/strict/runtime-boundaries.yaml apps/cli/src/commands/content-generate.ts apps/cli/src/commands/content-launch.ts apps/cli/src/launch.ts apps/cli/src/news-recovery.ts apps/cli/tests/content-launch.e2e.test.ts apps/cli/tests/kk-workflow-stages.test.ts apps/cli/tests/launch-recovery.test.ts apps/cli/tests/launch-sandbox.ts apps/cli/tests/news-recovery.test.ts packages/kk-core/src/index.ts packages/kk-core/src/local-generation-lease.ts packages/kk-core/src/review-policy.ts packages/kk-core/tests/local-generation-lease.test.ts packages/kk-core/tests/review-policy.test.ts plugins/generations/image-gen/src/providers/h3-local.ts plugins/generations/image-gen/tests/providers/h3-local.test.ts plugins/generations/voxcpm-tts/package.json plugins/generations/voxcpm-tts/src/voxcpm-client.ts plugins/generations/voxcpm-tts/tests/voxcpm-client.test.ts plugins/generations/voxcpm-tts/tests/voxcpm-tts.test.ts plugins/kk/config.example.yaml plugins/kk/scripts/daily-artwork-cache.ts plugins/kk/scripts/daily-gemini-review.ts plugins/kk/scripts/daily-review-ledger.ts plugins/kk/scripts/daily-visual-review.ts plugins/kk/tests/daily-artwork-cache.test.ts plugins/kk/tests/daily-artwork-resume.test.ts plugins/kk/tests/daily-visual-review.test.ts scripts/test-suites.ts scripts/tests/daily-local-admission.heavy.test.ts (PASS), bun run test-pre-check (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

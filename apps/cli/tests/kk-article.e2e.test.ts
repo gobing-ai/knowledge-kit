@@ -331,6 +331,7 @@ describe('kk-article-generate — AC1: the verbs produce a publishable article b
         const one = readJson(join(receiptsDir, receipts[0] as string));
         expect(one.schemaVersion).toBe(1);
         expect(one.dummy).toBe(true);
+        expect(existsSync(join(runDir, '4-publish/handoff.after-generate.json'))).toBe(false);
         expect(existsSync(join(runDir, '4-publish/plan.after-generate.json'))).toBe(true);
         expect(existsSync(join(runDir, '5-report/publish-after-generate.md'))).toBe(true);
 

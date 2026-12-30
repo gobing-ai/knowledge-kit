@@ -4,7 +4,7 @@ name: Expose partial podcast artwork delivery in CLI and Board
 status: done
 template: feature-impl
 created_at: 2026-12-28T23:11:02.242Z
-updated_at: "2026-12-29T06:42:42.082Z"
+updated_at: "2026-12-29T20:57:35.287Z"
 feature_id: L6
 priority: P2
 estimate_hours: 7
@@ -101,12 +101,12 @@ Scope boundary: 0576 evidence identity is rechecked (decision identity + reviewe
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | plugins/kk/scripts/artwork-status.ts:90, plugins/kk/scripts/artwork-status.ts:113, plugins/kk/scripts/daily-stages.ts:3692, plugins/kk/scripts/daily-stages.ts:3705, apps/cli/src/artwork-status.ts:64, apps/cli/src/artwork-status.ts:169, apps/cli/src/artwork-status.ts:298, apps/cli/src/artwork-status.ts:331, apps/cli/src/publish-matrix.ts:2822, apps/cli/src/run-report.ts:170, apps/cli/src/board/news.ts:446, apps/cli/src/board/day.ts:683, apps/cli/src/board/desk.ts:328, apps/board/src/desk/publish-drawer-view.ts:360, apps/board/src/desk/publish-center.tsx:500, apps/board/src/desk/console-panel.tsx:339, apps/board/src/contracts.ts:286, apps/cli/tests/artwork-status.test.ts:47, apps/cli/tests/artwork-status.test.ts:119, apps/cli/tests/artwork-status.test.ts:174, apps/cli/tests/artwork-status.test.ts:361, plugins/kk/tests/artwork-status.test.ts:43, plugins/kk/tests/artwork-status.test.ts:64 |
-| R2 | MET | plugins/kk/scripts/daily-stages.ts:3692, apps/cli/src/publish-matrix.ts:2817, apps/cli/src/publish-matrix.ts:2822, apps/cli/src/artwork-status.ts:171, apps/cli/src/artwork-status.ts:224, apps/cli/src/run-report.ts:182, apps/cli/src/board/news.ts:446, apps/board/src/desk/publish-center.tsx:500, apps/board/src/desk/console-panel.tsx:339, apps/cli/tests/publish-matrix-tier0-cover.test.ts:448, apps/cli/tests/publish-matrix-tier0-cover.test.ts:650, apps/cli/tests/publish-matrix-tier0-cover.test.ts:711, apps/cli/tests/publish-matrix-tier0-cover.test.ts:742, apps/cli/tests/publish-matrix-tier0-cover.test.ts:774, apps/board/tests/installed-board.test.ts:2441, apps/board/tests/installed-board.test.ts:2514, apps/cli/tests/board/news.test.ts:283, apps/board/tests/desk/publish-drawer-view.test.ts:388 |
+| R1 | MET | plugins/kk/scripts/artwork-status.ts:113, apps/cli/src/artwork-status.ts:169, apps/cli/src/run-report.ts:268, apps/board/src/desk/publish-center.tsx:500, scripts/tests/daily-review-recovery.heavy.test.ts:4112 |
+| R2 | MET | plugins/kk/scripts/artwork-status.ts:113, apps/cli/src/artwork-status.ts:169, apps/cli/src/run-report.ts:268, apps/board/src/desk/publish-center.tsx:500, scripts/tests/daily-review-recovery.heavy.test.ts:4112 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bun scripts/test-changed.ts apps/cli tests/artwork-status.test.ts tests/board/day-artifact-edit.test.ts tests/board/day.test.ts tests/board/desk.test.ts tests/board/digest.test.ts tests/board/news.test.ts tests/commands/content-generate-article.test.ts tests/commands/content-generate-helpers.test.ts tests/commands/content-generate-inproc.test.ts tests/commands/content-generate-rows.test.ts tests/commands/content-generate.test.ts tests/commands/content-launch.test.ts tests/commands/desk-agent.test.ts tests/commands/news-digest-push-inproc.test.ts tests/content-generate.e2e.test.ts tests/content-launch.e2e.test.ts tests/kk-workflow-stages.test.ts tests/launch-recovery.test.ts tests/launch-safety-dag.test.ts tests/launch.test.ts tests/news-digest-push.test.ts tests/news-recovery.test.ts tests/publish-matrix-0330.test.ts tests/publish-matrix-0331.test.ts tests/publish-matrix-0332.test.ts tests/publish-matrix-0333.test.ts tests/publish-matrix-0431.test.ts tests/publish-matrix-0432.test.ts tests/publish-matrix-send-repair.test.ts tests/publish-matrix-stage.test.ts tests/publish-matrix-tier0-cover.test.ts tests/publish-matrix.test.ts tests/run-report.test.ts (PASS), bun scripts/test-changed.ts apps/board tests/contracts.test.ts tests/desk/client.test.ts tests/desk/console-view.test.ts tests/desk/publish-drawer-view.test.ts tests/installed-board.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

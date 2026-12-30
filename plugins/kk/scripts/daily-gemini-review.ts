@@ -398,18 +398,25 @@ function endpointFor(base: string, model: string): string {
 }
 
 function tokenCount(value: unknown): number | null {
-    return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.trunc(value) : null;
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
 function sanitizeUsage(response: unknown): SanitizedUsage {
     const meta = isObject(response) && isObject(response.usageMetadata) ? response.usageMetadata : null;
     if (meta === null) return { ...UNKNOWN_USAGE };
-    return {
-        inputTokens: tokenCount(meta.promptTokenCount),
-        outputTokens: tokenCount(meta.candidatesTokenCount),
-        totalTokens: tokenCount(meta.totalTokenCount),
-        costUsd: 'unknown',
-    };
+    const inputTokens = tokenCount(meta.promptTokenCount);
+    const candidate = tokenCount(meta.candidatesTokenCount);
+    const thoughts = meta.thoughtsTokenCount === undefined ? 0 : tokenCount(meta.thoughtsTokenCount);
+    const totalTokens = tokenCount(meta.totalTokenCount);
+    // Candidate counts exclude billed thinking. Use the aggregate only once and retain the
+    // reservation if counters are invalid or contradict one another.
+    let outputTokens: number | null = null;
+    if (inputTokens !== null && candidate !== null && thoughts !== null) {
+        const reported = candidate + thoughts;
+        if (totalTokens !== null && totalTokens >= inputTokens + reported) outputTokens = totalTokens - inputTokens;
+        else if (meta.totalTokenCount === undefined && Number.isSafeInteger(reported)) outputTokens = reported;
+    }
+    return { inputTokens, outputTokens, totalTokens, costUsd: 'unknown' };
 }
 
 function extractCandidateText(parsed: unknown): { ok: true; text: string } | { ok: false; reason: string } {
@@ -619,9 +626,9 @@ export async function reviewWithGemini(payload: unknown, env: ReviewEnv = proces
         (positiveEnvNumber(env.KK_VISUAL_REVIEWER_CLIENT_TIMEOUT) ?? 560) * 1000;
     const deckImages = deck === null ? [] : deck.items.map((item) => ({ width: item.width, height: item.height }));
     const reservationUsd = reviewCostBound(
-        INSTRUCTION.length +
-            JSON.stringify(data).length +
-            JSON.stringify(responseSchema(checks)).length +
+        Buffer.byteLength(INSTRUCTION) +
+            Buffer.byteLength(JSON.stringify(data)) +
+            Buffer.byteLength(JSON.stringify(responseSchema(checks))) +
             (deck === null ? 0 : 64 + deck.items.length * 4),
         [{ width: bound.value.width, height: bound.value.height }, ...deckImages],
         MAX_OUTPUT_TOKENS,

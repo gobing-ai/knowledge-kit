@@ -118,6 +118,7 @@ describe('recoverAbandonedRuns', () => {
             await store.close();
 
             const recovered = await recoverAbandonedRuns({
+                seams: { lease: leaseAbsent },
                 fs,
                 worksDir: works,
                 workflow: 'kk-news-generate',
@@ -167,6 +168,7 @@ describe('recoverAbandonedRuns', () => {
             await store.close();
 
             const recovered = await recoverAbandonedRuns({
+                seams: { lease: leaseAbsent },
                 fs,
                 worksDir: works,
                 workflow: 'kk-news-generate',
@@ -200,6 +202,7 @@ describe('recoverAbandonedRuns', () => {
             await store.close();
 
             const recovered = await recoverAbandonedRuns({
+                seams: { lease: leaseAbsent },
                 fs,
                 worksDir: works,
                 workflow: 'kk-news-generate',
@@ -227,6 +230,7 @@ describe('recoverAbandonedRuns', () => {
             writeFileSync(join(works, 'kk-news-generate', 'stray.txt'), 'x');
             const path = writeReceipt(works, '20261219', receipt('unlocked-run', '20261219', 'running'));
             const recovered = await recoverAbandonedRuns({
+                seams: { lease: leaseAbsent },
                 fs,
                 worksDir: works,
                 workflow: 'kk-news-generate',

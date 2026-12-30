@@ -4,7 +4,7 @@ name: Resolve daily reviewer policy across entry points
 status: done
 template: feature-impl
 created_at: 2026-12-28T23:11:02.235Z
-updated_at: "2026-12-29T03:07:21.179Z"
+updated_at: "2026-12-29T20:56:21.311Z"
 feature_id: L6
 priority: P2
 estimate_hours: 4
@@ -103,12 +103,12 @@ Non-obvious rule: the installed plugin script stays dependency-free by reading t
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/kk-core/src/review-policy.ts:97, packages/kk-core/src/review-policy.ts:162, apps/cli/src/commands/content-generate.ts:366, apps/cli/src/commands/content-launch.ts:388, apps/cli/src/launch.ts:716, plugins/kk/scripts/daily-visual-review.ts:168, plugins/kk/scripts/daily-visual-review.ts:423, plugins/kk/scripts/daily-visual-review.ts:472, apps/cli/src/commands/content-generate.ts:188 |
-| R2 | MET | packages/kk-core/src/review-policy.ts:100, packages/kk-core/src/review-policy.ts:116, packages/kk-core/src/review-policy.ts:145, packages/kk-core/src/review-policy.ts:80, apps/cli/src/commands/content-generate.ts:371, plugins/kk/scripts/daily-visual-review.ts:111, plugins/kk/scripts/daily-visual-review.ts:95, plugins/kk/scripts/daily-visual-review.ts:279, apps/cli/tests/content-launch.e2e.test.ts:874, apps/cli/tests/content-launch.e2e.test.ts:984, plugins/kk/tests/daily-visual-review.test.ts:259, plugins/kk/tests/daily-visual-review.test.ts:305 |
+| R1 | MET | packages/kk-core/src/review-policy.ts:97, apps/cli/src/commands/content-launch.ts:393, apps/cli/src/commands/content-generate.ts:1521, plugins/kk/scripts/daily-visual-review.ts:495, scripts/tests/daily-review-recovery.heavy.test.ts:2611 |
+| R2 | MET | packages/kk-core/src/review-policy.ts:97, apps/cli/src/commands/content-launch.ts:393, apps/cli/src/commands/content-generate.ts:1521, plugins/kk/scripts/daily-visual-review.ts:495, scripts/tests/daily-review-recovery.heavy.test.ts:2611 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bun scripts/test-changed.ts apps/cli tests/commands/content-generate-article.test.ts tests/commands/content-generate-helpers.test.ts tests/commands/content-generate-inproc.test.ts tests/commands/content-generate-rows.test.ts tests/commands/content-generate.test.ts tests/commands/content-launch.test.ts tests/content-launch.e2e.test.ts tests/launch-recovery.test.ts tests/launch-safety-dag.test.ts tests/launch.test.ts (PASS), bun scripts/test-changed.ts packages/kk-core tests/index.test.ts tests/review-policy.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

@@ -42,7 +42,8 @@ case "$*" in
     if [ -n "\${KK_STUB_TRACE_DIR:-}" ] && [ -n "$trace_id" ] && [ -f "\${KK_STUB_TRACE_DIR}/$trace_id.json" ]; then
       cat "\${KK_STUB_TRACE_DIR}/$trace_id.json"
     else
-      echo '{"entries":[]}'
+      echo "Run not found: $trace_id" >&2
+      exit 1
     fi
     exit 0
     ;;
