@@ -113,7 +113,7 @@ describe('mcp-tools.yaml manifest (0428 R1 / AC1)', () => {
             'job_cancel',
         ]);
         // No publishing verb is exposed.
-        expect(manifest.tools.some((tool) => /publish|publish/.test(tool.name))).toBe(false);
+        expect(manifest.tools.some((tool) => /publish/.test(tool.name))).toBe(false);
         const effects: Record<string, { effect?: string; annotations: Record<string, boolean>; timeoutMs?: number }> = {
             plugin_status: { annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true } },
             store_stats: { annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true } },

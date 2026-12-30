@@ -64,7 +64,7 @@ const arg = (flag) => {
 };
 const out = arg('--out');
 if (process.env.KK_STUB_LOG) {
-    appendFileSync(process.env.KK_STUB_LOG, JSON.stringify({ plugin: ${JSON.stringify(name)}, inPath: arg('--in'), outPath: out }) + '\\n');
+    appendFileSync(process.env.KK_STUB_LOG, JSON.stringify({ plugin: ${JSON.stringify(name)}, inPath: arg('--in'), outPath: out, omnivoiceSpeed: process.env.OMNIVOICE_SPEED }) + '\\n');
 }
 writeFileSync(
     out,
@@ -159,6 +159,7 @@ function fixtureEnv(fixture: VoiceFixture, extra: Record<string, string> = {}): 
     delete env.SPUR_WORKFLOW_RUN_ACTIVE;
     delete env.SPUR_EXPECTED_DEFINITION_DIGEST;
     delete env.VOICE_GEN_MP3;
+    delete env.OMNIVOICE_SPEED;
     return env;
 }
 
@@ -260,11 +261,20 @@ describe('B9/0574 — voice engine registry end-to-end', () => {
     it('R1 — the CLI --engine flag accepts names and aliases, passes the canonical name, and refuses an unknown one with exit 2', () => {
         const fixture = makeFixture();
         const workDir = cliWorkDir(fixture, 'cli');
+        writeAudioDocs(workDir, DATE);
+        mkdirSync(join(workDir, '24-script'), { recursive: true });
+        writeFileSync(
+            join(workDir, '24-script', `${DATE}_08_script_voicescript.yaml`),
+            `version: 1\nsegments:\n  - text: "${'字'.repeat(2700)}"\n  - text: "${'字'.repeat(2700)}"\n`,
+        );
         const alias = runCli(fixture, ['news', 'generate-voice', '--work-dir', workDir, '--engine', 'ominivoice']);
-        // The alias passes the engine parser; the minimal workspace then fails later in the row
-        // (exit 1), which is not an engine refusal (exit 2).
-        expect(alias.status).not.toBe(2);
-        expect(alias.stderr).not.toContain('--engine must be one of');
+        // The alias reaches its plugin. Only the canonical name `omnivoice` sets this default speed, so
+        // it proves the CLI resolved the alias; later steps of the minimal workspace may still fail.
+        expect(alias.status, alias.stderr).not.toBe(2);
+        expect(requests(fixture.log)[0], alias.stderr).toMatchObject({
+            plugin: 'omni-voice-gen',
+            omnivoiceSpeed: '1.06',
+        });
 
         const unknown = runCli(fixture, ['news', 'generate-voice', '--work-dir', workDir, '--engine', 'elevenlabs']);
         expect(unknown.status).toBe(2);

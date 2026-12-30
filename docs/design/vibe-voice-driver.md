@@ -34,7 +34,7 @@ plugins/generations/vibe-voice-tts/
   README.md                   # operator runbook + env reference
   src/
     index.ts                  # main(): --in/--out or --batch / VIBEVOICE_BATCH_MANIFEST -> processGeneratorIO(..., 'kk:vibe-voice-tts')
-    vibevoice-client.ts       # createVibeVoiceClient(): VoiceboxClientHandle over private uv NDJSON worker
+    vibevoice-client.ts       # createVibeVoiceClient(): VoiceProvider over private uv NDJSON worker
   python/
     worker.py                 # isolated fd-1 NDJSON inference worker over vibevoice==0.0.1
   tests/
