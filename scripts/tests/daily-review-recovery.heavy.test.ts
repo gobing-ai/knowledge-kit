@@ -2260,6 +2260,17 @@ function readHostMemoryPressureLevel(): number | null {
     return Number.isInteger(parsed) ? parsed : null;
 }
 
+/** Other work on this host can raise pressure briefly; wait for normal before measuring, up to the deadline. */
+async function waitForNormalMemoryPressure(timeoutMs: number): Promise<number | null> {
+    const deadline = Date.now() + timeoutMs;
+    let level = readHostMemoryPressureLevel();
+    while (level !== null && level > 1 && Date.now() < deadline) {
+        await Bun.sleep(1_000);
+        level = readHostMemoryPressureLevel();
+    }
+    return level;
+}
+
 function ledgerReferenceDayCost(entries: LedgerEntry[]): PilotCostBreakdown & {
     estimatedTotalUsd: number;
     usage: { inputTokens: number; outputTokens: number; totalTokens: number; known: number; unknown: number };
@@ -3580,7 +3591,7 @@ describe('daily review recovery drill and cloud review pilot (0582 AC1, 0583 AC1
         gemini.rehearsal.unknownUsageRole = REHEARSAL_UNKNOWN_USAGE_ROLE;
         const requestStart = gemini.requests.length;
         const swapBeforeBytes = readHostSwapUsedBytes();
-        const memoryPressureBefore = readHostMemoryPressureLevel();
+        const memoryPressureBefore = await waitForNormalMemoryPressure(60_000);
         const cloudStarted = Date.now();
         const cloudRun = await runProcess([process.execPath, VISUAL_REVIEW_SCRIPT, cloudDir, date], {
             cwd: rootDir,
@@ -3854,7 +3865,10 @@ describe('daily review recovery drill and cloud review pilot (0582 AC1, 0583 AC1
         expect(swapBeforeBytes).not.toBeNull();
         expect(swapAfterBytes).not.toBeNull();
         if (process.platform === 'darwin') expect(memoryPressureBefore).not.toBeNull();
-        expect(memoryPressureBefore === null || memoryPressureBefore <= 1).toBe(true);
+        expect(
+            memoryPressureBefore === null || memoryPressureBefore <= 1,
+            `host memory pressure stayed at ${memoryPressureBefore} for 60 s; free memory and rerun`,
+        ).toBe(true);
         const gate = decideReviewPilot(measurements);
         expect(gate.holds).toEqual([]);
         expect(gate.decision).toBe('GO');
