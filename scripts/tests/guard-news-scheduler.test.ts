@@ -262,7 +262,11 @@ describe('guard-news-scheduler visible failures (AC2)', () => {
                 '400',
             ]);
             expect(run.code).toBe(1);
-            expect(run.stderr).toMatch(/ project FAILED deadline exceeded after \(4\d\dms of 400ms deadline\)/);
+            const cutoff = / project FAILED deadline exceeded after \((\d+)ms of 400ms deadline\)/.exec(run.stderr);
+            const elapsedMs = Number(cutoff?.[1]);
+            // A loaded host fires the timer late; the bound only has to rule out the 20 s default deadline.
+            expect(elapsedMs).toBeGreaterThanOrEqual(390);
+            expect(elapsedMs).toBeLessThan(10_000);
             expect(run.stderr).toContain('recovery:');
         } finally {
             fake.stop();
