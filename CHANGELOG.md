@@ -1,5 +1,39 @@
 ## [Unreleased]
 
+## [0.2.21] - 2026-12-29
+
+### Added
+
+- feat(jobs): media provider registries and durable generation jobs (B9, B81) (aa59caf9f)
+<!-- src: apps/cli/src/job-agent.ts:342 · confidence: HIGH -->
+
+### Fixed
+
+- fix(jobs): settle an expired slot holder before taking the local slot (220202d38)
+<!-- src: apps/cli/src/job-supervisor.ts:351 · confidence: HIGH -->
+
+- fix(jobs): count verify retries and paid fallbacks in spend estimates (82831d99a)
+<!-- src: apps/cli/src/job-spend.ts:121 · confidence: HIGH -->
+
+### Changed
+
+- refactor(kk): move shared config reader out of commands/content (af136d799)
+<!-- src: apps/cli/src/kk-config.ts:12 · confidence: HIGH -->
+
+### Other
+
+- test(kk): keep the Commander tree out of the Board API bundle (810fb0e9b)
+<!-- src: scripts/tests/board-package.test.ts:97 · confidence: HIGH -->
+
+- chore(project): upgrade project dependencies (9734e1562)
+<!-- src: package.json:17 · confidence: HIGH -->
+
+- docs: mark B9 and B81 features and tasks done (cc21a260d)
+
+- docs: refine B9 and B81 designs and tasks after review (53462c39d)
+
+- docs: plan media provider registries and generation jobs over MCP (e44ac3f22)
+
 ## [0.2.20] - 2026-12-28
 
 ### Fixed
