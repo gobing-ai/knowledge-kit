@@ -3,9 +3,9 @@ name: Product Requirements
 doc: 01_PRD
 owns: WHAT — product vision, users, scope (in / out / deferred)
 authority: authoritative-on-scope
-version: 3.25.0
+version: 3.26.0
 created_at: 2026-07-22
-updated_at: 2026-12-28
+updated_at: 2026-12-29
 derived_from: [00_ADR]
 edit_rules: 99 §6.2
 sync: [T6]
@@ -80,7 +80,7 @@ Technical content creation and published output are fragmented: turning ideas or
 | Wiki file and multimodal inbox intake | **I4** | Phase 3 | Bounded file upload, immutable original custody, local page/image OCR and timestamped audio with reviewed digestion; ADR-064; [design](design/kk-wiki-file-media-intake.md). Backend/model provisioning is explicit. |
 | Wiki attested computation execution | **I5** | Phase 3 | Admitted data-only count/sum, exact arithmetic, source-bound receipts, independent proof and API/CLI actions; ADR-065; [design](design/kk-wiki-attested-computation.md). Arbitrary imported code remains inert. |
 | Daily AI news visuals | **L4** | Phase 3 | Dedicated cover and illustration skills for scheduled and standalone news work, rendered through `image-gen`. Covers and cards retain existing defaults. Inline figures require opt-in and a verified delivery path. [Design](design/daily-news-visual-skills.md). |
-| Daily news reliability | **L6** | Phase 3, planned | Opt-in remote visual review, local generation, interrupted-run recovery and verified podcast artwork completion. |
+| Daily news reliability | **L6** | Phase 3, shipped; cloud review stays off until the rollout decision | Opt-in remote visual review, local generation, interrupted-run recovery and verified podcast artwork completion. |
 
 Topic → article without prior ingestion is in scope through the planned `Brief` generator input.
 This is a product requirement, not a shipped CLI claim: `docs/04_DESIGN.md` §1.7/§4 identifies

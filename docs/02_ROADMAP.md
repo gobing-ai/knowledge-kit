@@ -3,9 +3,9 @@ name: Roadmap
 doc: 02_ROADMAP
 owns: WHEN — phases, current vs deferred, sequencing
 authority: derived
-version: 3.24.0
+version: 3.25.0
 created_at: 2026-07-22
-updated_at: 2026-12-28
+updated_at: 2026-12-29
 derived_from: [00_ADR, 01_PRD]
 edit_rules: 99 §6.3
 sync: [T5]
@@ -87,11 +87,12 @@ and the operator setup/restart/shutdown steps.
 See [workflow-board-modules.md](design/workflow-board-modules.md).
 
 
-## Daily review and recovery (L6, Phase 3 — planned)
+## Daily review and recovery (L6, Phase 3 — implemented; rollout decision open)
 
 Keep audio available while operators can see and repair missing artwork.
 
-- [ ] Deliver [L6](design/daily-review-recovery.md) after L5 with a measured rollout decision.
+- [x] Deliver [L6](design/daily-review-recovery.md) after L5 (tasks 0574–0583).
+- [ ] Record the measured rollout decision: activate cloud review or hold.
 
 **Exit:** Offline recovery drill passes and rollout evidence documents the activation or hold decision.
 
