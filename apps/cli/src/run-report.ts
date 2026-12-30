@@ -1,5 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import type { ArtworkStatusEvidence } from '@gobing-ai/kk-board/contracts';
+import { ARTWORK_STATUS_REL, artworkStatusMarkdown, parseArtworkStatusText } from './artwork-status';
 import { runInvoke } from './invoke';
 import {
     appendSelectionAttempts,
@@ -160,6 +162,25 @@ export interface GenerationReportResult {
     reason?: string;
     /** The report already existed and was reused. */
     cached?: boolean;
+    /** Artwork delivery status from `4-publish/artwork-status.json`; `unknown` when absent. */
+    artwork: ArtworkStatusEvidence;
+}
+
+/** Read one edition's artwork-status record on the synchronous `kk news report` path. */
+function readArtworkReport(workDir: string): ArtworkStatusEvidence {
+    const path = join(workDir, ARTWORK_STATUS_REL);
+    if (!existsSync(path)) return parseArtworkStatusText(undefined).view;
+    try {
+        return parseArtworkStatusText(readFileSync(path, 'utf-8')).view;
+    } catch {
+        return parseArtworkStatusText('{').view;
+    }
+}
+
+/** Append the artwork section only when the edition recorded one (legacy reports stay byte-identical). */
+function appendArtworkReport(body: string, artwork: ArtworkStatusEvidence): string {
+    if (artwork.source === 'missing') return body;
+    return `${body.trimEnd()}\n\n${artworkStatusMarkdown(artwork).join('\n')}\n`;
 }
 
 /** Append the ladder's own measure and per-rung estimates (0377 R3) without disturbing report-free runs. */
@@ -226,24 +247,32 @@ export async function generateRunReport(options: RunReportOptions): Promise<Gene
     const summary = join(workDir, 'run-report.summary.txt');
     const poolCount = countItems(options.pool);
     const candidateCount = countItems(options.candidates);
+    const artwork = readArtworkReport(workDir);
     mkdirSync(workDir, { recursive: true });
     if (poolCount === 0 || candidateCount === 0) {
         const reason = noContentReason(workDir, runDate, poolCount);
-        const body = appendLadderReport(
-            `# Daily run ${runDate} — no content\n\n${reason}\n\nNo article, audio or publish\nartifact was produced; nothing was marked used.\n`,
-            workDir,
+        const body = appendArtworkReport(
+            appendLadderReport(
+                `# Daily run ${runDate} — no content\n\n${reason}\n\nNo article, audio or publish\nartifact was produced; nothing was marked used.\n`,
+                workDir,
+            ),
+            artwork,
         );
         writeFileSync(reportMd, body);
         writeFileSync(summary, `${reason}\n`);
-        return { noContent: true, reason, report: reportMd };
+        return { noContent: true, reason, report: reportMd, artwork };
     }
     if (existsSync(reportMd) && !reportIsNoContent(summary)) {
-        return { noContent: false, report: reportMd, cached: true };
+        if (artwork.source !== 'missing') {
+            const prior = readFileSync(reportMd, 'utf-8');
+            writeFileSync(reportMd, appendArtworkReport(prior.split('\n## Artwork\n')[0] ?? prior, artwork));
+        }
+        return { noContent: false, report: reportMd, cached: true, artwork };
     }
     if (candidateCount === undefined) {
         const reason = 'run-report: no candidates.json and no pool count — nothing to report';
         writeFileSync(summary, `${reason}\n`);
-        return { noContent: true, reason, report: '' };
+        return { noContent: true, reason, report: '', artwork };
     }
     const cands = join(workDir, '21-plan', `${runDate}_19_run-report_episode-plan.json`);
     const reportJson = join(workDir, `${runDate}_19_run-report_report.json`);
@@ -297,8 +326,11 @@ export async function generateRunReport(options: RunReportOptions): Promise<Gene
     if (typeof parsedReport.body !== 'string') throw new Error(`${reportJson} has no string body`);
     writeFileSync(
         reportMd,
-        appendSelectionAttempts(appendLadderReport(parsedReport.body, workDir), readSelectionAttempts(workDir)),
+        appendArtworkReport(
+            appendSelectionAttempts(appendLadderReport(parsedReport.body, workDir), readSelectionAttempts(workDir)),
+            artwork,
+        ),
     );
     writeFileSync(summary, `${candidateCount} items planned\n`);
-    return { noContent: false, report: reportMd };
+    return { noContent: false, report: reportMd, artwork };
 }

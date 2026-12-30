@@ -244,6 +244,65 @@ export interface NewsPublishWindowEvidence {
 export interface NewsPublishingEvidence {
     bundle: NewsBundleEvidence | null;
     windows: NewsPublishWindowEvidence[];
+    /** Artwork delivery status (task 0579); omitted only on a workspace the Board no longer owns. */
+    artwork?: ArtworkStatusEvidence;
+}
+
+/** Artwork delivery states recorded on `4-publish/artwork-status.json` (task 0579, ADR-075). */
+export type ArtworkDeliveryState = 'partial' | 'verifying' | 'complete' | 'exhausted';
+
+/** Effective artwork state, including the legacy-absent `unknown` (never enqueued). */
+export type ArtworkEffectiveState = ArtworkDeliveryState | 'unknown';
+
+/** Bounded retry state for a partial artwork record. */
+export type ArtworkRetryState = 'none' | 'retryable' | 'exhausted' | 'unknown';
+
+/** Next action an operator or repair step takes for the artwork status. */
+export type ArtworkNextAction = 'none' | 'reconcile-artwork' | 'verify-artwork' | 'operator-action';
+
+/** One withheld artwork asset and the reason it did not ship. */
+export interface ArtworkReasonEvidence {
+    group: 'cover' | 'social' | 'cards';
+    asset: string;
+    reason: string;
+}
+
+/** Frozen original episode identity bound to an artwork-status record. */
+export interface ArtworkDeliveryIdentityEvidence {
+    runDate: string;
+    episodeIdentity: {
+        version: number;
+        date: string;
+        issue: string;
+        headline: string | null;
+        title: string | null;
+        coverHeadline: string | null;
+        supportingSourceIds: string[];
+        status: string;
+    } | null;
+}
+
+/** Bounded artwork-delivery projection shared by `kk news report`, Board API and Publish Center. */
+export interface ArtworkStatusEvidence {
+    schemaVersion: 1;
+    source: 'record' | 'missing' | 'invalid';
+    state: ArtworkEffectiveState;
+    retryState: ArtworkRetryState;
+    nextAction: ArtworkNextAction;
+    reasons: ArtworkReasonEvidence[];
+    reason: string | null;
+    requested: { cover: boolean; social: boolean; cards: number };
+    accepted: number;
+    withheld: number;
+    attempt: number;
+    maxAttempts: number;
+    ageMs: number | null;
+    updatedAt: string | null;
+    dueAt: string | null;
+    parentRunId: string | null;
+    bundleDigest: string | null;
+    reviewerRevision: string | null;
+    deliveryIdentity: ArtworkDeliveryIdentityEvidence | null;
 }
 
 /** The typed news summary carried under `RunResults.summary` for `kk-news-generate`. */
@@ -460,6 +519,8 @@ export interface DailyDigest {
     summary?: Record<string, unknown>;
     /** Server-built routine recipes for the console buttons (G88/0565); absent from an older reader. */
     recipes?: Recipe[];
+    /** Artwork delivery status (task 0579); `unknown` when the legacy record is absent. */
+    artwork?: ArtworkStatusEvidence;
 }
 
 /**

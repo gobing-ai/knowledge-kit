@@ -35,6 +35,26 @@ export {
     PluginKindSchema,
 } from './kinds';
 export {
+    acquireLocalGenerationLease,
+    defaultLocalGenerationLeasePath,
+    inspectLocalGenerationLease,
+    LOCAL_GENERATION_LEASE_PATH_ENV,
+    LOCAL_GENERATION_LEASE_REASONS,
+    LOCAL_GENERATION_LEASE_WAIT_ENV,
+    type LocalGenerationLeaseCode,
+    LocalGenerationLeaseError,
+    type LocalGenerationLeaseGrant,
+    type LocalGenerationLeaseOptions,
+    type LocalGenerationLeasePathOptions,
+    type LocalGenerationLeaseReason,
+    type LocalGenerationLeaseState,
+    type LocalGenerationLeaseStatus,
+    localGenerationLeasePath,
+    readBootId,
+    readProcessStart,
+    withLocalGenerationLease,
+} from './local-generation-lease';
+export {
     ContentCountUnitSchema,
     type OperationIO,
     OperationIOSchema,
@@ -68,6 +88,28 @@ export {
     resolvePluginRoots,
 } from './registry';
 export { main, renderContentMarkdown, renderContentMarkdownFile } from './render-md';
+export {
+    DAILY_REVIEW_MODES,
+    type DailyReviewAdapter,
+    type DailyReviewMode,
+    type DailyReviewPolicy,
+    type DailyReviewPolicyConfig,
+    type DailyReviewPolicyEnv,
+    type DailyReviewPolicyReceipt,
+    type DailyReviewPolicySource,
+    DEFAULT_GEMINI_REVIEW_MODEL,
+    expandReviewPath,
+    pinnedReviewPolicyConflict,
+    REVIEW_POLICY_APPROVAL_FILE,
+    REVIEW_POLICY_STATE_FILE,
+    type ResolveDailyReviewPolicyInput,
+    readPinnedReviewPolicyRevision,
+    redactDailyReviewPolicy,
+    resolveDailyReviewPolicy,
+    reviewPolicyApprovalPath,
+    reviewPolicyReapproved,
+    writeDailyReviewPolicyState,
+} from './review-policy';
 export {
     type AggregateResult,
     AggregateResultSchema,

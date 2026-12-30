@@ -3,9 +3,9 @@ name: Features
 doc: 05_FEATURES
 owns: STATUS — feature decomposition + state
 authority: derived
-version: 2.43.0
+version: 2.44.0
 created_at: 2026-07-22
-updated_at: 2026-12-23
+updated_at: 2026-12-28
 derived_from: [01_PRD, 02_ROADMAP]
 edit_rules: 99 §6.6
 sync: [T4]
@@ -186,6 +186,7 @@ sync: [T4]
 | **L3** | 每日AI乱炖节目定位、判断、分发与看板升级 | ✅ done | P2 | 18 个验收场景、13 个任务；`0384`–`0396` 全部落地（判断台账、节目身份、简洁备注、封面、统一发布触发、看板证据、主题校准、选材连续性、来源引用、视频号公众号绑定、公开纠错）。**0389** 以冻结产物回放编辑→发布链并同步文档（`apps/cli/tests/editorial-publish-replay-0389.test.ts`），关闭前的装机包/离线传输演练只证明行为；真实账号、素材与实机发布确认仍在验收之外。2026-11-19 新管线（`kk news publish`）试运行残留归入本特性：`0408` surfdash 摘要标题门、`0409` en/ja 本地化节点、`0407` 视频号音频回执（已修复待验证）、`0410` 微博文章/X/Threads/LinkedIn 浏览器发布通道。见 [L3 设计与交接](design/daily-ai-news-editorial-delivery.md)。 |
 | **L4** | Daily AI news cover and illustration skills | ✅ done | P2 | Tasks `0424`–`0427` cover the two skills, opt-in inline figures, and an installed workflow replay. See [ADR-057](00_ADR.md#adr-057-daily-news-cover-and-illustration-art-direction-lives-in-dedicated-skills) and the [design](design/daily-news-visual-skills.md). |
 | **L5** | Local H3 daily news artwork and visual review | ✅ done | P2 | [Design](design/daily-h3-visual-review.md) · ADR-070 · Local routing, shared artwork, review, recovery and historical replay. |
+| **L6** | Daily news cloud visual review and podcast artwork recovery | backlog | P2 | [Design](design/daily-review-recovery.md) · ADR-074, ADR-075 |
 | M | kk-user-config-roots | ✅ done | P2 | [feature record](features/M_kk-user-config-roots.md) |
 | N | daily-ai-voice-cover-image-authoring | ✅ done | P2 | [feature record](features/N_daily-ai-voice-cover-image-authoring.md) |
 | O | kk-daily-ai-voice: run report, show-notes revamp, real surfdash publish | ✅ done | P2 | [feature record](features/O_kk-daily-ai-voice-run-report-show-notes-revamp-real-surfdash-publish.md) |

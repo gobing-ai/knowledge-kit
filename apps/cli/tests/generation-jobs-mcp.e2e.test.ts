@@ -1,6 +1,6 @@
 /**
- * B81 / 0577 — durable generation jobs for voice and image, keyed submits and the job identity
- * snapshot (the MCP surface is task 0580).
+ * B81 / 0587 — durable generation jobs for voice and image, keyed submits and the job identity
+ * snapshot (the MCP surface is task 0590).
  *
  * Runs the real CLI entry and its detached supervisor against stub plugins in a temporary works
  * root with a temporary HOME/config; no provider keys exist, so nothing can spend.
@@ -168,7 +168,7 @@ function writeDocs(path: string, body: string, metadata: Record<string, unknown>
     writeFileSync(path, JSON.stringify([{ id: 'doc-1', title: 'Stub doc', body, metadata }]));
 }
 
-describe('B81/0577 — durable voice and image generation jobs', () => {
+describe('B81/0587 — durable voice and image generation jobs', () => {
     it('R1/R2 — a voice job resolves its engine alias to the registry plugin and settles', () => {
         const fixture = makeFixture();
         writeConfig(fixture, { provider: 'openai', model: 'gpt-image-2' });
@@ -703,7 +703,7 @@ describe('B81/0577 — durable voice and image generation jobs', () => {
         expect(brokenWarnings.length).toBeGreaterThan(0);
     }, 30_000);
 
-    it('0579 — agent jobs reserve before election, refuse over cap/missing price, and settle on success', async () => {
+    it('0589 — agent jobs reserve before election, refuse over cap/missing price, and settle on success', async () => {
         const fixture = makeFixture();
         writeDocs(join(fixture.root, 'paid-in.json'), 'x'.repeat(400));
         const paidIn = join(fixture.root, 'paid-in.json');
@@ -961,7 +961,7 @@ describe('B81/0577 — durable voice and image generation jobs', () => {
         }
     });
 
-    it('0580 — agent mode builds requests under external-jobs, refuses bad params as exit-0 JSON, and keeps publishing out', async () => {
+    it('0590 — agent mode builds requests under external-jobs, refuses bad params as exit-0 JSON, and keeps publishing out', async () => {
         const fixture = makeFixture();
         const agentStub = (name: 'omni-voice-gen' | 'image-gen' | 'video-gen') =>
             writeFileSync(

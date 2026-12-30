@@ -176,7 +176,7 @@ describe('kk-news-generate — AC1: twenty nodes, one executor variable, no padd
         expect(doc.vars.visual_skill_root).toBe('plugins/kk/skills');
         // 0426 R1: inline figures are opt-in; the default is off for every existing caller.
         expect(doc.vars.inline_illustrations).toBe('false');
-        // 0575: the resolved figure route's fallback defaults to empty.
+        // 0585: the resolved figure route's fallback defaults to empty.
         expect(doc.vars.figure_fallback).toBe('');
         // 0449 R3: the short-form video is opt-in too (`off`), so a default day renders nothing.
         expect(doc.vars.video).toBe('off');

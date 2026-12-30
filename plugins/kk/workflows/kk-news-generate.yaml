@@ -56,7 +56,7 @@ vars:
   # fallback) — the same pair the daily voice workflows ship.
   cover_provider: "minimax"
   cover_model: "image-01"
-  # 0575: the resolved figure route's fallback ('' = none, 'true' = AUTO_ORDER, or a comma list).
+  # 0585: the resolved figure route's fallback ('' = none, 'true' = AUTO_ORDER, or a comma list).
   # Only set by `kk news generate --inline-illustrations` when a figure route carries one.
   figure_fallback: ""
   # The extra product-plugin root the figure requests may resolve presets from; "" keeps the

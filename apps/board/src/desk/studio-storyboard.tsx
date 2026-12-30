@@ -60,7 +60,7 @@ export interface StudioStoryboardProps {
 
 const VIDEO_FORMATS = ['editorial', 'avatar', 'hybrid-pip'] as const;
 const VIDEO_STYLES = ['neutral', 'daily-ai', 'salty-pilot'] as const;
-// B9 / 0576: one shared name list for every video surface.
+// B9 / 0586: one shared name list for every video surface.
 const VIDEO_PROVIDERS = VIDEO_RENDER_PROVIDERS;
 
 function shotStatusVariant(status: string): BadgeVariant {

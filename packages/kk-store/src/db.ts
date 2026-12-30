@@ -34,7 +34,7 @@ export interface Store {
     locks: LocksDao;
     /** Durable Spur external-job identity and per-session reservations (ADR-066). */
     externalJobs: ExternalJobsDao;
-    /** Agent-mode spending reservations and the 30-day cap check (B81 / 0579). */
+    /** Agent-mode spending reservations and the 30-day cap check (B81 / 0589). */
     jobSpend: JobSpendDao;
     /** Read-only aggregates for the Board reader's Collect store views (G81). */
     collectView: CollectViewDao;

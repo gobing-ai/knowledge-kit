@@ -3,22 +3,19 @@ schema_version: 1
 name: Run voice and image generation as durable jobs
 status: done
 template: feature-impl
-created_at: 2026-12-29T06:52:30.833Z
-updated_at: "2026-12-30T04:29:34.056Z"
+created_at: 2026-12-30T05:59:28.607Z
+updated_at: "2026-12-30T06:00:21.181Z"
 feature_id: B81
-priority: P1
-tags:
-  - job
-  - voice
-  - image
-estimate_hours: 8
 
-dependencies: ["0574", "0575"]
-done_forced: "false"
-done_reason: unforced close
+tags: ["job", "voice", "image"]
+dependencies: ["0584", "0585"]
+priority: P1
+estimate_hours: 8
+done_forced: "true"
+done_reason: renumbered from 0577 at the origin/main merge; the original closed unforced on a PASS verdict
 ---
 
-## 0577. Run voice and image generation as durable jobs
+## 0587. Run voice and image generation as durable jobs
 
 ### Background
 
@@ -34,7 +31,7 @@ Current code:
 - Command registration: `apps/cli/src/commands/job.ts:116`
 - Job table, where the key is the primary key: `packages/kk-store/src/schema/external-jobs.ts:17`
 
-Needs the voice registry (0574) for engine names and the image routes (0575) for route names. Runs first in B81. Rubric: E8 D2 L3 C1 R1 = 15 → separate task (own rollback boundary).
+Needs the voice registry (0584) for engine names and the image routes (0585) for route names. Runs first in B81. Rubric: E8 D2 L3 C1 R1 = 15 → separate task (own rollback boundary).
 
 **Refine corrections (2026-12-28)**
 - "One kind table holds the plugin" → a voice job's plugin depends on its engine → the table holds a function that returns the plugin; submit gains `--engine` and `--route`.
@@ -50,7 +47,7 @@ Needs the voice registry (0574) for engine names and the image routes (0575) for
 - [x] R4. The same key and request return the same job without a second render, even if the route's config changed in between. The same key with a different request, engine, route or output exits 2.
 - [x] R5. `video-gen` arguments, output, request hash and exit codes do not change.
 
-Out of scope: the local slot (0578), the spending cap (0579), agent mode and MCP (0580), music jobs, a database migration.
+Out of scope: the local slot (0588), the spending cap (0589), agent mode and MCP (0590), music jobs, a database migration.
 
 ### Acceptance Criteria
 
@@ -86,7 +83,7 @@ Follow [docs/design/generation-jobs-over-mcp.md](../design/generation-jobs-over-
 
 **Submit.**
 1. Resolve the key: `--key`, else `SPUR_JOB_KEY`; both set and different exits 2.
-2. Validate the target. Voice uses `loadVoiceEngines` and `findVoiceEngine` (0574) and stores the canonical name. Image uses `resolveImageRoute` (0575).
+2. Validate the target. Voice uses `loadVoiceEngines` and `findVoiceEngine` (0584) and stores the canonical name. Image uses `resolveImageRoute` (0585).
 3. Hash. Video: `requestHash(requestText)`, as today. Voice and image: `requestHash(JSON.stringify([target, requestText]))`.
 4. Elect as today. The winner writes `request.json` and `job.json` (`{ kind, target, plugin }`) before it starts the supervisor.
 5. For image, `request.json` is the caller's `Doc[]` with the resolved `provider`, `model` and `fallback` put in `docs[0].metadata.imageGen`. Route fallback `''` is omitted, `'true'` becomes `true`, and a comma list becomes an array. An unset `desk` route leaves the request as it is.
@@ -98,7 +95,7 @@ Follow [docs/design/generation-jobs-over-mcp.md](../design/generation-jobs-over-
 - **Rejected:** the `JobProvider` interface that ADR-066 already rejected; a second job runner for voice and image.
 - **Do not:** add a column, pick another engine when one fails, or re-resolve a route in the supervisor.
 - **Invariants:** election by key, the immutable request snapshot, process-tree cleanup and Colab session handling stay as they are.
-- **Handoff:** 0578 needs `job.json` and `target` to decide who takes the slot. 0579 needs the resolved image provider list from the snapshot.
+- **Handoff:** 0588 needs `job.json` and `target` to decide who takes the slot. 0589 needs the resolved image provider list from the snapshot.
 - **Files:** `apps/cli/src/job.ts`, `job-supervisor.ts`, `job-detached.ts`, `commands/job.ts`, and the callers and tests of the renamed functions.
 - **Same commit:** `docs/04_DESIGN.md` §1.16.
 
@@ -165,10 +162,12 @@ Verdict: PASS
 ### References
 
 - Feature: B81
+- Renumbered from `0577` on 2026-12-29: the published L6 batch already held `0577`. Original created 2026-12-29T06:52:30.833Z; original transitions: 2026-12-29T18:35:03.603Z todo → wip; 2026-12-29T18:35:23.792Z wip → testing; 2026-12-29T18:35:24.690Z testing → done. Run artifacts keep the `0577` prefix.
 
 ### History
 
-- 2026-12-29T18:35:03.603Z todo → wip (system)
-- 2026-12-29T18:35:23.792Z wip → testing (system)
-- 2026-12-29T18:35:24.690Z testing → done (system)
+- 2026-12-30T06:00:19.501Z backlog → todo (system)
+- 2026-12-30T06:00:20.024Z todo → wip (system)
+- 2026-12-30T06:00:20.524Z wip → testing (system)
+- 2026-12-30T06:00:21.015Z testing → done (system)
 

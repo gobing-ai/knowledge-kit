@@ -16,7 +16,7 @@ import { AVATAR_PROVIDERS, EDITORIAL_PROVIDERS } from './provider-table';
 /** Visual modes this build renders (0452 lifts the editorial-only guard). */
 export const SHIPPED_VISUAL_MODES = ['editorial', 'avatar', 'hybrid-pip'] as const;
 
-// B9 / 0576: the provider lists derive from the behavior table; the names come from kk-core.
+// B9 / 0586: the provider lists derive from the behavior table; the names come from kk-core.
 export { AVATAR_PROVIDERS, EDITORIAL_PROVIDERS, SHIPPED_PROVIDERS } from './provider-table';
 
 /** Image extensions an accepted host portrait may carry. */

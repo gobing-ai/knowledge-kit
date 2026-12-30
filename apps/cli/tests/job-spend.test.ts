@@ -1,5 +1,5 @@
 /**
- * B81 / 0579 — agent-mode spend config, pricing and settlement:
+ * B81 / 0589 — agent-mode spend config, pricing and settlement:
  * 1. jobs.spend wrong types / negative numbers are exit 2 naming the key;
  * 2. a paid provider without a price or a missing cap is refused, naming what to add, and every
  *    spend refusal says daily-run spending is not counted;
@@ -37,7 +37,7 @@ function refusal(fn: () => unknown): JobUsageError {
     throw new Error('expected a JobUsageError');
 }
 
-describe('job-spend (0579)', () => {
+describe('job-spend (0589)', () => {
     it('validates jobs.spend types and negative numbers naming the key', () => {
         expect(parseSpendConfig({})).toEqual({ imageUsd: {}, voiceUsdPer1kChars: {} });
         const valid = parseSpendConfig({

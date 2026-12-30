@@ -3,21 +3,19 @@ schema_version: 1
 name: Choose image providers by named route
 status: done
 template: feature-impl
-created_at: 2026-12-29T06:49:40.186Z
-updated_at: "2026-12-30T03:59:12.634Z"
+created_at: 2026-12-30T05:59:17.871Z
+updated_at: "2026-12-30T06:00:14.902Z"
 feature_id: B9
-priority: P1
-tags:
-  - image
-  - config
-estimate_hours: 8
 
-dependencies: ["0574"]
-done_forced: "false"
-done_reason: unforced close
+tags: ["image", "config"]
+dependencies: ["0584"]
+priority: P1
+estimate_hours: 8
+done_forced: "true"
+done_reason: renumbered from 0575 at the origin/main merge; the original closed unforced on a PASS verdict
 ---
 
-## 0575. Choose image providers by named route
+## 0585. Choose image providers by named route
 
 ### Background
 
@@ -107,7 +105,7 @@ Follow [docs/design/media-provider-registries.md](../design/media-provider-regis
 
 **Anti-patterns:** deciding "set" from merged settings; adding an empty `fallback` to requests or receipts; importing image-gen into the CLI to get names; passing config text to the workflow shell without validation; adding route logic to stages.
 
-**Handoff:** 0576 extends the same test file. 0577 relies on `resolveImageRoute` and `IMAGE_PROVIDER_NAMES`.
+**Handoff:** 0586 extends the same test file. 0587 relies on `resolveImageRoute` and `IMAGE_PROVIDER_NAMES`.
 
 **Same commit:** `docs/04_DESIGN.md` §2 for `image_routes` and the changed stage rows, and an example in `plugins/kk/config.example.yaml`.
 
@@ -184,10 +182,12 @@ Verdict: PASS
 ### References
 
 - Feature: B9
+- Renumbered from `0575` on 2026-12-29: the published L6 batch already held `0575`. Original created 2026-12-29T06:49:40.186Z; original transitions: 2026-12-29T17:26:23.962Z todo → wip; 2026-12-29T17:26:58.656Z wip → testing; 2026-12-29T17:26:59.449Z testing → done. Run artifacts keep the `0575` prefix.
 
 ### History
 
-- 2026-12-29T17:26:23.962Z todo → wip (system)
-- 2026-12-29T17:26:58.656Z wip → testing (system)
-- 2026-12-29T17:26:59.449Z testing → done (system)
+- 2026-12-30T06:00:12.919Z backlog → todo (system)
+- 2026-12-30T06:00:13.394Z todo → wip (system)
+- 2026-12-30T06:00:13.957Z wip → testing (system)
+- 2026-12-30T06:00:14.492Z testing → done (system)
 

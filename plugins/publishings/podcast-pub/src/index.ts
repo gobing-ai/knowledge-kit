@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { basename, dirname, extname, join } from 'node:path';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { type Content, ContentSchema, type Doc, DocListSchema, type Result, ResultSchema } from '@gobing-ai/kk-core';
 import { FakeFileCliTransport, type PublishTransport, type PublishTransportPayload } from '@gobing-ai/publish-harness';
@@ -27,6 +27,21 @@ import {
     MicrofeedRequestError,
     resolveTimeoutMs,
 } from './microfeed-client';
+import {
+    expectedArtworkFromPublication,
+    isExpectedHostedAssets,
+    type VerifyArtworkObservation,
+    type VerifyExpectedCard,
+    type VerifyExpectedSocial,
+    verifyPodcastArtwork,
+} from './public-artwork';
+import {
+    RECONCILE_OK_STATUSES,
+    type ReconcileArtworkInput,
+    type ReconcileUploads,
+    reconcileOwnedArtwork,
+    resolveProviderItemUrl,
+} from './reconcile-artwork';
 import {
     type PreparedEpisodeFields,
     prepareEpisodeFields,
@@ -55,11 +70,7 @@ import { buildTranscriptSegments, renderWebVtt, resolveTranscriptConfig, transcr
  * fallback (which 404s on some deployments but is the only shape derivable from the id alone).
  */
 export function publicItemUrl(item: MicrofeedItem | undefined, itemId: string, client: MicrofeedClient): string {
-    const microfeed = item?._microfeed as Record<string, unknown> | undefined;
-    const webUrl = typeof microfeed?.web_url === 'string' ? microfeed.web_url : '';
-    if (webUrl !== '') return webUrl;
-    const feedUrl = typeof item?.url === 'string' ? item.url : '';
-    return feedUrl !== '' ? feedUrl : client.itemUrl(itemId);
+    return resolveProviderItemUrl(item, client.itemUrl(itemId));
 }
 
 const TARGET = 'podcast-pub';
@@ -76,6 +87,7 @@ const OPERATIONS = [
     'backfill-seo',
     'patch-article-link',
     'patch-cards',
+    'reconcile-artwork',
 ] as const;
 type Operation = (typeof OPERATIONS)[number];
 
@@ -95,10 +107,29 @@ interface PodcastPubOptions {
     articleUrl?: unknown;
     /** Surfdash publish result `metadata.postPath` (briefMode & `patch-article-link` URL source). */
     postPath?: unknown;
-    /** Card manifest (`25-xhs/cards.json` contents) for `patch-cards`. */
+    /** Card manifest (`25-xhs/cards.json` contents) for `patch-cards` / `reconcile-artwork`. */
     cards?: unknown;
     /** Absolute path to `25-xhs/cards.json` for `patch-cards` (read when `cards` is absent). */
     cardsPath?: unknown;
+    /** Bound episode/evidence identity for `reconcile-artwork`. */
+    guid?: unknown;
+    url?: unknown;
+    edition?: unknown;
+    parentRunId?: unknown;
+    revision?: unknown;
+    datePublishedMs?: unknown;
+    expectedItemRevision?: unknown;
+    /** Exclusive writer claim handed by the due step (per-item lease). */
+    claim?: unknown;
+    /** Uploads memo keyed by approved asset sha256, reused across retries. */
+    uploaded?: unknown;
+    /** Approved cover/social assets for `reconcile-artwork`. */
+    cover?: unknown;
+    social?: unknown;
+    /** Opt-in public artwork verification (0581) for the publish and reconcile paths. */
+    verifyPublicArtwork?: unknown;
+    /** Optional approved public origins; defaults to the expected URLs' own origins. */
+    approvedOrigins?: unknown;
     /** Brief/timeline render flag (task 0118). */
     briefMode?: unknown;
     /** Surfdash publish result `metadata.postPath` (briefMode URL source). */
@@ -606,7 +637,7 @@ async function resolveSocialImage(
     client: MicrofeedClient,
     fields: PreparedEpisodeFields,
     warnings: string[],
-): Promise<NonNullable<SeoBlock['social_image']> | undefined> {
+): Promise<{ social: NonNullable<SeoBlock['social_image']>; sha256: string } | undefined> {
     if (!fields.socialAlt) return undefined;
     if (fields.socialLocalPath && fields.socialMime) {
         const bytes = new Uint8Array(await readFile(fields.socialLocalPath));
@@ -618,11 +649,14 @@ async function resolveSocialImage(
         });
         await client.uploadBytes(prepared.presignedUrl, bytes, fields.socialMime);
         return {
-            url: prepared.mediaUrl,
-            width: 1200,
-            height: 630,
-            mime_type: fields.socialMime,
-            alt: fields.socialAlt,
+            social: {
+                url: prepared.mediaUrl,
+                width: 1200,
+                height: 630,
+                mime_type: fields.socialMime,
+                alt: fields.socialAlt,
+            },
+            sha256: createHash('sha256').update(bytes).digest('hex'),
         };
     }
     if (!fields.socialRemoteUrl) return undefined;
@@ -647,11 +681,14 @@ async function resolveSocialImage(
         return undefined;
     }
     return {
-        url: fields.socialRemoteUrl,
-        width: 1200,
-        height: 630,
-        mime_type: dims.mime,
-        alt: fields.socialAlt,
+        social: {
+            url: fields.socialRemoteUrl,
+            width: 1200,
+            height: 630,
+            mime_type: dims.mime,
+            alt: fields.socialAlt,
+        },
+        sha256: createHash('sha256').update(bytes).digest('hex'),
     };
 }
 
@@ -784,15 +821,26 @@ async function hydrateCardImages(
     client: MicrofeedClient,
     cards: PlannedCard[],
     warnings: string[],
-): Promise<{ cards: PlannedCard[]; uploadedAny: boolean }> {
+): Promise<{ cards: PlannedCard[]; uploadedAny: boolean; expected: VerifyExpectedCard[] }> {
     let uploadedAny = false;
+    const expected: VerifyExpectedCard[] = [];
     const hydrated = await Promise.all(
         cards.map(async (card) => {
-            if (card.imageUrl !== '' || !card.imagePath) return card;
+            const baseExpected = {
+                index: card.index,
+                key: null,
+                text: card.text,
+                alt: card.alt,
+            };
+            if (card.imageUrl !== '' || !card.imagePath) {
+                expected.push({ ...baseExpected, url: card.imageUrl === '' ? null : card.imageUrl, sha256: null });
+                return card;
+            }
             const ext = extname(card.imagePath).toLowerCase();
             const mime = COVER_MIME[ext];
             if (!mime) {
                 warn(`card ${card.index} upload skipped: unsupported extension "${ext}"`, warnings);
+                expected.push({ ...baseExpected, url: null, sha256: null });
                 return card;
             }
             try {
@@ -805,53 +853,70 @@ async function hydrateCardImages(
                 });
                 await client.uploadBytes(prepared.presignedUrl, bytes, mime);
                 uploadedAny = true;
+                expected.push({
+                    ...baseExpected,
+                    url: prepared.mediaUrl,
+                    sha256: createHash('sha256').update(bytes).digest('hex'),
+                });
                 return { ...card, imageUrl: prepared.mediaUrl };
             } catch (error: unknown) {
                 warn(
                     `card ${card.index} upload failed (${error instanceof Error ? error.message : String(error)}); keeping text caption`,
                     warnings,
                 );
+                expected.push({ ...baseExpected, url: null, sha256: null });
                 return card;
             }
         }),
     );
-    return { cards: hydrated, uploadedAny };
+    expected.sort((left, right) => left.index - right.index);
+    return { cards: hydrated, uploadedAny, expected };
 }
 
-async function hydrateShowNotesCards(client: MicrofeedClient, content: Content, warnings: string[]): Promise<Content> {
+async function hydrateShowNotesCards(
+    client: MicrofeedClient,
+    content: Content,
+    warnings: string[],
+): Promise<{ content: Content; cards: VerifyExpectedCard[] }> {
     const metadata = content.metadata ?? {};
     const podcastMeta =
         metadata.podcast !== null && typeof metadata.podcast === 'object' && !Array.isArray(metadata.podcast)
             ? (metadata.podcast as Record<string, unknown>)
             : undefined;
     const rawCards = podcastMeta?.cards ?? metadata.cards;
-    if (rawCards === undefined) return content;
+    if (rawCards === undefined) return { content, cards: [] };
 
     const showNotes = typeof metadata.showNotes === 'string' ? metadata.showNotes : '';
     const usesShowNotes = showNotes.includes('<!--kk:cards-->');
     const sourceMarkdown = usesShowNotes ? showNotes : content.body;
-    if (!sourceMarkdown.includes('<!--kk:cards-->')) return content;
+    if (!sourceMarkdown.includes('<!--kk:cards-->')) return { content, cards: [] };
 
     const { cards } = planCards(rawCards);
-    if (cards.length === 0) return content;
+    if (cards.length === 0) return { content, cards: [] };
 
-    const { cards: hydrated, uploadedAny } = await hydrateCardImages(client, cards, warnings);
-    if (!uploadedAny) return content;
+    const { cards: hydrated, uploadedAny, expected } = await hydrateCardImages(client, cards, warnings);
+    if (!uploadedAny) return { content, cards: expected };
 
     const region = renderCardsRegion(hydrated);
     const updatedMarkdown = sourceMarkdown.replace(/<!--kk:cards-->[\s\S]*?<!--\/kk:cards-->/, () => region);
     if (usesShowNotes) {
         return {
-            ...content,
-            metadata: {
-                ...metadata,
-                showNotes: updatedMarkdown,
+            content: {
+                ...content,
+                metadata: {
+                    ...metadata,
+                    showNotes: updatedMarkdown,
+                },
             },
+            cards: expected,
         };
     }
     return {
-        ...content,
-        body: updatedMarkdown,
+        content: {
+            ...content,
+            body: updatedMarkdown,
+        },
+        cards: expected,
     };
 }
 
@@ -910,6 +975,234 @@ function cardsRegionHtml(region: string): string {
     return region.replace('<!--kk:cards-->\n', '').replace('\n<!--/kk:cards-->', '').trim();
 }
 
+type ReconcileAssetSpec = {
+    path: string;
+    sha256: string;
+    alt?: string;
+    key?: string;
+    index?: number;
+    copy?: string;
+    sourcePoint?: string;
+};
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+        ? (value as Record<string, unknown>)
+        : undefined;
+}
+
+function nonEmptyString(value: unknown): string | undefined {
+    return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
+}
+
+function reconcileConflict(error: string, metadata?: Record<string, unknown>): Result {
+    return ResultSchema.parse({
+        ok: false,
+        target: TARGET,
+        error,
+        ...(metadata === undefined ? {} : { metadata }),
+    });
+}
+
+function parseReconcileAssetSpec(raw: unknown, label: string): ReconcileAssetSpec | { error: string } {
+    const record = asRecord(raw);
+    if (record === undefined) return { error: `reconcile-artwork: ${label} must be an object` };
+    const path = nonEmptyString(record.path);
+    const sha256 = nonEmptyString(record.sha256);
+    if (path === undefined || sha256 === undefined || !/^[0-9a-f]{64}$/i.test(sha256)) {
+        return { error: `reconcile-artwork: ${label} requires path and a 64-hex sha256` };
+    }
+    const alt = nonEmptyString(record.alt);
+    const key = nonEmptyString(record.key);
+    const copy = nonEmptyString(record.copy);
+    const sourcePoint = nonEmptyString(record.sourcePoint);
+    const indexRaw = record.index;
+    return {
+        path,
+        sha256: sha256.toLowerCase(),
+        ...(alt === undefined ? {} : { alt }),
+        ...(key === undefined ? {} : { key }),
+        ...(copy === undefined ? {} : { copy }),
+        ...(sourcePoint === undefined ? {} : { sourcePoint }),
+        ...(typeof indexRaw === 'number' && Number.isInteger(indexRaw) && indexRaw > 0 ? { index: indexRaw } : {}),
+    };
+}
+
+function parseUploadsMemo(raw: unknown): { memo: ReconcileUploads } | { error: string } {
+    if (raw === undefined || raw === null) return { memo: {} };
+    const record = asRecord(raw);
+    if (record === undefined) return { error: 'reconcile-artwork: uploaded memo must be an object' };
+    const memo: ReconcileUploads = {};
+    for (const [hash, entry] of Object.entries(record)) {
+        const upload = asRecord(entry);
+        const url = nonEmptyString(upload?.url);
+        if (url === undefined) return { error: `reconcile-artwork: uploaded memo entry ${hash} has no url` };
+        const mimeType = nonEmptyString(upload?.mimeType);
+        memo[hash] = { url, ...(mimeType === undefined ? {} : { mimeType }) };
+    }
+    return { memo };
+}
+
+async function readPreparedAsset(
+    spec: ReconcileAssetSpec,
+    label: string,
+): Promise<{ asset: { sha256: string; mimeType: string; fileName: string; bytes: Uint8Array } } | { error: string }> {
+    const absPath = resolve(spec.path);
+    const mime = COVER_MIME[extname(absPath).toLowerCase()];
+    if (mime === undefined) return { error: `reconcile-artwork: approved ${label} has an unsupported image extension` };
+    let bytes: Uint8Array;
+    try {
+        bytes = new Uint8Array(await readFile(absPath));
+    } catch (error: unknown) {
+        return {
+            error: `reconcile-artwork: approved ${label} bytes unreadable at ${absPath} (${error instanceof Error ? error.message : String(error)})`,
+        };
+    }
+    const actual = createHash('sha256').update(bytes).digest('hex');
+    if (actual !== spec.sha256) {
+        return {
+            error: `reconcile-artwork: approved ${label} hash mismatch (approved ${spec.sha256}, on disk ${actual})`,
+        };
+    }
+    return { asset: { sha256: spec.sha256, mimeType: mime, fileName: basename(absPath), bytes } };
+}
+
+async function prepareReconcileInput(
+    options: PodcastPubOptions,
+    itemId: string,
+): Promise<{ input: ReconcileArtworkInput } | { error: string }> {
+    const guid = nonEmptyString(options.guid);
+    const url = nonEmptyString(options.url);
+    const edition = nonEmptyString(options.edition);
+    const parentRunId = nonEmptyString(options.parentRunId);
+    const revision = nonEmptyString(options.revision);
+    if (
+        guid === undefined ||
+        url === undefined ||
+        edition === undefined ||
+        parentRunId === undefined ||
+        revision === undefined
+    ) {
+        return { error: 'reconcile-artwork: guid, url, edition, parentRunId and revision are required' };
+    }
+    const claimRecord = asRecord(options.claim);
+    const claimItemId = nonEmptyString(claimRecord?.itemId);
+    const claimRevision = nonEmptyString(claimRecord?.revision);
+    const claimHolder = nonEmptyString(claimRecord?.holder);
+    if (claimItemId !== itemId || claimRevision !== revision || claimHolder === undefined) {
+        return {
+            error: 'reconcile-artwork: an exclusive per-item writer claim matching itemId and revision is required before mutation',
+        };
+    }
+    const parsedUploads = parseUploadsMemo(options.uploaded);
+    if ('error' in parsedUploads) return { error: parsedUploads.error };
+    const uploads = parsedUploads.memo;
+    let cover: ReconcileArtworkInput['cover'];
+    if (options.cover !== undefined && options.cover !== null) {
+        const spec = parseReconcileAssetSpec(options.cover, 'cover');
+        if ('error' in spec) return { error: spec.error };
+        const prepared = await readPreparedAsset(spec, 'cover');
+        if ('error' in prepared) return { error: prepared.error };
+        cover = prepared.asset;
+    }
+    let social: ReconcileArtworkInput['social'];
+    if (options.social !== undefined && options.social !== null) {
+        const spec = parseReconcileAssetSpec(options.social, 'social');
+        if ('error' in spec) return { error: spec.error };
+        const prepared = await readPreparedAsset(spec, 'social');
+        if ('error' in prepared) return { error: prepared.error };
+        const dims = readImageDimensions(prepared.asset.bytes);
+        if (dims?.width !== 1200 || dims?.height !== 630) {
+            return { error: 'reconcile-artwork: approved social image must be a 1200×630 PNG or JPEG' };
+        }
+        social = { ...prepared.asset, mimeType: dims.mime, ...(spec.alt === undefined ? {} : { alt: spec.alt }) };
+    }
+    let cards: ReconcileArtworkInput['cards'];
+    if (options.cards !== undefined && options.cards !== null) {
+        if (!Array.isArray(options.cards)) return { error: 'reconcile-artwork: cards must be an array' };
+        const preparedCards: NonNullable<ReconcileArtworkInput['cards']> = [];
+        for (const [position, raw] of options.cards.entries()) {
+            const spec = parseReconcileAssetSpec(raw, `card ${position + 1}`);
+            if ('error' in spec) return { error: spec.error };
+            const prepared = await readPreparedAsset(spec, `card ${position + 1}`);
+            if ('error' in prepared) return { error: prepared.error };
+            const keyMatch = /^card-(\d+)$/.exec(spec.key ?? '');
+            const index = spec.index ?? (keyMatch === null ? position + 1 : Number(keyMatch[1]));
+            const fallbackText = `本期卡片 ${index}`;
+            const text = spec.copy ?? spec.sourcePoint ?? spec.alt ?? fallbackText;
+            const alt = spec.alt ?? spec.copy ?? spec.sourcePoint ?? fallbackText;
+            preparedCards.push({
+                ...prepared.asset,
+                index,
+                ...(spec.key === undefined ? {} : { key: spec.key }),
+                text,
+                alt,
+            });
+        }
+        cards = preparedCards;
+    }
+    const title = nonEmptyString(options.title);
+    const expectedItemRevision = nonEmptyString(options.expectedItemRevision);
+    const datePublishedMs = options.datePublishedMs;
+    return {
+        input: {
+            itemId,
+            guid,
+            url,
+            edition,
+            parentRunId,
+            revision,
+            claim: { itemId, revision, holder: claimHolder },
+            uploaded: uploads,
+            ...(cover === undefined ? {} : { cover }),
+            ...(social === undefined ? {} : { social }),
+            ...(cards === undefined ? {} : { cards }),
+            ...(title === undefined ? {} : { title }),
+            ...(expectedItemRevision === undefined ? {} : { expectedItemRevision }),
+            ...(typeof datePublishedMs === 'number' && Number.isFinite(datePublishedMs) ? { datePublishedMs } : {}),
+        },
+    };
+}
+
+async function reconcileArtwork(client: MicrofeedClient, options: PodcastPubOptions): Promise<Result> {
+    const itemId = resolveItemId(options);
+    if ('error' in itemId) return fail(itemId.error);
+    const prepared = await prepareReconcileInput(options, itemId.itemId);
+    if ('error' in prepared) return reconcileConflict(prepared.error, { status: 'conflict', effect: 'none' });
+    const outcome = await reconcileOwnedArtwork(client, prepared.input);
+    const ok = RECONCILE_OK_STATUSES.includes(outcome.status);
+    let verification: VerifyArtworkObservation | undefined;
+    if (ok && options.verifyPublicArtwork === true) {
+        const expected = outcome.metadata.expectedHostedAssets;
+        if (isExpectedHostedAssets(expected)) {
+            const approvedOrigins = approvedOriginsOption(options.approvedOrigins);
+            verification = await verifyPodcastArtwork(
+                expected,
+                approvedOrigins === undefined ? {} : { approvedOrigins },
+            );
+        }
+    }
+    return ResultSchema.parse({
+        ok,
+        target: TARGET,
+        id: itemId.itemId,
+        url: outcome.url,
+        ...(ok
+            ? {
+                  message:
+                      outcome.status === 'reconciled'
+                          ? `Reconciled approved artwork on microfeed item ${itemId.itemId} without creating or fanning out${verification === undefined ? '' : verification.status === 'complete' ? '; public page verified' : '; public verification partial'}`
+                          : `Approved artwork already present on microfeed item ${itemId.itemId}${verification === undefined ? '' : verification.status === 'complete' ? '; public page verified' : '; public verification partial'}`,
+              }
+            : { error: outcome.error ?? 'reconcile-artwork failed' }),
+        metadata: {
+            ...outcome.metadata,
+            changed: outcome.changed,
+            ...(verification === undefined ? {} : { verification }),
+        },
+    });
+}
+
 /**
  * Patches the card region (from `25-xhs/cards.json`) into an already-published episode's
  * `content_html`. Cards are a podcast show-notes feature, not an XHS-only one, so a run that
@@ -966,6 +1259,20 @@ async function patchCards(client: MicrofeedClient, options: PodcastPubOptions): 
     });
 }
 
+function approvedOriginsOption(raw: unknown): readonly string[] | undefined {
+    if (!Array.isArray(raw)) return undefined;
+    return raw.filter((entry): entry is string => typeof entry === 'string' && entry.trim() !== '');
+}
+
+async function verifyPublishedArtwork(
+    expected: Parameters<typeof verifyPodcastArtwork>[0],
+    options: PodcastPubOptions,
+): Promise<VerifyArtworkObservation | undefined> {
+    if (options.verifyPublicArtwork !== true) return undefined;
+    const approvedOrigins = approvedOriginsOption(options.approvedOrigins);
+    return verifyPodcastArtwork(expected, approvedOrigins === undefined ? {} : { approvedOrigins });
+}
+
 /**
  * Two-phase publish (design D2, the only legal order): create a draft item →
  * presign with `item_id` → PUT bytes → PUT item with attachment + target status.
@@ -999,7 +1306,8 @@ async function publishEpisode(
             : payload.content;
 
     const cardWarnings: string[] = [];
-    const content = await hydrateShowNotesCards(client, rawContent, cardWarnings);
+    const hydratedNotes = await hydrateShowNotesCards(client, rawContent, cardWarnings);
+    const content = hydratedNotes.content;
 
     let episode: EpisodeMapping;
     try {
@@ -1023,8 +1331,20 @@ async function publishEpisode(
     }
 
     let social: NonNullable<SeoBlock['social_image']> | undefined;
+    let socialExpected: VerifyExpectedSocial | undefined;
     try {
-        social = await resolveSocialImage(client, fields, fields.warnings);
+        const resolvedSocial = await resolveSocialImage(client, fields, fields.warnings);
+        social = resolvedSocial?.social;
+        socialExpected =
+            resolvedSocial === undefined
+                ? undefined
+                : {
+                      url: resolvedSocial.social.url,
+                      sha256: resolvedSocial.sha256,
+                      width: 1200,
+                      height: 630,
+                      alt: resolvedSocial.social.alt,
+                  };
     } catch (error: unknown) {
         return fail(error instanceof Error ? error.message : String(error));
     }
@@ -1071,6 +1391,21 @@ async function publishEpisode(
             { itemId, url: hostedUrl },
             fields.warnings,
         );
+        const hostedCoverUrl =
+            typeof hostedItem?.image === 'string' && hostedItem.image !== ''
+                ? hostedItem.image
+                : (episode.imageUrl ?? null);
+        const verification = await verifyPublishedArtwork(
+            expectedArtworkFromPublication({
+                itemId,
+                guid: itemId,
+                url: hostedUrl,
+                cover: hostedCoverUrl === null ? null : { url: hostedCoverUrl, sha256: null },
+                social: socialExpected ?? null,
+                cards: hydratedNotes.cards,
+            }),
+            options,
+        );
         return ResultSchema.parse({
             ok: true,
             target: TARGET,
@@ -1084,6 +1419,7 @@ async function publishEpisode(
                 guid: itemId,
                 ...(corrections !== null ? { corrections } : {}),
                 ...(fields.warnings.length > 0 ? { warnings: fields.warnings } : {}),
+                ...(verification === undefined ? {} : { verification }),
             },
         });
     }
@@ -1119,9 +1455,11 @@ async function publishEpisode(
     // basename is sent as `full_local_file_path`, and the MIME follows the real extension rather
     // than assuming PNG (R4).
     let imageUrl = episode.imageUrl;
+    let coverSha256: string | undefined;
     if (episode.imagePath && !imageUrl) {
         const imageMime = COVER_MIME[extname(episode.imagePath).toLowerCase()] ?? 'image/png';
         const imageBytes = new Uint8Array(await readFile(episode.imagePath));
+        coverSha256 = createHash('sha256').update(imageBytes).digest('hex');
         const imagePrepared = await client.prepareUpload({
             category: 'image',
             full_local_file_path: basename(episode.imagePath),
@@ -1149,6 +1487,18 @@ async function publishEpisode(
         { itemId, url: publishedUrl },
         fields.warnings,
     );
+    const finalImageUrl = typeof item.image === 'string' && item.image !== '' ? item.image : (imageUrl ?? null);
+    const verification = await verifyPublishedArtwork(
+        expectedArtworkFromPublication({
+            itemId,
+            guid: itemId,
+            url: publishedUrl,
+            cover: finalImageUrl === null ? null : { url: finalImageUrl, sha256: coverSha256 ?? null },
+            social: socialExpected ?? null,
+            cards: hydratedNotes.cards,
+        }),
+        options,
+    );
     return ResultSchema.parse({
         ok: true,
         target: TARGET,
@@ -1164,6 +1514,7 @@ async function publishEpisode(
             imageUrl: imageUrl ?? null,
             ...(corrections !== null ? { corrections } : {}),
             ...(fields.warnings.length > 0 ? { warnings: fields.warnings } : {}),
+            ...(verification === undefined ? {} : { verification }),
         },
     });
 }
@@ -1269,6 +1620,8 @@ export class PodcastPubTransport implements PublishTransport {
                     return await patchArticleLink(client, options);
                 case 'patch-cards':
                     return await patchCards(client, options);
+                case 'reconcile-artwork':
+                    return await reconcileArtwork(client, options);
                 case 'validate': {
                     // Validate the caller-supplied item input, or the Content-mapped
                     // draft when no explicit input is given (server-side schema check).

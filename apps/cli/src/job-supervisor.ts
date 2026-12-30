@@ -35,7 +35,7 @@ import { consoleOutput } from './output';
 
 /**
  * `kk job __supervise <kind> <jobId>` — the detached owner of one durable render (task 0464 R3,
- * kinds video-gen/voice/image since 0577).
+ * kinds video-gen/voice/image since 0587).
  *
  * It is hidden on purpose: the only supported way to start one is `kk job submit`, which is the
  * call that elects the submitter and records the durable row. The supervisor:
@@ -94,7 +94,7 @@ export async function superviseJob(options: {
         const fs = deps.fs ?? createNodeFileSystem();
         await fs.ensureDir(join(workspace.jobDir, options.jobId));
         const logPath = join(workspace.jobDir, options.jobId, JOB_LOG_NAME);
-        // 0577: the plugin comes from job.json beside the snapshot (missing file = legacy video-gen).
+        // 0587: the plugin comes from job.json beside the snapshot (missing file = legacy video-gen).
         const identity = await jobIdentity(workspace.jobDir, options.jobId, options.kind, fs);
         const needsSlot = needsLocalSlot(
             identity.kind,
@@ -122,7 +122,7 @@ export async function superviseJob(options: {
         };
         process.on('SIGTERM', onTerm);
 
-        // 0578: the heartbeat (and slot renewal) starts before any wait, so a waiting job is not
+        // 0588: the heartbeat (and slot renewal) starts before any wait, so a waiting job is not
         // treated as lost and can be cancelled cleanly.
         timers.push(
             setInterval(() => {
@@ -234,7 +234,7 @@ export async function superviseJob(options: {
             await store.externalJobs.recordExecutor(options.jobId, child.pid);
         }
         // Child output goes to the run directory, never to the submitting shell (R3). Reading starts
-        // at spawn (0577): a plugin that logs more than the pipe holds can no longer stall on exit.
+        // at spawn (0587): a plugin that logs more than the pipe holds can no longer stall on exit.
         const stdoutText =
             child.stdout === null || child.stdout === undefined
                 ? Promise.resolve('')
@@ -294,7 +294,7 @@ export async function superviseJob(options: {
             );
             return 0;
         }
-        // 0579 R5: a finished job settles its spend reservation (voice to its estimate; image to
+        // 0589 R5: a finished job settles its spend reservation (voice to its estimate; image to
         // the sum of priced providers). No row exists for free/operator jobs, so this is a no-op.
         try {
             const { settleSucceededJob } = await import('./job-spend');

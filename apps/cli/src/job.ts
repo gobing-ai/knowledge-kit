@@ -29,7 +29,7 @@ import { resolveStagesScript } from './stage';
  * settlement overcounts rather than undercounts (the conservative direction).
  */
 
-/** Job kinds this contract serves: video, voice and image renders (B81 / 0577). */
+/** Job kinds this contract serves: video, voice and image renders (B81 / 0587). */
 export const JOB_KINDS = ['video-gen', 'voice', 'image'] as const;
 /** A kind accepted by `kk job submit|status|cancel`. */
 export type JobKind = (typeof JOB_KINDS)[number];
@@ -186,7 +186,7 @@ export interface SubmitJobOptions {
     engine?: string;
     /** `image` only: image route name (cover, card, figure, desk). */
     route?: string;
-    /** Agent mode (0579/0580): paid jobs reserve against the jobs.spend cap before election. */
+    /** Agent mode (0589/0590): paid jobs reserve against the jobs.spend cap before election. */
     agent?: boolean;
     deps?: JobDeps;
 }
@@ -206,7 +206,7 @@ export interface SubmitJobResult {
 
 /**
  * `kk job submit <kind>` — elect one submitter per key, snapshot the request, and start the
- * detached supervisor (B81 / 0577).
+ * detached supervisor (B81 / 0587).
  *
  * A repeated key returns the SAME job id (Spur's recovery contract) and never respawns. A
  * repeated key whose payload, kind, target or output differs is refused, still without spawning
@@ -233,7 +233,7 @@ export async function submitJob(options: SubmitJobOptions): Promise<SubmitJobRes
         throw new JobUsageError('SPUR_JOB_KEY is required (Spur passes the job key in the environment) or pass --key');
     }
     const spec = JOB_KIND_SPECS[kind];
-    // 0578 R6: a bad `jobs.protected_start` is refused (exit 2) before a job exists.
+    // 0588 R6: a bad `jobs.protected_start` is refused (exit 2) before a job exists.
     {
         const config = await readConfig(configPath(), fs);
         const { protectedStart } = await import('./local-slot');
@@ -394,7 +394,7 @@ export async function submitJob(options: SubmitJobOptions): Promise<SubmitJobRes
 }
 
 /**
- * The image snapshot (0577): put the route's resolved provider/model/fallback into
+ * The image snapshot (0587): put the route's resolved provider/model/fallback into
  * `docs[0].metadata.imageGen`. A request that already names provider/model/fallback is refused
  * (the route is the one source); an unset desk route leaves the request untouched.
  */

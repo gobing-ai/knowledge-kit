@@ -32,6 +32,15 @@
  * error and `kk news generate-check --step outline` is one too.
  */
 import { dirname, join, resolve } from 'node:path';
+import {
+    type DailyReviewPolicy,
+    type DailyReviewPolicyReceipt,
+    pinnedReviewPolicyConflict,
+    redactDailyReviewPolicy,
+    resolveDailyReviewPolicy,
+    reviewPolicyApprovalPath,
+    writeDailyReviewPolicyState,
+} from '@gobing-ai/kk-core';
 import { createNodeFileSystem, type FileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { setDefaultOutputTargets } from '@gobing-ai/ts-utils';
 import { type Command, CommanderError } from 'commander';
@@ -41,6 +50,7 @@ import {
     type VoiceEngineRegistry,
     voiceEngineNames,
 } from '../../../../plugins/kk/scripts/voice-engines';
+import { readArtworkStatus, rebindArtworkStatus } from '../artwork-status';
 import { ContentTypeSkillMissingError, resolveContentType, resolveRun } from '../content-types';
 import { type ImageRoute, ImageRoutesConfigError, resolveImageRoute } from '../image-routes';
 import { consoleOutput } from '../output';
@@ -136,6 +146,11 @@ export interface NewsStageSettings {
     qc_min_urgency: string;
     qc_min_impact: string;
     qc_min_episode_items: string;
+    /** Visual-review mode (`offline` | `gemini`); explicit operator policy. */
+    visual_review_mode: string;
+    visual_review_executable: string;
+    visual_review_model: string;
+    visual_review_limit_usd: number;
 }
 
 /** The compiled defaults: the retired daily-voice DAG's vars, verbatim. */
@@ -171,6 +186,10 @@ export const NEWS_STAGE_DEFAULTS: NewsStageSettings = {
     qc_min_urgency: '2',
     qc_min_impact: '1',
     qc_min_episode_items: '8',
+    visual_review_mode: 'offline',
+    visual_review_executable: '',
+    visual_review_model: '',
+    visual_review_limit_usd: 0,
 };
 
 /** One verb invocation: the run it belongs to plus the flags it was given. */
@@ -187,6 +206,8 @@ export interface GenerateContext {
     /** The run identity the store selection and the bundle namings record. */
     runId: string;
     settings: NewsStageSettings;
+    /** Resolved visual-review policy for a news run (undefined for the article column). */
+    reviewPolicy?: DailyReviewPolicy;
     /** `--engine`, canonical voice engine name, for the one row that takes it. */
     engine: string;
     /** `--step`, for `generate-check`. */
@@ -284,6 +305,17 @@ export function resolveNewsSettings(config: ContentConfigDocument): NewsStageSet
             fail(2, 'kk.content.generate', `config key 'workflows.kk-news-generate.${key}' is not a declared setting`);
         }
         const current = NEWS_STAGE_DEFAULTS[key as keyof NewsStageSettings];
+        if (key === 'visual_review_limit_usd') {
+            if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+                fail(
+                    2,
+                    'kk.content.generate',
+                    `config key 'workflows.kk-news-generate.${key}' must be a non-negative number`,
+                );
+            }
+            Object.assign(settings, { [key]: value });
+            continue;
+        }
         if (numeric.has(key)) {
             if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
                 fail(
@@ -305,9 +337,16 @@ export function resolveNewsSettings(config: ContentConfigDocument): NewsStageSet
         if (typeof value !== 'string') {
             fail(2, 'kk.content.generate', `config key 'workflows.kk-news-generate.${key}' must be a string`);
         }
+        if (key === 'visual_review_mode' && value !== 'offline' && value !== 'gemini') {
+            fail(
+                2,
+                'kk.content.generate',
+                "config key 'workflows.kk-news-generate.visual_review_mode' must be 'offline' or 'gemini'",
+            );
+        }
         Object.assign(settings, { [key]: value });
     }
-    // B9 / 0575: `image_routes` decides provider/model/fallback per use; existing cover_*/xhs_*
+    // B9 / 0585: `image_routes` decides provider/model/fallback per use; existing cover_*/xhs_*
     // settings win over routes when their key is present in the raw block. The whole block is
     // validated at once (exit 2 naming the key) before anything is spent.
     let cover: ImageRoute;
@@ -334,6 +373,31 @@ export function resolveNewsSettings(config: ContentConfigDocument): NewsStageSet
         }
     }
     return settings;
+}
+
+/** Resolve the shared visual-review policy from the explicit workflow settings and the environment. */
+export function resolveNewsReviewPolicy(config: ContentConfigDocument): DailyReviewPolicy {
+    return resolveDailyReviewPolicy({ ...resolveNewsSettings(config), env: process.env });
+}
+
+/** Fail exit 5 before expensive work when the configured visual-review policy is not ready. */
+export function requireReadyNewsReviewPolicy(policy: DailyReviewPolicy, verb: string): DailyReviewPolicyReceipt {
+    if (!policy.ready) {
+        fail(5, `kk.content.${verb}`, `visual review policy is not ready: ${policy.missing.join('; ')}`);
+    }
+    return redactDailyReviewPolicy(policy);
+}
+
+/** Refuse a changed pinned visual-review policy until the operator reapproves its revision. */
+export function refuseChangedNewsReviewPolicy(workDir: string, policy: DailyReviewPolicy, verb: string): void {
+    const pinned = pinnedReviewPolicyConflict(workDir, policy);
+    if (pinned !== undefined) {
+        fail(
+            5,
+            `kk.content.${verb}`,
+            `visual review policy changed from pinned revision ${pinned} to ${policy.revision}; explicit reapproval required (${reviewPolicyApprovalPath(workDir)})`,
+        );
+    }
 }
 
 /** The digits-only run date: `--run-date`, then `<workDir>/run-date.txt`, then the directory's name. */
@@ -438,9 +502,19 @@ const ARTICLE_BUNDLE = 'article-bundle';
  */
 async function stampContentType(ctx: GenerateContext): Promise<number> {
     const path = await resolveBundlePath(ctx.fs, ctx.workDir);
-    const parsed = BundleSchema.safeParse(await readJsonValue(ctx.fs, path));
+    let before: string;
+    let raw: unknown;
+    try {
+        before = await ctx.fs.readFile(path);
+        raw = PARSE_JSON(before);
+    } catch {
+        return fail(1, 'kk.content.generate-bundle', `kk generate-bundle: cannot read ${path}`);
+    }
+    const parsed = BundleSchema.safeParse(raw);
     if (!parsed.success) return fail(1, 'kk.content.generate-bundle', `kk generate-bundle: cannot read ${path}`);
-    await ctx.fs.writeFile(path, `${JSON.stringify({ ...parsed.data, contentType: ctx.type }, null, 2)}\n`);
+    const text = `${JSON.stringify({ ...parsed.data, contentType: ctx.type }, null, 2)}\n`;
+    await ctx.fs.writeFile(path, text);
+    await rebindArtworkStatus(ctx.fs, ctx.workDir, before, text);
     return 0;
 }
 
@@ -1144,7 +1218,10 @@ export const GENERATE_ROWS: GenerateVerbRow[] = [
     {
         verb: 'report',
         stages: [STEP.report()],
-        summary: async (ctx) => ({ report: join(ctx.workDir, '5-report', 'generation.md') }),
+        summary: async (ctx) => ({
+            report: join(ctx.workDir, '5-report', 'generation.md'),
+            artwork: await readArtworkStatus(ctx.fs, ctx.workDir),
+        }),
     },
 ];
 
@@ -1300,6 +1377,18 @@ async function requireStepInput(ctx: GenerateContext): Promise<boolean> {
     return true;
 }
 
+/** `generate-check --step` validation: an unknown step is a usage error before any policy or IO work. */
+function requireCheckStep(noun: string, step: string): void {
+    const allowed = noun === 'news' ? NEWS_CHECK_STEPS : ARTICLE_CHECK_STEPS;
+    if (!(allowed as readonly string[]).includes(step)) {
+        fail(
+            2,
+            'kk.content.generate-check',
+            `kk ${noun} generate-check: --step must be one of ${allowed.join('|')}, got '${step}'`,
+        );
+    }
+}
+
 /** The row for a verb, or a usage error naming the verbs that exist. */
 function rowFor(verb: string): GenerateVerbRow {
     const row = GENERATE_ROWS.find((entry) => entry.verb === verb);
@@ -1309,6 +1398,10 @@ function rowFor(verb: string): GenerateVerbRow {
 
 async function buildContext(noun: string, type: string, verb: string, options: VerbOptions): Promise<GenerateContext> {
     const fs = createNodeFileSystem();
+    // Argument validation precedes config reads, policy resolution and run-directory IO.
+    const engine = parseEngine(options.engine, verb);
+    const bundleStage = parseBundleStage(options.stage, verb);
+    const runDateFlag = validRunDate(options.runDate, verb);
     const configFile = configPath();
     let config: ContentConfigDocument;
     try {
@@ -1325,7 +1418,6 @@ async function buildContext(noun: string, type: string, verb: string, options: V
         return fail(skillMissing ? 5 : 2, `kk.content.${verb}`, message);
     }
     const worksDir = resolveWorksDir(config, configFile);
-    const runDateFlag = validRunDate(options.runDate, verb);
     const explicitWorkDir = options.workDir === undefined ? undefined : resolve(expandHome(options.workDir));
     const run = resolveRun({
         type,
@@ -1360,6 +1452,7 @@ async function buildContext(noun: string, type: string, verb: string, options: V
             return fail(2, `kk.content.${verb}`, error instanceof Error ? error.message : String(error));
         }
     }
+    const settings = resolveNewsSettings(config);
     return {
         fs,
         noun,
@@ -1368,11 +1461,12 @@ async function buildContext(noun: string, type: string, verb: string, options: V
         workDir: run.workDir,
         runDate: runDate ?? '',
         runId: await resolveRunId(fs, run.workDir, runDate ?? '', options.runId),
-        settings: resolveNewsSettings(config),
-        engine: parseEngine(options.engine, verb),
+        settings,
+        ...(noun === 'news' ? { reviewPolicy: resolveDailyReviewPolicy({ ...settings, env: process.env }) } : {}),
+        engine,
         step: options.step ?? '',
         final: options.final === true,
-        bundleStage: parseBundleStage(options.stage, verb),
+        bundleStage,
         preset: options.preset ?? '',
         worksDir,
         warnings: [],
@@ -1428,10 +1522,16 @@ async function runAction(noun: string, defaultType: string, verb: string, option
     // `--work-dir` names the run for every generate step verb; only `prepare` may derive it from
     // `--run-date` (design §1.3), because that is the verb that creates the directory.
     if (verb !== 'prepare') requireWorkDir(options, verb);
+    if (verb === 'generate-check') requireCheckStep(noun, options.step ?? '');
     const ctx = await buildContext(noun, type, verb, options);
+    if (ctx.reviewPolicy !== undefined) {
+        requireReadyNewsReviewPolicy(ctx.reviewPolicy, verb);
+        refuseChangedNewsReviewPolicy(ctx.workDir, ctx.reviewPolicy, verb);
+    }
     if (verb === 'prepare') {
         if (options.refresh === true) await unfreezeRun(ctx);
         await composeWorkspace(ctx);
+        if (ctx.reviewPolicy !== undefined) writeDailyReviewPolicyState(ctx.workDir, ctx.reviewPolicy);
         // The ledger backfill runs before the summary is printed, so the row's one JSON object is
         // the last thing on stdout (`syncLedger` narrates on its own stream).
         const summary = await runGenerateRow(rowFor(verb), ctx);
@@ -1439,18 +1539,10 @@ async function runAction(noun: string, defaultType: string, verb: string, option
         consoleOutput.write(JSON.stringify(summary));
         return;
     }
-    if (verb === 'generate-check') {
-        const allowed = noun === 'news' ? NEWS_CHECK_STEPS : ARTICLE_CHECK_STEPS;
-        if (!(allowed as readonly string[]).includes(ctx.step)) {
-            return fail(
-                2,
-                'kk.content.generate-check',
-                `kk ${noun} generate-check: --step must be one of ${allowed.join('|')}, got '${ctx.step}'`,
-            );
-        }
+    if (verb === 'generate-check' && noun === 'news') {
         // The news steps read their input here; the article steps own their input guard (exit 1 with
         // the path, design §1.3), because what counts as input differs per step there.
-        if (noun === 'news') await requireStepInput(ctx);
+        await requireStepInput(ctx);
     }
     if (verb === 'generate-bundle' && ctx.bundleStage === 'freeze') {
         // "Frozen" is the freeze step's own mark (`contentType`, design §4.1), not the file's
@@ -1466,6 +1558,7 @@ async function runAction(noun: string, defaultType: string, verb: string, option
             );
         }
     }
+    if (ctx.reviewPolicy !== undefined) writeDailyReviewPolicyState(ctx.workDir, ctx.reviewPolicy);
     await runRowPrepared(rowFor(verb), ctx);
 }
 

@@ -3,22 +3,19 @@ schema_version: 1
 name: Cap agent spending before a paid job starts
 status: done
 template: feature-impl
-created_at: 2026-12-29T06:52:30.836Z
-updated_at: "2026-12-30T04:29:54.726Z"
+created_at: 2026-12-30T05:59:40.000Z
+updated_at: "2026-12-30T06:00:28.490Z"
 feature_id: B81
-priority: P1
-tags:
-  - job
-  - spend
-  - config
-estimate_hours: 6
 
-dependencies: ["0578"]
-done_forced: "false"
-done_reason: unforced close
+tags: ["job", "spend", "config"]
+dependencies: ["0588"]
+priority: P1
+estimate_hours: 6
+done_forced: "true"
+done_reason: renumbered from 0579 at the origin/main merge; the original closed unforced on a PASS verdict
 ---
 
-## 0579. Cap agent spending before a paid job starts
+## 0589. Cap agent spending before a paid job starts
 
 ### Background
 
@@ -65,8 +62,8 @@ Evidence: `bun test apps/cli/tests/generation-jobs-mcp.e2e.test.ts` checks that 
 
 #### Q&A entry — 2026-12-29T07:13:44.243Z
 
-- **Closed: which jobs count?** Only agent-mode jobs, as ADR-074 says.
-- **Closed: what is free?** Local voice engines and `h3-local`, by the same rule as the local slot (0578). Agent video uses the local renderer and is free.
+- **Closed: which jobs count?** Only agent-mode jobs, as ADR-076 says.
+- **Closed: what is free?** Local voice engines and `h3-local`, by the same rule as the local slot (0588). Agent video uses the local renderer and is free.
 - **Closed: image fallbacks.** An agent image job needs a route with an explicit provider, and `fallback: true` is refused, because the providers it could reach are not known in advance. An explicit list reserves its most expensive provider, and each listed paid provider needs a price.
 - **Closed: does a refusal use up the key?** No. Nothing is recorded, so the same key works once the cap allows it.
 - **Closed: the window.** The last 30 days by `created_at`, not a calendar month.
@@ -110,7 +107,7 @@ jobs:
 
 **Settle.** On success the supervisor sums prices by `Content.metadata.images[].provider`; voice settles to its estimate. If an image names a provider without a price, keep the estimate.
 
-`submitJob` takes `agent?: boolean`. This task tests it by calling that function; the `--agent` flag arrives in 0580.
+`submitJob` takes `agent?: boolean`. This task tests it by calling that function; the `--agent` flag arrives in 0590.
 
 - **Rejected:** reading provider billing APIs; counting the daily run; a read-then-write cap check, which two processes can both pass.
 - **Do not:** apply the cap to operator jobs, invent default prices, or release a reservation on failure.
@@ -138,7 +135,7 @@ jobs:
 | `apps/cli/src/job-supervisor.ts` | success close | On fresh success settles the reservation (voice estimate, image priced providers) before writing terminal success; settlement errors keep the estimate (R5) |
 | `packages/kk-store/tests/dao/job-spend.test.ts` | 1-80 | DAO tests: atomic cap refusal with recorded spend, retry vs conflict, write-once settle, 30-day window, settleToEstimate (R2, R3, R5) |
 | `apps/cli/tests/job-spend.test.ts` | 1-260 | Config validation keys, estimates (voice chars/attempts, image max fallback price × count), free jobs, missing price/cap/fallback:true/provider refusals with daily-run note, settlement paths (R1–R6) |
-| `apps/cli/tests/generation-jobs-mcp.e2e.test.ts` | 0579 case | Agent-mode `submitJob`: reserve before election, retry same key, conflict, over-cap with no provider call and nothing recorded, missing price setting name, free job skip, image fallback price + fallback:true refusal, supervisor settle voice → estimate and image → priced providers (R1–R6) |
+| `apps/cli/tests/generation-jobs-mcp.e2e.test.ts` | 0589 case | Agent-mode `submitJob`: reserve before election, retry same key, conflict, over-cap with no provider call and nothing recorded, missing price setting name, free job skip, image fallback price + fallback:true refusal, supervisor settle voice → estimate and image → priced providers (R1–R6) |
 | `docs/04_DESIGN.md` | §1.16, §2 | `jobs.spend` config row and §1.16 agent spending cap paragraph (same commit) |
 
 ### Testing
@@ -185,10 +182,12 @@ Verdict: PASS
 ### References
 
 - Feature: B81
+- Renumbered from `0579` on 2026-12-29: the published L6 batch already held `0579`. Original created 2026-12-29T06:52:30.836Z; original transitions: 2026-12-29T18:59:51.744Z todo → wip; 2026-12-29T19:02:54.176Z wip → testing; 2026-12-29T19:02:55.209Z testing → done. Run artifacts keep the `0579` prefix.
 
 ### History
 
-- 2026-12-29T18:59:51.744Z todo → wip (system)
-- 2026-12-29T19:02:54.176Z wip → testing (system)
-- 2026-12-29T19:02:55.209Z testing → done (system)
+- 2026-12-30T06:00:26.617Z backlog → todo (system)
+- 2026-12-30T06:00:27.163Z todo → wip (system)
+- 2026-12-30T06:00:27.684Z wip → testing (system)
+- 2026-12-30T06:00:28.149Z testing → done (system)
 

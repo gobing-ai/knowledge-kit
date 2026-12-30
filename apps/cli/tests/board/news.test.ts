@@ -26,7 +26,7 @@ import type {
 import type { ArtifactObservation } from '../../src/board/collect';
 import { dagProducerState, sanitizeFunnelArtifact } from '../../src/board/daily-voice';
 import { type ArtifactSpec, expandPattern, type MarkerState } from '../../src/board/manifest';
-import { type NewsSummary, projectNewsResults } from '../../src/board/news';
+import { type NewsSummary, projectNewsResults, publishingEvidence } from '../../src/board/news';
 
 const STAMP = '20261117';
 const RUN_ID = 'kk-news-generate-20261117-1763370000000';
@@ -271,6 +271,64 @@ describe('projectNewsResults — publish provenance (0391 R2)', () => {
         const codes = results.diagnostics.map((diagnostic: BoardDiagnostic) => diagnostic.code);
         expect(codes).not.toContain('board.publish.receipt-mismatch');
         expect(codes).not.toContain('board.publish.outcome-disagreement');
+        // A legacy edition without an artwork-status record reads `unknown` and never enqueues.
+        expect(summary.publishing.artwork).toMatchObject({
+            state: 'unknown',
+            source: 'missing',
+            nextAction: 'none',
+            retryState: 'unknown',
+        });
+    });
+
+    it('surfaces the artwork delivery status and diagnoses a malformed or unreadable record', async () => {
+        const record = {
+            schemaVersion: 1,
+            runDate: STAMP,
+            parentRunId: 'parent-1',
+            bundleDigest: 'f'.repeat(64),
+            reviewerRevision: 'rev-1',
+            deliveryIdentity: { runDate: STAMP, episodeIdentity: null },
+            intent: { cover: true, social: true, cards: ['card-01', 'card-02'] },
+            assets: [{ group: 'cover', key: 'cover', path: '23-cover/c.png', accepted: false, reason: 'pending' }],
+            state: 'partial',
+            attempt: 1,
+            maxAttempts: 3,
+            nextAction: 'reconcile-artwork',
+            dueAt: '2026-11-17T05:25:00.000Z',
+            createdAt: '2026-11-17T05:10:00.000Z',
+            updatedAt: '2026-11-17T05:10:00.000Z',
+        };
+        const partial = await project(newsWorkspace({ '4-publish/artwork-status.json': JSON.stringify(record) }));
+        expect(partial.summary.publishing.artwork).toMatchObject({
+            state: 'partial',
+            retryState: 'retryable',
+            nextAction: 'reconcile-artwork',
+            attempt: 1,
+            maxAttempts: 3,
+            reasons: [{ group: 'cover', asset: 'cover', reason: 'pending' }],
+            reviewerRevision: 'rev-1',
+            parentRunId: 'parent-1',
+            requested: { cover: true, social: true, cards: 2 },
+        });
+        const invalid = await project(newsWorkspace({ '4-publish/artwork-status.json': '{not json' }));
+        expect(invalid.summary.publishing.artwork).toMatchObject({ state: 'unknown', source: 'invalid' });
+        expect(invalid.results.diagnostics.map((diagnostic: BoardDiagnostic) => diagnostic.code)).toContain(
+            'board.artwork.invalid',
+        );
+        const diagnostics: BoardDiagnostic[] = [];
+        const unreadable = await publishingEvidence({
+            runId: RUN_ID,
+            stamp: STAMP,
+            markerOwned: true,
+            bundle: null,
+            readWorkspaceFile: async (relative) =>
+                relative === '4-publish/artwork-status.json'
+                    ? ({ state: 'unreadable', bytes: 1 } satisfies ArtifactObservation)
+                    : { state: 'absent' },
+            pushDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
+        });
+        expect(unreadable.artwork?.state).toBe('unknown');
+        expect(diagnostics.map((diagnostic) => diagnostic.code)).toContain('board.artwork.unreadable');
     });
 
     it('reports a receipt that does not bind to this attempt and withholds its send facts', async () => {

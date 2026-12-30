@@ -20,14 +20,16 @@
  * `launch.test.ts` (fake deps, no checkout involved).
  */
 import { describe, expect, it } from 'bun:test';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { openStore } from '@gobing-ai/kk-store';
+import { acquireLocalGenerationLease } from '@gobing-ai/kk-core';
+import { itemId, openStore } from '@gobing-ai/kk-store';
 import { Command } from 'commander';
 import { registerContentLaunchCommand } from '../src/commands/content-launch';
 
-import { type Project, project, repoRoot, runCli } from './launch-sandbox';
+import { type Project, project, repoRoot, runCli, runCliProcess } from './launch-sandbox';
 
 function receipt(project: Project, relative: string): Record<string, unknown> {
     return JSON.parse(readFileSync(join(project.works, relative), 'utf8')) as Record<string, unknown>;
@@ -54,6 +56,58 @@ async function lockHolder(project: Project, name: string): Promise<string | unde
     } finally {
         await store.close();
     }
+}
+
+async function seedRunSelections(project: Project, runId: string, ids: string[]): Promise<string[]> {
+    const store = await openStore({ path: join(project.root, 'kk.db') });
+    try {
+        const docs = ids.map((id) => ({
+            id: itemId({ id, title: id, body: id, sourceUri: `https://example.com/${id}` }),
+            title: id,
+            body: id,
+            sourceUri: `https://example.com/${id}`,
+        }));
+        await store.items.upsertDocs('seed', docs, 1);
+        await store.selections.insertMany(
+            docs.map((doc) => ({
+                topic: 'ai-news',
+                itemId: doc.id,
+                runId,
+                storyId: doc.id,
+                workflow: 'kk-news-generate',
+                status: 'selected' as const,
+                selectedAt: 1,
+            })),
+            1,
+        );
+        return docs.map((doc) => doc.id);
+    } finally {
+        await store.close();
+    }
+}
+
+async function selectionStatuses(project: Project, runId: string): Promise<string[]> {
+    const store = await openStore({ path: join(project.root, 'kk.db') });
+    try {
+        return (await store.selections.listByRun(runId)).map((row) => row.status).sort();
+    } finally {
+        await store.close();
+    }
+}
+
+async function releaseLockRow(project: Project, name: string, runId: string): Promise<void> {
+    const store = await openStore({ path: join(project.root, 'kk.db') });
+    try {
+        await store.locks.release(name, runId);
+    } finally {
+        await store.close();
+    }
+}
+
+function writeTrace(project: Project, runId: string, status: string): void {
+    const dir = join(project.root, 'trace');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${runId}.json`), `${JSON.stringify({ run: { runId, status }, events: [] })}\n`);
 }
 
 describe('content launch — AC1 the lock refuses a second launch (0365 R2)', () => {
@@ -817,6 +871,306 @@ describe('content launch — usage guards and refusals (0365 R3, R4, R7)', () =>
     });
 });
 
+describe('content launch — visual review policy across entry points (0574 R1/R2)', () => {
+    const REVIEW_ENV_KEYS = ['KK_DAILY_VISUAL_REVIEWER', 'GOOGLE_API_KEY', 'GEMINI_API_KEY'] as const;
+    const secret = 'gk-0574-secret-sentinel';
+
+    async function withReviewEnv(
+        values: Partial<Record<(typeof REVIEW_ENV_KEYS)[number], string | undefined>>,
+        action: () => Promise<void>,
+    ): Promise<void> {
+        const saved = Object.fromEntries(REVIEW_ENV_KEYS.map((key) => [key, process.env[key]]));
+        for (const key of REVIEW_ENV_KEYS) {
+            const value = values[key];
+            if (value === undefined) delete process.env[key];
+            else process.env[key] = value;
+        }
+        try {
+            await action();
+        } finally {
+            for (const [key, value] of Object.entries(saved)) {
+                if (value === undefined) delete process.env[key];
+                else process.env[key] = value;
+            }
+        }
+    }
+
+    function appendConfig(sandbox: Project, block: string): void {
+        const path = join(sandbox.root, 'config.yaml');
+        writeFileSync(path, `${readFileSync(path, 'utf8').trimEnd()}\n${block}\n`);
+    }
+
+    function adapter(sandbox: Project, name: string): string {
+        const path = join(sandbox.root, name);
+        writeFileSync(path, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+        return path;
+    }
+
+    function policyConfig(lines: string[]): string {
+        return ['workflows:', '  kk-news-generate:', ...lines.map((line) => `    ${line}`)].join('\n');
+    }
+
+    function sanitizeArgv(argv: string[], runId: string, workDir: string): string[] {
+        return argv.map((arg) => arg.replaceAll(runId, '<run-id>').replaceAll(workDir, '<work-dir>'));
+    }
+
+    type DryReceipt = {
+        runId: string;
+        workDir: string;
+        reviewPolicy?: Record<string, unknown>;
+        dryRun?: { argv: string[]; vars: Record<string, string> };
+    };
+
+    function dryReceipt(stdout: string): DryReceipt {
+        return JSON.parse(stdout) as DryReceipt;
+    }
+
+    it('stripped scheduler env and manual legacy override resolve the same explicit gemini policy', async () => {
+        const sandbox = project();
+        try {
+            const configured = adapter(sandbox, 'gemini-adapter');
+            const legacy = adapter(sandbox, 'legacy-adapter');
+            appendConfig(
+                sandbox,
+                policyConfig([
+                    'visual_review_mode: gemini',
+                    `visual_review_executable: ${configured}`,
+                    'visual_review_model: gemini-3.1-flash-lite',
+                    'visual_review_limit_usd: 0.05',
+                ]),
+            );
+            const args = ['news', 'generate', '--run-date', '20260201', '--allow-dirty', '--dry-run'];
+            const captured: Array<{ receipt: DryReceipt; output: string }> = [];
+
+            await withReviewEnv({ GEMINI_API_KEY: secret }, async () => {
+                const stripped = await runCli(args);
+                expect(stripped.code).toBe(0);
+                expect(stripped.stderr).not.toContain(secret);
+                captured.push({ receipt: dryReceipt(stripped.stdout), output: `${stripped.stdout}${stripped.stderr}` });
+            });
+            await withReviewEnv({ GEMINI_API_KEY: secret, KK_DAILY_VISUAL_REVIEWER: legacy }, async () => {
+                const overridden = await runCli(args);
+                expect(overridden.code).toBe(0);
+                expect(overridden.stderr).not.toContain(secret);
+                captured.push({
+                    receipt: dryReceipt(overridden.stdout),
+                    output: `${overridden.stdout}${overridden.stderr}`,
+                });
+            });
+            if (captured.length !== 2) throw new Error('expected two dry-run receipts');
+            const [scheduler, manual] = captured;
+            if (scheduler === undefined || manual === undefined) throw new Error('missing dry-run receipt');
+            const first = scheduler.receipt;
+            const second = manual.receipt;
+            expect(first.reviewPolicy).toMatchObject({
+                mode: 'gemini',
+                adapter: 'gemini',
+                model: 'gemini-3.1-flash-lite',
+                limitUsd: 0.05,
+                source: 'config',
+                ready: true,
+                missing: [],
+            });
+            expect(first.reviewPolicy?.revision).toMatch(/^[0-9a-f]{16}$/);
+            expect(second.reviewPolicy).toEqual(first.reviewPolicy);
+            expect(sanitizeArgv(second.dryRun?.argv ?? [], second.runId, second.workDir)).toEqual(
+                sanitizeArgv(first.dryRun?.argv ?? [], first.runId, first.workDir),
+            );
+            for (const output of [scheduler.output, manual.output]) {
+                expect(output).not.toContain(secret);
+                expect(output).not.toContain(configured);
+                expect(output).not.toContain(legacy);
+            }
+            // Dry-run writes nothing: no receipt, policy state or review pin file.
+            expect(sandbox.workflowRuns()).toHaveLength(0);
+            expect(existsSync(join(newsDir(sandbox, '20260201'), 'schedule-receipt.json'))).toBe(false);
+            expect(existsSync(join(newsDir(sandbox, '20260201'), '.review-policy.json'))).toBe(false);
+
+            // A real run under the manual override pins the same redacted policy in the receipt.
+            await withReviewEnv({ GEMINI_API_KEY: secret, KK_DAILY_VISUAL_REVIEWER: legacy }, async () => {
+                const launched = await runCli(['news', 'generate', '--run-date', '20260201', '--allow-dirty']);
+                expect(launched.code).toBe(0);
+                const text = readFileSync(join(newsDir(sandbox, '20260201'), 'schedule-receipt.json'), 'utf8');
+                expect(text).not.toContain(secret);
+                expect(text).not.toContain(configured);
+                expect(text).not.toContain(legacy);
+                expect((JSON.parse(text) as { reviewPolicy?: unknown }).reviewPolicy).toEqual(first.reviewPolicy);
+                expect(sandbox.workflowRuns()[0]).not.toContain(secret);
+            });
+        } finally {
+            sandbox.restore();
+        }
+    });
+
+    it('keeps legacy env offline-only and never infers cloud consent from an API key', async () => {
+        const sandbox = project();
+        try {
+            const legacy = adapter(sandbox, 'offline-judge');
+            const args = ['news', 'generate', '--run-date', '20260204', '--allow-dirty', '--dry-run'];
+            await withReviewEnv({ KK_DAILY_VISUAL_REVIEWER: legacy }, async () => {
+                const result = await runCli(args);
+                expect(result.code).toBe(0);
+                const receipt = dryReceipt(result.stdout);
+                expect(receipt.reviewPolicy).toMatchObject({
+                    mode: 'offline',
+                    adapter: 'offline-executable',
+                    source: 'legacy-env',
+                    ready: true,
+                });
+                expect(JSON.stringify(receipt.reviewPolicy)).not.toContain(legacy);
+            });
+            await withReviewEnv({ GEMINI_API_KEY: secret }, async () => {
+                const result = await runCli(args);
+                expect(result.code).toBe(0);
+                expect(`${result.stdout}${result.stderr}`).not.toContain(secret);
+                expect(dryReceipt(result.stdout).reviewPolicy).toMatchObject({
+                    mode: 'offline',
+                    adapter: 'offline-decision',
+                    source: 'default',
+                    ready: true,
+                });
+            });
+        } finally {
+            sandbox.restore();
+        }
+    });
+
+    it('reports missing setup before launch and never leaks a credential', async () => {
+        const sandbox = project();
+        try {
+            const missingAdapter = join(sandbox.root, 'absent-adapter');
+            appendConfig(
+                sandbox,
+                policyConfig([
+                    'visual_review_mode: gemini',
+                    `visual_review_executable: ${missingAdapter}`,
+                    'visual_review_limit_usd: 0.05',
+                ]),
+            );
+            await withReviewEnv({ GEMINI_API_KEY: secret }, async () => {
+                for (const extra of [
+                    ['--allow-dirty'],
+                    ['--allow-dirty', '--dry-run'],
+                    ['--allow-dirty', '--skip-review'],
+                ]) {
+                    const result = await runCli(['news', 'generate', '--run-date', '20260202', ...extra]);
+                    expect(result.code).toBe(5);
+                    expect(result.stderr).toContain('visual_review_executable');
+                    expect(`${result.stdout}${result.stderr}`).not.toContain(secret);
+                }
+            });
+            expect(sandbox.workflowRuns()).toHaveLength(0);
+            expect(existsSync(join(newsDir(sandbox, '20260202'), 'schedule-receipt.json'))).toBe(false);
+
+            const configured = adapter(sandbox, 'gemini-adapter');
+            const validConfig = join(sandbox.root, 'config.yaml');
+            writeFileSync(
+                validConfig,
+                [
+                    `works_dir: ${sandbox.works}`,
+                    `workflows_dir: ${join(repoRoot, 'apps', 'cli', 'tests', 'fixtures', 'workflows')}`,
+                    'store:',
+                    `  db_path: ${join(sandbox.root, 'kk.db')}`,
+                    policyConfig([
+                        'visual_review_mode: gemini',
+                        `visual_review_executable: ${configured}`,
+                        'visual_review_limit_usd: 0.05',
+                    ]),
+                    '',
+                ].join('\n'),
+            );
+            await withReviewEnv({}, async () => {
+                const missingCredential = await runCli(['news', 'generate', '--run-date', '20260202', '--allow-dirty']);
+                expect(missingCredential.code).toBe(5);
+                expect(missingCredential.stderr).toMatch(/GOOGLE_API_KEY|GEMINI_API_KEY/);
+                expect(`${missingCredential.stdout}${missingCredential.stderr}`).not.toContain(configured);
+            });
+            await withReviewEnv({ GEMINI_API_KEY: secret }, async () => {
+                writeFileSync(
+                    validConfig,
+                    `${readFileSync(validConfig, 'utf8').replace('visual_review_limit_usd: 0.05', 'visual_review_limit_usd: 0')}`,
+                );
+                const zeroLimit = await runCli(['news', 'generate', '--run-date', '20260202', '--allow-dirty']);
+                expect(zeroLimit.code).toBe(5);
+                expect(zeroLimit.stderr).toContain('visual_review_limit_usd');
+                expect(`${zeroLimit.stdout}${zeroLimit.stderr}`).not.toContain(secret);
+            });
+            expect(sandbox.workflowRuns()).toHaveLength(0);
+            expect(existsSync(join(newsDir(sandbox, '20260202'), 'schedule-receipt.json'))).toBe(false);
+        } finally {
+            sandbox.restore();
+        }
+    });
+
+    it('keeps --skip-review independent and refuses a changed pinned policy pending reapproval', async () => {
+        const sandbox = project();
+        try {
+            const configured = adapter(sandbox, 'offline-reviewer');
+            const configFile = join(sandbox.root, 'config.yaml');
+            appendConfig(
+                sandbox,
+                policyConfig([
+                    'visual_review_mode: offline',
+                    `visual_review_executable: ${configured}`,
+                    'visual_review_model: first',
+                ]),
+            );
+            await withReviewEnv({}, async () => {
+                const first = await runCli([
+                    'news',
+                    'generate',
+                    '--run-date',
+                    '20260203',
+                    '--allow-dirty',
+                    '--skip-review',
+                ]);
+                expect(first.code).toBe(0);
+                const workDir = newsDir(sandbox, '20260203');
+                const pinned = JSON.parse(readFileSync(join(workDir, 'schedule-receipt.json'), 'utf8')) as {
+                    reviewPolicy: { revision: string };
+                };
+                expect(sandbox.workflowRuns()[0]).toContain('"skip_review":"true"');
+
+                // The changed pinned policy refuses before launch until explicitly reapproved.
+                writeFileSync(
+                    configFile,
+                    readFileSync(configFile, 'utf8').replace(
+                        'visual_review_model: first',
+                        'visual_review_model: second',
+                    ),
+                );
+                const refused = await runCli(['news', 'generate', '--run-date', '20260203', '--allow-dirty']);
+                expect(refused.code).toBe(5);
+                expect(refused.stderr).toContain('explicit reapproval required');
+                expect(sandbox.workflowRuns()).toHaveLength(1);
+
+                const probe = await runCli([
+                    'news',
+                    'generate',
+                    '--run-date',
+                    '20260205',
+                    '--allow-dirty',
+                    '--dry-run',
+                ]);
+                expect(probe.code).toBe(0);
+                const nextRevision = dryReceipt(probe.stdout).reviewPolicy?.revision;
+                if (typeof nextRevision !== 'string') throw new Error('expected the probe receipt to pin a revision');
+                expect(nextRevision).not.toBe(pinned.reviewPolicy.revision);
+                writeFileSync(join(workDir, 'review-policy-approval.json'), JSON.stringify({ revision: nextRevision }));
+                const approved = await runCli(['news', 'generate', '--run-date', '20260203', '--allow-dirty']);
+                expect(approved.code).toBe(0);
+                const receipt = JSON.parse(readFileSync(join(workDir, 'schedule-receipt.json'), 'utf8')) as {
+                    reviewPolicy: { revision: string };
+                };
+                expect(receipt.reviewPolicy.revision).toBe(nextRevision);
+                expect(sandbox.workflowRuns()).toHaveLength(2);
+            });
+        } finally {
+            sandbox.restore();
+        }
+    });
+});
+
 describe('content launch — registration seam (0365 R6)', () => {
     it('registers the two launch verbs on a standalone content noun', () => {
         const program = new Command('kk');
@@ -839,3 +1193,363 @@ async function waitFor(predicate: () => boolean, timeoutMs: number): Promise<boo
 
 /** Keep the temp-root helpers honest: every project root lives outside the repository tree. */
 expect(dirname(tmpdir()).startsWith('/')).toBe(true);
+
+describe('content launch — 0578 interrupted news launch reconciliation', () => {
+    it('reclaims a pre-freeze crash with no completed work, then launches one fresh attempt', async () => {
+        const sandbox = project({ crash: 'pre-freeze' });
+        try {
+            const args = ['news', 'generate', '--run-date', '20261001', '--allow-dirty'];
+            const crashed = runCliProcess(sandbox, args);
+            expect(crashed.code).not.toBe(0);
+            const workDir = newsDir(sandbox, '20261001');
+            const running = receipt(sandbox, 'kk-news-generate/20261001/schedule-receipt.json');
+            expect(running.status).toBe('running');
+            const oldRunId = String(running.runId);
+            await seedRunSelections(sandbox, oldRunId, ['pre-a', 'pre-b']);
+            await releaseLockRow(sandbox, 'kk-news-generate-20261001', oldRunId);
+
+            const recovered = runCliProcess(sandbox, args, { KK_STUB_CRASH: '' });
+            expect(recovered.code).toBe(0);
+            expect(receipt(sandbox, 'kk-news-generate/20261001/schedule-receipt.json').status).toBe('done');
+            expect(await selectionStatuses(sandbox, oldRunId)).toEqual(['dropped', 'dropped']);
+            expect(sandbox.workflowRuns()).toHaveLength(2);
+            expect(existsSync(join(workDir, '4-publish', 'bundle.json'))).toBe(true);
+        } finally {
+            sandbox.restore();
+        }
+    });
+
+    it('resumes after editorial approval through Spur continue, preserving reservations, parent and hashes', async () => {
+        const sandbox = project({ crash: 'after-approval' });
+        try {
+            const args = ['news', 'generate', '--run-date', '20261002', '--allow-dirty'];
+            const crashed = runCliProcess(sandbox, args);
+            expect(crashed.code).not.toBe(0);
+            const workDir = newsDir(sandbox, '20261002');
+            const running = receipt(sandbox, 'kk-news-generate/20261002/schedule-receipt.json');
+            expect(running.status).toBe('running');
+            const oldRunId = String(running.runId);
+            const artifact = join(workDir, '22-article', '20261002_06_article_content.json');
+            const retained = readFileSync(artifact, 'utf8');
+            const seeded = await seedRunSelections(sandbox, oldRunId, ['approve-a']);
+            await releaseLockRow(sandbox, 'kk-news-generate-20261002', oldRunId);
+            writeTrace(sandbox, oldRunId, 'paused');
+
+            const resumed = runCliProcess(sandbox, args, {
+                KK_STUB_CRASH: '',
+                KK_STUB_WORKDIR: workDir,
+                KK_STUB_RUNDATE: '20261002',
+                KK_STUB_CONTINUE_KIND: 'generate',
+            });
+            expect(resumed.code).toBe(0);
+            const finalReceipt = receipt(sandbox, 'kk-news-generate/20261002/schedule-receipt.json');
+            expect(finalReceipt.status).toBe('done');
+            expect(finalReceipt.parentRunId).toBe(oldRunId);
+            const recovery = finalReceipt.recovery as {
+                state: string;
+                resume?: { strategy: string; runId: string };
+                reservationDigest?: string;
+                selections?: string[];
+            };
+            expect(recovery.state).toBe('resumable');
+            expect(recovery.resume).toEqual({ strategy: 'continue', runId: oldRunId });
+            expect(recovery.selections).toEqual(seeded);
+            expect(recovery.reservationDigest).toMatch(/^[0-9a-f]{64}$/);
+            expect(readFileSync(artifact, 'utf8')).toBe(retained);
+            expect(await selectionStatuses(sandbox, oldRunId)).toEqual(['selected']);
+            expect(sandbox.count('workflow continue')).toBe(1);
+            expect(sandbox.workflowRuns()).toHaveLength(1);
+            expect(existsSync(join(workDir, '4-publish', 'bundle.json'))).toBe(true);
+        } finally {
+            sandbox.restore();
+        }
+    });
+
+    it('runs the guarded publication handoff once after generation froze, then reports settled', async () => {
+        const sandbox = project({ settle: true });
+        try {
+            const generated = runCliProcess(sandbox, ['news', 'generate', '--run-date', '20261003', '--allow-dirty']);
+            expect(generated.code).toBe(0);
+            const workDir = newsDir(sandbox, '20261003');
+            const generateReceipt = receipt(sandbox, 'kk-news-generate/20261003/schedule-receipt.json');
+            await seedRunSelections(sandbox, String(generateReceipt.runId), ['hand-a']);
+            const bundlePath = join(workDir, '4-publish', 'bundle.json');
+            const bundleBefore = readFileSync(bundlePath, 'utf8');
+
+            const publishArgs = ['news', 'publish', '--run-date', '20261003', '--window', 'cn-peak', '--allow-dirty'];
+            const first = runCliProcess(sandbox, publishArgs);
+            expect(first.code).toBe(0);
+            const publishRuns = () =>
+                sandbox.log().filter((line) => line.includes('workflow run') && line.includes('kk-publish.yaml'))
+                    .length;
+            expect(publishRuns()).toBe(1);
+            const claimPath = join(workDir, '4-publish', 'handoff.cn-peak.json');
+            expect(JSON.parse(readFileSync(claimPath, 'utf8'))).toMatchObject({
+                state: 'settled',
+                parentRunId: 'stub-run',
+            });
+            expect(
+                JSON.parse(readFileSync(join(workDir, '4-publish', 'settlement.cn-peak.json'), 'utf8')),
+            ).toMatchObject({ marked: true, parentRunId: 'stub-run' });
+            const publishReceipt = receipt(
+                sandbox,
+                'kk-news-generate/20261003/4-publish/schedule-receipt.cn-peak.json',
+            );
+            expect(publishReceipt.status).toBe('done');
+            expect(publishReceipt.parentRunId).toBe('stub-run');
+            expect(publishReceipt.settlement).toHaveLength(1);
+            expect(readFileSync(bundlePath, 'utf8')).toBe(bundleBefore);
+
+            const second = runCliProcess(sandbox, publishArgs);
+            expect(second.code).toBe(0);
+            expect(publishRuns()).toBe(1);
+            expect(await selectionStatuses(sandbox, String(generateReceipt.runId))).toEqual(['selected']);
+        } finally {
+            sandbox.restore();
+        }
+    });
+
+    it('reconciles a crash after send without a second send and writes terminal receipts', async () => {
+        const sandbox = project({ settle: true });
+        try {
+            const generated = runCliProcess(sandbox, ['news', 'generate', '--run-date', '20261004', '--allow-dirty']);
+            expect(generated.code).toBe(0);
+            const workDir = newsDir(sandbox, '20261004');
+            const generateReceipt = receipt(sandbox, 'kk-news-generate/20261004/schedule-receipt.json');
+            await seedRunSelections(sandbox, String(generateReceipt.runId), ['send-a', 'send-b']);
+            const bundlePath = join(workDir, '4-publish', 'bundle.json');
+            const bundleBefore = readFileSync(bundlePath, 'utf8');
+            const publishArgs = ['news', 'publish', '--run-date', '20261004', '--window', 'cn-peak', '--allow-dirty'];
+            const crashed = runCliProcess(sandbox, publishArgs, { KK_STUB_CRASH: 'after-send' });
+            expect(crashed.code).not.toBe(0);
+            const running = receipt(sandbox, 'kk-news-generate/20261004/4-publish/schedule-receipt.cn-peak.json');
+            expect(running.status).toBe('running');
+            const publishRunId = String(running.runId);
+            expect(JSON.parse(readFileSync(join(workDir, '4-publish', 'handoff.cn-peak.json'), 'utf8'))).toMatchObject({
+                state: 'claimed',
+                parentRunId: 'stub-run',
+            });
+            expect(existsSync(join(workDir, '4-publish', 'receipts', 'podcast-pub.json'))).toBe(true);
+            expect(existsSync(join(workDir, '4-publish', 'settlement.cn-peak.json'))).toBe(false);
+            await releaseLockRow(sandbox, 'kk-publish-20261004', publishRunId);
+            writeTrace(sandbox, publishRunId, 'paused');
+
+            const resumed = runCliProcess(sandbox, publishArgs, {
+                KK_STUB_CRASH: '',
+                KK_STUB_WORKDIR: workDir,
+                KK_STUB_WINDOW: 'cn-peak',
+                KK_STUB_CONTINUE_KIND: 'publish',
+                KK_STUB_SETTLE: '1',
+            });
+            expect(resumed.code).toBe(0);
+            const publishRuns = () =>
+                sandbox.log().filter((line) => line.includes('workflow run') && line.includes('kk-publish.yaml'))
+                    .length;
+            expect(publishRuns()).toBe(1);
+            expect(sandbox.count('workflow continue')).toBe(1);
+            expect(JSON.parse(readFileSync(join(workDir, '4-publish', 'settlement.cn-peak.json'), 'utf8')).marked).toBe(
+                true,
+            );
+            expect(JSON.parse(readFileSync(join(workDir, '4-publish', 'handoff.cn-peak.json'), 'utf8')).state).toBe(
+                'settled',
+            );
+            const publishReceipt = receipt(
+                sandbox,
+                'kk-news-generate/20261004/4-publish/schedule-receipt.cn-peak.json',
+            );
+            expect(publishReceipt.status).toBe('done');
+            expect(publishReceipt.parentRunId).toBe('stub-run');
+            expect((publishReceipt.recovery as { state: string; resume?: { strategy: string } }).state).toBe(
+                'resumable',
+            );
+            expect((publishReceipt.recovery as { resume?: { strategy: string } }).resume?.strategy).toBe('continue');
+            expect(readFileSync(bundlePath, 'utf8')).toBe(bundleBefore);
+            expect(await selectionStatuses(sandbox, String(generateReceipt.runId))).toEqual(['selected', 'selected']);
+
+            const again = runCliProcess(sandbox, publishArgs, { KK_STUB_CRASH: '', KK_STUB_SETTLE: '1' });
+            expect(again.code).toBe(0);
+            expect(publishRuns()).toBe(1);
+            expect(sandbox.count('workflow continue')).toBe(1);
+        } finally {
+            sandbox.restore();
+        }
+    });
+
+    it('refuses an ambiguous publication handoff without resending', async () => {
+        const sandbox = project();
+        try {
+            const workDir = newsDir(sandbox, '20261005');
+            mkdirSync(join(workDir, '4-publish', 'receipts'), { recursive: true });
+            const bundleRaw = `${JSON.stringify({
+                schemaVersion: 1,
+                runId: 'stub-run',
+                runDate: '20261005',
+                variants: {},
+            })}\n`;
+            writeFileSync(join(workDir, '4-publish', 'bundle.json'), bundleRaw);
+            writeFileSync(
+                join(workDir, '4-publish', 'handoff.cn-peak.json'),
+                `${JSON.stringify({
+                    schemaVersion: 1,
+                    window: 'cn-peak',
+                    parentRunId: 'stub-run',
+                    bundleDigest: createHash('sha256').update(bundleRaw).digest('hex'),
+                    state: 'claimed',
+                    claimedAt: '2026-12-27T11:00:00.000Z',
+                })}\n`,
+            );
+            writeFileSync(
+                join(workDir, '4-publish', 'receipts', 'podcast-pub.json'),
+                `${JSON.stringify({
+                    parentRunId: 'stub-run',
+                    status: 'uncertain',
+                    effect: 'unknown',
+                    mode: 'live',
+                })}\n`,
+            );
+            const refused = await runCli([
+                'news',
+                'publish',
+                '--run-date',
+                '20261005',
+                '--window',
+                'cn-peak',
+                '--allow-dirty',
+            ]);
+            expect(refused.code).toBe(5);
+            expect(refused.stderr).toContain('ambiguous publication delivery');
+            expect(sandbox.workflowRuns()).toHaveLength(0);
+            expect(JSON.parse(readFileSync(join(workDir, '4-publish', 'handoff.cn-peak.json'), 'utf8')).readback).toBe(
+                'unknown',
+            );
+        } finally {
+            sandbox.restore();
+        }
+    });
+
+    it('writes a terminal receipt for an already settled handoff without relaunching (in-process)', async () => {
+        const sandbox = project();
+        try {
+            for (const [date, withReceipt] of [
+                ['20261008', false],
+                ['20261009', true],
+            ] as const) {
+                const workDir = newsDir(sandbox, date);
+                mkdirSync(join(workDir, '4-publish'), { recursive: true });
+                writeFileSync(
+                    join(workDir, '4-publish', 'bundle.json'),
+                    `${JSON.stringify({ schemaVersion: 1, runId: 'stub-run', runDate: date, variants: {} })}\n`,
+                );
+                writeFileSync(
+                    join(workDir, '4-publish', 'settlement.cn-peak.json'),
+                    `${JSON.stringify({
+                        schemaVersion: 1,
+                        window: 'cn-peak',
+                        parentRunId: 'stub-run',
+                        marked: true,
+                        unresolved: [],
+                    })}\n`,
+                );
+                if (withReceipt) {
+                    writeFileSync(
+                        join(workDir, '4-publish', 'schedule-receipt.cn-peak.json'),
+                        `${JSON.stringify({
+                            schemaVersion: 1,
+                            workflow: 'kk-publish',
+                            type: 'news',
+                            run: date,
+                            runId: 'existing-pub',
+                            status: 'running',
+                            executor: 'codex',
+                            checkoutCommit: 'abc',
+                            startedAt: '2026-12-27T00:00:00.000Z',
+                            workDir,
+                            exitCode: 1,
+                        })}\n`,
+                    );
+                }
+                const result = await runCli([
+                    'news',
+                    'publish',
+                    '--run-date',
+                    date,
+                    '--window',
+                    'cn-peak',
+                    '--allow-dirty',
+                ]);
+                expect(result.code).toBe(0);
+            }
+            expect(sandbox.workflowRuns()).toHaveLength(0);
+            expect(receipt(sandbox, 'kk-news-generate/20261008/4-publish/schedule-receipt.cn-peak.json')).toMatchObject(
+                { status: 'done', parentRunId: 'stub-run', runId: 'kk-publish-20261008-recovered' },
+            );
+            expect(receipt(sandbox, 'kk-news-generate/20261009/4-publish/schedule-receipt.cn-peak.json')).toMatchObject(
+                { status: 'done', parentRunId: 'stub-run', runId: 'existing-pub' },
+            );
+        } finally {
+            sandbox.restore();
+        }
+    });
+
+    it('blocks recovery while the shared host lease is held and preserves reservations', async () => {
+        const sandbox = project();
+        let grant: Awaited<ReturnType<typeof acquireLocalGenerationLease>> | undefined;
+        try {
+            const workDir = newsDir(sandbox, '20261006');
+            mkdirSync(workDir, { recursive: true });
+            const running = {
+                schemaVersion: 1,
+                workflow: 'kk-news-generate',
+                type: 'news',
+                run: '20261006',
+                runId: 'live-lease-run',
+                status: 'running',
+                exitCode: 1,
+            };
+            writeFileSync(join(workDir, 'schedule-receipt.json'), `${JSON.stringify(running)}\n`);
+            await seedRunSelections(sandbox, 'live-lease-run', ['lease-a']);
+            grant = await acquireLocalGenerationLease({
+                leasePath: join(sandbox.root, 'local-generation.lease'),
+                label: 'h3-local',
+            });
+            const blocked = runCliProcess(sandbox, ['news', 'generate', '--run-date', '20261006', '--allow-dirty']);
+            expect(blocked.code).toBe(6);
+            expect(blocked.stderr).toContain('recovery blocked (live)');
+            expect(sandbox.workflowRuns()).toHaveLength(0);
+            expect(JSON.parse(readFileSync(join(workDir, 'schedule-receipt.json'), 'utf8'))).toEqual(running);
+            expect(await selectionStatuses(sandbox, 'live-lease-run')).toEqual(['selected']);
+        } finally {
+            await grant?.release().catch(() => undefined);
+            sandbox.restore();
+        }
+    });
+
+    it('preserves the dirty-tree refusal on a resumable recovery', async () => {
+        const sandbox = project({ crash: 'after-approval' });
+        try {
+            const args = ['news', 'generate', '--run-date', '20261007', '--allow-dirty'];
+            const crashed = runCliProcess(sandbox, args);
+            expect(crashed.code).not.toBe(0);
+            const workDir = newsDir(sandbox, '20261007');
+            const running = receipt(sandbox, 'kk-news-generate/20261007/schedule-receipt.json');
+            const oldRunId = String(running.runId);
+            await seedRunSelections(sandbox, oldRunId, ['dirty-a']);
+            await releaseLockRow(sandbox, 'kk-news-generate-20261007', oldRunId);
+            writeTrace(sandbox, oldRunId, 'paused');
+            mkdirSync(join(sandbox.root, '.spur', 'workflows'), { recursive: true });
+            writeFileSync(join(sandbox.root, '.spur', 'workflows', 'dirty.yaml'), 'name: dirty\n');
+
+            const refused = runCliProcess(sandbox, ['news', 'generate', '--run-date', '20261007'], {
+                KK_STUB_CRASH: '',
+                KK_STUB_WORKDIR: workDir,
+            });
+            expect(refused.code).toBe(5);
+            expect(refused.stderr).toContain('working tree dirty');
+            expect(sandbox.workflowRuns()).toHaveLength(1);
+            expect(sandbox.count('workflow continue')).toBe(0);
+            expect(await selectionStatuses(sandbox, oldRunId)).toEqual(['selected']);
+        } finally {
+            sandbox.restore();
+        }
+    });
+});

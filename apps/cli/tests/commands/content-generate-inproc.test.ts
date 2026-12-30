@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -392,6 +393,90 @@ describe('generate step verbs — refusals shared by every verb', () => {
         if (frozen !== null && typeof frozen.contentType === 'string') {
             expect(frozen.contentType).toBe('news');
         }
+    });
+
+    it('stamping the content type rebinds the artwork status digest to the frozen bundle bytes', async () => {
+        reset();
+        const dir = workDir('bundle-artwork-digest');
+        mkdirSync(join(dir, '4-publish'), { recursive: true });
+        writeFileSync(
+            join(dir, 'bundle.json'),
+            `${JSON.stringify({
+                schemaVersion: 1,
+                runId: 'r',
+                runDate: '20260101',
+                parentRunId: 'p',
+                episode: { title: 'Episode' },
+                variants: { episode: { path: '30-variants/episode.content.json', sha256: 'a'.repeat(64) } },
+            })}\n`,
+        );
+        const original = readFileSync(join(dir, 'bundle.json'));
+        const status = {
+            schemaVersion: 1,
+            runDate: '20260101',
+            parentRunId: 'p',
+            bundleDigest: createHash('sha256').update(original).digest('hex'),
+            reviewerRevision: null,
+            deliveryIdentity: { runDate: '20260101', episodeIdentity: null },
+            intent: { cover: true, social: false, cards: [] },
+            assets: [
+                {
+                    group: 'cover',
+                    key: 'cover',
+                    path: '23-cover/cover.png',
+                    accepted: false,
+                    reason: 'pending',
+                },
+            ],
+            state: 'partial',
+            attempt: 0,
+            maxAttempts: 3,
+            nextAction: 'reconcile-artwork',
+            dueAt: null,
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+        };
+        writeFileSync(join(dir, '4-publish', 'artwork-status.json'), JSON.stringify(status));
+        const result = await run(['news', 'generate-bundle', '--work-dir', dir, '--stage', 'freeze']);
+        expect(result.code).toBe(0);
+        const frozen = readFileSync(join(dir, 'bundle.json'), 'utf-8');
+        expect(JSON.parse(frozen).contentType).toBe('news');
+        const updated = JSON.parse(readFileSync(join(dir, '4-publish', 'artwork-status.json'), 'utf-8')) as Record<
+            string,
+            unknown
+        >;
+        expect(updated.bundleDigest).toBe(createHash('sha256').update(frozen).digest('hex'));
+        expect(updated).toMatchObject({
+            state: 'partial',
+            intent: { cover: true, social: false, cards: [] },
+            attempt: 0,
+            nextAction: 'reconcile-artwork',
+        });
+
+        const staleDir = workDir('bundle-artwork-stale');
+        mkdirSync(join(staleDir, '4-publish'), { recursive: true });
+        writeFileSync(join(staleDir, 'bundle.json'), original);
+        const stalePath = join(staleDir, '4-publish', 'artwork-status.json');
+        const stale = JSON.stringify({ ...status, bundleDigest: '0'.repeat(64) });
+        writeFileSync(stalePath, stale);
+        expect((await run(['news', 'generate-bundle', '--work-dir', staleDir, '--stage', 'freeze'])).code).toBe(0);
+        expect(readFileSync(stalePath, 'utf8')).toBe(stale);
+
+        const corruptDir = workDir('bundle-artwork-corrupt');
+        writeFileSync(
+            join(corruptDir, 'bundle.json'),
+            `${JSON.stringify({
+                schemaVersion: 1,
+                runId: 'r2',
+                runDate: '20260101',
+                variants: { episode: { path: '30-variants/episode.content.json', sha256: 'b'.repeat(64) } },
+            })}\n`,
+        );
+        mkdirSync(join(corruptDir, '4-publish'), { recursive: true });
+        writeFileSync(join(corruptDir, '4-publish', 'artwork-status.json'), '{broken');
+        const corrupt = await run(['news', 'generate-bundle', '--work-dir', corruptDir, '--stage', 'freeze']);
+        expect(corrupt.code).toBe(0);
+        expect(readFileSync(join(corruptDir, '4-publish', 'artwork-status.json'), 'utf-8')).toBe('{broken');
     });
 
     it('generate-bundle splits the variants and freeze stages on their own boundary', async () => {

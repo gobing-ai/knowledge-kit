@@ -9,7 +9,7 @@ defaults:
   maxResults: 8
   fixture: false
 
-# Named image routes (B9 / 0575): `provider` is required (a name from kk-core's
+# Named image routes (B9 / 0585): `provider` is required (a name from kk-core's
 # IMAGE_PROVIDER_NAMES); `model` is optional (the provider's own default when omitted); `fallback`
 # is `true` or a list of provider names, and omitting it means no fallback. A `cover_*` / `xhs_*`
 # provider key in `workflows.kk-news-generate` still wins over the route for that use.
@@ -38,6 +38,10 @@ workflows:
   #   xhs_provider: "h3-local"
   #   xhs_model: "h3"
   #   xhs_fallback: ""
+  #   visual_review_mode: "offline"      # offline | gemini (explicit operator consent)
+  #   visual_review_executable: ""      # absolute reviewer executable; empty offline permits human decisions
+  #   visual_review_model: ""           # gemini mode default: gemini-3.1-flash-lite
+  #   visual_review_limit_usd: 0        # required positive cloud ceiling in gemini mode
   kk-daily-ai-voice3:
     publish_preset: "daily-ai-voice"
 

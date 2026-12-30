@@ -1,5 +1,5 @@
 /**
- * Agent-mode durable generation jobs (B81 / 0580, ADR-074, design `generation-jobs-over-mcp.md` §3.4).
+ * Agent-mode durable generation jobs (B81 / 0590, ADR-076, design `generation-jobs-over-mcp.md` §3.4).
  *
  * MCP tools call `kk job … --agent`: the request is built here, every path stays under
  * `<works root>/external-jobs/`, and refusals reach the agent as readable JSON (`status: refused`).
@@ -104,7 +104,7 @@ function resolveAgentEngine(engine: string | undefined) {
     return entry;
 }
 
-/** Env var each engine uses to point at a non-shipped profile file (B81 / 0580 R4). */
+/** Env var each engine uses to point at a non-shipped profile file (B81 / 0590 R4). */
 const PROFILE_ENV: Readonly<Record<string, string>> = {
     gemini: 'GEMINI_TTS_PROFILES',
     voxcpm: 'VOXCPM_PROFILES_PATH',

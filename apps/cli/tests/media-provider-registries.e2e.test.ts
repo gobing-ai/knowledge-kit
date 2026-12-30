@@ -1,5 +1,5 @@
 /**
- * B9 — media provider registries end-to-end proof (task 0574: voice engine registry half).
+ * B9 — media provider registries end-to-end proof (task 0584: voice engine registry half).
  *
  * The proof starts the real CLI entry and the real stage script in a temporary HOME/config/works
  * layout with stub voice plugins that record each request:
@@ -231,7 +231,7 @@ function cliWorkDir(fixture: VoiceFixture, name: string): string {
     return dir;
 }
 
-describe('B9/0574 — voice engine registry end-to-end', () => {
+describe('B9/0584 — voice engine registry end-to-end', () => {
     it('R1 — every engine name and alias reaches its plugin through the stage', () => {
         const cases: Array<[string, string]> = [
             ['voxcpm', 'voxcpm-tts'],
@@ -508,7 +508,7 @@ describe('B9/0574 — voice engine registry end-to-end', () => {
     });
 });
 
-describe('B9/0575 — image provider routes end-to-end', () => {
+describe('B9/0585 — image provider routes end-to-end', () => {
     it('R1/R3 — image_routes decides provider/model/fallback per use; bad blocks exit 2 naming the key', () => {
         const routeConfig = (image_routes: unknown, workflows?: Record<string, unknown>): Record<string, unknown> => ({
             ...(workflows === undefined ? {} : { workflows }),
@@ -823,7 +823,7 @@ describe('B9/0575 — image provider routes end-to-end', () => {
     });
 });
 
-describe('B9/0576 — one video provider list for every surface', () => {
+describe('B9/0586 — one video provider list for every surface', () => {
     it('R2 — kk-core, schema, CLI desk schema, video-gen and the Board read the same five names', async () => {
         const subpath = await import('@gobing-ai/kk-core/video-providers');
         const core = await import('@gobing-ai/kk-core');

@@ -83,7 +83,7 @@ describe('supervisor ownership and output freshness', () => {
     });
 });
 
-describe('supervisor local-model slot branches (0578)', () => {
+describe('supervisor local-model slot branches (0588)', () => {
     const fixedNoon = new Date(2026, 5, 15, 12, 0, 0, 0).getTime();
     const fakeExec = (outputPath: string, delayMs = 0) => {
         const fake: PipeProcess = {

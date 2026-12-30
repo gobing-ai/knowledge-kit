@@ -139,7 +139,7 @@ export function runImageGenExecutor(options: ImageGenOptions = {}): (input: Desk
     const executor = options.executor ?? new NodeProcessExecutor();
     const bin = options.bin ?? 'kk';
     return async (input) => {
-        // B9 / 0575: resolved from the kk config on every request, so a config edit needs no
+        // B9 / 0585: resolved from the kk config on every request, so a config edit needs no
         // Board restart. Without a desk route the request names no provider, as today.
         const route = options.route ?? resolveImageRoute('desk', await readConfig(resolveKkConfigPath(), fs));
         const dir = join(tmpdir(), `kk-desk-image-${randomUUID()}`);

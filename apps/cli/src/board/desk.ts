@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
 import { join, relative, resolve, sep } from 'node:path';
+import type { ArtworkStatusEvidence } from '@gobing-ai/kk-board/contracts';
 import { discoverAllPlugins, type PluginRecord } from '@gobing-ai/kk-core';
 import { type DeskItemPatch, type DeskStore, openDeskStore } from '@gobing-ai/kk-store';
 import type { BotInventoryEntry } from '@gobing-ai/publish-harness/browser';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import type { ZodType } from 'zod';
+import { readArtworkStatus } from '../artwork-status';
 import { readBotInventory } from '../desk/bot-inventory';
 import {
     type ChannelProbeCache,
@@ -300,6 +302,8 @@ export interface DeskPublishSummary {
         variants: string[];
     };
     receipts: DeskReceiptSummary[];
+    /** Artwork delivery status (task 0579); `unknown` when the legacy record is absent. */
+    artwork: ArtworkStatusEvidence;
 }
 
 /** Read the frozen bundle (`4-publish/bundle.json`) and its validated delivery receipts. */
@@ -321,7 +325,7 @@ async function collectPublishSummary(fs: FileSystem, workDir: string): Promise<D
             // An unreadable bundle still reports its existence; details stay absent rather than throw.
         }
     }
-    return { bundle, receipts: await readPublishReceipts(fs, workDir) };
+    return { bundle, receipts: await readPublishReceipts(fs, workDir), artwork: await readArtworkStatus(fs, workDir) };
 }
 
 /** Every schema-valid `4-publish/receipts/*.json`, projected for the Publish Center receipts table. */

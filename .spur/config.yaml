@@ -316,6 +316,17 @@ bootstrap:
         timeoutMs: 300000
         command: bun scripts/session-evening-check.ts
 
+      # Every minute: deduplicated podcast artwork reconciliation (task 0580, ADR-075).
+      # The workflow consumes only explicitly enrolled due records from the queue file (never a
+      # historical scan); missing queue = no-op. Bounded retries are due after 1/5/15 minutes.
+      - name: kk-artwork-reconcile
+        cron: "* * * * *"
+        timeoutMs: 600000
+        command: >-
+          spur --no-logo workflow run plugins/kk/workflows/kk-artwork-reconcile.yaml --quiet
+          --vars '{"queue":".works/kk-news-generate/artwork-repairs.json"}'
+        enabled: true
+
       # 04:00 Sunday weekly: deep database maintenance (VACUUM defragmentation +
       # page compaction, PRAGMA optimize, and WAL checkpoint truncation).
       - name: database-weekly-maintenance

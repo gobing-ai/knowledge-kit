@@ -1,5 +1,5 @@
 /**
- * B9 / 0576 — the video provider behavior table and its one editorial path.
+ * B9 / 0586 — the video provider behavior table and its one editorial path.
  *
  * Failure list first:
  * 1. a provider row's limits, failover rule or message drifts from today's values;
@@ -45,7 +45,7 @@ afterEach(() => {
     delete process.env.KK_DRIVE_CACHE_FOLDER_ID;
 });
 
-describe('provider-table (0576 R1)', () => {
+describe('provider-table (0586 R1)', () => {
     it('has one exhaustive row per shared provider name with today’s values', () => {
         expect(Object.keys(VIDEO_PROVIDERS)).toEqual([...VIDEO_RENDER_PROVIDERS]);
         expect(SHIPPED_PROVIDERS).toEqual(VIDEO_RENDER_PROVIDERS);

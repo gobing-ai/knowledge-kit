@@ -1,5 +1,5 @@
 /**
- * The voice engine registry reader (B9 / task 0574).
+ * The voice engine registry reader (B9 / task 0584).
  *
  * `voice-engines.json` sits beside this module so the stage runner (which may import only builtins
  * and same-directory siblings) and the CLI can share one source of voice engine facts. The path is
@@ -29,7 +29,7 @@ export interface VoiceEngine {
     aliases: string[];
     plugin: string;
     rates: { fit: VoiceRate; ceiling: VoiceRate };
-    /** True when the engine loads a heavy local model (B81 0578); a missing value defaults to true. */
+    /** True when the engine loads a heavy local model (B81 0588); a missing value defaults to true. */
     local: boolean;
     /** Package-relative profile file this engine ships, when it ships one. */
     profiles?: string;

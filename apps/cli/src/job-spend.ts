@@ -1,5 +1,5 @@
 /**
- * Agent-mode job spending cap and estimates (B81 / 0579, ADR-074, design
+ * Agent-mode job spending cap and estimates (B81 / 0589, ADR-076, design
  * `generation-jobs-over-mcp.md` §3.3).
  *
  * `jobs.spend` holds the 30-day USD cap and the provider prices. Only paid agent-mode jobs reserve;

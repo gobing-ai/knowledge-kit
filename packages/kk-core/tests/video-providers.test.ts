@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { VIDEO_RENDER_PROVIDERS, type VideoRenderProviderName } from '../src/index';
 import { VideoRenderProviderSchema } from '../src/schemas';
 
-describe('video provider names (B9 / 0576)', () => {
+describe('video provider names (B9 / 0586)', () => {
     it('defines the five provider names once in schema order and builds the schema from them', () => {
         expect(VIDEO_RENDER_PROVIDERS).toEqual([
             'local-ken-burns',

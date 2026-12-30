@@ -15,14 +15,21 @@
  * 5. the receipt list shows every production instead of the publish receipts, or loses their paths.
  */
 import { describe, expect, it } from 'bun:test';
+import type { ArtworkStatusEvidence } from '../../src/contracts';
 import type { DeskChannelRow } from '../../src/desk/client';
 import {
+    artworkNextActionLabel,
+    artworkRetryLabel,
+    artworkStateLabel,
+    artworkStateTone,
+    artworkStatusRow,
     buildPublishDagNodes,
     canLaunchPublish,
     channelBadgeLabel,
     DEFAULT_PLATFORM_CHOICES,
     defaultPresetForFormat,
     filterChannelsByPreset,
+    formatArtworkAge,
     groupChannelsByTier,
     isSafePublicUrl,
     launchPayload,
@@ -375,5 +382,100 @@ describe('drawer wiring (G867 R4)', () => {
         expect(center).toContain('client.refreshBot');
         // The catalog is read once per client, never again on every selector change.
         expect(insights).not.toContain('[client, platform]');
+    });
+});
+
+describe('artwork delivery status view (0579)', () => {
+    const view = (overrides: Partial<ArtworkStatusEvidence> = {}): ArtworkStatusEvidence => ({
+        schemaVersion: 1,
+        source: 'record',
+        state: 'partial',
+        retryState: 'retryable',
+        nextAction: 'reconcile-artwork',
+        reasons: [{ group: 'cover', asset: 'cover', reason: 'pending' }],
+        reason: 'pending',
+        requested: { cover: true, social: true, cards: 6 },
+        accepted: 1,
+        withheld: 7,
+        attempt: 1,
+        maxAttempts: 3,
+        ageMs: 120_000,
+        updatedAt: '2026-12-29T00:00:00.000Z',
+        dueAt: '2026-12-29T00:15:00.000Z',
+        parentRunId: 'parent-1',
+        bundleDigest: 'd'.repeat(64),
+        reviewerRevision: 'rev-1',
+        deliveryIdentity: null,
+        ...overrides,
+    });
+
+    it('formats age and state labels across every effective state', () => {
+        expect(formatArtworkAge(null)).toBe('unknown');
+        expect(formatArtworkAge(-1)).toBe('unknown');
+        expect(formatArtworkAge(5_000)).toBe('5s ago');
+        expect(formatArtworkAge(120_000)).toBe('2m ago');
+        expect(formatArtworkAge(7_200_000)).toBe('2h ago');
+        expect(formatArtworkAge(172_800_000)).toBe('2d ago');
+        expect(artworkStateLabel(view({ source: 'missing', state: 'unknown' }))).toBe(
+            'unknown (missing legacy record)',
+        );
+        expect(artworkStateLabel(view({ source: 'invalid', state: 'unknown' }))).toBe('unknown (invalid record)');
+        expect(artworkStateLabel(view())).toBe('partial');
+        expect(artworkStateTone(view({ state: 'complete' }))).toBe('success');
+        expect(artworkStateTone(view({ state: 'partial' }))).toBe('warning');
+        expect(artworkStateTone(view({ state: 'verifying' }))).toBe('warning');
+        expect(artworkStateTone(view({ state: 'exhausted' }))).toBe('error');
+        expect(artworkStateTone(view({ state: 'unknown' }))).toBe('neutral');
+    });
+
+    it('labels next action and retry state', () => {
+        expect(artworkNextActionLabel('reconcile-artwork')).toBe('reconcile artwork');
+        expect(artworkNextActionLabel('verify-artwork')).toBe('verify artwork');
+        expect(artworkNextActionLabel('operator-action')).toBe('operator action');
+        expect(artworkNextActionLabel('none')).toBe('none');
+        expect(artworkRetryLabel({ retryState: 'retryable', attempt: 1, maxAttempts: 3 })).toBe(
+            'retryable · attempt 1/3',
+        );
+        expect(artworkRetryLabel({ retryState: 'exhausted', attempt: 3, maxAttempts: 3 })).toBe(
+            'exhausted · attempt 3/3',
+        );
+        expect(artworkRetryLabel({ retryState: 'none', attempt: 0, maxAttempts: 3 })).toBe('no retry needed');
+        expect(artworkRetryLabel({ retryState: 'unknown', attempt: 0, maxAttempts: 3 })).toBe('retry unknown');
+    });
+
+    it('builds the partial row with reasons, next action, age, retry and accepted counts', () => {
+        const row = artworkStatusRow(view());
+        expect(row).toMatchObject({
+            state: 'partial',
+            stateLabel: 'partial',
+            tone: 'warning',
+            nextAction: 'reconcile-artwork',
+            nextActionLabel: 'reconcile artwork',
+            ageLabel: '2m ago',
+            retryLabel: 'retryable · attempt 1/3',
+            dueLabel: '2026-12-29T00:15:00.000Z',
+            reasons: ['cover/cover: pending'],
+            acceptedLabel: '1 accepted · 7 withheld · 6 card(s) requested',
+        });
+        const complete = artworkStatusRow(
+            view({
+                state: 'complete',
+                retryState: 'none',
+                nextAction: 'none',
+                reasons: [],
+                reason: null,
+                dueAt: null,
+                accepted: 8,
+                withheld: 0,
+            }),
+        );
+        expect(complete).toMatchObject({
+            stateLabel: 'complete',
+            tone: 'success',
+            nextActionLabel: 'none',
+            retryLabel: 'no retry needed',
+            dueLabel: 'none',
+            reasons: [],
+        });
     });
 });

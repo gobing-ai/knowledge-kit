@@ -31,7 +31,7 @@ export type JobSpendReserveResult =
 const SPEND_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
 /**
- * DAO for `job_spend` — agent-mode spending reservations (B81 / 0579, ADR-074).
+ * DAO for `job_spend` — agent-mode spending reservations (B81 / 0589, ADR-076).
  *
  * The cap check and the insert are ONE conditional statement, so two concurrent submits cannot
  * both pass a cap that fits only one. A settled row counts its settled amount; an unsettled row

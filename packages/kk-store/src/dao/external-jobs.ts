@@ -108,7 +108,7 @@ export class ExternalJobsDao extends EntityDao<typeof externalJobs, typeof exter
     }
 
     /**
-     * Set a pending job's deadline once it actually gets its local-model slot (0578).
+     * Set a pending job's deadline once it actually gets its local-model slot (0588).
      * Returns false when the row is no longer pending (cancelled or started elsewhere).
      */
     startDeadline(jobId: string, deadlineAt: number, now = Date.now()): Promise<boolean> {

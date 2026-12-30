@@ -8,6 +8,7 @@
 import type {
     ArticleRunDigest,
     ArticleWindow,
+    ArtworkStatusEvidence,
     DailyActionLine,
     DailyDigest,
     DayNodeDuration,
@@ -62,6 +63,8 @@ export interface RunConsoleModel {
     windows: ConsoleWindowRow[];
     /** Gate verdicts: safety, judge. */
     gates: ConsoleFact[];
+    /** Artwork delivery status (task 0579); absent for an older reader or non-daily digest. */
+    artwork?: ArtworkStatusEvidence;
     attention: { severity: string; message: string }[];
     artifacts: ConsoleArtifact[];
     /** Routine recipes first, then attention recipes; one entry per distinct argv. */
@@ -152,6 +155,7 @@ export function fromDailyDigest(digest: DailyDigest): RunConsoleModel {
             unknownReason: window.unknownReason,
             targets: window.targets,
         })),
+        ...(digest.artwork === undefined ? {} : { artwork: digest.artwork }),
         gates: [
             {
                 label: 'safety',

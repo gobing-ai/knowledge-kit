@@ -1,5 +1,5 @@
 /**
- * The `image_routes` config resolver (B9 / task 0575, design `media-provider-registries.md` §3.2).
+ * The `image_routes` config resolver (B9 / task 0585, design `media-provider-registries.md` §3.2).
  *
  * One resolver in the CLI: the stages and the H3 time budget need the resolved provider before
  * image-gen runs. Validation happens here for the whole block at once, naming the offending key,

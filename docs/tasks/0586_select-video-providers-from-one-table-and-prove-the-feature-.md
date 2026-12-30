@@ -3,21 +3,19 @@ schema_version: 1
 name: Select video providers from one table and prove the feature end to end
 status: done
 template: feature-impl
-created_at: 2026-12-29T06:49:40.186Z
-updated_at: "2026-12-30T04:29:06.588Z"
+created_at: 2026-12-30T05:59:23.344Z
+updated_at: "2026-12-30T06:00:17.770Z"
 feature_id: B9
-priority: P2
-tags:
-  - video
-  - registry
-estimate_hours: 8
 
-dependencies: ["0575"]
-done_forced: "false"
-done_reason: unforced close
+tags: ["video", "registry"]
+dependencies: ["0585"]
+priority: P2
+estimate_hours: 8
+done_forced: "true"
+done_reason: renumbered from 0576 at the origin/main merge; the original closed unforced on a PASS verdict
 ---
 
-## 0576. Select video providers from one table and prove the feature end to end
+## 0586. Select video providers from one table and prove the feature end to end
 
 ### Background
 
@@ -128,7 +126,7 @@ The table also holds each provider's own refusal and missing-setting messages.
 | `apps/cli/src/desk/schemas.ts`, `apps/cli/src/desk/video-handoff.ts` | 1-6, 332 / 1-3, 117 | Media Desk promote schema and handoff options use the shared provider list/type (R2) |
 | `apps/board/package.json`, `apps/board/src/desk/client.ts`, `apps/board/src/desk/studio-storyboard.tsx`, `bun.lock` | workspace dev dep + options | Board adds `@gobing-ai/kk-core` as a workspace devDependency and reads `VIDEO_RENDER_PROVIDERS` from the Zod-free subpath; the storyboard provider options render exactly the shared list (lockfile refreshed) (R2) |
 | `docs/04_DESIGN.md`, `plugins/kk/config.example.yaml` (same commit) | video rows | New provider names/table paragraph, shared-list wording on the promote-video schema row |
-| `apps/cli/tests/media-provider-registries.e2e.test.ts` | 0576 describe | Asserts the shared list on every surface (kk-core schema/index/subpath, CLI desk schema, video-gen request/brief/table, Board source) and the browser check evidence path (R2) |
+| `apps/cli/tests/media-provider-registries.e2e.test.ts` | 0586 describe | Asserts the shared list on every surface (kk-core schema/index/subpath, CLI desk schema, video-gen request/brief/table, Board source) and the browser check evidence path (R2) |
 | `plugins/generations/video-gen/tests/provider-table.test.ts`, `packages/kk-core/tests/video-providers.test.ts` | tests | Table values and messages baseline, one editorial path job fields, GPU/Drive refusals, fallback warnings; schema built from the shared names (R1, R2) |
 | `.spur/memory/evidence/B9-feature-verification.json` | durable evidence | Integrated proof on the merged tree: `media-provider-registries.e2e.test.ts` 12 pass / 0 fail, real Chromium check of the Media Desk provider options (offered equals shared list, Board bundle has no Zod) and the three single-revert runs (voice, image, video: typecheck + build + remaining launch cases all pass, conflicts resolved by hand) (R3, R4) |
 
@@ -174,10 +172,12 @@ Verdict: PASS
 ### References
 
 - Feature: B9
+- Renumbered from `0576` on 2026-12-29: the published L6 batch already held `0576`. Original created 2026-12-29T06:49:40.186Z; original transitions: 2026-12-29T18:26:29.236Z todo → wip; 2026-12-29T18:26:58.602Z wip → testing; 2026-12-29T18:26:59.488Z testing → done. Run artifacts keep the `0576` prefix.
 
 ### History
 
-- 2026-12-29T18:26:29.236Z todo → wip (system)
-- 2026-12-29T18:26:58.602Z wip → testing (system)
-- 2026-12-29T18:26:59.488Z testing → done (system)
+- 2026-12-30T06:00:16.376Z backlog → todo (system)
+- 2026-12-30T06:00:16.780Z todo → wip (system)
+- 2026-12-30T06:00:17.228Z wip → testing (system)
+- 2026-12-30T06:00:17.643Z testing → done (system)
 

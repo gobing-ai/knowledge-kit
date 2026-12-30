@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { IMAGE_PROVIDER_NAMES, PINNED_IMAGE_MODELS } from '../src/index';
 
-describe('image provider names (B9 / 0575)', () => {
+describe('image provider names (B9 / 0585)', () => {
     it('exports the 14 unique image provider names in the registry order', () => {
         expect(IMAGE_PROVIDER_NAMES).toEqual([
             'agnes',

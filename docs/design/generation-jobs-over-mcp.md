@@ -12,7 +12,7 @@ tags: [contract, B81, cli, mcp]
 
 ## 1. Issue and scope
 
-Shipped for feature B81 (tasks 0577–0580, 2026-12-29). ADR-074 (Accepted) allows the write tools. At
+Shipped for feature B81 (tasks 0587–0590, 2026-12-29). ADR-076 (Accepted) allows the write tools. At
 design time agents could not start voice or image generation as a durable job, and ADR-062 kept the MCP surface read-only. This design
 extends `kk job` and wraps it in three MCP tools. Publishing, store and vault writes, music jobs and changes in
 Spur are out of scope.

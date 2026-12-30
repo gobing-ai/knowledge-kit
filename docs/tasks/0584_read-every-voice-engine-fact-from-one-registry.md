@@ -3,20 +3,18 @@ schema_version: 1
 name: Read every voice engine fact from one registry
 status: done
 template: feature-impl
-created_at: 2026-12-29T06:49:40.183Z
-updated_at: "2026-12-29T22:52:28.736Z"
+created_at: 2026-12-30T05:59:08.831Z
+updated_at: "2026-12-30T06:00:11.429Z"
 feature_id: B9
-priority: P1
-tags:
-  - voice
-  - registry
-estimate_hours: 8
 
-done_forced: "false"
-done_reason: unforced close
+tags: ["voice", "registry"]
+priority: P1
+estimate_hours: 8
+done_forced: "true"
+done_reason: renumbered from 0574 at the origin/main merge; the original closed unforced on a PASS verdict
 ---
 
-## 0574. Read every voice engine fact from one registry
+## 0584. Read every voice engine fact from one registry
 
 ### Background
 
@@ -127,7 +125,7 @@ The path is always an argument. Do not derive it from `import.meta.dir` inside t
 
 **Rollout order:** sync the installed scripts before the CLI bundle. The new stage accepts both spellings; an old stage refuses `omnivoice`.
 
-**Handoff:** 0575 relies on this task's end-to-end test file and stub plugins. 0577 relies on `loadVoiceEngines` and `findVoiceEngine`.
+**Handoff:** 0585 relies on this task's end-to-end test file and stub plugins. 0587 relies on `loadVoiceEngines` and `findVoiceEngine`.
 
 **Same commit:** `docs/04_DESIGN.md` rows for the changed surface.
 
@@ -214,10 +212,12 @@ Verdict: PASS
 ### References
 
 - Feature: B9
+- Renumbered from `0574` on 2026-12-29: the published L6 batch already held `0574`. Original created 2026-12-29T06:49:40.183Z; original transitions: 2026-12-29T07:44:53.337Z todo → wip; 2026-12-29T07:46:18.636Z wip → testing; 2026-12-29T07:46:19.358Z testing → done. Run artifacts keep the `0574` prefix.
 
 ### History
 
-- 2026-12-29T07:44:53.337Z todo → wip (system)
-- 2026-12-29T07:46:18.636Z wip → testing (system)
-- 2026-12-29T07:46:19.358Z testing → done (system)
+- 2026-12-30T06:00:09.988Z backlog → todo (system)
+- 2026-12-30T06:00:10.444Z todo → wip (system)
+- 2026-12-30T06:00:10.842Z wip → testing (system)
+- 2026-12-30T06:00:11.294Z testing → done (system)
 

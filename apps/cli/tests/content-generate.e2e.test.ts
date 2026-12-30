@@ -294,7 +294,7 @@ function makeFixture(): Fixture {
     );
     const stages = join(pkg, 'apps/cli/plugins/kk/scripts/kk-workflow-stages.ts');
     writeFileSync(stages, STAGE_STUB);
-    // B9 / 0574: the CLI reads the voice engine registry beside the resolved stage script.
+    // B9 / 0584: the CLI reads the voice engine registry beside the resolved stage script.
     writeFileSync(
         join(pkg, 'apps/cli/plugins/kk/scripts/voice-engines.json'),
         readFileSync(join(REPO, 'plugins/kk/scripts/voice-engines.json'), 'utf-8'),
@@ -600,7 +600,10 @@ describe('kk news generate step verbs — AC2: the nine design invocations', () 
 
         const report = kk(fx, ['news', 'report', ...base]);
         expect(report.code).toBe(0);
-        expect(payload(report)).toEqual({ report: join(workDir, '5-report', 'generation.md') });
+        expect(payload(report)).toMatchObject({
+            report: join(workDir, '5-report', 'generation.md'),
+            artwork: { state: 'unknown', source: 'missing', nextAction: 'none' },
+        });
         expect(readFileSync(join(workDir, '5-report', 'generation.md'), 'utf-8')).toContain('Daily run report');
         expect(readFileSync(join(workDir, 'run-report.summary.txt'), 'utf-8')).toContain('items planned');
 

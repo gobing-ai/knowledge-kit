@@ -1,5 +1,5 @@
 /**
- * B81 / 0578 — the local-model slot helpers (failure paths first):
+ * B81 / 0588 — the local-model slot helpers (failure paths first):
  * 1. a voice engine marked `local: false` (gemini) or a video-gen job never needs the slot;
  * 2. an image job is local only for an h3-local provider, an explicit fallback list naming it, or
  *    IMAGE_GEN_PROVIDER=h3-local when no provider is named (`fallback: true` never counts);
@@ -27,7 +27,7 @@ import {
     voiceEngineNeedsSlot,
 } from '../src/local-slot';
 
-describe('local-slot helpers (0578)', () => {
+describe('local-slot helpers (0588)', () => {
     it('holds the design constants', () => {
         expect(LOCAL_SLOT).toBe('local-model');
         expect(LOCAL_SLOT_TTL_MS).toBe(60_000);
@@ -90,7 +90,7 @@ describe('local-slot helpers (0578)', () => {
     });
 });
 
-describe('takeDailySlot (0578 R4)', () => {
+describe('takeDailySlot (0588 R4)', () => {
     const dirs: string[] = [];
     afterAll(() => {
         for (const dir of dirs) rmSync(dir, { recursive: true, force: true });

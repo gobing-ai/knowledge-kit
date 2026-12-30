@@ -17,6 +17,7 @@ import type {
     Recipe,
 } from '@gobing-ai/kk-board/contracts';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
+import { parseArtworkStatusText } from '../artwork-status';
 import { PublishWindowSchema } from '../publish-core';
 import { statusSummary } from '../status-progress';
 import { parseActionLog } from './action-plane';
@@ -679,6 +680,9 @@ async function projectKnownDay(
         });
     }
 
+    const artwork = publishing.artwork ?? parseArtworkStatusText(undefined).view;
+    if (seen.has('4-publish/artwork-status.json')) sources.artwork = '4-publish/artwork-status.json';
+
     const safetyRead = await safetyOf(fs, dir, day, bundleParsed.bundle, diagnostics);
     if (safetyRead.source !== null) sources.safety = safetyRead.source;
 
@@ -740,6 +744,7 @@ async function projectKnownDay(
         generation,
         windows,
         safety: safetyRead.safety,
+        artwork,
         attention,
         actions: { enabled: actionsEnabled, lines: actionLines },
         sources,

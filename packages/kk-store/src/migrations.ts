@@ -201,7 +201,7 @@ const STORE_V2_SQL = [
     'DROP TABLE episode_usage',
 ].join(';\n');
 
-/** `0007`: agent-mode spending reservations, keyed by job key (ADR-074). */
+/** `0007`: agent-mode spending reservations, keyed by job key (ADR-076). */
 const JOB_SPEND_DDL = `CREATE TABLE IF NOT EXISTS "job_spend" (
   "key" text PRIMARY KEY NOT NULL,
   "request_hash" text NOT NULL,

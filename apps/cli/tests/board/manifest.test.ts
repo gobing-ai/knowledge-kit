@@ -39,7 +39,7 @@ describe('workflow allowlists', () => {
         expect(allowlistedKeys('kk-article-generate')).toEqual(allowlistedKeys('kk-itc'));
         expect(allowlistedKeys('kk-collect')).toEqual(['limit', 'horizon_hours']);
         expect(WORKFLOW_SETTINGS['kk-collect'].limit).toEqual({ kind: 'integer' });
-        // B9 / 0574: vdriver is validated against the voice engine registry, not a frozen list.
+        // B9 / 0584: vdriver is validated against the voice engine registry, not a frozen list.
         expect(WORKFLOW_SETTINGS['kk-daily-ai-voice2'].vdriver).toEqual({ kind: 'voice-engine' });
         expect(WORKFLOW_SETTINGS['kk-news-generate'].vdriver).toEqual({ kind: 'voice-engine' });
         // Free text and provider blocks are uncapturable by construction.

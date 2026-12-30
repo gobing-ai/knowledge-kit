@@ -342,7 +342,7 @@ export async function processGeneratorIO(
 
         const resolveProvider: ProviderResolver = options.providerResolver ?? defaultProviderResolver;
         const primary = reuse ? registeredProvider('h3-local') : resolveProvider(spec);
-        // R4 (0575): a pinned provider always runs its own model with no fallback, whoever
+        // R4 (0585): a pinned provider always runs its own model with no fallback, whoever
         // chose it (the request or IMAGE_GEN_PROVIDER). The dry run sees the same model/order.
         const pinnedModel = Object.hasOwn(PINNED_IMAGE_MODELS, primary.name)
             ? PINNED_IMAGE_MODELS[primary.name as keyof typeof PINNED_IMAGE_MODELS]

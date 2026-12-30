@@ -1,4 +1,5 @@
 import type { VideoRenderProviderName } from '@gobing-ai/kk-core/video-providers';
+import type { ArtworkStatusEvidence } from '../contracts';
 import { boardBasePath } from '../shared/api';
 
 /**
@@ -184,6 +185,8 @@ export interface DeskPublishSummary {
         variants: string[];
     };
     receipts: DeskPublishReceiptSummary[];
+    /** Artwork delivery status (task 0579); `unknown` when the legacy record is absent. */
+    artwork?: ArtworkStatusEvidence;
 }
 
 /** Body of `POST /api/desk/publish` (G87 R1c, 0560). */

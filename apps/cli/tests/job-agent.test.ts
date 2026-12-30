@@ -1,5 +1,5 @@
 /**
- * B81 / 0580 — agent-mode building blocks:
+ * B81 / 0590 — agent-mode building blocks:
  * 1. the output path depends only on the caller key (`agent-<first 16 hex>`);
  * 2. a stock `instruct`/`prompt` entry with no reference audio needs no permission; every Gemini
  *    entry, reference-audio clone, operator-added name or unknown name needs `jobs.cloned_voices`,
@@ -18,7 +18,7 @@ afterAll(() => {
     for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
 });
 
-describe('job-agent (0580)', () => {
+describe('job-agent (0590)', () => {
     it('derives one deterministic output path per key under external-jobs', () => {
         const first = agentOutputPath('/works', 'my-key');
         expect(first).toBe(agentOutputPath('/works', 'my-key'));
@@ -110,7 +110,7 @@ describe('job-agent (0580)', () => {
     });
 });
 
-describe('job-agent in-process submission/status/cancel (0580)', () => {
+describe('job-agent in-process submission/status/cancel (0590)', () => {
     it('builds requests under external-jobs, covers refusals, and scopes status/cancel to agent jobs', async () => {
         const works = realpathSync(mkdtempSync(join(tmpdir(), 'kk-agent-inproc-')));
         dirs.push(works);

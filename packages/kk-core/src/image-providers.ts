@@ -1,5 +1,5 @@
 /**
- * The image provider registry names (B9 / task 0575).
+ * The image provider registry names (B9 / task 0585).
  *
  * `plugins/generations/image-gen` types its `PROVIDERS` table by these names, so a missing or
  * misspelled row fails typecheck; the CLI validates `image_routes` against the same list without
@@ -28,7 +28,7 @@ export const IMAGE_PROVIDER_NAMES = [
 export type ImageProviderName = (typeof IMAGE_PROVIDER_NAMES)[number];
 
 /**
- * Providers that always run one fixed model with no fallback (B9 R10 / 0575 R4).
+ * Providers that always run one fixed model with no fallback (B9 R10 / 0585 R4).
  * `h3-local` is a local MLX runtime: it runs model `h3` and never another.
  */
 export const PINNED_IMAGE_MODELS: Readonly<Partial<Record<ImageProviderName, string>>> = {

@@ -1,5 +1,5 @@
 /**
- * B81 / 0579 — the job_spend reservation DAO (failure paths first):
+ * B81 / 0589 — the job_spend reservation DAO (failure paths first):
  * 1. the cap check and insert are one statement, so two concurrent reserves cannot both pass;
  * 2. a retry with the same key+hash proceeds without a second reservation, a different hash conflicts;
  * 3. an over-cap reserve reports the recorded spend; rows older than 30 days fall out of the window;
@@ -21,7 +21,7 @@ afterAll(() => {
     for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
 });
 
-describe('JobSpendDao (0579)', () => {
+describe('JobSpendDao (0589)', () => {
     it('reserves atomically against the 30-day cap and refuses the second of two racing estimates', async () => {
         const store = await openStore({ path: join(tempWorks(), 'kk.db') });
         try {

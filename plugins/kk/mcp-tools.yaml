@@ -1,4 +1,4 @@
-# MCP tool registration surface (task 0428; write job tools added by B81 / 0580) — consumed by
+# MCP tool registration surface (task 0428; write job tools added by B81 / 0590) — consumed by
 # Spur's embedded MCP server (spur-new 1447). The namespace `kk` comes from plugins/kk/plugin.json,
 # so a tool named `store_stats` is exposed as `kk_store_stats`. The original four read-only tools
 # carry no `effect` (legacy, never delegated); the three job tools declare `effect` (`job_submit` /

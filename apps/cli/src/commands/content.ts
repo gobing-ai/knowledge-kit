@@ -3,6 +3,7 @@ import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import { setDefaultOutputTargets } from '@gobing-ai/ts-utils';
 import { type Command, CommanderError } from 'commander';
+import { reconcileArtworkQueue } from '../artwork-reconcile';
 import { actionsEnabledFromConfig } from '../board/action-plane';
 import { isDayKey, listDays, projectDay } from '../board/day';
 import { renderDaysMarkdown, renderDigestMarkdown } from '../board/digest';
@@ -71,13 +72,15 @@ export interface ContentConfigDocument extends ContentTypeConfig {
     workflows_dir?: unknown;
     /** Per-workflow settings (design §2: everything `content_types` does not answer). */
     workflows?: unknown;
-    /** Image provider routes per use (`cover`, `card`, `figure`, `desk`; B9 / 0575). */
+    /** Image provider routes per use (`cover`, `card`, `figure`, `desk`; B9 / 0585). */
     image_routes?: unknown;
-    /** Durable job settings (`protected_start`; B81 / 0578). */
+    /** Durable job settings (`protected_start`; B81 / 0588). */
     jobs?: unknown;
 }
 
 export { readConfig };
+
+const parseDate = Date.parse.bind(Date);
 
 interface JsonObject {
     [key: string]: unknown;
@@ -518,6 +521,39 @@ async function pushAction(workDir: string, day: string, options: DigestOptions):
     }
 }
 
+function configureReconcileArtwork(group: Command): void {
+    group
+        .command('reconcile-artwork')
+        .description('reconcile explicitly enrolled podcast artwork repairs for due records only')
+        .requiredOption('--queue <path>', 'explicit artwork repair enrollment queue JSON')
+        .option('--db <path>', 'kk store path for per-item lease claims')
+        .option('--now <iso>', 'fixed clock for deterministic replay evidence')
+        .action(async (options: { queue: string; db?: string; now?: string }) => {
+            let frozenNow: number | undefined;
+            if (options.now !== undefined) {
+                const parsed = parseDate(options.now);
+                if (!Number.isFinite(parsed)) {
+                    const message = 'kk.news.reconcile-artwork: --now must be a parseable timestamp';
+                    consoleOutput.error(message);
+                    throw new CommanderError(2, 'kk.news.reconcile-artwork', message);
+                }
+                frozenNow = parsed;
+            }
+            try {
+                const summary = await reconcileArtworkQueue({
+                    queuePath: resolve(options.queue),
+                    ...(frozenNow === undefined ? {} : { now: () => frozenNow }),
+                    ...(options.db === undefined ? {} : { storePath: resolve(options.db) }),
+                });
+                consoleOutput.write(JSON.stringify(summary));
+            } catch (error: unknown) {
+                const message = error instanceof Error ? error.message : String(error);
+                consoleOutput.error(message);
+                throw new CommanderError(1, 'kk.news.reconcile-artwork', message);
+            }
+        });
+}
+
 function configureStatus(command: Command, noun: string, defaultType: string): void {
     if (noun === 'article') {
         command.option('--type <type>', 'content type', defaultType).option('--slug <slug>', 'article run slug');
@@ -538,6 +574,7 @@ export function registerContentVerbs(program: Command, noun: string, defaultType
     configureStatus(group.command('status').description('inspect a content run'), noun, defaultType);
     if (noun === 'news') {
         configureDigest(group.command('digest').description('render the day digest (G83)'));
+        configureReconcileArtwork(group);
     }
     registerContentEditCommand(group, noun, defaultType);
     registerContentLaunchVerbs(group, noun, defaultType);

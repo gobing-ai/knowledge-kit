@@ -3,22 +3,19 @@ schema_version: 1
 name: Expose generation jobs over MCP and prove the feature end to end
 status: done
 template: feature-impl
-created_at: 2026-12-29T06:52:30.837Z
-updated_at: "2026-12-30T04:31:49.946Z"
+created_at: 2026-12-30T05:59:45.826Z
+updated_at: "2026-12-30T06:00:33.199Z"
 feature_id: B81
-priority: P1
-tags:
-  - mcp
-  - job
-  - security
-estimate_hours: 8
 
-dependencies: ["0579"]
-done_forced: "false"
-done_reason: unforced close
+tags: ["mcp", "job", "security"]
+dependencies: ["0589"]
+priority: P1
+estimate_hours: 8
+done_forced: "true"
+done_reason: renumbered from 0580 at the origin/main merge; the original closed unforced on a PASS verdict
 ---
 
-## 0580. Expose generation jobs over MCP and prove the feature end to end
+## 0590. Expose generation jobs over MCP and prove the feature end to end
 
 ### Background
 
@@ -30,7 +27,7 @@ Current code:
 - MCP manifest: `plugins/kk/mcp-tools.yaml:8`
 - Manifest test, which names the exact tools and requires every one to be read-only: `apps/cli/tests/mcp-tools-manifest.e2e.test.ts:102`
 - Job command: `apps/cli/src/commands/job.ts:116`
-- Decision: ADR-074, `docs/00_ADR.md:2483`
+- Decision: ADR-076, `docs/00_ADR.md:2483`
 
 Runs last, because the write tools must not ship before the slot and the cap. It also owns the integrated proof for B81. Rubric: E8 D2 L4 C1 R1 = 16 → separate task (own rollback boundary).
 
@@ -89,7 +86,7 @@ Evidence: `.spur/memory/evidence/B81-feature-verification.json`, covering the MC
 
 ### Design
 
-Follow [docs/design/generation-jobs-over-mcp.md](../design/generation-jobs-over-mcp.md) §3.4 and §4, and ADR-074.
+Follow [docs/design/generation-jobs-over-mcp.md](../design/generation-jobs-over-mcp.md) §3.4 and §4, and ADR-076.
 
 **Tools**
 
@@ -141,11 +138,11 @@ Commands start with `bun apps/cli/src/index.ts job …` and end with `--agent --
 | --- | --- | --- |
 | `apps/cli/src/job-agent.ts` | 1-430 | New agent-mode surface: builds requests under `<works root>/external-jobs/agent-<sha256(key)[:16]>/` (output `content.json`), requires an absolute `works_dir` in kk config, stores the key as `agent:<key>`; per-kind requests (voice: VoiceScript Doc with `profile` only; image: free Doc with `imageGen.job/format` resolved by route at submit; video: editorial brief from finished agent voice/image jobs through the existing `video-prepare` stage); `assertVoicePermitted` compares the effective profile file (env or config override or shipped) against the shipped entry and requires `jobs.cloned_voices` for clones/replicated/operator-added/unknown names; finished artifacts must resolve (symlink-free via the FileSystem seam) inside `external-jobs/`; `agentStatus`/`agentCancel` reject non-agent jobs (R1, R3, R4, R5) |
 | `apps/cli/src/commands/job.ts` | 15-140, 160-280 | `--agent` mode: `--kind`/`--job-id`/`--text`/`--voice`/`--format`/`--audio-job`/`--image-job` options, refuses positional args and `--in`/`--out`/`--works-dir`; agent refusals print `{"status":"refused","error":…}` and exit 0 while unexpected failures exit 1; `--json` accepted for the MCP manifest; operator verbs keep positional args/exit 2 (R1, R3, R8) |
-| `apps/cli/src/job.ts` | submit | Operator mode refuses `agent:`-prefixed keys; agent-mode submits pass `agent: true` so the 0579 spend reservation and 0577 identity rules apply (R1, R5) |
+| `apps/cli/src/job.ts` | submit | Operator mode refuses `agent:`-prefixed keys; agent-mode submits pass `agent: true` so the 0589 spend reservation and 0587 identity rules apply (R1, R5) |
 | `plugins/kk/mcp-tools.yaml` | header + 3 tools | Adds `job_submit` (write, idempotent, 30000 ms), `job_status` (read, 30000 ms), `job_cancel` (write, destructive, idempotent, 120000 ms) with typed params calling `bun apps/cli/src/index.ts job … --agent --json`; the four legacy read-only tools are unchanged and no publishing verb is exposed (R2, R6) |
 | `apps/cli/tests/job-agent.test.ts` | 1-120 | Agent building-block tests: deterministic key path, stock/cloned/Gemini/Voicebox/unknown profile permission rules, env and config profile-file overrides (R3, R4) |
 | `apps/cli/tests/mcp-tools-manifest.e2e.test.ts` | 96-160 | Exact seven-tool list with each tool's annotations/effect/timeout, no publishing verb, and the real argv run of every declared tool to exit 0 JSON (R2, R6) |
-| `apps/cli/tests/generation-jobs-mcp.e2e.test.ts` | 0580 case | Agent-mode e2e over the real CLI: exit-0 JSON refusals for misplaced/missing/bad params, absolute works_dir refusal, cloned voice permission, voice/image/video jobs running under external-jobs with working status/cancel, operator job refused to agent status/cancel, `agent:` key refused in operator mode, artifact outside external-jobs refused (R1, R3–R5, R8) |
+| `apps/cli/tests/generation-jobs-mcp.e2e.test.ts` | 0590 case | Agent-mode e2e over the real CLI: exit-0 JSON refusals for misplaced/missing/bad params, absolute works_dir refusal, cloned voice permission, voice/image/video jobs running under external-jobs with working status/cancel, operator job refused to agent status/cancel, `agent:` key refused in operator mode, artifact outside external-jobs refused (R1, R3–R5, R8) |
 | `docs/04_DESIGN.md` | §1.16, §2 | `jobs.cloned_voices` config row and §1.16 agent-mode paragraph (same commit) |
 | `.spur/memory/evidence/B81-feature-verification.json` | evidence | Integrated B81 proof: real MCP client over Spur's `/mcp` (tools/list shows exactly the seven kk tools; submit/status/cancel on a stub voice job; unknown job → readable refusal JSON), manifest test 8 pass, generation-jobs e2e 11 pass, job-agent 2 pass (R7) |
 
@@ -201,10 +198,12 @@ Verdict: PASS
 ### References
 
 - Feature: B81
+- Renumbered from `0580` on 2026-12-29: the published L6 batch already held `0580`. Original created 2026-12-29T06:52:30.837Z; original transitions: 2026-12-29T19:15:46.168Z todo → wip; 2026-12-29T19:18:14.655Z wip → testing; 2026-12-29T19:18:15.383Z testing → done. Run artifacts keep the `0580` prefix.
 
 ### History
 
-- 2026-12-29T19:15:46.168Z todo → wip (system)
-- 2026-12-29T19:18:14.655Z wip → testing (system)
-- 2026-12-29T19:18:15.383Z testing → done (system)
+- 2026-12-30T06:00:31.079Z backlog → todo (system)
+- 2026-12-30T06:00:31.653Z todo → wip (system)
+- 2026-12-30T06:00:32.197Z wip → testing (system)
+- 2026-12-30T06:00:33.038Z testing → done (system)
 

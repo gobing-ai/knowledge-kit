@@ -67,6 +67,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
+import { snapshotArtwork } from './artwork-status.ts';
 import { ensureDeliveryMaster } from './audio-master.ts';
 import { checkCnHardBlockPlan, checkCnLeadPlan, enforceCnLead, filterCnHardBlocked } from './cn-lead-gate.ts';
 import { COVER_HEIGHT, COVER_WIDTH, centerCropRect, cropPng, TARGET_CROPS } from './cover-compositor.ts';
@@ -3503,6 +3504,7 @@ export function dailyBundleVariants(args: string[]): void {
         const links = PLACEHOLDER_LINKS;
         const written: string[] = [];
         const skipped: string[] = [];
+        let cardsWritten = false;
 
         const article = readJson(articlePath);
         // 0426 R2: [] when the run never opted in, so a default run's variants stay byte-identical.
@@ -3642,6 +3644,7 @@ export function dailyBundleVariants(args: string[]): void {
             else {
                 write('cards', buildXhsCardsContent(cards, { publishStatus: 'draft' }));
                 write('cards@xhs-pub', buildXhsCardsContent(cards, { publishStatus: 'draft' }));
+                cardsWritten = true;
             }
         }
 
@@ -3683,8 +3686,22 @@ export function dailyBundleVariants(args: string[]): void {
             );
         }
 
+        // Task 0579: snapshot the enabled cover/social/ordered-card intent from the plan files (not
+        // the filtered variants) so a withheld group keeps its expectation and per-asset reason.
+        const artworkSnapshot = snapshotArtwork({
+            workDir,
+            runDate,
+            cardsEnabled: cardsEnabledArg !== 'false',
+            coverEnabled: coverEnabledArg !== 'false',
+            coverRequired: coverReview.required,
+            coverReport: { required: coverReview.required, accepted: coverReview.accepted, reason: coverReview.reason },
+            cardReport: { required: cardReview.required, accepted: cardReview.accepted, reason: cardReview.reason },
+            accepted: { cover: cover !== undefined, social: socialCover !== undefined, cards: cardsWritten },
+        });
+        const artworkExpected =
+            artworkSnapshot.intent.cover || artworkSnapshot.intent.social || artworkSnapshot.intent.cards.length > 0;
         const gatePath = join(outDir, 'artwork.json');
-        if (reports.length) {
+        if (reports.length || artworkExpected) {
             const files = Object.assign({}, videoFiles, ...reports.filter((r) => r.accepted).map((r) => r.files));
             const variants = Object.fromEntries(
                 written.map((key) => [key, sha256File(join(outDir, variantFileName(key)))]),
@@ -3697,6 +3714,7 @@ export function dailyBundleVariants(args: string[]): void {
                     ...reports.filter((r) => !r.accepted).map((r) => ({ group: r.group, reason: r.reason })),
                     ...(videoFiles === null ? [{ group: 'video', reason: 'unreviewed-or-stale-artwork' }] : []),
                 ],
+                ...artworkSnapshot,
             });
         } else rmSync(gatePath, { force: true });
         console.log(`bundle-variants: ${written.length} variant(s) in ${outDir}: ${written.join(', ')}`);
@@ -4001,7 +4019,7 @@ export function dailyInlineIllustrations(args: string[]): void {
             admittedIds,
         );
         const bodySha256 = createHash('sha256').update(body).digest('hex');
-        // B9 / 0575: the 7th argument (fallback) joins the settings only when non-empty, so an
+        // B9 / 0585: the 7th argument (fallback) joins the settings only when non-empty, so an
         // existing receipt without a fallback still matches and is reused (R2).
         const settings = {
             format: INLINE_FIGURE_FORMAT,

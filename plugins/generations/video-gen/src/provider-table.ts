@@ -1,5 +1,5 @@
 /**
- * The video provider behavior table (B9 / task 0576, design `media-provider-registries.md` §3.4).
+ * The video provider behavior table (B9 / task 0586, design `media-provider-registries.md` §3.4).
  *
  * One row per `VideoRenderProviderName` (exhaustive typing: a missing row fails typecheck). Each row
  * holds the provider's modes, GPU default and refusals, timeout, worker script, support files,

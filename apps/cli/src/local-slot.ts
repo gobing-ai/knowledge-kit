@@ -1,5 +1,5 @@
 /**
- * The machine-wide heavy local model slot (B81 / 0578, design `generation-jobs-over-mcp.md` §3.2).
+ * The machine-wide heavy local model slot (B81 / 0588, design `generation-jobs-over-mcp.md` §3.2).
  *
  * One `local-model` lock row in the `kk.db` of the configured absolute `works_dir` (or the job's own
  * works root when none is configured) admits one heavy local job at a time. Hosted and Colab jobs
@@ -151,7 +151,7 @@ export interface DailySlotHandle {
 }
 
 /**
- * Take the local-model slot for the daily generation launch (0578 R4): if a job still holds it,
+ * Take the local-model slot for the daily generation launch (0588 R4): if a job still holds it,
  * cancel that job (bounded wait inside cancelJob), release its claim and retry — at most 3 tries.
  * Any failure logs one warning and returns null: the daily run starts anyway.
  */

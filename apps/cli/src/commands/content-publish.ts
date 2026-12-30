@@ -3,6 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import { setDefaultOutputTargets } from '@gobing-ai/ts-utils';
 import { type Command, CommanderError } from 'commander';
+import { rebindArtworkStatus } from '../artwork-status';
 import { resolveContentType } from '../content-types';
 import { consoleOutput } from '../output';
 import {
@@ -360,10 +361,14 @@ async function sendAction(type: string, options: PublishOptions): Promise<void> 
 async function appendBundleRun(fs: FileSystem, workDir: string): Promise<void> {
     const path = await resolveBundlePath(fs, workDir);
     if (!(await fs.exists(path))) throw new Error(`bundle.json not found at ${path}`);
-    const parsed = BundleSchema.parse.bind(BundleSchema)(parseJson(await fs.readFile(path)));
+    const before = await fs.readFile(path);
+    const parsed = BundleSchema.parse.bind(BundleSchema)(parseJson(before));
     const runId = parsed.runId;
-    if (!parsed.runs.includes(runId)) parsed.runs.push(runId);
-    await fs.writeFile(path, `${JSON.stringify(parsed, null, 2)}\n`);
+    if (parsed.runs.includes(runId)) return;
+    parsed.runs.push(runId);
+    const text = `${JSON.stringify(parsed, null, 2)}\n`;
+    await fs.writeFile(path, text);
+    await rebindArtworkStatus(fs, workDir, before, text);
 }
 
 async function settleAction(type: string, options: PublishOptions): Promise<void> {

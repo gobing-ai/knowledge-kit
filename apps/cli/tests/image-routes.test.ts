@@ -1,5 +1,5 @@
 /**
- * B9 / 0575 — `image_routes` parsing and resolution (failure paths first):
+ * B9 / 0585 — `image_routes` parsing and resolution (failure paths first):
  *
  * 1. an absent block is `{}` and every use keeps its route (desk: undefined);
  * 2. a non-object block or route, an unknown route/provider/field, a wrong fallback type and an

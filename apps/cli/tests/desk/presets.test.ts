@@ -85,7 +85,7 @@ describe('collectPresets (G868 R5)', () => {
             'plugins/generations/gemini-tts/profiles.json',
             JSON.stringify({ 'robin-news': {}, shared: {} }),
         );
-        // B9 / 0574: the shipped voice profile list comes from the voice engine registry.
+        // B9 / 0584: the shipped voice profile list comes from the voice engine registry.
         writeFile(
             root,
             'plugins/kk/scripts/voice-engines.json',

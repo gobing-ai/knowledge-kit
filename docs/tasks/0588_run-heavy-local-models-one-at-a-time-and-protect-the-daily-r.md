@@ -3,22 +3,19 @@ schema_version: 1
 name: Run heavy local models one at a time and protect the daily run
 status: done
 template: feature-impl
-created_at: 2026-12-29T06:52:30.835Z
-updated_at: "2026-12-30T04:29:44.649Z"
+created_at: 2026-12-30T05:59:34.080Z
+updated_at: "2026-12-30T06:00:24.554Z"
 feature_id: B81
-priority: P1
-tags:
-  - job
-  - queue
-  - news
-estimate_hours: 8
 
-dependencies: ["0577"]
-done_forced: "false"
-done_reason: unforced close
+tags: ["job", "queue", "news"]
+dependencies: ["0587"]
+priority: P1
+estimate_hours: 8
+done_forced: "true"
+done_reason: renumbered from 0578 at the origin/main merge; the original closed unforced on a PASS verdict
 ---
 
-## 0578. Run heavy local models one at a time and protect the daily run
+## 0588. Run heavy local models one at a time and protect the daily run
 
 ### Background
 
@@ -67,14 +64,14 @@ Evidence: `bun test apps/cli/tests/generation-jobs-mcp.e2e.test.ts` shows from p
 #### Q&A entry — 2026-12-29T07:11:55.633Z
 
 - **Closed: what counts as local?** Every voice engine except `gemini`, and any image job whose resolved provider or explicit fallback list contains `h3-local`. `fallback: true` never reaches `h3-local` (`plugins/generations/image-gen/src/providers/types.ts:117`). An image job with no provider counts as local only when `IMAGE_GEN_PROVIDER=h3-local`.
-- **Closed: does the daily run cancel an operator's own job too?** Yes. The slot has one rule, and Robin accepted losing the job's work in ADR-074.
+- **Closed: does the daily run cancel an operator's own job too?** Yes. The slot has one rule, and Robin accepted losing the job's work in ADR-076.
 - **Closed: what if the daily launcher dies while its workflow continues?** Its claim expires after 60 seconds and a job may start beside it. Accepted; the 10-minute window covers the usual early failures.
 - **Closed: queue order.** None. Waiters poll and the first to claim wins. Add ordering if starvation is ever seen.
 
 #### Q&A entry — 2026-12-29T07:14:55.806Z
 
 - **Closed: what counts as local?** Every voice engine except `gemini`, and any image job whose resolved provider or explicit fallback list contains `h3-local`. `fallback: true` never reaches `h3-local` (`plugins/generations/image-gen/src/providers/types.ts:117`). An image job with no provider counts as local only when `IMAGE_GEN_PROVIDER=h3-local`.
-- **Closed: does the daily run cancel an operator's own job too?** Yes, because the slot has one rule. ADR-074 was accepted for agent jobs; extending it to operator jobs is a refine decision, reported to Robin on 2026-12-28. To exempt them, the daily launch would skip the cancel and start without the slot.
+- **Closed: does the daily run cancel an operator's own job too?** Yes, because the slot has one rule. ADR-076 was accepted for agent jobs; extending it to operator jobs is a refine decision, reported to Robin on 2026-12-28. To exempt them, the daily launch would skip the cancel and start without the slot.
 - **Closed: what if the daily launcher dies while its workflow continues?** Its claim expires after 60 seconds and a job may start beside it. Accepted; the 10-minute window covers the usual early failures.
 - **Closed: queue order.** None. Waiters poll and the first to claim wins. Add ordering if starvation is ever seen.
 
@@ -108,7 +105,7 @@ After acquiring, call the new `ExternalJobsDao.startDeadline(jobId, deadlineAt)`
 4. Renew every 15 seconds while the workflow runs; release in `finally`.
 
 - **Chosen:** the existing lock table with a 60-second claim, renewed with the supervisor heartbeat.
-- **Rejected:** a queue service or a lock file per model; making the daily run wait, which Robin declined when he accepted ADR-074; a "last released" record, which the quiet window makes unnecessary.
+- **Rejected:** a queue service or a lock file per model; making the daily run wait, which Robin declined when he accepted ADR-076; a "last released" record, which the quiet window makes unnecessary.
 - **Do not:** hold the slot while waiting for the window, release another owner's live claim outside the daily launch, or let a slot error stop the daily run.
 - **Invariants:** hosted, Colab and `video-gen` jobs behave as before. The daily workflow submits its own Colab `video-gen` job, which needs no slot, so it cannot block itself.
 - **Known limit:** a render started directly with `kk executor run` does not take the slot.
@@ -134,7 +131,7 @@ After acquiring, call the new `ExternalJobsDao.startDeadline(jobId, deadlineAt)`
 | `apps/cli/src/job-supervisor.ts` | 90-290 | Reordered supervisor: claim → heartbeat + SIGTERM handlers → immediate liveness heartbeat → slot wait (checks cancel, `mayStart`, cleans up an expired dead-job holder via reconcile, acquires) → `startDeadline` → `markRunning` → spawn; heartbeat renews the slot, a lost renewal cancels/fails; slot released in `finally` after the tree is gone (R1, R2, R3, R5) |
 | `apps/cli/src/commands/content-launch.ts` | 455-495 | News generation takes the daily slot at launch (not `--dry-run`), releases in `finally`; slot failure only warns (R4) |
 | `apps/cli/tests/local-slot.test.ts` | 1-120 | Pure-helper tests: constants, `needsLocalSlot` rules, `protectedStart` default/refusals, `mayStart` quiet-window/next-start boundaries, slot path derivation (R1, R3, R6) |
-| `apps/cli/tests/generation-jobs-mcp.e2e.test.ts` | 0578 cases | e2e: two local jobs never overlap while a hosted job runs beside them; waiting job reports pending message and cancels cleanly; protected window keeps a job waiting; bad setting exits 2; dead slot holder is reconciled before the new job starts; daily slot cancels a live holder, releases, and warns on a failing store (R1–R6) |
+| `apps/cli/tests/generation-jobs-mcp.e2e.test.ts` | 0588 cases | e2e: two local jobs never overlap while a hosted job runs beside them; waiting job reports pending message and cancels cleanly; protected window keeps a job waiting; bad setting exits 2; dead slot holder is reconciled before the new job starts; daily slot cancels a live holder, releases, and warns on a failing store (R1–R6) |
 | `docs/04_DESIGN.md`, `docs/design/media-provider-registries.md` | same commit | `jobs.protected_start` config row, §1.16 slot paragraph, registry `local` field |
 
 ### Testing
@@ -183,10 +180,12 @@ Verdict: PASS
 ### References
 
 - Feature: B81
+- Renumbered from `0578` on 2026-12-29: the published L6 batch already held `0578`. Original created 2026-12-29T06:52:30.835Z; original transitions: 2026-12-29T18:48:58.769Z todo → wip; 2026-12-29T18:51:20.595Z wip → testing; 2026-12-29T18:51:21.465Z testing → done. Run artifacts keep the `0578` prefix.
 
 ### History
 
-- 2026-12-29T18:48:58.769Z todo → wip (system)
-- 2026-12-29T18:51:20.595Z wip → testing (system)
-- 2026-12-29T18:51:21.465Z testing → done (system)
+- 2026-12-30T06:00:22.735Z backlog → todo (system)
+- 2026-12-30T06:00:23.114Z todo → wip (system)
+- 2026-12-30T06:00:23.528Z wip → testing (system)
+- 2026-12-30T06:00:24.341Z testing → done (system)
 

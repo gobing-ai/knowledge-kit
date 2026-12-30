@@ -3,7 +3,7 @@ name: Architecture
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants, rationale-in-depth
 authority: derived
-version: 2.63.0
+version: 2.65.0
 created_at: 2026-07-22
 updated_at: 2026-12-29
 derived_from: [00_ADR, 01_PRD]
@@ -121,7 +121,7 @@ apps/
   cli/              # @gobing-ai/knowledge-kit — Commander binary (createProgram factory)
   board/            # @gobing-ai/kk-board — native Spur Board browser contributions (G8, ADR-035)
 packages/
-  kk-core/          # @gobing-ai/kk-core — Doc/Content/Result Zod contracts, kindContract, image/video provider name lists
+  kk-core/          # @gobing-ai/kk-core — Doc/Content/Result Zod contracts, kindContract, image/video provider name lists; daily review policy and per-user local-generation host lease (L6)
   kk-wiki/          # @gobing-ai/kk-wiki — vault mechanics: page model, journal, recovery, query, computation (I, ADR-048)
   kk-store/         # @gobing-ai/kk-store — SQLite store: items/labels/stories DAOs, profiles, current-label resolution, config reader
   publish-harness/  # @gobing-ai/publish-harness — publish transport abstraction + fake transports (E2); shared `./browser` command library (E91, ADR-027); `./mermaid-images` offline diagram transform (0552)
@@ -535,8 +535,8 @@ Full spec: `docs/design/storm-evidence-cache.md`.
 
 | Module | Package name | Responsibility | May depend on |
 | -------- | -------------- | ---------------- | --------------- |
-| `apps/cli` | `@gobing-ai/knowledge-kit` | Commander surface (`executor`, `plugin`; hidden aliases `invoke`/`fanin`/`fanout`/`plugins *`), arg coercion, wiring | `@gobing-ai/kk-core`, `@gobing-ai/ts-utils`, `@gobing-ai/ts-infra`, `commander` |
-| `packages/kk-core` | `@gobing-ai/kk-core` | Doc/Content/Result + fan-out aggregate schemas (`TargetOutcomeSchema` / `AggregateResultSchema`, 0157 R11), `PluginKind` / `kindContract`, filesystem plugin discovery, zod-free provider-name modules (`./image-providers`, `./video-providers`, B9 0575/0576) | `zod` + `node:fs` / `node:path` (discovery only); the provider-name subpaths import nothing |
+| `apps/cli` | `@gobing-ai/knowledge-kit` | Commander surface (`executor`, `plugin`; hidden aliases `invoke`/`fanin`/`fanout`/`plugins *`), arg coercion, wiring; interrupted-launch recovery and the artwork status/reconcile due step (L6 0578–0581) | `@gobing-ai/kk-core`, `@gobing-ai/ts-utils`, `@gobing-ai/ts-infra`, `commander` |
+| `packages/kk-core` | `@gobing-ai/kk-core` | Doc/Content/Result + fan-out aggregate schemas (`TargetOutcomeSchema` / `AggregateResultSchema`, 0157 R11), `PluginKind` / `kindContract`, filesystem plugin discovery, zod-free provider-name modules (`./image-providers`, `./video-providers`, B9 0585/0586); daily review policy resolution/redaction/pin state and the shared per-user local-generation host lease (L6 0574/0577) | `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `zod` + `node:fs` / `node:path` (discovery, review-policy state, lease primitives); the provider-name subpaths import nothing |
 | `packages/kk-wiki` | `@gobing-ai/kk-wiki` | Implemented I1 (ADR-048): vault page model, Markdown-link graph, link/lint, merge with redirect, index/MAP compile, gc, `user_edited` guard, raw snapshot writer, Quartz publish projection | `@gobing-ai/ts-runtime`, `zod`, `node:fs` / `node:path` |
 | `packages/publish-harness` | `@gobing-ai/publish-harness` | Publish transport abstraction; `FakeFileCliTransport` / `FakeBrowserTransport`; browser session helpers (`resolveBrowserProfileDir`, `trySelectors`; browser launch moved upstream to `@gobing-ai/ts-browser-automation`, task 0177); shared `./browser` command library — channel profile-dir precedence, `login\|check` profile CLI, poll/editor-input/observed-outcome helpers (E91, ADR-027); `./mermaid-images` fenced-Mermaid to cached PNG transform over isolated offline Chromium (0552) | `@gobing-ai/kk-core`, `@gobing-ai/ts-browser-automation`, `@gobing-ai/ts-utils`, `mermaid` (bundled browser asset) |
 | `plugins/ingestions/aihot-ingest` | `@gobing-ai/aihot-ingest` | Aihot selected snapshot/changes → attributed `Doc[]`; atomic cursor state (F6) | `@gobing-ai/kk-core`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `zod` |
@@ -553,13 +553,13 @@ Full spec: `docs/design/storm-evidence-cache.md`.
 | `plugins/generations/core-facts-gen` | `@gobing-ai/core-facts-gen` | Merged `Doc[]` → one dated core-facts markdown `Content` (mechanical, no LLM; F61) | `@gobing-ai/kk-core`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `zod` |
 | `plugins/generations/daily-article-gen` | `@gobing-ai/daily-article-gen` | Merged `Doc[]` → readable daily AI-news article with per-item source links (mechanical template, no LLM) | `@gobing-ai/kk-core`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `zod` |
 | `plugins/generations/episode-plan-gen` | `@gobing-ai/episode-plan-gen` | Scores/dedups/selects blended `Doc[]` into the daily episode plan, plus the `--mode filter` quality gate (mechanical, no LLM; F61) | `@gobing-ai/kk-core`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `zod` |
-| `plugins/generations/image-gen` | `@gobing-ai/image-gen` | `free` / `cover` / `illustration` image jobs over the generator `Doc[]` → `Content` contract; 12 provider adapters (K) | `@gobing-ai/kk-core`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `zod` |
+| `plugins/generations/image-gen` | `@gobing-ai/image-gen` | `free` / `cover` / `illustration` image jobs over the generator `Doc[]` → `Content` contract; 12 provider adapters (K); local H3 renders attach their process group to the shared host lease (0577) | `@gobing-ai/kk-core`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `zod` |
 | `plugins/generations/news-report-gen` | `@gobing-ai/news-report-gen` | Assembles the per-run report from existing run artifacts (QC aggregates, rejects, step timing) — output-only (0117) | `@gobing-ai/kk-core`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `zod` |
 | `plugins/publishings/surfdash-pub` | `@gobing-ai/surfdash-pub` | Publish channel: `postsurfing` CLI transport, Surfdash mapping (E3) | `@gobing-ai/kk-core`, `@gobing-ai/publish-harness`, `@gobing-ai/ts-utils` |
 | `plugins/publishings/zenn-pub` | `@gobing-ai/zenn-pub` | Publish channel: Zenn CLI + git transport, Zenn mapping (E4) | `@gobing-ai/kk-core`, `@gobing-ai/publish-harness`, `@gobing-ai/ts-utils` |
 | `plugins/publishings/qiita-pub` | `@gobing-ai/qiita-pub` | Publish channel: Qiita API v2 token transport, Qiita mapping (E4) | `@gobing-ai/kk-core`, `@gobing-ai/publish-harness`, `@gobing-ai/ts-utils` |
 | `plugins/publishings/emdash-pub` | `@gobing-ai/emdash-pub` | Publish channel: EmDash CMS REST token transport, Portable Text mapping (E5) | `@gobing-ai/kk-core`, `@gobing-ai/publish-harness`, `@gobing-ai/ts-utils` |
-| `plugins/publishings/podcast-pub` | `@gobing-ai/podcast-pub` | Publish channel: microfeed REST Bearer transport + upload flow, episode mapping (E6) | `@gobing-ai/kk-core`, `@gobing-ai/publish-harness`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils` |
+| `plugins/publishings/podcast-pub` | `@gobing-ai/podcast-pub` | Publish channel: microfeed REST Bearer transport + upload flow, episode mapping (E6); bound-episode artwork reconciliation (`reconcile-artwork`) and public-page verification (L6 0580/0581) | `@gobing-ai/kk-core`, `@gobing-ai/publish-harness`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils` |
 | `plugins/publishings/medium-pub` | `@gobing-ai/medium-pub` | Publish channel: Medium integration-token REST (E7) | `@gobing-ai/kk-core`, `@gobing-ai/publish-harness`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils` |
 | `plugins/publishings/wechatmp-pub` | `@gobing-ai/wechatmp-pub` | Publish channel: WeChat MP console browser/script (E7, ADR-026) | `@gobing-ai/kk-core`, `@gobing-ai/publish-harness`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils` |
 | `plugins/publishings/x-pub` | `@gobing-ai/x-pub` | Publish channel: X `POST /2/tweets` + article browser/script (E7, ADR-027) | `@gobing-ai/kk-core`, `@gobing-ai/publish-harness`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils` |
@@ -573,7 +573,7 @@ Full spec: `docs/design/storm-evidence-cache.md`.
 | `apps/board` | `@gobing-ai/kk-board` | Native React Board modules (Collect, Media Desk), built into `apps/cli/dist/board` (ADR-035) | Host-provided `@gobing-ai/spur/board` |
 | `plugins/generations/music-gen` | `@gobing-ai/music-gen` | One `MusicBrief` → audio `Content` over the self-hosted Lyria 3 instance, paid calls never retried (D8) | `@gobing-ai/kk-core`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `zod` |
 | `plugins/generations/video-gen` | `@gobing-ai/video-gen` | 9:16 vertical video via Remotion, optional Colab GPU providers (D9, ADR-060) | `@gobing-ai/kk-core`, `@gobing-ai/kk-store`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `remotion`, `@remotion/*`, `react`, `zod` |
-| `plugins/generations/voxcpm-tts` | `@gobing-ai/voxcpm-tts` | VoxCPM driver behind voice-gen, with a one-model-load batch mode (G14) | `@gobing-ai/voice-gen`, `@gobing-ai/ts-utils` |
+| `plugins/generations/voxcpm-tts` | `@gobing-ai/voxcpm-tts` | VoxCPM driver behind voice-gen, with a one-model-load batch mode (G14); holds the shared host lease across the resident worker (0577) | `@gobing-ai/kk-core`, `@gobing-ai/voice-gen`, `@gobing-ai/ts-utils` |
 | `plugins/publishings/bilibili-pub` | `@gobing-ai/bilibili-pub` | Publish channel: bilibili video upload and dynamic, browser/script | `@gobing-ai/kk-core`, `@gobing-ai/publish-harness`, `@gobing-ai/ts-browser-automation`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `playwright` |
 | `plugins/publishings/cnblogs-pub` | `@gobing-ai/cnblogs-pub` | Publish channel: cnblogs Markdown article, browser/script | `@gobing-ai/kk-core`, `@gobing-ai/publish-harness`, `@gobing-ai/ts-browser-automation`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `playwright` |
 | `plugins/publishings/csdn-pub` | `@gobing-ai/csdn-pub` | Publish channel: CSDN Markdown article, browser/script | `@gobing-ai/kk-core`, `@gobing-ai/publish-harness`, `@gobing-ai/ts-browser-automation`, `@gobing-ai/ts-runtime`, `@gobing-ai/ts-utils`, `playwright` |
@@ -856,7 +856,7 @@ legacy callers (ADR-009 amendment 2026-10-11).
 **MCP registration** is declarative and lives beside the plugin manifest: `plugins/kk/mcp-tools.yaml`
 declares the namespace's CLI tools — the four read-only ones (`kk_plugin_status`, `kk_store_stats`,
 `kk_wiki_query`, `kk_wiki_context`) plus the B81 generation-job tools (`kk_job_submit` write,
-`kk_job_status` read, `kk_job_cancel` write) that ADR-074 allows — and three workflows opt in with
+`kk_job_status` read, `kk_job_cancel` write) that ADR-076 allows — and three workflows opt in with
 `metadata.mcp.expose` plus a typed `metadata.mcp.params` allowlist (task 0428). Spur's embedded MCP
 server reads both surfaces (spur-new 1447); `kk` owns neither the transport nor the schemas. The job
 tools delegate to `kk job … --agent`, which enforces locations, cloned-voice refusal, the spending
@@ -904,7 +904,78 @@ compositors typeset. A daily review step checks raw art and final crops, records
 acceptance, and permits one targeted correction. Packaging consumes the matching accepted set.
 See the [design and replay protocol](design/daily-h3-visual-review.md).
 
-## External job lifecycle (0464, ADR-066; 0577–0580, ADR-074)
+### L6 reviewer boundary (ADR-074 — shipped, 0574–0576)
+
+`resolveDailyReviewPolicy` in `packages/kk-core/src/review-policy.ts` is the one typed resolver; the
+CLI launch and direct-generation ingresses pin its redacted revision in the launch receipt and write
+the run's `.review-policy.json` state. The installed `plugins/kk/scripts/daily-visual-review.ts`
+cannot resolve the private workspace package, so it revalidates that state itself (executable,
+credential, limit and the same revision formula), refuses missing setup before spawning and refuses
+a changed pin pending `review-policy-approval.json`. `plugins/kk/scripts/daily-gemini-review.ts` is
+a builtins-only executable adapter behind the injected stdin/stdout decision contract: it receives
+the state path as `KK_REVIEW_POLICY_STATE`, validates roots/hashes/dimensions/check sets locally,
+and builds one structured-output request from a fresh allowlist (role, order, checks, count, capped
+cleared headline/facts, metadata-stripped re-encoded pixels and hash-verified ordered deck
+thumbnails; no provider tools). Only the adapter performs outbound network I/O.
+`plugins/kk/scripts/daily-review-ledger.ts` owns the edition-scoped `review-ledger.sqlite`: one short
+`BEGIN IMMEDIATE` transaction per claim/settle reserves worst-case cost and attempt before I/O,
+coalesces active claims, and stores redacted outcomes. Decision identity (`decisionKey`) covers
+bytes/crop, ordered deck where relevant, bindings, checks, prompt, model, policy and adapter
+revisions; render identity in `daily-artwork-cache.ts` ignores reviewer policy and version.
+
+Invariants:
+
+- No credential, executable path, local path or request payload appears in receipts, ledger rows or
+  stdout; missing setup refuses exit 5 before work; an unapproved changed revision refuses.
+- Only the adapter leaves the host, with re-encoded pixels, cleared editorial copy and no tools;
+  malformed or ambiguous evidence stays `pending`.
+- Retries are bounded to timeout/429/5xx (three total attempts per request across restarts);
+  authentication, invalid output and budget failures stop with unknown usage reserved.
+
+### L6 episode recovery (ADR-075 — shipped, 0577–0583)
+
+`packages/kk-core/src/local-generation-lease.ts` owns the shared per-user host lease
+(`withLocalGenerationLease`, `inspectLocalGenerationLease`): one owner-only 0600 record under the OS
+cache root independent of cwd/TMPDIR, owner identity from boot id, process start and the attached
+heavy child group, fail-closed unknown ownership, and a `NODE_ENV=test`-only path override.
+`image-gen`'s H3 provider and the `voxcpm-tts` client acquire it before spawning their child, attach
+the group and release only after the group is reaped; neither holds a grant across a remote wait.
+
+`apps/cli/src/news-recovery.ts` classifies an edition attempt under the edition lock before
+reclamation (`live|uncertain|abandoned|resumable|settled|terminal|none`) from the receipt,
+lock/reservations, host lease, Spur attempt, pinned review policy, retained hashes, frozen bundle
+and settlement, and owns the guarded publication handoff claim
+(`4-publish/handoff.<window>.json`). `apps/cli/src/launch.ts` stops live/uncertain ownership with
+exit 6 without touching the receipt, resumes a paused/interrupted attempt with `workflow continue`
+under `parentRunId` (a retained-artifact attempt links a rerun; a publish handoff proceeds under
+the guarded claim), and writes a terminal receipt for settled or frozen-generate attempts.
+
+Artwork state is tracked separately from delivery: `plugins/kk/scripts/artwork-status.ts` snapshots
+enabled cover/social/ordered-card intent before variant filtering into `30-variants/artwork.json`,
+and `apps/cli/src/artwork-status.ts` owns the atomic `4-publish/artwork-status.json` record
+(`partial|verifying|complete|exhausted`, `nextAction`, bounded attempts and due times) consumed by
+`kk news report`, digest and Board projections. `apps/cli/src/artwork-reconcile.ts` and
+`kk news reconcile-artwork` run the deduplicated due step over one explicit enrollment queue under
+a per-item store lease (Spur workflow `kk-artwork-reconcile.yaml`, job `kk-artwork-reconcile`).
+`podcast-pub` alone mutates the provider (`reconcile-artwork`: bound identity, uploads before
+mutation, fresh read/compare before PUT, only owned keys, readback on uncertain response) and
+verifies the public page (`public-artwork.ts` through `microfeed-client.ts`'s `boundedPublicGet`;
+the verifier carries no direct `fetch`). No path creates an episode or fans out to another
+item/channel; frozen bundle bytes stay untouched; only accepted assets ship and unsafe audio stays
+blocked.
+
+Invariants:
+
+- A persisted handoff claim without terminal delivery evidence answers `unknown` and blocks; a
+  confirmed provider write is never repeated solely because the public edge cache lags.
+- Paid cloud review, its hard ceiling and activation remain separate operator approvals; the pilot
+  gate is test-local in the heavy drill (`scripts/tests/daily-review-recovery.heavy.test.ts`), and
+  rollback to `offline` preserves pending repairs, review evidence and the lease policy with zero
+  remote calls.
+
+See [design and verification](design/daily-review-recovery.md).
+
+## External job lifecycle (0464, ADR-066; 0587–0590, ADR-076)
 
 A blocking render (video-gen, voice or image) is a Spur external job, not a worker-held poll. The seam
 has three owners:
