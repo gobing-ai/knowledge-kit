@@ -4,7 +4,7 @@ name: Expose generation jobs over MCP and prove the feature end to end
 status: done
 template: feature-impl
 created_at: 2026-12-30T05:59:45.826Z
-updated_at: "2026-12-30T06:00:33.199Z"
+updated_at: "2026-12-30T06:49:20.625Z"
 feature_id: B81
 
 tags: ["mcp", "job", "security"]
@@ -198,7 +198,7 @@ Verdict: PASS
 ### References
 
 - Feature: B81
-- Renumbered from `0580` on 2026-12-29: the published L6 batch already held `0580`. Original created 2026-12-29T06:52:30.837Z; original transitions: 2026-12-29T19:15:46.168Z todo → wip; 2026-12-29T19:18:14.655Z wip → testing; 2026-12-29T19:18:15.383Z testing → done. Run artifacts keep the `0580` prefix.
+- Renumbered from `0580` on 2026-12-29: the published L6 batch already held `0580`. Original created 2026-12-29T06:52:30.837Z; original transitions: 2026-12-29T19:15:46.168Z todo → wip; 2026-12-29T19:18:14.655Z wip → testing; 2026-12-29T19:18:15.383Z testing → done. Run artifacts were renamed to the `0590` prefix; raw logs inside them still say `0580`.
 
 ### History
 

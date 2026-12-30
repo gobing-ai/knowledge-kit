@@ -4,7 +4,7 @@ name: Read every voice engine fact from one registry
 status: done
 template: feature-impl
 created_at: 2026-12-30T05:59:08.831Z
-updated_at: "2026-12-30T06:00:11.429Z"
+updated_at: "2026-12-30T06:49:17.176Z"
 feature_id: B9
 
 tags: ["voice", "registry"]
@@ -212,7 +212,7 @@ Verdict: PASS
 ### References
 
 - Feature: B9
-- Renumbered from `0574` on 2026-12-29: the published L6 batch already held `0574`. Original created 2026-12-29T06:49:40.183Z; original transitions: 2026-12-29T07:44:53.337Z todo → wip; 2026-12-29T07:46:18.636Z wip → testing; 2026-12-29T07:46:19.358Z testing → done. Run artifacts keep the `0574` prefix.
+- Renumbered from `0574` on 2026-12-29: the published L6 batch already held `0574`. Original created 2026-12-29T06:49:40.183Z; original transitions: 2026-12-29T07:44:53.337Z todo → wip; 2026-12-29T07:46:18.636Z wip → testing; 2026-12-29T07:46:19.358Z testing → done. Run artifacts were renamed to the `0584` prefix; raw logs inside them still say `0574`.
 
 ### History
 

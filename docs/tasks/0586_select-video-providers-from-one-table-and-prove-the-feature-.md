@@ -4,7 +4,7 @@ name: Select video providers from one table and prove the feature end to end
 status: done
 template: feature-impl
 created_at: 2026-12-30T05:59:23.344Z
-updated_at: "2026-12-30T06:00:17.770Z"
+updated_at: "2026-12-30T06:49:18.179Z"
 feature_id: B9
 
 tags: ["video", "registry"]
@@ -172,7 +172,7 @@ Verdict: PASS
 ### References
 
 - Feature: B9
-- Renumbered from `0576` on 2026-12-29: the published L6 batch already held `0576`. Original created 2026-12-29T06:49:40.186Z; original transitions: 2026-12-29T18:26:29.236Z todo → wip; 2026-12-29T18:26:58.602Z wip → testing; 2026-12-29T18:26:59.488Z testing → done. Run artifacts keep the `0576` prefix.
+- Renumbered from `0576` on 2026-12-29: the published L6 batch already held `0576`. Original created 2026-12-29T06:49:40.186Z; original transitions: 2026-12-29T18:26:29.236Z todo → wip; 2026-12-29T18:26:58.602Z wip → testing; 2026-12-29T18:26:59.488Z testing → done. Run artifacts were renamed to the `0586` prefix; raw logs inside them still say `0576`.
 
 ### History
 

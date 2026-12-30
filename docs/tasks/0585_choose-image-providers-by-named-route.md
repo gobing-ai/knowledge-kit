@@ -4,7 +4,7 @@ name: Choose image providers by named route
 status: done
 template: feature-impl
 created_at: 2026-12-30T05:59:17.871Z
-updated_at: "2026-12-30T06:00:14.902Z"
+updated_at: "2026-12-30T06:49:17.709Z"
 feature_id: B9
 
 tags: ["image", "config"]
@@ -182,7 +182,7 @@ Verdict: PASS
 ### References
 
 - Feature: B9
-- Renumbered from `0575` on 2026-12-29: the published L6 batch already held `0575`. Original created 2026-12-29T06:49:40.186Z; original transitions: 2026-12-29T17:26:23.962Z todo → wip; 2026-12-29T17:26:58.656Z wip → testing; 2026-12-29T17:26:59.449Z testing → done. Run artifacts keep the `0575` prefix.
+- Renumbered from `0575` on 2026-12-29: the published L6 batch already held `0575`. Original created 2026-12-29T06:49:40.186Z; original transitions: 2026-12-29T17:26:23.962Z todo → wip; 2026-12-29T17:26:58.656Z wip → testing; 2026-12-29T17:26:59.449Z testing → done. Run artifacts were renamed to the `0585` prefix; raw logs inside them still say `0575`.
 
 ### History
 

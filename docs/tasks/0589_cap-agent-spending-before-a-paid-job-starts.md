@@ -4,7 +4,7 @@ name: Cap agent spending before a paid job starts
 status: done
 template: feature-impl
 created_at: 2026-12-30T05:59:40.000Z
-updated_at: "2026-12-30T06:00:28.490Z"
+updated_at: "2026-12-30T06:49:19.949Z"
 feature_id: B81
 
 tags: ["job", "spend", "config"]
@@ -182,7 +182,7 @@ Verdict: PASS
 ### References
 
 - Feature: B81
-- Renumbered from `0579` on 2026-12-29: the published L6 batch already held `0579`. Original created 2026-12-29T06:52:30.836Z; original transitions: 2026-12-29T18:59:51.744Z todo → wip; 2026-12-29T19:02:54.176Z wip → testing; 2026-12-29T19:02:55.209Z testing → done. Run artifacts keep the `0579` prefix.
+- Renumbered from `0579` on 2026-12-29: the published L6 batch already held `0579`. Original created 2026-12-29T06:52:30.836Z; original transitions: 2026-12-29T18:59:51.744Z todo → wip; 2026-12-29T19:02:54.176Z wip → testing; 2026-12-29T19:02:55.209Z testing → done. Run artifacts were renamed to the `0589` prefix; raw logs inside them still say `0579`.
 
 ### History
 

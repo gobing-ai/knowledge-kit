@@ -4,7 +4,7 @@ name: Run voice and image generation as durable jobs
 status: done
 template: feature-impl
 created_at: 2026-12-30T05:59:28.607Z
-updated_at: "2026-12-30T06:00:21.181Z"
+updated_at: "2026-12-30T06:49:18.689Z"
 feature_id: B81
 
 tags: ["job", "voice", "image"]
@@ -162,7 +162,7 @@ Verdict: PASS
 ### References
 
 - Feature: B81
-- Renumbered from `0577` on 2026-12-29: the published L6 batch already held `0577`. Original created 2026-12-29T06:52:30.833Z; original transitions: 2026-12-29T18:35:03.603Z todo → wip; 2026-12-29T18:35:23.792Z wip → testing; 2026-12-29T18:35:24.690Z testing → done. Run artifacts keep the `0577` prefix.
+- Renumbered from `0577` on 2026-12-29: the published L6 batch already held `0577`. Original created 2026-12-29T06:52:30.833Z; original transitions: 2026-12-29T18:35:03.603Z todo → wip; 2026-12-29T18:35:23.792Z wip → testing; 2026-12-29T18:35:24.690Z testing → done. Run artifacts were renamed to the `0587` prefix; raw logs inside them still say `0577`.
 
 ### History
 
