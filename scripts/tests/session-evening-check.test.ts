@@ -147,7 +147,15 @@ describe('session evening check (E99 R8–R9)', () => {
         const broken = async () => {
             throw new Error('no notification centre');
         };
-        expect(await run(false, broken)).toBe(1);
+        const stderr = spyOn(process.stderr, 'write').mockImplementation(() => true);
+        try {
+            expect(await run(false, broken)).toBe(1);
+            expect(stderr.mock.calls.map(([text]) => String(text))).toEqual([
+                'session-evening-check: notification failed: no notification centre\n',
+            ]);
+        } finally {
+            stderr.mockRestore();
+        }
         expect(printed).toHaveLength(1);
     });
 
@@ -168,14 +176,19 @@ describe('session evening check (E99 R8–R9)', () => {
             }
             const savedPath = process.env.PATH;
             const stdout = spyOn(process.stdout, 'write').mockImplementation(() => true);
+            const stderr = spyOn(process.stderr, 'write').mockImplementation(() => true);
             try {
                 process.env.PATH = `${bin}${delimiter}${savedPath}`;
                 expect(await runEveningCheck({ ...liveOptions(), now: NOW, profileRoot: root })).toBe(code);
                 expect(stdout.mock.calls.map(([text]) => String(text).split(' ', 3).join(' '))).toEqual(
                     Array.from({ length: code }, () => 'kk bot login'),
                 );
+                expect(stderr.mock.calls.map(([text]) => String(text))).toEqual(
+                    osascript === 0 ? [] : ['session-evening-check: notification failed: osascript failed\n'],
+                );
             } finally {
                 stdout.mockRestore();
+                stderr.mockRestore();
                 process.env.PATH = savedPath;
             }
             const calls = readFileSync(log, 'utf-8').trim().split('\n');
