@@ -28,6 +28,8 @@ post-checkout:
       # Avoid prepare here because linked worktrees share the main Git hooks.
       run: |
         set -e
+        # Git's third argument is 0 for a file checkout, which can run mid-merge on a conflicted tree.
+        if [ "{3}" = "0" ]; then exit 0; fi
         if [ -f .git ] && [ ! -d node_modules ]; then
           bun install --frozen-lockfile --ignore-scripts
         fi
