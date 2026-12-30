@@ -410,11 +410,12 @@ describe('generate step verbs — refusals shared by every verb', () => {
                 variants: { episode: { path: '30-variants/episode.content.json', sha256: 'a'.repeat(64) } },
             })}\n`,
         );
+        const original = readFileSync(join(dir, 'bundle.json'));
         const status = {
             schemaVersion: 1,
             runDate: '20260101',
             parentRunId: 'p',
-            bundleDigest: '0'.repeat(64),
+            bundleDigest: createHash('sha256').update(original).digest('hex'),
             reviewerRevision: null,
             deliveryIdentity: { runDate: '20260101', episodeIdentity: null },
             intent: { cover: true, social: false, cards: [] },
@@ -451,6 +452,15 @@ describe('generate step verbs — refusals shared by every verb', () => {
             attempt: 0,
             nextAction: 'reconcile-artwork',
         });
+
+        const staleDir = workDir('bundle-artwork-stale');
+        mkdirSync(join(staleDir, '4-publish'), { recursive: true });
+        writeFileSync(join(staleDir, 'bundle.json'), original);
+        const stalePath = join(staleDir, '4-publish', 'artwork-status.json');
+        const stale = JSON.stringify({ ...status, bundleDigest: '0'.repeat(64) });
+        writeFileSync(stalePath, stale);
+        expect((await run(['news', 'generate-bundle', '--work-dir', staleDir, '--stage', 'freeze'])).code).toBe(0);
+        expect(readFileSync(stalePath, 'utf8')).toBe(stale);
 
         const corruptDir = workDir('bundle-artwork-corrupt');
         writeFileSync(
