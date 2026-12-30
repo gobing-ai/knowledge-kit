@@ -10,7 +10,7 @@ import {
 import { findVoiceEngine, loadVoiceEngines, voiceEngineNames } from '../../../plugins/kk/scripts/voice-engines';
 import { configPath, readConfig } from './commands/content';
 import { ImageRoutesConfigError, type ImageRouteUse, resolveImageRoute } from './image-routes';
-import { killProcessTree } from './invoke';
+import { killProcessTree, pluginProcessEnv } from './invoke';
 import { launchDetachedSupervisor } from './job-detached';
 import { consoleOutput } from './output';
 import { resolveStagesScript } from './stage';
@@ -320,7 +320,9 @@ export async function submitJob(options: SubmitJobOptions): Promise<SubmitJobRes
                 kind === 'image' && snapshotRequest !== requestText
                     ? (JSON.parse(snapshotRequest) as unknown)
                     : parsedRequest;
-            const plan = priceAgentJob({ kind, target, parsedRequest: spendRequest, config, env: process.env });
+            // Price with the env the plugin child will actually run with (config env block included).
+            const env = pluginProcessEnv('generator', plugin);
+            const plan = priceAgentJob({ kind, target, parsedRequest: spendRequest, config, env });
             if (!plan.free) {
                 const reservation = await store.jobSpend.reserve(
                     { key, requestHash: hash, provider: plan.provider, estimateUsd: plan.estimateUsd },

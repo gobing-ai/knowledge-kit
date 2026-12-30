@@ -82,8 +82,17 @@ describe('job-spend (0579)', () => {
         };
         const voice = priceAgentJob({ kind: 'voice', target: 'gemini', parsedRequest: docs, config, env: {} });
         expect(voice).toMatchObject({ free: false, provider: 'gemini', capUsd30d: 1 });
-        expect(voice.free === false ? voice.estimateUsd : 0).toBeCloseTo(0.04, 10);
-        // VOICEBOX_MAX_VERIFY_ATTEMPTS scales repeated synthesis.
+        // Default 2 verify retries = up to 3 syntheses of the same text.
+        expect(voice.free === false ? voice.estimateUsd : 0).toBeCloseTo(0.06, 10);
+        const single = priceAgentJob({
+            kind: 'voice',
+            target: 'gemini',
+            parsedRequest: docs,
+            config,
+            env: { VOICEBOX_MAX_VERIFY_ATTEMPTS: '0' },
+        });
+        expect(single.free === false ? single.estimateUsd : 0).toBeCloseTo(0.02, 10);
+        // The setting counts retries after the first synthesis.
         const repeated = priceAgentJob({
             kind: 'voice',
             target: 'gemini',
@@ -92,7 +101,7 @@ describe('job-spend (0579)', () => {
             env: { VOICEBOX_MAX_VERIFY_ATTEMPTS: '3' },
         });
         expect(repeated).toMatchObject({ free: false, provider: 'gemini' });
-        expect(repeated.free === false ? repeated.estimateUsd : 0).toBeCloseTo(0.06, 10);
+        expect(repeated.free === false ? repeated.estimateUsd : 0).toBeCloseTo(0.08, 10);
 
         // Free: local voice engines, video-gen, h3-local image.
         expect(priceAgentJob({ kind: 'voice', target: 'omnivoice', parsedRequest: docs, config, env: {} })).toEqual({
@@ -105,6 +114,14 @@ describe('job-spend (0579)', () => {
         expect(priceAgentJob({ kind: 'image', target: 'cover', parsedRequest: imageH3, config, env: {} })).toEqual({
             free: true,
         });
+
+        // A paid provider with an h3-local fallback is still paid; the local fallback itself costs nothing.
+        const paidThenLocal = [
+            { id: 'd', body: 'p', metadata: { imageGen: { provider: 'minimax', fallback: ['h3-local'] } } },
+        ];
+        expect(
+            priceAgentJob({ kind: 'image', target: 'cover', parsedRequest: paidThenLocal, config, env: {} }),
+        ).toMatchObject({ free: false, provider: 'minimax', estimateUsd: 0.02 });
 
         // Missing price names the setting to add.
         expect(

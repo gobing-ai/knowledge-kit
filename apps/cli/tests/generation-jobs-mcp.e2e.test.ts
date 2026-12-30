@@ -713,8 +713,13 @@ describe('B81/0577 — durable voice and image generation jobs', () => {
                 `works_dir: ${fixture.works}`,
                 'jobs:',
                 '  spend:',
-                '    cap_usd_30d: 0.05',
+                '    cap_usd_30d: 0.09',
                 '    voice_usd_per_1k_chars: { gemini: 0.05 }',
+                // The plugin child reads this env block, so the estimate must too: 3 retries = 4 syntheses.
+                'plugins:',
+                '  generations:',
+                '    gemini-tts:',
+                '      env: { VOICEBOX_MAX_VERIFY_ATTEMPTS: 3 }',
                 ...extraLines,
                 '',
             ].join('\n');
@@ -743,7 +748,7 @@ describe('B81/0577 — durable voice and image generation jobs', () => {
             expect(spawns).toBe(1);
             const store = await openStore({ path: join(fixture.works, 'kk.db') });
             const spendRow = await store.jobSpend.findByKey('agent-paid-1');
-            expect(spendRow?.estimateUsd).toBeCloseTo(0.04, 10);
+            expect(spendRow?.estimateUsd).toBeCloseTo(0.08, 10);
             expect(spendRow?.settledUsd).toBeNull();
             const row = await store.externalJobs.findByJobId(ok.jobId);
             expect(row?.state).toBe('pending');
@@ -777,7 +782,7 @@ describe('B81/0577 — durable voice and image generation jobs', () => {
                 }),
             ).rejects.toThrow(/different request identity/);
 
-            // A second paid job exceeds the 0.05 cap: refused naming estimate, spend, cap and the daily-run note.
+            // A second paid job exceeds the 0.09 cap: refused naming estimate, spend, cap and the daily-run note.
             const over = await submitJob({
                 kind: 'voice',
                 engine: 'gemini',
@@ -789,8 +794,8 @@ describe('B81/0577 — durable voice and image generation jobs', () => {
                 deps,
             }).catch((error: unknown) => error as JobUsageError);
             expect(over).toBeInstanceOf(JobUsageError);
-            expect((over as JobUsageError).message).toContain('$0.0400');
-            expect((over as JobUsageError).message).toContain('$0.05');
+            expect((over as JobUsageError).message).toContain('$0.0800');
+            expect((over as JobUsageError).message).toContain('$0.09');
             expect((over as JobUsageError).message).toContain('daily-run spending is not counted');
             // Nothing was recorded for the refused key; its provider was never called.
             expect(await store.jobSpend.findByKey('agent-paid-2')).toBeUndefined();
@@ -912,7 +917,7 @@ describe('B81/0577 — durable voice and image generation jobs', () => {
                 });
             };
             expect(await settleJob('voice', ok.jobId, paidOut, JSON.stringify({ title: 'done', body: 'ok' }))).toBe(0);
-            expect((await store.jobSpend.findByKey('agent-paid-1'))?.settledUsd).toBeCloseTo(0.04, 10);
+            expect((await store.jobSpend.findByKey('agent-paid-1'))?.settledUsd).toBeCloseTo(0.08, 10);
 
             // Image settlement sums the prices of the providers the Content names.
             const imageRow = await store.externalJobs.findByJobId(imageJob.jobId);

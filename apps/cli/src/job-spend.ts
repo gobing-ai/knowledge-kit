@@ -3,7 +3,7 @@
  * `generation-jobs-over-mcp.md` §3.3).
  *
  * `jobs.spend` holds the 30-day USD cap and the provider prices. Only paid agent-mode jobs reserve;
- * local voice engines and `h3-local` are free by the same rule as the local slot (0578), and an
+ * local voice engines and an `h3-local` primary image provider are free, and an
  * agent video job uses the local renderer and is free. Daily-run spending is never counted.
  */
 
@@ -19,6 +19,9 @@ export interface SpendConfig {
     imageUsd: Record<string, number>;
     voiceUsdPer1kChars: Record<string, number>;
 }
+
+/** The local image provider; it costs nothing. */
+const FREE_IMAGE_PROVIDER = 'h3-local';
 
 const DAILY_NOTE = '; daily-run spending is not counted';
 
@@ -98,7 +101,13 @@ export function priceAgentJob(args: {
     };
     if (args.kind === 'video-gen') return { free: true };
     const imageGen = args.kind === 'image' ? requestImageGen(args.parsedRequest) : undefined;
-    if (needsLocalSlot(args.kind, args.target, imageGen, args.env)) return { free: true };
+    // `h3-local` pins itself and never falls back, so only an h3-local *primary* makes an image job
+    // free; a paid provider that merely falls back to it still spends.
+    const pricedGen =
+        isRecord(imageGen) && Array.isArray(imageGen.fallback)
+            ? { ...imageGen, fallback: imageGen.fallback.filter((name) => name !== FREE_IMAGE_PROVIDER) }
+            : imageGen;
+    if (needsLocalSlot(args.kind, args.target, pricedGen, args.env)) return { free: true };
     const prices = parseSpendConfig(args.config);
     let estimateUsd: number;
     let providerLabel: string;
@@ -108,16 +117,16 @@ export function priceAgentJob(args: {
         if (price === undefined) {
             fail(`paid voice provider '${engine}' has no price; add jobs.spend.voice_usd_per_1k_chars.${engine}`);
         }
-        const rawAttempts = args.env.VOICEBOX_MAX_VERIFY_ATTEMPTS;
-        const parsedAttempts = rawAttempts === undefined ? Number.NaN : Number(rawAttempts);
-        const attempts = Number.isFinite(parsedAttempts) && parsedAttempts >= 1 ? parsedAttempts : 2;
-        estimateUsd = ((price as number) * requestChars(args.parsedRequest) * attempts) / 1000;
+        // Same parse as voice-gen: the setting counts retries, so syntheses = 1 + retries.
+        const retries = Number.parseInt(args.env.VOICEBOX_MAX_VERIFY_ATTEMPTS ?? '2', 10) || 0;
+        const syntheses = Math.max(0, retries) + 1;
+        estimateUsd = ((price as number) * requestChars(args.parsedRequest) * syntheses) / 1000;
         providerLabel = engine;
     } else if (args.kind === 'image') {
         if (!isRecord(imageGen)) {
             fail('an agent image job needs a route with an explicit provider; configure image_routes.<use>');
         }
-        const gen = imageGen as Record<string, unknown>;
+        const gen = pricedGen as Record<string, unknown>;
         const provider = typeof gen.provider === 'string' ? gen.provider : '';
         if (provider === '') {
             fail('an agent image job needs an explicit provider from image_routes.<use>');
@@ -195,7 +204,7 @@ export async function settleSucceededJob(args: {
         const provider =
             image !== null && typeof image === 'object' ? (image as { provider?: unknown }).provider : undefined;
         if (typeof provider !== 'string') return;
-        const price = prices[provider];
+        const price = prices[provider] ?? (provider === FREE_IMAGE_PROVIDER ? 0 : undefined);
         if (price === undefined) return;
         total += price;
     }
