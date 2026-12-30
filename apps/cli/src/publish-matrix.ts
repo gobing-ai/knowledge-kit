@@ -58,6 +58,20 @@ export const BundleVariantSchema = z
     })
     .strict();
 
+/** Map safety verdict platform names to the plugins excluded from both publication and artwork repair. */
+export const PLATFORM_EXCLUSIONS: Readonly<Record<string, readonly string[]>> = {
+    xiaoyuzhou: ['podcast-pub'],
+    'apple-podcasts': ['podcast-pub'],
+    wechatmp: ['wechatmp-pub', 'wechatmp2-pub'],
+    surfdash: ['surfdash-pub'],
+    x: ['x-pub'],
+    weibo: ['weibo-pub'],
+    threads: ['threads-pub'],
+    xhs: ['xhs-pub'],
+    xiaohongshu: ['xhs-pub'],
+    shipinhao: ['shipinhao-pub'],
+};
+
 /**
  * Additive final-variant safety evidence (0331 R2/R3): the nested safety machine's verdict over the
  * bundle's final publish variants. `variants` maps bundle variant keys to the reviewed sha256, so a
@@ -641,18 +655,6 @@ async function composePlan(
     // Reviewed platform exclusions (0331 R4) drop every row of the excluded destination before any
     // mode/payload work. Identifiers are content-safety platform names or preset plugin ids; an
     // unknown identifier is a typo in the safety verdict, so it fails instead of silently planning.
-    const PLATFORM_EXCLUSIONS: Readonly<Record<string, readonly string[]>> = {
-        xiaoyuzhou: ['podcast-pub'],
-        'apple-podcasts': ['podcast-pub'],
-        wechatmp: ['wechatmp-pub', 'wechatmp2-pub'],
-        surfdash: ['surfdash-pub'],
-        x: ['x-pub'],
-        weibo: ['weibo-pub'],
-        threads: ['threads-pub'],
-        xhs: ['xhs-pub'],
-        xiaohongshu: ['xhs-pub'],
-        shipinhao: ['shipinhao-pub'],
-    };
     const safety = bundle.safety;
     const excludedPlugins = new Set<string>();
     for (const identifier of safety?.excludedPlatforms ?? []) {

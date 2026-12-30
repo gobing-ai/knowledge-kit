@@ -151,13 +151,24 @@ function approvedOriginSet(expected: VerifyExpectedArtwork, option?: readonly st
     return origins;
 }
 
+const namedReferences: Readonly<Record<string, string>> = {
+    '&amp;': '&',
+    '&quot;': '"',
+    '&lt;': '<',
+    '&gt;': '>',
+};
+
 function decodeAttribute(value: string): string {
-    return value
-        .replaceAll('&amp;', '&')
-        .replaceAll('&quot;', '"')
-        .replaceAll('&#39;', "'")
-        .replaceAll('&lt;', '<')
-        .replaceAll('&gt;', '>');
+    // Decode once, like the browser. Microfeed uses &#x2F; for URL slashes.
+    return value.replace(
+        /&(?:amp;|quot;|lt;|gt;|#(?:[xX]([0-9a-fA-F]+)|(\d+));?)/g,
+        (match, hex: string | undefined, decimal: string | undefined) => {
+            if (hex === undefined && decimal === undefined) return namedReferences[match] ?? match;
+            const code = hex === undefined ? Number(decimal) : Number.parseInt(hex, 16);
+            if (code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return '\uFFFD';
+            return String.fromCodePoint(code);
+        },
+    );
 }
 
 function tagAttribute(tag: string, name: string): string | undefined {
@@ -247,9 +258,13 @@ function checkIdentity(
     const explicit = explicitIdentityValues(html);
     const matchesExplicit =
         explicit.length > 0 && explicit.some((value) => value === expected.itemId || value === expected.guid);
-    const matchesCanonical = [expected.itemId, expected.guid].some(
-        (id) => id !== '' && (expected.url.includes(id) || canonicalRaw?.includes(id) === true),
-    );
+    // A page whose canonical URL is exactly the bound episode URL is the bound episode: real
+    // microfeed pages expose no item-id meta/GUID, only the canonical link and og:url.
+    const matchesCanonical =
+        canonicalRaw === expected.url ||
+        [expected.itemId, expected.guid].some(
+            (id) => id !== '' && (expected.url.includes(id) || canonicalRaw?.includes(id) === true),
+        );
     const matchesBody = expected.guid !== '' && html.includes(expected.guid);
     if (explicit.length > 0 && !matchesExplicit) {
         discrepancies.push({

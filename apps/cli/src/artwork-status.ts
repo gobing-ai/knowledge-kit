@@ -8,6 +8,7 @@
  * reads. File IO goes through the ts-runtime FileSystem seam; the pure text parser is shared by
  * callers that already read the bytes.
  */
+import { createHash } from 'node:crypto';
 import type {
     ArtworkDeliveryIdentityEvidence,
     ArtworkDeliveryState,
@@ -334,6 +335,33 @@ export async function writeArtworkStatus(fs: FileSystem, workDir: string, record
     const temp = `${path}.tmp-${process.pid}-${Date.now()}`;
     await fs.writeFile(temp, `${JSON.stringify(record, null, 2)}\n`);
     await fs.rename(temp, path);
+}
+
+/**
+ * Only carry a matching artwork binding across a metadata-only bundle rewrite.
+ * Unrelated or corrupt evidence stays untouched for repair preflight to report.
+ */
+export async function rebindArtworkStatus(
+    fs: FileSystem,
+    workDir: string,
+    before: string,
+    after: string,
+): Promise<void> {
+    const path = `${workDir}/${ARTWORK_STATUS_REL}`;
+    if (!(await fs.exists(path))) return;
+    const text = await fs.readFile(path);
+    let raw: unknown;
+    try {
+        raw = JSON.parse(text);
+    } catch {
+        return;
+    }
+    const record = ArtworkStatusRecordSchema.safeParse(raw);
+    if (!record.success || record.data.bundleDigest !== createHash('sha256').update(before).digest('hex')) return;
+    await writeArtworkStatus(fs, workDir, {
+        ...record.data,
+        bundleDigest: createHash('sha256').update(after).digest('hex'),
+    });
 }
 
 /** Render the artwork status as markdown lines for `kk news report` / `kk news digest`. */

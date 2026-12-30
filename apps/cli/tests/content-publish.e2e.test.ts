@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { ARTWORK_STATUS_REL, buildArtworkStatusRecord } from '../src/artwork-status';
 import { main } from '../src/main';
 import { applyChannelModes, BundleSchema, PublishPlanRowSchema } from '../src/publish-matrix';
 import { captureOutput } from './capture';
@@ -340,7 +341,22 @@ describe('content publish verbs (0364)', () => {
             expect(send.code).toBe(0);
             expect(send.stdout).toContain('"sent":0');
 
-            const settle = await runCli([
+            const bundlePath = join(workDir, 'bundle.json');
+            const before = readFileSync(bundlePath, 'utf8');
+            const statusPath = join(workDir, ARTWORK_STATUS_REL);
+            const stale = buildArtworkStatusRecord({
+                snapshot: {
+                    runDate: '20261113',
+                    reviewerRevision: null,
+                    deliveryIdentity: null,
+                    intent: { cover: false, social: false, cards: [] },
+                    assets: [],
+                },
+                parentRunId: 'news-run',
+                bundleDigest: 'other-bundle',
+            });
+            writeFileSync(statusPath, JSON.stringify(stale));
+            const settleArgs = [
                 'news',
                 'publish-settle',
                 '--work-dir',
@@ -351,9 +367,20 @@ describe('content publish verbs (0364)', () => {
                 'news',
                 '--db',
                 join(root, 'kk.db'),
-            ]);
+            ];
+            const settle = await runCli(settleArgs);
             expect(settle.code).toBe(0);
             expect(JSON.parse(readFileSync(join(workDir, 'bundle.json'), 'utf8')).runs).toEqual(['news-run']);
+
+            expect(JSON.parse(readFileSync(statusPath, 'utf8'))).toEqual(stale);
+            writeFileSync(bundlePath, before);
+            writeFileSync(
+                statusPath,
+                JSON.stringify({ ...stale, bundleDigest: createHash('sha256').update(before).digest('hex') }),
+            );
+            expect((await runCli(settleArgs)).code).toBe(0);
+            const bound = createHash('sha256').update(readFileSync(bundlePath)).digest('hex');
+            expect(JSON.parse(readFileSync(statusPath, 'utf8'))).toEqual({ ...stale, bundleDigest: bound });
 
             rmSync(join(workDir, 'bundle.json'));
             const missingBundleSettle = await runCli([

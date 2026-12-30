@@ -21,6 +21,7 @@ import {
     writeArtworkStatus,
 } from './artwork-status';
 import { resolveKkConfigPath, runInvoke } from './invoke';
+import { PLATFORM_EXCLUSIONS } from './publish-matrix';
 
 /** WorkDir-relative path of the durable repair state handed to verification (0581). */
 export const ARTWORK_REPAIR_STATE_REL = '4-publish/artwork-repair.json';
@@ -412,10 +413,34 @@ async function validateApprovedAssets(
     return { approvedKeys, pluginAssets };
 }
 
+function podcastSafetyRejection(safety: Record<string, unknown>): string | undefined {
+    // The daily safety gate admits pass|escalate|exclude (exclude with no excluded platform is a
+    // clean pass), so a reconciliation must accept the same outcomes the publish path accepted.
+    if (safety.status !== 'pass' && safety.status !== 'escalate' && safety.status !== 'exclude') {
+        return `safety evidence is ${String(safety.status ?? 'unknown')}, not pass`;
+    }
+    const excluded = safety.excludedPlatforms;
+    if (excluded !== undefined || safety.status === 'exclude') {
+        if (!Array.isArray(excluded) || excluded.some((id) => typeof id !== 'string')) {
+            return 'invalid safety exclusions';
+        }
+        for (const id of excluded) {
+            if (
+                id === 'podcast-pub' ||
+                (Object.hasOwn(PLATFORM_EXCLUSIONS, id) && PLATFORM_EXCLUSIONS[id]?.includes('podcast-pub'))
+            ) {
+                return 'safety evidence excludes podcast-pub';
+            }
+        }
+    }
+    return undefined;
+}
+
 async function verifySafetyEvidence(fs: FileSystem, workDir: string): Promise<string | undefined> {
     const safety = await readJsonObject(fs, join(workDir, '4-safety-variants', 'safety.json'));
     if (safety === null) return 'safety evidence is missing';
-    if (safety.status !== 'pass') return `safety evidence is ${String(safety.status ?? 'unknown')}, not pass`;
+    const rejection = podcastSafetyRejection(safety);
+    if (rejection !== undefined) return rejection;
     const variants = asRecord(safety.variants);
     if (variants === undefined) return 'safety evidence does not carry variant digests';
     if (!Object.hasOwn(variants, 'episode')) return 'safety evidence does not bind the episode variant';
@@ -487,11 +512,21 @@ async function verifyFrozenBundle(
         }
     }
     if (bundlePath === undefined) return 'frozen bundle is missing';
-    const actual = sha256Hex(await fs.readFile(bundlePath));
+    const text = await fs.readFile(bundlePath);
+    const actual = sha256Hex(text);
     if (actual !== record.bundleDigest) {
         return `frozen bundle changed after freeze (record ${record.bundleDigest}, on disk ${actual})`;
     }
-    return undefined;
+    let bundle: Record<string, unknown> | undefined;
+    try {
+        bundle = asRecord(JSON.parse(text));
+    } catch {
+        return 'invalid frozen bundle';
+    }
+    if (!bundle) return 'invalid frozen bundle';
+    if (bundle.safety === undefined) return undefined;
+    const safety = asRecord(bundle.safety);
+    return safety ? podcastSafetyRejection(safety) : 'invalid frozen bundle safety';
 }
 
 function scheduleRetry(

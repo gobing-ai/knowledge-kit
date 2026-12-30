@@ -31,7 +31,6 @@
  * validates against the noun's own enum, so `kk article generate-check --step curate` is a usage
  * error and `kk news generate-check --step outline` is one too.
  */
-import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import {
     type DailyReviewPolicy,
@@ -45,12 +44,7 @@ import {
 import { createNodeFileSystem, type FileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { setDefaultOutputTargets } from '@gobing-ai/ts-utils';
 import { type Command, CommanderError } from 'commander';
-import {
-    ARTWORK_STATUS_REL,
-    ArtworkStatusRecordSchema,
-    readArtworkStatus,
-    writeArtworkStatus,
-} from '../artwork-status';
+import { readArtworkStatus, rebindArtworkStatus } from '../artwork-status';
 import { ContentTypeSkillMissingError, resolveContentType, resolveRun } from '../content-types';
 import { consoleOutput } from '../output';
 import { resolvePackageRoot } from '../package-root';
@@ -496,24 +490,19 @@ const ARTICLE_BUNDLE = 'article-bundle';
  */
 async function stampContentType(ctx: GenerateContext): Promise<number> {
     const path = await resolveBundlePath(ctx.fs, ctx.workDir);
-    const parsed = BundleSchema.safeParse(await readJsonValue(ctx.fs, path));
+    let before: string;
+    let raw: unknown;
+    try {
+        before = await ctx.fs.readFile(path);
+        raw = PARSE_JSON(before);
+    } catch {
+        return fail(1, 'kk.content.generate-bundle', `kk generate-bundle: cannot read ${path}`);
+    }
+    const parsed = BundleSchema.safeParse(raw);
     if (!parsed.success) return fail(1, 'kk.content.generate-bundle', `kk generate-bundle: cannot read ${path}`);
     const text = `${JSON.stringify({ ...parsed.data, contentType: ctx.type }, null, 2)}\n`;
     await ctx.fs.writeFile(path, text);
-    const statusPath = join(ctx.workDir, ARTWORK_STATUS_REL);
-    if (await ctx.fs.exists(statusPath)) {
-        try {
-            const status = ArtworkStatusRecordSchema.safeParse(PARSE_JSON(await ctx.fs.readFile(statusPath)));
-            if (status.success) {
-                await writeArtworkStatus(ctx.fs, ctx.workDir, {
-                    ...status.data,
-                    bundleDigest: createHash('sha256').update(text).digest('hex'),
-                });
-            }
-        } catch {
-            // A corrupt artwork record is left for the repair preflight to report, not masked here.
-        }
-    }
+    await rebindArtworkStatus(ctx.fs, ctx.workDir, before, text);
     return 0;
 }
 

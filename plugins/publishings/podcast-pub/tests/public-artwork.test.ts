@@ -434,18 +434,38 @@ describe('0581 verifyPodcastArtwork — public page and asset checks', () => {
             });
             expect((await verifyPodcastArtwork(expected)).status).toBe('complete');
 
-            // White-label page with no id/guid evidence is rejected even with the right URL.
-            const noIdentity = expectedFor(server.origin, { extra: { guid: 'GUID-1', itemId: 'EP1' } });
+            // Real microfeed pages expose no id/guid meta: the bound canonical URL is the identity.
+            const realShape = expectedFor(server.origin, { extra: { guid: 'GUID-1', itemId: 'EP1' } });
             server.serve('/i/ep1/', {
-                body: publicPage(server.origin, noIdentity.url, {
+                body: publicPage(server.origin, realShape.url, {
                     itemId: null,
                     guid: null,
                     contentHtml,
                 }),
             });
-            expect((await verifyPodcastArtwork(noIdentity)).discrepancies.map((entry) => entry.code)).toContain(
-                'identity-missing',
-            );
+            expect((await verifyPodcastArtwork(realShape)).status).toBe('complete');
+
+            for (const slash of ['&amp;#x2F;', '&#99999999;']) {
+                server.serve('/i/ep1/', {
+                    body: publicPage(server.origin, realShape.url, {
+                        coverUrl: `${server.origin}${slash}assets/cover.png`,
+                        contentHtml,
+                    }),
+                });
+                expect((await verifyPodcastArtwork(realShape)).checks.cover).toBe(false);
+            }
+
+            // Microfeed HTML-encodes asset URL slashes in img src attributes.
+            const encodedCover = `${server.origin}/assets/cover.png`.replaceAll('/', '&#x2F;');
+            server.serve('/i/ep1/', {
+                body: publicPage(server.origin, realShape.url, {
+                    itemId: null,
+                    guid: null,
+                    coverUrl: encodedCover,
+                    contentHtml,
+                }),
+            });
+            expect((await verifyPodcastArtwork(realShape)).checks.cover).toBe(true);
         } finally {
             await server.stop();
         }

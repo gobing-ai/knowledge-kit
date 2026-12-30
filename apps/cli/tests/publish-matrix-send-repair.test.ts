@@ -275,6 +275,7 @@ function seedArtEdition(
         recordOver?: Record<string, unknown>;
         approvedOver?: Record<string, unknown>;
         enrollmentOver?: Record<string, unknown>;
+        frozenExclusions?: string[];
         dueFuture?: boolean;
     } = {},
 ): ArtEditionFixture {
@@ -320,6 +321,16 @@ function seedArtEdition(
             schemaVersion: 1,
             runId: `${ART_DATE}-${ART_PARENT}`,
             runDate: '2026-11-21',
+            ...(options.frozenExclusions
+                ? {
+                      safety: {
+                          status: 'exclude',
+                          digest: 'safety-digest',
+                          variants: { episode: shaHex(episodeVariant), article: shaHex(articleVariant) },
+                          excludedPlatforms: options.frozenExclusions,
+                      },
+                  }
+                : {}),
             parentRunId: ART_PARENT,
             episode: { title: ART_TITLE },
             variants: {
@@ -606,6 +617,35 @@ describeSuite('0580 reconcile-artwork due step — AC1 R9', () => {
                 String((feed.items.EP1 as Record<string, unknown>).content_html).match(/<div class="kk-cards">/g)
                     ?.length,
             ).toBe(1);
+        } finally {
+            api.restore();
+            fx.cleanup();
+        }
+    });
+
+    it('admits exclude safety evidence with no excluded platforms as the publish path does', async () => {
+        const fx = seedArtEdition();
+        const safetyPath = join(fx.workDir, '4-safety-variants', 'safety.json');
+        writeFileSync(
+            safetyPath,
+            JSON.stringify({ ...JSON.parse(readFileSync(safetyPath, 'utf-8')), status: 'exclude' }),
+        );
+        await writeArtworkRepairQueue(FIX_FS, fx.queuePath, { schemaVersion: 1, records: [fx.enrollment as never] });
+        const control = artEpisodeItem({ id: 'CONTROL', guid: 'CONTROL', url: 'https://feed.example.com/i/control/' });
+        const feed = new ArtFakeFeed(artEpisodeItem(), control);
+        const api = feed.install();
+        try {
+            const first = await withFeedEnv(() =>
+                reconcileArtworkQueue({
+                    fs: FIX_FS,
+                    queuePath: fx.queuePath,
+                    storePath: fx.storePath,
+                    now: () => ART_NOW,
+                    holder: 'test-runner',
+                    runInvoke: pluginRunner(),
+                }),
+            );
+            expect(first.processed[0]).toMatchObject({ status: 'reconciled', changed: true, recordState: 'complete' });
         } finally {
             api.restore();
             fx.cleanup();
@@ -1021,6 +1061,23 @@ describeSuite('0580 reconcile-artwork due step — AC1 R9', () => {
             expectReason?: string;
             mutate?: (fx: ArtEditionFixture) => void;
         }> = [
+            {
+                name: 'frozen exclusion survives replacement of the safety file',
+                seed: () => seedArtEdition({ frozenExclusions: ['xiaoyuzhou'] }),
+                expectStatus: 'conflict',
+                expectReason: 'excludes podcast-pub',
+            },
+            ...['xiaoyuzhou', 'apple-podcasts', 'podcast-pub'].map((platform) => ({
+                name: `podcast excluded via ${platform}`,
+                seed: () => seedArtEdition(),
+                mutate: (fx: ArtEditionFixture) => {
+                    const path = join(fx.workDir, '4-safety-variants', 'safety.json');
+                    const prior = JSON.parse(readFileSync(path, 'utf8'));
+                    writeFileSync(path, JSON.stringify({ ...prior, status: 'exclude', excludedPlatforms: [platform] }));
+                },
+                expectStatus: 'conflict',
+                expectReason: 'excludes podcast-pub',
+            })),
             {
                 name: 'safety block',
                 seed: () => seedArtEdition(),
