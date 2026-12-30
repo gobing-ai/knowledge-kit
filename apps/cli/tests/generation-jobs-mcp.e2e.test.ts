@@ -1307,7 +1307,7 @@ ${
         expect(status.state).toBe('succeeded');
         const log = readFileSync(join(fixture.works, 'external-jobs', 'voice', jobId, 'executor.log'), 'utf-8');
         expect(log).toContain('BIG-STDERR-');
-        expect(log.length).toBeGreaterThanOrEqual(500_000);
+        expect(log.length).toBeGreaterThanOrEqual(1_000_000);
         expect(stubCalls(fixture)).toEqual(['voice-gen']);
     });
 });
