@@ -3,9 +3,9 @@ name: Features
 doc: 05_FEATURES
 owns: STATUS — feature decomposition + state
 authority: derived
-version: 2.45.0
+version: 2.46.0
 created_at: 2026-07-22
-updated_at: 2026-12-29
+updated_at: 2026-12-30
 derived_from: [01_PRD, 02_ROADMAP]
 edit_rules: 99 §6.6
 sync: [T4]
@@ -143,6 +143,7 @@ sync: [T4]
 | G41 | kk-music workflow | ⏳ backlog | P2 | Feature record is still backlog: the shipped work is tracked by D8 tasks and none is linked to G41. `kk-music.yaml` (0403) shipped over the D8 stack: `prepare → brief → explore → select → analyze → check → judge → master → finalize`, one operator pause at `select`, spend shape 2 directions × one take in the format's own model; 0411/0412 made it runnable headlessly. First accepted end-to-end track 2026-11-20 (run `c73a9b02`, 0404): judge PASS 0.825, −14.01 LUFS / −1 dBTP at `streaming`. Evidence `docs/tasks/evidence/D8/0404/`; [design](design/music-gen.md) |
 | G42 | kk-video-generate workflow | ⏳ backlog | P2 | [feature record](features/G42_kk-video-generate-workflow.md) |
 | G5 | kk-storm-research | ⏳ planned | — | home node; historical: C3–C5 |
+| G51 | Online Research in Spur Board | ⏳ planned | — | [design](design/online-research.md) |
 | G6 | kk-ingest-generate-publish | ⏳ planned | — | home node; historical: B5 |
 | G61 | Content pipeline consolidation: shared publish core, article/news verbs, simplified workflows | ✅ done | P1 | `0360`–`0369` shipped: launch safety, shared core, design, content types and named publish steps. Launch verbs, the three workflows and DAG retirement landed in `0365`–`0369` (ADR-053). |
 | G7 | kk workflow run ledger | ✅ done | — | cross-workflow capabilities |

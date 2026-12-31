@@ -3,9 +3,9 @@ name: Roadmap
 doc: 02_ROADMAP
 owns: WHEN — phases, current vs deferred, sequencing
 authority: derived
-version: 3.25.0
+version: 3.26.0
 created_at: 2026-07-22
-updated_at: 2026-12-29
+updated_at: 2026-12-30
 derived_from: [00_ADR, 01_PRD]
 edit_rules: 99 §6.3
 sync: [T5]
@@ -86,6 +86,11 @@ Knowledge Kit install proof (three module routes + Settings → Workflows under 
 and the operator setup/restart/shutdown steps.
 See [workflow-board-modules.md](design/workflow-board-modules.md).
 
+
+## Online Research (G51, Phase 3 — planned)
+
+Build the STORM history reader, add isolated launches, then prove the native Board journey offline.
+See [Online Research](design/online-research.md).
 
 ## Daily review and recovery (L6, Phase 3 — implemented; rollout decision open)
 

@@ -3,9 +3,9 @@ name: Architecture Decision Record
 doc: 00_ADR
 owns: WHY — which cross-cutting decision was made, and the one-line reason
 authority: authoritative
-version: 1.65.0
+version: 1.66.0
 created_at: 2026-05-28
-updated_at: 2026-12-29
+updated_at: 2026-12-30
 edit_rules: 99 §6.1
 sync: [T1, T2]
 ---
@@ -2543,3 +2543,13 @@ token passes every scope and the gateway accepts a public hostname.
 one consumer today).
 
 **Detail:** [design satellite](design/generation-jobs-over-mcp.md).
+
+## ADR-077: Online Research preserves each Board request separately from topic workspaces
+
+**Status:** Accepted (design) · **Date:** 2026-12-30
+
+**Decision.** Give each Board submission its own request directory and pass a fresh output directory to the shipped STORM workflow. Read existing topic directories in place. Spur owns execution and run state.
+
+**Why.** The skill deliberately reuses a topic directory, which would erase the comparison point when a Board user repeats a question.
+
+**Detail:** [Online Research](design/online-research.md) §2–4.

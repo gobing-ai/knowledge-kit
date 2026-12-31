@@ -3,9 +3,9 @@ name: Architecture
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants, rationale-in-depth
 authority: derived
-version: 2.65.0
+version: 2.66.0
 created_at: 2026-07-22
-updated_at: 2026-12-29
+updated_at: 2026-12-30
 derived_from: [00_ADR, 01_PRD]
 edit_rules: 99 §6.4
 sync: [T1]
@@ -1061,3 +1061,11 @@ ownership of the revived server (`startedBy: gateway`) and of every job; the gua
 `spur projects start`, never touches a pid or the queue, and missed ticks are not replayed.
 Failures exit 1 with `<stage> FAILED <detail>` and a `recovery:` line on stderr. Setup, diagnosis
 and removal: `AGENTS.md` → "kk news schedule guard".
+
+## Online Research (G51, planned, ADR-077)
+
+The native React module calls a project-prefixed route on the existing Board reader. The reader
+reserves a request directory, starts the shipped STORM workflow through the async launcher and
+joins its run ID to Spur status on read. History combines those directories with legacy STORM
+outputs. Only projected report and evidence fields cross the reader boundary.
+See [Online Research](design/online-research.md) for recovery and trust boundaries.

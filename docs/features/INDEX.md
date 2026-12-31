@@ -104,6 +104,7 @@
         ├── [backlog] **G41**: kk-music workflow ([G41_kk-music-workflow.md](./G41_kk-music-workflow.md))
         └── [backlog] **G42**: kk-video-generate workflow ([G42_kk-video-generate-workflow.md](./G42_kk-video-generate-workflow.md))
     ├── [backlog] **G5**: kk-storm-research ([G5_kk-storm-research.md](./G5_kk-storm-research.md))
+        └── [backlog] **G51**: Online Research in Spur Board ([G51_online-research-in-spur-board.md](./G51_online-research-in-spur-board.md))
     ├── [backlog] **G6**: kk-ingest-generate-publish ([G6_kk-ingest-generate-publish.md](./G6_kk-ingest-generate-publish.md))
         └── [done] **G61**: Content pipeline consolidation: shared publish core, article/news verbs, simplified workflows ([G61_content-pipeline-consolidation-shared-publish-core-article-news-verbs-simplified-workflows.md](./G61_content-pipeline-consolidation-shared-publish-core-article-news-verbs-simplified-workflows.md))
     ├── [done] **G7**: kk workflow run ledger ([G7_kk-workflow-run-ledger.md](./G7_kk-workflow-run-ledger.md))
