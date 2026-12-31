@@ -22,7 +22,7 @@ describe('createResearchHandler (unit)', () => {
         });
 
         const postList = await handler.handleRequest(
-            new Request('http://board.test/api/research/requests', { method: 'POST' }),
+            new Request('http://board.test/api/research/requests', { method: 'PUT' }),
         );
         expect(postList?.status).toBe(405);
 

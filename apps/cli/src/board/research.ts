@@ -1,5 +1,18 @@
-import { createHash } from 'node:crypto';
-import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync, realpathSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import {
+    closeSync,
+    constants,
+    fstatSync,
+    lstatSync,
+    mkdirSync,
+    openSync,
+    readdirSync,
+    readSync,
+    realpathSync,
+    renameSync,
+    unlinkSync,
+    writeFileSync,
+} from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import type {
     Availability,
@@ -11,9 +24,12 @@ import type {
     ResearchSummary,
 } from '@gobing-ai/kk-board/contracts';
 import { DocSchema } from '@gobing-ai/kk-core';
+import type { WorkflowLauncher } from '../desk/runs';
 
 /** Directory name under `worksDir` holding Board and legacy STORM research attempts. */
 export const RESEARCH_DIR_NAME = 'kk-storm-research';
+/** Shipped workflow name launched for Online Research requests. */
+export const RESEARCH_WORKFLOW_NAME = 'kk-storm-research';
 /** Maximum number of history items returned per page. */
 export const RESEARCH_PAGE_SIZE = 25;
 /** Maximum byte size permitted for `request.json` and `topic.json` metadata files. */
@@ -22,14 +38,30 @@ export const MAX_METADATA_BYTES = 16 * 1024;
 export const MAX_REPORT_BYTES = 2 * 1024 * 1024;
 /** Maximum byte size permitted for `docs.json` source bundles. */
 export const MAX_DOCS_BYTES = 8 * 1024 * 1024;
+/** Maximum byte size permitted for a `POST /api/research/requests` JSON body. */
+export const MAX_REQUEST_BODY_BYTES = 8 * 1024;
+/** Maximum Unicode code-point length permitted for a research question. */
+export const MAX_QUESTION_CODEPOINTS = 500;
 /** Maximum character length kept for each source excerpt. */
 export const MAX_EXCERPT_CHARS = 300;
 
 const CANONICAL_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const CANONICAL_UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const BOARD_DIR_RE = /^board-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 const VALID_STATUSES = new Set<ResearchStatus>(['queued', 'running', 'complete', 'failed', 'incomplete', 'unknown']);
 const ALLOWED_LIST_PARAMS = new Set(['q', 'status', 'cursor']);
 const FILE_URI_RE = /file:\/\/[^\s)"'<>]+/gi;
+const UNSAFE_PATH_RE = /[`'"\\\r\n\0]|\$\(/;
+
+function hasControlChar(text: string): boolean {
+    for (const ch of text) {
+        const cp = ch.codePointAt(0);
+        if (cp === undefined) continue;
+        if (cp <= 0x1f || (cp >= 0x7f && cp <= 0x9f) || cp === 0x2028 || cp === 0x2029) return true;
+    }
+    return false;
+}
+const STATUS_RESOLVE_CONCURRENCY = 4;
 
 const O_NOFOLLOW_FLAG = typeof constants.O_NOFOLLOW === 'number' ? constants.O_NOFOLLOW : 0;
 
@@ -47,11 +79,27 @@ export interface ResearchRequestRecord {
 export interface ResearchBoardOptions {
     worksDir: string;
     actionsEnabled: () => Promise<boolean>;
+    /** Expected same-origin value for mutating `POST` requests. */
+    boardOrigin?: string;
+    /** Async workflow launcher for `POST /api/research/requests`. */
+    launcher?: WorkflowLauncher;
     /** Hook for task 0592: resolve live Spur status/stage/error for a Board attempt. */
     resolveBoardStatus?: (
         summary: ResearchSummary,
         hasNonemptyReport: boolean,
     ) => Promise<{ status: ResearchStatus; stage: string | null; error: string | null }>;
+}
+
+/** Map a Spur run status and report availability to the Board {@link ResearchStatus}. */
+export function mapSpurRunStatus(runStatus: string, hasNonemptyReport: boolean): ResearchStatus {
+    const normalized = runStatus.trim().toLowerCase();
+    if (normalized === 'pending' || normalized === 'queued') return 'queued';
+    if (normalized === 'running') return 'running';
+    if (normalized === 'failed' || normalized === 'cancelled') return 'failed';
+    if (normalized === 'done' || normalized === 'completed') {
+        return hasNonemptyReport ? 'complete' : 'incomplete';
+    }
+    return 'unknown';
 }
 
 type SafeReadResult =
@@ -500,6 +548,132 @@ function mapReportAvailability(read: SafeReadResult): Availability {
     return 'invalid';
 }
 
+function writeAtomicFile(targetPath: string, content: string): void {
+    const tmpPath = `${targetPath}.tmp-${process.pid}-${randomBytes(6).toString('hex')}`;
+    try {
+        writeFileSync(tmpPath, content, { encoding: 'utf8', mode: 0o600 });
+        renameSync(tmpPath, targetPath);
+    } catch (err) {
+        try {
+            unlinkSync(tmpPath);
+        } catch {
+            // ignore cleanup errors
+        }
+        throw err;
+    }
+}
+
+async function readBoundedBody(
+    request: Request,
+    maxBytes: number,
+): Promise<{ ok: true; text: string } | { ok: false }> {
+    const body = request.body;
+    if (body === null) return { ok: true, text: '' };
+    const reader = body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value !== undefined) {
+                total += value.byteLength;
+                if (total > maxBytes) {
+                    await reader.cancel();
+                    return { ok: false };
+                }
+                chunks.push(value);
+            }
+        }
+    } finally {
+        reader.releaseLock();
+    }
+    return { ok: true, text: Buffer.concat(chunks, total).toString('utf8') };
+}
+
+function validatePostPayload(
+    raw: unknown,
+): { ok: true; requestId: string; question: string } | { ok: false; message: string } {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+        return { ok: false, message: 'Request body must be a JSON object.' };
+    }
+    const obj = raw as Record<string, unknown>;
+    const keys = Object.keys(obj);
+    if (keys.length !== 2 || !Object.hasOwn(obj, 'requestId') || !Object.hasOwn(obj, 'question')) {
+        return { ok: false, message: 'Request body must contain exactly requestId and question.' };
+    }
+    const requestId = obj.requestId;
+    const questionRaw = obj.question;
+    if (typeof requestId !== 'string' || !CANONICAL_UUID_V4_RE.test(requestId)) {
+        return { ok: false, message: 'requestId must be a canonical lowercase UUID v4.' };
+    }
+    if (typeof questionRaw !== 'string') {
+        return { ok: false, message: 'question must be a string.' };
+    }
+    const trimmed = questionRaw.trim();
+    const codePoints = [...trimmed].length;
+    if (codePoints < 1 || codePoints > MAX_QUESTION_CODEPOINTS) {
+        return { ok: false, message: `question must be 1-${MAX_QUESTION_CODEPOINTS} characters.` };
+    }
+    if (hasControlChar(trimmed)) {
+        return { ok: false, message: 'question must be a single line without control characters.' };
+    }
+    return { ok: true, requestId, question: trimmed };
+}
+
+function isSafeConfiguredPath(p: string): boolean {
+    return p !== '' && !UNSAFE_PATH_RE.test(p);
+}
+
+function hasNoSymlinkAncestor(targetPath: string): boolean {
+    try {
+        const st = lstatSync(targetPath);
+        return !st.isSymbolicLink() && st.isDirectory();
+    } catch (err) {
+        return (err as { code?: string }).code === 'ENOENT';
+    }
+}
+
+async function resolveSummariesWithBound(
+    entries: EnumeratedEntry[],
+    researchRoot: string,
+    resolver: ResearchBoardOptions['resolveBoardStatus'],
+): Promise<ResearchSummary[]> {
+    const out: ResearchSummary[] = new Array(entries.length);
+    let nextIdx = 0;
+
+    async function worker(): Promise<void> {
+        while (true) {
+            const i = nextIdx;
+            nextIdx += 1;
+            if (i >= entries.length) return;
+            const entry = entries[i] as EnumeratedEntry;
+            if (entry.origin !== 'board' || resolver === undefined) {
+                out[i] = entry.summary;
+                continue;
+            }
+            if (entry.requestRecord?.launchState === 'failed') {
+                out[i] = { ...entry.summary, status: 'failed' };
+                continue;
+            }
+            if (!entry.summary.runId || entry.requestRecord?.launchState !== 'accepted') {
+                out[i] = { ...entry.summary, status: 'unknown' };
+                continue;
+            }
+            const reportStat = safeStatRegularFile(researchRoot, [entry.dirName, 'output', 'content.md']);
+            const hasNonemptyReport = reportStat.ok && reportStat.size > 0;
+            const resolved = await resolver(entry.summary, hasNonemptyReport);
+            out[i] = { ...entry.summary, status: resolved.status };
+        }
+    }
+
+    const workers = Array.from({ length: Math.min(STATUS_RESOLVE_CONCURRENCY, Math.max(1, entries.length)) }, () =>
+        worker(),
+    );
+    await Promise.all(workers);
+    return out;
+}
+
 /** Create the `/api/research` request handler backed by `options.worksDir`. */
 export function createResearchHandler(options: ResearchBoardOptions): {
     handleRequest: (request: Request) => Promise<Response | null>;
@@ -538,13 +712,12 @@ export function createResearchHandler(options: ResearchBoardOptions): {
 
         const actionsEnabled = await options.actionsEnabled();
         const entries = enumerateEntries(researchRoot);
-        const filtered = entries
-            .map((e) => e.summary)
-            .filter((item) => {
-                if (q !== '' && !item.question.toLowerCase().includes(q)) return false;
-                if (statusFilter !== null && item.status !== statusFilter) return false;
-                return true;
-            });
+        const summaries = await resolveSummariesWithBound(entries, researchRoot, options.resolveBoardStatus);
+        const filtered = summaries.filter((item) => {
+            if (q !== '' && !item.question.toLowerCase().includes(q)) return false;
+            if (statusFilter !== null && item.status !== statusFilter) return false;
+            return true;
+        });
 
         const afterCursor = cursor === null ? filtered : filtered.filter((item) => isStrictlyAfterCursor(item, cursor));
         const pageItems = afterCursor.slice(0, RESEARCH_PAGE_SIZE);
@@ -559,6 +732,187 @@ export function createResearchHandler(options: ResearchBoardOptions): {
             actionsEnabled,
         };
         return jsonResponse(body, 200);
+    }
+
+    async function handlePost(request: Request): Promise<Response> {
+        const expectedOrigin = options.boardOrigin ?? new URL(request.url).origin;
+        const origin = request.headers.get('origin');
+        if (origin === null || origin !== expectedOrigin) {
+            return jsonResponse(
+                { code: 'research.origin.refused', message: 'Explicit matching Origin required.' },
+                403,
+            );
+        }
+        if (!(await options.actionsEnabled())) {
+            return jsonResponse({ code: 'research.actions.disabled', message: 'Board actions are disabled.' }, 403);
+        }
+        const contentType = (request.headers.get('content-type') ?? '').toLowerCase();
+        if (!contentType.startsWith('application/json')) {
+            return jsonResponse(
+                { code: 'research.content_type.invalid', message: 'Content-Type must be application/json.' },
+                415,
+            );
+        }
+
+        const bodyRead = await readBoundedBody(request, MAX_REQUEST_BODY_BYTES);
+        if (!bodyRead.ok) {
+            return jsonResponse({ code: 'research.body.oversized', message: 'Request body exceeds 8 KiB.' }, 413);
+        }
+        let parsedJson: unknown;
+        try {
+            parsedJson = JSON.parse(bodyRead.text);
+        } catch {
+            return jsonResponse({ code: 'research.body.invalid', message: 'Malformed JSON body.' }, 400);
+        }
+        const validated = validatePostPayload(parsedJson);
+        if (!validated.ok) {
+            return jsonResponse({ code: 'research.body.invalid', message: validated.message }, 400);
+        }
+
+        const { requestId, question } = validated;
+        const attemptDirName = `board-${requestId}`;
+        const attemptDir = join(researchRoot, attemptDirName);
+        const requestPath = join(attemptDir, 'request.json');
+        const questionPath = join(attemptDir, 'question.md');
+        const outputDir = join(attemptDir, 'output');
+
+        if (
+            !isSafeConfiguredPath(options.worksDir) ||
+            !isSafeConfiguredPath(researchRoot) ||
+            !isSafeConfiguredPath(attemptDir) ||
+            !hasNoSymlinkAncestor(options.worksDir) ||
+            !hasNoSymlinkAncestor(researchRoot)
+        ) {
+            return jsonResponse(
+                { code: 'research.path.unsafe', message: 'Configured works directory is unsafe for research launch.' },
+                400,
+            );
+        }
+
+        if (options.launcher === undefined) {
+            return jsonResponse(
+                { code: 'research.launcher.unavailable', message: 'Workflow launcher unavailable.' },
+                503,
+            );
+        }
+
+        mkdirSync(researchRoot, { recursive: true });
+        try {
+            mkdirSync(attemptDir, { recursive: false });
+        } catch (err) {
+            const code = (err as { code?: string }).code;
+            if (code !== 'EEXIST') {
+                return jsonResponse(
+                    { code: 'research.storage.failed', message: 'Could not reserve attempt directory.' },
+                    500,
+                );
+            }
+            const existingRead = safeReadFile(researchRoot, [attemptDirName, 'request.json'], MAX_METADATA_BYTES);
+            if (!existingRead.ok) {
+                return jsonResponse(
+                    {
+                        code: 'research.conflict.busy',
+                        message: 'Request key is currently initializing; retry shortly.',
+                    },
+                    409,
+                );
+            }
+            const existingObj = parseJsonObject(existingRead.text);
+            const existing = existingObj === null ? null : validateRequestRecord(existingObj, requestId);
+            if (existing === null) {
+                return jsonResponse(
+                    { code: 'research.conflict.incomplete', message: 'Existing reservation is incomplete.' },
+                    409,
+                );
+            }
+            if (existing.question !== question) {
+                return jsonResponse(
+                    {
+                        code: 'research.conflict.mismatch',
+                        message: 'Request key was already used with a different question.',
+                    },
+                    409,
+                );
+            }
+            if (existing.launchState === 'reserving') {
+                return jsonResponse(
+                    { code: 'research.conflict.busy', message: 'Request key is currently launching; retry shortly.' },
+                    409,
+                );
+            }
+            const summary: ResearchSummary = {
+                id: attemptDirName,
+                question: existing.question,
+                createdAt: existing.createdAt,
+                origin: 'board',
+                mode: existing.mode,
+                status: existing.launchState === 'failed' ? 'failed' : existing.runId ? 'queued' : 'unknown',
+                ...(existing.runId !== undefined ? { runId: existing.runId } : {}),
+            };
+            return jsonResponse(summary, 200);
+        }
+
+        const createdAt = new Date().toISOString();
+        const reservingRecord: ResearchRequestRecord = {
+            requestId,
+            question,
+            createdAt,
+            mode: 'live',
+            launchState: 'reserving',
+        };
+        try {
+            writeAtomicFile(requestPath, JSON.stringify(reservingRecord));
+            writeAtomicFile(questionPath, `# ${question}\n`);
+            mkdirSync(outputDir, { recursive: true });
+        } catch {
+            return jsonResponse(
+                { code: 'research.storage.failed', message: 'Could not initialize research attempt.' },
+                500,
+            );
+        }
+
+        let finalRecord: ResearchRequestRecord;
+        let status: ResearchStatus;
+        try {
+            const launched = await options.launcher.launch({
+                workflow: RESEARCH_WORKFLOW_NAME,
+                vars: {
+                    work_dir: outputDir,
+                    input_file: questionPath,
+                    topic: '',
+                    maxResults: '8',
+                },
+            });
+            const runId = launched.runId.trim();
+            if (runId === '') {
+                finalRecord = { ...reservingRecord, launchState: 'unknown' };
+                status = 'unknown';
+            } else {
+                finalRecord = { ...reservingRecord, launchState: 'accepted', runId };
+                status = 'queued';
+            }
+        } catch {
+            finalRecord = { ...reservingRecord, launchState: 'unknown' };
+            status = 'unknown';
+        }
+
+        try {
+            writeAtomicFile(requestPath, JSON.stringify(finalRecord));
+        } catch {
+            finalRecord = { ...reservingRecord, launchState: 'unknown' };
+            status = 'unknown';
+        }
+
+        const summary: ResearchSummary = {
+            id: attemptDirName,
+            question: finalRecord.question,
+            createdAt: finalRecord.createdAt,
+            origin: 'board',
+            mode: finalRecord.mode,
+            status,
+            ...(finalRecord.runId !== undefined ? { runId: finalRecord.runId } : {}),
+        };
+        return jsonResponse(summary, 202);
     }
 
     async function handleDetail(rawId: string): Promise<Response> {
@@ -607,13 +961,19 @@ export function createResearchHandler(options: ResearchBoardOptions): {
         let error: string | null = null;
 
         if (entry.origin === 'board' && options.resolveBoardStatus !== undefined) {
-            const resolved = await options.resolveBoardStatus(
-                entry.summary,
-                reportRead.ok && reportRead.text.trim() !== '',
-            );
-            status = resolved.status;
-            stage = resolved.stage;
-            error = resolved.error;
+            if (entry.requestRecord?.launchState === 'failed') {
+                status = 'failed';
+            } else if (!entry.summary.runId || entry.requestRecord?.launchState !== 'accepted') {
+                status = 'unknown';
+            } else {
+                const resolved = await options.resolveBoardStatus(
+                    entry.summary,
+                    reportRead.ok && reportRead.text.trim() !== '',
+                );
+                status = resolved.status;
+                stage = resolved.stage;
+                error = resolved.error;
+            }
         }
 
         const detail: ResearchDetail = {
@@ -635,6 +995,7 @@ export function createResearchHandler(options: ResearchBoardOptions): {
         const url = new URL(request.url);
         if (url.pathname === '/api/research/requests') {
             if (request.method === 'GET' || request.method === 'HEAD') return handleList(url);
+            if (request.method === 'POST') return handlePost(request);
             return jsonResponse({ code: 'research.method.refused', message: 'Method not allowed.' }, 405);
         }
         const detailMatch = /^\/api\/research\/requests\/([^/]+)$/.exec(url.pathname);

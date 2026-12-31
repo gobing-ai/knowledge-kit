@@ -361,3 +361,256 @@ describe('GET /api/research (task 0591)', () => {
         ).toBe(true);
     });
 });
+
+describe('POST /api/research and live status recovery (task 0592)', () => {
+    const REQ_1 = '11111111-1111-4111-8111-111111111111';
+    const REQ_2 = '22222222-2222-4222-8222-222222222222';
+    const REQ_3 = '33333333-3333-4333-8333-333333333333';
+
+    let rootDir = '';
+    let worksDir = '';
+    let researchRoot = '';
+    let launches: Array<{ workflow: string; vars: Record<string, string> }> = [];
+    let launchBehavior: (input: {
+        workflow: string;
+        vars: Record<string, string>;
+    }) => Promise<{ runId: string; status: string }>;
+    let boardProjectPath = '';
+    let boardRuns: Record<string, { id: string; workflowName: string; status: string }> = {};
+
+    beforeEach(() => {
+        rootDir = mkdtempSync(join(tmpdir(), 'kk-research-post-'));
+        worksDir = join(rootDir, 'works with spaces');
+        researchRoot = join(worksDir, 'kk-storm-research');
+        boardProjectPath = rootDir;
+        boardRuns = {};
+        launches = [];
+        launchBehavior = async (input) => {
+            launches.push(input);
+            return { runId: `run-${launches.length}`, status: 'launched' };
+        };
+    });
+
+    afterEach(() => {
+        if (rootDir) rmSync(rootDir, { recursive: true, force: true });
+    });
+
+    function makeServer(customWorksDir = worksDir, customActions = true) {
+        return registerTestReader({
+            projectPath: rootDir,
+            worksDir: customWorksDir,
+            researchActionsEnabled: customActions,
+            researchLauncher: { launch: (input) => launchBehavior(input) },
+            fetchImpl: async (input) => {
+                const parsed = new URL(String(input));
+                if (parsed.pathname === '/api/project') {
+                    return new Response(JSON.stringify({ path: boardProjectPath }), {
+                        status: 200,
+                        headers: { 'content-type': 'application/json' },
+                    });
+                }
+                const runMatch = /^\/api\/runs\/([^/]+)$/.exec(parsed.pathname);
+                if (runMatch !== null) {
+                    const id = decodeURIComponent(runMatch[1] ?? '');
+                    const run = boardRuns[id];
+                    if (run === undefined) return new Response(JSON.stringify({ error: 'not found' }), { status: 404 });
+                    return new Response(JSON.stringify({ run }), {
+                        status: 200,
+                        headers: { 'content-type': 'application/json' },
+                    });
+                }
+                return new Response(null, { status: 404 });
+            },
+        });
+    }
+
+    function postReq(baseUrl: string, body: unknown, headers: Record<string, string> = {}) {
+        return fetchTestReader(`${baseUrl}/api/research/requests`, {
+            method: 'POST',
+            headers: {
+                origin: baseUrl,
+                'content-type': 'application/json',
+                ...headers,
+            },
+            body: typeof body === 'string' ? body : JSON.stringify(body),
+        });
+    }
+
+    it('rejects disabled, missing/foreign origin, non-JSON, oversized, invalid JSON fields, and unsafe paths before dispatch', async () => {
+        const disabled = makeServer(worksDir, false);
+        try {
+            const res = await postReq(disabled.url, { requestId: REQ_1, question: 'Valid question?' });
+            expect(res.status).toBe(403);
+        } finally {
+            disabled.stop();
+        }
+
+        const server = makeServer();
+        try {
+            const noOrigin = await fetchTestReader(`${server.url}/api/research/requests`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ requestId: REQ_1, question: 'Valid?' }),
+            });
+            expect(noOrigin.status).toBe(403);
+
+            const foreign = await postReq(
+                server.url,
+                { requestId: REQ_1, question: 'Valid?' },
+                { origin: 'http://evil.invalid' },
+            );
+            expect(foreign.status).toBe(403);
+
+            const wrongType = await postReq(
+                server.url,
+                { requestId: REQ_1, question: 'Valid?' },
+                { 'content-type': 'text/plain' },
+            );
+            expect(wrongType.status).toBe(415);
+
+            const oversized = await postReq(
+                server.url,
+                JSON.stringify({ requestId: REQ_1, question: 'x'.repeat(8200) }),
+            );
+            expect(oversized.status).toBe(413);
+
+            const extraKey = await postReq(server.url, { requestId: REQ_1, question: 'Valid?', fixture: true });
+            expect(extraKey.status).toBe(400);
+
+            const badUuid = await postReq(server.url, {
+                requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'.toUpperCase(),
+                question: 'Valid?',
+            });
+            expect(badUuid.status).toBe(400);
+
+            expect((await postReq(server.url, { requestId: REQ_1, question: '   ' })).status).toBe(400);
+            expect((await postReq(server.url, { requestId: REQ_1, question: 'line1\nline2' })).status).toBe(400);
+            expect((await postReq(server.url, { requestId: REQ_1, question: 'a\u0007b' })).status).toBe(400);
+            expect((await postReq(server.url, { requestId: REQ_1, question: 'é'.repeat(501) })).status).toBe(400);
+        } finally {
+            server.stop();
+        }
+
+        const unsafe = makeServer(join(rootDir, 'bad$(id)dir'));
+        try {
+            const res = await postReq(unsafe.url, { requestId: REQ_1, question: 'Valid?' });
+            expect(res.status).toBe(400);
+        } finally {
+            unsafe.stop();
+        }
+
+        expect(launches.length).toBe(0);
+    });
+
+    it('launches once per key with file-mode vars, preserves Unicode/quotes, handles concurrent/mismatch replays, and preserves first rerun bytes', async () => {
+        const server = makeServer();
+        try {
+            const question = 'Which "resumable" engines support 中文 & 日本語?';
+            const [r1, r2] = await Promise.all([
+                postReq(server.url, { requestId: REQ_1, question }),
+                postReq(server.url, { requestId: REQ_1, question }),
+            ]);
+            const statuses = [r1.status, r2.status].sort();
+            expect(statuses.includes(202)).toBe(true);
+            const other = statuses.find((s) => s !== 202);
+            expect(other === 200 || other === 409).toBe(true);
+            expect(launches.length).toBe(1);
+            expect(launches[0]?.workflow).toBe('kk-storm-research');
+            expect(launches[0]?.vars.topic).toBe('');
+            expect(launches[0]?.vars.maxResults).toBe('8');
+            expect(launches[0]?.vars.input_file).toBe(join(researchRoot, `board-${REQ_1}`, 'question.md'));
+            expect(launches[0]?.vars.work_dir).toBe(join(researchRoot, `board-${REQ_1}`, 'output'));
+
+            const replay = await postReq(server.url, { requestId: REQ_1, question });
+            expect(replay.status).toBe(200);
+            expect(launches.length).toBe(1);
+
+            const mismatch = await postReq(server.url, { requestId: REQ_1, question: 'Different question?' });
+            expect(mismatch.status).toBe(409);
+            expect(launches.length).toBe(1);
+
+            const firstReportPath = join(researchRoot, `board-${REQ_1}`, 'output', 'content.md');
+            mkdirSync(join(researchRoot, `board-${REQ_1}`, 'output'), { recursive: true });
+            writeFileSync(firstReportPath, '# First Report\n');
+            const beforeDigest = sha256(firstReportPath);
+
+            const rerun = await postReq(server.url, { requestId: REQ_2, question });
+            expect(rerun.status).toBe(202);
+            expect(launches.length).toBe(2);
+            expect(sha256(firstReportPath)).toBe(beforeDigest);
+        } finally {
+            server.stop();
+        }
+    });
+
+    it('recovers status across handler recreation, handles empty runId as unknown, and filters after resolution', async () => {
+        launchBehavior = async (input) => {
+            launches.push(input);
+            return { runId: '', status: 'launched' };
+        };
+        const s1 = makeServer();
+        try {
+            const res = await postReq(s1.url, { requestId: REQ_1, question: 'Lost ack question' });
+            expect(res.status).toBe(202);
+            const body = (await res.json()) as { status: string };
+            expect(body.status).toBe('unknown');
+        } finally {
+            s1.stop();
+        }
+
+        launchBehavior = async (input) => {
+            launches.push(input);
+            return { runId: `run-${launches.length}`, status: 'launched' };
+        };
+        const s2 = makeServer();
+        try {
+            expect((await postReq(s2.url, { requestId: REQ_2, question: 'Done with report' })).status).toBe(202);
+            expect((await postReq(s2.url, { requestId: REQ_3, question: 'Done without report' })).status).toBe(202);
+        } finally {
+            s2.stop();
+        }
+
+        mkdirSync(join(researchRoot, `board-${REQ_2}`, 'output'), { recursive: true });
+        writeFileSync(join(researchRoot, `board-${REQ_2}`, 'output', 'content.md'), '# Completed\n');
+
+        boardRuns = {
+            'run-2': { id: 'run-2', workflowName: 'kk-storm-research', status: 'done' },
+            'run-3': { id: 'run-3', workflowName: 'kk-storm-research', status: 'done' },
+        };
+
+        const s3 = makeServer();
+        try {
+            const completePage = (await (
+                await fetchTestReader(`${s3.url}/api/research/requests?status=complete`)
+            ).json()) as ResearchPage;
+            expect(completePage.items.map((i) => i.id)).toEqual([`board-${REQ_2}`]);
+
+            const incompletePage = (await (
+                await fetchTestReader(`${s3.url}/api/research/requests?status=incomplete`)
+            ).json()) as ResearchPage;
+            expect(incompletePage.items.map((i) => i.id)).toEqual([`board-${REQ_3}`]);
+
+            boardRuns['run-2'] = { id: 'run-2', workflowName: 'kk-collect', status: 'done' };
+            const wrongWf = (await (
+                await fetchTestReader(`${s3.url}/api/research/requests/board-${REQ_2}`)
+            ).json()) as ResearchDetail;
+            expect(wrongWf.status).toBe('unknown');
+
+            boardRuns['run-2'] = { id: 'run-2', workflowName: 'kk-storm-research', status: 'done' };
+            boardProjectPath = join(rootDir, 'other-project');
+            const wrongProj = (await (
+                await fetchTestReader(`${s3.url}/api/research/requests/board-${REQ_2}`)
+            ).json()) as ResearchDetail;
+            expect(wrongProj.status).toBe('unknown');
+
+            boardProjectPath = rootDir;
+            boardRuns['run-2'] = { id: 'run-2', workflowName: 'kk-storm-research', status: 'failed' };
+            const failed = (await (
+                await fetchTestReader(`${s3.url}/api/research/requests/board-${REQ_2}`)
+            ).json()) as ResearchDetail;
+            expect(failed.status).toBe('failed');
+        } finally {
+            s3.stop();
+        }
+    });
+});

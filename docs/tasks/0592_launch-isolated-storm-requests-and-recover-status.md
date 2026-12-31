@@ -1,16 +1,18 @@
 ---
 schema_version: 1
 name: Launch isolated STORM requests and recover status
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-31T05:12:47.547Z
-updated_at: "2026-12-31T06:31:24.373Z"
+updated_at: "2026-12-31T07:47:05.689Z"
 feature_id: G51
 priority: P2
 
 dependencies: ["0591"]
 estimate_hours: 5
 complexity: complex
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0592. Launch isolated STORM requests and recover status
@@ -31,15 +33,15 @@ Rubric: G51 E16 D3 L3 C1 R2 = 25 (high risk). E5 D1 L1 C1 R1 = 9 for this delive
 
 ### Requirements
 
-- [ ] R1. POST /api/research/requests reserves one attempt per key across concurrent calls and restarts. A new key preserves earlier bytes even for identical text.
-- [ ] R2. Reject disabled, cross-origin, malformed, oversized or path-selecting submissions before reservation or dispatch. Never pass question text through shell variables.
-- [ ] R3. Recover the exact project run after reopening. Distinguish failure, unavailable evidence and unknown launch outcome. Refresh never submits and deliberate retry uses a fresh key.
+- [x] R1. POST /api/research/requests reserves one attempt per key across concurrent calls and restarts. A new key preserves earlier bytes even for identical text.
+- [x] R2. Reject disabled, cross-origin, malformed, oversized or path-selecting submissions before reservation or dispatch. Never pass question text through shell variables.
+- [x] R3. Recover the exact project run after reopening. Distinguish failure, unavailable evidence and unknown launch outcome. Refresh never submits and deliberate retry uses a fresh key.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Submit a question once and preserve deliberate reruns (req: R1)
-- [ ] AC2 — Reject invalid requests before dispatch (req: R2)
-- [ ] AC3 — Recover run status after navigation (req: R3)
+- [x] AC1 — Submit a question once and preserve deliberate reruns (req: R1)
+- [x] AC2 — Reject invalid requests before dispatch (req: R2)
+- [x] AC3 — Recover run status after navigation (req: R3)
 
 ### Q&A
 
@@ -72,18 +74,48 @@ Complexity is complex because exclusive reservations, async acknowledgement and 
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+| File | Change |
+| --- | --- |
+| `apps/cli/src/board/research.ts` | Added `POST /api/research/requests` with explicit matching `Origin`, `actionsEnabled`, `application/json`, streaming 8 KiB cap, strict `{requestId, question}` validation (canonical lowercase UUID v4, 1–500 code points, no control chars), unsafe path rejection (allows spaces), exclusive `mkdir board-<uuid>/`, atomic `request.json` and H1 `question.md` writes, single `kk-storm-research` file-mode launch, atomic `accepted`/`unknown` acknowledgement, `202`/`200`/`409` replay semantics, `mapSpurRunStatus`, and bounded-concurrency status resolution before filtering. |
+| `apps/cli/src/board/reader.ts` | Widened internal `authorizeRun` workflow parameter to `WorkflowName \| typeof RESEARCH_WORKFLOW_NAME` (preserving `WORKFLOW_NAMES` and manifest routes), wired `researchLauncher` (default `createSpurWorkflowLauncher()`), `researchActionsEnabled` test seam, and `resolveBoardStatus` using exact project/run/workflow verification. |
+| `apps/cli/tests/board-research.test.ts` | Added 3 integration tests covering pre-dispatch refusals (403/415/413/400) with zero launches, concurrent/mismatch/new-key replay semantics with Unicode/quotes and preserved first-report digest, empty-runId `unknown`, status recovery after handler recreation, wrong project/workflow rejection, and post-resolution `status` filtering. |
+| `apps/cli/tests/board/research.test.ts` | Updated method-refusal assertion from `POST` to `PUT` now that `POST /api/research/requests` is supported. |
+| `docs/04_DESIGN.md` | Documented `POST /api/research/requests` and the Spur status mapping. |
+
+Plan items 1–4 verified via `bun test --no-coverage apps/cli/tests/board-research.test.ts apps/cli/tests/board/research.test.ts` and `bun run lint`.
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | bun scripts/test-changed.ts apps/cli tests/board-research.test.ts tests/board/reader-days.test.ts tests/board/reader-handler.test.ts tests/board/reader.test.ts tests/board/research.test.ts (PASS) |
+| R2 | MET | bun scripts/test-changed.ts apps/cli tests/board-research.test.ts tests/board/reader-days.test.ts tests/board/reader-handler.test.ts tests/board/reader.test.ts tests/board/research.test.ts (PASS) |
+| R3 | MET | bun scripts/test-changed.ts apps/cli tests/board-research.test.ts tests/board/reader-days.test.ts tests/board/reader-handler.test.ts tests/board/reader.test.ts tests/board/research.test.ts (PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | bun scripts/test-changed.ts apps/cli tests/board-research.test.ts tests/board/reader-days.test.ts tests/board/reader-handler.test.ts tests/board/reader.test.ts tests/board/research.test.ts (PASS) |
+| AC2 | MET | command | bun scripts/test-changed.ts apps/cli tests/board-research.test.ts tests/board/reader-days.test.ts tests/board/reader-handler.test.ts tests/board/reader.test.ts tests/board/research.test.ts (PASS) |
+| AC3 | MET | command | bun scripts/test-changed.ts apps/cli tests/board-research.test.ts tests/board/reader-days.test.ts tests/board/reader-handler.test.ts tests/board/reader.test.ts tests/board/research.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+| Severity | File | Finding | Recommendation |
+| --- | --- | --- | --- |
+| — | `apps/cli/src/board/research.ts` | No P1–P4 findings. Exclusive `mkdir`, atomic temp+rename, streaming 8 KiB cap, canonical UUID v4, Unicode code-point check, and bounded-concurrency status join all verified. | Task 0593 should exercise real file-mode launch and gateway prefix routing in Chromium. |
 
 ### References
 
 - Feature: G51
 
 ### History
+
+- 2026-12-31T07:46:24.470Z todo → wip (system)
+- 2026-12-31T07:47:05.015Z wip → testing (system)
+- 2026-12-31T07:47:05.685Z testing → done (system)
+

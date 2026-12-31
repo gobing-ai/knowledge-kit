@@ -13,7 +13,7 @@ import type { BoardModuleApiHandler } from '@gobing-ai/spur/board';
 import { createNodeFileSystem, type FileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { deskRunnersFromAgent, spurAgentRunner } from '../desk/agent';
 import { createWorkflowPublishLauncher } from '../desk/publish';
-import { createSpurWorkflowLauncher } from '../desk/runs';
+import { createSpurWorkflowLauncher, type WorkflowLauncher } from '../desk/runs';
 import { resolveKkConfigPath } from '../invoke';
 import { resolveVaultConfig } from '../wiki/config';
 import { resolveWorksDir } from '../works-dir';
@@ -55,7 +55,7 @@ import {
     workflowFamily,
 } from './manifest';
 import { projectNewsResults } from './news';
-import { createResearchHandler } from './research';
+import { createResearchHandler, mapSpurRunStatus, RESEARCH_WORKFLOW_NAME } from './research';
 import { createWikiBoardReader, type WikiBoardVaultConfig } from './wiki';
 import { createWikiBoardActions } from './wiki-actions';
 import { createWikiBoardComputations } from './wiki-computations';
@@ -181,6 +181,10 @@ export interface BoardRoutingOptions {
     actionPlane?: (deps: { projectPath: string; fs: FileSystem; boardOrigin: string }) => Promise<ActionPlane>;
     /** Wiki vaults the `kk-wiki` module may select; omitted, the project's resolved vault (or none). */
     wikiVaults?: readonly WikiBoardVaultConfig[];
+    /** Optional override launcher for Online Research tests (defaults to `createSpurWorkflowLauncher`). */
+    researchLauncher?: WorkflowLauncher;
+    /** Optional override for Online Research `actionsEnabled` in tests. */
+    researchActionsEnabled?: boolean;
 }
 
 /** Who the reader calls the Board as: its own origin plus the request's own Spur credential. */
@@ -259,7 +263,11 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
      * The project + Spur run-detail half of {@link authorize}, WITHOUT a capture record: the Collect
      * store views serve runs that predate capture (design §3). Every refusal code is the shipped one.
      */
-    async function authorizeRun(workflow: WorkflowName, runId: string, caller: BoardCaller): Promise<RunAuthorization> {
+    async function authorizeRun(
+        workflow: WorkflowName | typeof RESEARCH_WORKFLOW_NAME,
+        runId: string,
+        caller: BoardCaller,
+    ): Promise<RunAuthorization> {
         const project = await boardGet('/api/project', caller);
         if (project === null) {
             return {
@@ -887,7 +895,23 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
         if (url.pathname === '/api/research' || url.pathname.startsWith('/api/research/')) {
             const research = createResearchHandler({
                 worksDir: options.worksDir ?? resolveWorksDir(),
-                actionsEnabled: () => actionsEnabled,
+                boardOrigin: selfOrigin,
+                actionsEnabled: async () =>
+                    options.researchActionsEnabled !== undefined
+                        ? options.researchActionsEnabled
+                        : await actionsEnabled,
+                launcher: options.researchLauncher ?? createSpurWorkflowLauncher(),
+                resolveBoardStatus: async (summary, hasNonemptyReport) => {
+                    if (!summary.runId) return { status: 'unknown', stage: null, error: null };
+                    const authorized = await authorizeRun(RESEARCH_WORKFLOW_NAME, summary.runId, caller);
+                    if (!authorized.ok) return { status: 'unknown', stage: null, error: null };
+                    const mapped = mapSpurRunStatus(authorized.detail.status, hasNonemptyReport);
+                    return {
+                        status: mapped,
+                        stage: null,
+                        error: mapped === 'failed' ? 'Research workflow failed.' : null,
+                    };
+                },
             });
             const answer = await research.handleRequest(request);
             if (answer !== null) return answer;
