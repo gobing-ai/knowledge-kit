@@ -32,7 +32,7 @@ function fakeChild(options: { content?: string; code?: number; delayMs?: number;
         if (options.delayMs !== undefined) await Bun.sleep(options.delayMs);
         if (options.content !== undefined) {
             const out = process.env.KK_FAKE_CHILD_OUT;
-            if (out !== undefined) createNodeFileSystem().writeFile(out, options.content);
+            if (out !== undefined) await createNodeFileSystem().writeFile(out, options.content);
         }
         return options.code ?? 0;
     })();
