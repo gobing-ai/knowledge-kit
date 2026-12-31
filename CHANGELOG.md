@@ -1,5 +1,33 @@
 ## [Unreleased]
 
+## [0.2.22] - 2026-12-31
+
+### Added
+
+- feat(board): ship Online Research Board module (0593) (b2e410662)
+<!-- src: apps/board/src/research/index.tsx:579 · confidence: HIGH -->
+
+- feat(board): launch isolated STORM requests and recover status (0592) (38837fe5e)
+<!-- src: apps/cli/src/board/research.ts:94 · confidence: HIGH -->
+
+- feat(board): read STORM history and project report evidence (0591) (8f2ea11b3)
+<!-- src: apps/cli/src/board/research.ts:682 · confidence: HIGH -->
+
+### Fixed
+
+- fix(board): harden research launch, replay, and gateway tests (c11f93ed3)
+<!-- src: apps/cli/src/desk/runs.ts:86 · confidence: HIGH -->
+
+### Other
+
+- docs(g51): mark Online Research done and record verification (e2529f0ba)
+
+- chore(wrap): dev-run G51 close-out writes (284e62250)
+
+- docs: plan G51 online research in Spur Board (794c19e07)
+
+- chore: disable bootstrap modules in spur config (5b19ba80b)
+
 ## [0.2.21] - 2026-12-29
 
 ### Added
