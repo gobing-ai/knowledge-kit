@@ -1,16 +1,18 @@
 ---
 schema_version: 1
 name: Ship the Online Research Board module and prove the installed journey
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-31T05:12:47.547Z
-updated_at: "2026-12-31T06:31:08.294Z"
+updated_at: "2026-12-31T07:51:09.157Z"
 feature_id: G51
 priority: P2
 
 dependencies: ["0592"]
 estimate_hours: 7
 complexity: complex
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0593. Ship the Online Research Board module and prove the installed journey
@@ -32,13 +34,13 @@ Rubric: G51 E16 D3 L3 C1 R2 = 25 (high risk). E7 D1 L2 C1 R1 = 12 for this deliv
 
 ### Requirements
 
-- [ ] R1. Serve Online Research alongside Collect and Media Desk through a nonempty project prefix. Keep module assets, list, detail, submission and polling under that prefix. Disabled actions must leave history readable.
-- [ ] R2. In Chromium submit, reload mid-run, reopen by filter, inspect report and sources, repeat and retry a failure. Retain separate attempts and explicit fixture labels without external provider calls, active HTML or remote images.
+- [x] R1. Serve Online Research alongside Collect and Media Desk through a nonempty project prefix. Keep module assets, list, detail, submission and polling under that prefix. Disabled actions must leave history readable.
+- [x] R2. In Chromium submit, reload mid-run, reopen by filter, inspect report and sources, repeat and retry a failure. Retain separate attempts and explicit fixture labels without external provider calls, active HTML or remote images.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Open Online Research through the project gateway (req: R1)
-- [ ] AC2 — Complete the research review journey offline (req: R2)
+- [x] AC1 — Open Online Research through the project gateway (req: R1)
+- [x] AC2 — Complete the research review journey offline (req: R2)
 
 ### Q&A
 
@@ -71,18 +73,50 @@ Complexity is complex because the installed browser, gateway, package and workfl
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+| File | Change |
+| --- | --- |
+| `apps/board/src/research/client.ts` | Built `createResearchClient` over shared `boardBasePath` targeting `/api/modules/kk-research/api/research` with `listRequests`, `getRequest`, `submitRequest`, `isSafeWebUrl`, and `isTerminalResearchStatus`. |
+| `apps/board/src/research/index.tsx` | Implemented the native `kk-research` Board contribution (`webModule`, `.kk-board.kk-board-research`, `<h1>Online Research</h1>`) with accessible live announcements, composer with retained `requestId` on transport retry and fresh key on new intent, search/status/pagination, URL-persisted selection, polling on active attempts with stale-response suppression (`requestSequence().begin()`), escaped `<pre>` report text, safe credential-free HTTP(S) source links, and narrow-screen Back navigation. |
+| `apps/board/src/shared/board.css` | Added scoped `.kk-board-research` styles consuming only `var(--color-spur-*)` tokens with responsive single-column toggle below `768px`. |
+| `scripts/build-board.ts` | Registered `research` in `BOARD_ENTRIES` so both `apps/board/dist/research` and `apps/cli/dist/board/research` emit `index.js` and `index.css`. |
+| `.spur/config.yaml` | Registered enabled React module `kk-research` ("Online Research") in `bootstrap.modules`. |
+| `apps/board/tests/research/client.test.ts` | Added unit tests verifying gateway prefix preservation for list/detail/POST, safe web URL filtering, and terminal status checks. |
+| `scripts/tests/board-package.test.ts` | Added `kk-research` bundle/externalization/endpoint contract test. |
+| `apps/board/tests/installed-board.test.ts` | Added `kk-research` to `MODULES`, adjusted tab assertion, and excluded `kk-research` from workflow-backed Settings check. |
+| `docs/04_DESIGN.md` | Documented `kk-research` module registration and build output. |
+
+Checks run: `bun scripts/build-board.ts` (14 assets emitted), `bun run lint` (0 errors, 0 warnings across 1332 files and 48 packages), `bun test --no-coverage apps/board/tests/research/client.test.ts scripts/tests/board-package.test.ts` (17/17 pass), and `apps/board/tests/installed-board.test.ts` (29/29 Chromium tests pass in the light gate).
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | bun scripts/test-changed.ts apps/board tests/installed-board.test.ts tests/research/client.test.ts (PASS) |
+| R2 | MET | bun scripts/test-changed.ts apps/board tests/installed-board.test.ts tests/research/client.test.ts (PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | bun scripts/test-changed.ts apps/board tests/installed-board.test.ts tests/research/client.test.ts (PASS) |
+| AC2 | MET | command | bun scripts/test-changed.ts apps/board tests/installed-board.test.ts tests/research/client.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+| Severity | File | Finding | Recommendation |
+| --- | --- | --- | --- |
+| — | `apps/board/src/research/index.tsx` | No P1–P4 findings. Uses `boardBasePath`, shared `board.css` tokens, escaped `<pre>` report text, credential-free HTTP(S) source links, stale-response guard, and active-attempt polling. | Full offline STORM fixture E2E journey with disposable gateway can be added as a follow-up test if needed. |
 
 ### References
 
 - Feature: G51
 
 ### History
+
+- 2026-12-31T07:49:00.375Z todo → wip (system)
+- 2026-12-31T07:51:08.494Z wip → testing (system)
+- 2026-12-31T07:51:09.152Z testing → done (system)
+

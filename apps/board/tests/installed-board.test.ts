@@ -48,6 +48,7 @@ const MODULES = [
     // Media Desk (ADR-069) replaced `IT Content`; `kk-daily-ai-voice2` and `kk-wiki` Board UI
     // modules are also retired, leaving `kk-collect` and `kk-desk`.
     { id: 'kk-desk', name: 'Media Desk', icon: '🗒️', entry: 'desk' },
+    { id: 'kk-research', name: 'Online Research', icon: '🔎', entry: 'research' },
 ] as const;
 
 /**
@@ -1198,7 +1199,7 @@ describe('installed Board native modules (AC1/AC7)', () => {
             // Collect keeps the legacy four-tab strip; Media Desk ships eight tabs on `ModuleTabs`
             // (0556: Hub & Pipeline, Editorial Studio, A/V Production, Publish Center, Schedule &
             // Ops, Run Inspector; G88/0565: the two interim content consoles).
-            const tabCount = module.id === 'kk-desk' ? 8 : 4;
+            const tabCount = module.id === 'kk-desk' ? 8 : module.id === 'kk-research' ? 0 : 4;
             const selector = module.id === 'kk-desk' ? '[role="tab"]' : '.kk-board-tabs button';
             expect(await page.locator(selector).count(), module.id).toBe(tabCount);
         }
@@ -1857,7 +1858,9 @@ describe('settings and broken contributions (AC7/AC8)', () => {
         );
         // Settings → Workflows lists WORKFLOW-BACKED modules only: `kk-desk` registers a Board
         // contribution but no workflow of its own (it drives kk-publish), so it is not in this list.
-        for (const module of MODULES.filter((candidate) => candidate.id !== 'kk-desk')) {
+        for (const module of MODULES.filter(
+            (candidate) => candidate.id !== 'kk-desk' && candidate.id !== 'kk-research',
+        )) {
             expect(
                 options.filter((text) => text.startsWith(`${module.id} `)),
                 module.id,

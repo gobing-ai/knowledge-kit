@@ -154,6 +154,21 @@ describe('buildBoard', () => {
         expect(bundle).not.toContain('react-dom');
     });
 
+    it('emits the kk-research module with the same externalization contract', () => {
+        const research = BOARD_ENTRIES.find((entry) => entry.name === 'research');
+        expect(research).toBeDefined();
+        for (const outRoot of BOARD_OUTPUT_DIRS) {
+            expect(existsSync(join(REPO_ROOT, outRoot, 'research', 'index.js'))).toBe(true);
+            expect(existsSync(join(REPO_ROOT, outRoot, 'research', 'index.css'))).toBe(true);
+        }
+        const bundle = readFileSync(join(REPO_ROOT, 'apps/board/dist/research/index.js'), 'utf-8');
+        expect(new Set(externalSpecifiers(bundle))).toEqual(new Set(['react', 'react/jsx-runtime']));
+        expect(bundle).toContain('webModule');
+        expect(bundle).toContain('/api/modules/kk-research/api/research');
+        expect(bundle).not.toContain('createRoot');
+        expect(bundle).not.toContain('react-dom');
+    });
+
     it('keeps workflow definitions in the canonical directory behind the legacy symlink (AC10)', () => {
         const canonical = join(REPO_ROOT, 'plugins/kk/workflows');
         const legacy = join(REPO_ROOT, '.spur/workflows');

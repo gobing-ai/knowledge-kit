@@ -42,6 +42,7 @@ export const BOARD_ENTRIES: readonly BoardEntry[] = [
     // Per-module structural extras live in that file, scoped by `.kk-board-<module>`.
     { name: 'collect', entry: 'apps/board/src/collect/index.tsx', css: 'apps/board/src/shared/board.css' },
     { name: 'desk', entry: 'apps/board/src/desk/index.tsx', css: 'apps/board/src/shared/board.css' },
+    { name: 'research', entry: 'apps/board/src/research/index.tsx', css: 'apps/board/src/shared/board.css' },
 ];
 
 /** The host facades the bundle must externalize (never inline a second React runtime).

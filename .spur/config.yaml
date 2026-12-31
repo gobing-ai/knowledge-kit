@@ -41,6 +41,16 @@ bootstrap:
       api: apps/cli/dist/board/api.js
       entry: index.js
       styles: [ index.css ]
+    # Online Research (G51, ADR-077): submit STORM research requests and inspect dated reports.
+    - id: kk-research
+      name: "Online Research"
+      icon: "🔎"
+      enabled: true
+      type: react
+      directory: apps/cli/dist/board/research
+      api: apps/cli/dist/board/api.js
+      entry: index.js
+      styles: [ index.css ]
   logging:
     enabled: true
     level: info
