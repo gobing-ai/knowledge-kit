@@ -347,6 +347,30 @@ function resolveBoardMode(recordMode: ResearchMode, outputTopicMode: ResearchMod
     return 'unknown';
 }
 
+function boardEntry(researchRoot: string, dirName: string, record: ResearchRequestRecord): EnumeratedEntry {
+    const outputTopic = readTopicMode(researchRoot, [dirName, 'output', 'topic.json']);
+    const mode = resolveBoardMode(record.mode, outputTopic.mode);
+    return {
+        id: dirName,
+        dirName,
+        dirPath: join(researchRoot, dirName),
+        origin: 'board',
+        requestRecord: record,
+        reportPath: 'output/content.md',
+        docsPath: 'output/docs.json',
+        topicPath: 'output/topic.json',
+        summary: {
+            id: dirName,
+            question: record.question,
+            createdAt: record.createdAt,
+            origin: 'board',
+            mode,
+            status: record.launchState === 'failed' ? 'failed' : 'unknown',
+            ...(record.runId !== undefined ? { runId: record.runId } : {}),
+        },
+    };
+}
+
 function enumerateEntries(researchRoot: string): EnumeratedEntry[] {
     let dirNames: string[];
     try {
@@ -378,27 +402,7 @@ function enumerateEntries(researchRoot: string): EnumeratedEntry[] {
             const record = validateRequestRecord(reqObj, dirUuid);
             if (record === null) continue;
 
-            const outputTopic = readTopicMode(researchRoot, [dirName, 'output', 'topic.json']);
-            const mode = resolveBoardMode(record.mode, outputTopic.mode);
-            entries.push({
-                id: dirName,
-                dirName,
-                dirPath,
-                origin: 'board',
-                requestRecord: record,
-                reportPath: 'output/content.md',
-                docsPath: 'output/docs.json',
-                topicPath: 'output/topic.json',
-                summary: {
-                    id: dirName,
-                    question: record.question,
-                    createdAt: record.createdAt,
-                    origin: 'board',
-                    mode,
-                    status: 'unknown',
-                    ...(record.runId !== undefined ? { runId: record.runId } : {}),
-                },
-            });
+            entries.push(boardEntry(researchRoot, dirName, record));
             continue;
         }
 
@@ -747,7 +751,7 @@ export function createResearchHandler(options: ResearchBoardOptions): {
             return jsonResponse({ code: 'research.actions.disabled', message: 'Board actions are disabled.' }, 403);
         }
         const contentType = (request.headers.get('content-type') ?? '').toLowerCase();
-        if (!contentType.startsWith('application/json')) {
+        if (contentType.split(';', 1)[0]?.trim() !== 'application/json') {
             return jsonResponse(
                 { code: 'research.content_type.invalid', message: 'Content-Type must be application/json.' },
                 415,
@@ -840,15 +844,8 @@ export function createResearchHandler(options: ResearchBoardOptions): {
                     409,
                 );
             }
-            const summary: ResearchSummary = {
-                id: attemptDirName,
-                question: existing.question,
-                createdAt: existing.createdAt,
-                origin: 'board',
-                mode: existing.mode,
-                status: existing.launchState === 'failed' ? 'failed' : existing.runId ? 'queued' : 'unknown',
-                ...(existing.runId !== undefined ? { runId: existing.runId } : {}),
-            };
+            const entry = boardEntry(researchRoot, attemptDirName, existing);
+            const [summary] = await resolveSummariesWithBound([entry], researchRoot, options.resolveBoardStatus);
             return jsonResponse(summary, 200);
         }
 
@@ -937,7 +934,8 @@ export function createResearchHandler(options: ResearchBoardOptions): {
         const reportAvailability = mapReportAvailability(reportRead);
         const report = reportRead.ok ? reportRead.text : null;
 
-        const warnings: string[] = ['Generated from one search. Check sources before use.'];
+        const warnings: string[] = [];
+        if (report?.trim()) warnings.push('Generated from one search. Check sources before use.');
         if (entry.summary.createdAtEstimated === true) {
             warnings.push('Date is estimated from legacy file modification time.');
         }
@@ -976,6 +974,11 @@ export function createResearchHandler(options: ResearchBoardOptions): {
             }
         }
 
+        if (status === 'unknown' && entry.origin === 'board') {
+            warnings.unshift(
+                'This request may still be running. Refresh before starting another run to avoid duplicate cost.',
+            );
+        }
         const detail: ResearchDetail = {
             ...entry.summary,
             status,

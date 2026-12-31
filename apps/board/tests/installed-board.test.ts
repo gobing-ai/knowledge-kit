@@ -37,6 +37,7 @@ import { fileURLToPath } from 'node:url';
 import { openDeskStore, openStore } from '@gobing-ai/kk-store';
 import { type Browser, type ConsoleMessage, chromium, type Locator, type Page, type Request } from 'playwright';
 import { spurPackageRootOf } from '../../../scripts/spur-env';
+import { createIsolatedSpur } from '../../../scripts/tests/guard-fixture';
 import { BOARD_AUTH_ENV, boardFetch, signIn } from './board-session';
 
 const REPO = resolve(import.meta.dir, '../../..');
@@ -2651,3 +2652,153 @@ describe('podcast artwork delivery status in CLI and Board (0579 AC1)', () => {
         expect(consoleErrors).toEqual([]);
     }, 120_000);
 });
+
+it('runs research through the project gateway and reopens its evidence', async () => {
+    if (!browser) throw new Error('Chromium unavailable');
+    const host = await createIsolatedSpur();
+    const view = await browser.newPage();
+    view.setDefaultTimeout(12000);
+    const base = `${host.origin}/${host.label}`;
+    const root = host.project;
+    const pkg = join(root, 'node_modules', INSTALLED);
+    const config = join(root, 'kk-config.yaml');
+    const bin = join(root, 'bin');
+    const trace: string[] = [];
+    const evidence = join(REPO, '.spur/run/0593-research');
+    mkdirSync(dirname(evidence), { recursive: true });
+    try {
+        const legacy = join(project, '.works/kk-storm-research/legacy');
+        mkdirSync(legacy, { recursive: true });
+        writeFileSync(join(legacy, 'topic.json'), JSON.stringify({ topic: 'Archived question', fixture: true }));
+        writeFileSync(join(legacy, 'content.md'), 'Archived answer');
+        await signIn(view.context(), boardOrigin);
+        await view.goto(`${boardOrigin}/board/modules/kk-research`);
+        await view.getByText('Archived question', { exact: true }).click();
+        await view.getByText('Archived answer', { exact: true }).waitFor();
+        expect(await view.getByRole('button', { name: 'New research' }).isDisabled()).toBe(true);
+
+        cpSync(installedPkg, pkg, { recursive: true });
+        writeFileSync(
+            join(root, '.spur/config.yaml'),
+            readFileSync(join(project, '.spur/config.yaml'), 'utf8').replace(PROJECT_NAME, host.label),
+        );
+        writeFileSync(config, 'board:\n  actions:\n    enabled: true\n');
+        mkdirSync(bin);
+        // Keep the packed CLI and workflow. Stub only the two external provider boundaries.
+        writeFileSync(
+            join(bin, 'kk'),
+            `#!/bin/sh
+set -eu
+case "$1 $2 $3" in
+  "stage run prepare-storm") set -- "$1" "$2" "$3" "$4" "$5" "$6" "$7" true ;;
+  "executor run web-search") jq -e '.fixture == true' "$5" >/dev/null ;;
+  "executor run content-gen")
+    sleep 2
+    if test -f "${root}/fail"; then exit 1; fi
+    jq -e 'any(.[]; .sourceUri == "https://example.org/research/storm-overview")' "$5" >/dev/null
+    echo '{"body":"Gateway findings <img src=https://example.invalid/tracker>","format":"markdown"}' > "$7"
+    exit 0 ;;
+  "stage run render-storm") ;;
+  *) exit 2 ;;
+esac
+exec "${process.execPath}" "${pkg}/dist/index.js" "$@"
+`,
+            { mode: 0o755 },
+        );
+        await host.startGateway({
+            ...BOARD_AUTH_ENV,
+            KK_CONFIG: config,
+            KK_WORKS_DIR: join(root, '.works'),
+            PATH: `${bin}:${process.env.PATH}`,
+        });
+        await signIn(view.context(), base, [host.origin]);
+        view.on('request', (req) => {
+            if (req.url().includes('/api/research')) trace.push(req.url());
+        });
+        await view.route('**/*', (route) =>
+            new URL(route.request().url()).origin === host.origin ? route.continue() : route.abort(),
+        );
+        for (const sibling of ['collect', 'desk']) {
+            await view.goto(`${base}/board/modules/kk-${sibling}`);
+            await view.locator(`.kk-board-${sibling}`).waitFor();
+        }
+        await view.goto(`${base}/board/modules/kk-research`);
+        const button = (name: string) => view.getByRole('button', { name, exact: true }).first();
+        await button('New research').click();
+        const question = 'What is “STORM” 研究?';
+        await view.getByLabel('Research question', { exact: true }).fill(question);
+        const submit = async () => {
+            const response = view.waitForResponse(
+                (r) => r.request().method() === 'POST' && r.url().endsWith('/research/requests'),
+            );
+            await button('Submit').click();
+            const res = await response;
+            expect(res.status(), await res.text()).toBe(202);
+            const row = await res.json();
+            expect(row.runId, JSON.stringify(row)).toBeTruthy();
+            await view.waitForURL((url) => url.searchParams.get('request') === row.id);
+            return row;
+        };
+        const first = await submit();
+        await view.reload();
+        const detail = view.locator('.kk-research-detail');
+        await detail.locator('.status-complete').waitFor();
+        expect(await detail.innerText()).toContain('Gateway findings');
+        expect(await detail.locator('img').count()).toBe(0);
+        await detail.locator('.mode-fixture').waitFor();
+        await view.getByLabel('Search questions').fill('no-such-question');
+        await view.getByText('No research requests match this view.').waitFor();
+        await view.getByLabel('Search questions').fill('STORM');
+        await view.locator('.kk-research-row').press('Enter');
+        await view.getByRole('tab', { name: /Sources/ }).click();
+        await detail.locator('a[href="https://example.org/research/storm-overview"]').waitFor();
+        const report = join(root, '.works/kk-storm-research', first.id, 'output/content.md');
+        const original = readFileSync(report, 'utf8');
+        await view.screenshot({ path: `${evidence}-sources.png` });
+        writeFileSync(join(root, 'fail'), '');
+        await button('Run again').click();
+        const second = await submit();
+        await detail.locator('.status-failed').waitFor();
+        renameSync(join(root, 'fail'), join(root, 'failed-once'));
+        await button('Retry').click();
+        const third = await submit();
+        await detail.locator('.status-complete').waitFor();
+        expect(new Set([first.runId, second.runId, third.runId]).size).toBe(3);
+        expect(readFileSync(report, 'utf8')).toBe(original);
+        expect(trace.every((url) => url.startsWith(`${base}/api/modules/kk-research/`))).toBe(true);
+        await view.setViewportSize({ width: 390, height: 812 });
+        await button('Back').click();
+        await view.locator('.kk-research-row').last().press('Enter');
+        await view.waitForURL((url) => url.searchParams.get('request') === first.id);
+        await detail.locator('.status-complete').waitFor();
+        await view.screenshot({ path: `${evidence}-report.png`, animations: 'disabled' });
+        const requestId = crypto.randomUUID();
+        const interrupted = join(root, '.works/kk-storm-research', `board-${requestId}`);
+        mkdirSync(interrupted);
+        writeFileSync(
+            join(interrupted, 'request.json'),
+            JSON.stringify({
+                requestId,
+                question,
+                createdAt: new Date().toISOString(),
+                mode: 'live',
+                launchState: 'reserving',
+            }),
+        );
+        await view.goto(`${base}/board/modules/kk-research?request=board-${requestId}`);
+        await view.reload();
+        await detail.locator('.status-unknown').waitFor();
+        expect(await detail.innerText()).toContain('duplicate cost');
+        await Bun.write(
+            `${evidence}.json`,
+            JSON.stringify({
+                runs: [first, second, third].map((row) => row.runId),
+                requests: trace.map((url) => new URL(url).pathname),
+                sha256: new Bun.CryptoHasher('sha256').update(original).digest('hex'),
+            }),
+        );
+    } finally {
+        await view.close();
+        host.dispose();
+    }
+}, 90000);

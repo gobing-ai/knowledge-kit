@@ -1,6 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    renameSync,
+    rmSync,
+    symlinkSync,
+    utimesSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ResearchDetail, ResearchPage } from '@gobing-ai/kk-board/contracts';
@@ -467,6 +476,12 @@ describe('POST /api/research and live status recovery (task 0592)', () => {
                 { 'content-type': 'text/plain' },
             );
             expect(wrongType.status).toBe(415);
+            const nearMatch = await postReq(
+                server.url,
+                { requestId: REQ_1, question: 'Valid?' },
+                { 'content-type': 'application/jsonp' },
+            );
+            expect(nearMatch.status).toBe(415);
 
             const oversized = await postReq(
                 server.url,
@@ -543,6 +558,35 @@ describe('POST /api/research and live status recovery (task 0592)', () => {
         }
     });
 
+    it('keeps a lost acknowledgement unknown across restart and never dispatches the same key twice', async () => {
+        const attempt = join(researchRoot, `board-${REQ_1}`);
+        const offline = join(rootDir, 'offline');
+        const payload = { requestId: REQ_1, question: 'Is this run still active?' };
+        launchBehavior = async (input) => {
+            launches.push(input);
+            renameSync(attempt, offline);
+            return { runId: 'lost', status: 'launched' };
+        };
+        const server = makeServer();
+        try {
+            const response = await postReq(server.url, payload);
+            expect(response.status).toBe(202);
+            expect(await response.json()).toMatchObject({ status: 'unknown' });
+        } finally {
+            server.stop();
+        }
+        renameSync(offline, attempt);
+        const restarted = makeServer();
+        try {
+            const detail = await fetchTestReader(`${restarted.url}/api/research/requests/board-${REQ_1}`);
+            expect(await detail.json()).toMatchObject({ status: 'unknown' });
+            expect((await postReq(restarted.url, payload)).status).toBe(409);
+            expect(launches).toHaveLength(1);
+        } finally {
+            restarted.stop();
+        }
+    });
+
     it('recovers status across handler recreation, handles empty runId as unknown, and filters after resolution', async () => {
         launchBehavior = async (input) => {
             launches.push(input);
@@ -580,6 +624,11 @@ describe('POST /api/research and live status recovery (task 0592)', () => {
 
         const s3 = makeServer();
         try {
+            writeFileSync(join(researchRoot, `board-${REQ_2}`, 'output/topic.json'), '{"fixture":true}');
+            const replay = await postReq(s3.url, { requestId: REQ_2, question: 'Done with report' });
+            expect(replay.status).toBe(200);
+            expect(await replay.json()).toMatchObject({ status: 'complete', mode: 'fixture', runId: 'run-2' });
+            expect(launches).toHaveLength(3);
             const completePage = (await (
                 await fetchTestReader(`${s3.url}/api/research/requests?status=complete`)
             ).json()) as ResearchPage;

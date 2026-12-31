@@ -2,6 +2,35 @@ import { describe, expect, it } from 'bun:test';
 import { createResearchClient, isSafeWebUrl, isTerminalResearchStatus } from '../../src/research/client';
 
 describe('research client', () => {
+    it('surfaces failed reads and distinguishes a key conflict from a non-JSON gateway error', async () => {
+        const client = createResearchClient({
+            boardOrigin: 'http://gateway.local',
+            fetchImpl: async (url, init) => {
+                if (init?.method === 'POST' && String(init.body).includes('duplicate')) {
+                    return Response.json(
+                        { code: 'research.conflict.mismatch', message: 'Key reused' },
+                        { status: 409 },
+                    );
+                }
+                return new Response('Bad gateway', { status: String(url).includes('cursor=next') ? 503 : 502 });
+            },
+        });
+        await expect(client.listRequests({ cursor: 'next' })).rejects.toThrow('history (503)');
+        await expect(client.getRequest('missing')).rejects.toThrow('request (502)');
+        expect(await client.submitRequest({ requestId: 'duplicate', question: 'changed' })).toMatchObject({
+            ok: false,
+            status: 409,
+            code: 'research.conflict.mismatch',
+            message: 'Key reused',
+        });
+        expect(await client.submitRequest({ requestId: 'fresh', question: 'test' })).toMatchObject({
+            ok: false,
+            status: 502,
+            code: 'research.submit.failed',
+        });
+        expect(isSafeWebUrl('not a URL')).toBe(false);
+    });
+
     it('preserves a nonempty project gateway prefix on list, detail, and POST requests', async () => {
         const seen: Array<{ url: string; method: string; body?: string }> = [];
         const client = createResearchClient({

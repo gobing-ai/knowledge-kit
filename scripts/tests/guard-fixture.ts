@@ -41,7 +41,7 @@ export interface IsolatedSpur {
     readonly origin: string;
     readonly spurJs: string;
     /** Spawn the gateway detached and wait until its index answers. */
-    startGateway(): Promise<void>;
+    startGateway(extraEnv?: Record<string, string>): Promise<void>;
     /** Kill the fixture gateway by pid (never by name — the real agent has the same command). */
     stopGateway(): void;
     /** Kill the supervised project server recorded in `.spur/run/supervised.json`. */
@@ -140,7 +140,7 @@ export async function createIsolatedSpur(label = `kk-guard-${Date.now().toString
         gatewayPort,
         origin,
         spurJs,
-        async startGateway() {
+        async startGateway(extraEnv: Record<string, string> = {}) {
             if (instance.gatewayPid() !== undefined) {
                 throw new Error('fixture gateway already running');
             }
@@ -162,7 +162,7 @@ export async function createIsolatedSpur(label = `kk-guard-${Date.now().toString
                     cwd: dir,
                     // Only the disposable HOME/registry reach the child; SPUR_CLI_PATH makes the lazy
                     // project spawn deterministic and no operator env (tokens, proxies) leaks in.
-                    env: { ...env, SPUR_CLI_PATH: spurJs },
+                    env: { ...extraEnv, ...env, PATH: extraEnv.PATH ?? env.PATH, SPUR_CLI_PATH: spurJs },
                     stdin: 'ignore',
                     stdout: Bun.file(join(dir, 'gateway.out.log')),
                     stderr: err,

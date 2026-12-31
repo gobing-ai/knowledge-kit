@@ -1,4 +1,5 @@
 import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { DeskStore } from '@gobing-ai/kk-store';
 import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { BUILTIN_CONTENT_TYPES } from '../content-types';
@@ -80,7 +81,9 @@ export function createSpurWorkflowLauncher(options: SpurWorkflowLauncherOptions 
     const bin = options.bin ?? 'spur';
     return {
         async launch(input) {
-            const root = options.packageRoot ?? (await resolvePackageRoot());
+            // The Board runs under Spur, so argv[1] points at Spur instead of the installed KK bundle.
+            const root =
+                options.packageRoot ?? (await resolvePackageRoot(undefined, dirname(fileURLToPath(import.meta.url))));
             const workflowPath = join(root, 'plugins/kk/workflows', `${input.workflow}.yaml`);
             const args = ['workflow', 'run', workflowPath, '--vars', JSON.stringify(input.vars), '--async', '--json'];
             const child = await executor.run({ command: bin, args, timeout: options.timeoutMs ?? 60_000 });

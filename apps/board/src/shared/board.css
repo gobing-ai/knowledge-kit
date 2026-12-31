@@ -147,6 +147,7 @@
 
 /* ── Action Buttons ────────────────────────────────────────────────────── */
 
+.kk-board-research .kk-btn-secondary,
 .kk-btn-action {
     display: inline-flex;
     align-items: center;
@@ -163,6 +164,7 @@
     transition: all 0.15s ease;
 }
 
+.kk-board-research .kk-btn-secondary:hover,
 .kk-btn-action:hover {
     color: var(--color-spur-accent);
     border-color: var(--color-spur-accent);
