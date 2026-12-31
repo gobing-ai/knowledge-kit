@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G51"
 name: "Online Research in Spur Board"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-31T05:10:46.967Z"
-updated_at: "2026-12-31T05:11:02.830Z"
+updated_at: "2026-12-31T07:43:54.297Z"
 ---
 
 # G51: Online Research in Spur Board
@@ -81,9 +81,12 @@ Feature: Online Research in Spur Board
 | --- | ---- | ------ |
 | 0593 | Ship the Online Research Board module and prove the installed journey | todo |
 | 0592 | Launch isolated STORM requests and recover status | todo |
-| 0591 | Read STORM history and project report evidence | todo |
+| 0591 | Read STORM history and project report evidence | testing |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
 
 ## History
+
+- 2026-12-31T07:43:54.297Z backlog → active (system)
+

@@ -55,6 +55,7 @@ import {
     workflowFamily,
 } from './manifest';
 import { projectNewsResults } from './news';
+import { createResearchHandler } from './research';
 import { createWikiBoardReader, type WikiBoardVaultConfig } from './wiki';
 import { createWikiBoardActions } from './wiki-actions';
 import { createWikiBoardComputations } from './wiki-computations';
@@ -882,6 +883,14 @@ export function createBoardHandler(options: BoardRoutingOptions = {}): {
         const origin = request.headers.get('origin');
         if (origin !== null && origin !== selfOrigin) {
             return jsonResponse({ code: 'board.origin.refused', message: 'Origin is not the Board origin.' }, 403);
+        }
+        if (url.pathname === '/api/research' || url.pathname.startsWith('/api/research/')) {
+            const research = createResearchHandler({
+                worksDir: options.worksDir ?? resolveWorksDir(),
+                actionsEnabled: () => actionsEnabled,
+            });
+            const answer = await research.handleRequest(request);
+            if (answer !== null) return answer;
         }
         if (url.pathname === '/api/desk' || url.pathname.startsWith('/api/desk/')) {
             const desk = await deskFor(selfOrigin);

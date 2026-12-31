@@ -890,3 +890,56 @@ export interface WikiComputationConfirmResponse {
     code?: string;
     message?: string;
 }
+
+/* ------------------------------------------------------------------------------------------------
+ * Online Research Board module DTO (G51 / ADR-077, docs/design/online-research.md §§2–4)
+ * ---------------------------------------------------------------------------------------------- */
+
+/** Whether a research attempt originated from the Board or a legacy STORM topic folder. */
+export type ResearchOrigin = 'board' | 'legacy';
+/** Execution mode recorded or inferred for a research attempt. */
+export type ResearchMode = 'live' | 'fixture' | 'unknown';
+/** Lifecycle status shown in the Online Research history list and detail header. */
+export type ResearchStatus = 'queued' | 'running' | 'complete' | 'failed' | 'incomplete' | 'unknown';
+
+/** One history-list row returned by `GET /api/research/requests`. */
+export interface ResearchSummary {
+    id: string;
+    question: string;
+    createdAt: string;
+    createdAtEstimated?: boolean;
+    origin: ResearchOrigin;
+    mode: ResearchMode;
+    status: ResearchStatus;
+    runId?: string;
+    warning?: string;
+}
+
+/** One safely projected source document derived from `docs.json`. */
+export interface ResearchSource {
+    id: string;
+    title: string | null;
+    excerpt: string;
+    url: string | null;
+    host: string | null;
+    isLocal: boolean;
+}
+
+/** Full attempt projection returned by `GET /api/research/requests/:id`. */
+export interface ResearchDetail extends ResearchSummary {
+    report: string | null;
+    reportAvailability: Availability;
+    sources: ResearchSource[];
+    webSourceCount: number;
+    localSourceCount: number;
+    warnings: string[];
+    stage: string | null;
+    error: string | null;
+}
+
+/** Paginated response returned by `GET /api/research/requests`. */
+export interface ResearchPage {
+    items: ResearchSummary[];
+    nextCursor: string | null;
+    actionsEnabled: boolean;
+}

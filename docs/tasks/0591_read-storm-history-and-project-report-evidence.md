@@ -1,15 +1,17 @@
 ---
 schema_version: 1
 name: Read STORM history and project report evidence
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-31T05:12:47.544Z
-updated_at: "2026-12-31T06:31:24.053Z"
+updated_at: "2026-12-31T07:43:54.546Z"
 feature_id: G51
 priority: P2
 
 estimate_hours: 4
 complexity: normal
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 0591. Read STORM history and project report evidence
@@ -31,15 +33,15 @@ Rubric: G51 E16 D3 L3 C1 R2 = 25 (high risk). E4 D1 L1 C0 R1 = 7 for this delive
 
 ### Requirements
 
-- [ ] R1. GET history matches legacy and Board questions case-insensitively, sorts newest first with stable pagination, and never writes files.
-- [ ] R2. GET detail returns report text and projected sources, labels fixture and local input, and flags missing evidence without asserting verification.
-- [ ] R3. Untrusted IDs, malformed, oversized, missing and linked artifacts expose no outside data and never prevent opening intact siblings.
+- [x] R1. GET history matches legacy and Board questions case-insensitively, sorts newest first with stable pagination, and never writes files.
+- [x] R2. GET detail returns report text and projected sources, labels fixture and local input, and flags missing evidence without asserting verification.
+- [x] R3. Untrusted IDs, malformed, oversized, missing and linked artifacts expose no outside data and never prevent opening intact siblings.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Find existing research without migrating it (req: R1)
-- [ ] AC2 — Read reports and sources safely (req: R2)
-- [ ] AC3 — Isolate missing or unsafe artifacts (req: R3)
+- [x] AC1 — Find existing research without migrating it (req: R1)
+- [x] AC2 — Read reports and sources safely (req: R2)
+- [x] AC3 — Isolate missing or unsafe artifacts (req: R3)
 
 ### Q&A
 
@@ -71,18 +73,48 @@ If output/topic.json has fixture true, always show fixture even if the reservati
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+| File | Change |
+| --- | --- |
+| `apps/board/src/contracts.ts` | Added `ResearchOrigin`, `ResearchMode`, `ResearchStatus`, `ResearchSummary`, `ResearchSource`, `ResearchDetail`, and `ResearchPage` DTOs. |
+| `apps/cli/src/board/research.ts` | Implemented `createResearchHandler` with GET `/api/research/requests` (case-insensitive `q`, `status`, `(createdAt DESC, id DESC)` cursor pagination, 25/page, missing root empty page) and GET `/api/research/requests/{id}` (regular-file + no-symlink chain verification before/after reads, 16 KiB/2 MiB/8 MiB caps, `DocSchema` per-entry validation, credential-free HTTP(S) URL validation, `file://` redaction and local exclusion, `output/topic.json` `fixture: true` precedence, and `resolveBoardStatus` hook for 0592). |
+| `apps/cli/src/board/reader.ts` | Routed `/api/research` after the origin guard to `createResearchHandler` using `options.worksDir ?? resolveWorksDir()`. |
+| `apps/cli/tests/board-research.test.ts` | Added 7 integration tests via `registerTestReader`/`fetchTestReader` covering missing root, 400/404 validation, legacy+Board ordering and digest immutability, `fixture: true` precedence, 26 equal-timestamp pagination, source safety/redaction/malformed isolation, symlink isolation, and all three size boundaries. |
+| `docs/04_DESIGN.md` | Documented `GET /api/research/requests` and `GET /api/research/requests/<id>` routes. |
+
+Plan items 1–3 completed; `bun test apps/cli/tests/board-research.test.ts` (7/7 pass, 75 expects) and `bun run lint` (Biome + 48-package typecheck) passed.
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | bun scripts/test-changed.ts apps/cli tests/board-research.test.ts tests/board/reader-days.test.ts tests/board/reader-handler.test.ts tests/board/reader.test.ts tests/board/research.test.ts (PASS) |
+| R2 | MET | bun scripts/test-changed.ts apps/cli tests/board-research.test.ts tests/board/reader-days.test.ts tests/board/reader-handler.test.ts tests/board/reader.test.ts tests/board/research.test.ts (PASS) |
+| R3 | MET | bun scripts/test-changed.ts apps/cli tests/board-research.test.ts tests/board/reader-days.test.ts tests/board/reader-handler.test.ts tests/board/reader.test.ts tests/board/research.test.ts (PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | bun scripts/test-changed.ts apps/cli tests/board-research.test.ts tests/board/reader-days.test.ts tests/board/reader-handler.test.ts tests/board/reader.test.ts tests/board/research.test.ts (PASS) |
+| AC2 | MET | command | bun scripts/test-changed.ts apps/cli tests/board-research.test.ts tests/board/reader-days.test.ts tests/board/reader-handler.test.ts tests/board/reader.test.ts tests/board/research.test.ts (PASS) |
+| AC3 | MET | command | bun scripts/test-changed.ts apps/cli tests/board-research.test.ts tests/board/reader-days.test.ts tests/board/reader-handler.test.ts tests/board/reader.test.ts tests/board/research.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+| Severity | File | Finding | Recommendation |
+| --- | --- | --- | --- |
+| — | `apps/cli/src/board/research.ts` | No P1–P4 findings. Symlink-chain and `O_NOFOLLOW` + `fstatSync` before/after checks cover all three size boundaries; `output/topic.json` `fixture: true` precedence and `file://` redaction verified. | Keep `resolveBoardStatus` seam clean for task 0592. |
 
 ### References
 
 - Feature: G51
 
 ### History
+
+- 2026-12-31T07:41:24.790Z todo → wip (system)
+- 2026-12-31T07:43:53.849Z wip → testing (system)
+- 2026-12-31T07:43:54.542Z testing → done (system)
+
