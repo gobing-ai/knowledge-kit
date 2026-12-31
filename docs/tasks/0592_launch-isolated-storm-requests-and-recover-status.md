@@ -4,7 +4,7 @@ name: Launch isolated STORM requests and recover status
 status: done
 template: feature-impl
 created_at: 2026-12-31T05:12:47.547Z
-updated_at: "2026-12-31T07:47:05.689Z"
+updated_at: "2026-12-31T18:21:52.592Z"
 feature_id: G51
 priority: P2
 
@@ -55,7 +55,7 @@ Closed under ADR-077. No automatic replay, workflow edits, new plugin, browser c
 
 ADR-077 · G51 · [Online Research](../design/online-research.md) §§2–5.
 
-Pending 0591. Recheck the landed /api/research router, request.json reader, summary fields, status filter and test fixtures before coding. Extend those seams in apps/cli/src/board/research.ts and reader.ts. Leave 0593 a documented POST response, disabled state, retry and status contract.
+0591 supplies the GET router, request metadata, summary fields and status filter. The POST handler shares its projection with GET on replay. Task 0593 consumes the response, action policy and recovery states.
 
 Require an explicit matching Origin, actionsEnabled and JSON. Enforce 8192 bytes while streaming before parse, strict {requestId,question}, canonical lowercase UUID v4 and trimmed one-line 1–500 Unicode code points without controls. Use 403, 415, 413 and 400 respectively. Check configured path safety before writes. Reject symlink or unsafe interpolated paths, including shell substitutions, quotes, backslashes and line breaks. Support spaces. Exclusively mkdir board-{requestId} under the managed root. Never follow or adopt a preexisting directory. Matching valid reservation and text returns 200 with existing summary. Different text or incomplete reservation returns 409, with retryable busy only during initialization.
 
@@ -67,10 +67,10 @@ Complexity is complex because exclusive reservations, async acknowledgement and 
 
 ### Plan
 
-- [ ] 1. R1–R3. Recheck 0591 and add failing real handler requests to apps/cli/tests/board-research.test.ts with temporary works roots, a counting launcher and controlled Board HTTP responses.
-- [ ] 2. R1–R2. Implement guarded reservation, file-mode launch and atomic acknowledgement. Verify concurrent collisions, new-key reruns, malformed bodies, disabled actions, quote and Unicode preservation, and zero side effects for rejected input.
-- [ ] 3. R3. Recreate the handler after launch. Exercise wrong project, wrong workflow, missing ID, interrupted write, failure, retry and success without report. Document POST and status mapping in docs/04_DESIGN.md and sync the T3 inventory.
-- [ ] 4. R1–R3. Run bun test apps/cli/tests/board-research.test.ts and the existing reader regression tests. Retain launch counts, sanitized responses and first-report digest. Pass the installed workflow proof to 0593.
+- [x] 1. R1–R3. Recheck 0591 and add failing real handler requests to apps/cli/tests/board-research.test.ts with temporary works roots, a counting launcher and controlled Board HTTP responses.
+- [x] 2. R1–R2. Implement guarded reservation, file-mode launch and atomic acknowledgement. Verify concurrent collisions, new-key reruns, malformed bodies, disabled actions, quote and Unicode preservation, and zero side effects for rejected input.
+- [x] 3. R3. Recreate the handler after launch. Exercise wrong project, wrong workflow, missing ID, interrupted write, failure, retry and success without report. Document POST and status mapping in docs/04_DESIGN.md and sync the T3 inventory.
+- [x] 4. R1–R3. Run bun test apps/cli/tests/board-research.test.ts and the existing reader regression tests. Retain launch counts, sanitized responses and first-report digest. Pass the installed workflow proof to 0593.
 
 ### Solution
 
@@ -84,6 +84,8 @@ Complexity is complex because exclusive reservations, async acknowledgement and 
 
 Plan items 1–4 verified via `bun test --no-coverage apps/cli/tests/board-research.test.ts apps/cli/tests/board/research.test.ts` and `bun run lint`.
 
+The shared launcher in `apps/cli/src/desk/runs.ts` resolves the installed bundle even when Spur owns the process. The request handler rejects lookalike media types and projects same-key replays through the history reader, preserving the resolved status, fixture marker and original run ID. The restart test in `apps/cli/tests/board-research.test.ts` interrupts the acknowledgement write after dispatch. Reopening returns unknown, replay returns 409 and the launch count stays at one.
+
 ### Testing
 
 **Pipeline verify results**
@@ -92,22 +94,22 @@ Plan items 1–4 verified via `bun test --no-coverage apps/cli/tests/board-resea
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | bun scripts/test-changed.ts apps/cli tests/board-research.test.ts tests/board/reader-days.test.ts tests/board/reader-handler.test.ts tests/board/reader.test.ts tests/board/research.test.ts (PASS) |
-| R2 | MET | bun scripts/test-changed.ts apps/cli tests/board-research.test.ts tests/board/reader-days.test.ts tests/board/reader-handler.test.ts tests/board/reader.test.ts tests/board/research.test.ts (PASS) |
-| R3 | MET | bun scripts/test-changed.ts apps/cli tests/board-research.test.ts tests/board/reader-days.test.ts tests/board/reader-handler.test.ts tests/board/reader.test.ts tests/board/research.test.ts (PASS) |
+| R1 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R2 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R3 | MET | ${spurBin:-spur} self exec check (PASS) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bun scripts/test-changed.ts apps/cli tests/board-research.test.ts tests/board/reader-days.test.ts tests/board/reader-handler.test.ts tests/board/reader.test.ts tests/board/research.test.ts (PASS) |
-| AC2 | MET | command | bun scripts/test-changed.ts apps/cli tests/board-research.test.ts tests/board/reader-days.test.ts tests/board/reader-handler.test.ts tests/board/reader.test.ts tests/board/research.test.ts (PASS) |
-| AC3 | MET | command | bun scripts/test-changed.ts apps/cli tests/board-research.test.ts tests/board/reader-days.test.ts tests/board/reader-handler.test.ts tests/board/reader.test.ts tests/board/research.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
 | Severity | File | Finding | Recommendation |
 | --- | --- | --- | --- |
-| — | `apps/cli/src/board/research.ts` | No P1–P4 findings. Exclusive `mkdir`, atomic temp+rename, streaming 8 KiB cap, canonical UUID v4, Unicode code-point check, and bounded-concurrency status join all verified. | Task 0593 should exercise real file-mode launch and gateway prefix routing in Chromium. |
+| — | `apps/cli/src/board/research.ts` | No P1–P4 findings. Exclusive `mkdir`, atomic temp+rename, streaming 8 KiB cap, canonical UUID v4, Unicode code-point check, and bounded-concurrency status join all verified. | 0593 exercised the packed CLI and file-mode workflow through the gateway in Chromium. |
 
 ### References
 

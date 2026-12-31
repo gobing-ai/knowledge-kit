@@ -3,9 +3,9 @@ name: Architecture
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants, rationale-in-depth
 authority: derived
-version: 2.66.0
+version: 2.67.0
 created_at: 2026-07-22
-updated_at: 2026-12-30
+updated_at: 2026-12-31
 derived_from: [00_ADR, 01_PRD]
 edit_rules: 99 §6.4
 sync: [T1]
@@ -1062,7 +1062,7 @@ ownership of the revived server (`startedBy: gateway`) and of every job; the gua
 Failures exit 1 with `<stage> FAILED <detail>` and a `recovery:` line on stderr. Setup, diagnosis
 and removal: `AGENTS.md` → "kk news schedule guard".
 
-## Online Research (G51, planned, ADR-077)
+## Online Research (G51, implemented, ADR-077)
 
 The native React module calls a project-prefixed route on the existing Board reader. The reader
 reserves a request directory, starts the shipped STORM workflow through the async launcher and

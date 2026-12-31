@@ -3,9 +3,9 @@ name: Roadmap
 doc: 02_ROADMAP
 owns: WHEN — phases, current vs deferred, sequencing
 authority: derived
-version: 3.26.0
+version: 3.27.0
 created_at: 2026-07-22
-updated_at: 2026-12-30
+updated_at: 2026-12-31
 derived_from: [00_ADR, 01_PRD]
 edit_rules: 99 §6.3
 sync: [T5]
@@ -87,9 +87,9 @@ and the operator setup/restart/shutdown steps.
 See [workflow-board-modules.md](design/workflow-board-modules.md).
 
 
-## Online Research (G51, Phase 3 — planned)
+## Online Research (G51, Phase 3 — implemented)
 
-Build the STORM history reader, add isolated launches, then prove the native Board journey offline.
+The Board supports STORM history and isolated launches. The installed Chromium test covers submission, review and retry.
 See [Online Research](design/online-research.md).
 
 ## Daily review and recovery (L6, Phase 3 — implemented; rollout decision open)

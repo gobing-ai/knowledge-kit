@@ -1,6 +1,6 @@
 # Online Research for Spur Board
 
-G51 · planned · ADR-077 · 2026-12-30
+G51 · implemented · ADR-077 · 2026-12-31
 
 ## 1. What the operator sees
 
@@ -111,7 +111,7 @@ The tradeoff for avoiding a second database is linear discovery and no archival 
 | 2 | Guarded launch, reservation and status join | R4–R6 concurrent replay, rejection, failure and restart |
 | 3 | Native UI, registration, packaging and end-to-end proof | R7–R8 plus the full R1–R6 journey on the integrated tree |
 
-Extend apps/board/tests/installed-board.test.ts:1–14. Run
+The gateway test lives in apps/board/tests/installed-board.test.ts:2656. Run
 `bun test apps/board/tests/installed-board.test.ts` after building. Use its isolated installed
 project, temporary works root, real Spur server, project gateway prefix and Chromium. Bind
 fixture ingestion AND a deterministic content-gen test double in the isolated installation

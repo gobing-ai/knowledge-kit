@@ -4,7 +4,7 @@ name: Read STORM history and project report evidence
 status: done
 template: feature-impl
 created_at: 2026-12-31T05:12:47.544Z
-updated_at: "2026-12-31T07:43:54.546Z"
+updated_at: "2026-12-31T18:25:43.478Z"
 feature_id: G51
 priority: P2
 
@@ -67,9 +67,9 @@ If output/topic.json has fixture true, always show fixture even if the reservati
 
 ### Plan
 
-- [ ] 1. R1–R3. Start with failing createBoardHandler.fetch requests in apps/cli/tests/board-research.test.ts against a temporary root, including 26 equal timestamps, a broken sibling, unsafe links and all three size boundaries.
-- [ ] 2. R1–R3. Add DTOs, handler and GET projections. Document routes in docs/04_DESIGN.md and sync the surface inventory per T3.
-- [ ] 3. R1–R3. Run bun test apps/cli/tests/board-research.test.ts. Record stable pages, before/after legacy digests, unknown ID refusal, redaction and partial responses. Hand off representative JSON to 0592 and 0593.
+- [x] 1. R1–R3. Start with failing createBoardHandler.fetch requests in apps/cli/tests/board-research.test.ts against a temporary root, including 26 equal timestamps, a broken sibling, unsafe links and all three size boundaries.
+- [x] 2. R1–R3. Add DTOs, handler and GET projections. Document routes in docs/04_DESIGN.md and sync the surface inventory per T3.
+- [x] 3. R1–R3. Run bun test apps/cli/tests/board-research.test.ts. Record stable pages, before/after legacy digests, unknown ID refusal, redaction and partial responses. Hand off representative JSON to 0592 and 0593.
 
 ### Solution
 
@@ -91,22 +91,22 @@ Plan items 1–3 completed; `bun test apps/cli/tests/board-research.test.ts` (7/
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | bun scripts/test-changed.ts apps/cli tests/board-research.test.ts tests/board/reader-days.test.ts tests/board/reader-handler.test.ts tests/board/reader.test.ts tests/board/research.test.ts (PASS) |
-| R2 | MET | bun scripts/test-changed.ts apps/cli tests/board-research.test.ts tests/board/reader-days.test.ts tests/board/reader-handler.test.ts tests/board/reader.test.ts tests/board/research.test.ts (PASS) |
-| R3 | MET | bun scripts/test-changed.ts apps/cli tests/board-research.test.ts tests/board/reader-days.test.ts tests/board/reader-handler.test.ts tests/board/reader.test.ts tests/board/research.test.ts (PASS) |
+| R1 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R2 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R3 | MET | ${spurBin:-spur} self exec check (PASS) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bun scripts/test-changed.ts apps/cli tests/board-research.test.ts tests/board/reader-days.test.ts tests/board/reader-handler.test.ts tests/board/reader.test.ts tests/board/research.test.ts (PASS) |
-| AC2 | MET | command | bun scripts/test-changed.ts apps/cli tests/board-research.test.ts tests/board/reader-days.test.ts tests/board/reader-handler.test.ts tests/board/reader.test.ts tests/board/research.test.ts (PASS) |
-| AC3 | MET | command | bun scripts/test-changed.ts apps/cli tests/board-research.test.ts tests/board/reader-days.test.ts tests/board/reader-handler.test.ts tests/board/reader.test.ts tests/board/research.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
 | Severity | File | Finding | Recommendation |
 | --- | --- | --- | --- |
-| — | `apps/cli/src/board/research.ts` | No P1–P4 findings. Symlink-chain and `O_NOFOLLOW` + `fstatSync` before/after checks cover all three size boundaries; `output/topic.json` `fixture: true` precedence and `file://` redaction verified. | Keep `resolveBoardStatus` seam clean for task 0592. |
+| — | `apps/cli/src/board/research.ts` | No P1–P4 findings. Symlink-chain and `O_NOFOLLOW` + `fstatSync` before/after checks cover all three size boundaries; `output/topic.json` `fixture: true` precedence and `file://` redaction verified. | 0592 uses this seam for exact project, workflow and run identity. |
 
 ### References
 

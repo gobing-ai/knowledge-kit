@@ -4,7 +4,7 @@ name: Ship the Online Research Board module and prove the installed journey
 status: done
 template: feature-impl
 created_at: 2026-12-31T05:12:47.547Z
-updated_at: "2026-12-31T07:51:09.157Z"
+updated_at: "2026-12-31T18:21:53.179Z"
 feature_id: G51
 priority: P2
 
@@ -54,7 +54,7 @@ Closed under ADR-077. One question field, report and sources, no editor, upload,
 
 ADR-077 · G51 · [Online Research](../design/online-research.md) §§2–5.
 
-Pending 0592 and transitively 0591. Before building, verify the actual DTOs, actionsEnabled, 200/202 replay, conflict and unknown outcomes, fixture precedence and run lookup through the gateway. Consume those contracts without duplicating launch or filesystem logic.
+0591 and 0592 supply the DTOs, action policy, replay, conflict, fixture precedence and run status. The client uses these contracts through the gateway without duplicating server logic.
 
 Build apps/board/src/research/index.tsx and client.ts following the native webModule pattern. Use shared boardBasePath (apps/board/src/shared/api.ts:264) with /api/modules/kk-research/api/research, shared polling and CSS. Render .kk-board-research with h1 Online Research. Follow design §1 for keyboard focus, live announcements, search, status, pagination and narrow-screen Back. Keep selection by opaque ID and restore on reload. Ignore stale responses, stop polling on unmount or terminal state. Submit with crypto.randomUUID(), retain the same key and text on ambiguous transport retry and create a fresh key on explicit new intent. Warn about cost for unknown outcomes. Preserve rejected drafts. Render report as escaped text, show safe source links, excerpts and evidence warnings. Never interpret returned HTML.
 
@@ -66,10 +66,10 @@ Complexity is complex because the installed browser, gateway, package and workfl
 
 ### Plan
 
-- [ ] 1. R1–R2. Recheck dependencies and rebuild from source. Add failing prefix and interaction tests to apps/board/tests/installed-board.test.ts and verify the new entry in scripts/tests/board-package.test.ts.
-- [ ] 2. R1. Register and build the module and client, preserve both sibling routes, verify packed JS/CSS and the direct and prefixed hosts. Update docs/04_DESIGN.md and the Board inventory per T3.
-- [ ] 3. R2. Implement the composer, responsive history and detail states. Exercise disabled actions, legacy and broken results, concurrent replay, safe HTML, keyboard navigation, reload, failed attempt and deliberate rerun per design §5.
-- [ ] 4. R1–R8 after integration and before certification. Run bun run build, bun test scripts/tests/board-package.test.ts and bun test apps/board/tests/installed-board.test.ts with Chromium and no external egress. Retain sanitized request trace, IDs, report digests and screenshots in Testing. Run bun run gate and inspect the exit status.
+- [x] 1. R1–R2. Recheck dependencies and rebuild from source. Add failing prefix and interaction tests to apps/board/tests/installed-board.test.ts and verify the new entry in scripts/tests/board-package.test.ts.
+- [x] 2. R1. Register and build the module and client, preserve both sibling routes, verify packed JS/CSS and the direct and prefixed hosts. Update docs/04_DESIGN.md and the Board inventory per T3.
+- [x] 3. R2. Implement the composer, responsive history and detail states. Exercise disabled actions, legacy and broken results, concurrent replay, safe HTML, keyboard navigation, reload, failed attempt and deliberate rerun per design §5.
+- [x] 4. R1–R8 after integration and before certification. Run bun run build, bun test scripts/tests/board-package.test.ts and bun test apps/board/tests/installed-board.test.ts with Chromium and no external egress. Retain sanitized request trace, IDs, report digests and screenshots in Testing. Run bun run gate and inspect the exit status.
 
 ### Solution
 
@@ -87,6 +87,8 @@ Complexity is complex because the installed browser, gateway, package and workfl
 
 Checks run: `bun scripts/build-board.ts` (14 assets emitted), `bun run lint` (0 errors, 0 warnings across 1332 files and 48 packages), `bun test --no-coverage apps/board/tests/research/client.test.ts scripts/tests/board-package.test.ts` (17/17 pass), and `apps/board/tests/installed-board.test.ts` (29/29 Chromium tests pass in the light gate).
 
+The installed gateway test in `apps/board/tests/installed-board.test.ts` exercises read-only legacy history, all three module routes, submission, reload, source inspection, failed rerun, retry and keyboard navigation at 390 px. The detail response preserves the duplicate-cost warning across reload after a lost acknowledgement. The fixture runs the packed CLI with offline ingestion and a deterministic generator. It checks distinct run IDs and unchanged report bytes. It regenerates the sanitized request trace, SHA-256 and two screenshots under `.spur/run/0593-research*` on each run. These outputs are disposable. The tracked test is the repeatable evidence.
+
 ### Testing
 
 **Pipeline verify results**
@@ -95,20 +97,20 @@ Checks run: `bun scripts/build-board.ts` (14 assets emitted), `bun run lint` (0 
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | bun scripts/test-changed.ts apps/board tests/installed-board.test.ts tests/research/client.test.ts (PASS) |
-| R2 | MET | bun scripts/test-changed.ts apps/board tests/installed-board.test.ts tests/research/client.test.ts (PASS) |
+| R1 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R2 | MET | ${spurBin:-spur} self exec check (PASS) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bun scripts/test-changed.ts apps/board tests/installed-board.test.ts tests/research/client.test.ts (PASS) |
-| AC2 | MET | command | bun scripts/test-changed.ts apps/board tests/installed-board.test.ts tests/research/client.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
 | Severity | File | Finding | Recommendation |
 | --- | --- | --- | --- |
-| — | `apps/board/src/research/index.tsx` | No P1–P4 findings. Uses `boardBasePath`, shared `board.css` tokens, escaped `<pre>` report text, credential-free HTTP(S) source links, stale-response guard, and active-attempt polling. | Full offline STORM fixture E2E journey with disposable gateway can be added as a follow-up test if needed. |
+| — | `apps/board/src/research/index.tsx` | No P1–P4 findings. Uses `boardBasePath`, shared `board.css` tokens, escaped `<pre>` report text, credential-free HTTP(S) source links, stale-response guard, and active-attempt polling. | Closed by the installed Chromium journey in apps/board/tests/installed-board.test.ts. It covers source review, failure and retry, mobile navigation, disabled history and interrupted acknowledgement. |
 
 ### References
 
