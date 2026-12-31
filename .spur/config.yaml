@@ -229,7 +229,7 @@ bootstrap:
         # editorial approval pause, not a gate.
         command: kk news generate --publish --skip-review --agent
           pi-dsv4.1-flash-opencode
-        enabled: true
+        enabled: false
       # Morning runs stay draft-only (ADR-022: live is launch-only) — podcast-pub items land
       # microfeed-unpublished and are invisible on podcast.salty.vip until go-live. Operator
       # routine mid-morning: `kk news publish --window after-generate --live-channels
@@ -257,7 +257,7 @@ bootstrap:
         timeoutMs: 21600000
         command: kk news publish --window overseas-rss --unattended --agent
           pi-dsv4.1-flash-opencode
-        enabled: true
+        enabled: false
 
       # 17:00 local daily: the `cn-peak` window (design content-pipeline-consolidation §5a) — the
       # domestic rows with no draftable rail (微博 头条文章). 17:00 America/Los_Angeles is 09:00
@@ -272,7 +272,7 @@ bootstrap:
         timeoutMs: 21600000
         command: kk news publish --window cn-peak --unattended --agent
           pi-dsv4.1-flash-opencode
-        enabled: true
+        enabled: false
 
       # 04:05, 10:05, 16:05, 22:05 daily: kk-collect standalone 6-hourly collection
       # into the kk store (aihot + last30days + horizon -> store ingest -> label).
@@ -287,7 +287,7 @@ bootstrap:
         timeoutMs: 14400000
         command: spur --no-logo workflow run plugins/kk/workflows/kk-collect.yaml
           --quiet
-        enabled: true
+        enabled: false
 
       # Session upkeep (E99, docs/design/kk-session-durability.md section 4). `kk bot refresh` opens the
       # channel's own check, so a visit renews a sliding session; an expired one still needs a login.
@@ -299,7 +299,7 @@ bootstrap:
         cron: "15 */4 * * *"
         timeoutMs: 300000
         command: kk bot refresh shipinhao --timeout 240000
-        enabled: true
+        enabled: false
 
       # weibo, threads and linkedin held on two visits a day. A channel with no saved profile stays out.
       - name: kk-session-refresh
@@ -309,12 +309,14 @@ bootstrap:
           rc=0; for bot in weibo threads linkedin; do
             kk bot refresh "$bot" --timeout 240000 || rc=1;
           done; exit "$rc"
+        enabled: false
 
       # 21:00: one notification naming the logins that will not last until the 04:30 run.
       - name: kk-session-evening
         cron: "0 21 * * *"
         timeoutMs: 300000
         command: bun scripts/session-evening-check.ts
+        enabled: false
 
       # Every minute: deduplicated podcast artwork reconciliation (task 0580, ADR-075).
       # The workflow consumes only explicitly enrolled due records from the queue file (never a
